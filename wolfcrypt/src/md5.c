@@ -400,7 +400,9 @@ int wc_Md5Update(wc_Md5* md5, const byte* data, word32 len)
     blocksLen = len & ~(WC_MD5_BLOCK_SIZE-1);
     if (blocksLen > 0) {
         /* Byte reversal performed in function if required. */
-        XTRANSFORM_LEN(md5, data, blocksLen);
+        ret = XTRANSFORM_LEN(md5, data, blocksLen);
+        if (ret != 0)
+            return ret;
         data += blocksLen;
         len  -= blocksLen;
     }
@@ -441,6 +443,7 @@ int wc_Md5Update(wc_Md5* md5, const byte* data, word32 len)
 
 int wc_Md5Final(wc_Md5* md5, byte* hash)
 {
+    int ret;
     byte* local;
 
     if (md5 == NULL || hash == NULL) {
@@ -475,7 +478,9 @@ int wc_Md5Final(wc_Md5* md5, byte* hash)
 #if defined(BIG_ENDIAN_ORDER) && !defined(FREESCALE_MMCAU_SHA)
         ByteReverseWords(md5->buffer, md5->buffer, WC_MD5_BLOCK_SIZE);
 #endif
-        XTRANSFORM(md5, local);
+        ret = XTRANSFORM(md5, local);
+        if (ret != 0)
+            return ret;
         md5->buffLen = 0;
     }
     XMEMSET(&local[md5->buffLen], 0, WC_MD5_PAD_SIZE - md5->buffLen);
@@ -495,7 +500,9 @@ int wc_Md5Final(wc_Md5* md5, byte* hash)
     XMEMCPY(&local[WC_MD5_PAD_SIZE + sizeof(word32)], &md5->hiLen, sizeof(word32));
 
     /* final transform and result to hash */
-    XTRANSFORM(md5, local);
+    ret = XTRANSFORM(md5, local);
+    if (ret != 0)
+        return ret;
 #ifdef BIG_ENDIAN_ORDER
     ByteReverseWords(md5->digest, md5->digest, WC_MD5_DIGEST_SIZE);
 #endif

@@ -1602,8 +1602,9 @@ int wc_SetExtKeyUsageOID(Cert *cert, const char *oid, word32 sz,
 
     \brief Loads a PEM key from a file and converts to a DER encoded buffer.
 
-    \return 0 Success
+    \return >0 Success, number of bytes written to derBuf.
     \return <0 Error
+    \return BAD_FUNC_ARG derBuf is NULL or derSz is not positive.
     \return SSL_BAD_FILE There is a problem with opening the file.
     \return MEMORY_E There is an error allocating memory for the file buffer.
     \return BUFFER_E derBuf is not large enough to hold the converted key.
@@ -1617,7 +1618,7 @@ int wc_SetExtKeyUsageOID(Cert *cert, const char *oid, word32 sz,
     char* some_file = "filename";
     unsigned char der[];
 
-    if(wc_PemPubKeyToDer(some_file, der, sizeof(der)) != 0)
+    if(wc_PemPubKeyToDer(some_file, der, sizeof(der)) <= 0)
     {
         //Handle Error
     }
@@ -1625,8 +1626,7 @@ int wc_SetExtKeyUsageOID(Cert *cert, const char *oid, word32 sz,
 
     \sa wc_PubKeyPemToDer
 */
-int wc_PemPubKeyToDer(const char* fileName,
-                                       unsigned char* derBuf, int derSz);
+int wc_PemPubKeyToDer(const char* fileName, unsigned char* derBuf, int derSz);
 
 /*!
     \ingroup ASN
@@ -1797,6 +1797,7 @@ int wc_PemToDer(const unsigned char* buff, long longSz, int type,
     and places the resulting certificate in the derBuf buffer provided.
 
     \return Success On success returns the size of the derBuf generated
+    \return BAD_FUNC_ARG Returned if derBuf is NULL or derSz is not positive
     \return BUFFER_E Returned if the size of derBuf is too small to hold
     the certificate generated
     \return MEMORY_E Returned if the call to XMALLOC fails

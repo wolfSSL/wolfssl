@@ -83,33 +83,28 @@ static void wb_reset(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int side)
 /* ------------------------------------------------ Dtls13AcceptFragmented
 
  * `side == CLIENT_END && type == server_hello` and, under CH fragmentation,
- * `side == SERVER_END && type == client_hello && dtls13ChFrag && dtlsStateful`.
- * Four operands across two decisions; the side operand of each is constant on
- * any real connection. */
+ * `side == SERVER_END && type == client_hello && dtlsStateful`.
+ * Three operands across two decisions; the side operand of each is constant
+ * on any real connection. */
 static void wb_accept_fragmented(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     size_t t;
-    int s, enc, frag, stateful;
+    int s, enc, stateful;
 
     for (s = 0; s < 2; s++) {
         for (t = 0; t < sizeof(kTypes) / sizeof(kTypes[0]); t++) {
             for (enc = 0; enc < 2; enc++) {
-                for (frag = 0; frag < 2; frag++) {
-                    for (stateful = 0; stateful < 2; stateful++) {
-                        wb_reset(ssl, ctx, kSides[s]);
-                        /* IsEncryptionOn reads the cipher setup flags; set
-                         * them directly so the short-circuit ahead of the
-                         * role test gets both values. */
-                        ssl->encrypt.setup = (byte)enc;
-                        ssl->options.handShakeDone = (byte)enc;
-#ifdef WOLFSSL_DTLS_CH_FRAG
-                        ssl->options.dtls13ChFrag = (byte)frag;
-#endif
-                        ssl->options.dtlsStateful = (byte)stateful;
-                        WB_NOTE(Dtls13AcceptFragmented(ssl,
-                                                       (enum HandShakeType)
-                                                       kTypes[t]));
-                    }
+                for (stateful = 0; stateful < 2; stateful++) {
+                    wb_reset(ssl, ctx, kSides[s]);
+                    /* IsEncryptionOn reads the cipher setup flags; set
+                     * them directly so the short-circuit ahead of the
+                     * role test gets both values. */
+                    ssl->encrypt.setup = (byte)enc;
+                    ssl->options.handShakeDone = (byte)enc;
+                    ssl->options.dtlsStateful = (byte)stateful;
+                    WB_NOTE(Dtls13AcceptFragmented(ssl,
+                                                   (enum HandShakeType)
+                                                   kTypes[t]));
                 }
             }
         }

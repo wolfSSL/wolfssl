@@ -82,6 +82,46 @@ int test_wc_PKCS7_New(void)
     return EXPECT_RESULT();
 } /* END test-wc_PKCS7_New */
 
+int test_wc_PKCS7_PadData(void)
+{
+    EXPECT_DECLS;
+#ifdef HAVE_PKCS7
+    byte input[32], out[49], expected[sizeof(out)];
+    word32 block, len, padded;
+
+    for (len = 0; len < sizeof(input); len++)
+        input[len] = (byte)len;
+
+    for (block = 8; block <= 16; block *= 2) {
+        for (len = 1; len <= sizeof(input); len++) {
+            padded = (len / block + 1) * block;
+            XMEMSET(expected, 0x5a, sizeof(expected));
+            XMEMSET(out, 0x5a, sizeof(out));
+            ExpectIntEQ(wc_PKCS7_GetPadSize(len, block), (int)(padded - len));
+            ExpectIntEQ(wc_PKCS7_PadData(input, len, out, padded - 1, block),
+                        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectBufEQ(out, expected, sizeof(out));
+            XMEMCPY(expected, input, len);
+            XMEMSET(expected + len, (int)(padded - len), padded - len);
+            ExpectIntEQ(wc_PKCS7_PadData(input, len, out, padded, block),
+                        (int)padded);
+            ExpectBufEQ(out, expected, sizeof(out));
+        }
+    }
+    ExpectIntEQ(wc_PKCS7_PadData(NULL, 1, out, sizeof(out), 16),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PKCS7_PadData(input, 0, out, sizeof(out), 16),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PKCS7_PadData(input, 1, NULL, sizeof(out), 16),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PKCS7_PadData(input, 1, out, 0, 16),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PKCS7_PadData(input, 1, out, sizeof(out), 0),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Testing wc_PKCS7_Init()
  */
@@ -1573,7 +1613,7 @@ int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void)
  * Bleichenbacher padding-oracle regression: wc_PKCS7_DecryptKtri must not
  * return a distinguishable error when RSA PKCS#1 v1.5 unwrap of the
  * encrypted CEK fails vs. when it succeeds with a wrong key. The
- * mitigation substitutes a deterministic pseudo-random CEK on RSA failure
+ * mitigation substitutes a random CEK on RSA failure
  * so content decryption fails indistinguishably. This test corrupts the
  * encryptedKey in a valid EnvelopedData and asserts the error matches
  * content corruption rather than surfacing an RSA/recipient-level code.
@@ -1581,10 +1621,9 @@ int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void)
  * AES-128 (key size 16) exercises the path where the fake size differs
  * from the real CEK size.
  */
-#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
-    defined(WOLFSSL_AES_256) && !defined(NO_HMAC) && \
-    !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_AES_256) && !defined(WOLFSSL_NO_MALLOC) && \
     (defined(USE_CERT_BUFFERS_2048) || defined(USE_CERT_BUFFERS_1024) || \
      !defined(NO_FILESYSTEM))
 static int pkcs7_ktri_bad_pad_case(int encryptOID, byte* rsaCert,
@@ -3922,6 +3961,142 @@ int test_wc_PKCS7_DecodeEnvelopedData_version(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_PKCS7_DecodeEnvelopedData_version() */
+
+/* The PWRI CEK length byte decrypts under the IV carried in the message, so
+ * flipping the first IV byte shortens the CEK. A short CEK must not be padded
+ * with zeros up to the content cipher's key size. */
+int test_wc_PKCS7_DecodeEnvelopedData_pwriShortCek(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_256) && !defined(NO_PWDBASED) && !defined(NO_SHA)
+    /* id-alg-PWRI-KEK, then aes256-CBC with its IV OCTET STRING header */
+    static const byte kekOid[] = {
+        0x06, 0x0B, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x10,
+        0x03, 0x09
+    };
+    static const byte cbcIv[] = {
+        0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2A,
+        0x04, 0x10
+    };
+    PKCS7* pkcs7 = NULL;
+    byte   out[FOURK_BUF];
+    byte   decoded[FOURK_BUF];
+    byte   data[] = "PWRI short CEK test";
+#ifndef HAVE_FIPS
+    byte   password[] = "password";
+#else
+    byte   password[] = "passwordFIPS_MODE";
+#endif
+    byte   salt[] = { 0x12, 0x34, 0x56, 0x78, 0x78, 0x56, 0x34, 0x12 };
+    int    outSz = 0;
+    int    i;
+    int    j;
+    int    k;
+    word32 idx;
+    word32 ivIdx;
+
+    /* i == 0: EnvelopedData, i == 1: AuthEnvelopedData */
+    for (i = 0; i < 2; i++) {
+    #ifndef HAVE_AESGCM
+        if (i == 1)
+            continue;
+    #endif
+        /* j == 0: CEK cut to 16 bytes, j == 1: CEK cut to 0 bytes */
+        for (j = 0; j < 2; j++) {
+            if (EXPECT_FAIL())
+                break;
+
+            ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+            if (pkcs7 != NULL) {
+                pkcs7->content    = data;
+                pkcs7->contentSz  = (word32)sizeof(data);
+                pkcs7->contentOID = DATA;
+            #ifdef HAVE_AESGCM
+                pkcs7->encryptOID = (i == 1) ? AES256GCMb : AES256CBCb;
+            #else
+                pkcs7->encryptOID = AES256CBCb;
+            #endif
+                /* zero past the cut, so the short CEK still decrypts */
+                pkcs7->cek = (byte*)XMALLOC(32, HEAP_HINT, DYNAMIC_TYPE_PKCS7);
+                ExpectNotNull(pkcs7->cek);
+                if (pkcs7->cek != NULL) {
+                    XMEMSET(pkcs7->cek, 0, 32);
+                    if (j == 0) {
+                        XMEMSET(pkcs7->cek, 0xA5, 16);
+                    }
+                    pkcs7->cekSz = 32;
+                }
+            }
+            ExpectIntGT(wc_PKCS7_AddRecipient_PWRI(pkcs7, password,
+                (word32)XSTRLEN((char*)password), salt, (word32)sizeof(salt),
+                PBKDF2_OID, WC_SHA, 5, AES256CBCb, 0), 0);
+        #ifdef HAVE_AESGCM
+            if (i == 1) {
+                ExpectIntGT(outSz = wc_PKCS7_EncodeAuthEnvelopedData(pkcs7,
+                    out, (word32)sizeof(out)), 0);
+            }
+            else
+        #endif
+            {
+                ExpectIntGT(outSz = wc_PKCS7_EncodeEnvelopedData(pkcs7, out,
+                    (word32)sizeof(out)), 0);
+            }
+            wc_PKCS7_Free(pkcs7);
+            pkcs7 = NULL;
+
+            ivIdx = 0;
+            for (idx = 0; (ivIdx == 0) && (outSz > 0) &&
+                    (idx + sizeof(kekOid) < (word32)outSz); idx++) {
+                if (XMEMCMP(out + idx, kekOid, sizeof(kekOid)) != 0) {
+                    continue;
+                }
+                for (; idx + sizeof(cbcIv) < (word32)outSz; idx++) {
+                    if (XMEMCMP(out + idx, cbcIv, sizeof(cbcIv)) == 0) {
+                        ivIdx = idx + (word32)sizeof(cbcIv);
+                        break;
+                    }
+                }
+            }
+            ExpectIntGT(ivIdx, 0);
+
+            /* k == 0: as encoded, k == 1: CEK length byte flipped from 32 */
+            for (k = 0; k < 2; k++) {
+                int decSz = 0;
+
+                if (EXPECT_FAIL())
+                    break;
+                if (k == 1) {
+                    out[ivIdx] ^= (byte)(32 ^ ((j == 0) ? 16 : 0));
+                }
+                ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+                ExpectIntEQ(wc_PKCS7_SetPassword(pkcs7, password,
+                    (word32)XSTRLEN((char*)password)), 0);
+            #ifdef HAVE_AESGCM
+                if (i == 1) {
+                    decSz = wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, out,
+                        (word32)outSz, decoded, (word32)sizeof(decoded));
+                }
+                else
+            #endif
+                {
+                    decSz = wc_PKCS7_DecodeEnvelopedData(pkcs7, out,
+                        (word32)outSz, decoded, (word32)sizeof(decoded));
+                }
+                if (k == 0) {
+                    ExpectIntEQ(decSz, (int)sizeof(data));
+                }
+                else {
+                    ExpectIntLT(decSz, 0);
+                }
+                wc_PKCS7_Free(pkcs7);
+                pkcs7 = NULL;
+            }
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_PKCS7_DecodeEnvelopedData_pwriShortCek() */
 
 
 #if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_AES) && \
@@ -6347,6 +6522,8 @@ int test_wc_PKCS7_GetEnvelopedDataKariRid(void)
     /* The kari-keyid-cms.msg generated by openssl has a 68 byte RID structure.
      * Reserve a bit more than that in case it might grow. */
     byte rid[256];
+    byte output[sizeof(rid) + 1];
+    word32 capacity;
     byte cms[1024];
     XFILE cmsFile = XBADFILE;
     int ret = -1;
@@ -6377,6 +6554,33 @@ int test_wc_PKCS7_GetEnvelopedDataKariRid(void)
     ExpectIntEQ(ret, 0);
     ExpectIntLT(ridSz, sizeof(rid));
     ExpectIntGT(ridSz, ridKeyIdentifierOffset);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wc_PKCS7_GetEnvelopedDataKariRid(NULL, cmsSz, output,
+                    &ridSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_PKCS7_GetEnvelopedDataKariRid(cms, 0, output,
+                    &ridSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_PKCS7_GetEnvelopedDataKariRid(cms, cmsSz, NULL,
+                    &ridSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_PKCS7_GetEnvelopedDataKariRid(cms, cmsSz, output,
+                    NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        for (capacity = 0; capacity <= ridSz + 1; capacity++) {
+            word32 written = capacity;
+            XMEMSET(output, 0xa5, sizeof(output));
+            ret = wc_PKCS7_GetEnvelopedDataKariRid(cms, cmsSz, output,
+                                                   &written);
+            if (capacity < ridSz) {
+                ExpectIntEQ(ret, WC_NO_ERR_TRACE(BUFFER_E));
+                ExpectIntEQ(written, capacity);
+                ExpectIntEQ(output[0], 0xa5);
+            }
+            else {
+                ExpectIntEQ(ret, 0);
+                ExpectIntEQ(written, ridSz);
+                ExpectIntEQ(XMEMCMP(output, rid, ridSz), 0);
+            }
+            ExpectIntEQ(output[ridSz], 0xa5);
+        }
+    }
     /* The Subject Key Identifier hex file should have 2 hex characters for each
      * byte of the key identifier in the returned recipient ID (rid), plus a
      * terminating new line character. */

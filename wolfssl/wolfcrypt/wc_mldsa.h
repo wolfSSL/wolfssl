@@ -696,6 +696,11 @@ struct wc_MlDsaKey {
     byte pubKeySet;
     byte prvKeySet;
     byte level; /* 2,3 or 5 */
+#ifdef WOLF_PRIVATE_KEY_ID
+    /* Set by InitId/InitLabel: the level is a placeholder until the device
+     * says which key it holds. Cleared by wc_MlDsaKey_SetParams(). */
+    byte devLevelOpen;
+#endif
 #if defined(WOLFSSL_MLDSA_DYNAMIC_KEYS)
     word32 kSz; /* allocated size of secret key buffer */
 #endif
@@ -1007,11 +1012,11 @@ WOLFSSL_API int wc_MlDsaKey_PublicKeyDecode(wc_MlDsaKey* key, const byte* input,
 #endif
 
 #ifndef WOLFSSL_MLDSA_NO_ASN1
-#ifdef WC_ENABLE_ASYM_KEY_EXPORT
+#if defined(WOLFSSL_MLDSA_PUBLIC_KEY) && defined(WC_ENABLE_ASYM_KEY_EXPORT)
 WOLFSSL_API int wc_MlDsaKey_PublicKeyToDer(wc_MlDsaKey* key, byte* output,
     word32 inLen, int withAlg);
 #endif
-#if defined(WOLFSSL_MLDSA_PRIVATE_KEY)
+#if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 WOLFSSL_API int wc_MlDsaKey_KeyToDer(wc_MlDsaKey* key, byte* output,
     word32 inLen);
 #endif
@@ -1049,6 +1054,10 @@ WOLFSSL_LOCAL void wc_mldsa_invntt_full_avx2(sword32* r);
 
 WOLFSSL_LOCAL void wc_mldsa_mul_avx2(sword32* r, const sword32* a,
     const sword32* b);
+/* 16-bit NTT modulo 769 for c*s1 and c*s2 when signing. */
+WOLFSSL_LOCAL void wc_mldsa_ntt16_avx2(sword16* r, const sword32* a);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_avx2(sword32* r, const sword16* a,
+    const sword16* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_4_avx2(sword32* r, const sword32* a,
     const sword32* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_5_avx2(sword32* r, const sword32* a,
@@ -1187,6 +1196,15 @@ WOLFSSL_LOCAL void wc_mldsa_mul_vec_5_avx512(sword32* r, const sword32* a,
     const sword32* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_7_avx512(sword32* r, const sword32* a,
     const sword32* b);
+/* 16-bit NTT modulo 769 for c*s1 and c*s2 when signing. The x2 forms do two
+ * polynomials for the cost of one. */
+WOLFSSL_LOCAL void wc_mldsa_ntt16_avx512(sword16* r, const sword32* a);
+WOLFSSL_LOCAL void wc_mldsa_ntt16_x2_avx512(sword16* rA, const sword32* aA,
+    sword16* rB, const sword32* aB);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_avx512(sword32* r, const sword16* a,
+    const sword16* b);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_x2_avx512(sword32* rA, sword32* rB,
+    const sword16* a, const sword16* bA, const sword16* bB);
 
 WOLFSSL_LOCAL void wc_mldsa_decompose_q88_avx512(const sword32* r, sword32* r0,
     sword32* r1);

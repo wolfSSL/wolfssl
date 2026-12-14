@@ -119,6 +119,236 @@ static void wb_sweep_version(ProtocolVersion pv, const char* what)
     (void)kFlagName;
 }
 
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA)
+/* Exercise policy on one offered suite at a time, independently of the
+ * configured preference order. */
+static int wb_verify_suite_policy(void)
+{
+    static WOLFSSL ssl;
+    Suites suites;
+    CipherSuite cs;
+    unsigned int mask, i, v;
+    int server, expected, actual;
+    enum { WB_RSA = 1, WB_DHE = 2, WB_ECC = 4, WB_STATIC_ECC = 8,
+           WB_PSK = 16, WB_ECDSA = 32 };
+    static const struct {
+        byte first, second, need, rsaSig, aead;
+    } policy[] = {
+        { 0, TLS_RSA_WITH_AES_128_GCM_SHA256, WB_RSA, 0, 1 },
+        { 0, TLS_DHE_RSA_WITH_AES_128_CBC_SHA256, WB_RSA | WB_DHE, 0, 0 },
+#if defined(HAVE_ECC) || defined(HAVE_CURVE25519) || defined(HAVE_CURVE448)
+        { ECC_BYTE, TLS_ECDH_RSA_WITH_AES_128_GCM_SHA256, WB_STATIC_ECC, 1, 1 },
+        { ECC_BYTE, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, WB_ECC, 0, 1 },
+#endif
+#ifndef NO_PSK
+        { 0, TLS_DHE_PSK_WITH_AES_128_CBC_SHA256, WB_PSK | WB_DHE, 0, 0 },
+#endif
+    };
+    static const byte versions[][2] = {
+        { SSLv3_MAJOR, TLSv1_MINOR }, { SSLv3_MAJOR, TLSv1_2_MINOR },
+#ifdef WOLFSSL_TLS13
+        { SSLv3_MAJOR, TLSv1_3_MINOR },
+#endif
+#ifdef WOLFSSL_DTLS
+        { DTLS_MAJOR, DTLS_MINOR }, { DTLS_MAJOR, DTLSv1_2_MINOR },
+#endif
+    };
+
+    XMEMSET(&ssl, 0, sizeof(ssl));
+    XMEMSET(&suites, 0, sizeof(suites));
+    XMEMSET(&cs, 0, sizeof(cs));
+    for (i = 0; i < sizeof(policy) / sizeof(policy[0]); i++) {
+        suites.suites[0] = policy[i].first;
+        suites.suites[1] = policy[i].second;
+        for (v = 0; v < sizeof(versions) / sizeof(versions[0]); v++) {
+            ssl.version.major = versions[v][0];
+            ssl.version.minor = versions[v][1];
+            for (server = 0; server <= 1; server++) {
+                ssl.options.side = server ? WOLFSSL_SERVER_END :
+                                            WOLFSSL_CLIENT_END;
+                for (mask = 0; mask < 64; mask++) {
+                    if (mask & ~(policy[i].need |
+                            (policy[i].rsaSig ? WB_ECDSA : 0U)))
+                        continue;
+                    ssl.options.haveRSA = (mask & WB_RSA) != 0;
+                    ssl.options.haveDH = (mask & WB_DHE) != 0;
+                    ssl.options.haveECC = (mask & WB_ECC) != 0;
+                    ssl.options.haveStaticECC = (mask & WB_STATIC_ECC) != 0;
+                    ssl.options.haveECDSAsig = (mask & WB_ECDSA) != 0;
+#ifndef NO_PSK
+                    ssl.options.havePSK = (mask & WB_PSK) != 0;
+#endif
+                    expected = ((mask & policy[i].need) == policy[i].need);
+                    if (server && policy[i].rsaSig && (mask & WB_ECDSA))
+                        expected = 0;
+#if !defined(WOLFSSL_OLDTLS_AEAD_CIPHERSUITES)
+                    if (policy[i].aead && v == 0)
+                        expected = 0;
+#endif
+#ifdef WOLFSSL_TLS13
+                    if (server && ssl.version.major == SSLv3_MAJOR &&
+                            ssl.version.minor == TLSv1_3_MINOR)
+                        expected = 0;
+#endif
+                    actual = VerifyServerSuite(&ssl, &suites, 0, &cs, NULL);
+                    if (actual != expected) {
+                        printf("suite %02x%02x version %u role %d flags %u: "
+                               "got %d expected %d\n", policy[i].first,
+                               policy[i].second, v, server, mask, actual,
+                               expected);
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    /* MatchSuite_ex consumes the list two octets at a time. */
+    ssl.suites = &suites;
+    ssl.version.major = SSLv3_MAJOR;
+    ssl.version.minor = TLSv1_2_MINOR;
+    ssl.options.haveRSA = 1;
+    suites.suites[0] = CIPHER_BYTE;
+    suites.suites[1] = TLS_RSA_WITH_AES_128_GCM_SHA256;
+    for (i = 0; i <= 2; i++) {
+        suites.suiteSz = (word16)i;
+        actual = MatchSuite_ex(&ssl, &suites, &cs, NULL);
+        if (actual != (i == 2 ? 0 : WC_NO_ERR_TRACE(BUFFER_ERROR)))
+            return 1;
+    }
+    ssl.suites = NULL;
+    return 0;
+}
+#endif
+
+#if !defined(NO_WOLFSSL_SERVER) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SUPPORTED_CURVES)
+static int wb_suite_retry(void)
+{
+    static WOLFSSL ssl;
+    Suites suites;
+    CipherSuite cs;
+    TLSX extension;
+    int ret, response;
+
+    XMEMSET(&ssl, 0, sizeof(ssl));
+    XMEMSET(&suites, 0, sizeof(suites));
+    XMEMSET(&extension, 0, sizeof(extension));
+    ssl.version.major = SSLv3_MAJOR;
+    ssl.version.minor = TLSv1_3_MINOR;
+    ssl.options.side = WOLFSSL_SERVER_END;
+    suites.suites[0] = TLS13_BYTE;
+    suites.suites[1] = TLS_AES_128_GCM_SHA256;
+    extension.type = TLSX_KEY_SHARE;
+    for (response = 0; response <= 1; response++) {
+        XMEMSET(&cs, 0, sizeof(cs));
+        extension.resp = (byte)response;
+        ret = VerifyServerSuite(&ssl, &suites, 0, &cs, &extension);
+        if (ret != !response || cs.doHelloRetry != !response ||
+                cs.clientKSE != NULL)
+            return 1;
+    }
+    if (TLSX_IsGroupSupported(WOLFSSL_ECC_SECP256R1, WOLFSSL_SERVER_END)) {
+        KeyShareEntry share;
+        byte keyByte = 0;
+        XMEMSET(&share, 0, sizeof(share));
+        share.group = WOLFSSL_ECC_SECP256R1;
+        ssl.group[0] = share.group;
+        ssl.numGroups = 1;
+        share.ke = &keyByte;
+        extension.resp = 0;
+        extension.data = &share;
+        if (TLSX_UseSupportedCurve(&extension.next, share.group, NULL,
+                WOLFSSL_SERVER_END) != WOLFSSL_SUCCESS)
+            return 1;
+        XMEMSET(&cs, 0, sizeof(cs));
+        ret = VerifyServerSuite(&ssl, &suites, 0, &cs, &extension);
+        TLSX_FreeAll(extension.next, NULL);
+        extension.next = NULL;
+        extension.data = NULL;
+        if (ret != 1 || cs.clientKSE != &share || cs.doHelloRetry)
+            return 1;
+    }
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    extension.type = TLSX_COOKIE;
+    XMEMSET(&cs, 0, sizeof(cs));
+    ret = VerifyServerSuite(&ssl, &suites, 0, &cs, &extension);
+    if (ret != WC_NO_ERR_TRACE(INVALID_PARAMETER) || cs.doHelloRetry)
+        return 1;
+#endif
+    return 0;
+}
+#endif
+
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SESSION_TICKET) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(NO_RESUME_SUITE_CHECK)
+/* Reach the suite check with equal EMS settings. Independently vary the
+ * previous session and the new negotiation to distinguish abort from fallback. */
+static int wb_resume_suite_policy(void)
+{
+    WOLFSSL_CTX* ctx;
+    WOLFSSL* ssl;
+    int prior, negotiated, require, disabled, ret, expected, fallback;
+    Suites offered;
+    int failed = 0;
+
+    ctx = wolfSSL_CTX_new(wolfTLS_server_method());
+    if (ctx == NULL)
+        return 1;
+    /* The ticket policy needs no server credential. Select the server role
+     * after initializing the connection and its session. */
+    ctx->method->side = WOLFSSL_NEITHER_END;
+    XMEMSET(&offered, 0, sizeof(offered));
+    for (prior = 0; prior <= 1; prior++) {
+        for (negotiated = 0; negotiated <= 1; negotiated++) {
+            for (require = 0; require <= 1; require++) {
+                for (disabled = 0; disabled <= 1; disabled++) {
+                    if (disabled && (negotiated || require))
+                        continue;
+                    ssl = wolfSSL_new(ctx);
+                    if (ssl == NULL) {
+                        failed = 1;
+                        goto out;
+                    }
+                    ssl->options.side = WOLFSSL_SERVER_END;
+                    ssl->options.verifyNone = 1;
+                    ssl->options.resuming = 1;
+                    ssl->options.useTicket = 1;
+                    ssl->options.peerAuthGood = 1;
+                    ssl->options.requireEMS = (byte)require;
+                    ssl->options.disableEMS = (byte)disabled;
+                    ssl->options.haveEMS = (byte)negotiated;
+                    ssl->session->haveEMS = (byte)prior;
+                    ssl->session->bornOn = LowResTimer();
+                    ssl->timeout = 60;
+                    expected = WC_NO_ERR_TRACE(UNSUPPORTED_SUITE);
+                    fallback = 0;
+                    if ((require && !negotiated) ||
+                            (prior && !negotiated && !disabled))
+                        expected = WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E);
+                    else if (prior != negotiated) {
+                        expected = 0;
+                        fallback = 1;
+                    }
+                    ret = HandleTlsResumption(ssl, &offered);
+                    if (ret != expected || ssl->options.resuming == fallback ||
+                            (fallback && ssl->options.peerAuthGood)) {
+                        printf("resume EMS old/new %d/%d require/disable "
+                               "%d/%d: got %d expected %d\n", prior,
+                               negotiated, require, disabled, ret, expected);
+                        failed = 1;
+                    }
+                    wolfSSL_free(ssl);
+                }
+            }
+        }
+    }
+out:
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
@@ -154,6 +384,23 @@ int main(void)
     wb_sweep_version(pv, "DTLSv1.2");
     pv.major = DTLS_MAJOR; pv.minor = DTLS_MINOR;
     wb_sweep_version(pv, "DTLSv1.3");
+#endif
+
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA)
+    if (wb_verify_suite_policy())
+        printf("suite capability matrix completed with failures\n");
+#endif
+#if !defined(NO_WOLFSSL_SERVER) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SUPPORTED_CURVES)
+    if (wb_suite_retry())
+        printf("key share retry cases completed with failures\n");
+#endif
+
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SESSION_TICKET) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(NO_RESUME_SUITE_CHECK)
+    if (wb_resume_suite_policy())
+        printf("resumed suite selection completed with failures\n");
 #endif
 
     printf("internal suites white-box: %d InitSuites calls\n", g_calls);

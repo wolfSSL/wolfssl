@@ -3651,9 +3651,9 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
      *   - TLS 1.3 only.  TLS 1.2 additionally reads
      *     keys->{client,server}_write_key for rehandshake/secure
      *     renegotiation flows.
-     *   - Non-DTLS.  Dtls13EpochCopyKeys (called from Dtls13NewEpoch)
-     *     references keys->*_write_key for epoch switching; DTLS 1.3
-     *     needs separate analysis.
+     *   - Non-DTLS.  Dtls13EpochCopyKeys (called from
+     *     wolfssl_local_Dtls13NewEpoch) references keys->*_write_key for
+     *     epoch switching; DTLS 1.3 needs separate analysis.
      *   - Non-QUIC.  QUIC traffic secrets live outside these buffers
      *     but the interaction with stack-installed QUIC handlers has
      *     not been audited; exclude until it is.
@@ -3793,7 +3793,7 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
 
 
 /* TLS can call too */
-int StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
+void StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
 {
     size_t sz;
     int i = 0;
@@ -3880,7 +3880,7 @@ int StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
         }
 #endif /* HAVE_AEAD */
 
-        return 0;
+        return;
     }
 #endif /* WOLFSSL_MULTICAST */
 
@@ -3959,8 +3959,6 @@ int StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
         XMEMSET(keys->aead_exp_IV, 0, AEAD_MAX_EXP_SZ);
     }
 #endif
-
-    return 0;
 }
 
 #if !defined(NO_OLD_TLS) || defined(HAVE_EXTENDED_MASTER)
@@ -4067,7 +4065,7 @@ int DeriveKeys(WOLFSSL* ssl)
         }
 
         if (ret == 0)
-            ret = StoreKeys(ssl, keyData, PROVISION_CLIENT_SERVER);
+            StoreKeys(ssl, keyData, PROVISION_CLIENT_SERVER);
     }
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO

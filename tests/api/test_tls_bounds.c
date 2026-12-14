@@ -337,7 +337,7 @@ int test_TLSX_UseCertificateStatusRequestV2_bounds(void)
 /* ---------------------------------------------------------------------- */
 /* TLSX_SupportExtensions() - "return ssl && (IsTLS(ssl) ||
  * ssl->version.major == DTLS_MAJOR);" reached through the WOLFSSL_TEST_VIS
- * TLSX_WriteRequest(), which calls it as its leading guard.
+ * wolfssl_local_TLSX_WriteRequest(), which calls it as its leading guard.
  *
  * With WOLFSSL_DTLS defined (as it is in this build), IsTLS() itself already
  * returns true for ssl->version.major == DTLS_MAJOR (it has its own
@@ -361,7 +361,8 @@ int test_TLSX_SupportExtensions_bounds(void)
     word32 offset = 0;
 
     /* ssl == NULL: the leading operand alone decides the result. */
-    ExpectIntEQ(TLSX_WriteRequest(NULL, out, client_hello, &offset), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(NULL, out, client_hello,
+        &offset), 0);
 
     /* A live ssl object: IsTLS(ssl) true (real major/minor), so ssl &&
      * IsTLS(ssl) is already true and the third operand is never reached -
@@ -369,7 +370,8 @@ int test_TLSX_SupportExtensions_bounds(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     offset = 0;
-    ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+        &offset), 0);
 
     /* Corrupt ssl->version.major to a value IsTLS() does not recognize
      * (neither SSLv3_MAJOR nor DTLS_MAJOR): IsTLS(ssl) is now false, and the
@@ -379,17 +381,19 @@ int test_TLSX_SupportExtensions_bounds(void)
     if (ssl != NULL) {
         ssl->version.major = 0;
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+            &offset), 0);
         ssl->version.major = SSLv3_MAJOR;
         ssl->version.minor = TLSv1_2_MINOR;
     }
 
-    /* TLSX_WriteRequest()'s own leading guard is
+    /* wolfssl_local_TLSX_WriteRequest()'s own leading guard is
      * "!TLSX_SupportExtensions(ssl) || output == NULL": a supported ssl with
      * output == NULL exercises the second operand independently of the
      * ssl == NULL call above. */
     offset = 0;
-    ExpectIntEQ(TLSX_WriteRequest(ssl, NULL, client_hello, &offset), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, NULL, client_hello,
+        &offset), 0);
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
@@ -859,11 +863,11 @@ int test_TLS_hmac_bounds(void)
 
 /* ---------------------------------------------------------------------- */
 /* TLSX_ALPN_GetSize() (reached through the WOLFSSL_TEST_VIS
- * TLSX_GetRequestSize()) - "alpnSz == 0 && extension->data != NULL" is the
- * 16-bit overflow guard on the accumulated ALPN protocol list size. The only
- * producer of a TLSX_APPLICATION_LAYER_PROTOCOL extension is TLSX_UseALPN(),
- * which always supplies a non-NULL ALPN entry before pushing - so
- * extension->data is never NULL while this extension exists, and the second
+ * wolfssl_local_TLSX_GetRequestSize()) - "alpnSz == 0 && extension->data !=
+ * NULL" is the 16-bit overflow guard on the accumulated ALPN protocol list
+ * size. The only producer of a TLSX_APPLICATION_LAYER_PROTOCOL extension is
+ * TLSX_UseALPN(), which always supplies a non-NULL ALPN entry before pushing -
+ * so extension->data is never NULL while this extension exists, and the second
  * operand is true on every real execution that reaches it (which only
  * happens when the first operand is already true, i.e. on overflow).
  * Excluded (family 4: contradicted by TLSX_UseALPN()'s own postcondition);
@@ -893,7 +897,7 @@ int test_TLSX_ALPN_GetSize_overflow(void)
     len = 0;
     ExpectIntEQ(wolfSSL_UseALPN(ssl, (char*)"http/1.1", 8,
                 WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_GetRequestSize(ssl, client_hello, &len), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &len), 0);
 
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -905,7 +909,7 @@ int test_TLSX_ALPN_GetSize_overflow(void)
                     WOLFSSL_SUCCESS);
     }
     len = 0;
-    ExpectIntEQ(TLSX_GetRequestSize(ssl, client_hello, &len),
+    ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &len),
                 WC_NO_ERR_TRACE(LENGTH_ERROR));
 
     wolfSSL_free(ssl);
@@ -921,11 +925,12 @@ int test_TLSX_ALPN_GetSize_overflow(void)
 /* ---------------------------------------------------------------------- */
 /* TLSX_Cookie_GetSize() / TLSX_Cookie_Write() - "msgType == client_hello ||
  * msgType == hello_retry_request", reached through the WOLFSSL_TEST_VIS
- * TLSX_GetRequestSize()/TLSX_WriteRequest() by passing the message type
- * directly: the dispatch inside TLSX_GetSize()/TLSX_Write() only looks at
- * the msgType argument (and, once the extension already exists,
- * extension->resp for the "is this message type getting a response-only
- * extension" skip), not at which top-level wrapper made the call. */
+ * wolfssl_local_TLSX_GetRequestSize()/wolfssl_local_TLSX_WriteRequest() by
+ * passing the message type directly: the dispatch inside
+ * TLSX_GetSize()/TLSX_Write() only looks at the msgType argument (and, once the
+ * extension already exists, extension->resp for the "is this message type
+ * getting a response-only extension" skip), not at which top-level wrapper made
+ * the call. */
 int test_TLSX_Cookie_bounds(void)
 {
 #if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(WOLFSSL_TLS13) &&  defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_WOLFSSL_CLIENT) && \
@@ -947,14 +952,16 @@ int test_TLSX_Cookie_bounds(void)
 
     /* msgType == client_hello: first operand true. isRequest is true for
      * client_hello, so the extension is included regardless of resp. Drives
-     * both TLSX_Cookie_GetSize() (via TLSX_GetRequestSize()) and
-     * TLSX_Cookie_Write() (via TLSX_WriteRequest()) - the two functions have
-     * the same guard at the same relative position, reached the same way. */
+     * both TLSX_Cookie_GetSize() (via wolfssl_local_TLSX_GetRequestSize()) and
+     * TLSX_Cookie_Write() (via wolfssl_local_TLSX_WriteRequest()) - the two
+     * functions have the same guard at the same relative position, reached the
+     * same way. */
     pLen = 0;
-    ExpectIntEQ(TLSX_GetRequestSize(ssl, client_hello, &pLen), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &pLen), 0);
     ExpectTrue(pLen > OPAQUE16_LEN);
     offset = 0;
-    ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+        &offset), 0);
     ExpectTrue(offset > OPAQUE16_LEN);
 
     /* msgType == hello_retry_request: second operand true, first false -
@@ -967,10 +974,12 @@ int test_TLSX_Cookie_bounds(void)
     if (ext != NULL)
         ext->resp = 1;
     pLen = 0;
-    ExpectIntEQ(TLSX_GetRequestSize(ssl, hello_retry_request, &pLen), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, hello_retry_request,
+        &pLen), 0);
     ExpectTrue(pLen > OPAQUE16_LEN);
     offset = 0;
-    ExpectIntEQ(TLSX_WriteRequest(ssl, out, hello_retry_request, &offset), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, hello_retry_request,
+        &offset), 0);
     ExpectTrue(offset > OPAQUE16_LEN);
 
     /* msgType == server_hello: both operands false - independence for the
@@ -978,11 +987,11 @@ int test_TLSX_Cookie_bounds(void)
      * case above (both with resp == 1, so the extension is not skipped
      * before TLSX_Cookie_GetSize()/_Write() run). */
     pLen = 0;
-    ExpectIntEQ(TLSX_GetRequestSize(ssl, server_hello, &pLen),
+    ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, server_hello, &pLen),
                 WC_NO_ERR_TRACE(SANITY_MSG_E));
     offset = 0;
-    ExpectIntEQ(TLSX_WriteRequest(ssl, out, server_hello, &offset),
-                WC_NO_ERR_TRACE(SANITY_MSG_E));
+    ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, server_hello,
+                &offset), WC_NO_ERR_TRACE(SANITY_MSG_E));
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
@@ -1781,7 +1790,7 @@ int test_TLSX_PopulateExtensions_bounds(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL) {
         /* ctx-level Find != NULL: operand 2 false. */
-        ExpectIntEQ(TLSX_UsePointFormat(&ssl->ctx->extensions,
+        ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(&ssl->ctx->extensions,
                     WOLFSSL_EC_PF_UNCOMPRESSED, ssl->ctx->heap),
                     WOLFSSL_SUCCESS);
         ExpectIntEQ(TLSX_PopulateExtensions(ssl, 0), 0);
@@ -2002,7 +2011,7 @@ int test_TLSX_PopulateSupportedGroups_bounds(void)
 /* TLSX_CSR_Parse() (client, TLS 1.3, receiving a CertificateStatus
  * response) and TLSX_CSR2_Parse() / TLSX_CSR_Parse() (server, parsing a
  * status_request(_v2) request from a ClientHello) - reached through the
- * WOLFSSL_TEST_VIS TLSX_Parse(). */
+ * WOLFSSL_TEST_VIS wolfssl_local_TLSX_Parse(). */
 #ifdef TEST_TLS_BOUNDS_CSR_PARSE
 static int test_TLSX_CSR_Parse_fail_after = -1;
 static int test_TLSX_CSR_Parse_alloc_seen = 0;
@@ -2070,7 +2079,8 @@ int test_TLSX_CSR_Parse_bounds(void)
         extLen = 4 + 5;
 
         ssl->ctx->cm = NULL;
-        ExpectIntEQ(TLSX_Parse(ssl, ext, extLen, client_hello, suites), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
+            suites), 0);
         ssl->ctx->cm = origCM;
     }
     wolfSSL_free(ssl);
@@ -2118,8 +2128,8 @@ int test_TLSX_CSR_Parse_bounds(void)
                     test_TLSX_CSR_Parse_fail_realloc), 0);
         test_TLSX_CSR_Parse_alloc_seen = 0;
         test_TLSX_CSR_Parse_fail_after = 0;
-        ExpectIntEQ(TLSX_Parse(ssl, body, bodyLen, certificate, NULL),
-                    WC_NO_ERR_TRACE(MEMORY_ERROR));
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, body, bodyLen, certificate,
+                    NULL), WC_NO_ERR_TRACE(MEMORY_ERROR));
         test_TLSX_CSR_Parse_fail_after = -1;
         (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
 
@@ -2127,8 +2137,8 @@ int test_TLSX_CSR_Parse_bounds(void)
          * BAD_FUNC_ARG before this decision is reached at all - operand 0
          * false, independence from the vector above. */
         ssl->response_idx = 1 + MAX_CHAIN_DEPTH;
-        ExpectIntEQ(TLSX_Parse(ssl, body, bodyLen, certificate, NULL),
-                    WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, body, bodyLen, certificate,
+                    NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ssl->response_idx = 0;
     }
     wolfSSL_free(ssl);
@@ -2179,7 +2189,8 @@ int test_TLSX_CSR2_Parse_bounds(void)
 
         origCM = ssl->ctx->cm;
         ssl->ctx->cm = NULL;
-        ExpectIntEQ(TLSX_Parse(ssl, full, fullLen, client_hello, suites), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, full, fullLen, client_hello,
+            suites), 0);
         ssl->ctx->cm = origCM;
     }
     wolfSSL_free(ssl);
@@ -2192,10 +2203,10 @@ int test_TLSX_CSR2_Parse_bounds(void)
 }
 
 /* ---------------------------------------------------------------------- */
-/* TLSX_WriteRequest() / TLSX_GetRequestSize() - the "ssl->ctx &&
- * ssl->ctx->extensions" merge guard. msgType values other than client_hello
- * and certificate_request skip the whole leading block (including the
- * SSL_CM(ssl) dereference that a NULL ssl->ctx could not survive), landing
+/* wolfssl_local_TLSX_WriteRequest() / wolfssl_local_TLSX_GetRequestSize() - the
+ * "ssl->ctx && ssl->ctx->extensions" merge guard. msgType values other than
+ * client_hello and certificate_request skip the whole leading block (including
+ * the SSL_CM(ssl) dereference that a NULL ssl->ctx could not survive), landing
  * directly on this guard, so ssl->ctx can safely be forced NULL only for
  * such a msgType. */
 int test_TLSX_ext_dispatch_ctx_extensions_bounds(void)
@@ -2219,9 +2230,11 @@ int test_TLSX_ext_dispatch_ctx_extensions_bounds(void)
         savedCtx = ssl->ctx;
         ssl->ctx = NULL;
         len = 0;
-        ExpectIntEQ(TLSX_GetRequestSize(ssl, server_hello, &len), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, server_hello, &len),
+            0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, server_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, server_hello,
+            &offset), 0);
         ssl->ctx = savedCtx;
 
         /* ssl->ctx != NULL, ssl->ctx->extensions == NULL (default): second
@@ -2232,9 +2245,11 @@ int test_TLSX_ext_dispatch_ctx_extensions_bounds(void)
          * reaches this guard at all - server_hello is what actually lands
          * on it, for every vector here. */
         len = 0;
-        ExpectIntEQ(TLSX_GetRequestSize(ssl, server_hello, &len), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, server_hello, &len),
+            0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, server_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, server_hello,
+            &offset), 0);
 
         /* ssl->ctx != NULL, ssl->ctx->extensions != NULL: both true. A
          * renegotiation-info extension with NULL data writes just its
@@ -2254,10 +2269,12 @@ int test_TLSX_ext_dispatch_ctx_extensions_bounds(void)
                 ext->resp = 1;
         }
         len = 0;
-        ExpectIntEQ(TLSX_GetRequestSize(ssl, server_hello, &len), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, server_hello, &len),
+            0);
         ExpectTrue(len > 0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, server_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, server_hello,
+            &offset), 0);
         ExpectTrue(offset > 0);
     }
     wolfSSL_free(ssl);
@@ -2270,13 +2287,14 @@ int test_TLSX_ext_dispatch_ctx_extensions_bounds(void)
 }
 
 /* ---------------------------------------------------------------------- */
-/* TLSX_WriteRequest()'s and TLSX_GetRequestSize()'s extended-master-secret
- * tails - both "msgType == client_hello && ssl->options.haveEMS &&
- * (!IsAtLeastTLSv1_3(ssl->version) || ssl->options.downgrade)" - only the
- * second operand (haveEMS) is open on each; the worklist's ":1" suffix. The
- * first (msgType) and third (version/downgrade) already have pairs
- * elsewhere. Both tails sit after the HAVE_ECH branch merges back together,
- * so client_hello reaches them the same way in either function. */
+/* wolfssl_local_TLSX_WriteRequest()'s and wolfssl_local_TLSX_GetRequestSize()'s
+ * extended-master-secret tails - both "msgType == client_hello &&
+ * ssl->options.haveEMS && (!IsAtLeastTLSv1_3(ssl->version) ||
+ * ssl->options.downgrade)" - only the second operand (haveEMS) is open on each;
+ * the worklist's ":1" suffix. The first (msgType) and third (version/downgrade)
+ * already have pairs elsewhere. Both tails sit after the HAVE_ECH branch merges
+ * back together, so client_hello reaches them the same way in either
+ * function. */
 int test_TLSX_WriteRequest_ems_bounds(void)
 {
 #if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_EXTENDED_MASTER) &&  !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12) && \
@@ -2295,18 +2313,22 @@ int test_TLSX_WriteRequest_ems_bounds(void)
          * here): second operand false. */
         ssl->options.haveEMS = 0;
         len = 0;
-        ExpectIntEQ(TLSX_GetRequestSize(ssl, client_hello, &len), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &len),
+            0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+            &offset), 0);
 
         /* haveEMS == 1: second operand true - independence for the second
          * operand, first and third held at the same values as above. */
         ssl->options.haveEMS = 1;
         len = 0;
-        ExpectIntEQ(TLSX_GetRequestSize(ssl, client_hello, &len), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &len),
+            0);
         ExpectTrue(len >= HELLO_EXT_SZ);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+            &offset), 0);
         ExpectTrue(offset > 0);
     }
     wolfSSL_free(ssl);
@@ -2319,7 +2341,94 @@ int test_TLSX_WriteRequest_ems_bounds(void)
 }
 
 /* ---------------------------------------------------------------------- */
-/* TLSX_WriteRequest()'s trailing length-prefix guard -
+/* wolfssl_local_TLSX_GetRequestSize() must either refuse an extension block
+ * that cannot fit the 16-bit length or report a size covering every extension
+ * byte. */
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_EXTENDED_MASTER) && \
+    defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_TLS_EXTENSIONS)
+static int test_request_size_with_ticket(WOLFSSL* ssl, byte* data, word32 sz,
+    word32* len)
+{
+    SessionTicket* ticket;
+    int ret;
+
+    ticket = wolfssl_local_TLSX_SessionTicket_Create(0, data, (word16)sz,
+        ssl->heap);
+    if (ticket == NULL)
+        return MEMORY_E;
+    ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions, ticket,
+        ssl->heap);
+    if (ret != WOLFSSL_SUCCESS) {
+        wolfssl_local_TLSX_SessionTicket_Free(ticket, ssl->heap);
+        return ret;
+    }
+    *len = 0;
+    return wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, len);
+}
+#endif
+
+int test_TLSX_GetRequestSize_total_bounds(void)
+{
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_EXTENDED_MASTER) && \
+    defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_TLS_EXTENSIONS)
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    byte* data = NULL;
+    word32 len = 0;
+    word32 maxLen = 0;
+    word32 edge = 0;
+    word32 sz;
+    int refused = 0;
+    int ret;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectNotNull(data = (byte*)XMALLOC(WOLFSSL_MAX_16BIT, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (data != NULL)
+        XMEMSET(data, 0, WOLFSSL_MAX_16BIT);
+    if (ssl != NULL)
+        ssl->options.haveEMS = 1;
+
+    /* The rest of the block is a fixed size, so find the largest ticket that
+     * fits and step a byte at a time across it. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_request_size_with_ticket(ssl, data, 32, &len), 0);
+        ExpectIntGT(len, 32);
+        edge = WOLFSSL_MAX_16BIT - (len - 32);
+    }
+    for (sz = edge - 16; EXPECT_SUCCESS() && sz <= edge + 16 &&
+            sz <= WOLFSSL_MAX_16BIT; sz++) {
+        ret = test_request_size_with_ticket(ssl, data, sz, &len);
+        if (ret == 0) {
+            ExpectIntGT(len, sz);
+            if (len > maxLen)
+                maxLen = len;
+        }
+        else {
+            ExpectIntEQ(ret, WC_NO_ERR_TRACE(BUFFER_E));
+            refused = 1;
+        }
+    }
+    /* The largest block that fits the 16-bit length is still accepted. */
+    ExpectIntEQ(maxLen, WOLFSSL_MAX_16BIT);
+    ExpectIntEQ(refused, 1);
+
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* ---------------------------------------------------------------------- */
+/* wolfssl_local_TLSX_WriteRequest()'s trailing length-prefix guard -
  * "offset > OPAQUE16_LEN || msgType != client_hello". */
 int test_TLSX_WriteRequest_length_prefix_bounds(void)
 {
@@ -2344,8 +2453,8 @@ int test_TLSX_WriteRequest_length_prefix_bounds(void)
         ssl->options.haveEMS = 0;
         TLSX_Remove(&ssl->extensions, TLSX_RENEGOTIATION_INFO, ssl->heap);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset),
-                    0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+                    &offset), 0);
         ExpectIntEQ(offset, OPAQUE16_LEN);
 
         /* offset == OPAQUE16_LEN, msgType == certificate_request: second
@@ -2353,8 +2462,8 @@ int test_TLSX_WriteRequest_length_prefix_bounds(void)
          * operand. */
         offset = 0;
 #if defined(WOLFSSL_TLS13) && !defined(NO_CERTS)
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, certificate_request, &offset),
-                    0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out,
+                    certificate_request, &offset), 0);
 #endif
 
         /* offset > OPAQUE16_LEN, msgType == client_hello: first operand
@@ -2364,7 +2473,8 @@ int test_TLSX_WriteRequest_length_prefix_bounds(void)
         ExpectIntEQ(TLSX_Push(&ssl->extensions, TLSX_RENEGOTIATION_INFO,
                     NULL, ssl->heap), 0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+            &offset), 0);
         ExpectTrue(offset > OPAQUE16_LEN);
     }
     wolfSSL_free(ssl);
@@ -2378,8 +2488,8 @@ int test_TLSX_WriteRequest_length_prefix_bounds(void)
 
 /* ---------------------------------------------------------------------- */
 /* TLSX_WriteResponse() - "TLSX_SupportExtensions(ssl) && output" (its own
- * independence pair, separate from TLSX_WriteRequest()'s call to the same
- * predicate) and the extended-master-secret tail
+ * independence pair, separate from wolfssl_local_TLSX_WriteRequest()'s call to
+ * the same predicate) and the extended-master-secret tail
  * "ssl->options.haveEMS && msgType == server_hello &&
  *  !IsAtLeastTLSv1_3(ssl->version)" (operands 1 and 2; operand 0 already
  * has a pair elsewhere). TLSX_GetResponseSize() has the identical EMS tail
@@ -2459,10 +2569,10 @@ int test_TLSX_WriteResponse_bounds(void)
  * TLSX_EncryptThenMac_GetSize()/_Write(), TLSX_ClientCertificateType_GetSize()/
  * _Write() and TLSX_ServerCertificateType_GetSize()/_Write() - all static-
  * in-file, reached only through the generic TLSX_GetSize()/TLSX_Write()
- * dispatch inside the WOLFSSL_TEST_VIS TLSX_GetRequestSize()/
- * TLSX_WriteRequest(). Those two only use msgType to decide which top-level
- * semaphore bits to set before the dispatch; the dispatch itself passes
- * msgType straight through to each extension's own handler regardless of
+ * dispatch inside the WOLFSSL_TEST_VIS wolfssl_local_TLSX_GetRequestSize()/
+ * wolfssl_local_TLSX_WriteRequest(). Those two only use msgType to decide which
+ * top-level semaphore bits to set before the dispatch; the dispatch itself
+ * passes msgType straight through to each extension's own handler regardless of
  * which wrapper made the call (see test_TLSX_Cookie_bounds() above for the
  * same pattern). One ssl populated with all four extensions and driven
  * through client_hello/server_hello/hello_retry_request/encrypted_extensions
@@ -2537,10 +2647,11 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
              * client_hello)" branch (not part of any open condition here);
              * EncryptThenMac's "msgType != client_hello" operand false. */
             len = 0;
-            ExpectIntEQ(TLSX_GetRequestSize(ssl, client_hello, &len), 0);
+            ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, client_hello,
+                &len), 0);
             offset = 0;
-            ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset),
-                        0);
+            ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+                        &offset), 0);
 
             /* msgType == server_hello: SupportedVersions/
              * ClientCertificateType/ServerCertificateType operand 0 true;
@@ -2550,10 +2661,11 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
             if (cctExt != NULL) cctExt->resp = 1;
             if (sctExt != NULL) sctExt->resp = 1;
             len = 0;
-            ExpectIntEQ(TLSX_GetRequestSize(ssl, server_hello, &len), 0);
+            ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, server_hello,
+                &len), 0);
             offset = 0;
-            ExpectIntEQ(TLSX_WriteRequest(ssl, out, server_hello, &offset),
-                        0);
+            ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, server_hello,
+                        &offset), 0);
             if (cctExt != NULL) cctExt->resp = 0;
             if (sctExt != NULL) sctExt->resp = 0;
 
@@ -2563,11 +2675,13 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
              * ClientCertificateType/ServerCertificateType left resp == 0
              * (skipped) for exactly the reason in the comment above. */
             len = 0;
-            ExpectIntEQ(TLSX_GetRequestSize(ssl, hello_retry_request, &len),
+            ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl,
+                        hello_retry_request, &len),
                         WC_NO_ERR_TRACE(SANITY_MSG_E));
             offset = 0;
-            ExpectIntEQ(TLSX_WriteRequest(ssl, out, hello_retry_request,
-                        &offset), WC_NO_ERR_TRACE(SANITY_MSG_E));
+            ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out,
+                        hello_retry_request, &offset),
+                        WC_NO_ERR_TRACE(SANITY_MSG_E));
             if (svExt != NULL) svExt->resp = 0;
             if (etmExt != NULL) etmExt->resp = 0;
         }
@@ -2583,10 +2697,11 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
             if (sctExt != NULL) sctExt->resp = 1;
         }
         len = 0;
-        ExpectIntEQ(TLSX_GetRequestSize(ssl, encrypted_extensions, &len), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, encrypted_extensions,
+            &len), 0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, encrypted_extensions,
-                    &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out,
+                    encrypted_extensions, &offset), 0);
     }
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -2606,8 +2721,8 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
      * ServerCertificateType's TLSX_GetSize() case does not clamp the
      * SANITY_MSG_E their GetSize() returns here (unlike TLSX_Write()'s
      * case, which returns a word16 that is always 0 in this branch) before
-     * folding it into the running total, so TLSX_GetRequestSize() itself
-     * comes back BUFFER_E rather than SANITY_MSG_E - a preexisting
+     * folding it into the running total, so wolfssl_local_TLSX_GetRequestSize()
+     * itself comes back BUFFER_E rather than SANITY_MSG_E - a preexisting
      * TLSX_GetSize() quirk, not the thing under test, and not asserted on
      * beyond "some error". */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
@@ -2624,11 +2739,12 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
         if (ext != NULL)
             ext->resp = 1;
         len = 0;
-        ExpectIntEQ(TLSX_GetRequestSize(ssl, encrypted_extensions, &len),
-                    WC_NO_ERR_TRACE(SANITY_MSG_E));
+        ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, encrypted_extensions,
+                    &len), WC_NO_ERR_TRACE(SANITY_MSG_E));
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, encrypted_extensions,
-                    &offset), WC_NO_ERR_TRACE(SANITY_MSG_E));
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out,
+                    encrypted_extensions, &offset),
+                    WC_NO_ERR_TRACE(SANITY_MSG_E));
     }
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -2647,10 +2763,11 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
         if (ext != NULL)
             ext->resp = 1;
         len = 0;
-        ExpectIntNE(TLSX_GetRequestSize(ssl, hello_retry_request, &len), 0);
+        ExpectIntNE(wolfssl_local_TLSX_GetRequestSize(ssl, hello_retry_request,
+            &len), 0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, hello_retry_request,
-                    &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out,
+                    hello_retry_request, &offset), 0);
     }
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -2669,10 +2786,11 @@ int test_TLSX_ext_msgtype_dispatch_bounds(void)
         if (ext != NULL)
             ext->resp = 1;
         len = 0;
-        ExpectIntNE(TLSX_GetRequestSize(ssl, hello_retry_request, &len), 0);
+        ExpectIntNE(wolfssl_local_TLSX_GetRequestSize(ssl, hello_retry_request,
+            &len), 0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, hello_retry_request,
-                    &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out,
+                    hello_retry_request, &offset), 0);
     }
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -2718,7 +2836,8 @@ int test_TLSX_SecureRenegotiation_Write_bounds(void)
         ExpectIntEQ(TLSX_Push(&ssl->extensions, TLSX_RENEGOTIATION_INFO,
                     NULL, ssl->heap), 0);
         offset = 0;
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+            &offset), 0);
         ExpectIntEQ(offset, OPAQUE16_LEN + HELLO_EXT_TYPE_SZ + OPAQUE16_LEN +
                     OPAQUE8_LEN);
     }
@@ -2743,8 +2862,8 @@ int test_TLSX_SecureRenegotiation_Write_bounds(void)
             data->enabled = 1;
             data->verifySet = 1;
             offset = 0;
-            ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset),
-                        0);
+            ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+                        &offset), 0);
             ExpectIntEQ(offset, OPAQUE16_LEN + HELLO_EXT_TYPE_SZ +
                         OPAQUE16_LEN + OPAQUE8_LEN + TLS_FINISHED_SZ);
         }
@@ -2773,8 +2892,8 @@ int test_TLSX_SecureRenegotiation_Write_bounds(void)
  * reach WOLFSSL_TICKET_RET_REJECT; every REJECT return in DoDecryptTicket()
  * is a distinct, earlier guard). TLSX_SessionTicket_Parse() then falls to
  * its own "else if (ret < 0)" tail, leaving ret untouched, so the negative
- * value propagates out of TLSX_Parse() and fails the handshake - a real,
- * protocol-level row, not a callee postcondition that collapses it into
+ * value propagates out of wolfssl_local_TLSX_Parse() and fails the handshake -
+ * a real, protocol-level row, not a callee postcondition that collapses it into
  * REJECT. So: covered, not excluded. */
 #ifdef TEST_TLS_BOUNDS_SESSION_TICKET_FF
 TEST_TLS_BOUNDS_UNUSED

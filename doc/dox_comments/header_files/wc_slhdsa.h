@@ -988,6 +988,8 @@ int wc_SlhDsaKey_SigSizeFromParam(enum SlhDsaParam param);
     \return BAD_FUNC_ARG if input, inOutIdx, or key is NULL, or inSz is 0.
     \return ASN_PARSE_E if the DER cannot be parsed as an SLH-DSA private
     key (malformed input, wrong key size, or trailing-field violation).
+    \return PUBLIC_KEY_E if the publicKey field does not match the public
+    key inside the private key.
     \return NOT_COMPILED_IN if the OID names an SLH-DSA variant that is not
     built into this library.
 

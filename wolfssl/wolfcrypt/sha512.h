@@ -194,7 +194,11 @@ struct wc_Sha512 {
     wolfssl_KCAPI_Hash kcapi;
 #endif
 #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* SHA-512 objects hash on the SE05x unless useSWCrypt is set, which the
+     * Hash DRBG does to keep its state off the bus.  SHA-384 always uses the
+     * SE05x. */
     SE050_HASH_Context se050Ctx;
+    byte   useSWCrypt; /* Use SW hash instead of SE050 */
 #endif
 #if defined(WOLFSSL_HASH_KEEP)
     byte*  msg;

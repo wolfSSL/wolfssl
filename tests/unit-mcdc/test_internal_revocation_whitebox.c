@@ -114,6 +114,26 @@ static int mcdc_CheckCertCRL_ex(WOLFSSL_CERT_MANAGER* cm, byte* issuerHash,
 }
 #endif
 
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+#define WB_STATUS_MULTI
+static int wb_status_calls;
+static int wb_leaf_status;
+static int wb_chain_status;
+
+/* A responder with independent verdicts for the leaf and its issuer. */
+static int wb_check_request(WOLFSSL_OCSP* ocsp, OcspRequest* req,
+                            WOLFSSL_BUFFER_INFO* response, WOLFSSL* ssl)
+{
+    (void)ocsp;
+    (void)ssl;
+    if (req == NULL || response == NULL)
+        return BAD_FUNC_ARG;
+    return wb_status_calls++ == 0 ? wb_leaf_status : wb_chain_status;
+}
+#define CheckOcspRequest wb_check_request
+#endif
+
 /* Redirect internal.c's calls to the fakes. These are defined in ocsp.c and
  * crl.c, not here, so nothing is redefined -- only this driver's view of what
  * internal.c calls. */
@@ -130,6 +150,121 @@ static int mcdc_CheckCertCRL_ex(WOLFSSL_CERT_MANAGER* cm, byte* issuerHash,
 #include <src/internal.c>
 
 static int g_checks;
+
+#ifdef WB_STATUS_MULTI
+static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    WOLFSSL_CERT_MANAGER* cm = ctx->cm;
+    WOLFSSL_OCSP* stapling = cm->ocsp_stapling;
+    OcspRequest cached;
+    OcspRequest* request;
+    DerBuffer der;
+    buffer response;
+    byte data = 0;
+    int mode, cachedRequest, own, failed = 0;
+
+    XMEMSET(&cached, 0, sizeof(cached));
+    XMEMSET(&der, 0, sizeof(der));
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->buffers.certificate = &der;
+    request = &cached;
+    for (mode = 0; mode < 3; mode++) {
+        response.buffer = &data;
+        response.length = 1;
+        if (CreateOcspResponse(mode == 0 ? NULL : ssl,
+                mode == 1 ? NULL : &request, mode == 2 ? NULL : &response) !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG) || request != &cached ||
+                (mode != 2 && (response.buffer != NULL ||
+                               response.length != 0)))
+            failed = 1;
+    }
+    for (mode = 0; mode < 5; mode++) {
+        /* Missing manager, disabled stapling, absent responder, and the two
+         * representations of an empty certificate. */
+        ctx->cm = mode == 0 ? NULL : cm;
+        cm->ocspStaplingEnabled = mode != 1;
+        cm->ocsp_stapling = mode == 2 ? NULL : stapling;
+        der.buffer = mode == 3 ? NULL : &data;
+        der.length = mode == 3 ? 1 : 0;
+        for (cachedRequest = 0; cachedRequest <= 1; cachedRequest++) {
+            for (own = 0; own <= 1; own++) {
+                int calls = mode >= 3 && cachedRequest && !own;
+                request = cachedRequest ? &cached : NULL;
+                ssl->buffers.weOwnCert = (byte)own;
+                wb_status_calls = wb_leaf_status = 0;
+                response.buffer = &data;
+                response.length = 1;
+                if (CreateOcspResponse(ssl, &request, &response) != 0 ||
+                        request != (cachedRequest ? &cached : NULL) ||
+                        response.buffer != NULL || response.length != 0 ||
+                        wb_status_calls != calls)
+                    failed = 1;
+            }
+        }
+    }
+    ctx->cm = cm;
+    cm->ocspStaplingEnabled = 1;
+    cm->ocsp_stapling = stapling;
+    return failed;
+}
+
+static int wb_stapling_verdicts(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        int answer, leaf, issuer, continueAfterLeaf;
+    } rows[] = {
+        { 0, 0, 0, 1 },
+        { WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN), 0, 0, 1 },
+        { WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL), 0, 0, 1 },
+        { WC_NO_ERR_TRACE(OCSP_NO_URL), 0, 0, 1 },
+        { WC_NO_ERR_TRACE(HTTP_TIMEOUT), WC_NO_ERR_TRACE(HTTP_TIMEOUT), 0, 0 },
+        { WC_NO_ERR_TRACE(OCSP_INVALID_STATUS),
+          WC_NO_ERR_TRACE(OCSP_INVALID_STATUS), 0, 0 },
+        { WC_NO_ERR_TRACE(OCSP_CERT_REVOKED),
+          WC_NO_ERR_TRACE(OCSP_CERT_REVOKED),
+          WC_NO_ERR_TRACE(OCSP_CERT_REVOKED), 0 },
+        { WC_NO_ERR_TRACE(MEMORY_E), WC_NO_ERR_TRACE(MEMORY_E),
+          WC_NO_ERR_TRACE(MEMORY_E), 0 },
+        { WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E), 0, 0, 0 },
+        { WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), 0, 0, 0 }
+    };
+    OcspRequest leaf, issuer;
+    size_t i;
+    int which, ret, expected, failed = 0;
+
+    if (wolfSSL_CTX_EnableOCSPStapling(ctx) != WOLFSSL_SUCCESS)
+        return 1;
+    if (wb_response_inputs(ssl, ctx))
+        return 1;
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
+    XMEMSET(&leaf, 0, sizeof(leaf));
+    XMEMSET(&issuer, 0, sizeof(issuer));
+    ctx->certOcspRequest = &leaf;
+    ctx->chainOcspRequest[0] = &issuer;
+
+    for (which = 0; which < 2; which++) {
+        for (i = 0; i < XELEM_CNT(rows); i++) {
+            wb_leaf_status = which == 0 ? rows[i].answer : 0;
+            wb_chain_status = which == 1 ? rows[i].answer : 0;
+            wb_status_calls = 0;
+            ret = SendCertificateStatus(ssl);
+            expected = which == 0 ? rows[i].leaf : rows[i].issuer;
+            if (ret != expected ||
+                wb_status_calls != (which || rows[i].continueAfterLeaf ? 2 : 1)) {
+                printf("stapling verdict %d at depth %d returned %d (%d calls)\n",
+                       rows[i].answer, which, ret, wb_status_calls);
+                failed = 1;
+            }
+        }
+    }
+    ctx->certOcspRequest = NULL;
+    ctx->chainOcspRequest[0] = NULL;
+    return failed;
+}
+#endif
 
 int main(void)
 {
@@ -177,6 +312,10 @@ int main(void)
         goto done;
     }
 
+#ifdef WB_STATUS_MULTI
+    if (wb_stapling_verdicts(ssl, ctx))
+        puts("stapling verdicts: done (with failures)");
+#endif
     for (side = 0; side < 2; side++) {
     for (statusReq = 0; statusReq < 2; statusReq++) {
     for (mustStaple = 0; mustStaple < 2; mustStaple++) {

@@ -213,6 +213,17 @@ int test_wc_Sha512Copy(void)
         "\x36\xba\x3c\x23\xa3\xfe\xeb\xbd"
         "\x45\x4d\x44\x23\x64\x3c\xe8\x0e"
         "\x2a\x9a\xc9\x4f\xa5\x4c\xa4\x9f");
+#ifdef DIGEST_GENERIC_COPY
+    DIGEST_SELF_COPY_TEST(wc_Sha512, Sha512, SHA512,
+        "\xdd\xaf\x35\xa1\x93\x61\x7a\xba"
+        "\xcc\x41\x73\x49\xae\x20\x41\x31"
+        "\x12\xe6\xfa\x4e\x89\xa9\x7e\xa2"
+        "\x0a\x9e\xee\xe6\x4b\x55\xd3\x9a"
+        "\x21\x92\x99\x2a\x27\x4f\xc1\xa8"
+        "\x36\xba\x3c\x23\xa3\xfe\xeb\xbd"
+        "\x45\x4d\x44\x23\x64\x3c\xe8\x0e"
+        "\x2a\x9a\xc9\x4f\xa5\x4c\xa4\x9f");
+#endif
 #endif
     return EXPECT_RESULT();
 }
@@ -884,6 +895,110 @@ int test_wc_Sha384Copy(void)
         "\x1a\x8b\x60\x5a\x43\xff\x5b\xed"
         "\x80\x86\x07\x2b\xa1\xe7\xcc\x23"
         "\x58\xba\xec\xa1\x34\xc8\x25\xa7");
+#ifdef DIGEST_GENERIC_COPY
+    DIGEST_SELF_COPY_TEST(wc_Sha384, Sha384, SHA384,
+        "\xcb\x00\x75\x3f\x45\xa3\x5e\x8b"
+        "\xb5\xa0\x3d\x69\x9a\xc6\x50\x07"
+        "\x27\x2c\x32\xab\x0e\xde\xd1\x63"
+        "\x1a\x8b\x60\x5a\x43\xff\x5b\xed"
+        "\x80\x86\x07\x2b\xa1\xe7\xcc\x23"
+        "\x58\xba\xec\xa1\x34\xc8\x25\xa7");
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_SHA512) && defined(WOLFSSL_SMALL_STACK_CACHE) && \
+    defined(WOLFSSL_HASH_KEEP) && defined(USE_WOLFSSL_MEMORY) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(XMALLOC_USER) && \
+    !defined(XMALLOC_OVERRIDE) && !defined(HAVE_IO_POOL) && \
+    !defined(WOLFSSL_TELIT_M2MB) && defined(DIGEST_GENERIC_COPY) && \
+    !defined(WC_SHA2_NO_SMALL_STACK)
+#define TEST_SHA512_COPY_ALLOC_FAIL
+
+static wolfSSL_Malloc_cb sha512_copy_prev_malloc = NULL;
+static wolfSSL_Free_cb sha512_copy_prev_free = NULL;
+static int sha512_copy_mallocs = 0;
+static int sha512_copy_frees = 0;
+static int sha512_copy_fail_at = 0;
+
+static void* sha512_copy_malloc(size_t size)
+{
+    if (++sha512_copy_mallocs == sha512_copy_fail_at)
+        return NULL;
+    if (sha512_copy_prev_malloc != NULL)
+        return sha512_copy_prev_malloc(size);
+    return malloc(size);
+}
+
+static void sha512_copy_free(void* ptr)
+{
+    if (ptr != NULL)
+        sha512_copy_frees++;
+    if (sha512_copy_prev_free != NULL)
+        sha512_copy_prev_free(ptr);
+    else
+        free(ptr);
+}
+
+/* Copy allocates dst->W and then dst->msg. When the second allocation fails
+ * the first must be released, not leaked. */
+static int test_sha512_copy_alloc_fail(int (*initFn)(wc_Sha512*),
+    int (*growFn)(wc_Sha512*, const byte*, int),
+    int (*copyFn)(wc_Sha512*, wc_Sha512*), void (*freeFn)(wc_Sha512*))
+{
+    EXPECT_DECLS;
+    wc_Sha512 src;
+    wc_Sha512 dst;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int swapped = 0;
+
+    XMEMSET(&src, 0, sizeof(src));
+    XMEMSET(&dst, 0, sizeof(dst));
+    ExpectIntEQ(initFn(&src), 0);
+    ExpectIntEQ(growFn(&src, (const byte*)"abc", 3), 0);
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&sha512_copy_prev_malloc,
+        &sha512_copy_prev_free, &prevR), 0);
+    if (EXPECT_SUCCESS()) {
+        sha512_copy_mallocs = 0;
+        sha512_copy_frees = 0;
+        sha512_copy_fail_at = 2;
+        ExpectIntEQ(wolfSSL_SetAllocators(sha512_copy_malloc,
+            sha512_copy_free, prevR), 0);
+        swapped = EXPECT_SUCCESS();
+    }
+    ExpectIntEQ(copyFn(&src, &dst), WC_NO_ERR_TRACE(MEMORY_E));
+    if (swapped) {
+        (void)wolfSSL_SetAllocators(sha512_copy_prev_malloc,
+            sha512_copy_prev_free, prevR);
+    }
+    ExpectIntEQ(sha512_copy_mallocs, 2);
+    ExpectIntEQ(sha512_copy_frees, 1);
+
+    freeFn(&dst);
+    freeFn(&src);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_wc_Sha512Copy_AllocFail(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SHA512_COPY_ALLOC_FAIL
+    ExpectIntEQ(test_sha512_copy_alloc_fail(wc_InitSha512, wc_Sha512_Grow,
+        wc_Sha512Copy, wc_Sha512Free), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_Sha384Copy_AllocFail(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SHA512_COPY_ALLOC_FAIL) && defined(WOLFSSL_SHA384)
+    ExpectIntEQ(test_sha512_copy_alloc_fail(wc_InitSha384, wc_Sha384_Grow,
+        wc_Sha384Copy, wc_Sha384Free), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }

@@ -144,6 +144,9 @@ int test_wolfSSL_EVP_PKEY_id(void)
 
     ExpectIntEQ(wolfSSL_EVP_PKEY_id(pkey), EVP_PKEY_RSA);
 
+    ExpectIntEQ(EVP_PKEY_RSA_PSS, NID_rsassaPss);
+    ExpectIntNE(EVP_PKEY_RSA_PSS, EVP_PKEY_RSA);
+
     EVP_PKEY_free(pkey);
 #endif
     return EXPECT_RESULT();
@@ -508,6 +511,24 @@ int test_wolfSSL_EVP_PKEY_new_mac_key(void)
     ExpectIntEQ((int)checkPwSz, 0);
     wolfSSL_EVP_PKEY_free(key);
     key = NULL;
+
+    /* EVP_PKEY_new_raw_private_key accepts HMAC keys too. */
+    ExpectNotNull(key = wolfSSL_EVP_PKEY_new_raw_private_key(EVP_PKEY_HMAC,
+        NULL, pw, (size_t)pwSz));
+    ExpectIntEQ(EVP_PKEY_id(key), EVP_PKEY_HMAC);
+    checkPw = NULL;
+    checkPwSz = 0;
+    ExpectNotNull(checkPw = wolfSSL_EVP_PKEY_get0_hmac(key, &checkPwSz));
+    ExpectIntEQ((int)checkPwSz, pwSz);
+    ExpectIntEQ(XMEMCMP(checkPw, pw, pwSz), 0);
+    wolfSSL_EVP_PKEY_free(key);
+    key = NULL;
+
+    ExpectNotNull(key = wolfSSL_EVP_PKEY_new_raw_private_key(EVP_PKEY_HMAC,
+        NULL, NULL, 0));
+    ExpectIntEQ(key->pkey_sz, 0);
+    wolfSSL_EVP_PKEY_free(key);
+    key = NULL;
 #endif /* OPENSSL_EXTRA */
     return EXPECT_RESULT();
 }
@@ -811,6 +832,540 @@ int test_EVP_PKEY_cmp(void)
 
     (void)in;
 #endif
+    return EXPECT_RESULT();
+}
+
+/* i2d_PrivateKey()/i2d_PUBKEY() need the DER encoders. */
+#if defined(OPENSSL_EXTRA) && !defined(NO_ASN) && !defined(NO_PWDBASED) && \
+    ((!defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048)) || \
+     (defined(HAVE_ECC) && defined(USE_CERT_BUFFERS_256)))
+    #define TEST_EVP_PKEY_DUP_I2D
+#endif
+
+#ifdef TEST_EVP_PKEY_DUP_I2D
+/* Check dup is a distinct key with identical encoding, usable after src is
+ * freed. */
+static int test_EVP_PKEY_dup_check(EVP_PKEY** src, int id, int priv)
+{
+    EXPECT_DECLS;
+    EVP_PKEY* dup = NULL;
+    unsigned char* srcDer = NULL;
+    unsigned char* dupDer = NULL;
+    int srcSz = 0;
+    int dupSz = 0;
+
+    ERR_clear_error();
+    ExpectNotNull(dup = EVP_PKEY_dup(*src));
+    /* A successful dup must not leave anything on the error queue. */
+    ExpectIntEQ(ERR_peek_error(), 0);
+    ExpectPtrNE(dup, *src);
+    ExpectIntEQ(EVP_PKEY_id(dup), id);
+    if (priv) {
+        ExpectIntGT(srcSz = i2d_PrivateKey(*src, &srcDer), 0);
+    }
+    else {
+        ExpectIntGT(srcSz = i2d_PUBKEY(*src, &srcDer), 0);
+    }
+    EVP_PKEY_free(*src);
+    *src = NULL;
+    if (priv) {
+        ExpectIntGT(dupSz = i2d_PrivateKey(dup, &dupDer), 0);
+    }
+    else {
+        ExpectIntGT(dupSz = i2d_PUBKEY(dup, &dupDer), 0);
+    }
+    ExpectIntEQ(srcSz, dupSz);
+    ExpectIntEQ(XMEMCMP(srcDer, dupDer, (size_t)srcSz), 0);
+#ifndef NO_RSA
+    if (id == EVP_PKEY_RSA) {
+        ExpectNotNull(EVP_PKEY_get0_RSA(dup));
+    }
+#endif
+#ifdef HAVE_ECC
+    if (id == EVP_PKEY_EC) {
+        ExpectNotNull(EVP_PKEY_get0_EC_KEY(dup));
+    }
+#endif
+    XFREE(srcDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(dupDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    EVP_PKEY_free(dup);
+
+    return EXPECT_RESULT();
+}
+#endif /* TEST_EVP_PKEY_DUP_I2D */
+
+/* d2i_evp_pkey() only knows DSA and DH in these builds. */
+#if defined(OPENSSL_EXTRA) && !defined(NO_DSA) && \
+    defined(USE_CERT_BUFFERS_2048) && (defined(WOLFSSL_QT) || \
+    defined(OPENSSL_ALL) || defined(WOLFSSL_OPENSSH))
+    #define TEST_EVP_PKEY_DUP_DSA
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(NO_DH) && \
+    defined(USE_CERT_BUFFERS_2048) && (defined(WOLFSSL_QT) || \
+    defined(OPENSSL_ALL) || defined(WOLFSSL_OPENSSH)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+    #define TEST_EVP_PKEY_DUP_DH
+#endif
+
+/* Key types EVP_PKEY_new_raw_*_key() supports in these builds. */
+#if defined(OPENSSL_EXTRA) && ((defined(HAVE_ED25519) && \
+    defined(HAVE_ED25519_KEY_IMPORT)) || (defined(HAVE_ED448) && \
+    defined(HAVE_ED448_KEY_IMPORT)) || defined(HAVE_CURVE25519) || \
+    defined(HAVE_CURVE448))
+    #define TEST_EVP_PKEY_DUP_RAW
+#endif
+
+/* X509_get_pubkey() re-encodes ML-DSA keys as an SPKI in these builds. */
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_HAVE_MLDSA) && \
+    defined(WOLFSSL_MLDSA_PUBLIC_KEY) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+    defined(WC_ENABLE_ASYM_KEY_EXPORT) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    #define TEST_EVP_PKEY_DUP_MLDSA_CERT
+#endif
+
+#if defined(TEST_EVP_PKEY_DUP_DSA) || defined(TEST_EVP_PKEY_DUP_DH) || \
+    defined(TEST_EVP_PKEY_DUP_RAW) || defined(TEST_EVP_PKEY_DUP_MLDSA_CERT)
+/* Check dup carries the same cached key data in the same format and the same
+ * private/public state, and that it left the error queue clean. */
+static int test_EVP_PKEY_dup_data_check(EVP_PKEY* src, int id, int priv)
+{
+    EXPECT_DECLS;
+    EVP_PKEY* dup = NULL;
+
+    ERR_clear_error();
+    ExpectNotNull(dup = EVP_PKEY_dup(src));
+    /* A successful dup must not leave anything on the error queue. */
+    ExpectIntEQ(ERR_peek_error(), 0);
+    ExpectPtrNE(dup, src);
+    ExpectIntEQ(EVP_PKEY_id(dup), id);
+    ExpectIntEQ(dup->isPriv, priv);
+    ExpectIntEQ(dup->isRaw, src->isRaw);
+    ExpectIntEQ(dup->pkey_sz, src->pkey_sz);
+    ExpectIntEQ(XMEMCMP(dup->pkey.ptr, src->pkey.ptr, (size_t)src->pkey_sz),
+        0);
+
+    EVP_PKEY_free(dup);
+
+    return EXPECT_RESULT();
+}
+#endif /* TEST_EVP_PKEY_DUP_DSA || TEST_EVP_PKEY_DUP_DH ||
+        * TEST_EVP_PKEY_DUP_RAW || TEST_EVP_PKEY_DUP_MLDSA_CERT */
+
+#ifdef TEST_EVP_PKEY_DUP_RAW
+/* Dup a raw key and, when hdr is given, the same key wrapped in DER. Both
+ * are close in length, so dup has to go by the stored format. */
+static int test_EVP_PKEY_dup_raw_check(int id, int priv,
+    const unsigned char* raw, size_t rawSz, const unsigned char* hdr,
+    size_t hdrSz)
+{
+    EXPECT_DECLS;
+    EVP_PKEY* key = NULL;
+    unsigned char der[80];
+    const unsigned char* p = der;
+
+    if (priv) {
+        ExpectNotNull(key = EVP_PKEY_new_raw_private_key(id, NULL, raw,
+            rawSz));
+    }
+    else {
+        ExpectNotNull(key = EVP_PKEY_new_raw_public_key(id, NULL, raw,
+            rawSz));
+    }
+    ExpectIntEQ(key->isRaw, 1);
+    ExpectIntEQ(key->pkey_sz, (int)rawSz);
+    ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, id, priv), TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    if (hdr != NULL) {
+        ExpectIntLE(hdrSz + rawSz, sizeof(der));
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(der, hdr, hdrSz);
+            XMEMCPY(der + hdrSz, raw, rawSz);
+        }
+        if (priv) {
+            ExpectNotNull(key = d2i_PrivateKey(id, NULL, &p,
+                (long)(hdrSz + rawSz)));
+        }
+        else {
+            ExpectNotNull(key = d2i_PublicKey(id, NULL, &p,
+                (long)(hdrSz + rawSz)));
+        }
+        ExpectIntEQ(key->isRaw, 0);
+        ExpectIntEQ(key->pkey_sz, (int)(hdrSz + rawSz));
+        ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, id, priv),
+            TEST_SUCCESS);
+        EVP_PKEY_free(key);
+    }
+
+    return EXPECT_RESULT();
+}
+#endif /* TEST_EVP_PKEY_DUP_RAW */
+
+int test_wolfSSL_EVP_PKEY_dup(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA)
+    EVP_PKEY* key = NULL;
+    EVP_PKEY* dup = NULL;
+    const unsigned char* in;
+#if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048) && \
+    defined(WOLFSSL_KEY_TO_DER)
+    EVP_PKEY* set1 = NULL;
+    RSA* rsa = NULL;
+#endif
+
+#if defined(TEST_EVP_PKEY_DUP_I2D) && !defined(NO_RSA) && \
+    defined(USE_CERT_BUFFERS_2048)
+    in = client_key_der_2048;
+    ExpectNotNull(key = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &in,
+        (long)sizeof_client_key_der_2048));
+    ExpectIntEQ(test_EVP_PKEY_dup_check(&key, EVP_PKEY_RSA, 1),
+        TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    in = client_keypub_der_2048;
+    ExpectNotNull(key = d2i_PUBKEY(NULL, &in,
+        (long)sizeof_client_keypub_der_2048));
+    ExpectIntEQ(test_EVP_PKEY_dup_check(&key, EVP_PKEY_RSA, 0),
+        TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+#endif
+
+#if defined(TEST_EVP_PKEY_DUP_I2D) && defined(HAVE_ECC) && \
+    defined(USE_CERT_BUFFERS_256)
+    in = ecc_clikey_der_256;
+    ExpectNotNull(key = wolfSSL_d2i_PrivateKey(EVP_PKEY_EC, NULL, &in,
+        (long)sizeof_ecc_clikey_der_256));
+    ExpectIntEQ(test_EVP_PKEY_dup_check(&key, EVP_PKEY_EC, 1),
+        TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    in = ecc_clikeypub_der_256;
+    ExpectNotNull(key = d2i_PUBKEY(NULL, &in,
+        (long)sizeof_ecc_clikeypub_der_256));
+    ExpectIntEQ(test_EVP_PKEY_dup_check(&key, EVP_PKEY_EC, 0),
+        TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+#endif
+
+#ifdef TEST_EVP_PKEY_DUP_DSA
+    in = dsa_key_der_2048;
+    ExpectNotNull(key = d2i_PrivateKey(EVP_PKEY_DSA, NULL, &in,
+        (long)sizeof_dsa_key_der_2048));
+    ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, EVP_PKEY_DSA, 1),
+        TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    in = dsa_pub_key_der_2048;
+    ExpectNotNull(key = d2i_PublicKey(EVP_PKEY_DSA, NULL, &in,
+        (long)sizeof_dsa_pub_key_der_2048));
+    ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, EVP_PKEY_DSA, 0),
+        TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+#endif /* TEST_EVP_PKEY_DUP_DSA */
+
+#ifdef TEST_EVP_PKEY_DUP_DH
+    in = dh_key_der_2048;
+    ExpectNotNull(key = d2i_PrivateKey(EVP_PKEY_DH, NULL, &in,
+        (long)sizeof_dh_key_der_2048));
+    ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, EVP_PKEY_DH, 1),
+        TEST_SUCCESS);
+    EVP_PKEY_free(key);
+    key = NULL;
+#endif /* TEST_EVP_PKEY_DUP_DH */
+
+    /* HMAC key */
+    ExpectNotNull(key = EVP_PKEY_new_mac_key(EVP_PKEY_HMAC, NULL,
+        (const unsigned char*)"password", 8));
+    ExpectNotNull(dup = EVP_PKEY_dup(key));
+    ExpectPtrNE(dup, key);
+    ExpectIntEQ(EVP_PKEY_id(dup), EVP_PKEY_HMAC);
+    ExpectIntEQ(dup->pkey_sz, 8);
+    ExpectIntEQ(XMEMCMP(dup->pkey.ptr, "password", 8), 0);
+    EVP_PKEY_free(dup);
+    dup = NULL;
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    /* An empty HMAC key is still a key. */
+    ExpectNotNull(key = EVP_PKEY_new_mac_key(EVP_PKEY_HMAC, NULL, NULL, 0));
+    ExpectNotNull(dup = EVP_PKEY_dup(key));
+    ExpectPtrNE(dup, key);
+    ExpectIntEQ(EVP_PKEY_id(dup), EVP_PKEY_HMAC);
+    ExpectIntEQ(dup->pkey_sz, 0);
+    EVP_PKEY_free(dup);
+    dup = NULL;
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    /* Raw keys cache the raw bytes, DER keys cache DER. Keys from RFC 8032
+     * and RFC 7748. */
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT)
+    {
+        static const unsigned char priv[] = {
+            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60,
+            0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c, 0xc4,
+            0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19,
+            0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60
+        };
+        static const unsigned char pub[] = {
+            0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7,
+            0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07, 0x3a,
+            0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25,
+            0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a
+        };
+        /* PKCS#8 and SPKI headers for Ed25519. */
+        static const unsigned char privHdr[] = {
+            0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
+            0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20
+        };
+        static const unsigned char pubHdr[] = {
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
+            0x70, 0x03, 0x21, 0x00
+        };
+
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_ED25519, 1, priv,
+            sizeof(priv), privHdr, sizeof(privHdr)), TEST_SUCCESS);
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_ED25519, 0, pub,
+            sizeof(pub), pubHdr, sizeof(pubHdr)), TEST_SUCCESS);
+
+        /* dup goes by the stored format, not the length. */
+        ExpectNotNull(key = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519,
+            NULL, pub, sizeof(pub)));
+        if (key != NULL) {
+            key->isRaw = 0;
+        }
+        ExpectNull(dup = EVP_PKEY_dup(key));
+        EVP_PKEY_free(dup);
+        dup = NULL;
+        EVP_PKEY_free(key);
+        key = NULL;
+    }
+
+    /* X509_get_pubkey() caches the raw key from the certificate. */
+    {
+        X509* x509 = NULL;
+
+        in = server_ed25519_cert;
+        ExpectNotNull(x509 = d2i_X509(NULL, &in,
+            (long)sizeof_server_ed25519_cert));
+        ExpectNotNull(key = X509_get_pubkey(x509));
+        ExpectIntEQ(key->isRaw, 1);
+        ExpectIntEQ(key->pkey_sz, ED25519_PUB_KEY_SIZE);
+        ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, EVP_PKEY_ED25519, 0),
+            TEST_SUCCESS);
+        EVP_PKEY_free(key);
+        key = NULL;
+        X509_free(x509);
+    }
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT)
+    {
+        static const unsigned char priv[] = {
+            0x6c, 0x82, 0xa5, 0x62, 0xcb, 0x80, 0x8d, 0x10,
+            0xd6, 0x32, 0xbe, 0x89, 0xc8, 0x51, 0x3e, 0xbf,
+            0x6c, 0x92, 0x9f, 0x34, 0xdd, 0xfa, 0x8c, 0x9f,
+            0x63, 0xc9, 0x96, 0x0e, 0xf6, 0xe3, 0x48, 0xa3,
+            0x52, 0x8c, 0x8a, 0x3f, 0xcc, 0x2f, 0x04, 0x4e,
+            0x39, 0xa3, 0xfc, 0x5b, 0x94, 0x49, 0x2f, 0x8f,
+            0x03, 0x2e, 0x75, 0x49, 0xa2, 0x00, 0x98, 0xf9,
+            0x5b
+        };
+        static const unsigned char pub[] = {
+            0x5f, 0xd7, 0x44, 0x9b, 0x59, 0xb4, 0x61, 0xfd,
+            0x2c, 0xe7, 0x87, 0xec, 0x61, 0x6a, 0xd4, 0x6a,
+            0x1d, 0xa1, 0x34, 0x24, 0x85, 0xa7, 0x0e, 0x1f,
+            0x8a, 0x0e, 0xa7, 0x5d, 0x80, 0xe9, 0x67, 0x78,
+            0xed, 0xf1, 0x24, 0x76, 0x9b, 0x46, 0xc7, 0x06,
+            0x1b, 0xd6, 0x78, 0x3d, 0xf1, 0xe5, 0x0f, 0x6c,
+            0xd1, 0xfa, 0x1a, 0xbe, 0xaf, 0xe8, 0x25, 0x61,
+            0x80
+        };
+        /* PKCS#8 and SPKI headers for Ed448. */
+        static const unsigned char privHdr[] = {
+            0x30, 0x47, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
+            0x03, 0x2b, 0x65, 0x71, 0x04, 0x3b, 0x04, 0x39
+        };
+        static const unsigned char pubHdr[] = {
+            0x30, 0x43, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
+            0x71, 0x03, 0x3a, 0x00
+        };
+
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_ED448, 1, priv,
+            sizeof(priv), privHdr, sizeof(privHdr)), TEST_SUCCESS);
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_ED448, 0, pub,
+            sizeof(pub), pubHdr, sizeof(pubHdr)), TEST_SUCCESS);
+    }
+
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+    /* X509_get_pubkey() caches the raw key from the certificate. */
+    {
+        X509* x509 = NULL;
+
+        ExpectNotNull(x509 = X509_load_certificate_file(
+            "./certs/ed448/server-ed448.pem", SSL_FILETYPE_PEM));
+        ExpectNotNull(key = X509_get_pubkey(x509));
+        ExpectIntEQ(key->isRaw, 1);
+        ExpectIntEQ(key->pkey_sz, ED448_PUB_KEY_SIZE);
+        ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, EVP_PKEY_ED448, 0),
+            TEST_SUCCESS);
+        EVP_PKEY_free(key);
+        key = NULL;
+        X509_free(x509);
+    }
+#endif
+#endif
+#ifdef HAVE_CURVE25519
+    {
+        static const unsigned char priv[] = {
+            0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d,
+            0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45,
+            0xdf, 0x4c, 0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a,
+            0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a
+        };
+        static const unsigned char pub[] = {
+            0x85, 0x20, 0xf0, 0x09, 0x89, 0x30, 0xa7, 0x54,
+            0x74, 0x8b, 0x7d, 0xdc, 0xb4, 0x3e, 0xf7, 0x5a,
+            0x0d, 0xbf, 0x3a, 0x0d, 0x26, 0x38, 0x1a, 0xf4,
+            0xeb, 0xa4, 0xa9, 0x8e, 0xaa, 0x9b, 0x4e, 0x6a
+        };
+
+        /* X25519 has no DER decoder for EVP_PKEY. */
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_X25519, 1, priv,
+            sizeof(priv), NULL, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_X25519, 0, pub,
+            sizeof(pub), NULL, 0), TEST_SUCCESS);
+    }
+#endif
+#ifdef HAVE_CURVE448
+    {
+        static const unsigned char priv[] = {
+            0x9a, 0x8f, 0x49, 0x25, 0xd1, 0x51, 0x9f, 0x57,
+            0x75, 0xcf, 0x46, 0xb0, 0x4b, 0x58, 0x00, 0xd4,
+            0xee, 0x9e, 0xe8, 0xba, 0xe8, 0xbc, 0x55, 0x65,
+            0xd4, 0x98, 0xc2, 0x8d, 0xd9, 0xc9, 0xba, 0xf5,
+            0x74, 0xa9, 0x41, 0x97, 0x44, 0x89, 0x73, 0x91,
+            0x00, 0x63, 0x82, 0xa6, 0xf1, 0x27, 0xab, 0x1d,
+            0x9a, 0xc2, 0xd8, 0xc0, 0xa5, 0x98, 0x72, 0x6b
+        };
+        static const unsigned char pub[] = {
+            0x9b, 0x08, 0xf7, 0xcc, 0x31, 0xb7, 0xe3, 0xe6,
+            0x7d, 0x22, 0xd5, 0xae, 0xa1, 0x21, 0x07, 0x4a,
+            0x27, 0x3b, 0xd2, 0xb8, 0x3d, 0xe0, 0x9c, 0x63,
+            0xfa, 0xa7, 0x3d, 0x2c, 0x22, 0xc5, 0xd9, 0xbb,
+            0xc8, 0x36, 0x64, 0x72, 0x41, 0xd9, 0x53, 0xd4,
+            0x0c, 0x5b, 0x12, 0xda, 0x88, 0x12, 0x0d, 0x53,
+            0x17, 0x7f, 0x80, 0xe5, 0x32, 0xc4, 0x1f, 0xa0
+        };
+
+        /* X448 has no DER decoder for EVP_PKEY. */
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_X448, 1, priv,
+            sizeof(priv), NULL, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_EVP_PKEY_dup_raw_check(EVP_PKEY_X448, 0, pub,
+            sizeof(pub), NULL, 0), TEST_SUCCESS);
+    }
+#endif
+#ifdef TEST_EVP_PKEY_DUP_MLDSA_CERT
+    /* X509_get_pubkey() replaces the raw ML-DSA key with an SPKI. */
+    {
+        X509* x509 = NULL;
+
+        ExpectNotNull(x509 = X509_load_certificate_file(
+            "./certs/mldsa/mldsa44-cert.pem", SSL_FILETYPE_PEM));
+        ExpectNotNull(key = X509_get_pubkey(x509));
+        ExpectIntEQ(key->isRaw, 0);
+        ExpectIntEQ(test_EVP_PKEY_dup_data_check(key, EVP_PKEY_DILITHIUM, 0),
+            TEST_SUCCESS);
+        EVP_PKEY_free(key);
+        key = NULL;
+        X509_free(x509);
+    }
+#endif
+
+#if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048) && \
+    defined(WOLFSSL_KEY_TO_DER)
+    /* EVP_PKEY_set1_RSA() re-encodes the RSA key, so the flag has to follow
+     * the encoder it picks. */
+    in = client_keypub_der_2048;
+    ExpectNotNull(key = d2i_PUBKEY(NULL, &in,
+        (long)sizeof_client_keypub_der_2048));
+    ExpectNotNull(rsa = EVP_PKEY_get1_RSA(key));
+    ExpectNotNull(set1 = EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_RSA(set1, rsa), WOLFSSL_SUCCESS);
+    ExpectIntEQ(set1->isPriv, 0);
+    ExpectNotNull(dup = EVP_PKEY_dup(set1));
+    ExpectIntEQ(dup->isPriv, 0);
+    EVP_PKEY_free(dup);
+    dup = NULL;
+    EVP_PKEY_free(set1);
+    set1 = NULL;
+    RSA_free(rsa);
+    rsa = NULL;
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    in = client_key_der_2048;
+    ExpectNotNull(key = d2i_PrivateKey(EVP_PKEY_RSA, NULL, &in,
+        (long)sizeof_client_key_der_2048));
+    ExpectNotNull(rsa = EVP_PKEY_get1_RSA(key));
+    ExpectNotNull(set1 = EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_RSA(set1, rsa), WOLFSSL_SUCCESS);
+    ExpectIntEQ(set1->isPriv, 1);
+    ExpectNotNull(dup = EVP_PKEY_dup(set1));
+    ExpectIntEQ(dup->isPriv, 1);
+    EVP_PKEY_free(dup);
+    dup = NULL;
+    EVP_PKEY_free(set1);
+    set1 = NULL;
+    RSA_free(rsa);
+    rsa = NULL;
+    EVP_PKEY_free(key);
+    key = NULL;
+#endif /* !NO_RSA && USE_CERT_BUFFERS_2048 && WOLFSSL_KEY_TO_DER */
+
+    /* The constructors record whether the key holds private material. */
+#if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048)
+    in = client_key_der_2048;
+    ExpectNotNull(key = d2i_PrivateKey(EVP_PKEY_RSA, NULL, &in,
+        (long)sizeof_client_key_der_2048));
+    ExpectIntEQ(key->isPriv, 1);
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    in = client_keypub_der_2048;
+    ExpectNotNull(key = d2i_PublicKey(EVP_PKEY_RSA, NULL, &in,
+        (long)sizeof_client_keypub_der_2048));
+    ExpectIntEQ(key->isPriv, 0);
+    EVP_PKEY_free(key);
+    key = NULL;
+#endif
+    ExpectNotNull(key = EVP_PKEY_new_mac_key(EVP_PKEY_HMAC, NULL,
+        (const unsigned char*)"password", 8));
+    ExpectIntEQ(key->isPriv, 1);
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    /* A new key holds nothing, so it is public by default. */
+    ExpectNotNull(key = EVP_PKEY_new());
+    ExpectIntEQ(key->isPriv, 0);
+    EVP_PKEY_free(key);
+    key = NULL;
+
+    /* Bad cases */
+    ExpectNull(EVP_PKEY_dup(NULL));
+    ExpectNotNull(key = EVP_PKEY_new());
+    ExpectNull(EVP_PKEY_dup(key));
+    EVP_PKEY_free(key);
+
+    (void)in;
+#endif /* OPENSSL_EXTRA */
     return EXPECT_RESULT();
 }
 
@@ -1688,6 +2243,537 @@ int test_wolfSSL_EVP_PKEY_set1_shrinking_der(void)
     return EXPECT_RESULT();
 }
 
+/* Guards shared by the two tests below. The oversized parameters SEQUENCE the
+ * first one builds is only part of the PKCS#8 ASN.1 template when WC_RSA_PSS
+ * is defined, and that is what makes a header size this large reachable. */
+#if defined(OPENSSL_EXTRA) && defined(HAVE_PKCS8) && \
+    defined(WOLFSSL_ASN_TEMPLATE) && defined(WC_RSA_PSS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_ASN) && \
+    !defined(NO_PWDBASED) && \
+    (defined(HAVE_ECC) || (!defined(NO_RSA) && defined(WOLFSSL_KEY_TO_DER)))
+#define TEST_EVP_PKEY_OVERSIZED_PKCS8
+
+/* Number of bytes of tag and length that der_put_hdr() writes for len. */
+static word32 der_hdr_sz(word32 len)
+{
+    return (len < 0x80) ? 2 : ((len <= 0xFF) ? 3 : 4);
+}
+
+/* Write a DER tag and definite length. Returns the number of bytes written. */
+static word32 der_put_hdr(byte* out, byte tag, word32 len)
+{
+    word32 i = 0;
+
+    out[i++] = tag;
+    if (len < 0x80) {
+        out[i++] = (byte)len;
+    }
+    else if (len <= 0xFF) {
+        out[i++] = 0x81;
+        out[i++] = (byte)len;
+    }
+    else {
+        out[i++] = 0x82;
+        out[i++] = (byte)(len >> 8);
+        out[i++] = (byte)len;
+    }
+    return i;
+}
+
+/* Wrap a traditional private key in a PKCS#8 PrivateKeyInfo whose
+ * AlgorithmIdentifier ends in a padSz byte parameters SEQUENCE.
+ *
+ * alg/algSz is the encoded content of the AlgorithmIdentifier that precedes
+ * the parameters: the algorithm OID, the curve OID for ECC, the NULL for RSA.
+ * ToTraditionalInline_ex() skips the parameters without looking inside, so
+ * padSz is what the decoder records as pkcs8HeaderSz. The buffer is allocated
+ * with XMALLOC and its length returned through outSz.
+ */
+static byte* der_wrap_pkcs8_padded(const byte* alg, word32 algSz,
+    const byte* inner, word32 innerSz, word32 padSz, word32* outSz)
+{
+    byte*  out;
+    word32 paramSz  = der_hdr_sz(padSz) + padSz;
+    word32 algSeqSz = der_hdr_sz(algSz + paramSz) + algSz + paramSz;
+    word32 keySz    = der_hdr_sz(innerSz) + innerSz;
+    /* 3 bytes for the version INTEGER. */
+    word32 bodySz   = 3 + algSeqSz + keySz;
+    word32 i        = 0;
+
+    out = (byte*)XMALLOC(der_hdr_sz(bodySz) + bodySz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (out == NULL) {
+        return NULL;
+    }
+
+    i += der_put_hdr(out + i, 0x30, bodySz);            /* PrivateKeyInfo */
+    out[i++] = 0x02; out[i++] = 0x01; out[i++] = 0x00;  /* version v1 */
+    i += der_put_hdr(out + i, 0x30, algSz + paramSz);   /* algorithm */
+    XMEMCPY(out + i, alg, algSz);
+    i += algSz;
+    i += der_put_hdr(out + i, 0x30, padSz);             /* parameters */
+    XMEMSET(out + i, 0, padSz);
+    i += padSz;
+    i += der_put_hdr(out + i, 0x04, innerSz);           /* privateKey */
+    XMEMCPY(out + i, inner, innerSz);
+    i += innerSz;
+
+    *outSz = i;
+    return out;
+}
+
+/* Decode der into an EVP_PKEY and hand the key object it yields to a second,
+ * empty EVP_PKEY. That second one, returned through fresh, is the object under
+ * test: taking the key over runs the producer that re-encodes it,
+ * ECC_populate_EVP_PKEY() or PopulateRSAEvpPkeyDer().
+ *
+ * srcHdrSz gets the header size the decoder recorded for der, so the caller
+ * can confirm a crafted wrapper really did inflate it. */
+static int evp_pkey_take_over_key(int keyType, const byte* der, long derSz,
+    WOLFSSL_EVP_PKEY** fresh, word16* srcHdrSz)
+{
+    EXPECT_DECLS;
+    const unsigned char* in = der;
+    WOLFSSL_EVP_PKEY* src = NULL;
+
+    *fresh = NULL;
+    *srcHdrSz = 0;
+    ExpectNotNull(src = wolfSSL_d2i_PrivateKey(keyType, NULL, &in, derSz));
+    if (src != NULL) {
+        *srcHdrSz = src->pkcs8HeaderSz;
+    }
+    ExpectNotNull(*fresh = wolfSSL_EVP_PKEY_new());
+#ifdef HAVE_ECC
+    if (keyType == EVP_PKEY_EC) {
+        WOLFSSL_EC_KEY* ec = NULL;
+
+        ExpectNotNull(ec = wolfSSL_EVP_PKEY_get1_EC_KEY(src));
+        ExpectIntEQ(wolfSSL_EVP_PKEY_set1_EC_KEY(*fresh, ec),
+            WOLFSSL_SUCCESS);
+        wolfSSL_EC_KEY_free(ec);
+    }
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_KEY_TO_DER)
+    if (keyType == EVP_PKEY_RSA) {
+        WOLFSSL_RSA* rsa = NULL;
+
+        ExpectNotNull(rsa = wolfSSL_EVP_PKEY_get1_RSA(src));
+        ExpectIntEQ(wolfSSL_EVP_PKEY_set1_RSA(*fresh, rsa), WOLFSSL_SUCCESS);
+        wolfSSL_RSA_free(rsa);
+    }
+#endif
+    wolfSSL_EVP_PKEY_free(src);
+    return EXPECT_RESULT();
+}
+
+/* bad came from the crafted wrapper, ref from the well-formed one. Both hold
+ * the same key, so the producer has to have left them identical. */
+static int evp_pkey_match_reencoded(WOLFSSL_EVP_PKEY* bad,
+    WOLFSSL_EVP_PKEY* ref)
+{
+    EXPECT_DECLS;
+    unsigned char* badDer = NULL;
+    unsigned char* refDer = NULL;
+    int badSz = 0;
+    int refSz = 0;
+
+    /* The invariant the producers have to restore: the header size lies
+     * inside the encoding it describes. Asserted before anything exports the
+     * key, so a regression fails here instead of reading off the end of the
+     * buffer. */
+    ExpectIntGT(bad->pkey_sz, 0);
+    ExpectIntLT((int)bad->pkcs8HeaderSz, bad->pkey_sz);
+    /* Not just inside it: the crafted wrapper must leave exactly what the
+     * well-formed one does. */
+    ExpectIntEQ(bad->pkey_sz, ref->pkey_sz);
+    ExpectIntEQ((int)bad->pkcs8HeaderSz, (int)ref->pkcs8HeaderSz);
+
+    ExpectIntGT(refSz = wolfSSL_i2d_PrivateKey(ref, &refDer), 0);
+    ExpectIntGT(badSz = wolfSSL_i2d_PrivateKey(bad, &badDer), 0);
+    ExpectIntEQ(badSz, refSz);
+    ExpectNotNull(badDer);
+    ExpectNotNull(refDer);
+    ExpectBufEQ(badDer, refDer, (size_t)refSz);
+    XFREE(badDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(refDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    badDer = NULL;
+    refDer = NULL;
+
+/* pkcs8_encode()/pkcs8_encrypt() and the PKCS#8 PEM writer that reaches them
+ * are built only for OPENSSL_ALL. */
+#if defined(OPENSSL_ALL) && !defined(NO_BIO)
+    {
+        WOLFSSL_BIO* badBio = NULL;
+        WOLFSSL_BIO* refBio = NULL;
+        char* badPem = NULL;
+        char* refPem = NULL;
+
+        /* wolfSSL_PEM_write_bio_PKCS8PrivateKey() is the sink: pkcs8_encode()
+         * hands wc_CreatePKCS8Key() pkey.ptr + pkcs8HeaderSz and
+         * pkey_sz - pkcs8HeaderSz. */
+        ExpectNotNull(badBio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+        ExpectNotNull(refBio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+        ExpectIntGT(wolfSSL_PEM_write_bio_PKCS8PrivateKey(refBio, ref, NULL,
+            NULL, 0, NULL, NULL), 0);
+        ExpectIntGT(wolfSSL_PEM_write_bio_PKCS8PrivateKey(badBio, bad, NULL,
+            NULL, 0, NULL, NULL), 0);
+        ExpectIntGT(refSz = wolfSSL_BIO_get_mem_data(refBio, &refPem), 0);
+        ExpectIntEQ(wolfSSL_BIO_get_mem_data(badBio, &badPem), refSz);
+        ExpectNotNull(refPem);
+        ExpectNotNull(badPem);
+        ExpectBufEQ(badPem, refPem, (size_t)refSz);
+        wolfSSL_BIO_free(badBio);
+        wolfSSL_BIO_free(refBio);
+    }
+
+#if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) \
+    && defined(HAVE_PBKDF2) && !defined(NO_HMAC)
+    {
+        WOLFSSL_BIO* bio = NULL;
+        char pkcs8Pass[] = "wolfssl-pkcs8-password";
+
+        /* The encrypting twin reaches pkcs8_encrypt(), which slices the same
+         * buffer at the same offset. The output carries a random salt and IV,
+         * so only the call itself can be checked.
+         *
+         * PBES2 derives the key with PBKDF2, which uses the password as an
+         * HMAC key, and a FIPS build rejects an HMAC key shorter than
+         * HMAC_FIPS_MIN_KEY (14 bytes) with HMAC_MIN_KEYLEN_E. Keep the
+         * password above that or the call fails for the wrong reason.
+         *
+         * Guarded on HAVE_PBKDF2 && !NO_HMAC to match the PKCS5v2 case of
+         * wc_CryptKey() in wc_encrypt.c: PBES2 is the only version that can
+         * carry AES-256-CBC, so without it this call cannot succeed. */
+        ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+        ExpectIntGT(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, bad,
+            wolfSSL_EVP_aes_256_cbc(), pkcs8Pass, (int)XSTRLEN(pkcs8Pass),
+            NULL, NULL), 0);
+        wolfSSL_BIO_free(bio);
+    }
+#endif
+#endif /* OPENSSL_ALL && !NO_BIO */
+
+    return EXPECT_RESULT();
+}
+#endif /* TEST_EVP_PKEY_OVERSIZED_PKCS8 */
+
+/*
+ * A PKCS#8 AlgorithmIdentifier may carry a parameters SEQUENCE that
+ * ToTraditionalInline_ex() skips without inspecting, so the inner-key offset
+ * it reports - what wolfSSL_EC_KEY_LoadDer_ex() and wolfSSL_RSA_LoadDer_ex()
+ * store as pkcs8HeaderSz - is attacker controlled and effectively unbounded.
+ *
+ * ECC_populate_EVP_PKEY() and PopulateRSAEvpPkeyDer() build a FRESH PKCS#8
+ * blob for the EVP_PKEY, which never carries those parameters, but copied
+ * pkcs8HeaderSz straight off the EC_KEY/RSA object. The header then described
+ * a buffer that is gone: every export computes pkey.ptr + pkcs8HeaderSz and
+ * pkey_sz - pkcs8HeaderSz, so it read past the end of the new blob and handed
+ * wc_CreatePKCS8Key() a length of nearly 4 GiB.
+ */
+int test_wolfSSL_EVP_PKEY_set1_oversized_pkcs8_header(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EVP_PKEY_OVERSIZED_PKCS8
+    /* Large enough that the header cannot fall inside the re-encoded blob for
+     * either algorithm, and larger than any of the keys involved. */
+    const word32 padSz = 2000;
+    byte*  inner = NULL;
+    size_t innerSz = 0;
+    byte*  wrapped = NULL;
+    word32 wrappedSz = 0;
+    byte*  p8 = NULL;
+    size_t p8Sz = 0;
+    word16 srcHdrSz = 0;
+    WOLFSSL_EVP_PKEY* bad = NULL;
+    WOLFSSL_EVP_PKEY* ref = NULL;
+
+#ifdef HAVE_ECC
+    {
+        static const byte ecAlg[] = {
+            /* id-ecPublicKey */
+            0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+            /* prime256v1 */
+            0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+        };
+
+        /* ecc-key.der and ecc-keyPkcs8.der hold the same key, one bare and
+         * one wrapped. */
+        ExpectIntEQ(load_file("./certs/ecc-key.der", &inner, &innerSz), 0);
+        ExpectNotNull(wrapped = der_wrap_pkcs8_padded(ecAlg, (word32)sizeof(
+            ecAlg), inner, (word32)innerSz, padSz, &wrappedSz));
+        ExpectIntEQ(load_file("./certs/ecc-keyPkcs8.der", &p8, &p8Sz), 0);
+        ExpectIntEQ(evp_pkey_take_over_key(EVP_PKEY_EC, p8, (long)p8Sz, &ref,
+            &srcHdrSz), TEST_SUCCESS);
+        ExpectIntEQ(evp_pkey_take_over_key(EVP_PKEY_EC, wrapped,
+            (long)wrappedSz, &bad, &srcHdrSz), TEST_SUCCESS);
+        /* The crafted wrapper is accepted and the decoder did record the
+         * inflated header, so the check below is not vacuous. */
+        ExpectIntGE((int)srcHdrSz, (int)padSz);
+        ExpectIntEQ(evp_pkey_match_reencoded(bad, ref), TEST_SUCCESS);
+
+        wolfSSL_EVP_PKEY_free(bad);
+        wolfSSL_EVP_PKEY_free(ref);
+        bad = NULL;
+        ref = NULL;
+        XFREE(wrapped, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(inner, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(p8, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        wrapped = NULL;
+        inner = NULL;
+        p8 = NULL;
+    }
+#endif /* HAVE_ECC */
+
+#if !defined(NO_RSA) && defined(WOLFSSL_KEY_TO_DER)
+    {
+        static const byte rsaAlg[] = {
+            /* rsaEncryption */
+            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01,
+            /* parameters NULL, required for rsaEncryption */
+            0x05, 0x00
+        };
+
+        /* As above: server-key.der and server-keyPkcs8.der are one key. */
+        ExpectIntEQ(load_file("./certs/server-key.der", &inner, &innerSz), 0);
+        ExpectNotNull(wrapped = der_wrap_pkcs8_padded(rsaAlg, (word32)sizeof(
+            rsaAlg), inner, (word32)innerSz, padSz, &wrappedSz));
+        ExpectIntEQ(load_file("./certs/server-keyPkcs8.der", &p8, &p8Sz), 0);
+        ExpectIntEQ(evp_pkey_take_over_key(EVP_PKEY_RSA, p8, (long)p8Sz, &ref,
+            &srcHdrSz), TEST_SUCCESS);
+        ExpectIntEQ(evp_pkey_take_over_key(EVP_PKEY_RSA, wrapped,
+            (long)wrappedSz, &bad, &srcHdrSz), TEST_SUCCESS);
+        /* As above: the header really is the crafted one. */
+        ExpectIntGE((int)srcHdrSz, (int)padSz);
+        ExpectIntEQ(evp_pkey_match_reencoded(bad, ref), TEST_SUCCESS);
+
+        wolfSSL_EVP_PKEY_free(bad);
+        wolfSSL_EVP_PKEY_free(ref);
+        XFREE(wrapped, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(inner, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(p8, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+#endif /* !NO_RSA && WOLFSSL_KEY_TO_DER */
+#endif /* TEST_EVP_PKEY_OVERSIZED_PKCS8 */
+    return EXPECT_RESULT();
+}
+
+/*
+ * pkcs8_encode() and pkcs8_encrypt() slice the cached DER at pkcs8HeaderSz and
+ * pass the remainder, pkey_sz - pkcs8HeaderSz, on as a word32. A header size
+ * that does not lie inside the encoding makes that subtraction underflow, so
+ * they reject it rather than trusting whoever populated the pkey - the same
+ * bound wolfssl_i_evp_pkey_get_der() already applies.
+ *
+ * The producers keep the two in step (see
+ * test_wolfSSL_EVP_PKEY_set1_oversized_pkcs8_header()), so the only way to
+ * reach the guard is to put the pkey in that state directly.
+ */
+int test_wolfSSL_EVP_PKEY_pkcs8_header_bounds(void)
+{
+    EXPECT_DECLS;
+/* pkcs8_encode(), pkcs8_encrypt(), wolfSSL_PEM_write_bio_PKCS8PrivateKey() and
+ * wolfSSL_i2d_PKCS8_PKEY() are all built only for OPENSSL_ALL. */
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS8) && defined(HAVE_ECC) && \
+    !defined(NO_BIO) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_ASN) && !defined(NO_PWDBASED)
+    const unsigned char* in;
+    byte*  buf = NULL;
+    size_t bufSz = 0;
+    word16 hdrSz = 0;
+#if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) \
+    && defined(HAVE_PBKDF2) && !defined(NO_HMAC)
+    char   pkcs8Pass[] = "wolfssl-pkcs8-password";
+#endif
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+    WOLFSSL_BIO* bio = NULL;
+
+    ExpectIntEQ(load_file("./certs/ecc-keyPkcs8.der", &buf, &bufSz), 0);
+    in = buf;
+    ExpectNotNull(pkey = wolfSSL_d2i_PrivateKey(EVP_PKEY_EC, NULL, &in,
+        (long)bufSz));
+    ExpectIntGT(pkey->pkey_sz, 0);
+
+    /* Baseline: the key exports while the header is the decoded one. */
+    ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectIntGT(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey, NULL, NULL, 0,
+        NULL, NULL), 0);
+    wolfSSL_BIO_free(bio);
+    bio = NULL;
+#if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) \
+    && defined(HAVE_PBKDF2) && !defined(NO_HMAC)
+    /* The same baseline with encryption. pkcs8_encrypt() bounds the header
+     * itself, in a separate decision from pkcs8_encode()'s, so it has to see a
+     * header that lies inside the encoding as well as the out-of-range ones
+     * below - otherwise only the rejecting outcome is ever exercised. */
+    ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectIntGT(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey,
+        wolfSSL_EVP_aes_256_cbc(), pkcs8Pass, (int)XSTRLEN(pkcs8Pass), NULL,
+        NULL), 0);
+    wolfSSL_BIO_free(bio);
+    bio = NULL;
+#endif
+
+    if (pkey != NULL) {
+        hdrSz = pkey->pkcs8HeaderSz;
+        /* The boundary: the header ends exactly where the encoding does, so
+         * there is no key left to wrap. Checked first because it is the one
+         * out-of-range value that stays inside the buffer - an unguarded
+         * build fails here rather than reading off the end of it. */
+        pkey->pkcs8HeaderSz = (word16)pkey->pkey_sz;
+    }
+    ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey, NULL, NULL, 0,
+        NULL, NULL), 0);
+#if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) \
+    && defined(HAVE_PBKDF2) && !defined(NO_HMAC)
+    /* At least HMAC_FIPS_MIN_KEY (14) bytes, or a FIPS build rejects the
+     * PBKDF2 password before the header bound is ever reached. The guard
+     * above keeps this out of builds with no PBES2 at all, where the call
+     * would return 0 without the header bound deciding anything. */
+    ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey,
+        wolfSSL_EVP_aes_256_cbc(), pkcs8Pass, (int)XSTRLEN(pkcs8Pass), NULL,
+        NULL), 0);
+#endif
+    ExpectIntLT(wolfSSL_i2d_PKCS8_PKEY(pkey, NULL), 0);
+
+    /* Past the end, where pkey_sz - pkcs8HeaderSz underflows to nearly 4 GiB.
+     * The Expect macros stop evaluating after a failure, so these calls are
+     * only made once the boundary above has been rejected. */
+    if (pkey != NULL) {
+        pkey->pkcs8HeaderSz = (word16)(pkey->pkey_sz + 1);
+    }
+    ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey, NULL, NULL, 0,
+        NULL, NULL), 0);
+    ExpectIntLT(wolfSSL_i2d_PKCS8_PKEY(pkey, NULL), 0);
+    wolfSSL_BIO_free(bio);
+    bio = NULL;
+
+    /* Put the real header back: the cases below need the header bound out of
+     * the way, so that what each of them changes is what decides. */
+    if (pkey != NULL) {
+        pkey->pkcs8HeaderSz = hdrSz;
+    }
+
+    /* pkcs8_encode() bounds more than the header, and nothing an application
+     * can call makes those come out the other way - a key that loaded always
+     * has a buffer, a positive size, and a type pkcs8_encode() knows. Set each
+     * by hand and put it straight back. */
+    if (pkey != NULL) {
+        char* savedPtr  = pkey->pkey.ptr;
+        int   savedSz   = pkey->pkey_sz;
+        int   savedType = pkey->type;
+
+        /* No buffer. The EC arm takes the curve OID from pkey->ecc and never
+         * reads pkey->pkey.ptr, so nothing dereferences it before the bound. */
+        pkey->pkey.ptr = NULL;
+        ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+        ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey, NULL,
+            NULL, 0, NULL, NULL), 0);
+        wolfSSL_BIO_free(bio);
+        bio = NULL;
+        pkey->pkey.ptr = savedPtr;
+
+        /* A buffer holding nothing. */
+        pkey->pkey_sz = 0;
+        ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+        ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey, NULL,
+            NULL, 0, NULL, NULL), 0);
+        wolfSSL_BIO_free(bio);
+        bio = NULL;
+        pkey->pkey_sz = savedSz;
+
+        /* A type pkcs8_encode() does not encode, which leaves it reporting
+         * NOT_COMPILED_IN. The bound has to keep out of the way of a result
+         * that is already an error. */
+        pkey->type = -1;
+        ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+        ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey, NULL,
+            NULL, 0, NULL, NULL), 0);
+        wolfSSL_BIO_free(bio);
+        bio = NULL;
+        pkey->type = savedType;
+    }
+
+#if !defined(NO_DH) && defined(WOLFSSL_DH_EXTRA) && !defined(NO_AES) && \
+    defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_PBKDF2) && !defined(NO_HMAC) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+    /* pkcs8_encrypt() bounds the header in a decision of its own. The
+     * encrypting calls above reach it with a header that is inside the
+     * encoding; getting it to reject one takes a DH key. Its only caller sizes
+     * the output with pkcs8_encode(pkey, NULL, ...) first and gives up unless
+     * that answers LENGTH_ONLY_E, and for every other type pkcs8_encode()'s
+     * own bound has already rejected these inputs by then. The DH arm answers
+     * LENGTH_ONLY_E before any bound, so there pkcs8_encrypt()'s is the bound
+     * that decides.
+     *
+     * A DH key does not export as encrypted PKCS#8 even with a good header -
+     * a separate, pre-existing failure further along - so these record that
+     * the bound is reached and rejects, not that the call would otherwise have
+     * succeeded. Only encrypting calls are made: with no cipher the DH arm
+     * copies pkey_sz bytes from pkey->pkey.ptr, which is what is doctored
+     * here. */
+    {
+        WOLFSSL_DH*       dh = NULL;
+        WOLFSSL_EVP_PKEY* dhKey = NULL;
+        EVP_PKEY_CTX*     dhCtx = NULL;
+        byte*             dhBuf = NULL;
+        size_t            dhBufSz = 0;
+        char*             dhPtr = NULL;
+        int               dhSz = 0;
+        int               i;
+
+        ExpectIntEQ(load_file("./certs/dh2048.der", &dhBuf, &dhBufSz), 0);
+        ExpectNotNull(dh = wolfSSL_DH_new());
+        ExpectIntEQ(wolfSSL_DH_LoadDer(dh, dhBuf, (int)dhBufSz),
+            WOLFSSL_SUCCESS);
+        ExpectNotNull(dhKey = wolfSSL_EVP_PKEY_new());
+        ExpectIntEQ(wolfSSL_EVP_PKEY_set1_DH(dhKey, dh), WOLFSSL_SUCCESS);
+        ExpectNotNull(dhCtx = EVP_PKEY_CTX_new(dhKey, NULL));
+        ExpectIntEQ(EVP_PKEY_keygen_init(dhCtx), WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_PKEY_keygen(dhCtx, &dhKey), WOLFSSL_SUCCESS);
+        ExpectIntGT(dhKey->pkey_sz, 0);
+        if (dhKey != NULL) {
+            dhPtr = dhKey->pkey.ptr;
+            dhSz = dhKey->pkey_sz;
+        }
+
+        /* In turn: a header ending where the encoding does, a buffer holding
+         * nothing, and no buffer at all. Each leaves the one before it put
+         * back, so only the field being tried is out of range. */
+        for (i = 0; i < 3; i++) {
+            if (dhKey != NULL) {
+                dhKey->pkcs8HeaderSz = (i == 0) ? (word16)dhSz : 0;
+                dhKey->pkey_sz = (i == 1) ? 0 : dhSz;
+                dhKey->pkey.ptr = (i == 2) ? NULL : dhPtr;
+            }
+            ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+            ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, dhKey,
+                wolfSSL_EVP_aes_256_cbc(), pkcs8Pass, (int)XSTRLEN(pkcs8Pass),
+                NULL, NULL), 0);
+            wolfSSL_BIO_free(bio);
+            bio = NULL;
+        }
+
+        /* Put the key back so it frees cleanly. */
+        if (dhKey != NULL) {
+            dhKey->pkcs8HeaderSz = 0;
+            dhKey->pkey_sz = dhSz;
+            dhKey->pkey.ptr = dhPtr;
+        }
+        EVP_PKEY_CTX_free(dhCtx);
+        wolfSSL_DH_free(dh);
+        wolfSSL_EVP_PKEY_free(dhKey);
+        XFREE(dhBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+#endif
+
+    wolfSSL_EVP_PKEY_free(pkey);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * wolfSSL_EVP_PKEY_get1_EC_KEY() hands the caller a reference of its own, so
  * releasing it has to leave the copy the EVP_PKEY holds intact and usable.
@@ -2036,6 +3122,177 @@ int test_wolfSSL_EVP_PKEY_sign_verify_rsa(void)
 #endif
     return EXPECT_RESULT();
 }
+#if defined(OPENSSL_EXTRA) && !defined (NO_DSA) && \
+    !defined(WC_FIPS_186_5_PLUS) && !defined(HAVE_SELFTEST) && \
+    defined(WOLFSSL_KEY_GEN)
+/*
+ * The EVP layer is the only place that knows the caller's tbslen and siglen,
+ * so it has to bound them before handing the pointers to
+ * wolfssl_dsa_do_sign()/wolfssl_dsa_do_verify().
+ *
+ * Those helpers take the digest length, so a digest shorter than the hash
+ * wolfCrypt would otherwise assume is signed as given rather than over-read.
+ * What still has to be rejected is a digest longer than WC_MAX_DIGEST_SIZE
+ * (the length goes down as an int), a digest shorter than the
+ * WC_SHA_DIGEST_SIZE that verify reads, and a signature buffer shorter than
+ * the 2 * |q| bytes verify reads.
+ *
+ * The buffers below are allocated at exactly the length handed to the API, so
+ * a missing bound shows up as a heap over-read under a sanitizer as well as in
+ * the return value.
+ */
+static int test_evp_pkey_dsa_bad_lengths(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_DSA* dsa = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+    WOLFSSL_EVP_PKEY_CTX* ctx = NULL;
+    /* WC_MAX_DIGEST_SIZE, not WC_SHA_DIGEST_SIZE: this is the baseline digest
+     * that the success cases sign and verify, so its length has to be accepted
+     * in every build this test runs in. wc_DsaSign_ex() rejects anything below
+     * WC_MIN_DIGEST_SIZE_FOR_SIGN, which a build may raise above 20, and
+     * WC_MAX_DIGEST_SIZE is by definition at or above it. DSA truncates the
+     * digest to |q| identically on sign and verify, so a longer one still
+     * round-trips. The rejection cases below allocate their own buffers at
+     * exactly the short length they pass. */
+    byte   digest[WC_MAX_DIGEST_SIZE];
+    byte*  sig = NULL;
+    byte*  tmp = NULL;
+    size_t siglen = 0;
+
+    XMEMSET(digest, 0x5a, sizeof(digest));
+
+    ExpectNotNull(dsa = DSA_new());
+    ExpectIntEQ(DSA_generate_parameters_ex(dsa, 2048, NULL, 0, NULL, NULL,
+        NULL), 1);
+    ExpectIntEQ(DSA_generate_key(dsa), 1);
+    ExpectNotNull(pkey = EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_DSA(pkey, dsa), WOLFSSL_SUCCESS);
+
+    /* The length query reports 2 * |q|. */
+    ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
+    ExpectIntEQ(EVP_PKEY_sign_init(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_PKEY_sign(ctx, NULL, &siglen, digest, sizeof(digest)),
+        WOLFSSL_SUCCESS);
+    ExpectIntGT((int)siglen, 0);
+    ExpectNotNull(sig = (byte*)XMALLOC(siglen, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    /* No digest at all is an error from wolfssl_dsa_do_sign(), which the EVP
+     * layer passes straight back, so this is negative rather than zero. */
+    ExpectIntLT(EVP_PKEY_sign(ctx, sig, &siglen, NULL, sizeof(digest)), 0);
+    ExpectIntLT(EVP_PKEY_sign(ctx, sig, &siglen, digest, 0), 0);
+
+    /* Longer than the length can carry down as an int. */
+    ExpectNotNull(tmp = (byte*)XMALLOC(WC_MAX_DIGEST_SIZE + 1, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (tmp != NULL) {
+        XMEMSET(tmp, 0x5a, WC_MAX_DIGEST_SIZE + 1);
+    }
+    ExpectIntEQ(EVP_PKEY_sign(ctx, sig, &siglen, tmp,
+        WC_MAX_DIGEST_SIZE + 1), WOLFSSL_FAILURE);
+    XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    tmp = NULL;
+
+    /* A digest shorter than WC_SHA_DIGEST_SIZE is signed as given: the length
+     * is forwarded, so there is nothing to over-read. Whether it is accepted
+     * depends on the build - wc_DsaSign_ex() rejects anything below the
+     * smallest enabled hash, which is 20 when SHA-1 is the smallest and in
+     * FIPS 186-4 builds. Either way the point is that the length decides, not
+     * a fixed read of WC_SHA_DIGEST_SIZE bytes. A build can also raise the
+     * minimum past 20 with WC_MIN_DIGEST_SIZE_FOR_SIGN; nothing else can,
+     * since settings.h requires SHA-1 whenever DSA is enabled. The comparison
+     * is made at run time because old FIPS headers define the minimum as an
+     * enum, which the preprocessor cannot compare. */
+    ExpectNotNull(tmp = (byte*)XMALLOC(WC_SHA_DIGEST_SIZE - 1, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (tmp != NULL) {
+        XMEMCPY(tmp, digest, WC_SHA_DIGEST_SIZE - 1);
+    }
+    ExpectIntEQ(EVP_PKEY_sign(ctx, sig, &siglen, tmp, WC_SHA_DIGEST_SIZE - 1),
+        ((WC_SHA_DIGEST_SIZE - 1) >= (int)WC_MIN_DIGEST_SIZE_FOR_SIGN) ?
+            (int)WOLFSSL_SUCCESS : (int)WOLFSSL_FATAL_ERROR);
+    XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    tmp = NULL;
+
+    /* Sign the full digest for the verify cases below. */
+    ExpectIntEQ(EVP_PKEY_sign(ctx, sig, &siglen, digest, sizeof(digest)),
+        WOLFSSL_SUCCESS);
+    EVP_PKEY_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
+    ExpectIntEQ(EVP_PKEY_verify_init(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_PKEY_verify(ctx, sig, siglen, digest, sizeof(digest)),
+        WOLFSSL_SUCCESS);
+
+    /* Absent signature or digest. */
+    ExpectIntEQ(EVP_PKEY_verify(ctx, NULL, siglen, digest, sizeof(digest)),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_PKEY_verify(ctx, sig, siglen, NULL, sizeof(digest)),
+        WOLFSSL_FAILURE);
+
+    /* Verify reads WC_SHA_DIGEST_SIZE bytes, so a shorter digest is rejected
+     * rather than read past - in a buffer holding only what is claimed. */
+    ExpectNotNull(tmp = (byte*)XMALLOC(WC_SHA_DIGEST_SIZE - 1, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (tmp != NULL) {
+        XMEMCPY(tmp, digest, WC_SHA_DIGEST_SIZE - 1);
+    }
+    ExpectIntEQ(EVP_PKEY_verify(ctx, sig, siglen, tmp,
+        WC_SHA_DIGEST_SIZE - 1), WOLFSSL_FAILURE);
+    XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    tmp = NULL;
+
+    /* And a digest longer than the length can carry down as an int. */
+    ExpectNotNull(tmp = (byte*)XMALLOC(WC_MAX_DIGEST_SIZE + 1, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (tmp != NULL) {
+        XMEMSET(tmp, 0x5a, WC_MAX_DIGEST_SIZE + 1);
+    }
+    ExpectIntEQ(EVP_PKEY_verify(ctx, sig, siglen, tmp,
+        WC_MAX_DIGEST_SIZE + 1), WOLFSSL_FAILURE);
+    XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    tmp = NULL;
+
+    /* A signature buffer shorter than the 2 * |q| bytes read, again holding
+     * only what is claimed. */
+    ExpectNotNull(tmp = (byte*)XMALLOC(siglen - 1, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (tmp != NULL) {
+        XMEMCPY(tmp, sig, siglen - 1);
+    }
+    ExpectIntEQ(EVP_PKEY_verify(ctx, tmp, siglen - 1, digest, sizeof(digest)),
+        WOLFSSL_FAILURE);
+    XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    tmp = NULL;
+
+    ExpectIntEQ(EVP_PKEY_verify(ctx, sig, 0, digest, sizeof(digest)),
+        WOLFSSL_FAILURE);
+
+    /* 2 * |q| is a minimum, not an exact length: trailing bytes beyond the
+     * signature are ignored. OpenSSL rejects them, because its DSA signatures
+     * are DER and the decode fails on trailing data. */
+    ExpectNotNull(tmp = (byte*)XMALLOC(siglen + 1, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (tmp != NULL) {
+        XMEMCPY(tmp, sig, siglen);
+        tmp[siglen] = 0x00;
+    }
+    ExpectIntEQ(EVP_PKEY_verify(ctx, tmp, siglen + 1, digest, sizeof(digest)),
+        WOLFSSL_SUCCESS);
+    XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    tmp = NULL;
+
+    XFREE(sig, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_free(pkey);
+    DSA_free(dsa);
+    return EXPECT_RESULT();
+}
+#endif /* OPENSSL_EXTRA && !NO_DSA && !WC_FIPS_186_5_PLUS && !HAVE_SELFTEST &&
+        * WOLFSSL_KEY_GEN */
+
 int test_wolfSSL_EVP_PKEY_sign_verify_dsa(void)
 {
     EXPECT_DECLS;
@@ -2043,6 +3300,7 @@ int test_wolfSSL_EVP_PKEY_sign_verify_dsa(void)
 #if !defined (NO_DSA) && !defined(WC_FIPS_186_5_PLUS) && \
     !defined(HAVE_SELFTEST) && defined(WOLFSSL_KEY_GEN)
     ExpectIntEQ(test_wolfSSL_EVP_PKEY_sign_verify(EVP_PKEY_DSA), TEST_SUCCESS);
+    ExpectIntEQ(test_evp_pkey_dsa_bad_lengths(), TEST_SUCCESS);
 #endif
 #endif
     return EXPECT_RESULT();
@@ -2976,6 +4234,11 @@ int test_wolfSSL_EVP_PKEY_derive(void)
     ExpectNotNull(skey = (unsigned char*)XMALLOC(skeylen, NULL,
         DYNAMIC_TYPE_OPENSSL));
     ExpectIntEQ(EVP_PKEY_derive(ctx, skey, &skeylen), 1);
+    /* the context can be initialised again for another agreement */
+    ExpectIntEQ(EVP_PKEY_derive_init(ctx), 1);
+    ExpectIntEQ(EVP_PKEY_derive_set_peer(ctx, peerkey), 1);
+    ExpectIntEQ(EVP_PKEY_derive(ctx, skey, &skeylen), 1);
+    ExpectIntEQ(EVP_PKEY_derive_init(ctx), 1);
 
     EVP_PKEY_CTX_free(ctx);
     EVP_PKEY_free(peerkey);

@@ -251,7 +251,7 @@ static int ProcessUserChainRetain(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
             heap);
         ssl->buffers.weOwnCertChain = (ret == 0);
         /* Update count of certificates in chain. */
-        ssl->buffers.certChainCnt = cnt;
+        ssl->buffers.certChainCnt = (ret == 0) ? cnt : 0;
     }
     /* Store in SSL context object if available. */
     else if (ctx != NULL) {
@@ -260,7 +260,7 @@ static int ProcessUserChainRetain(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         /* Allocate and copy the buffer into SSL context object. */
         ret = AllocCopyDer(&ctx->certChain, chainBuffer, len, type, heap);
         /* Update count of certificates in chain. */
-        ctx->certChainCnt = cnt;
+        ctx->certChainCnt = (ret == 0) ? cnt : 0;
     }
 
     return ret;
@@ -2542,7 +2542,7 @@ static int ProcessBufferCertHandleDer(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
             ctx->certificate = der;
             /* ourCert is created on demand. */
             /* The cached OCSP request was built from the old certificate. */
-            FreeCtxOcspRequestCache(ctx);
+            wolfssl_local_FreeCtxOcspRequestCache(ctx);
         }
     }
     else {
@@ -5427,7 +5427,7 @@ int wolfSSL_CTX_use_certificate(WOLFSSL_CTX *ctx, WOLFSSL_X509 *x)
         /* Replace certificate buffer with one holding the new certificate. */
         FreeDer(&ctx->certificate);
         /* The cached OCSP request was built from the old certificate. */
-        FreeCtxOcspRequestCache(ctx);
+        wolfssl_local_FreeCtxOcspRequestCache(ctx);
         ret = AllocCopyDer(&ctx->certificate, x->derCert->buffer,
             x->derCert->length, CERT_TYPE, ctx->heap);
         if (ret != 0) {

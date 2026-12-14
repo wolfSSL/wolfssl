@@ -433,6 +433,8 @@ int main(void)
 
 #ifdef WB_HAVE_DRIVER
     wb_t0 = time(NULL);
+    /* Read the CPU features, as wc_XmssKey_Init() would. */
+    wc_xmss_init();
 
     /* d=1: single tree, the plain wc_xmss_* helpers.
      * d=2: XMSS^MT, two layers -- required for the

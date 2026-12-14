@@ -93,6 +93,96 @@ static int test_decode_key(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
     return failed;
 }
 
+#if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
+static int test_der_credentials(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static const struct {
+        const char* path;
+        int format;
+        byte keyType;
+        int keySize;
+        int publicOnly;
+    } cases[] = {
+        { "certs/client-key.der", RSAk, rsa_sa_algo, 256, 0 },
+        { "certs/client-keyPub.der", RSAk, rsa_sa_algo, 256, 1 },
+#ifdef HAVE_ECC
+        { "certs/ecc-client-key.der", ECDSAk, ecc_dsa_sa_algo, 32, 0 },
+        { "certs/ecc-client-keyPub.der", ECDSAk, ecc_dsa_sa_algo, 32, 1 },
+#endif
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT)
+        { "certs/ed25519/client-ed25519-priv.der", ED25519k, ed25519_sa_algo,
+            ED25519_KEY_SIZE, 0 },
+        { "certs/ed25519/client-ed25519-key.der", ED25519k, ed25519_sa_algo,
+            ED25519_KEY_SIZE, 1 },
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT)
+        { "certs/ed448/client-ed448-priv.der", ED448k, ed448_sa_algo,
+            ED448_KEY_SIZE, 0 },
+        { "certs/ed448/client-ed448-key.der", ED448k, ed448_sa_algo,
+            ED448_KEY_SIZE, 1 },
+#endif
+    };
+    int savedDev = ssl->devId;
+    size_t i;
+    int failed = 0;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        DerBuffer der;
+        size_t length = 0;
+        int format = cases[i].format;
+        int ret;
+
+        XMEMSET(&der, 0, sizeof(der));
+        if (wc_FileLoad(cases[i].path, &der.buffer, &length, ctx->heap) != 0) {
+            failed = 1;
+            break;
+        }
+        der.length = (word32)length;
+        ssl->devId = INVALID_DEVID;
+        ret = ProcessBufferTryDecode(NULL, ssl, &der, &format, ssl->heap,
+            PRIVATEKEY_TYPE);
+        if (cases[i].publicOnly) {
+            if (ret >= 0)
+                failed = 1;
+#ifdef WOLF_PRIVATE_KEY_ID
+            /* The device retains the private key and presents its public DER. */
+            ssl->devId = 23;
+            ret = ProcessBufferTryDecode(NULL, ssl, &der, &format, ssl->heap,
+                PRIVATEKEY_TYPE);
+            if (ret != 0 || format != cases[i].format ||
+                ssl->buffers.keyType != cases[i].keyType ||
+                ssl->buffers.keySz != cases[i].keySize)
+                failed = 1;
+#endif
+        }
+        else {
+            if (ret != 0 || format != cases[i].format ||
+                ssl->buffers.keyType != cases[i].keyType ||
+                ssl->buffers.keySz != cases[i].keySize)
+                failed = 1;
+            format = 0;
+            if (ProcessBufferTryDecode(ctx, NULL, &der, &format, ctx->heap,
+                    PRIVATEKEY_TYPE) != 0 || format != cases[i].format ||
+                ctx->privateKeyType != cases[i].keyType ||
+                ctx->privateKeySz != cases[i].keySize)
+                failed = 1;
+        }
+        format = -1;
+        if (ProcessBufferTryDecode(ctx, NULL, &der, &format, ctx->heap,
+                PRIVATEKEY_TYPE) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
+            failed = 1;
+        XFREE(der.buffer, ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        if (failed) {
+            printf("ssl_load white-box: unexpected key result for %s\n",
+                cases[i].path);
+            break;
+        }
+    }
+    ssl->devId = savedDev;
+    return failed;
+}
+#endif
+
 static int test_copy_chain_entry(WOLFSSL_CTX* ctx)
 {
     DerBuffer* der = NULL;
@@ -117,6 +207,77 @@ static int test_copy_chain_entry(WOLFSSL_CTX* ctx)
 
 #if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM) && \
     !defined(NO_CODING) && !defined(WOLFSSL_NO_PEM) && defined(WOLFSSL_PEM_TO_DER)
+#ifndef NO_WOLFSSL_DIR
+static int test_ca_path_flags(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        const char* file;
+        int flags;
+        int errors;
+        int loaded;
+    } cases[] = {
+        { "certs/ca-cert.pem", WOLFSSL_LOAD_FLAG_PEM_CA_ONLY, 0, 1 },
+        { "certs/ca-cert.der", 0, 1, 0 },
+        { "certs/ca-cert.der", WOLFSSL_LOAD_FLAG_PEM_CA_ONLY, 0, 0 },
+        { "certs/does-not-exist", WOLFSSL_LOAD_FLAG_PEM_CA_ONLY, 1, 0 },
+        { "certs/does-not-exist", WOLFSSL_LOAD_FLAG_IGNORE_ERR, 0, 0 }
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int errors = 0;
+        int loaded = 0;
+
+        (void)wolfssl_ctx_load_path_file(ctx, cases[i].file, VERIFY,
+            cases[i].flags, &errors, &loaded);
+        if (errors != cases[i].errors || loaded != cases[i].loaded)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+static int test_pem_chain_tail(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static const byte tail[] = "# end of certificate bundle\n";
+    EncryptedInfo info;
+    byte* pem = NULL;
+    byte* chain = NULL;
+    size_t pemSz = 0;
+    long used = 0;
+    int failed = 1;
+
+    if (wc_FileLoad("certs/ca-cert.pem", &pem, &pemSz, ctx->heap) != 0)
+        return 1;
+    chain = (byte*)XMALLOC(pemSz + sizeof(tail), ctx->heap,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (chain == NULL)
+        goto done;
+    XMEMCPY(chain, pem, pemSz);
+    XMEMCPY(chain + pemSz, tail, sizeof(tail));
+
+    XMEMSET(&info, 0, sizeof(info));
+    if (ProcessUserChain(ctx, ssl, tail, sizeof(tail) - 1, WOLFSSL_FILETYPE_PEM,
+            CERT_TYPE, &used, &info, VERIFY) !=
+            WC_NO_ERR_TRACE(ASN_NO_PEM_HEADER) || used != 0)
+        goto done;
+    XMEMSET(&info, 0, sizeof(info));
+    if (ProcessUserChain(ctx, ssl, chain, (long)(pemSz + sizeof(tail) - 1),
+            WOLFSSL_FILETYPE_PEM, CERT_TYPE, &used, &info, VERIFY) != 0 ||
+        used != (long)pemSz || ssl->buffers.certChainCnt != 1 ||
+        ssl->buffers.certChain == NULL ||
+        ssl->buffers.certChain->length != sizeof_ca_cert_der_2048 +
+            CERT_HEADER_SZ ||
+        XMEMCMP(ssl->buffers.certChain->buffer + CERT_HEADER_SZ,
+            ca_cert_der_2048, sizeof_ca_cert_der_2048) != 0)
+        goto done;
+    failed = 0;
+done:
+    XFREE(chain, ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pem, ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    return failed;
+}
+
 static int test_detect_certificate_file(WOLFSSL_CTX* ctx)
 {
     int failed = 0;
@@ -275,6 +436,9 @@ int main(void)
     if (ssl != NULL) {
         failed = test_process_buffer(ctx, ssl);
         failed |= test_decode_key(ctx, ssl);
+#if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
+        failed |= test_der_credentials(ctx, ssl);
+#endif
 #ifndef WC_STRICT_SIG
         failed |= test_cert_public_key(ctx, ssl);
 #endif
@@ -287,6 +451,10 @@ int main(void)
 #if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM) && \
     !defined(NO_CODING) && !defined(WOLFSSL_NO_PEM) && defined(WOLFSSL_PEM_TO_DER)
         failed |= test_detect_certificate_file(ctx);
+        failed |= test_pem_chain_tail(ctx, ssl);
+#ifndef NO_WOLFSSL_DIR
+        failed |= test_ca_path_flags(ctx);
+#endif
 #endif
 #ifndef NO_DH
         failed |= test_tmp_dh_helper(ctx);

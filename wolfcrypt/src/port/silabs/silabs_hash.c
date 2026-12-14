@@ -178,7 +178,11 @@ int wc_InitSha_ex(wc_Sha* sha, void* heap, int devId)
     if (sha == NULL) {
         return BAD_FUNC_ARG;
     }
-
+#ifdef WOLFSSL_HASH_KEEP
+    sha->msg = NULL;
+    sha->used = 0;
+    sha->len = 0;
+#endif
     (void)devId;
     (void)heap;
 
@@ -237,8 +241,15 @@ int wc_InitSha224_ex(wc_Sha224* sha, void* heap, int devId)
         return BAD_FUNC_ARG;
     }
 
+    /* Only the silabs context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
+#ifdef WOLF_CRYPTO_CB
+    sha->devId = devId;
+#else
     (void)devId;
-    (void)heap;
+#endif
 
     return wc_silabs_se_hash_init(&sha->silabsCtx, WC_HASH_TYPE_SHA224);
 }
@@ -253,7 +264,8 @@ int wc_Sha224Final(wc_Sha224* sha, byte* hash)
 {
     int ret = wc_HashFinal_ex(&sha->silabsCtx, hash, WC_SHA224_DIGEST_SIZE);
 
-    (void)wc_InitSha224(sha);  /* reset state */
+    /* reset only the SE state; keep heap and any kept message buffer */
+    (void)wc_silabs_se_hash_init(&sha->silabsCtx, WC_HASH_TYPE_SHA224);
 
     return ret;
 }

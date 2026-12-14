@@ -142,7 +142,7 @@ word16 wolfSSL_SNI_GetRequest(WOLFSSL* ssl, byte type, void** data)
     }
 
     if ((ssl != NULL) && (ssl->extensions != NULL)) {
-        ret = TLSX_SNI_GetRequest(ssl->extensions, type, data, 0);
+        ret = wolfssl_local_TLSX_SNI_GetRequest(ssl->extensions, type, data, 0);
     }
 
     return ret;
@@ -551,6 +551,7 @@ static int isValidCurveGroup(word16 name)
         case WOLFSSL_SECP384R1MLKEM1024:
         case WOLFSSL_X25519MLKEM768:
         case WOLFSSL_SECP256R1MLKEM768:
+        case WOLFSSL_MLKEM1024X448:
         #endif /* WOLFSSL_PQC_HYBRIDS */
         #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
         case WOLFSSL_SECP256R1MLKEM512:
@@ -1546,7 +1547,8 @@ int wolfSSL_UseSessionTicket(WOLFSSL* ssl)
         ret = BAD_FUNC_ARG;
     }
     else {
-        ret = TLSX_UseSessionTicket(&ssl->extensions, NULL, ssl->heap);
+        ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions, NULL,
+            ssl->heap);
     }
 
     return ret;
@@ -1567,7 +1569,8 @@ int wolfSSL_CTX_UseSessionTicket(WOLFSSL_CTX* ctx)
         ret = BAD_FUNC_ARG;
     }
     else {
-        ret = TLSX_UseSessionTicket(&ctx->extensions, NULL, ctx->heap);
+        ret = wolfssl_local_TLSX_UseSessionTicket(&ctx->extensions, NULL,
+            ctx->heap);
     }
 
     return ret;
@@ -2297,7 +2300,7 @@ const char * wolfSSL_get_servername(WOLFSSL* ssl, byte type)
     void * serverName = NULL;
 
     if (ssl != NULL) {
-        TLSX_SNI_GetRequest(ssl->extensions, type, &serverName,
+        wolfssl_local_TLSX_SNI_GetRequest(ssl->extensions, type, &serverName,
                 !wolfSSL_is_server(ssl));
     }
 
@@ -2710,7 +2713,7 @@ int wolfSSL_CTX_set_tlsext_ticket_key_cb(WOLFSSL_CTX *ctx, ticketCompatCb cb)
  * @param [in]  keylen  Length of buffer.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  WOLFSSL_FAILURE when ctx is NULL, keys is NULL, keylen is not the
- *          correct length or the key context mutex cannot be locked.
+ *          correct length or the key context cannot be read locked.
  */
 long wolfSSL_CTX_get_tlsext_ticket_keys(WOLFSSL_CTX *ctx,
      unsigned char *keys, int keylen)
@@ -2722,8 +2725,8 @@ long wolfSSL_CTX_get_tlsext_ticket_keys(WOLFSSL_CTX *ctx,
         ret = WOLFSSL_FAILURE;
     }
 #ifndef SINGLE_THREADED
-    else if (wc_LockMutex(&ctx->ticketKeyCtx.mutex) != 0) {
-        WOLFSSL_MSG("Couldn't lock key context mutex");
+    else if (wc_LockRwLock_Rd(&ctx->ticketKeyCtx.lock) != 0) {
+        WOLFSSL_MSG("Couldn't lock key context");
         ret = WOLFSSL_FAILURE;
     }
 #endif
@@ -2738,7 +2741,7 @@ long wolfSSL_CTX_get_tlsext_ticket_keys(WOLFSSL_CTX *ctx,
         keys += OPAQUE32_LEN;
         c32toa(ctx->ticketKeyCtx.expirary[1], keys);
 #ifndef SINGLE_THREADED
-        wc_UnLockMutex(&ctx->ticketKeyCtx.mutex);
+        wc_UnLockRwLock(&ctx->ticketKeyCtx.lock);
 #endif
     }
 
@@ -2752,7 +2755,7 @@ long wolfSSL_CTX_get_tlsext_ticket_keys(WOLFSSL_CTX *ctx,
  * @param [in]      keylen   Length of data.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  WOLFSSL_FAILURE when ctx is NULL, keys is NULL, keylen is not the
- *          correct length or the key context mutex cannot be locked.
+ *          correct length or the key context cannot be write locked.
  */
 long wolfSSL_CTX_set_tlsext_ticket_keys(WOLFSSL_CTX *ctx,
      const void *keys_vp, int keylen)
@@ -2765,8 +2768,8 @@ long wolfSSL_CTX_set_tlsext_ticket_keys(WOLFSSL_CTX *ctx,
         ret = WOLFSSL_FAILURE;
     }
 #ifndef SINGLE_THREADED
-    else if (wc_LockMutex(&ctx->ticketKeyCtx.mutex) != 0) {
-        WOLFSSL_MSG("Couldn't lock key context mutex");
+    else if (wc_LockRwLock_Wr(&ctx->ticketKeyCtx.lock) != 0) {
+        WOLFSSL_MSG("Couldn't lock key context");
         ret = WOLFSSL_FAILURE;
     }
 #endif
@@ -2781,7 +2784,7 @@ long wolfSSL_CTX_set_tlsext_ticket_keys(WOLFSSL_CTX *ctx,
         keys += OPAQUE32_LEN;
         ato32(keys, &ctx->ticketKeyCtx.expirary[1]);
 #ifndef SINGLE_THREADED
-        wc_UnLockMutex(&ctx->ticketKeyCtx.mutex);
+        wc_UnLockRwLock(&ctx->ticketKeyCtx.lock);
 #endif
     }
 

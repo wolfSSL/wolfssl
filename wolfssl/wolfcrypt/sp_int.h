@@ -348,8 +348,8 @@ extern "C" {
  * itself - use SP_WORD_OCTETS for octet counts and sizeof(sp_int_digit) for
  * memory operations.
  */
-#if !defined(BUILDING_WOLFSSL) && (SP_UCHAR_BITS == 8) && \
-    !defined(SP_WORD_SIZEOF)
+#if (!defined(BUILDING_WOLFSSL) || defined(HAVE_FIPS)) && \
+    (SP_UCHAR_BITS == 8) && !defined(SP_WORD_SIZEOF)
     #define SP_WORD_SIZEOF SP_WORD_OCTETS
 #endif
 

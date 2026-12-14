@@ -119,7 +119,8 @@ static int wb_intr_hook(void)
 #include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 #include <wolfssl/wolfcrypt/wc_mldsa.h>
 
-#if defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM)
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(USE_INTEL_SPEEDUP) && \
+    !defined(WC_SHA3_NO_ASM)
 
 static int  wb_rej_n_avx2(sword32* a, word32 len, const byte* r, word32 rLen);
 static void wb_extract_eta2_avx2(const byte* z, unsigned int zLen, sword32* s,
@@ -135,7 +136,8 @@ static void wb_extract_eta4_avx2(const byte* z, unsigned int zLen, sword32* s,
 
 #include <wolfcrypt/src/wc_mldsa.c>
 
-#if defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM)
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(USE_INTEL_SPEEDUP) && \
+    !defined(WC_SHA3_NO_ASM)
 #undef wc_mldsa_rej_uniform_n_avx2
 #undef wc_mldsa_extract_coeffs_eta2_avx2
 #undef wc_mldsa_extract_coeffs_eta4_avx2
@@ -657,6 +659,78 @@ static void wb_rej_ntt_poly_mul_acc(void)
 }
 #endif
 
+#ifndef WOLFSSL_MLDSA_NO_VERIFY
+/* Check FIPS 204 UseHint for every high part and for low parts on either
+ * side of zero. Exercise both representatives of each residue modulo q. */
+static int wb_use_hint_levels(void)
+{
+    static const struct {
+        byte bins, omega;
+    } levels[] = {
+#ifndef WOLFSSL_NO_ML_DSA_44
+        {44, PARAMS_ML_DSA_44_OMEGA},
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_65
+        {16, PARAMS_ML_DSA_65_OMEGA},
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_87
+        {16, PARAMS_ML_DSA_87_OMEGA},
+#endif
+    };
+    static const byte hinted[] = {0, 7, 63, 128, 254, 255};
+    byte hints[80 + 2];
+    sword32 poly[MLDSA_N];
+    size_t i;
+    int high, low, j;
+
+    for (i = 0; i < XELEM_CNT(levels); i++) {
+        int bins = levels[i].bins;
+        int gamma2 = (MLDSA_Q - 1) / (2 * bins);
+        byte omega = levels[i].omega;
+        XMEMSET(hints, 0, sizeof(hints));
+        /* The first polynomial consumed one hint. */
+        hints[omega] = 1;
+        XMEMCPY(hints + 1, hinted, sizeof(hinted));
+        hints[omega + 1] = 1 + (byte)sizeof(hinted);
+        for (high = 0; high < bins; high++) {
+            for (low = -1; low <= 1; low++) {
+                byte offset = 1;
+                size_t pos = 0;
+                sword32 r = high * (2 * gamma2) + low;
+                if (r < 0)
+                    r += MLDSA_Q;
+                for (j = 0; j < MLDSA_N; j++)
+                    poly[j] = (j & 1) ? r - MLDSA_Q : r;
+#if defined(MLDSA_ASM_DECOMPOSE)
+                mldsa_use_hint_neon(poly, hints, hints[omega + 1], bins == 44,
+                                    &offset);
+#else
+#ifndef WOLFSSL_NO_ML_DSA_44
+                if (bins == 44)
+                    mldsa_use_hint_88(poly, hints, 1, &offset);
+#endif
+#if !defined(WOLFSSL_NO_ML_DSA_65) || !defined(WOLFSSL_NO_ML_DSA_87)
+                if (bins == 16)
+                    mldsa_use_hint_32(poly, hints, omega, 1, &offset);
+#endif
+#endif
+                if (offset != hints[omega + 1])
+                    return 1;
+                for (j = 0; j < MLDSA_N; j++) {
+                    int expected = high;
+                    if (pos < sizeof(hinted) && j == hinted[pos]) {
+                        expected = (high + bins + (low > 0 ? 1 : -1)) % bins;
+                        pos++;
+                    }
+                    if (poly[j] != expected)
+                        return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ *
  * mldsa_check_hint: two inner loop decisions that the 3-outcome test
  * above never reaches because their FALSE/TRUE pair only shows up with
@@ -678,7 +752,6 @@ static void wb_rej_ntt_poly_mul_acc(void)
  *     byte values let us show the (i == h[omega+o]) operand both TRUE
  *     and FALSE while (o < k) stays TRUE.
  * ------------------------------------------------------------------ */
-#ifndef WOLFSSL_MLDSA_NO_VERIFY
 static void wb_check_hint_inner_loops(void)
 {
     byte h[32];
@@ -2131,6 +2204,10 @@ int main(void)
 #ifndef WOLFSSL_MLDSA_NO_VERIFY
     wb_check_hint();
     wb_check_hint_inner_loops();
+    if (wb_use_hint_levels()) {
+        puts("ML-DSA UseHint result differs from the expected high part");
+        return 1;
+    }
 #endif
 #ifdef WOLFSSL_MLDSA_PRIVATE_KEY
     wb_check_eta_range();

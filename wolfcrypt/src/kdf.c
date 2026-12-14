@@ -878,9 +878,18 @@ int wc_SSH_KDF_ex(byte hashId, byte keyId, byte* key, word32 keySz,
     }
     digestSz = (word32)ret;
 
-    /* An mpint gets a zero byte when its top bit is set; a string never. */
-    if ((kEncoding == WC_SSH_KDF_K_MPINT) && (k[0] & 0x80))
-        kPad = 1;
+    /* An mpint has no leading zero bytes and gets one zero byte when its top
+     * bit is set; a string is hashed as given. */
+    if (kEncoding == WC_SSH_KDF_K_MPINT) {
+        while ((kSz > 0) && (k[0] == 0)) {
+            k++;
+            kSz--;
+        }
+        if (kSz == 0)
+            return BAD_FUNC_ARG;
+        if (k[0] & 0x80)
+            kPad = 1;
+    }
     c32toa(kSz + kPad, kSzFlat);
 
     blocks = keySz / digestSz;

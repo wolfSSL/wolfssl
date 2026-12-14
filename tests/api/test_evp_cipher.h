@@ -28,10 +28,12 @@ int test_wolfSSL_EVP_CIPHER_CTX(void);
 int test_wolfSSL_EVP_CIPHER_CTX_iv_length(void);
 int test_wolfSSL_EVP_CIPHER_CTX_key_length(void);
 int test_wolfSSL_EVP_CIPHER_CTX_set_iv(void);
+int test_wolfSSL_SetInternalIV_aes_ctr(void);
 int test_wolfSSL_EVP_get_cipherbynid(void);
 int test_wolfSSL_EVP_CIPHER_block_size(void);
 int test_wolfSSL_EVP_CIPHER_iv_length(void);
 int test_wolfSSL_EVP_CipherUpdate_Null(void);
+int test_wolfSSL_EVP_DecryptUpdate_partial(void);
 int test_wolfSSL_EVP_CIPHER_type_string(void);
 int test_wolfSSL_EVP_BytesToKey(void);
 int test_wolfSSL_EVP_Cipher_extra(void);
@@ -57,6 +59,7 @@ int test_evp_cipher_aes_ccm_iv_lifecycle(void);
 int test_wolfssl_EVP_aes_ccm(void);
 int test_wolfssl_EVP_aes_ccm_zeroLen(void);
 int test_wolfssl_EVP_chacha20(void);
+int test_wolfssl_EVP_chacha20_counter_carry(void);
 int test_wolfssl_EVP_chacha20_poly1305(void);
 int test_wolfssl_EVP_aria_gcm(void);
 int test_evp_cipher_aria_gcm_iv_required(void);
@@ -64,6 +67,7 @@ int test_evp_cipher_aria_gcm_message_iv(void);
 int test_wolfssl_EVP_aria_gcm_iv_gen(void);
 int test_wolfssl_EVP_aria_gcm_cipher_aad(void);
 int test_wolfssl_EVP_aria_gcm_used_iv(void);
+int test_evp_cipher_aria_gcm_exact_buffers(void);
 int test_evp_cipher_aead_iv_gen_state(void);
 int test_wolfssl_EVP_sm4_ecb(void);
 int test_wolfssl_EVP_sm4_cbc(void);
@@ -83,22 +87,28 @@ int test_wolfSSL_EVP_mdc2(void);
 int test_wolfSSL_EVP_des_ede3_ecb_no_key(void);
 int test_wolfSSL_EVP_Cipher_des_cbc_error(void);
 int test_evp_cipher_pkcs7_pad_zero(void);
+int test_evp_cipher_aead_cipher_final(void);
+int test_evp_cipher_aead_cipher_reuse(void);
+int test_evp_cipher_aead_empty_seal(void);
 int test_evp_cipher_aead_aad_overflow(void);
 int test_evp_cipher_update_chunked_bound(void);
 int test_evp_cipher_update_no_padding_buffered(void);
 int test_evp_cipher_cfb1_length_overflow(void);
 int test_evp_cipher_init_change_cipher(void);
 int test_evp_cipher_aead_reinit_new_message(void);
+int test_evp_cipher_aes_xts_devid(void);
 
 #define TEST_EVP_CIPHER_DECLS                                               \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_CTX),             \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_CTX_iv_length),   \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_CTX_key_length),  \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_CTX_set_iv),      \
+    TEST_DECL_GROUP("evp_cipher", test_wolfSSL_SetInternalIV_aes_ctr),      \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_get_cipherbynid),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_block_size),      \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_iv_length),       \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CipherUpdate_Null),      \
+    TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_DecryptUpdate_partial),  \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_type_string),     \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_BytesToKey),             \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_Cipher_extra),           \
@@ -124,6 +134,7 @@ int test_evp_cipher_aead_reinit_new_message(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aes_ccm),                \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aes_ccm_zeroLen),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_chacha20),               \
+    TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_chacha20_counter_carry), \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_chacha20_poly1305),      \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm),               \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aria_gcm_iv_required),    \
@@ -131,6 +142,7 @@ int test_evp_cipher_aead_reinit_new_message(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm_iv_gen),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm_cipher_aad),    \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm_used_iv),       \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aria_gcm_exact_buffers), \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_iv_gen_state),       \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_ecb),                \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_cbc),                \
@@ -150,11 +162,15 @@ int test_evp_cipher_aead_reinit_new_message(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_des_ede3_ecb_no_key),    \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_Cipher_des_cbc_error),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_pkcs7_pad_zero),           \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_cipher_final),     \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_cipher_reuse),     \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_empty_seal),      \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_aad_overflow),      \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_chunked_bound),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_no_padding_buffered), \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_cfb1_length_overflow),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_init_change_cipher),    \
-    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_reinit_new_message)
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_reinit_new_message), \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aes_xts_devid)
 
 #endif /* WOLFCRYPT_TEST_EVP_CIPHER_H */

@@ -34,11 +34,7 @@
  * with GCC on PPC, PPC64, m68k, SH-4, RISC-V 64 and s390x).
  */
 #ifndef FE_CT_BARRIER
-    #if defined(__GNUC__) && !defined(WOLFSSL_NO_ASM_BARRIER)
-        #define FE_CT_BARRIER(v)    __asm__ __volatile__ ("" : "+r" (v))
-    #else
-        #define FE_CT_BARRIER(v)    (void)(v)
-    #endif
+    #define FE_CT_BARRIER(v) WC_BARRIER_DATA(&(v))
 #endif
 
 #if defined(HAVE___UINT128_T) && !defined(NO_CURVED448_128BIT) && \

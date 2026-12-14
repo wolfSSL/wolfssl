@@ -435,26 +435,6 @@
     #undef LINUXKM_LKCAPI_REGISTER_SHA3_512_HMAC
 #endif
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 6, 0)) &&  \
-    (defined(LINUXKM_LKCAPI_REGISTER_SHA3_224)      || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA3_256)      || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA3_384)      || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA3_512)      || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA1_HMAC)     || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA2_224_HMAC) || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA2_256_HMAC) || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA2_384_HMAC) || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA2_512_HMAC) || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA3_224_HMAC) || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA3_256_HMAC) || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA3_384_HMAC) || \
-     defined(LINUXKM_LKCAPI_REGISTER_SHA3_512_HMAC))
-    /* Currently the SHA-3 and HMAC glue logic uses shash_alg.init_tfm/.exit_tfm, introduced in
-     * kernel 5.6.
-     */
-    #error LINUXKM_LKCAPI_REGISTER for SHA-3 and HMACs is supported only on Linux kernel versions >= 5.6.0.
-#endif
-
 #ifdef HAVE_HASHDRBG
     #if (defined(LINUXKM_LKCAPI_REGISTER_ALL) && !defined(LINUXKM_LKCAPI_DONT_REGISTER_HASH_DRBG)) && \
         !defined(LINUXKM_LKCAPI_REGISTER_HASH_DRBG)
@@ -573,6 +553,18 @@ WC_MAYBE_UNUSED static void km_sha3_exit_tfm(struct crypto_shash *tfm)
     }
     (void)wc_FreeMutex(&t_ctx->desc_list_lock);
 }
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 6, 0)
+/* Trampolines for WC_LINUXKM_SHA3_CRA_LIFECYCLE_INITIALIZERS, defined later. */
+WC_MAYBE_UNUSED static int km_sha3_cra_init(struct crypto_tfm *tfm)
+{
+    return km_sha3_init_tfm(__crypto_shash_cast(tfm));
+}
+WC_MAYBE_UNUSED static void km_sha3_cra_exit(struct crypto_tfm *tfm)
+{
+    km_sha3_exit_tfm(__crypto_shash_cast(tfm));
+}
+#endif
 
 WC_MAYBE_UNUSED static int km_sha3_alloc_tstate(struct shash_desc *desc) {
     struct km_Sha3TfmCtx *t_ctx =
@@ -1106,6 +1098,34 @@ static int linuxkm_test_ ## name(void) {                                   \
                                                                            \
 struct wc_swallow_the_semicolon
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+    #define WC_LINUXKM_SHA3_TFM_LIFECYCLE_INITIALIZERS                     \
+        .init_tfm       =       km_sha3_init_tfm,                          \
+        .exit_tfm       =       km_sha3_exit_tfm,
+    #define WC_LINUXKM_SHA3_CRA_LIFECYCLE_INITIALIZERS
+#else
+    /* shash_alg.init_tfm/.exit_tfm debuted in kernel 5.6.  On earlier
+     * kernels, route the tfm lifecycle through base.cra_init/.cra_exit,
+     * which crypto_create_tfm() has honored (after the shash frontend init,
+     * with the same ctx at the same pointer) on every kernel.  The
+     * state-by-pointer scheme itself is version-independent.
+     *
+     * Note the core calls cra_init/cra_exit only while tfm->exit is NULL.
+     * The pre-5.6 shash frontend never sets it, so both always fire on the
+     * shash tfm proper.  Wrapper tfms (ahash-over-shash, and the crypto_hash
+     * compat shim of <4.6) do set it, so neither fires on the wrapper, whose
+     * ctx is a bare pointer -- the wrapper instead creates/frees an inner
+     * shash tfm, which is where these run.
+     *
+     * The trampolines themselves (km_sha3_cra_init/_exit) are defined beside
+     * km_sha3_init_tfm/_exit_tfm, inside the SHA-3 registration gate.
+     */
+    #define WC_LINUXKM_SHA3_TFM_LIFECYCLE_INITIALIZERS
+    #define WC_LINUXKM_SHA3_CRA_LIFECYCLE_INITIALIZERS                     \
+        .cra_init        =      km_sha3_cra_init,                          \
+        .cra_exit        =      km_sha3_cra_exit,
+#endif
+
 #define WC_LINUXKM_SHA3_IMPLEMENT(name, digest_size, block_size,           \
                                   this_cra_name, this_cra_driver_name,     \
                                   init_f, update_f, final_f,               \
@@ -1232,7 +1252,7 @@ wc_static_assert((block_size) <=                                           \
                                                                            \
 static struct shash_alg name ## _alg =                                     \
 {                                                                          \
-    .init_tfm       =       km_sha3_init_tfm,                              \
+    WC_LINUXKM_SHA3_TFM_LIFECYCLE_INITIALIZERS                             \
     .digestsize     =       (digest_size),                                 \
     .init           =       km_ ## name ## _init,                          \
     .update         =       km_ ## name ## _update,                        \
@@ -1243,13 +1263,13 @@ static struct shash_alg name ## _alg =                                     \
     .export         =       km_sha3_export,                                \
     .import         =       km_ ## name ## _import,                        \
     .statesize      =       sizeof(struct km_sha3_export_state),           \
-    .exit_tfm       =       km_sha3_exit_tfm,                              \
     .base           =       {                                              \
         .cra_name        =      (this_cra_name),                           \
         .cra_driver_name =      (this_cra_driver_name),                    \
         .cra_priority    =      WOLFSSL_LINUXKM_LKCAPI_PRIORITY,           \
         .cra_blocksize   =      (block_size),                              \
         .cra_ctxsize     =      sizeof(struct km_Sha3TfmCtx),              \
+        WC_LINUXKM_SHA3_CRA_LIFECYCLE_INITIALIZERS                         \
         .cra_module      =      THIS_MODULE                                \
     }                                                                      \
 };                                                                         \
@@ -1339,7 +1359,7 @@ struct wc_swallow_the_semicolon
                              wc_Sha3_512_Free, sha3_test_once);
 #endif
 
-#if !defined(NO_HMAC) && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+#if !defined(NO_HMAC)
 
 struct km_sha_hmac_node {
     struct Hmac wc_hmac;
@@ -1388,7 +1408,7 @@ struct km_sha_hmac_pstate {
  * Note the default expression is runtime-evaluated to scale with host size.
  */
 #ifndef WC_LINUXKM_HMAC_EXPORT_LIST_MAX
-    #define WC_LINUXKM_HMAC_EXPORT_LIST_MAX (nr_cpu_ids * 2)
+    #define WC_LINUXKM_HMAC_EXPORT_LIST_MAX ((unsigned)nr_cpu_ids * 2)
 #else
     wc_static_assert_if_const(WC_LINUXKM_HMAC_EXPORT_LIST_MAX > 0,
                               "WC_LINUXKM_HMAC_EXPORT_LIST_MAX must be positive.");
@@ -1501,7 +1521,11 @@ WC_MAYBE_UNUSED static int km_hmac_init_tfm(struct crypto_shash *tfm)
     INIT_LIST_HEAD(&p_ctx->export_list);
     p_ctx->export_list_len = 0;
     p_ctx->cur_desc_id = 0;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
     p_ctx->tfm_cookie = get_random_u64();
+#else
+    get_random_bytes(&p_ctx->tfm_cookie, sizeof p_ctx->tfm_cookie);
+#endif
     return 0;
 }
 
@@ -1940,7 +1964,7 @@ WC_MAYBE_UNUSED static int km_hmac_test_export_import(
      * handle (old_blob) is evicted and no longer importable, while the newest
      * remains valid.
      */
-    for (i = 0; i < (unsigned int)WC_LINUXKM_HMAC_EXPORT_LIST_MAX; i++) {
+    for (i = 0; i < WC_LINUXKM_HMAC_EXPORT_LIST_MAX; i++) {
         ret = crypto_shash_export(desc, blob);
         if (ret) {
             pr_err("error: %s eviction-fill export failed: %d\n", cra_driver_name, ret);
@@ -1994,6 +2018,27 @@ WC_MAYBE_UNUSED static int hmac_sha3_test_once(void) {
     return ret;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+    #define WC_LINUXKM_HMAC_TFM_LIFECYCLE_INITIALIZERS                    \
+        .init_tfm       =       km_hmac_init_tfm,                         \
+        .exit_tfm       =       km_hmac_exit_tfm,
+    #define WC_LINUXKM_HMAC_CRA_LIFECYCLE_INITIALIZERS
+#else
+    /* Same regime as the WC_LINUXKM_SHA3_*_LIFECYCLE_INITIALIZERS above. */
+    WC_MAYBE_UNUSED static int km_hmac_cra_init(struct crypto_tfm *tfm)
+    {
+        return km_hmac_init_tfm(__crypto_shash_cast(tfm));
+    }
+    WC_MAYBE_UNUSED static void km_hmac_cra_exit(struct crypto_tfm *tfm)
+    {
+        km_hmac_exit_tfm(__crypto_shash_cast(tfm));
+    }
+    #define WC_LINUXKM_HMAC_TFM_LIFECYCLE_INITIALIZERS
+    #define WC_LINUXKM_HMAC_CRA_LIFECYCLE_INITIALIZERS                    \
+        .cra_init        =      km_hmac_cra_init,                         \
+        .cra_exit        =      km_hmac_cra_exit,
+#endif
+
 #define WC_LINUXKM_HMAC_IMPLEMENT(name, id, digest_size, block_size,      \
                                   this_cra_name, this_cra_driver_name,    \
                                   test_routine)                           \
@@ -2016,8 +2061,7 @@ static struct shash_alg name ## _alg =                                    \
     .import         =       km_hmac_import,                               \
     .statesize      =       sizeof(struct km_sha_hmac_export_state),      \
     .setkey         =       km_ ## name ## _setkey,                       \
-    .init_tfm       =       km_hmac_init_tfm,                             \
-    .exit_tfm       =       km_hmac_exit_tfm,                             \
+    WC_LINUXKM_HMAC_TFM_LIFECYCLE_INITIALIZERS                            \
     .descsize       =       sizeof(struct km_sha_hmac_state),             \
     .base           =       {                                             \
         .cra_name        =      (this_cra_name),                          \
@@ -2025,6 +2069,7 @@ static struct shash_alg name ## _alg =                                    \
         .cra_priority    =      WOLFSSL_LINUXKM_LKCAPI_PRIORITY,          \
         .cra_blocksize   =      (block_size),                             \
         .cra_ctxsize     =      sizeof(struct km_sha_hmac_pstate),        \
+        WC_LINUXKM_HMAC_CRA_LIFECYCLE_INITIALIZERS                        \
         .cra_module      =      THIS_MODULE                               \
     }                                                                     \
 };                                                                        \
@@ -2100,7 +2145,7 @@ struct wc_swallow_the_semicolon
                               WOLFKM_SHA3_512_HMAC_DRIVER, hmac_sha3_test_once);
 #endif
 
-#endif /* !NO_HMAC && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)) */
+#endif /* !NO_HMAC */
 
 #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
 

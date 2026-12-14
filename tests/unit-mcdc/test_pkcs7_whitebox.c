@@ -1448,11 +1448,8 @@ static void wb_misc_guards2(void)
 
     WB_NOTE("wc_PKCS7_KtriFakeCEK(): guard reached via DecryptKtri fallback"
             " path -- exercised indirectly is complex; direct NULL check:");
-    {
-        byte encKey[8] = {0};
-        ret = wc_PKCS7_KtriFakeCEK(NULL, encKey, sizeof(encKey), out);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "KtriFakeCEK pkcs7==NULL");
-    }
+    ret = wc_PKCS7_KtriFakeCEK(NULL, out);
+    WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "KtriFakeCEK pkcs7==NULL");
 
     WB_NOTE("wc_PKCS7_DecryptKtri(): no top-level NULL guard exists (pkcs7->"
             "state/pkcs7->publicKeyOID dereferenced unconditionally) --"

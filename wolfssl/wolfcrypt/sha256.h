@@ -220,8 +220,6 @@
 struct wc_Sha256 {
 #ifdef FREESCALE_LTC_SHA
     ltc_hash_ctx_t ctx;
-#elif defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
-    SE050_HASH_Context se050Ctx;
 #elif defined(STM32_HASH_SHA2)
     STM32_HASH_Context stmCtx;
 #elif defined(WOLFSSL_SILABS_SE_ACCEL)
@@ -255,6 +253,13 @@ struct wc_Sha256 {
 #if defined(WOLFSSL_SILABS_CRYPTOCB)
     wc_silabs_sha_t silabsCtx;
 #endif /* WOLFSSL_SILABS_CRYPTOCB */
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* Also alongside the software members: a SHA-256 object hashes on the
+     * SE05x unless useSWCrypt is set, which the Hash DRBG does to keep its
+     * state off the bus.  SHA-224 always uses the SE05x. */
+    SE050_HASH_Context se050Ctx;
+    byte   useSWCrypt; /* Use SW hash instead of SE050 */
+#endif
     void*   heap;
 #ifdef WOLFSSL_PIC32MZ_HASH
     hashUpdCache cache; /* cache for updates */

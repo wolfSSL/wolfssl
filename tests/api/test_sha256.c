@@ -421,6 +421,91 @@ int test_wc_Sha224Copy(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_SHA256) && defined(WOLFSSL_SMALL_STACK_CACHE) && \
+    defined(WOLFSSL_HASH_KEEP) && defined(USE_WOLFSSL_MEMORY) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(XMALLOC_USER) && \
+    !defined(XMALLOC_OVERRIDE) && !defined(HAVE_IO_POOL) && \
+    !defined(WOLFSSL_TELIT_M2MB) && defined(DIGEST_GENERIC_COPY) && \
+    !defined(WC_SHA2_NO_SMALL_STACK)
+#define TEST_SHA256_COPY_ALLOC_FAIL
+
+static wolfSSL_Malloc_cb sha256_copy_prev_malloc = NULL;
+static wolfSSL_Free_cb sha256_copy_prev_free = NULL;
+static int sha256_copy_mallocs = 0;
+static int sha256_copy_frees = 0;
+static int sha256_copy_fail_at = 0;
+
+static void* sha256_copy_malloc(size_t size)
+{
+    if (++sha256_copy_mallocs == sha256_copy_fail_at)
+        return NULL;
+    if (sha256_copy_prev_malloc != NULL)
+        return sha256_copy_prev_malloc(size);
+    return malloc(size);
+}
+
+static void sha256_copy_free(void* ptr)
+{
+    if (ptr != NULL)
+        sha256_copy_frees++;
+    if (sha256_copy_prev_free != NULL)
+        sha256_copy_prev_free(ptr);
+    else
+        free(ptr);
+}
+
+/* Copy allocates dst->W and then dst->msg. When the second allocation fails
+ * the first must be released, not leaked. */
+static int test_sha256_copy_alloc_fail(int (*initFn)(wc_Sha256*),
+    int (*growFn)(wc_Sha256*, const byte*, int),
+    int (*copyFn)(wc_Sha256*, wc_Sha256*), void (*freeFn)(wc_Sha256*))
+{
+    EXPECT_DECLS;
+    wc_Sha256 src;
+    wc_Sha256 dst;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int swapped = 0;
+
+    XMEMSET(&src, 0, sizeof(src));
+    XMEMSET(&dst, 0, sizeof(dst));
+    ExpectIntEQ(initFn(&src), 0);
+    ExpectIntEQ(growFn(&src, (const byte*)"abc", 3), 0);
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&sha256_copy_prev_malloc,
+        &sha256_copy_prev_free, &prevR), 0);
+    if (EXPECT_SUCCESS()) {
+        sha256_copy_mallocs = 0;
+        sha256_copy_frees = 0;
+        sha256_copy_fail_at = 2;
+        ExpectIntEQ(wolfSSL_SetAllocators(sha256_copy_malloc,
+            sha256_copy_free, prevR), 0);
+        swapped = EXPECT_SUCCESS();
+    }
+    ExpectIntEQ(copyFn(&src, &dst), WC_NO_ERR_TRACE(MEMORY_E));
+    if (swapped) {
+        (void)wolfSSL_SetAllocators(sha256_copy_prev_malloc,
+            sha256_copy_prev_free, prevR);
+    }
+    ExpectIntEQ(sha256_copy_mallocs, 2);
+    ExpectIntEQ(sha256_copy_frees, 1);
+
+    freeFn(&dst);
+    freeFn(&src);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_wc_Sha256Copy_AllocFail(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SHA256_COPY_ALLOC_FAIL
+    ExpectIntEQ(test_sha256_copy_alloc_fail(wc_InitSha256, wc_Sha256_Grow,
+        wc_Sha256Copy, wc_Sha256Free), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wc_Sha224GetHash(void)
 {
     EXPECT_DECLS;
@@ -448,3 +533,36 @@ int test_wc_Sha224_Flags(void)
     return EXPECT_RESULT();
 }
 
+/* Test that wc_Sha224Free() releases the message buffer kept by
+ * wc_Sha224_Grow() when WOLFSSL_HASH_KEEP is defined. */
+int test_wc_Sha224Free_HashKeep(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SHA224) && defined(WOLFSSL_HASH_KEEP) && \
+    defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    WOLFSSL_HEAP_HINT* heap = NULL;
+    byte mem[4096];
+    WOLFSSL_MEM_STATS before;
+    WOLFSSL_MEM_STATS after;
+    wc_Sha224 sha224;
+    byte in[WC_SHA224_BLOCK_SIZE];
+
+    XMEMSET(&sha224, 0, sizeof(sha224));
+    XMEMSET(in, 0xAA, sizeof(in));
+
+    ExpectIntEQ(wc_LoadStaticMemory(&heap, mem, sizeof(mem),
+        WOLFMEM_GENERAL | WOLFMEM_TRACK_STATS, 1), 0);
+    ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &before), 1);
+
+    ExpectIntEQ(wc_InitSha224_ex(&sha224, heap, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_Sha224_Grow(&sha224, in, (int)sizeof(in)), 0);
+    wc_Sha224Free(&sha224);
+
+    /* Free must release the buffer that Grow allocated from the pool. */
+    ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &after), 1);
+    ExpectIntEQ(after.curAlloc, before.curAlloc);
+
+    wc_UnloadStaticMemory(heap);
+#endif
+    return EXPECT_RESULT();
+}

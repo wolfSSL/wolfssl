@@ -764,6 +764,8 @@ int main(void)
         size_t i;
 
         wb_init_seed();
+        /* Read the CPU features, as wc_LmsKey_Init() would. */
+        wc_lms_init();
 
         /* Family-specific: wc_lms_compute_root() keeps one copy of the
          * auth-path climb loop per compiled hash family. */

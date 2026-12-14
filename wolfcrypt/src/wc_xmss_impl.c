@@ -240,16 +240,19 @@ do {                                                    \
 
 /* Check whether index is valid.
  *
- * Written as "i >= 2^h - 1" for the same reason as IDX32_INVALID: the
- * previous "((i + 1) >> (h - 32)) != 0" form wrapped at i == 2^64 - 1, the
+ * Leaves 0..2^h-1 are valid (RFC 8391 4.1). Written as a compare rather than
+ * "((i + 1) >> (h - 32)) != 0", which wrapped at i == 2^64 - 1, the
  * exhausted-key marker of an 8-byte index field (the h = 60 parameter sets).
+ * When the index field is exactly h bits wide (h = 40) the last leaf has the
+ * same encoding as the exhausted-key marker, so it is not used.
  *
  * @param [in] i  Index to check.
  * @param [in] c  Count of bytes i was encoded in.
  * @param [in] h  Full tree Height.
  */
-#define IDX64_INVALID(i, c, h)                              \
-    w64GTE(i, w64Sub32(w64ShiftLeft(w64From32(0, 1), h), 1, NULL))
+#define IDX64_INVALID(i, c, h)                                          \
+    w64GTE(i, w64Sub32(w64ShiftLeft(w64From32(0, 1), h),               \
+        ((word32)(c) * 8U == (word32)(h)) ? 1U : 0U, NULL))
 
 /* Set 64-bit index as hash address value for tree.
  *
@@ -301,18 +304,17 @@ do {                                                    \
 
 /* Check whether 32-bit index is valid.
  *
- * Written as "i >= 2^h - 1" rather than "((i + 1) >> h) != 0": the two agree
- * everywhere except at i == 0xFFFFFFFF, where i + 1 wraps to 0 and the shift
- * form reports the index VALID. 0xFFFFFFFF is exactly the exhausted-key
- * marker this file writes into a 4-byte index field, so the shift form let a
- * retired key be signed with again.
+ * Leaves 0..2^h-1 are valid (RFC 8391 4.1). Written as a compare rather than
+ * "((i + 1) >> h) != 0": at i == 0xFFFFFFFF, the exhausted-key marker of a
+ * 4-byte index field, i + 1 wraps to 0 and the shift form reports the index
+ * VALID, letting a retired key be signed with again.
  *
  * @param [in] i  Index to check.
  * @param [in] c  Count of bytes i was encoded in.
  * @param [in] h  Full tree Height.
  */
 #define IDX32_INVALID(i, c, h)                          \
-    ((i) >= ((((word32)1U) << (h)) - 1U))
+    ((i) > ((((word32)1U) << (h)) - 1U))
 
 /* Set 32-bit index as hash address value for tree.
  *
@@ -5349,16 +5351,21 @@ static void xmss_idx_decode(XmssIdx* idx, word8 c, const unsigned char* a)
 
 /* Check whether index is valid.
  *
- * Written as "i >= 2^h - 1" rather than "((i + 1) >> h) != 0": with XmssIdx
- * 32 bits wide (WOLFSSL_XMSS_MAX_HEIGHT <= 32) the increment wraps at the
- * all-ones exhausted-key marker and the shift form reports it valid.
+ * Leaves 0..2^h-1 are valid (RFC 8391 4.1). Written as a compare rather than
+ * "((i + 1) >> h) != 0": with XmssIdx 32 bits wide
+ * (WOLFSSL_XMSS_MAX_HEIGHT <= 32) the increment wraps at the all-ones
+ * exhausted-key marker and the shift form reports it valid. When the index
+ * field is exactly h bits wide (h = 40) the last leaf has the same encoding
+ * as the exhausted-key marker, so it is not used.
  *
  * @param [in] i  Index to check.
+ * @param [in] c  Count of bytes i was encoded in.
  * @param [in] h  Full tree Height.
  */
-static int xmss_idx_invalid(XmssIdx i, word8 h)
+static int xmss_idx_invalid(XmssIdx i, word8 c, word8 h)
 {
-    return i >= ((((XmssIdx)1) << h) - 1);
+    return i >= ((((XmssIdx)1) << h) -
+                 (((word32)c * 8U == (word32)h) ? 1U : 0U));
 }
 
 /* Get tree and leaf index from index.
@@ -5701,7 +5708,7 @@ int wc_xmssmt_sign(XmssState* state, const unsigned char* m, word32 mlen,
         /* Read index from the secret key. */
         xmss_idx_decode(&idx, idx_len, sk);
     }
-    if ((ret == 0) && xmss_idx_invalid(idx, h)) {
+    if ((ret == 0) && xmss_idx_invalid(idx, idx_len, h)) {
         /* Set index to maximum value to distinguish from valid value. */
         XMEMSET(sk, 0xFF, idx_len);
         /* Zeroize the secret key. */

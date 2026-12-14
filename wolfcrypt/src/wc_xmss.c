@@ -2015,7 +2015,8 @@ int wc_XmssKey_ImportPubRaw_ex(XmssKey* key, const byte* in, word32 inLen,
  * @param [in]       inLen  Length of array in bytes.
  *
  * @return  0 on success.
- * @return  BAD_FUNC_ARG when a parameter is NULL.
+ * @return  BAD_FUNC_ARG when a parameter is NULL or the OID prefix doesn't
+ *          match the set params.
  * @return  BUFFER_E if array is incorrect size.
  * @return  BAD_STATE_E when wrong state for operation.
  * */
@@ -2023,6 +2024,7 @@ int wc_XmssKey_ImportPubRaw(XmssKey* key, const byte* in, word32 inLen)
 {
     int    ret = 0;
     word32 pubLen = 0;
+    word32 oid = 0;
 
     /* Validate parameters. */
     if ((key == NULL) || (in == NULL)) {
@@ -2044,6 +2046,13 @@ int wc_XmssKey_ImportPubRaw(XmssKey* key, const byte* in, word32 inLen)
         /* Something inconsistent. Parameters weren't set, or input
          * pub key is wrong.*/
         ret = BUFFER_E;
+    }
+    if (ret == 0) {
+        ato32(in, &oid);
+        if (oid != key->oid) {
+            WOLFSSL_MSG("error: XMSS pub OID doesn't match set params");
+            ret = BAD_FUNC_ARG;
+        }
     }
 
     if (ret == 0) {

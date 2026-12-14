@@ -547,6 +547,53 @@ do {                                                                           \
     wc_##name##_Free(&src);                                                    \
 } while (0)
 
+/* The generic implementations reject a self-copy and keep the state intact;
+ * these ports implement Copy themselves. */
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_TI_HASH) && !defined(WOLFSSL_KCAPI_HASH) && \
+    !defined(WOLFSSL_AFALG_HASH) && !defined(WOLFSSL_DEVCRYPTO_HASH) && \
+    !defined(WOLFSSL_IMXRT_DCP) && !defined(WOLFSSL_RENESAS_RX64_HASH) && \
+    !defined(MAX3266X_SHA) && \
+    (!defined(WOLFSSL_SE050) || !defined(WOLFSSL_SE050_HASH)) && \
+    ((!defined(WOLFSSL_RENESAS_TSIP_TLS) && \
+      !defined(WOLFSSL_RENESAS_TSIP_CRYPTONLY)) || \
+     defined(NO_WOLFSSL_RENESAS_TSIP_CRYPT_HASH)) && \
+    ((!defined(WOLFSSL_RENESAS_SCEPROTECT) && \
+      !defined(WOLFSSL_RENESAS_RSIP)) || \
+     defined(NO_WOLFSSL_RENESAS_FSPSM_HASH)) && \
+    (!defined(WOLFSSL_HAVE_PSA) || defined(WOLFSSL_PSA_NO_HASH))
+    #define DIGEST_GENERIC_COPY
+#endif
+
+#define DIGEST_SELF_COPY_TEST(type, name, upper, abcHashStr)                   \
+do {                                                                           \
+    type dgst;                                                                 \
+    byte hash[WC_##upper##_DIGEST_SIZE];                                       \
+                                                                               \
+    XMEMSET(&dgst, 0, sizeof(dgst));                                           \
+    ExpectIntEQ(wc_Init##name(&dgst), 0);                                      \
+    ExpectIntEQ(wc_##name##Update(&dgst, (byte*)"abc", 3), 0);                 \
+    ExpectIntEQ(wc_##name##Copy(&dgst, &dgst), WC_NO_ERR_TRACE(BAD_FUNC_ARG)); \
+    ExpectIntEQ(wc_##name##Final(&dgst, hash), 0);                             \
+    ExpectBufEQ(hash, abcHashStr, WC_##upper##_DIGEST_SIZE);                   \
+    wc_##name##Free(&dgst);                                                    \
+} while (0)
+
+#define DIGEST_ALT_SELF_COPY_TEST(type, name, upper, abcHashStr)               \
+do {                                                                           \
+    type dgst;                                                                 \
+    byte hash[WC_##upper##_DIGEST_SIZE];                                       \
+                                                                               \
+    XMEMSET(&dgst, 0, sizeof(dgst));                                           \
+    ExpectIntEQ(wc_Init##name(&dgst, HEAP_HINT, INVALID_DEVID), 0);            \
+    ExpectIntEQ(wc_##name##_Update(&dgst, (byte*)"abc", 3), 0);                \
+    ExpectIntEQ(wc_##name##_Copy(&dgst, &dgst),                                \
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));                                        \
+    ExpectIntEQ(wc_##name##_Final(&dgst, hash), 0);                            \
+    ExpectBufEQ(hash, abcHashStr, WC_##upper##_DIGEST_SIZE);                   \
+    wc_##name##_Free(&dgst);                                                   \
+} while (0)
+
 #define DIGEST_COUNT_COPY_TEST(type, name, upper, emptyHashStr, abcHashStr)    \
 do {                                                                           \
     type src;                                                                  \

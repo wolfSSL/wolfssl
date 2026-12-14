@@ -1223,6 +1223,8 @@ int main(void)
     printf("  WOLFSSL_HAVE_LMS not defined; nothing to exercise\n");
     return 0;
 #else
+    /* Read the CPU features, as wc_LmsKey_Init() would. */
+    wc_lms_init();
     wb_q_expand();
     wb_compute_y_kc_ret();
     wb_treehash_init_edges();
