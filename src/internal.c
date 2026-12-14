@@ -19973,7 +19973,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
             *pRet = OCSP_CERT_UNKNOWN;
             return 1;
         }
-        #endif
+        #endif /* HAVE_OCSP && WOLFSSL_TLS13 */
     #elif defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
           defined(HAVE_OCSP) && defined(WOLFSSL_TLS13)
         /* TLS 1.3 cannot receive a staple through status_request_v2. */
@@ -19981,7 +19981,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
             *pRet = OCSP_CERT_UNKNOWN;
             return 1;
         }
-    #endif
+    #endif /* status_request v1 or TLS 1.3 must-staple in a v2-only build */
     #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
         if (ssl->status_request_v2) {
             if (args->csr2ReqIdx != args->certIdx + 1) {
@@ -20046,7 +20046,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
                     && ssl->options.tls1_3
             #endif
                     )
-        #endif
+        #endif /* WOLFSSL_POST_HANDSHAKE_AUTH */
                 )
         #ifdef WOLFSSL_TLS13
             && (!ssl->options.tls1_3 || !doLookup)
