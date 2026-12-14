@@ -1449,6 +1449,50 @@ static wc_test_ret_t keyid_test(void);
     #define WC_FIPS_TAINTED_BUT_OK  0
 #endif
 
+/* Success on an asymmetric/PQ key-object service that consults the key's
+ * taint mark: the v7.1+ taint layer attests itself (WC_HAVE_FIPS_TAINT),
+ * and the v7.0 service layer delivers the same indicator for these key
+ * objects by its own accounting.  The pairings diverge for symmetric (Hmac)
+ * objects, which only v7.1+ marks (WC_FIPS_TAINTED_BUT_OK above), and for
+ * private-key export of a marked key, which v7.0 refuses rather than
+ * indicates (WC_FIPS_TAINTED_EXPORT_REFUSED below). */
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    (defined(WC_HAVE_FIPS_TAINT) || \
+     (defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)))
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  0
+#endif
+
+/* The v7.0 pairing: the indicator service layer without the v7.1+ taint
+ * layer. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    FIPS_VERSION3_GE(7,0,0) && !defined(WC_HAVE_FIPS_TAINT) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define WC_FIPS_V70_PAIRING
+#endif
+
+/* The v7.0 service layer refuses private-key export of a marked key with
+ * FIPS_BAD_VALUE_E, where the v7.1+ taint layer succeeds with the
+ * indication. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_TAINTED_EXPORT_REFUSED
+#endif
+
+/* Public-side services (public-key export/import, verify) on a marked
+ * key: v7.1+ deliberately does not consult the mark
+ * (wolfssl/wolfcrypt/types.h doctrine), while the v7.0 service layer's
+ * per-wrapper accounting may deliver the indicator anyway.  Fold it in
+ * that pairing only: these sites assert functional results, and the
+ * indicator's delivery contract is pinned strictly at the SSP-bearing
+ * sites. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_V70_PUB_FOLD(x) \
+        do { if ((x) == WC_FIPS_NOT_APPROVED) (x) = 0; } while (0)
+#else
+    #define WC_FIPS_V70_PUB_FOLD(x) WC_DO_NOTHING
+#endif
+
 void wc_test_render_error_message(const char* msg, wc_test_ret_t es)
 {
     (void)msg;
@@ -57602,8 +57646,9 @@ static wc_test_ret_t ecc_test_sign_vectors(WC_RNG* rng)
     /* The staged k was consumed by the first signature, but staging a
      * caller-chosen k marked the key (WC_FIPS_TAINT_EXPOSURE), so this
      * second signature with a fresh random k is still reported
-     * non-approved. */
-    if (ret != WC_FIPS_TAINTED_BUT_OK)
+     * non-approved (under the v7.0 pairing too, by the service layer's
+     * own accounting). */
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
     ret = 0;
     TEST_SLEEP();
@@ -74620,6 +74665,20 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
         ret = wc_MlKemKey_EncodePrivateKey(key, expanded, expandedSz);
         PRIVATE_KEY_LOCK();
         wc_MlKemKey_Free(key);
+#ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
+        /* The v7.0 service layer refuses private export of the
+         * caller-seeded key outright, leaving the decode matrix below
+         * nothing to decode: pin the refusal and move to the next
+         * parameter set. */
+        if (ret != WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)) {
+            ret = WC_TEST_RET_ENC_EC(ret);
+            goto out_seed;
+        }
+        ret = 0;
+        XFREE(expanded, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        expanded = NULL;
+        continue;
+#else
         /* the key was established from the caller's seed, so its private
          * export carries the taint indication */
         if (ret == WC_FIPS_TAINTED_BUT_OK)
@@ -74628,6 +74687,7 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
             ret = WC_TEST_RET_ENC_EC(ret);
             goto out_seed;
         }
+#endif /* WC_FIPS_TAINTED_EXPORT_REFUSED */
 
         oid[sizeof(oid) - 1] = (byte)(levels[i] == WC_ML_KEM_512 ? 1 :
                                      (levels[i] == WC_ML_KEM_768 ? 2 : 3));
@@ -75505,19 +75565,21 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_EncodePublicKey(b, pub, pubSz);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_Encapsulate(b, ct, ss, &rng);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(a, ssA, ct, ctSz);
     PRIVATE_KEY_LOCK();
     /* a's SSP was established from caller randomness: taint-indicated */
-    if (ret != WC_FIPS_TAINTED_BUT_OK)
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (XMEMCMP(ss, ssA, sizeof(ss)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -75532,6 +75594,7 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
@@ -81524,7 +81587,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 #ifdef WOLFSSL_MLDSA_CHECK_KEY
     /* seed-established key: SSP-bearing services carry the taint mark */
     ret = wc_MlDsaKey_CheckKey(freshKey);
-    if (ret != WC_FIPS_TAINTED_BUT_OK)
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #endif
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
@@ -81535,6 +81598,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
             ERROR_OUT(WC_TEST_RET_ENC_EC(MEMORY_E), out);
         pubLen = MLDSA_MAX_PUB_KEY_SIZE;
         ret = wc_MlDsaKey_ExportPubRaw(freshKey, pub, &pubLen);
+        WC_FIPS_V70_PUB_FOLD(ret);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
@@ -81594,6 +81658,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 #ifndef WOLFSSL_MLDSA_NO_VERIFY
     ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, mldsa_kat_msg,
         (word32)sizeof(mldsa_kat_msg), &res);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
@@ -81603,6 +81668,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     /* Keep the other key pair's public key and signature. */
     otherPubLen = MLDSA_MAX_PUB_KEY_SIZE;
     ret = wc_MlDsaKey_ExportPubRaw(key, otherPub, &otherPubLen);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     XMEMCPY(otherSig, sig, sigLen);
@@ -81623,6 +81689,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     res = 0;
     ret = wc_MlDsaKey_VerifyCtx(key, freshSig, freshSigLen, NULL, 0,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
@@ -81633,6 +81700,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     /* With the other public key imported, signing still uses the private key
      * and verifying the public key. Twice, so each follows the other. */
     ret = wc_MlDsaKey_ImportPubRaw(key, otherPub, otherPubLen);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     for (i = 0; i < 2; i++) {
@@ -81646,6 +81714,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         res = 0;
         ret = wc_MlDsaKey_VerifyCtx(key, otherSig, otherSigLen, NULL, 0,
             mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);
+        WC_FIPS_V70_PUB_FOLD(ret);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         if (res != 1)
@@ -81657,6 +81726,13 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlDsaKey_ExportPrivRaw(freshKey, ownPriv, &ownPrivLen);
     PRIVATE_KEY_LOCK();
+#ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
+    /* The v7.0 service layer refuses private export of the seed-established
+     * key outright, leaving the one-call import below nothing to import:
+     * pin the refusal. */
+    if (ret != WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#else
     /* seed-established key: private export carries the taint indication */
     if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -81671,6 +81747,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#endif /* WC_FIPS_TAINTED_EXPORT_REFUSED */
 #endif
 
     ret = 0;
