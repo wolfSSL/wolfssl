@@ -4901,6 +4901,117 @@ int test_ocsp_pha_staple_crl_revoked(void)
        /* WOLFSSL_POST_HANDSHAKE_AUTH && */
        /* !WOLFSSL_CRL_ALLOW_MISSING_CDP && !NO_RSA && !NO_SHA */
 
+#if defined(HAVE_OCSP) && defined(HAVE_CRL) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(HAVE_SECURE_RENEGOTIATION) && \
+    defined(HAVE_SERVER_RENEGOTIATION_INFO) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && !defined(NO_RSA) && \
+    !defined(NO_SHA)
+
+static int test_ocsp_reneg_staple_crl_revoked_null_io_cb(void* ioCtx,
+    const char* url, int urlSz, unsigned char* request, int requestSz,
+    unsigned char** response)
+{
+    (void)ioCtx;
+    (void)url;
+    (void)urlSz;
+    (void)request;
+    (void)requestSz;
+    *response = NULL;
+    return 0;
+}
+
+static void test_ocsp_reneg_staple_crl_revoked_null_free_cb(void* ioCtx,
+    unsigned char* response)
+{
+    (void)ioCtx;
+    (void)response;
+}
+
+static int test_ocsp_reneg_staple_crl_revoked_srv_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx), WOLFSSL_SUCCESS);
+    /* The intermediate signs both the client leaf and the CRL. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/intermediate1-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECK), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx,
+        "./certs/ocsp/intermediate1-ca-crl-revoked.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    /* Stapling enabled: answering the client's offered status_request sets
+     * the server's own ssl->status_request, which is what drives
+     * ProcessPeerCertLeafRevocation()'s staple branch during the
+     * renegotiation. The server's own staple stays empty; the client does
+     * not verify it. */
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx,
+        test_ocsp_reneg_staple_crl_revoked_null_io_cb,
+        test_ocsp_reneg_staple_crl_revoked_null_free_cb, NULL),
+        WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+int test_ocsp_reneg_staple_crl_revoked(void)
+{
+    EXPECT_DECLS;
+    struct test_ssl_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    char buf[1];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_cb.method = wolfTLSv1_2_client_method;
+    test_ctx.c_cb.caPemFile = "./certs/ca-cert.pem";
+    test_ctx.c_cb.certPemFile = "./certs/ocsp/server1-chain-noroot.pem";
+    test_ctx.c_cb.keyPemFile = "./certs/ocsp/server1-key.pem";
+    test_ctx.s_cb.method = wolfTLSv1_2_server_method;
+    test_ctx.s_cb.caPemFile = "./certs/ocsp/root-ca-cert.pem";
+    test_ctx.s_cb.certPemFile = "./certs/server-cert.pem";
+    test_ctx.s_cb.keyPemFile = "./certs/server-key.pem";
+    test_ctx.s_cb.ctx_ready = test_ocsp_reneg_staple_crl_revoked_srv_ctx_ready;
+    ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(test_ctx.c_ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStapling(test_ctx.c_ssl, WOLFSSL_CSR_OCSP, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(test_ctx.c_ssl), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL), TEST_SUCCESS);
+
+    /* Request the client certificate for the first time on renegotiation. */
+    wolfSSL_set_verify(test_ctx.s_ssl,
+        WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(wolfSSL_Rehandshake(test_ctx.c_ssl),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectTrue(wolfSSL_want_read(test_ctx.c_ssl));
+    ExpectIntEQ(wolfSSL_read(test_ctx.s_ssl, buf, sizeof(buf)),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectTrue(wolfSSL_want_read(test_ctx.s_ssl));
+    ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL), TEST_FAIL);
+    ExpectIntEQ(wolfSSL_get_error(test_ctx.s_ssl, 0),
+        WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(wolfSSL_get_alert_history(test_ctx.s_ssl, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
+    ExpectIntEQ(h.last_tx.code, certificate_revoked);
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(wolfSSL_get_alert_history(test_ctx.c_ssl, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_rx.level, alert_fatal);
+    ExpectIntEQ(h.last_rx.code, certificate_revoked);
+
+    test_ssl_memio_cleanup(&test_ctx);
+    return EXPECT_RESULT();
+}
+
+#else
+int test_ocsp_reneg_staple_crl_revoked(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
 #if defined(HAVE_OCSP) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \

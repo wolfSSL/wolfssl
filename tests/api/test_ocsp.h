@@ -59,6 +59,7 @@ int test_ocsp_staple_crl_verify_cb_reject(void);
 int test_ocsp_staple_crl_policy(void);
 int test_ocsp_leaf_staple_crl_would_block(void);
 int test_ocsp_pha_staple_crl_revoked(void);
+int test_ocsp_reneg_staple_crl_revoked(void);
 int test_ocsp_acked_no_leaf_staple_ocsp(void);
 int test_ocsp_unstapled_chain_crl(void);
 int test_ocsp_unstapled_chain_crl_would_block(void);
