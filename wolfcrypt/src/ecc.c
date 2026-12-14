@@ -2149,6 +2149,39 @@ WC_MAYBE_UNUSED static int mp_mont_mul_ct(mp_int* a, mp_int* b, mp_int* m,
         err = mp_montgomery_reduce(r, m, mp);
     return err;
 }
+
+#ifdef ECC_TIMING_RESISTANT
+/* Inverts a, in Montgomery form, by raising it to the public exponent m - 2:
+ * unlike mp_invmod(), the operations performed don't depend on a. */
+WC_MAYBE_UNUSED static int mp_invmod_mont_ct(mp_int* a, mp_int* m, mp_int* r,
+    mp_digit mp)
+{
+    int err;
+    int i;
+    mp_int e;
+    mp_int t;
+
+    err = mp_init_multi(&e, &t, NULL, NULL, NULL, NULL);
+    if (err != MP_OKAY)
+        return err;
+
+    err = mp_sub_d(m, 2, &e);
+    /* One in Montgomery form. */
+    if (err == MP_OKAY)
+        err = mp_montgomery_calc_normalization(&t, m);
+    for (i = mp_count_bits(&e) - 1; (err == MP_OKAY) && (i >= 0); i--) {
+        err = mp_mont_mul_ct(&t, &t, m, mp, &t);
+        if ((err == MP_OKAY) && mp_is_bit_set(&e, (mp_digit)i))
+            err = mp_mont_mul_ct(&t, a, m, mp, &t);
+    }
+    if (err == MP_OKAY)
+        err = mp_copy(&t, r);
+
+    mp_clear(&t);
+    mp_clear(&e);
+    return err;
+}
+#endif /* ECC_TIMING_RESISTANT */
 #endif
 
 
@@ -3121,7 +3154,8 @@ int ecc_map_ex(ecc_point* P, mp_int* modulus, mp_digit mp, int ct)
         /* get 1/z, 1/z^2 and 1/z^3 */
         if (err == MP_OKAY) {
         #if defined(ECC_TIMING_RESISTANT) && (defined(USE_FAST_MATH) || \
-                        defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_MATH_ALL))
+                defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_MATH_ALL) || \
+                defined(USE_INTEGER_HEAP_MATH))
             if (ct) {
                 /* Values derived from the private scalar - keep all
                  * reductions constant time. Stay in Montgomery form so that
