@@ -36808,13 +36808,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
     api_ret = wc_RNG_DRBG_ReseedRBGC(&leaf, &root, NULL, 7);
     if (api_ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
     /* Additional input over the DRBG input maximum. */
     api_ret = wc_RNG_DRBG_ReseedRBGC(&leaf, &root, matter,
                                      WC_DRBG_MAX_INPUT_SZ + 1);
     if (api_ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
-#endif
 
     /* A primary source reseed resets the RBGC stratum to zero by default; in
      * WC_RNG_RBGC_STRATUM_IMMUTABLE builds (required for FIPS) the stratum
