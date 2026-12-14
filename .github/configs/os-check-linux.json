@@ -738,5 +738,10 @@
  "configure": ["--enable-sp=tinyec256", "--enable-sp-math", "--disable-sp-asm", "--disable-rsa", "--disable-dh", "--enable-cryptonly", "CPPFLAGS=-DSP_WORD_SIZE=32 -DWOLFSSL_NO_MALLOC"]},
 {"name": "sp-tiny-asm", "minutes": 4,
  "comment": "WOLFSSL_SP_TINY where no tiny code exists (64-bit words, assembly): it must build and behave as small.",
- "configure": ["--enable-sp=tiny", "--enable-sp-asm", "--enable-compkey", "--enable-eccsi"]}
+ "configure": ["--enable-sp=tiny", "--enable-sp-asm", "--enable-compkey", "--enable-eccsi"]},
+{"name": "opensslall-no-signer-der", "minutes": 6,
+ "comment": "A CertManager that keeps no CA DER, which --enable-all cannot give as its application options force it: a chain built from an SSL_CTX store then ends before the anchor, and an issuer may be named by its authorityKeyIdentifier alone, so the PKCS7 signer purpose check finds the anchor among the CertManager signers.",
+ "configure": ["--enable-opensslall", "--enable-opensslextra",
+  "--enable-pkcs7", "--enable-certgen", "--enable-certext",
+  "CPPFLAGS=-DUSE_CERT_BUFFERS_2048 -DWOLFSSL_NO_SIGNER_DER_CERT -DWOLFSSL_ALLOW_AKID_SKID_MATCH"]}
 ]
