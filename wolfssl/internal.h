@@ -6910,7 +6910,8 @@ typedef struct BuildMsgArgs {
 #endif
 
 #ifdef WOLFSSL_ASYNC_IO
-    #define MAX_ASYNC_ARGS 24
+    /* 42 words holds ProcPeerCertArgs with a 48-byte key id. */
+    #define MAX_ASYNC_ARGS 42
     typedef void (*FreeArgsCb)(struct WOLFSSL* ssl, void* pArgs);
 
     struct WOLFSSL_ASYNC {
