@@ -17659,6 +17659,8 @@ int CopyDecodedToX509(WOLFSSL_X509* x509, DecodedCert* dCert)
         ret = copyRet;
     x509->keyUsageSet = dCert->extKeyUsageSet;
     x509->keyUsageCrit = dCert->extKeyUsageCrit;
+    /* Present even when empty, which allows no purpose. */
+    x509->extKeyUsageSet = dCert->extExtKeyUsageSet;
     if (dCert->extExtKeyUsageSrc != NULL && dCert->extExtKeyUsageSz > 0) {
         x509->extKeyUsageSrc = (byte*)XMALLOC(dCert->extExtKeyUsageSz,
                 x509->heap, DYNAMIC_TYPE_X509_EXT);

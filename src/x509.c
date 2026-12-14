@@ -1550,6 +1550,7 @@ static int wolfssl_x509_add_ext_key_usage_sk(WOLFSSL_X509* x509,
     x509->extKeyUsageCount = (word32)num;
     x509->extKeyUsage      = usage;
     x509->extKeyUsageCrit  = (byte)ext->crit;
+    x509->extKeyUsageSet   = 1;
 
     return WOLFSSL_SUCCESS;
 }
@@ -1629,6 +1630,7 @@ int wolfSSL_X509_add_ext(WOLFSSL_X509 *x509, WOLFSSL_X509_EXTENSION *ext,
                 /* if ext->value is already 1 byte, set directly */
                 x509->extKeyUsage = *(byte*)ext->value.data;
                 x509->extKeyUsageCrit = (byte)ext->crit;
+                x509->extKeyUsageSet = 1;
             }
             else if (ext->value.length > 0) {
                 /* ext->value is comma-delimited string, convert to word16 */
@@ -1637,6 +1639,7 @@ int wolfSSL_X509_add_ext(WOLFSSL_X509 *x509, WOLFSSL_X509_EXTENSION *ext,
                     return WOLFSSL_FAILURE;
                 }
                 x509->extKeyUsageCrit = (byte)ext->crit;
+                x509->extKeyUsageSet = 1;
             }
             else {
                 return WOLFSSL_FAILURE;
@@ -3985,6 +3988,7 @@ static int wolfssl_x509_remove_ext(WOLFSSL_X509 *x509, int nid)
         x509->extKeyUsageCount = 0;
         x509->extKeyUsage = 0;
         x509->extKeyUsageCrit = 0;
+        x509->extKeyUsageSet = 0;
         break;
     case WC_NID_basic_constraints:
         x509->isCa = 0;

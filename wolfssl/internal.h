@@ -6630,6 +6630,7 @@ struct WOLFSSL_X509 {
     byte             keyUsageSet:1;
     byte             keyUsageCrit:1;
     byte             extKeyUsageCrit:1;
+    byte             extKeyUsageSet:1;
     byte             subjKeyIdSet:1;
     byte             pathLengthSet:1;
 

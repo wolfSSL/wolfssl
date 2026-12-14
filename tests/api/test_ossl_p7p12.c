@@ -1186,6 +1186,45 @@ static int test_pkcs7_twin_first = 0;
 static int test_pkcs7_twin_ca = 0;
 /* Sign with another self-signed cert that has the CA's name and key. */
 static int test_pkcs7_signer_is_twin = 0;
+/* Give the signer an empty extendedKeyUsage. */
+static int test_pkcs7_signer_empty_eku = 0;
+
+/* An extendedKeyUsage of one OID of arcs below 128, which
+ * test_pkcs7_empty_eku() can empty. */
+#define TEST_P7_EKU_FILL "1.3.6.1.4.1.99.98.97.96.95"
+
+/* Empty the extendedKeyUsage TEST_P7_EKU_FILL made in the TBS der, putting an
+ * unknown extension of its OID less four arcs in the bytes freed. */
+static int test_pkcs7_empty_eku(byte* der, int derSz)
+{
+    static const byte ekuOid[] = { 0x06, 0x03, 0x55, 0x1d, 0x25, 0x04 };
+    byte* p = NULL;
+    int i;
+    int s;
+
+    for (i = 2; (p == NULL) && (i + (int)sizeof(ekuOid) + 5 <= derSz); i++) {
+        if (XMEMCMP(der + i, ekuOid, sizeof(ekuOid)) == 0)
+            p = der + i;
+    }
+    if ((p == NULL) || (p[-2] != 0x30) || (p[7] != 0x30) || (p[9] != 0x06))
+        return -1;
+    s = p[8];
+    if ((s < 8) || (s > 127) || (p[10] != s - 2) || (p[6] != s + 2) ||
+            (p[-1] != s + 9)) {
+        return -1;
+    }
+    XMEMMOVE(p + 13, p + 11, (size_t)(s - 6));
+    p[-1] = 9;
+    p[6] = 2;
+    p[8] = 0;
+    p[9] = 0x30;
+    p[10] = (byte)(s - 2);
+    p[11] = 0x06;
+    p[12] = (byte)(s - 6);
+    p[s + 7] = 0x04;
+    p[s + 8] = 0x00;
+    return 0;
+}
 
 /* Accept only an invalid purpose, noting the depth it was found at and the
  * common name of the cert it was reported with. */
@@ -1363,7 +1402,9 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
                 ((keyUsage != NULL) &&
                     (wc_SetKeyUsage(&cert, keyUsage) != 0)) ||
                 ((extKeyUsage != NULL) &&
-                    (wc_SetExtKeyUsage(&cert, extKeyUsage) != 0))) {
+                    (wc_SetExtKeyUsage(&cert, extKeyUsage) != 0)) ||
+                (test_pkcs7_signer_empty_eku &&
+                    (test_pkcs7_set_eku(&cert, TEST_P7_EKU_FILL) != 0))) {
             ret = -1;
         }
     }
@@ -1374,6 +1415,10 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
     }
     else if (ret == 0) {
         leafSz = wc_MakeCert(&cert, leafDer, FOURK_BUF, &leafKey, NULL, &rng);
+        if ((leafSz > 0) && test_pkcs7_signer_empty_eku &&
+                (test_pkcs7_empty_eku(leafDer, leafSz) != 0)) {
+            leafSz = -1;
+        }
         if (leafSz > 0) {
             leafSz = wc_SignCert(cert.bodySz, cert.sigType, leafDer, FOURK_BUF,
                 &caKey, NULL, &rng);
@@ -1512,6 +1557,18 @@ int test_wolfSSL_PKCS7_verify_signer_usage(void)
     ExpectIntEQ(test_pkcs7_purpose_depth, 0);
     ExpectStrEQ(test_pkcs7_purpose_cn, "PKCS7 Signer");
 #endif
+
+    /* An empty extendedKeyUsage allows no purpose at all. */
+    test_pkcs7_signer_empty_eku = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, NULL, NULL, PKCS7_BINARY,
+        NULL), TEST_P7_USAGE_REJECTED);
+    test_pkcs7_purpose_depth = -1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, NULL, NULL, PKCS7_BINARY,
+        test_pkcs7_waive_purpose_cb), 1);
+#ifndef IGNORE_KEY_EXTENSIONS
+    ExpectIntEQ(test_pkcs7_purpose_depth, 0);
+#endif
+    test_pkcs7_signer_empty_eku = 0;
 
     /* A CA's extendedKeyUsage counts too, reported at the CA's depth. */
     ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
