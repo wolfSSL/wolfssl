@@ -1192,6 +1192,9 @@ static int test_pkcs7_signer_is_twin = 0;
 static int test_pkcs7_signer_self_issued = 0;
 /* Give the signer an empty extendedKeyUsage. */
 static int test_pkcs7_signer_empty_eku = 0;
+/* Name the signer its own issuer: only its authorityKeyIdentifier names the
+ * CA. */
+static int test_pkcs7_signer_akid_only = 0;
 #if defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
     !defined(WOLFSSL_STATIC_MEMORY)
 #define TEST_P7_VERIFY_OOM
@@ -1511,9 +1514,10 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
         XSTRNCPY(cert.subject.commonName, (test_pkcs7_signer_is_twin ||
             test_pkcs7_signer_self_issued) ? "PKCS7 CA" : "PKCS7 Signer",
             CTC_NAME_SIZE - 1);
-        if ((!test_pkcs7_signer_is_twin &&
-                    ((wc_SetIssuerBuffer(&cert, caDer, caSz) != 0) ||
-                     (wc_SetAuthKeyIdFromCert(&cert, caDer, caSz) != 0))) ||
+        if ((!test_pkcs7_signer_is_twin && !test_pkcs7_signer_akid_only &&
+                    (wc_SetIssuerBuffer(&cert, caDer, caSz) != 0)) ||
+                (!test_pkcs7_signer_is_twin &&
+                    (wc_SetAuthKeyIdFromCert(&cert, caDer, caSz) != 0)) ||
                 (test_pkcs7_signer_is_twin &&
                     (wc_SetSubjectKeyIdFromPublicKey(&cert, &caKey, NULL) !=
                         0)) ||
@@ -1803,6 +1807,18 @@ int test_wolfSSL_PKCS7_verify_signer_usage(void)
     test_pkcs7_twin_ca = 0;
     test_pkcs7_cm_only = 0;
     test_pkcs7_signer_self_issued = 0;
+#endif
+
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID)
+    /* Nor is a CA left out that only the authorityKeyIdentifier names. */
+    test_pkcs7_signer_akid_only = 1;
+    test_pkcs7_cm_only = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
+        PKCS7_BINARY, NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    test_pkcs7_cm_only = 0;
+    test_pkcs7_signer_akid_only = 0;
 #endif
 
 #if defined(TEST_P7_VERIFY_OOM) && !defined(IGNORE_KEY_EXTENSIONS)
