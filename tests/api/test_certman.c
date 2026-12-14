@@ -2228,6 +2228,178 @@ int test_wolfSSL_CertManagerNameConstraint_RID_SAN(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_ALT_NAMES) && \
+    !defined(NO_SHA256) && !defined(IGNORE_NAME_CONSTRAINTS)
+/* Sign a leaf under ca with the subject name, with a subjectAltName email san
+ * unless it is NULL, and verify it with cm. When isEmail is not NULL, it is
+ * set when the parsed leaf reports an emailAddress in its subject. */
+static int test_nc_leaf_verify(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_X509* ca,
+    WOLFSSL_EVP_PKEY* priv, WOLFSSL_X509_NAME* name, const char* san,
+    int* isEmail)
+{
+    WOLFSSL_X509* x509 = NULL;
+    WOLFSSL_X509* leaf = NULL;
+    const unsigned char* der = NULL;
+    int derSz = 0;
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+
+    x509 = wolfSSL_X509_load_certificate_file("./certs/test/server-goodcn.pem",
+        WOLFSSL_FILETYPE_PEM);
+    if (x509 != NULL && name != NULL &&
+            wolfSSL_X509_set_issuer_name(x509,
+                wolfSSL_X509_get_subject_name(ca)) == WOLFSSL_SUCCESS &&
+            wolfSSL_X509_set_subject_name(x509, name) == WOLFSSL_SUCCESS &&
+            (san == NULL || wolfSSL_X509_add_altname(x509, san,
+                ASN_RFC822_TYPE) == WOLFSSL_SUCCESS) &&
+            wolfSSL_X509_sign(x509, priv, EVP_sha256()) > 0) {
+        der = wolfSSL_X509_get_der(x509, &derSz);
+    }
+    if (der != NULL) {
+        ret = wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
+            WOLFSSL_FILETYPE_ASN1);
+    }
+    if (isEmail != NULL) {
+        *isEmail = 0;
+        if (der != NULL) {
+            leaf = wolfSSL_X509_d2i(NULL, der, derSz);
+        }
+        if (leaf == NULL) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+        else if (wolfSSL_X509_NAME_get_index_by_NID(
+                wolfSSL_X509_get_subject_name(leaf), NID_emailAddress,
+                -1) >= 0) {
+            *isEmail = 1;
+        }
+    }
+
+    wolfSSL_X509_free(leaf);
+    wolfSSL_X509_free(x509);
+    return ret;
+}
+
+/* Sign a leaf under ca whose subject carries the two emailAddress attributes
+ * in order, with a subjectAltName email san unless it is NULL, and verify it
+ * with cm. */
+static int test_nc_subject_emails_verify(WOLFSSL_CERT_MANAGER* cm,
+    WOLFSSL_X509* ca, WOLFSSL_EVP_PKEY* priv, const char* first,
+    const char* second, const char* san)
+{
+    WOLFSSL_X509_NAME* name = NULL;
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+
+    name = X509_NAME_new();
+    if (name != NULL &&
+            X509_NAME_add_entry_by_txt(name, "commonName", MBSTRING_UTF8,
+                (const byte*)"www.example.com", 15, -1, 0) ==
+                WOLFSSL_SUCCESS &&
+            X509_NAME_add_entry_by_txt(name, "emailAddress", MBSTRING_UTF8,
+                (const byte*)first, (int)XSTRLEN(first), -1, 0) ==
+                WOLFSSL_SUCCESS &&
+            X509_NAME_add_entry_by_txt(name, "emailAddress", MBSTRING_UTF8,
+                (const byte*)second, (int)XSTRLEN(second), -1, 0) ==
+                WOLFSSL_SUCCESS) {
+        ret = test_nc_leaf_verify(cm, ca, priv, name, san, NULL);
+    }
+
+    X509_NAME_free(name);
+    return ret;
+}
+#endif
+
+/* An rfc822Name constraint applies to every emailAddress attribute of the
+ * subject, not only to the last one, whether or not there is a
+ * subjectAltName. */
+int test_wolfSSL_CertManagerNameConstraint_SubjectEmails(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_ALT_NAMES) && \
+    !defined(NO_SHA256) && !defined(IGNORE_NAME_CONSTRAINTS)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    WOLFSSL_CERT_MANAGER* cmEx = NULL;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_X509* caEx = NULL;
+    WOLFSSL_EVP_PKEY* priv = NULL;
+    const unsigned char* der = NULL;
+    const unsigned char* pt = server_key_der_2048;
+    int derSz = 0;
+#ifdef WOLFSSL_CERT_REQ
+    WOLFSSL_X509_NAME* name = NULL;
+    int isEmail = 0;
+    int ret;
+#endif
+
+    /* The CA permits email:.wolfssl.com only. */
+    ExpectNotNull(priv = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &pt,
+        sizeof_server_key_der_2048));
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(
+        "./certs/test/cert-ext-nc.der", WOLFSSL_FILETYPE_ASN1));
+    ExpectNotNull(der = wolfSSL_X509_get_der(ca, &derSz));
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, der, derSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_nc_subject_emails_verify(cm, ca, priv,
+        "support@info.wolfssl.com", "admin@info.wolfssl.com", NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_nc_subject_emails_verify(cm, ca, priv,
+        "support@info.wolfssl.com", "ceo@victim.test", NULL),
+        WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    ExpectIntEQ(test_nc_subject_emails_verify(cm, ca, priv,
+        "ceo@victim.test", "support@info.wolfssl.com", NULL),
+        WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    ExpectIntEQ(test_nc_subject_emails_verify(cm, ca, priv,
+        "support@info.wolfssl.com", "admin@info.wolfssl.com",
+        "admin@info.wolfssl.com"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_nc_subject_emails_verify(cm, ca, priv,
+        "ceo@victim.test", "support@info.wolfssl.com",
+        "support@info.wolfssl.com"), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+#ifdef WOLFSSL_CERT_REQ
+    /* An attribute the parser reports as an emailAddress is constrained. */
+    ExpectNotNull(name = X509_NAME_new());
+    ExpectIntEQ(X509_NAME_add_entry_by_NID(name, NID_pkcs9_contentType,
+        MBSTRING_UTF8, (const byte*)"ceo@victim.test", 15, -1, 0),
+        WOLFSSL_SUCCESS);
+    ret = test_nc_leaf_verify(cm, ca, priv, name, NULL, &isEmail);
+    ExpectIntEQ(ret, (isEmail ? (int)WC_NO_ERR_TRACE(ASN_NAME_INVALID_E) :
+        (int)WOLFSSL_SUCCESS));
+    X509_NAME_free(name);
+#endif
+
+    /* This CA permits .example.com and excludes .blocked.example.com. */
+    ExpectNotNull(cmEx = wolfSSL_CertManagerNew());
+    ExpectNotNull(caEx = wolfSSL_X509_load_certificate_file(
+        "./certs/test/cert-ext-ncmulti.der", WOLFSSL_FILETYPE_ASN1));
+    ExpectNotNull(der = wolfSSL_X509_get_der(caEx, &derSz));
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cmEx, der, derSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_nc_subject_emails_verify(cmEx, caEx, priv,
+        "support@www.example.com", "admin@mail.example.com", NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_nc_subject_emails_verify(cmEx, caEx, priv,
+        "ceo@mail.blocked.example.com", "support@www.example.com", NULL),
+        WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    ExpectIntEQ(test_nc_subject_emails_verify(cmEx, caEx, priv,
+        "ceo@mail.blocked.example.com", "support@www.example.com",
+        "support@www.example.com"), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    wolfSSL_CertManagerFree(cmEx);
+    wolfSSL_X509_free(caEx);
+    wolfSSL_CertManagerFree(cm);
+    wolfSSL_X509_free(ca);
+    wolfSSL_EVP_PKEY_free(priv);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_X509_get_ext_d2i_RID_SAN(void)
 {
     EXPECT_DECLS;

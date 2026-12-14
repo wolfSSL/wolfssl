@@ -652,6 +652,12 @@ int wc_AesCmacGenerate(byte* out, word32* outSz,
     wc_MemZero_Add("wc_AesCmacGenerate_ex cmac",
         ((unsigned char *)cmac) + sizeof(Aes), sizeof(Cmac) - sizeof(Aes));
 #endif
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)
+    /* wc_InitCmac_ex() carries useSWCrypt over its reset of the object, so
+     * give it the default (use the SE050) rather than whatever this
+     * uninitialized buffer holds. */
+    cmac->useSWCrypt = 0;
+#endif
 
     ret = wc_AesCmacGenerate_ex(cmac,
                                 out, outSz,
@@ -753,6 +759,10 @@ int wc_AesCmacVerify(const byte* check, word32 checkSz,
     /* Aes part is checked by wc_AesFree. */
     wc_MemZero_Add("wc_AesCmacGenerate_ex cmac",
         ((unsigned char *)cmac) + sizeof(Aes), sizeof(Cmac) - sizeof(Aes));
+#endif
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)
+    /* See wc_AesCmacGenerate(). */
+    cmac->useSWCrypt = 0;
 #endif
 
     ret = wc_AesCmacVerify_ex(cmac,

@@ -221,7 +221,7 @@ then
     fi
 fi
 
-AC_CHECK_HEADERS([arpa/inet.h fcntl.h netdb.h netinet/in.h stddef.h time.h sys/ioctl.h sys/socket.h sys/time.h errno.h sys/un.h ctype.h sys/random.h])
+AC_CHECK_HEADERS([arpa/inet.h fcntl.h netdb.h netinet/in.h stddef.h time.h sys/ioctl.h sys/socket.h sys/time.h errno.h sys/un.h ctype.h sys/random.h stdio.h])
 # Special case: Since types.h depends on HAVE_LIMITS_H, we must define it in options.h.
 AC_CHECK_HEADER([limits.h], [AM_CPPFLAGS="$AM_CPPFLAGS -DHAVE_LIMITS_H=1"], [])
 # Special case: these gate the layout of public types in installed headers
@@ -247,16 +247,25 @@ AC_CHECK_HEADER(assert.h, [AM_CPPFLAGS="$AM_CPPFLAGS -DWOLFSSL_HAVE_ASSERT_H"],[
 # check if functions of interest are linkable, but also check if
 # they're declared by the expected headers, and if not, supersede the
 # unusable positive from AC_CHECK_FUNCS().
-AC_CHECK_FUNCS([gethostbyname getaddrinfo gettimeofday gmtime_r gmtime_s inet_ntoa memset socket strftime atexit isascii getpid getrandom])
-AC_CHECK_DECLS([gethostbyname, getaddrinfo, gettimeofday, gmtime_r, gmtime_s, inet_ntoa, memset, socket, strftime, atexit, isascii, getpid, getrandom], [], [
+AC_CHECK_FUNCS([gethostbyname getaddrinfo gettimeofday gmtime_r gmtime_s inet_ntoa memset socket strftime atexit isascii getpid getrandom snprintf])
+AC_CHECK_DECLS([gethostbyname, getaddrinfo, gettimeofday, gmtime_r, gmtime_s, inet_ntoa, memset, socket, strftime, atexit, isascii, getpid, getrandom, snprintf], [], [
 if test "$(eval echo \$"$(eval 'echo ac_cv_func_${as_decl_name}')")" = "yes"
 then
     AC_MSG_NOTICE([    note: earlier check for $(eval 'echo ${as_decl_name}') superseded.])
     eval "ac_cv_func_${as_decl_name}=no"
     _mask_varname=HAVE_`eval "echo '${as_decl_name}'" | tr 'a-z' 'A-Z'`
     sed --in-place "s~^#define ${_mask_varname} 1$~~" confdefs.h
+    # snprintf() that links but is hidden by the dialect (e.g. -std=c89) is
+    # still reachable -- see XSNPRINTF setup in types.h.
+    if test "${as_decl_name}" = "snprintf"
+    then
+        AM_CFLAGS="$AM_CFLAGS -DWC_HAVE_UNDECLARED_SNPRINTF"
+    fi
 fi
 ], [[
+#ifdef HAVE_STDIO_H
+    #include <stdio.h>
+#endif
 #ifdef HAVE_SYS_SOCKET_H
     #include <sys/socket.h>
 #endif
@@ -1147,7 +1156,7 @@ fi
 
 # Single Precision maths implementation
 AC_ARG_ENABLE([sp],
-    [AS_HELP_STRING([--enable-sp],[Enable Single Precision maths implementation, comma separated options include small, smallstack, nomalloc, nonblock, nonblocklarge and notransposedtable (default: disabled)])],
+    [AS_HELP_STRING([--enable-sp],[Enable Single Precision maths implementation, comma separated options include small, tiny, smallstack, nomalloc, nonblock, nonblocklarge and notransposedtable. tiny is small with a size-first P-256 in the 32-bit C code, which needs 32-bit mp_int digits; assembly and 64-bit word builds stay small. tiny is refused with FIPS and non-blocking ECC in every build (default: disabled)])],
     [ ENABLED_SP=$enableval ],
     [ ENABLED_SP=$ENABLED_SP_DEFAULT ],
     )
@@ -3641,7 +3650,7 @@ AC_ARG_ENABLE([faultharden],
 
 if test "$ENABLED_FAULTHARDEN" = "yes"
 then
-    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_CHECK_SIG_FAULTS -DWOLFSSL_CHECK_VER_FAULTS -DWC_SHA3_FAULT_HARDEN -DWC_MLKEM_FAULT_HARDEN -DWC_MLDSA_FAULT_HARDEN"
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_CHECK_SIG_FAULTS -DWOLFSSL_CHECK_VER_FAULTS -DWC_SHA3_FAULT_HARDEN -DWC_MLKEM_FAULT_HARDEN -DWC_MLDSA_FAULT_HARDEN -DWOLFSSL_EDDSA_CHECK_PRIV_ON_SIGN"
 fi
 
 AC_ARG_ENABLE([compileharden],
@@ -7499,9 +7508,9 @@ then
   AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DTLS_CID"
 fi
 
-# DTLS 1.3 Fragment Second ClientHello
+# DTLS 1.3 ClientHello fragmentation handling
 AC_ARG_ENABLE([dtls-frag-ch],
-    [AS_HELP_STRING([--enable-dtls-frag-ch],[Enable wolfSSL DTLS 1.3 ClientHello fragmenting (default: disabled)])],
+    [AS_HELP_STRING([--enable-dtls-frag-ch],[Compile DTLS 1.3 ClientHello fragmentation handling: server-side reassembly and the client key-share policy. Forced on with ML-KEM. (default: disabled)])],
     [ ENABLED_DTLS_CH_FRAG=$enableval ],
     [ ENABLED_DTLS_CH_FRAG=no ]
     )
@@ -9905,7 +9914,7 @@ if test "x$ENABLED_NGINX" = "xyes" || test "x$ENABLED_HAPROXY" = "xyes" || \
    test "x$ENABLED_OPENVPN" = "xyes" || test "x$ENABLED_WPAS" != "xno" ||  \
    test "x$ENABLED_LIGHTY" = "xyes" || test "x$ENABLED_NETSNMP" = "xyes" || \
    test "x$ENABLED_KRB" = "xyes" || test "x$ENABLED_STRONGSWAN" = "xyes" || \
-   test "x$ENABLED_MOSQUITTO" = "xyes"
+   test "x$ENABLED_MOSQUITTO" = "xyes" || test "x$ENABLED_OPENLDAP" = "xyes"
 then
     ENABLED_CRL=yes
 fi
@@ -11382,6 +11391,11 @@ then
     then
         ENABLED_DES3="yes"
     fi
+
+    if test "x$ENABLED_MD5" = "xno"
+    then
+        ENABLED_MD5="yes"
+    fi
 fi
 
 # sblim-sfcb support
@@ -11911,11 +11925,28 @@ ENABLED_SP_SAKKE_1024=$ENABLED_SAKKE
 ENABLED_SP_NO_MALLOC=no
 ENABLED_SP_NONBLOCK=no
 ENABLED_SP_SMALL=no
+ENABLED_SP_TINY=no
 ENABLED_SP_NO_TRANSPOSED_TABLE=no
 for v in `echo $ENABLED_SP | tr "," " "`
 do
   case $v in
   small)
+    ENABLED_SP_SMALL=yes
+    ENABLED_SP_RSA=yes
+    ENABLED_SP_DH=yes
+    ENABLED_SP_FF_2048=yes
+    ENABLED_SP_FF_3072=yes
+    ENABLED_SP_ECC=yes
+    ENABLED_SP_EC_256=yes
+    if test "$host_cpu" = "x86_64" || test "$host_cpu" = "aarch64" || test "$host_cpu" = "amd64"; then
+      ENABLED_SP_FF_4096=yes
+      ENABLED_SP_EC_384=yes
+      ENABLED_SP_EC_521=yes
+    fi
+    ;;
+
+  tiny)
+    ENABLED_SP_TINY=yes
     ENABLED_SP_SMALL=yes
     ENABLED_SP_RSA=yes
     ENABLED_SP_DH=yes
@@ -11964,6 +11995,12 @@ do
     ;;
 
   smallec256 | smallp256 | small256)
+    ENABLED_SP_SMALL=yes
+    ENABLED_SP_ECC=yes
+    ENABLED_SP_EC_256=yes
+    ;;
+  tinyec256 | tinyp256 | tiny256)
+    ENABLED_SP_TINY=yes
     ENABLED_SP_SMALL=yes
     ENABLED_SP_ECC=yes
     ENABLED_SP_EC_256=yes
@@ -12186,6 +12223,10 @@ fi
 if test "$ENABLED_SP_SMALL" = "yes"; then
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_SP_SMALL"
     AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_SP_SMALL"
+fi
+if test "$ENABLED_SP_TINY" = "yes"; then
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_SP_TINY"
+    AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_SP_TINY"
 fi
 if test "$ENABLED_SP_SMALL_STACK" = "yes"; then
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_SP_SMALL_STACK"
@@ -12443,6 +12484,12 @@ fi
 
 if test "$ENABLED_SP_MATH" = "yes"; then
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_SP_MATH"
+fi
+
+if test "$ENABLED_SP_TINY" = "yes" && \
+   { test "$ENABLED_FIPS" != "no" || test "$ENABLED_ECC" = "nonblock" || \
+     test "$ENABLED_SP_NONBLOCK" = "yes"; }; then
+    AC_MSG_ERROR([--enable-sp=tiny does not support FIPS or non-blocking ECC.])
 fi
 
 ################################################################################
@@ -15600,6 +15647,7 @@ echo "   * Mosquitto                   $ENABLED_MOSQUITTO"
 echo "   * ERROR_STRINGS:              $ENABLED_ERROR_STRINGS"
 echo "   * DTLS:                       $ENABLED_DTLS"
 echo "   * DTLS v1.3:                  $ENABLED_DTLS13"
+echo "   * DTLS v1.3 ClientHello frag: $ENABLED_DTLS_CH_FRAG"
 echo "   * SCTP:                       $ENABLED_SCTP"
 echo "   * SRTP:                       $ENABLED_SRTP"
 echo "   * Indefinite Length:          $ENABLED_BER_INDEF"

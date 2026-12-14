@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_wc_curve25519_init(void);
+int test_wc_curve25519_new_static_heap(void);
 int test_wc_curve25519_size(void);
 int test_wc_curve25519_export_key_raw(void);
 int test_wc_curve25519_export_key_raw_ex(void);
@@ -52,6 +53,7 @@ int test_wc_curve25519_cryptocb(void);
 
 #define TEST_CURVE25519_DECLS                                                  \
     TEST_DECL_GROUP("curve25519", test_wc_curve25519_init),                    \
+    TEST_DECL_GROUP("curve25519", test_wc_curve25519_new_static_heap),         \
     TEST_DECL_GROUP("curve25519", test_wc_curve25519_size),                    \
     TEST_DECL_GROUP("curve25519", test_wc_curve25519_export_key_raw),          \
     TEST_DECL_GROUP("curve25519", test_wc_curve25519_export_key_raw_ex),       \

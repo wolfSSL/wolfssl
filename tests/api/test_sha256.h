@@ -31,6 +31,7 @@ int test_wc_Sha256FinalRaw(void);
 int test_wc_Sha256_KATs(void);
 int test_wc_Sha256_other(void);
 int test_wc_Sha256Copy(void);
+int test_wc_Sha256Copy_AllocFail(void);
 int test_wc_Sha256GetHash(void);
 int test_wc_Sha256Transform(void);
 int test_wc_Sha256_Flags(void);
@@ -44,6 +45,7 @@ int test_wc_Sha224_other(void);
 int test_wc_Sha224Copy(void);
 int test_wc_Sha224GetHash(void);
 int test_wc_Sha224_Flags(void);
+int test_wc_Sha224Free_HashKeep(void);
 
 #define TEST_SHA256_DECLS                               \
     TEST_DECL_GROUP("sha256", test_wc_InitSha256),      \
@@ -53,6 +55,7 @@ int test_wc_Sha224_Flags(void);
     TEST_DECL_GROUP("sha256", test_wc_Sha256_KATs),     \
     TEST_DECL_GROUP("sha256", test_wc_Sha256_other),    \
     TEST_DECL_GROUP("sha256", test_wc_Sha256Copy),      \
+    TEST_DECL_GROUP("sha256", test_wc_Sha256Copy_AllocFail), \
     TEST_DECL_GROUP("sha256", test_wc_Sha256GetHash),   \
     TEST_DECL_GROUP("sha256", test_wc_Sha256Transform), \
     TEST_DECL_GROUP("sha256", test_wc_Sha256_Flags),    \
@@ -66,6 +69,7 @@ int test_wc_Sha224_Flags(void);
     TEST_DECL_GROUP("sha224", test_wc_Sha224_other),    \
     TEST_DECL_GROUP("sha224", test_wc_Sha224Copy),      \
     TEST_DECL_GROUP("sha224", test_wc_Sha224GetHash),   \
-    TEST_DECL_GROUP("sha224", test_wc_Sha224_Flags)
+    TEST_DECL_GROUP("sha224", test_wc_Sha224_Flags),    \
+    TEST_DECL_GROUP("sha224", test_wc_Sha224Free_HashKeep)
 
 #endif /* WOLFCRYPT_TEST_SHA256_H */

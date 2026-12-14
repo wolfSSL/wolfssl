@@ -852,6 +852,10 @@ int mp_lshd (mp_int * a, int b)
     return MP_OKAY;
   }
 
+  if (mp_iszero(a) == MP_YES) {
+    return MP_OKAY;
+  }
+
   /* grow to fit the new digits */
   if (a->alloc < a->used + b) {
      if ((res = mp_grow (a, a->used + b)) != MP_OKAY) {
@@ -3441,6 +3445,16 @@ int mp_div_3 (mp_int * a, mp_int *c, mp_digit * d)
   /* b = 2**DIGIT_BIT / 3 */
   b = (mp_digit) ( (((mp_word)1) << ((mp_word)DIGIT_BIT)) / ((mp_word)3) );
 
+  if (mp_iszero(a) == MP_YES) {
+     if (d != NULL) {
+        *d = 0;
+     }
+     if (c != NULL) {
+        mp_zero(c);
+     }
+     return MP_OKAY;
+  }
+
   if ((res = mp_init_size(&q, a->used)) != MP_OKAY) {
      return res;
   }
@@ -3448,11 +3462,6 @@ int mp_div_3 (mp_int * a, mp_int *c, mp_digit * d)
   q.used = a->used;
   q.sign = a->sign;
   w = 0;
-
-  if (a->used == 0) {
-      mp_clear(&q);
-      return MP_VAL;
-  }
 
   for (ix = a->used - 1; ix >= 0; ix--) {
      w = (w << ((mp_word)DIGIT_BIT)) | ((mp_word)a->dp[ix]);

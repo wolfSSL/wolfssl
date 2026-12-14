@@ -390,6 +390,12 @@ static void* _qaeMemAlloc(size_t size, void* heap, int type
     int alignment = ALIGNMENT_BASE;
     word16 page_offset = QAE_NOT_NUMA_PAGE;
 
+    /* aligned size plus header must fit the 32-bit NUMA allocator size */
+    if (size > (size_t)WOLFSSL_MAX_32BIT - WOLF_HEADER_ALIGN -
+            sizeof(qaeMemHeader)) {
+        return NULL;
+    }
+
     /* make sure all allocations are aligned */
     if ((size % WOLF_HEADER_ALIGN) != 0) {
         size += (WOLF_HEADER_ALIGN - (size % WOLF_HEADER_ALIGN));

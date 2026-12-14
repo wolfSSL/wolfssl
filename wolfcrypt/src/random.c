@@ -1013,6 +1013,30 @@ static WARN_UNUSED_RESULT int wc_RNG_HealthTest_SHA512_ex_internal(
  * lives below in its own #ifdef WOLFSSL_DRBG_SHA512 section. */
 #ifndef NO_SHA256
 
+/* Initialize one of the DRBG's SHA-256 objects. */
+static WARN_UNUSED_RESULT int Hash_DRBG_InitSha256(DRBG_internal* drbg,
+                                                   wc_Sha256* sha)
+{
+    int ret;
+
+#if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
+    ret = wc_InitSha256_ex(sha, drbg->heap, drbg->devId);
+#else
+    (void)drbg;
+    ret = wc_InitSha256(sha);
+#endif
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* Hash on the host, not the SE05x.  On the SE05x, V, C and the seed
+     * material would cross the bus (in clear without SCP03), every generate
+     * would cost APDUs, and a fork() child could not reseed: the port
+     * refuses it the parent's session. */
+    if (ret == 0) {
+        sha->useSWCrypt = 1;
+    }
+#endif
+    return ret;
+}
+
 /* Hash Derivation Function */
 /* Returns: DRBG_SUCCESS or DRBG_FAILURE */
 static WARN_UNUSED_RESULT int Hash_df(DRBG_internal* drbg, byte* out,
@@ -1072,11 +1096,7 @@ static WARN_UNUSED_RESULT int Hash_df(DRBG_internal* drbg, byte* out,
     ctr = 1;
     for (i = 0; i < len; i++) {
 #ifndef WOLFSSL_SMALL_STACK_CACHE
-    #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-        ret = wc_InitSha256_ex(sha, drbg->heap, drbg->devId);
-    #else
-        ret = wc_InitSha256(sha);
-    #endif
+        ret = Hash_DRBG_InitSha256(drbg, sha);
         if (ret != 0)
             break;
 #endif
@@ -1953,11 +1973,7 @@ static WARN_UNUSED_RESULT int Hash_gen(DRBG_internal* drbg, byte* out,
 #endif
     for (i = 0; i < len; i++) {
 #ifndef WOLFSSL_SMALL_STACK_CACHE
-    #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-        ret = wc_InitSha256_ex(sha, drbg->heap, drbg->devId);
-    #else
-        ret = wc_InitSha256(sha);
-    #endif
+        ret = Hash_DRBG_InitSha256(drbg, sha);
         if (ret == 0)
 #endif
             ret = wc_Sha256Update(sha, data, DRBG_SEED_LEN);
@@ -2115,11 +2131,7 @@ static WARN_UNUSED_RESULT int Hash_DRBG_Generate(DRBG_internal* drbg,
                             DYNAMIC_TYPE_TMP_BUFFER, ret = MEMORY_E);
             if (ret == 0) {
                 thisV = shadowV;
-        #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-                ret = wc_InitSha256_ex(sha, drbg->heap, drbg->devId);
-        #else
-                ret = wc_InitSha256(sha);
-        #endif
+                ret = Hash_DRBG_InitSha256(drbg, sha);
             }
 
             if (ret != 0) {
@@ -2182,11 +2194,7 @@ static WARN_UNUSED_RESULT int Hash_DRBG_Generate(DRBG_internal* drbg,
         ret = Hash_gen(drbg, out, outSz, thisV);
         if (ret == DRBG_SUCCESS) {
 #ifndef WOLFSSL_SMALL_STACK_CACHE
-        #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-            ret = wc_InitSha256_ex(sha, drbg->heap, drbg->devId);
-        #else
-            ret = wc_InitSha256(sha);
-        #endif
+            ret = Hash_DRBG_InitSha256(drbg, sha);
             if (ret == 0)
 #endif
                 ret = wc_Sha256Update(sha, &type, sizeof(type));
@@ -2312,11 +2320,7 @@ static WARN_UNUSED_RESULT int Hash_DRBG_Instantiate(DRBG_internal* drbg,
 #endif
 
 #ifdef WOLFSSL_SMALL_STACK_CACHE
-    #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-        ret = wc_InitSha256_ex(&drbg->sha256, drbg->heap, drbg->devId);
-    #else
-        ret = wc_InitSha256(&drbg->sha256);
-    #endif
+    ret = Hash_DRBG_InitSha256(drbg, &drbg->sha256);
     if (ret != 0)
         return ret;
 #endif
@@ -2364,6 +2368,27 @@ static int Hash_DRBG_Uninstantiate(DRBG_internal* drbg)
 #ifdef WOLFSSL_DRBG_SHA512
 
 #define OUTPUT_BLOCK_LEN_SHA512  (WC_SHA512_DIGEST_SIZE)  /* 64 bytes */
+
+/* Initialize one of the SHA-512 DRBG's SHA-512 objects. */
+static WARN_UNUSED_RESULT int Hash512_DRBG_InitSha512(
+    DRBG_SHA512_internal* drbg, wc_Sha512* sha)
+{
+    int ret;
+
+#if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
+    ret = wc_InitSha512_ex(sha, drbg->heap, drbg->devId);
+#else
+    (void)drbg;
+    ret = wc_InitSha512(sha);
+#endif
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* Hash on the host, as Hash_DRBG_InitSha256() does. */
+    if (ret == 0) {
+        sha->useSWCrypt = 1;
+    }
+#endif
+    return ret;
+}
 
 /* Hash Derivation Function using SHA-512 */
 /* Returns: DRBG_SUCCESS or DRBG_FAILURE */
@@ -2431,11 +2456,7 @@ static WARN_UNUSED_RESULT int Hash512_df(DRBG_SHA512_internal* drbg, byte* out,
     ctr = 1;
     for (i = 0; i < len; i++) {
 #ifndef WOLFSSL_SMALL_STACK_CACHE
-    #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-        ret = wc_InitSha512_ex(sha, drbg->heap, drbg->devId);
-    #else
-        ret = wc_InitSha512(sha);
-    #endif
+        ret = Hash512_DRBG_InitSha512(drbg, sha);
         if (ret != 0)
             break;
 #endif
@@ -2624,11 +2645,7 @@ static WARN_UNUSED_RESULT int Hash512_gen(DRBG_SHA512_internal* drbg,
 #endif
     for (i = 0; i < len; i++) {
 #ifndef WOLFSSL_SMALL_STACK_CACHE
-    #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-        ret = wc_InitSha512_ex(sha, drbg->heap, drbg->devId);
-    #else
-        ret = wc_InitSha512(sha);
-    #endif
+        ret = Hash512_DRBG_InitSha512(drbg, sha);
         if (ret == 0)
 #endif
             ret = wc_Sha512Update(sha, data, DRBG_SHA512_SEED_LEN);
@@ -2740,11 +2757,7 @@ static WARN_UNUSED_RESULT int Hash512_DRBG_Generate(DRBG_SHA512_internal* drbg,
                             DYNAMIC_TYPE_TMP_BUFFER, ret = MEMORY_E);
             if (ret == 0) {
                 thisV = shadowV;
-        #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-                ret = wc_InitSha512_ex(sha, drbg->heap, drbg->devId);
-        #else
-                ret = wc_InitSha512(sha);
-        #endif
+                ret = Hash512_DRBG_InitSha512(drbg, sha);
             }
 
             if (ret != 0) {
@@ -2808,11 +2821,7 @@ static WARN_UNUSED_RESULT int Hash512_DRBG_Generate(DRBG_SHA512_internal* drbg,
             ret = Hash512_gen(drbg, out, outSz, thisV);
         if (ret == DRBG_SUCCESS) {
 #ifndef WOLFSSL_SMALL_STACK_CACHE
-        #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-            ret = wc_InitSha512_ex(sha, drbg->heap, drbg->devId);
-        #else
-            ret = wc_InitSha512(sha);
-        #endif
+            ret = Hash512_DRBG_InitSha512(drbg, sha);
             if (ret == 0)
 #endif
                 ret = wc_Sha512Update(sha, &type, sizeof(type));
@@ -2921,11 +2930,7 @@ static WARN_UNUSED_RESULT int Hash512_DRBG_Instantiate(
 #endif
 
 #ifdef WOLFSSL_SMALL_STACK_CACHE
-    #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
-        ret = wc_InitSha512_ex(&drbg->sha512, drbg->heap, drbg->devId);
-    #else
-        ret = wc_InitSha512(&drbg->sha512);
-    #endif
+    ret = Hash512_DRBG_InitSha512(drbg, &drbg->sha512);
     if (ret != 0)
         return ret;
 #endif

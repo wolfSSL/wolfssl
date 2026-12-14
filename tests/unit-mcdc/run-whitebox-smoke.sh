@@ -8,7 +8,7 @@
 # normal test run builds or executes them, and a change to a library source can
 # break one without any test failing.
 #
-# This runs the subset that builds against a plain --enable-all configuration:
+# This runs the subset that builds against the configuration the workflow uses:
 #   * take the compile line the build already used for the included source,
 #   * remove that source's object from libwolfssl.a,
 #   * compile the white-box TU in its place and link it against the remainder,

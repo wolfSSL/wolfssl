@@ -245,7 +245,9 @@ static portMUX_TYPE wc_rsa_reg_lock = portMUX_INITIALIZER_UNLOCKED;
 #endif /* WOLFSSL_HW_METRICS */
 
 /* mutex */
-#ifdef SINGLE_THREADED
+#if defined(WOLFSSL_ESP32_IDF_MPI_LOCK)
+    static int esp_mp_idf_locked = 0;
+#elif defined(SINGLE_THREADED)
     /* Although freeRTOS is multithreaded, if we know we'll only be in
      * a single thread for wolfSSL, we can avoid the complexity of mutexes. */
     static int single_thread_locked = 0;
@@ -350,7 +352,9 @@ static int esp_mp_hw_wait_clean(void)
 static int esp_mp_hw_islocked(void)
 {
     int ret = FALSE;
-#ifdef SINGLE_THREADED
+#if defined(WOLFSSL_ESP32_IDF_MPI_LOCK)
+    ret = esp_mp_idf_locked;
+#elif defined(SINGLE_THREADED)
     if (single_thread_locked == FALSE) {
         /* not in use */
         ESP_LOGV(TAG, "SINGLE_THREADED esp_mp_hw_islocked = false");
@@ -400,7 +404,10 @@ static int esp_mp_hw_lock(void)
     int ret = ESP_OK;
 
     ESP_LOGV(TAG, "enter esp_mp_hw_lock");
-#ifdef SINGLE_THREADED
+#if defined(WOLFSSL_ESP32_IDF_MPI_LOCK)
+    esp_crypto_mpi_lock_acquire();
+    esp_mp_idf_locked = TRUE;
+#elif defined(SINGLE_THREADED)
     single_thread_locked = TRUE;
 #else
     if (espmp_CryptHwMutexInit == ESP_OK) {
@@ -606,7 +613,10 @@ static int esp_mp_hw_unlock(void)
         ESP_LOGW(TAG, "Warning: esp_mp_hw_unlock called for unknown target");
 #endif  /* per-SoC unlock */
 
-#if defined(SINGLE_THREADED)
+#if defined(WOLFSSL_ESP32_IDF_MPI_LOCK)
+        esp_mp_idf_locked = FALSE;
+        esp_crypto_mpi_lock_release();
+#elif defined(SINGLE_THREADED)
         single_thread_locked = FALSE;
 #else
         esp_CryptHwMutexUnLock(&mp_mutex);

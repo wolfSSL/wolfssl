@@ -37,6 +37,7 @@ int test_wolfSSL_EVP_PKEY_new_mac_key(void);
 int test_wolfSSL_EVP_PKEY_hkdf(void);
 int test_wolfSSL_EVP_PBE_scrypt(void);
 int test_EVP_PKEY_cmp(void);
+int test_wolfSSL_EVP_PKEY_dup(void);
 int test_wolfSSL_EVP_PKEY_set1_get1_DSA(void);
 int test_wolfSSL_EVP_PKEY_set1_get1_EC_KEY (void);
 int test_wolfSSL_EVP_PKEY_get0_EC_KEY(void);
@@ -54,6 +55,8 @@ int test_wolfSSL_EVP_PKEY_keygen(void);
 int test_wolfSSL_EVP_PKEY_keygen_reuse(void);
 int test_wolfSSL_EVP_PKEY_set1_EC_KEY_no_pkcs8(void);
 int test_wolfSSL_EVP_PKEY_set1_shrinking_der(void);
+int test_wolfSSL_EVP_PKEY_set1_oversized_pkcs8_header(void);
+int test_wolfSSL_EVP_PKEY_pkcs8_header_bounds(void);
 int test_wolfSSL_EVP_PKEY_get1_EC_KEY_reuse(void);
 int test_wolfSSL_EVP_PKEY_keygen_dh_reuse(void);
 int test_wolfSSL_EVP_SignInit_ex(void);
@@ -100,6 +103,7 @@ int test_wolfSSL_CTX_use_PrivateKey_pkcs8_repopulate(void);
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_hkdf),                   \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PBE_scrypt),                  \
     TEST_DECL_GROUP("evp_pkey", test_EVP_PKEY_cmp),                            \
+    TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_dup),                    \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_set1_get1_DSA),          \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_set1_get1_EC_KEY),       \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_get0_EC_KEY),            \
@@ -117,6 +121,9 @@ int test_wolfSSL_CTX_use_PrivateKey_pkcs8_repopulate(void);
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_keygen_reuse),           \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_set1_EC_KEY_no_pkcs8),   \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_set1_shrinking_der),     \
+    TEST_DECL_GROUP("evp_pkey",                                                \
+        test_wolfSSL_EVP_PKEY_set1_oversized_pkcs8_header),                    \
+    TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_pkcs8_header_bounds),    \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_get1_EC_KEY_reuse),      \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_keygen_dh_reuse),        \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_SignInit_ex),                 \

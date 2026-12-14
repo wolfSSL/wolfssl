@@ -5555,14 +5555,17 @@ static int fp_cond_swap_ct_ex(mp_int* a, mp_int* b, int c, int m, mp_int* t)
     mp_digit mask = vmask;
 
     t->used = (a->used ^ b->used) & mask;
+    t->sign = (a->sign ^ b->sign) & mask;
     for (i = 0; i < c; i++) {
         t->dp[i] = (a->dp[i] ^ b->dp[i]) & mask;
     }
     a->used ^= t->used;
+    a->sign ^= t->sign;
     for (i = 0; i < c; i++) {
         a->dp[i] ^= t->dp[i];
     }
     b->used ^= t->used;
+    b->sign ^= t->sign;
     for (i = 0; i < c; i++) {
         b->dp[i] ^= t->dp[i];
     }

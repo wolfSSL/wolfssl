@@ -347,6 +347,13 @@ int test_wolfSSL_EVP_DigestFinalXOF(void)
     ExpectIntEQ(EVP_MD_flags(EVP_sha3_256()), 0);
     ExpectIntEQ(EVP_DigestUpdate(&mdCtx, data, 1), WOLFSSL_SUCCESS);
     XMEMSET(shake, 0, sizeof(shake));
+    if (sizeof(size_t) > sizeof(unsigned int)) {
+        /* size_t will be cast to unsigned int, verify that large values result
+         * in an error */
+        ExpectIntEQ(EVP_DigestFinalXOF(&mdCtx, shake,
+            (size_t)WC_MAX_UINT_OF(unsigned int) + 1), WOLFSSL_FAILURE);
+        ExpectIntEQ(XMEMCMP(shake, zeros, sizeof(zeros)), 0);
+    }
     ExpectIntEQ(EVP_DigestFinalXOF(&mdCtx, shake, 10), WOLFSSL_SUCCESS);
 
     /* make sure was only size of 10 */

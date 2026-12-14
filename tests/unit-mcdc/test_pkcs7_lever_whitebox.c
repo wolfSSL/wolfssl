@@ -368,6 +368,274 @@ static int wb_decode_auth_env(void)
     return ret;
 }
 
+/* Keep the authenticated ciphertext and attributes from the encoder intact,
+ * but vary the BER lengths of EncryptedContentInfo and encryptedContent
+ * independently. All ancestors retain their original definite-length form. */
+enum wbContentForm {
+    WB_PRIMITIVE, WB_CONSTRUCTED, WB_FRAGMENTED
+};
+
+static int wb_authenv_ber(byte* msg, word32* msgSz, word32* contentStart,
+                          int indefEci, enum wbContentForm form)
+{
+    static const byte path[] = {
+        ASN_CONSTRUCTED | ASN_SEQUENCE, ASN_OBJECT_ID,
+        ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC, ASN_CONSTRUCTED | ASN_SEQUENCE,
+        ASN_INTEGER, ASN_CONSTRUCTED | ASN_SET, ASN_CONSTRUCTED | ASN_SEQUENCE,
+        ASN_OBJECT_ID, ASN_CONSTRUCTED | ASN_SEQUENCE, ASN_CONTEXT_SPECIFIC
+    };
+    word32 start[sizeof(path)], body[sizeof(path)];
+    int len[sizeof(path)];
+    word32 idx = 0, i, out;
+    static const word32 overhead[] = { 0, 2, 6 };
+    byte tag;
+
+    XMEMCPY(msg, wbAeBuf, wbAeSz);
+    for (i = 0; i < sizeof(path); i++) {
+        start[i] = idx;
+        if (GetASNTag(msg, &idx, &tag, wbAeSz) != 0 || tag != path[i] ||
+                GetLength(msg, &idx, &len[i], wbAeSz) < 0)
+            return -1;
+        body[i] = idx;
+        if (i == 1 || i == 4 || i == 5 || i == 7 || i == 8)
+            idx += (word32)len[i];
+    }
+    if (len[9] != 32 || body[9] != start[9] + 2 ||
+            body[6] != start[6] + 2 ||
+            body[9] + (word32)len[9] != body[6] + (word32)len[6])
+        return -1;
+    *contentStart = start[9];
+    *msgSz = wbAeSz + overhead[form] + (indefEci ? 2U : 0U);
+    if (*msgSz > WB_AE_BUF_SZ)
+        return -1;
+    for (i = 0; i <= 6; i++) {
+        byte length[MAX_LENGTH_SZ];
+        word32 n;
+        if (i != 0 && i != 2 && i != 3 && i != 6)
+            continue;
+        if (i == 6 && indefEci) {
+            msg[start[i] + 1] = ASN_INDEF_LENGTH;
+            continue;
+        }
+        n = SetLength((word32)len[i] +
+                      (i == 6 ? overhead[form] : *msgSz - wbAeSz), length);
+        if (n != body[i] - start[i] - 1)
+            return -1;
+        XMEMCPY(msg + start[i] + 1, length, n);
+    }
+
+    out = start[9];
+    if (form == WB_PRIMITIVE) {
+        out += 34;
+    }
+    else {
+        msg[out++] = ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC;
+        msg[out++] = form == WB_CONSTRUCTED ? 34 : ASN_INDEF_LENGTH;
+        msg[out++] = ASN_OCTET_STRING;
+        msg[out++] = form == WB_CONSTRUCTED ? 32 : 16;
+        XMEMCPY(msg + out, wbAeBuf + body[9], form == WB_CONSTRUCTED ? 32U : 16U);
+        out += form == WB_CONSTRUCTED ? 32U : 16U;
+        if (form == WB_FRAGMENTED) {
+            msg[out++] = ASN_OCTET_STRING;
+            msg[out++] = 16;
+            XMEMCPY(msg + out, wbAeBuf + body[9] + 16, 16);
+            out += 16;
+            msg[out++] = ASN_EOC;
+            msg[out++] = ASN_EOC;
+        }
+    }
+    if (indefEci) {
+        msg[out++] = ASN_EOC;
+        msg[out++] = ASN_EOC;
+    }
+    XMEMCPY(msg + out, wbAeBuf + body[9] + 32, wbAeSz - body[9] - 32);
+    return 0;
+}
+
+static void wb_authenv_mixed_lengths(void)
+{
+    static byte msg[WB_AE_BUF_SZ];
+    byte plain[32], expected[32];
+    enum wbContentForm form;
+    int indef, ret;
+    word32 msgSz = 0, contentStart = 0;
+#ifndef NO_PKCS7_STREAM
+    static const byte splitOffsets[] = { 1, 4, 17, 33, 35 };
+    unsigned int i;
+#endif
+    wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
+
+    if (p == NULL || wc_PKCS7_InitWithCert(p, (byte*)client_cert_der_2048,
+            (word32)sizeof_client_cert_der_2048) != 0 ||
+            wc_PKCS7_SetKey(p, (byte*)client_key_der_2048,
+                            (word32)sizeof_client_key_der_2048) != 0) {
+        wb_fail = 1;
+        wc_PKCS7_Free(p);
+        return;
+    }
+    XMEMSET(expected, 0x62, sizeof(expected));
+    for (indef = 0; indef <= 1; indef++) {
+        for (form = WB_PRIMITIVE; form <= WB_FRAGMENTED; form++) {
+#ifndef ASN_BER_TO_DER
+            if (indef || form == WB_FRAGMENTED)
+                continue;
+#endif
+            if (wb_authenv_ber(msg, &msgSz, &contentStart, indef, form) != 0) {
+                wb_fail = 1;
+                continue;
+            }
+            XMEMSET(plain, 0, sizeof(plain));
+            ret = wc_PKCS7_DecodeAuthEnvelopedData(p, msg, msgSz, plain,
+                                                    sizeof(plain));
+            if (ret != (int)sizeof(plain) ||
+                    XMEMCMP(plain, expected, sizeof(expected)) != 0) {
+                printf("AuthEnvelopedData ECI %d content form %d returned %d\n",
+                       indef, form, ret);
+                wb_fail = 1;
+            }
+#ifndef NO_PKCS7_STREAM
+            /* For segmented ciphertext, split at the [0] header, inside a
+             * fragment, and at the final fragment boundary. */
+            if (form != WB_FRAGMENTED)
+                continue;
+            for (i = 0; i < sizeof(splitOffsets); i++) {
+                word32 split = contentStart + splitOffsets[i];
+                XMEMSET(plain, 0, sizeof(plain));
+                ret = wc_PKCS7_DecodeAuthEnvelopedData(p, msg, split, plain,
+                                                       sizeof(plain));
+                WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
+                         "incomplete AuthEnvelopedData waits for its tail");
+                ret = wc_PKCS7_DecodeAuthEnvelopedData(p, msg + split,
+                                        msgSz - split, plain, sizeof(plain));
+                if (ret != (int)sizeof(plain) ||
+                        XMEMCMP(plain, expected, sizeof(expected)) != 0) {
+                    printf("AuthEnvelopedData ECI %d form %d split %u"
+                           " returned %d\n", indef, form, split, ret);
+                    wb_fail = 1;
+                }
+            }
+#endif
+        }
+    }
+    wc_PKCS7_Free(p);
+}
+
+#ifdef ASN_BER_TO_DER
+static int wb_authenv_open(byte* msg, word32 msgSz, byte* out, word32 outSz)
+{
+    wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
+    int ret;
+
+    if (p == NULL)
+        return MEMORY_E;
+    ret = wc_PKCS7_InitWithCert(p, (byte*)client_cert_der_2048,
+            (word32)sizeof_client_cert_der_2048);
+    if (ret == 0)
+        ret = wc_PKCS7_SetKey(p, (byte*)client_key_der_2048,
+                (word32)sizeof_client_key_der_2048);
+    if (ret == 0)
+        ret = wc_PKCS7_DecodeAuthEnvelopedData(p, msg, msgSz, out, outSz);
+    wc_PKCS7_Free(p);
+    return ret;
+}
+
+static int wb_authenv_terminators(void)
+{
+    /* The constructed ciphertext and its enclosing EncryptedContentInfo
+     * each have their own two-byte BER end-of-contents marker. */
+    static const struct {
+        unsigned int markerByte;
+        byte replacement;
+        word32 capacity;
+        int expected;
+    } cases[] = {
+        {0, 0, 32, 32},
+        {0, ASN_TAG_NULL, 32, WC_NO_ERR_TRACE(ASN_PARSE_E)},
+        {1, 1, 32, WC_NO_ERR_TRACE(ASN_PARSE_E)},
+        {2, ASN_TAG_NULL, 32, WC_NO_ERR_TRACE(ASN_PARSE_E)},
+        {3, 1, 32, WC_NO_ERR_TRACE(ASN_PARSE_E)},
+        {0, 0, 15, WC_NO_ERR_TRACE(BUFFER_E)},
+        {0, 0, 16, WC_NO_ERR_TRACE(BUFFER_E)},
+        {0, 0, 31, WC_NO_ERR_TRACE(BUFFER_E)}
+    };
+    static byte msg[WB_AE_BUF_SZ];
+    byte plain[32], expected[32];
+    word32 msgSz, contentStart, idx;
+    size_t i;
+    byte tag;
+    int fragmentSz;
+    int failed = 0;
+
+    if (wb_authenv_ber(msg, &msgSz, &contentStart, 1, WB_FRAGMENTED) != 0)
+        return 1;
+    idx = contentStart + 2;
+    for (i = 0; i < 2; i++) {
+        if (GetASNTag(msg, &idx, &tag, msgSz) != 0 || tag != ASN_OCTET_STRING ||
+            GetLength(msg, &idx, &fragmentSz, msgSz) != 16)
+            return 1;
+        idx += (word32)fragmentSz;
+    }
+    if (idx + 4 > msgSz || msg[idx] || msg[idx + 1] ||
+            msg[idx + 2] || msg[idx + 3])
+        return 1;
+    XMEMSET(expected, 0x62, sizeof(expected));
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        int ret;
+        msg[idx + cases[i].markerByte] = cases[i].replacement;
+        XMEMSET(plain, 0, sizeof(plain));
+        ret = wb_authenv_open(msg, msgSz, plain, cases[i].capacity);
+        if (ret != cases[i].expected ||
+            (ret > 0 && XMEMCMP(plain, expected, sizeof(expected)) != 0)) {
+            printf("  [wb] AuthEnvelopedData terminator row %u returned %d\n",
+                    (unsigned)i, ret);
+            failed = 1;
+        }
+        msg[idx + cases[i].markerByte] = ASN_EOC;
+    }
+#ifdef NO_PKCS7_STREAM
+    {
+        enum { EOC_START, MAC_START, LAST_BYTE };
+        static const struct {
+            byte from, offset;
+            int expected;
+        } cuts[] = {
+            { EOC_START, 0, WC_NO_ERR_TRACE(BUFFER_E) },
+            { EOC_START, 1, WC_NO_ERR_TRACE(BUFFER_E) },
+            { EOC_START, 2, WC_NO_ERR_TRACE(ASN_PARSE_E) },
+            { EOC_START, 3, WC_NO_ERR_TRACE(ASN_PARSE_E) },
+            { MAC_START, 0, WC_NO_ERR_TRACE(BUFFER_E) },
+            { LAST_BYTE, 0, WC_NO_ERR_TRACE(BUFFER_E) }
+        };
+        word32 tagStart = idx + 4, positions[3];
+        int attrSz;
+
+        /* Authenticated attributes follow the two terminators, then the MAC. */
+        if (GetASNTag(msg, &tagStart, &tag, msgSz) != 0 ||
+            tag != (ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC | 1) ||
+            GetLength(msg, &tagStart, &attrSz, msgSz) <= 0)
+            return 1;
+        tagStart += (word32)attrSz;
+        if (tagStart >= msgSz || msg[tagStart] != ASN_OCTET_STRING)
+            return 1;
+        positions[EOC_START] = idx;
+        positions[MAC_START] = tagStart;
+        positions[LAST_BYTE] = msgSz - 1;
+        for (i = 0; i < XELEM_CNT(cuts); i++) {
+            word32 length = positions[cuts[i].from] + cuts[i].offset;
+            int ret = wb_authenv_open(msg, length, plain, sizeof(plain));
+            if (ret != cuts[i].expected) {
+                printf("  [wb] AuthEnvelopedData truncated at %u returned %d"
+                       " (expected %d)\n", (unsigned)length, ret,
+                       cuts[i].expected);
+                failed = 1;
+            }
+        }
+    }
+#endif
+    return failed;
+}
+#endif
+
 static void wb_authenv_content_alloc(void)
 {
     int n, ret, hit = 0;
@@ -379,6 +647,7 @@ static void wb_authenv_content_alloc(void)
         return;
     }
 
+    wb_authenv_mixed_lengths();
     mcdc_fa_install();
 
     WB_NOTE("wc_PKCS7_DecodeAuthEnvelopedData(): unarmed decode [:16080 cond 1"
@@ -552,6 +821,14 @@ int main(void)
     wb_cert_matches_signer();
     wb_tmpcert_alloc();
     wb_authenv_content_alloc();
+#if defined(HAVE_AESGCM) && !defined(NO_RSA) && defined(WOLFSSL_AES_128) && \
+    defined(USE_CERT_BUFFERS_2048) && defined(ASN_BER_TO_DER)
+    if (wbAeSz == 0 || wb_authenv_terminators() != 0) {
+        WB_NOTE("fragmented AuthEnvelopedData conformance test failed");
+        wolfCrypt_Cleanup();
+        return 1;
+    }
+#endif
     wb_kari_serial_match();
 
     wolfCrypt_Cleanup();

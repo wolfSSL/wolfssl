@@ -45,7 +45,6 @@
  * Rules, as for the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
  */
 
 #include <wolfssl/options.h>
@@ -56,6 +55,11 @@
 #include <string.h>
 
 #if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_CERTS)
+
+#ifndef USE_CERT_BUFFERS_2048
+    #define USE_CERT_BUFFERS_2048
+#endif
+#include <wolfssl/certs_test.h>
 
 static int g_checks;
 
@@ -155,12 +159,278 @@ static void wb_check_key_size(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     }
 }
 
+#if !defined(NO_ASN) && !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
+static int wb_chain_signers(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    buffer ca, leaf, noncert;
+    size_t leafSz = 0;
+    Signer* retained;
+    Signer candidate;
+    byte differentKey[2] = { 1, 2 };
+    int failed = 1;
+
+    if (ssl == NULL)
+        return 1;
+    leaf.buffer = NULL;
+    if (wc_FileLoad("certs/intermediate/server-int-cert.der", &leaf.buffer,
+            &leafSz, ssl->heap) != 0)
+        goto done;
+    leaf.length = (word32)leafSz;
+    ca.buffer = (byte*)ca_cert_der_2048;
+    ca.length = sizeof_ca_cert_der_2048;
+    noncert.buffer = (byte*)client_key_der_2048;
+    noncert.length = sizeof_client_key_der_2048;
+
+    if (ProcessPeerCertAddWaivedCA(ssl, &noncert) >= 0 ||
+        ProcessPeerCertAddWaivedCA(ssl, &leaf) != 0 || ssl->waivedCAs != NULL ||
+        ProcessPeerCertAddWaivedCA(ssl, &ca) != 0)
+        goto done;
+    retained = ssl->waivedCAs;
+    if (retained == NULL || retained->publicKey == NULL ||
+        retained->pubKeySize < 2 || retained->next != NULL ||
+        ProcessPeerCertAddWaivedCA(ssl, &ca) != 0 ||
+        ssl->waivedCAs != retained || retained->next != NULL)
+        goto done;
+
+    /* Reuse the parsed signer as the reference for each comparison. */
+    candidate = *retained;
+    if (!ProcessPeerCertIsDupWaivedCA(ssl, &candidate))
+        goto done;
+    candidate.subjectNameHash[0] ^= 1;
+    if (ProcessPeerCertIsDupWaivedCA(ssl, &candidate))
+        goto done;
+    candidate = *retained;
+    candidate.pubKeySize--;
+    if (ProcessPeerCertIsDupWaivedCA(ssl, &candidate))
+        goto done;
+    {
+        Signer entry = *retained;
+        entry.pubKeySize = candidate.pubKeySize = sizeof(differentKey);
+        differentKey[0] = (byte)(entry.publicKey[0] ^ 1);
+        candidate.publicKey = differentKey;
+        ssl->waivedCAs = &entry;
+        failed = ProcessPeerCertIsDupWaivedCA(ssl, &candidate);
+        entry.publicKey = NULL;
+        failed |= ProcessPeerCertIsDupWaivedCA(ssl, &candidate);
+        ssl->waivedCAs = retained;
+        if (failed)
+            goto done;
+    }
+
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+    failed = 1;
+    if (ProcessPeerCertAddPendingCA(ssl, &noncert) >= 0 ||
+        ProcessPeerCertAddPendingCA(ssl, &leaf) != 0 ||
+        ProcessPeerCertAddPendingCA(ssl, &ca) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+        TLSX_UseCertificateStatusRequestV2(&ssl->extensions,
+            WOLFSSL_CSR2_OCSP_MULTI, 0, ssl->heap, ssl->devId) !=
+            WOLFSSL_SUCCESS ||
+        ProcessPeerCertAddPendingCA(ssl, &ca) != 0 ||
+        TLSX_CSR2_GetPendingSigners(ssl->extensions) == NULL ||
+        TLSX_CSR2_ClearPendingCA(ssl) != 0 ||
+        TLSX_CSR2_GetPendingSigners(ssl->extensions) != NULL ||
+        ssl->waivedCAs != retained)
+        goto done;
+#endif
+    failed = 0;
+done:
+    XFREE(leaf.buffer, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
+#ifndef NO_WOLFSSL_CLIENT
+static int wb_verify_context(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    ProcPeerCertArgs args;
+    DecodedCert cert;
+    char cn[ASN_NAME_MAX + 1];
+    size_t i;
+    int failed = 0;
+    static const struct {
+        byte initialized, decoded, named;
+        int nameLen;
+        byte useSession, discard;
+    } cases[] = {
+        { 1, 1, 1, 1, 0, 1 }, { 0, 1, 1, 1, 0, 1 },
+        { 1, 0, 1, 1, 0, 1 }, { 1, 1, 0, 1, 0, 1 },
+        { 1, 1, 1, ASN_NAME_MAX, 0, 1 },
+        { 1, 1, 1, 0, 1, 1 }, { 1, 1, 1, 0, 1, 0 }
+    };
+    static const int errors[] = {
+        WC_NO_ERR_TRACE(CRL_MISSING), WC_NO_ERR_TRACE(CRL_CERT_REVOKED),
+        WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR), WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)
+    };
+
+    if (ssl == NULL)
+        return 1;
+    XMEMSET(&cert, 0, sizeof(cert));
+    XMEMSET(cn, 'a', sizeof(cn));
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL_X509_STORE_CTX* store = NULL;
+        WOLFSSL_X509* owned = NULL;
+        WOLFSSL* connection = cases[i].useSession ? ssl : NULL;
+        int expected = cases[i].initialized && cases[i].decoded &&
+            cases[i].named ? cases[i].nameLen : 0;
+        if (expected >= ASN_NAME_MAX)
+            expected = ASN_NAME_MAX - 1;
+        XMEMSET(&args, 0, sizeof(args));
+        args.certIdx = 1;
+        args.dCertInit = cases[i].initialized;
+        args.dCert = cases[i].decoded ? &cert : NULL;
+        cert.subjectCN = cases[i].named ? cn : NULL;
+        cert.subjectCNLen = cases[i].nameLen;
+        if (SetupStoreCtxCallback(&store, connection, ctx->cm, &args, 0,
+                ssl->heap, &owned) != 0) {
+            failed = 1;
+            break;
+        }
+        if (store->error_depth != 1 || store->domain == NULL ||
+            (int)XSTRLEN(store->domain) != expected ||
+            XMEMCMP(store->domain, cn, (size_t)expected) != 0)
+            failed = 1;
+        store->discardSessionCerts = cases[i].discard;
+#ifdef SESSION_CERTS
+        if (connection != NULL)
+            ssl->session->chain.count = 1;
+#endif
+        CleanupStoreCtxCallback(store, connection, ssl->heap, owned);
+#ifdef SESSION_CERTS
+        if (connection != NULL) {
+            if (ssl->session->chain.count != (cases[i].discard ? 0 : 1))
+                failed = 1;
+            ssl->session->chain.count = 0;
+        }
+#endif
+    }
+    for (i = 0; i < XELEM_CNT(errors); i++) {
+        ssl->options.verifyNone = 0;
+        if (CrlErrWaived(ssl, errors[i]) != 0)
+            failed = 1;
+        ssl->options.verifyNone = 1;
+        if (CrlErrWaived(ssl, errors[i]) != (i < 3))
+            failed = 1;
+    }
+#ifdef HAVE_PK_CALLBACKS
+    {
+        SignatureCtx sig;
+        XMEMSET(&sig, 0, sizeof(sig));
+        if (InitSigPkCb(NULL, &sig) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+            InitSigPkCb(ssl, NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+            InitSigPkCb(ssl, &sig) != 0)
+            failed = 1;
+    }
+#endif
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
+#if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
+static int wb_retained_certificate(void)
+{
+    WOLFSSL_X509 x509;
+    DecodedCert cert;
+    static const byte encoded[] = { ASN_SEQUENCE | ASN_CONSTRUCTED, 0 };
+    char cn[ASN_NAME_MAX];
+    size_t i;
+    char* saved;
+    int failed = 1;
+    static const struct {
+        int cnSize, useName, useSource, sourceSize;
+    } cases[] = {
+        { 1, 1, 1, sizeof(encoded) }, { 1, 0, 1, sizeof(encoded) },
+        { ASN_NAME_MAX - 1, 1, 0, sizeof(encoded) },
+        { ASN_NAME_MAX, 1, 1, 0 }
+    };
+
+    XMEMSET(cn, 'a', sizeof(cn));
+    XMEMSET(&cert, 0, sizeof(cert));
+    InitX509(&x509, 0, NULL);
+    if (CopyDecodedToX509(NULL, &cert) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        CopyDecodedToX509(&x509, NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto done;
+    cert.subjectCNLen = -1;
+    if (CopyDecodedToX509(&x509, &cert) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto done;
+    cert.subjectCNLen = 0;
+    saved = x509.issuer.name;
+    x509.issuer.name = NULL;
+    failed = CopyDecodedToX509(&x509, &cert) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    x509.issuer.name = saved;
+    saved = x509.subject.name;
+    x509.subject.name = NULL;
+    failed |= CopyDecodedToX509(&x509, &cert) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    x509.subject.name = saved;
+    if (failed)
+        goto done;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        int expectedCN = cases[i].useName && cases[i].cnSize < ASN_NAME_MAX ?
+            cases[i].cnSize : 0;
+        int expectedDer = cases[i].useSource && cases[i].sourceSize != 0;
+
+        cert.subjectCN = cases[i].useName ? cn : NULL;
+        cert.subjectCNLen = cases[i].cnSize;
+        cert.source = cases[i].useSource ? encoded : NULL;
+        cert.maxIdx = (word32)cases[i].sourceSize;
+        cert.srcIdx = sizeof(encoded);
+        if (CopyDecodedToX509(&x509, &cert) != 0 ||
+            x509.version != cert.version + 1 ||
+            XMEMCMP(x509.subjectCN, cn, (size_t)expectedCN) != 0 ||
+            x509.subjectCN[expectedCN] != '\0' ||
+            (x509.derCert != NULL) != expectedDer ||
+            (expectedDer && (x509.derCert->length != sizeof(encoded) ||
+                XMEMCMP(x509.derCert->buffer, encoded, sizeof(encoded)) != 0))) {
+            failed = 1;
+            goto done;
+        }
+        FreeX509(&x509);
+        InitX509(&x509, 0, NULL);
+    }
+#ifndef NO_RSA
+    {
+        /* Retain only the first certificate from a concatenated DER input. */
+        byte chain[sizeof(ca_cert_der_2048) + sizeof(client_cert_der_2048)];
+        XMEMCPY(chain, ca_cert_der_2048, sizeof(ca_cert_der_2048));
+        XMEMCPY(chain + sizeof(ca_cert_der_2048), client_cert_der_2048,
+            sizeof(client_cert_der_2048));
+        InitDecodedCert(&cert, chain, sizeof(ca_cert_der_2048), NULL);
+        if (ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL) != 0) {
+            failed = 1;
+            FreeDecodedCert(&cert);
+            goto done;
+        }
+#ifdef WOLFSSL_ASN_TEMPLATE
+        /* The template parser records the object's end independently. */
+        cert.maxIdx = sizeof(chain);
+#endif
+        if (CopyDecodedToX509(&x509, &cert) != 0 || !x509.isCa ||
+            x509.derCert == NULL ||
+            x509.derCert->length != sizeof(ca_cert_der_2048) ||
+            XMEMCMP(x509.derCert->buffer, ca_cert_der_2048,
+                sizeof(ca_cert_der_2048)) != 0)
+            failed = 1;
+        FreeDecodedCert(&cert);
+    }
+#endif
+done:
+    FreeX509(&x509);
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------------- main */
 
 int main(void)
 {
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
+    int failed = 1;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal certerror white-box: wolfSSL_Init failed\n");
@@ -179,6 +449,26 @@ int main(void)
 
     wb_cert_fatal_alert(ssl, ctx);
     wb_check_key_size(ssl, ctx);
+    failed = 0;
+#ifndef NO_WOLFSSL_CLIENT
+    if (wb_verify_context(ctx)) {
+        puts("internal certerror white-box: unexpected verify context");
+        failed = 1;
+    }
+#endif
+#if !defined(NO_ASN) && !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
+    if (wb_chain_signers(ctx)) {
+        puts("internal certerror white-box: unexpected retained chain signer");
+        failed = 1;
+    }
+#endif
+#if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
+    if (wb_retained_certificate()) {
+        puts("internal certerror white-box: unexpected retained X509");
+        failed = 1;
+    }
+#endif
 
     printf("internal certerror white-box: %d vectors driven\n", g_checks);
 
@@ -187,7 +477,7 @@ done:
     if (ctx != NULL)
         wolfSSL_CTX_free(ctx);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else

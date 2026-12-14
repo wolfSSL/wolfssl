@@ -633,6 +633,46 @@ static void wb_get_asn_items_integer(void)
     }
 #endif
 
+#if defined(WOLFSSL_SP_INT_NEGATIVE) && defined(MP_NEG)
+    {
+        static const ASNItem octet[] = {{0, ASN_OCTET_STRING, 0, 0, 0}};
+        static const struct {
+            byte der[4], length, negative;
+            int magnitude;
+        } rows[] = {
+            {{ASN_INTEGER, 1, 0x7f, 0}, 3, 0, 127},
+            {{ASN_INTEGER, 1, 0x80, 0}, 3, 1, 128},
+            {{ASN_INTEGER, 2, 0, 0x80}, 4, 0, 128},
+            {{ASN_OCTET_STRING, 1, 0x80, 0}, 3, 0, 128}
+        };
+        size_t i;
+
+        for (i = 0; i < XELEM_CNT(rows); i++) {
+            ASNGetData data;
+            int isInt = rows[i].der[0] == ASN_INTEGER;
+            byte magnitude = 0;
+            XMEMSET(&data, 0, sizeof(data));
+            if (isInt)
+                GetASN_MP_PosNeg(&data, &mpVal);
+            else
+                GetASN_MP(&data, &mpVal);
+            idx = 0;
+            ret = GetASN_Items(isInt ? intItemMP : octet, &data, 1, 1,
+                rows[i].der, &idx, rows[i].length);
+            WB_CHECK(ret == 0, "decode signed integer or unsigned octets");
+            if (ret == 0) {
+                WB_CHECK(idx == rows[i].length &&
+                    (mpVal.sign == MP_NEG) == rows[i].negative &&
+                    mp_unsigned_bin_size(&mpVal) == 1 &&
+                    mp_to_unsigned_bin(&mpVal, &magnitude) == MP_OKAY &&
+                    magnitude == rows[i].magnitude,
+                    "decoded sign and magnitude");
+                mp_clear(&mpVal);
+            }
+        }
+    }
+#endif
+
     WB_NOTE("GetASN_Integer(): leading-zero/negative-padding [:1337,:1347,:1355]");
 
     /* :1337 true (leading zero present, len>1, next byte MSB clear -> zero

@@ -315,6 +315,14 @@ int test_wolfSSL_EC_POINT(void)
     EC_POINT* get_point = NULL;
     EC_POINT* infinity = NULL;
     EC_POINT* dup_point = NULL;
+#if !defined(HAVE_ECC_BRAINPOOL) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    EC_POINT* jacobian_point = NULL;
+#endif
+#if !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+    EC_POINT* bad_idx_point = NULL;
+#endif
     BIGNUM* k = NULL;
     BIGNUM* Gx = NULL;
     BIGNUM* Gy = NULL;
@@ -525,6 +533,103 @@ int test_wolfSSL_EC_POINT(void)
     ExpectIntEQ(EC_POINT_invert(group, NULL, ctx), 0);
     ExpectIntEQ(EC_POINT_invert(group, new_point, ctx), 1);
 #endif
+
+#ifndef HAVE_ECC_BRAINPOOL
+    /* group2 is a curve wolfCrypt was not built with, so its curve_idx is -1
+     * and the curve parameters these operations need are not in ecc_sets.
+     * Each has to fail rather than index ecc_sets with that. Every call is
+     * guarded the way the function it calls is built. */
+#if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+    ExpectIntEQ(EC_POINT_add(group2, new_point, new_point, Gxy, ctx), 0);
+    ExpectIntEQ(EC_POINT_mul(group2, new_point, Gx, Gxy, k, ctx), 0);
+#endif
+    ExpectIntEQ(EC_POINT_invert(group2, new_point, ctx), 0);
+#if !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+    /* get_affine_coordinates_GFp() only converts when the point is in
+     * Jacobian form, and the conversion is what needs the curve's prime. An
+     * already-affine point is returned without touching the curve, so give it
+     * one with Z != 1. */
+    ExpectNotNull(jacobian_point = EC_POINT_dup(Gxy, group));
+    if (jacobian_point != NULL) {
+        ExpectIntEQ(BN_set_word(jacobian_point->Z, 2), 1);
+    }
+    ExpectIntEQ(wolfSSL_EC_POINT_get_affine_coordinates_GFp(group2,
+        jacobian_point, X, Y, ctx), 0);
+    /* The same point is converted fine on a curve wolfCrypt does have. */
+    ExpectIntEQ(wolfSSL_EC_POINT_get_affine_coordinates_GFp(group,
+        jacobian_point, X, Y, ctx), 1);
+#endif
+#endif
+
+    /* The same failures, on a group whose curve_idx is not an index into
+     * ecc_sets. The block above needs a curve name wolfCrypt was not built
+     * with, and a build that has every curve has none, so there the index is
+     * set by hand instead. Two cases are needed, because only one of the two
+     * checks catches each: wc_ecc_is_valid_idx() accepts -1, which reports
+     * domain parameters supplied by the user and that this layer cannot work
+     * from, and rejects an index past the end of ecc_sets. */
+#if !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+    /* Jacobian form, as above: an already affine point is returned without
+     * the curve being needed at all. */
+    ExpectNotNull(bad_idx_point = EC_POINT_dup(Gxy, group));
+    if (bad_idx_point != NULL) {
+        ExpectIntEQ(BN_set_word(bad_idx_point->Z, 2), 1);
+    }
+#endif
+    if (group != NULL) {
+        int goodIdx = group->curve_idx;
+        int badIdx[2];
+        int i;
+
+        /* -1, then the first index past the end of ecc_sets:
+         * EC_get_builtin_curves() counts the curves that are in it. */
+        badIdx[0] = -1;
+        badIdx[1] = (int)EC_get_builtin_curves(NULL, 0);
+
+        for (i = 0; i < 2; i++) {
+            group->curve_idx = badIdx[i];
+#if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+            ExpectIntEQ(EC_POINT_add(group, new_point, new_point, Gxy, ctx),
+                0);
+            ExpectIntEQ(EC_POINT_mul(group, new_point, Gx, Gxy, k, ctx), 0);
+#endif
+#ifndef WOLFSSL_NO_ECC_SW
+            ExpectIntEQ(EC_POINT_invert(group, new_point, ctx), 0);
+#endif
+#if !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+            ExpectIntEQ(wolfSSL_EC_POINT_get_affine_coordinates_GFp(group,
+                bad_idx_point, X, Y, ctx), 0);
+#ifdef WOLFSSL_EC_POINT_CMP_JACOBIAN
+            /* EC_POINT_cmp() needs the curve only when the two points are
+             * held in different forms: equal Z ordinates are compared where
+             * they are and never reach ec_point_cmp_jacobian(), which is where
+             * the curve is looked up. bad_idx_point has Z = 2 and Gxy is
+             * affine, so this one does reach it. */
+            ExpectIntEQ(EC_POINT_cmp(group, bad_idx_point, Gxy, ctx), -1);
+#endif
+#endif
+        }
+        /* Put the real curve back: the assertions below use this group. */
+        group->curve_idx = goodIdx;
+#if defined(WOLFSSL_EC_POINT_CMP_JACOBIAN) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW)
+        /* The same comparison once the group has its real curve back. Only
+         * that it completes is asserted: whether the two come out equal
+         * depends on what (X : Y : 2) represents, which is beside the point
+         * here - what matters is that the curve lookup is reached and the
+         * comparison is not refused. */
+        ExpectIntNE(EC_POINT_cmp(group, bad_idx_point, Gxy, ctx), -1);
+#endif
+    }
 
 #if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
     !defined(WOLFSSL_MICROCHIP_TA100) && \
@@ -884,6 +989,14 @@ int test_wolfSSL_EC_POINT(void)
     BN_free(set_point_bn);
     EC_POINT_free(infinity);
     EC_POINT_free(dup_point);
+#if !defined(HAVE_ECC_BRAINPOOL) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    EC_POINT_free(jacobian_point);
+#endif
+#if !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+    EC_POINT_free(bad_idx_point);
+#endif
     EC_POINT_free(new_point);
     EC_POINT_free(set_point);
     EC_POINT_clear_free(Gxy);

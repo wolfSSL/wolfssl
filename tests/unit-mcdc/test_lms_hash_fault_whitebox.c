@@ -612,6 +612,8 @@ int main(void)
 
 #ifdef WB_HAVE_DRIVER
     wb_t0 = time(NULL);
+    /* Read the CPU features, as wc_LmsKey_Init() would. */
+    wc_lms_init();
 
     /* Worst case over every (family, shape): largest hash_len, p, levels,
      * height, rootLevels and cacheBits used by the tables above. */

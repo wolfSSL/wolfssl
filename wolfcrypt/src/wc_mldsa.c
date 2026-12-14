@@ -495,6 +495,91 @@ static WC_INLINE cpuid_flags_t mldsa_cpuid_flags(void)
     #define SHA3_USE_AVX2(f)    0
 #endif
 
+/* Single-block Keccak, chosen in the same order as sha3.c: BMI2 ahead of
+ * AVX2, unless WOLFSSL_SHA3_AVX2 asks for AVX2 first. The BMI2 block uses
+ * general registers only, so it also needs no vector-register save.
+ *
+ * @param [in, out]  s  Keccak state.
+ * @return  0 on success.
+ * @return  Error from saving the vector registers.
+ */
+static WC_INLINE int mldsa_sha3_block(word64* s)
+{
+    int ret = 0;
+#ifndef WC_SHA3_NO_ASM
+    cpuid_flags_t f = mldsa_cpuid_flags();
+
+#ifndef WOLFSSL_SHA3_AVX2
+    if (IS_INTEL_BMI2(f)) {
+        sha3_block_bmi2(s);
+    }
+    else
+#endif
+    if (SHA3_USE_AVX2(f)) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            sha3_block_avx2(s);
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+#ifdef WOLFSSL_SHA3_AVX2
+    else if (IS_INTEL_BMI2(f)) {
+        sha3_block_bmi2(s);
+    }
+#endif
+    else
+#endif
+    {
+        BlockSha3(s);
+    }
+    return ret;
+}
+
+/* Absorb whole SHAKE-256 blocks into the Keccak state, permuting after each,
+ * choosing the implementation as mldsa_sha3_block() does.
+ *
+ * @param [in, out]  s     Keccak state.
+ * @param [in]       data  Data to absorb.
+ * @param [in]       n     Number of WC_SHA3_256_COUNT * 8 byte blocks.
+ * @return  0 on success.
+ * @return  Error from saving the vector registers.
+ */
+static WC_INLINE int mldsa_sha3_block_n(word64* s, const byte* data, word32 n)
+{
+    int ret = 0;
+#ifndef WC_SHA3_NO_ASM
+    cpuid_flags_t f = mldsa_cpuid_flags();
+
+#ifndef WOLFSSL_SHA3_AVX2
+    if (IS_INTEL_BMI2(f)) {
+        sha3_block_n_bmi2(s, data, n, WC_SHA3_256_COUNT * 8);
+    }
+    else
+#endif
+    if (SHA3_USE_AVX2(f)) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            sha3_block_n_avx2(s, data, n, WC_SHA3_256_COUNT * 8);
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+#ifdef WOLFSSL_SHA3_AVX2
+    else if (IS_INTEL_BMI2(f)) {
+        sha3_block_n_bmi2(s, data, n, WC_SHA3_256_COUNT * 8);
+    }
+#endif
+    else
+#endif
+    {
+        for (; n > 0; n--) {
+            xorbuf(s, data, WC_SHA3_256_COUNT * 8);
+            data += WC_SHA3_256_COUNT * 8;
+            BlockSha3(s);
+        }
+    }
+    return ret;
+}
+
 /* AVX2 NTT/invNTT flavor selection: the non-full AVX2 NTT/invNTT keep the
  * NTT-domain coefficients in a permuted (lane-interleaved) order that only
  * the non-full AVX2 consumers understand, whereas the full variants and the
@@ -701,6 +786,31 @@ static WC_INLINE int mldsa_block_sha3(word64* state)
 }
 #endif
 #endif /* MLDSA_SHAKE_DIRECT */
+
+/* Whether a SHAKE object may be driven on its state directly. A crypto
+ * callback device has to see the hashing, which then goes through the SHAKE
+ * API and leaves the batched Keccak lanes unused. */
+#if !defined(WOLF_CRYPTO_CB)
+    #define MLDSA_SHAKE_SW_ONLY(shake)  1
+#elif defined(WOLF_CRYPTO_CB_FIND)
+    #define MLDSA_SHAKE_SW_ONLY(shake)  0
+#else
+    #define MLDSA_SHAKE_SW_ONLY(shake)  ((shake)->devId == INVALID_DEVID)
+#endif
+/* Absorb and squeeze reach the device only with SHAKE XOF dispatch. */
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    #define MLDSA_XOF_SW_ONLY(shake)    MLDSA_SHAKE_SW_ONLY(shake)
+#else
+    #define MLDSA_XOF_SW_ONLY(shake)    1
+#endif
+#if defined(USE_INTEL_SPEEDUP) || defined(MLDSA_SHAKE_DIRECT)
+    #ifdef WOLF_CRYPTO_CB
+        /* Both the direct and the API forms are built. */
+        #define MLDSA_SHAKE_CB_SWITCH
+    #endif
+#else
+    #define MLDSA_SHAKE_API_ONLY
+#endif
 
 #if defined(MLDSA_ASM_BLOCKSX3)
 #define MLDSA_REJ_UNIFORM_ASM   mldsa_rej_uniform_neon
@@ -1039,6 +1149,28 @@ static void mldsa_wipe_priv(wc_MlDsaKey* key)
  * Hash operations
  ******************************************************************************/
 
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_shake256() through the SHAKE-256 API. */
+static int mldsa_shake256_api(wc_Shake* shake256, const byte* data,
+    word32 dataLen, byte* hash, word32 hashLen)
+{
+    int ret;
+
+    /* Initialize SHAKE-256 operation. */
+    ret = wc_Shake256_Reset(shake256);
+    if (ret == 0) {
+        /* Update with data. */
+        ret = wc_Shake256_Update(shake256, data, dataLen);
+    }
+    if (ret == 0) {
+        /* Compute hash of data. */
+        ret = wc_Shake256_Final(shake256, hash, hashLen);
+    }
+
+    return ret;
+}
+#endif
+
 /* 256-bit hash using SHAKE-256.
  *
  * FIPS 204 Section 3.7: H(v,d) := SHAKE256(v,d)
@@ -1059,57 +1191,29 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_shake256_api(shake256, data, dataLen, hash, hashLen);
+#endif
     if (dataLen >= WC_SHA3_256_COUNT * 8) {
         XMEMCPY(state, data,  WC_SHA3_256_COUNT * 8);
         XMEMSET(state + WC_SHA3_256_COUNT, 0,
             sizeof(shake256->s) - WC_SHA3_256_COUNT * 8);
         dataLen -= WC_SHA3_256_COUNT * 8;
         data    += WC_SHA3_256_COUNT * 8;
-#ifndef WC_SHA3_NO_ASM
-        if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-            int svr_ret = SAVE_VECTOR_REGISTERS2();
+        {
+            int svr_ret = mldsa_sha3_block(state);
             if (svr_ret != 0)
                 return svr_ret;
-            sha3_block_avx2(state);
-            RESTORE_VECTOR_REGISTERS();
-        }
-        else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-            sha3_block_bmi2(state);
-        }
-        else
-#endif
-        {
-            BlockSha3(state);
         }
         if (dataLen >= WC_SHA3_256_COUNT * 8) {
-#ifndef WC_SHA3_NO_ASM
             word32 n = dataLen / (WC_SHA3_256_COUNT * 8);
-            if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-                int svr_ret = SAVE_VECTOR_REGISTERS2();
-                if (svr_ret != 0)
-                    return svr_ret;
-                sha3_block_n_avx2(state, data, n, WC_SHA3_256_COUNT * 8);
-                RESTORE_VECTOR_REGISTERS();
-                n *= WC_SHA3_256_COUNT * 8;
-                dataLen -= n;
-                data    += n;
-            }
-            else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-                sha3_block_n_bmi2(state, data, n, WC_SHA3_256_COUNT * 8);
-                n *= WC_SHA3_256_COUNT * 8;
-                dataLen -= n;
-                data    += n;
-            }
-            else
-#endif
-            {
-                while (dataLen >= WC_SHA3_256_COUNT * 8) {
-                    xorbuf(state, data, WC_SHA3_256_COUNT * 8);
-                    dataLen -= WC_SHA3_256_COUNT * 8;
-                    data    += WC_SHA3_256_COUNT * 8;
-                    BlockSha3(state);
-                }
-            }
+            int svr_ret = mldsa_sha3_block_n(state, data, n);
+            if (svr_ret != 0)
+                return svr_ret;
+            n *= WC_SHA3_256_COUNT * 8;
+            dataLen -= n;
+            data    += n;
         }
         if (dataLen > 0) {
             xorbuf(state, data, dataLen);
@@ -1124,21 +1228,10 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
         state8[WC_SHA3_256_COUNT * 8 - 1] ^= 0x80;
     }
 
-#ifndef WC_SHA3_NO_ASM
-    if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-        int svr_ret = SAVE_VECTOR_REGISTERS2();
+    {
+        int svr_ret = mldsa_sha3_block(state);
         if (svr_ret != 0)
             return svr_ret;
-        sha3_block_avx2(state);
-        RESTORE_VECTOR_REGISTERS();
-    }
-    else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-        sha3_block_bmi2(state);
-    }
-    else
-#endif
-    {
-        BlockSha3(state);
     }
     if (hash != (byte*)shake256->s) {
         XMEMCPY(hash, shake256->s, hashLen);
@@ -1148,6 +1241,10 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_shake256_api(shake256, data, dataLen, hash, hashLen);
+#endif
     if (dataLen >= WC_SHA3_256_COUNT * 8) {
         XMEMCPY(state, data,  WC_SHA3_256_COUNT * 8);
         XMEMSET(state + WC_SHA3_256_COUNT, 0,
@@ -1188,16 +1285,7 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     }
     ret = 0;
 #else
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
-    if (ret == 0) {
-        /* Update with data. */
-        ret = wc_Shake256_Update(shake256, data, dataLen);
-    }
-    if (ret == 0) {
-        /* Compute hash of data. */
-        ret = wc_Shake256_Final(shake256, hash, hashLen);
-    }
+    ret = mldsa_shake256_api(shake256, data, dataLen, hash, hashLen);
 #endif
 
     return ret;
@@ -1208,6 +1296,33 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
      (!defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) || \
       defined(WOLFSSL_MLDSA_NO_CTX)))
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_hash256() through the SHAKE-256 API. */
+static int mldsa_hash256_api(wc_Shake* shake256, const byte* data1,
+    word32 data1Len, const byte* data2, word32 data2Len, byte* hash,
+    word32 hashLen)
+{
+    int ret;
+
+    /* Initialize SHAKE-256 operation. */
+    ret = wc_Shake256_Reset(shake256);
+    if (ret == 0) {
+        /* Update with first data. */
+        ret = wc_Shake256_Update(shake256, data1, data1Len);
+    }
+    if (ret == 0) {
+        /* Update with second data. */
+        ret = wc_Shake256_Update(shake256, data2, data2Len);
+    }
+    if (ret == 0) {
+        /* Compute hash of data. */
+        ret = wc_Shake256_Final(shake256, hash, hashLen);
+    }
+
+    return ret;
+}
+#endif
+
 /* 256-bit hash using SHAKE-256.
  *
  * This is the domain-separated version of the hash.
@@ -1235,6 +1350,11 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_hash256_api(shake256, data1, data1Len, data2, data2Len,
+            hash, hashLen);
+#endif
     if (data2Len > (WOLFSSL_MAX_32BIT - data1Len)) {
         return BAD_FUNC_ARG;
     }
@@ -1245,52 +1365,20 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
             sizeof(shake256->s) - WC_SHA3_256_COUNT * 8);
         data2Len -= WC_SHA3_256_COUNT * 8 - data1Len;
         data2    += WC_SHA3_256_COUNT * 8 - data1Len;
-#ifndef WC_SHA3_NO_ASM
-        if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-            int svr_ret = SAVE_VECTOR_REGISTERS2();
+        {
+            int svr_ret = mldsa_sha3_block(state);
             if (svr_ret != 0)
                 return svr_ret;
-            sha3_block_avx2(state);
-            RESTORE_VECTOR_REGISTERS();
-        }
-        else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-            sha3_block_bmi2(state);
-        }
-        else
-#endif
-        {
-            BlockSha3(state);
         }
 
         if (data2Len >= WC_SHA3_256_COUNT * 8) {
-#ifndef WC_SHA3_NO_ASM
             word32 n = data2Len / (WC_SHA3_256_COUNT * 8);
-            if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-                int svr_ret = SAVE_VECTOR_REGISTERS2();
-                if (svr_ret != 0)
-                    return svr_ret;
-                sha3_block_n_avx2(state, data2, n, WC_SHA3_256_COUNT * 8);
-                RESTORE_VECTOR_REGISTERS();
-                n *= WC_SHA3_256_COUNT * 8;
-                data2Len -= n;
-                data2    += n;
-            }
-            else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-                sha3_block_n_bmi2(state, data2, n, WC_SHA3_256_COUNT * 8);
-                n *= WC_SHA3_256_COUNT * 8;
-                data2Len -= n;
-                data2    += n;
-            }
-            else
-#endif
-            {
-                while (data2Len >= WC_SHA3_256_COUNT * 8) {
-                    xorbuf(state, data2, WC_SHA3_256_COUNT * 8);
-                    data2Len -= WC_SHA3_256_COUNT * 8;
-                    data2    += WC_SHA3_256_COUNT * 8;
-                    BlockSha3(state);
-                }
-            }
+            int svr_ret = mldsa_sha3_block_n(state, data2, n);
+            if (svr_ret != 0)
+                return svr_ret;
+            n *= WC_SHA3_256_COUNT * 8;
+            data2Len -= n;
+            data2    += n;
         }
 
         if (data2Len > 0) {
@@ -1309,21 +1397,10 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
         state8[WC_SHA3_256_COUNT * 8 - 1] ^= 0x80;
     }
 
-#ifndef WC_SHA3_NO_ASM
-    if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-        int svr_ret = SAVE_VECTOR_REGISTERS2();
+    {
+        int svr_ret = mldsa_sha3_block(state);
         if (svr_ret != 0)
             return svr_ret;
-        sha3_block_avx2(state);
-        RESTORE_VECTOR_REGISTERS();
-    }
-    else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-        sha3_block_bmi2(state);
-    }
-    else
-#endif
-    {
-        BlockSha3(state);
     }
     XMEMCPY(hash, shake256->s, hashLen);
     ret = 0;
@@ -1331,6 +1408,11 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_hash256_api(shake256, data1, data1Len, data2, data2Len,
+            hash, hashLen);
+#endif
     if (data2Len > (WOLFSSL_MAX_32BIT - data1Len)) {
         return BAD_FUNC_ARG;
     }
@@ -1378,20 +1460,8 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
     XMEMCPY(hash, shake256->s, hashLen);
     ret = 0;
 #else
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
-    if (ret == 0) {
-        /* Update with first data. */
-        ret = wc_Shake256_Update(shake256, data1, data1Len);
-    }
-    if (ret == 0) {
-        /* Update with second data. */
-        ret = wc_Shake256_Update(shake256, data2, data2Len);
-    }
-    if (ret == 0) {
-        /* Compute hash of data. */
-        ret = wc_Shake256_Final(shake256, hash, hashLen);
-    }
+    ret = mldsa_hash256_api(shake256, data1, data1Len, data2, data2Len, hash,
+        hashLen);
 #endif
 
     return ret;
@@ -1677,6 +1747,28 @@ static int mldsa_squeeze128(wc_Shake* shake128, const byte* in,
 #if !defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY) || \
     (!defined(WOLFSSL_MLDSA_SMALL) && \
      !defined(WOLFSSL_MLDSA_NO_MAKE_KEY))
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_squeeze256() through the SHAKE-256 API. */
+WC_MAYBE_UNUSED static int mldsa_squeeze256_api(wc_Shake* shake256,
+    const byte* in, word32 inLen, byte* out, word32 outBlocks)
+{
+    int ret;
+
+    /* Initialize SHAKE-256 operation. */
+    ret = wc_Shake256_Reset(shake256);
+    if (ret == 0) {
+        /* Absorb data - update plus final. */
+        ret = wc_Shake256_Absorb(shake256, in, inLen);
+    }
+    if (ret == 0) {
+        /* Squeeze out hash data. */
+        ret = wc_Shake256_SqueezeBlocks(shake256, out, outBlocks);
+    }
+
+    return ret;
+}
+#endif
+
 /* 256-bit hash using SHAKE-256.
  *
  * FIPS 204 Section 3.7: H(v,d) := SHAKE256(v,d)
@@ -1698,27 +1790,20 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
     word64* state = shake256->s;
     word8* state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_squeeze256_api(shake256, in, inLen, out, outBlocks);
+#endif
     XMEMCPY(state, in, inLen);
     state8[inLen] = 0x1f;
     XMEMSET(state8 + inLen + 1, 0, sizeof(shake256->s) - (inLen + 1));
     state8[WC_SHA3_256_COUNT * 8 - 1] ^= 0x80;
 
     for (; outBlocks > 0; outBlocks--) {
-#ifndef WC_SHA3_NO_ASM
-        if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-            int svr_ret = SAVE_VECTOR_REGISTERS2();
+        {
+            int svr_ret = mldsa_sha3_block(state);
             if (svr_ret != 0)
                 return svr_ret;
-            sha3_block_avx2(state);
-            RESTORE_VECTOR_REGISTERS();
-        }
-        else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-            sha3_block_bmi2(state);
-        }
-        else
-#endif
-        {
-            BlockSha3(state);
         }
         XMEMCPY(out, shake256->s, WC_SHA3_256_COUNT * 8);
         out += WC_SHA3_256_COUNT * 8;
@@ -1728,6 +1813,10 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
     word64* state = shake256->s;
     word8* state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_squeeze256_api(shake256, in, inLen, out, outBlocks);
+#endif
     XMEMCPY(state, in, inLen);
     state8[inLen] = 0x1f;
     XMEMSET(state8 + inLen + 1, 0, sizeof(shake256->s) - (inLen + 1));
@@ -1742,16 +1831,7 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
     }
     ret = 0;
 #else
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
-    if (ret == 0) {
-        /* Absorb data - update plus final. */
-        ret = wc_Shake256_Absorb(shake256, in, inLen);
-    }
-    if (ret == 0) {
-        /* Squeeze out hash data. */
-        ret = wc_Shake256_SqueezeBlocks(shake256, out, outBlocks);
-    }
+    ret = mldsa_squeeze256_api(shake256, in, inLen, out, outBlocks);
 #endif
 
     return ret;
@@ -4862,6 +4942,12 @@ static int mldsa_expand_a(wc_Shake* shake128, const byte* pub_seed,
     byte seed[MLDSA_GEN_A_SEED_SZ];
 #endif
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_XOF_SW_ONLY(shake128)) {
+        ret = mldsa_expand_a_c(shake128, pub_seed, k, l, a, heap);
+    }
+    else
+#endif
 #if defined(MLDSA_ASM_BLOCKSX3)
 #ifndef WOLFSSL_NO_ML_DSA_44
     if ((k == 4) && (l == 4)) {
@@ -6344,6 +6430,13 @@ static int mldsa_expand_s(wc_Shake* shake256, byte* priv_seed, byte eta,
 
     (void)heap;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_XOF_SW_ONLY(shake256)) {
+        ret = mldsa_expand_s_c(shake256, priv_seed, eta, s1, s1Len, s2,
+            s2Len);
+    }
+    else
+#endif
 #if defined(MLDSA_ASM_BLOCKSX3)
     #ifndef WOLFSSL_NO_ML_DSA_44
     if (s1Len == 4) {
@@ -7175,6 +7268,13 @@ static int mldsa_vec_expand_mask(wc_Shake* shake256, byte* seed,
 
     (void)heap;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_XOF_SW_ONLY(shake256)) {
+        ret = mldsa_vec_expand_mask_c(shake256, seed, kappa, gamma1_bits, y,
+            l);
+    }
+    else
+#endif
 #if defined(MLDSA_ASM_BLOCKSX3)
     #ifndef WOLFSSL_NO_ML_DSA_44
     if (l == 4) {
@@ -7265,179 +7365,11 @@ static int mldsa_vec_expand_mask(wc_Shake* shake256, byte* seed,
 #endif
 
 #if !defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY)
-/* Expand commit to a polynomial.
- *
- * FIPS 204 Section 7.3, Algorithm 29 SampleInBall(rho)
- *   1: c <- 0
- *   2: k <- 8
- *   3: for i from 256 - TAU to 255 do
- *   4:     while H(rho)[[k]] > i do
- *   5:        k <- k + 1
- *   6:     end while
- *   7:     j <- H(rho)[[k]]
- *   8:     c[i] <- c[j]
- *   9:     c[j] <- (-1)^H(rho)[i+TAU-256]
- *  10:     k <- k + 1
- *  11: end for
- *  12: return c
- *
- * @param [in]  level     Security level of the parameter set.
- * @param [in]  shake256  SHAKE-256 object.
- * @param [in]  seed      Buffer containing seed to expand.
- * @param [in]  seedLen   Length of seed in bytes.
- * @param [in]  tau       Number of +/- 1s in polynomial.
- * @param [out] c         Commit polynomial.
- * @param [in]  block     Memory to use for block from key.
- * @return  0 on success.
- * @return  Negative on hash error.
- */
-static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_sample_in_ball_ex() through the SHAKE-256 API. */
+static int mldsa_sample_in_ball_api(int level, wc_Shake* shake256,
    const byte* seed, word32 seedLen, byte tau, sword32* c, byte* block)
 {
-#ifdef USE_INTEL_SPEEDUP
-    int ret = 0;
-    /* SHA-3 state. */
-    word64* state = shake256->s;
-    word64 signs;
-    unsigned int i;
-    /* Step 2: First 8 bytes are used for sign. */
-    unsigned int k = MLDSA_SIGN_BYTES;
-
-    block = (byte*)state;
-
-    /* Set polynomial to all zeros. */
-    XMEMSET(c, 0, MLDSA_POLY_SIZE);
-
-    /* Generate a block of data from seed. */
-#ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
-    if (level >= WC_ML_DSA_DRAFT) {
-        ret = mldsa_shake256(shake256, seed, MLDSA_SEED_SZ, block,
-            MLDSA_GEN_C_BLOCK_BYTES);
-    }
-    else
-#endif
-    {
-        (void)level;
-        ret = mldsa_shake256(shake256, seed, seedLen, block,
-            MLDSA_GEN_C_BLOCK_BYTES);
-    }
-    if (ret == 0) {
-        /* Step 1: Initialize sign bit index. */
-        /* Copy first 8 bytes of first hash block as random sign bits. */
-        signs = readUnalignedWord64(block);
-
-        /* Step 3: Put in TAU +/- 1s. */
-        for (i = (unsigned int)MLDSA_N - tau; i < MLDSA_N; i++) {
-            unsigned int j;
-            do {
-                /* Check whether block is exhausted. */
-                if (k == MLDSA_GEN_C_BLOCK_BYTES) {
-                    /* Generate a new block. */
-#ifndef WC_SHA3_NO_ASM
-                    if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-                        int svr_ret = SAVE_VECTOR_REGISTERS2();
-                        if (svr_ret != 0)
-                            return svr_ret;
-                        sha3_block_avx2(state);
-                        RESTORE_VECTOR_REGISTERS();
-                    }
-                    else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-                        sha3_block_bmi2(state);
-                    }
-                    else
-#endif
-                    {
-                        BlockSha3(state);
-                    }
-
-                    /* Restart hash block index. */
-                    k = 0;
-                }
-                /* Step 7: Get random byte from block as index.
-                 * Step 5 and 10: Increment hash block index.
-                 */
-                j = block[k++];
-            }
-            /* Step 4: Get another random if random index is a future swap
-             * index. */
-            while (j > i);
-
-            /* Step 8: Move value from random index to current index. */
-            c[i] = c[j];
-            /* Step 9: Set value at random index to +/- 1. */
-            c[j] = (sword32)1 - (sword32)((sword32)(signs & 0x1) << 1);
-            /* Next sign bit index. */
-            signs >>= 1;
-        }
-    }
-
-    return ret;
-#elif defined(MLDSA_SHAKE_DIRECT)
-    int ret = 0;
-    /* SHA-3 state. */
-    word64* state = shake256->s;
-    word64 signs;
-    unsigned int i;
-    /* Step 2: First 8 bytes are used for sign. */
-    unsigned int k = MLDSA_SIGN_BYTES;
-
-    block = (byte*)state;
-
-    /* Set polynomial to all zeros. */
-    XMEMSET(c, 0, MLDSA_POLY_SIZE);
-
-    /* Generate a block of data from seed. */
-#ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
-    if (level >= WC_ML_DSA_DRAFT) {
-        ret = mldsa_shake256(shake256, seed, MLDSA_SEED_SZ, block,
-            MLDSA_GEN_C_BLOCK_BYTES);
-    }
-    else
-#endif
-    {
-        (void)level;
-        ret = mldsa_shake256(shake256, seed, seedLen, block,
-            MLDSA_GEN_C_BLOCK_BYTES);
-    }
-    if (ret == 0) {
-        /* Step 1: Initialize sign bit index. */
-        /* Copy first 8 bytes of first hash block as random sign bits. */
-        signs = *(word64*)block;
-
-        /* Step 3: Put in TAU +/- 1s. */
-        for (i = MLDSA_N - tau; i < MLDSA_N; i++) {
-            unsigned int j;
-            do {
-                /* Check whether block is exhausted. */
-                if (k == MLDSA_GEN_C_BLOCK_BYTES) {
-                    /* Generate a new block. */
-                    ret = mldsa_block_sha3(state);
-                    if (ret != 0)
-                        return ret;
-
-                    /* Restart hash block index. */
-                    k = 0;
-                }
-                /* Step 7: Get random byte from block as index.
-                 * Step 5 and 10: Increment hash block index.
-                 */
-                j = block[k++];
-            }
-            /* Step 4: Get another random if random index is a future swap
-             * index. */
-            while (j > i);
-
-            /* Step 8: Move value from random index to current index. */
-            c[i] = c[j];
-            /* Step 9: Set value at random index to +/- 1. */
-            c[j] = (sword32)1 - (sword32)((sword32)(signs & 0x1) << 1);
-            /* Next sign bit index. */
-            signs >>= 1;
-        }
-    }
-
-    return ret;
-#else
     int ret = 0;
     byte signs[MLDSA_SIGN_BYTES];
     unsigned int i;
@@ -7499,6 +7431,185 @@ static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
     }
 
     return ret;
+}
+#endif
+
+/* Expand commit to a polynomial.
+ *
+ * FIPS 204 Section 7.3, Algorithm 29 SampleInBall(rho)
+ *   1: c <- 0
+ *   2: k <- 8
+ *   3: for i from 256 - TAU to 255 do
+ *   4:     while H(rho)[[k]] > i do
+ *   5:        k <- k + 1
+ *   6:     end while
+ *   7:     j <- H(rho)[[k]]
+ *   8:     c[i] <- c[j]
+ *   9:     c[j] <- (-1)^H(rho)[i+TAU-256]
+ *  10:     k <- k + 1
+ *  11: end for
+ *  12: return c
+ *
+ * @param [in]  level     Security level of the parameter set.
+ * @param [in]  shake256  SHAKE-256 object.
+ * @param [in]  seed      Buffer containing seed to expand.
+ * @param [in]  seedLen   Length of seed in bytes.
+ * @param [in]  tau       Number of +/- 1s in polynomial.
+ * @param [out] c         Commit polynomial.
+ * @param [in]  block     Memory to use for block from key.
+ * @return  0 on success.
+ * @return  Negative on hash error.
+ */
+static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
+   const byte* seed, word32 seedLen, byte tau, sword32* c, byte* block)
+{
+#ifdef USE_INTEL_SPEEDUP
+    int ret = 0;
+    /* SHA-3 state. */
+    word64* state = shake256->s;
+    word64 signs;
+    unsigned int i;
+    /* Step 2: First 8 bytes are used for sign. */
+    unsigned int k = MLDSA_SIGN_BYTES;
+
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256)) {
+        return mldsa_sample_in_ball_api(level, shake256, seed, seedLen, tau,
+            c, block);
+    }
+#endif
+    block = (byte*)state;
+
+    /* Set polynomial to all zeros. */
+    XMEMSET(c, 0, MLDSA_POLY_SIZE);
+
+    /* Generate a block of data from seed. */
+#ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
+    if (level >= WC_ML_DSA_DRAFT) {
+        ret = mldsa_shake256(shake256, seed, MLDSA_SEED_SZ, block,
+            MLDSA_GEN_C_BLOCK_BYTES);
+    }
+    else
+#endif
+    {
+        (void)level;
+        ret = mldsa_shake256(shake256, seed, seedLen, block,
+            MLDSA_GEN_C_BLOCK_BYTES);
+    }
+    if (ret == 0) {
+        /* Step 1: Initialize sign bit index. */
+        /* Copy first 8 bytes of first hash block as random sign bits. */
+        signs = readUnalignedWord64(block);
+
+        /* Step 3: Put in TAU +/- 1s. */
+        for (i = (unsigned int)MLDSA_N - tau; i < MLDSA_N; i++) {
+            unsigned int j;
+            do {
+                /* Check whether block is exhausted. */
+                if (k == MLDSA_GEN_C_BLOCK_BYTES) {
+                    /* Generate a new block. */
+                    {
+                        int svr_ret = mldsa_sha3_block(state);
+                        if (svr_ret != 0)
+                            return svr_ret;
+                    }
+
+                    /* Restart hash block index. */
+                    k = 0;
+                }
+                /* Step 7: Get random byte from block as index.
+                 * Step 5 and 10: Increment hash block index.
+                 */
+                j = block[k++];
+            }
+            /* Step 4: Get another random if random index is a future swap
+             * index. */
+            while (j > i);
+
+            /* Step 8: Move value from random index to current index. */
+            c[i] = c[j];
+            /* Step 9: Set value at random index to +/- 1. */
+            c[j] = (sword32)1 - (sword32)((sword32)(signs & 0x1) << 1);
+            /* Next sign bit index. */
+            signs >>= 1;
+        }
+    }
+
+    return ret;
+#elif defined(MLDSA_SHAKE_DIRECT)
+    int ret = 0;
+    /* SHA-3 state. */
+    word64* state = shake256->s;
+    word64 signs;
+    unsigned int i;
+    /* Step 2: First 8 bytes are used for sign. */
+    unsigned int k = MLDSA_SIGN_BYTES;
+
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256)) {
+        return mldsa_sample_in_ball_api(level, shake256, seed, seedLen, tau,
+            c, block);
+    }
+#endif
+    block = (byte*)state;
+
+    /* Set polynomial to all zeros. */
+    XMEMSET(c, 0, MLDSA_POLY_SIZE);
+
+    /* Generate a block of data from seed. */
+#ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
+    if (level >= WC_ML_DSA_DRAFT) {
+        ret = mldsa_shake256(shake256, seed, MLDSA_SEED_SZ, block,
+            MLDSA_GEN_C_BLOCK_BYTES);
+    }
+    else
+#endif
+    {
+        (void)level;
+        ret = mldsa_shake256(shake256, seed, seedLen, block,
+            MLDSA_GEN_C_BLOCK_BYTES);
+    }
+    if (ret == 0) {
+        /* Step 1: Initialize sign bit index. */
+        /* Copy first 8 bytes of first hash block as random sign bits. */
+        signs = *(word64*)block;
+
+        /* Step 3: Put in TAU +/- 1s. */
+        for (i = MLDSA_N - tau; i < MLDSA_N; i++) {
+            unsigned int j;
+            do {
+                /* Check whether block is exhausted. */
+                if (k == MLDSA_GEN_C_BLOCK_BYTES) {
+                    /* Generate a new block. */
+                    ret = mldsa_block_sha3(state);
+                    if (ret != 0)
+                        return ret;
+
+                    /* Restart hash block index. */
+                    k = 0;
+                }
+                /* Step 7: Get random byte from block as index.
+                 * Step 5 and 10: Increment hash block index.
+                 */
+                j = block[k++];
+            }
+            /* Step 4: Get another random if random index is a future swap
+             * index. */
+            while (j > i);
+
+            /* Step 8: Move value from random index to current index. */
+            c[i] = c[j];
+            /* Step 9: Set value at random index to +/- 1. */
+            c[j] = (sword32)1 - (sword32)((sword32)(signs & 0x1) << 1);
+            /* Next sign bit index. */
+            signs >>= 1;
+        }
+    }
+
+    return ret;
+#else
+    return mldsa_sample_in_ball_api(level, shake256, seed, seedLen, tau, c,
+        block);
 #endif
 }
 
@@ -9903,28 +10014,6 @@ static int mldsa_ntt_small_full(sword32* r)
 }
 #endif
 
-#if !defined(WOLFSSL_MLDSA_NO_SIGN) && \
-    (!defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
-     defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC) || \
-     defined(WC_MLDSA_CACHE_PRIV_VECTORS))
-/* Number-Theoretic Transform with small initial values.
- *
- * @param [in, out]  r  Vector of polynomials to transform.
- * @param [in]       l  Dimension of polynomial.
- */
-static int mldsa_vec_ntt_small(sword32* r, byte l)
-{
-    int ret = 0;
-    unsigned int i;
-
-    for (i = 0; (ret == 0) && (i < l); i++) {
-        ret = mldsa_ntt_small(r);
-        r += MLDSA_N;
-    }
-    return ret;
-}
-#endif
-
 #if !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) || \
      defined(WOLFSSL_MLDSA_CHECK_KEY)
 /* Number-Theoretic Transform with small initial values.
@@ -9957,12 +10046,6 @@ static int mldsa_vec_ntt_small_full(sword32* r, byte l)
  * @param [in, out] r  Polynomial to transform.
  */
 #define mldsa_ntt_small_full     mldsa_ntt_full
-/* Number-Theoretic Transform with small initial values.
- *
- * @param [in, out]  r  Vector of polynomials to transform.
- * @param [in]       l  Dimension of polynomial.
- */
-#define mldsa_vec_ntt_small      mldsa_vec_ntt
 /* Number-Theoretic Transform with small initial values.
  *
  * @param [in, out]  r  Vector of polynomials to transform.
@@ -11856,6 +11939,15 @@ static void mldsa_shake_wipe(wc_Shake* shake)
     ForceZero(shake->s, sizeof(shake->s));
     ForceZero(shake->t, sizeof(shake->t));
     shake->i = 0;
+    #ifdef WOLF_CRYPTO_CB
+    /* A device holding the stream has to drop it too. */
+    if (!MLDSA_SHAKE_SW_ONLY(shake)) {
+        /* The free callback sees the type the object was created with. */
+        shake->hashType = WC_HASH_TYPE_SHAKE256;
+        if (wc_Shake256_Reset(shake) != 0)
+            WOLFSSL_MSG("ML-DSA SHAKE wipe failed");
+    }
+    #endif
 #else
     if (wc_Shake256_Reset(shake) != 0)
         WOLFSSL_MSG("ML-DSA SHAKE wipe failed");
@@ -12706,6 +12798,195 @@ static int mldsa_make_key(wc_MlDsaKey* key, WC_RNG* rng)
 #if !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
     defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC) || \
     defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+#if defined(USE_INTEL_SPEEDUP) && !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WC_MLDSA_NO_AVX2) && \
+    !defined(NO_AVX2_SUPPORT)
+/* Sign with c*s1 and c*s2 calculated by a 16-bit NTT modulo 769.
+ *
+ * c has tau coefficients of +/-1 and s1, s2 have coefficients in [-eta, eta],
+ * so each coefficient of c*s is at most tau*eta = 196 in absolute value: less
+ * than 769/2, so the product modulo 769, centered, is the product itself. The
+ * 16-bit NTT does twice the work per instruction of the 32-bit one.
+ */
+#define WC_MLDSA_SIGN_NTT16
+
+/* 16-bit NTT functions to sign with. Both produce the same NTT-domain order,
+ * so either reads what the other wrote. */
+#define MLDSA_NTT16_AVX2        1
+#define MLDSA_NTT16_AVX512      2
+
+/* Whether to sign with the 16-bit NTT, and which functions to use.
+ *
+ * @return  MLDSA_NTT16_AVX512 or MLDSA_NTT16_AVX2 when the 16-bit NTT is used,
+ *          0 otherwise.
+ */
+static WC_INLINE int mldsa_sign_ntt16(void)
+{
+#ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+    if (USE_INTEL_AVX512(mldsa_cpuid_flags())) {
+        return MLDSA_NTT16_AVX512;
+    }
+#endif
+    return IS_INTEL_AVX2(mldsa_cpuid_flags()) ? MLDSA_NTT16_AVX2 : 0;
+}
+
+/* Transform the challenge polynomial to the 16-bit NTT domain.
+ *
+ * @param [out] r      c in the 16-bit NTT domain.
+ * @param [in]  c      Challenge polynomial.
+ * @param [in]  use16  Functions to use: MLDSA_NTT16_AVX2/AVX512.
+ * @return  0 on success.
+ */
+static int mldsa_ntt16(sword16* r, const sword32* c, int use16)
+{
+    int ret = SAVE_VECTOR_REGISTERS2();
+
+    if (ret == 0) {
+    #ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+        if (use16 == MLDSA_NTT16_AVX512) {
+            wc_mldsa_ntt16_avx512(r, c);
+        }
+        else
+    #endif
+        {
+            (void)use16;
+            wc_mldsa_ntt16_avx2(r, c);
+        }
+        RESTORE_VECTOR_REGISTERS();
+    }
+    return ret;
+}
+
+/* Transform polynomial i of a vector with small coefficients to the 16-bit
+ * NTT domain, its 16-bit form left in the first half of its space.
+ *
+ * With AVX-512 the polynomials are transformed in pairs, for the cost of one:
+ * for an even i polynomial i + 1 is transformed too, so for an odd i it is
+ * already done.
+ *
+ * @param [in, out] r      Polynomial i of the vector.
+ * @param [in]      i      Index of the polynomial in the vector.
+ * @param [in]      n      Number of polynomials in the vector.
+ * @param [in]      use16  Functions to use: MLDSA_NTT16_AVX2/AVX512.
+ * @return  0 on success.
+ */
+static int mldsa_vec_ntt16(sword32* r, byte i, byte n, int use16)
+{
+    int ret = 0;
+
+#ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+    if (use16 == MLDSA_NTT16_AVX512) {
+        if ((i & 1) == 0) {
+            ret = SAVE_VECTOR_REGISTERS2();
+            if (ret == 0) {
+                if (i + 1 < n) {
+                    wc_mldsa_ntt16_x2_avx512((sword16*)r, r,
+                        (sword16*)(r + MLDSA_N), r + MLDSA_N);
+                }
+                else {
+                    wc_mldsa_ntt16_avx512((sword16*)r, r);
+                }
+                RESTORE_VECTOR_REGISTERS();
+            }
+        }
+    }
+    else
+#endif
+    {
+        (void)i;
+        (void)n;
+        ret = mldsa_ntt16((sword16*)r, r, use16);
+    }
+    return ret;
+}
+
+/* Multiply in the 16-bit NTT domain and transform back: r[i] = c * s[i].
+ *
+ * With AVX-512 the products are calculated in pairs, for the cost of one: for
+ * an even i the product for i + 1 is calculated too, so for an odd i it is
+ * already there.
+ *
+ * @param [out] r      Vector of products, centered, with 32-bit coefficients.
+ * @param [in]  c      Challenge polynomial in the 16-bit NTT domain.
+ * @param [in]  s      Vector in the 16-bit NTT domain (first halves).
+ * @param [in]  i      Index of the product wanted.
+ * @param [in]  n      Number of polynomials in the vectors.
+ * @param [in]  use16  Functions to use: MLDSA_NTT16_AVX2/AVX512.
+ * @return  0 on success.
+ */
+static int mldsa_vec_mul_invntt16(sword32* r, const sword16* c,
+    const sword32* s, byte i, byte n, int use16)
+{
+    int ret = 0;
+
+#ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+    if (use16 == MLDSA_NTT16_AVX512) {
+        if ((i & 1) == 0) {
+            ret = SAVE_VECTOR_REGISTERS2();
+            if (ret == 0) {
+                if (i + 1 < n) {
+                    wc_mldsa_mul_invntt16_x2_avx512(r + i * MLDSA_N,
+                        r + (i + 1) * MLDSA_N, c,
+                        (const sword16*)(s + i * MLDSA_N),
+                        (const sword16*)(s + (i + 1) * MLDSA_N));
+                }
+                else {
+                    wc_mldsa_mul_invntt16_avx512(r + i * MLDSA_N, c,
+                        (const sword16*)(s + i * MLDSA_N));
+                }
+                RESTORE_VECTOR_REGISTERS();
+            }
+        }
+    }
+    else
+#endif
+    {
+        (void)n;
+        (void)use16;
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            wc_mldsa_mul_invntt16_avx2(r + i * MLDSA_N, c,
+                (const sword16*)(s + i * MLDSA_N));
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+    return ret;
+}
+#endif
+
+/* Number-Theoretic Transform of private key vectors s1 and s2, which have
+ * small coefficients.
+ *
+ * With ntt16, each polynomial is transformed modulo 769 instead, its 16-bit
+ * form left in the first half of its space.
+ *
+ * @param [in, out]  r      Vector of polynomials to transform.
+ * @param [in]       l      Dimension of polynomial.
+ * @param [in]       ntt16  16-bit NTT functions to use (MLDSA_NTT16_*), or 0
+ *                          for the 32-bit NTT.
+ * @return  0 on success.
+ */
+static int mldsa_vec_ntt_priv(sword32* r, byte l, int ntt16)
+{
+    int ret = 0;
+    unsigned int i;
+
+    for (i = 0; (ret == 0) && (i < l); i++) {
+    #ifdef WC_MLDSA_SIGN_NTT16
+        if (ntt16) {
+            ret = mldsa_vec_ntt16(r, (byte)i, l, ntt16);
+        }
+        else
+    #endif
+        {
+            ret = mldsa_ntt_small(r);
+        }
+        r += MLDSA_N;
+    }
+    (void)ntt16;
+    return ret;
+}
+
 /* Decode, from private key, and NTT private key vectors s1, s2, and t0.
  *
  * FIPS 204 Section 5.2, Algorithm 2 ML-DSA.Sign(sk, M, ctx)
@@ -12718,9 +12999,11 @@ static int mldsa_make_key(wc_MlDsaKey* key, WC_RNG* rng)
  * @param [out]     s1   Vector of polynomials s1.
  * @param [out]     s2   Vector of polynomials s2.
  * @param [out]     t0   Vector of polynomials t0.
+ * @param [in]      ntt16  Put s1 and s2 in the 16-bit NTT domain with these
+ *                         functions (MLDSA_NTT16_*), or 0 for the 32-bit one.
  */
 static int mldsa_make_priv_vecs(wc_MlDsaKey* key, sword32* s1,
-    sword32* s2, sword32* t0)
+    sword32* s2, sword32* t0, int ntt16)
 {
     int ret = 0;
     const wc_MlDsaParams* params = key->params;
@@ -12744,11 +13027,11 @@ static int mldsa_make_priv_vecs(wc_MlDsaKey* key, sword32* s1,
 
     /* Step 2: NTT s1. */
     if (ret == 0) {
-        ret = mldsa_vec_ntt_small(s1, params->l);
+        ret = mldsa_vec_ntt_priv(s1, params->l, ntt16);
     }
     /* Step 3: NTT s2. */
     if (ret == 0) {
-        ret = mldsa_vec_ntt_small(s2, params->k);
+        ret = mldsa_vec_ntt_priv(s2, params->k, ntt16);
     }
     /* Step 4: NTT t0. */
     if (ret == 0) {
@@ -12841,6 +13124,13 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
     sword32* c = NULL;
     sword32* z = NULL;
     sword32* ct0 = NULL;
+#ifdef WC_MLDSA_SIGN_NTT16
+    /* c in the 16-bit NTT domain, when used. */
+    sword16* c16 = NULL;
+    int use16 = mldsa_sign_ntt16();
+#else
+    const int use16 = 0;
+#endif
     byte priv_rand_seed[MLDSA_Y_SEED_SZ];
     byte* h = sig + params->lambda / 4 + params->zEncSz;
     unsigned int allocSz = 0;
@@ -12913,6 +13203,10 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
         /* y-l, w0-k, w1-k, c-1, z-l, ct0-k */
         allocSz = (unsigned int)params->s1Sz + params->s2Sz + params->s2Sz +
             (unsigned int)MLDSA_POLY_SIZE + params->s1Sz + params->s2Sz;
+#ifdef WC_MLDSA_SIGN_NTT16
+        /* c16 */
+        allocSz += (unsigned int)(MLDSA_N * sizeof(sword16));
+#endif
         rejSz = allocSz;
 #ifndef WC_MLDSA_CACHE_PRIV_VECTORS
         /* s1-l, s2-k, t0-k */
@@ -12935,8 +13229,15 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
             c   = w1  + params->s2Sz / sizeof(*w1);
             z   = c   + MLDSA_N;
             ct0 = z   + params->s1Sz / sizeof(*z);
+#ifdef WC_MLDSA_SIGN_NTT16
+            c16 = (sword16*)(ct0 + params->s2Sz / sizeof(*ct0));
+#endif
 #ifndef WC_MLDSA_CACHE_PRIV_VECTORS
+    #ifdef WC_MLDSA_SIGN_NTT16
+            s1  = (sword32*)(c16 + MLDSA_N);
+    #else
             s1  = ct0 + params->s2Sz / sizeof(*ct0);
+    #endif
             s2  = s1  + params->s1Sz / sizeof(*s1);
             t0  = s2  + params->s2Sz / sizeof(*s2);
 #endif
@@ -12953,7 +13254,7 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
 #endif
         {
             /* Steps 1-4: Decode and NTT vectors s1, s2, and t0. */
-            ret = mldsa_make_priv_vecs(key, s1, s2, t0);
+            ret = mldsa_make_priv_vecs(key, s1, s2, t0, use16);
         }
 
 #ifdef WC_MLDSA_CACHE_MATRIX_A
@@ -13073,13 +13374,31 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                     byte i;
 
                     valid = 1;
-                    /* Step 18: NTT(c). */
-                    ret = mldsa_ntt_small(c);
+                    /* Step 18: NTT(c). With the 16-bit NTT, c is kept for the
+                     * 32-bit NTT needed by ct0. */
+                #ifdef WC_MLDSA_SIGN_NTT16
+                    if (use16) {
+                        ret = mldsa_ntt16(c16, c, use16);
+                    }
+                    else
+                #endif
+                    {
+                        ret = mldsa_ntt_small(c);
+                    }
                     hi = params->gamma2 - params->beta;
                     for (i = 0; (ret == 0) && valid && (i < params->k); i++) {
                         /* Step 20: cs2 = NTT-1(c o s2) */
-                        ret = mldsa_mul_invntt(cs2 + i * MLDSA_N, c,
-                            s2 + i * MLDSA_N);
+                    #ifdef WC_MLDSA_SIGN_NTT16
+                        if (use16) {
+                            ret = mldsa_vec_mul_invntt16(cs2, c16, s2, i,
+                                params->k, use16);
+                        }
+                        else
+                    #endif
+                        {
+                            ret = mldsa_mul_invntt(cs2 + i * MLDSA_N, c,
+                                s2 + i * MLDSA_N);
+                        }
                         /* Step 22: w0 - cs2 */
                         if (ret == 0) {
                             ret = mldsa_sub(w0 + i * MLDSA_N,
@@ -13094,8 +13413,17 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                     hi = ((sword32)1 << params->gamma1_bits) - params->beta;
                     for (i = 0; (ret == 0) && valid && (i < params->l); i++) {
                         /* Step 19: cs1 = NTT-1(c o s1) */
-                        ret = mldsa_mul_invntt(z + i * MLDSA_N, c,
-                            s1 + i * MLDSA_N);
+                    #ifdef WC_MLDSA_SIGN_NTT16
+                        if (use16) {
+                            ret = mldsa_vec_mul_invntt16(z, c16, s1, i,
+                                params->l, use16);
+                        }
+                        else
+                    #endif
+                        {
+                            ret = mldsa_mul_invntt(z + i * MLDSA_N, c,
+                                s1 + i * MLDSA_N);
+                        }
                         /* Step 21: z = y + cs1 */
                         if (ret == 0) {
                             ret = mldsa_add(z + i * MLDSA_N, y + i * MLDSA_N);
@@ -13111,6 +13439,12 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                     }
                     if ((ret == 0) && valid) {
                         hi = params->gamma2;
+                    #ifdef WC_MLDSA_SIGN_NTT16
+                        if (use16) {
+                            /* Step 18: NTT(c), 32-bit, for ct0. */
+                            ret = mldsa_ntt_small(c);
+                        }
+                    #endif
                         /* Unlike z and w0-cs2, ct0 carries no uniform mask, so
                          * the index of a failing polynomial depends on t0.
                          * Check them all. */
@@ -13357,7 +13691,7 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
     }
 #ifdef WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC
     if (ret == 0) {
-        ret = mldsa_make_priv_vecs(key, s1, s2, t0);
+        ret = mldsa_make_priv_vecs(key, s1, s2, t0, 0);
     }
 #endif
 #ifdef WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC_A
@@ -16195,8 +16529,9 @@ static int mldsa_verify_ctx_hash(wc_MlDsaKey* key, const byte* ctx,
 #endif /* WOLFSSL_MLDSA_NO_VERIFY */
 #endif /* !WOLF_CRYPTO_CB_ONLY_MLDSA */
 
-/* Used by wc_MlDsaKey_MakePublicKey() and, through mldsa_check_key_pair(),
- * by wc_MlDsaKey_ExportKey() and wc_MlDsaKey_KeyToDer(). */
+/* Used by wc_MlDsaKey_MakePublicKey(), wc_MlDsaKey_CheckKey() and, through
+ * mldsa_check_key_pair(), by wc_MlDsaKey_ExportKey() and
+ * wc_MlDsaKey_KeyToDer(). */
 #if !defined(WOLF_CRYPTO_CB_ONLY_MLDSA) && \
     defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 /* Check the public key against the private key's tr, which is H(pk).
@@ -16673,18 +17008,161 @@ static int mldsa_make_pub_key(wc_MlDsaKey* key)
 }
 #endif /* !WOLF_CRYPTO_CB_ONLY_MLDSA */
 
+#ifdef WOLF_CRYPTO_CB
+/* Get the public key from the device for a key with no key held here.
+ *
+ * The device writes the public key into a temporary buffer, which is then
+ * imported with wc_MlDsaKey_ImportPubRaw(). On failure the key keeps its
+ * level and has no public key set.
+ *
+ * @param [in, out] key  ML-DSA key with the parameters set and no public or
+ *                       private key set.
+ * @return  0 on success.
+ * @return  CRYPTOCB_UNAVAILABLE when no device does the operation.
+ * @return  BUFFER_E when the device's public key is the wrong size, or a
+ *          smaller level's key written without its size.
+ * @return  PUBLIC_KEY_E when the device's public key is all zeros.
+ * @return  BAD_STATE_E when the device changed the key's parameters.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other negative when an error occurs.
+ */
+static int mldsa_make_pub_key_dev(wc_MlDsaKey* key)
+{
+    int ret;
+    /* Kept here: a device that frees the key clears key->heap. */
+    void* heap = key->heap;
+    const wc_MlDsaParams* params = key->params;
+    /* Parameters of the device's key. */
+    const wc_MlDsaParams* pubParams = params;
+    /* With the level open this is the largest level: any key fits. */
+    word32 pubSz = params->pkSz;
+    int levelTaken = 0;
+    word32 i;
+    WC_DECLARE_VAR(pub, byte, MLDSA_MAX_PUB_KEY_SIZE, heap);
+
+    WC_ALLOC_VAR_EX(pub, byte, MLDSA_MAX_PUB_KEY_SIZE, heap,
+        DYNAMIC_TYPE_MLDSA, return MEMORY_E);
+    /* Zeros show a device that reports success without writing. */
+    XMEMSET(pub, 0, MLDSA_MAX_PUB_KEY_SIZE);
+
+    ret = wc_CryptoCb_PqcSignatureMakePub(key, WC_PQC_SIG_TYPE_MLDSA, pub,
+        &pubSz);
+    /* Whatever the device returned, it must not have reset the key. */
+    if (key->params != params) {
+        ret = BAD_STATE_E;
+    }
+#ifdef WOLF_PRIVATE_KEY_ID
+    if ((ret == 0) && key->devLevelOpen) {
+        /* Level not chosen by the caller: the device key's, when this build
+         * has it. */
+        static const byte levels[] = {
+            WC_ML_DSA_44, WC_ML_DSA_65, WC_ML_DSA_87
+        };
+        const wc_MlDsaParams* lvlParams = NULL;
+
+        pubParams = NULL;
+        for (i = 0; i < (word32)XELEM_CNT(levels); i++) {
+            if ((mldsa_get_params(levels[i], &lvlParams) == 0) &&
+                    (lvlParams->pkSz == pubSz)) {
+                pubParams = lvlParams;
+            }
+        }
+        levelTaken = 1;
+    }
+#endif
+    if ((ret == 0) && ((pubParams == NULL) || (pubSz != pubParams->pkSz))) {
+        ret = BUFFER_E;
+    }
+    /* A public key is never all zeros: nothing was written. */
+    if (ret == 0) {
+        byte acc = 0;
+
+        for (i = 0; i < pubSz; i++) {
+            acc |= pub[i];
+        }
+        if (acc == 0) {
+            ret = PUBLIC_KEY_E;
+        }
+    }
+    /* A device that left *pubOutSz as given and wrote a smaller level's key
+     * leaves the end of the buffer zero. Every standard size counts, compiled
+     * in or not: the device may hold a level this build lacks. */
+    if (ret == 0) {
+        static const word32 stdPkSz[] = {
+            WC_MLDSA_44_PUB_KEY_SIZE, WC_MLDSA_65_PUB_KEY_SIZE,
+            WC_MLDSA_87_PUB_KEY_SIZE
+        };
+        word32 tailStart = 0;
+        byte acc = 0;
+
+        for (i = 0; i < (word32)XELEM_CNT(stdPkSz); i++) {
+            if (stdPkSz[i] < pubSz) {
+                tailStart = stdPkSz[i];
+            }
+        }
+        if (tailStart > 0) {
+            for (i = tailStart; i < pubSz; i++) {
+                acc |= pub[i];
+            }
+            if (acc == 0) {
+                ret = BUFFER_E;
+            }
+        }
+    }
+    if ((ret == 0) && levelTaken) {
+        ret = wc_MlDsaKey_SetParams(key, pubParams->level);
+    }
+    if (ret == 0) {
+        ret = wc_MlDsaKey_ImportPubRaw(key, pub, pubSz);
+        if (ret != 0) {
+            /* Import failed: put the key back as it was given. */
+        #ifdef WOLFSSL_MLDSA_DYNAMIC_KEYS
+            if (key->p != NULL)
+        #endif
+            {
+                XMEMSET(key->p, 0, key->params->pkSz);
+            }
+        #ifdef WOLF_PRIVATE_KEY_ID
+            if (levelTaken) {
+                (void)wc_MlDsaKey_SetParams(key, params->level);
+                key->devLevelOpen = 1;
+            }
+        #endif
+        }
+    }
+    if (ret != 0) {
+        /* A public key the device set through the API isn't left set. */
+        key->pubKeySet = 0;
+    }
+
+    WC_FREE_VAR_EX(pub, heap, DYNAMIC_TYPE_MLDSA);
+    (void)heap;
+    return ret;
+}
+#endif /* WOLF_CRYPTO_CB */
+
 /* Derive the public key (rho || t1) from the private key.
  *
  * When the public key is already set it is only checked against the private
  * key's tr.
  *
- * @param [in, out] key  ML-DSA key with the private key set.
+ * A device-bound key with no private or public key held here gets the
+ * public key from the device. A key from wc_MlDsaKey_InitId() or
+ * wc_MlDsaKey_InitLabel() with no wc_MlDsaKey_SetParams() call takes the
+ * level of the device's key. A key whose public key came from a device has
+ * no private key here, so a repeat call returns BAD_FUNC_ARG.
+ *
+ * @param [in, out] key  ML-DSA key with the private key set, or bound to a
+ *                       device that holds it.
  * @return  0 on success, or when the set public key matches tr.
  * @return  BAD_FUNC_ARG when key is NULL, or the private key or parameters
  *          are not set.
- * @return  PUBLIC_KEY_E when the public key does not match the private key.
- * @return  NO_VALID_DEVID when the software implementation is not compiled
- *          in.
+ * @return  BUFFER_E when the device's public key is the wrong size.
+ * @return  PUBLIC_KEY_E when the public key does not match the private key
+ *          or the device's public key is all zeros.
+ * @return  BAD_STATE_E when the device changed the key's parameters.
+ * @return  NO_VALID_DEVID when the private key is set and the software
+ *          implementation is not compiled in.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  Other negative when an error occurs.
  */
@@ -16692,13 +17170,33 @@ int wc_MlDsaKey_MakePublicKey(wc_MlDsaKey* key)
 {
     int ret = 0;
 
-    /* Derivation needs the local private key bytes: a devId-bound key with
-     * imported private material derives in software, while a key that only
-     * references a device-held private key (id/label) has prvKeySet == 0. */
-    if ((key == NULL) || (!key->prvKeySet) || (key->params == NULL)) {
+    if ((key == NULL) || (key->params == NULL)) {
         ret = BAD_FUNC_ARG;
     }
 
+#ifdef WOLF_CRYPTO_CB
+    /* A device/id-backed key has no local private material (prvKeySet == 0),
+     * so ask the device before the prvKeySet check. A private key held here
+     * is not sent: the device's public key could not be checked against it.
+     * A public key set here is not sent either: the device's key would
+     * replace it. */
+    if ((ret == 0) && (!key->prvKeySet) && (!key->pubKeySet)) {
+    #ifndef WOLF_CRYPTO_CB_FIND
+        if (key->devId != INVALID_DEVID)
+    #endif
+        {
+            ret = mldsa_make_pub_key_dev(key);
+            if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+                return ret;
+            /* No device answered: there is no private key to derive from. */
+            ret = 0;
+        }
+    }
+#endif
+
+    if ((ret == 0) && (!key->prvKeySet)) {
+        ret = BAD_FUNC_ARG;
+    }
 #ifdef WOLF_CRYPTO_CB_ONLY_MLDSA
     /* No software check or derivation, and no device operation for it. */
     if (ret == 0) {
@@ -17751,6 +18249,10 @@ int wc_MlDsaKey_InitId(wc_MlDsaKey* key, const unsigned char* id, int len,
     if (ret == 0) {
         ret = wc_MlDsaKey_SetParams(key, MLDSA_DEV_KEY_LEVEL);
     }
+    /* Not chosen by the caller: the device's key may be of another level. */
+    if (ret == 0) {
+        key->devLevelOpen = 1;
+    }
 
     return ret;
 }
@@ -17795,6 +18297,9 @@ int wc_MlDsaKey_InitLabel(wc_MlDsaKey* key, const char* label, void* heap,
     /* Set the highest level this build has; see wc_MlDsaKey_InitId. */
     if (ret == 0) {
         ret = wc_MlDsaKey_SetParams(key, MLDSA_DEV_KEY_LEVEL);
+    }
+    if (ret == 0) {
+        key->devLevelOpen = 1;
     }
 
     return ret;
@@ -17902,6 +18407,10 @@ int wc_MlDsaKey_SetParams(wc_MlDsaKey* key, byte level)
         key->level = level % WC_ML_DSA_DRAFT;
         key->pubKeySet = 0;
         key->prvKeySet = 0;
+    #ifdef WOLF_PRIVATE_KEY_ID
+        /* The level is now the caller's choice. */
+        key->devLevelOpen = 0;
+    #endif
     }
 
     return ret;
@@ -18464,6 +18973,13 @@ int wc_MlDsaKey_CheckKey(wc_MlDsaKey* key)
             }
         }
     }
+#if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
+    /* Check tr in the private key is H(pk): signing binds messages with tr,
+     * so a wrong one gives signatures that the public key never verifies. */
+    if (ret == 0) {
+        ret = mldsa_check_pub_tr(key);
+    }
+#endif
 
     if (key != NULL) {
         /* s1, s2, t0 and t, which held t0; t1 and A are public. */
@@ -18859,8 +19375,13 @@ static int mldsa_set_priv_key(const byte* priv, word32 privSz,
 #endif
     if (ret == 0) {
         mldsa_wipe_priv_vecs(key);
-        /* Compute vectors from private key. */
-        ret = mldsa_make_priv_vecs(key, key->s1, key->s2, key->t0);
+        /* Compute vectors from private key, in the form signing uses. */
+    #ifdef WC_MLDSA_SIGN_NTT16
+        ret = mldsa_make_priv_vecs(key, key->s1, key->s2, key->t0,
+            mldsa_sign_ntt16());
+    #else
+        ret = mldsa_make_priv_vecs(key, key->s1, key->s2, key->t0, 0);
+    #endif
     }
 #endif
     if (ret == 0) {
@@ -19373,6 +19894,7 @@ int wc_MlDsaKey_PrivateKeyDecode(wc_MlDsaKey* key, const byte* input,
         }
     }
 
+    (void)seed;
     (void)pubKey;
     (void)pubKeyLen;
 

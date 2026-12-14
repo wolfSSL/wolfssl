@@ -1441,6 +1441,7 @@ int wc_curve25519_init_ex(curve25519_key* key, void* heap, int devId)
 
         /* currently the format for curve25519 */
         key->dp = &curve25519_sets[0];
+        key->heap = heap;
 
     #ifdef WOLF_CRYPTO_CB
         key->devId = devId;

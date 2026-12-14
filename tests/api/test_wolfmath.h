@@ -28,6 +28,8 @@ int test_mp_get_digit_count(void);
 int test_mp_get_digit(void);
 int test_mp_get_rand_digit(void);
 int test_mp_cond_copy(void);
+int test_mp_cond_swap_ct_sign(void);
+int test_mp_exptmod_wipe(void);
 int test_mp_addsubmod_ct_heap(void);
 int test_mp_rand(void);
 int test_mp_exptmod_even_2k(void);
@@ -43,12 +45,20 @@ int test_wc_SpIntArithDecisionCoverage(void);
 int test_wc_SpIntConvDecisionCoverage(void);
 int test_wc_SpIntExptGcdDecisionCoverage(void);
 int test_mp_exptmod_neg_base(void);
+int test_mp_lshd_zero(void);
+int test_mp_div_3_zero(void);
+int test_mp_zero_result_low_digit(void);
+int test_mp_div_neg_zero_sign(void);
+int test_mp_exptmod_ex_stale_digits(void);
+int test_mp_exptmod_nct_even_wide_base(void);
 
 #define TEST_WOLFMATH_DECLS                             \
     TEST_DECL_GROUP("wolfmath", test_mp_get_digit_count),  \
     TEST_DECL_GROUP("wolfmath", test_mp_get_digit),        \
     TEST_DECL_GROUP("wolfmath", test_mp_get_rand_digit),   \
     TEST_DECL_GROUP("wolfmath", test_mp_cond_copy),     \
+    TEST_DECL_GROUP("wolfmath", test_mp_cond_swap_ct_sign), \
+    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_wipe),  \
     TEST_DECL_GROUP("wolfmath", test_mp_addsubmod_ct_heap), \
     TEST_DECL_GROUP("wolfmath", test_mp_rand),          \
     TEST_DECL_GROUP("wolfmath", test_mp_exptmod_even_2k), \
@@ -63,6 +73,12 @@ int test_mp_exptmod_neg_base(void);
     TEST_DECL_GROUP("wolfmath", test_wc_SpIntArithDecisionCoverage),     \
     TEST_DECL_GROUP("wolfmath", test_wc_SpIntConvDecisionCoverage),      \
     TEST_DECL_GROUP("wolfmath", test_wc_SpIntExptGcdDecisionCoverage),  \
-    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_neg_base)
+    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_neg_base), \
+    TEST_DECL_GROUP("wolfmath", test_mp_lshd_zero), \
+    TEST_DECL_GROUP("wolfmath", test_mp_div_3_zero), \
+    TEST_DECL_GROUP("wolfmath", test_mp_zero_result_low_digit), \
+    TEST_DECL_GROUP("wolfmath", test_mp_div_neg_zero_sign), \
+    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_ex_stale_digits), \
+    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_nct_even_wide_base)
 
 #endif /* WOLFCRYPT_TEST_WOLFMATH_H */

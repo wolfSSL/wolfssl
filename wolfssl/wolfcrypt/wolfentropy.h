@@ -58,10 +58,10 @@
     #endif
     #ifndef ENTROPY_FAIL_CUTOFF
         /* Failures within the window that latch permanent failure
-         * (SP800-90B 4.3 req 2).  128/4096 = 3.125%; false-alarm and
+         * (SP800-90B 4.3 req 2).  16/4096 = 0.391%; false-alarm and
          * detection-power figures are derived in the module's public use
          * document, not duplicated here. */
-        #define ENTROPY_FAIL_CUTOFF  128
+        #define ENTROPY_FAIL_CUTOFF  16
     #endif
     #if ENTROPY_FAIL_CUTOFF < 1
         #error "ENTROPY_FAIL_CUTOFF must be at least 1."

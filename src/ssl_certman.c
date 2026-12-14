@@ -1824,7 +1824,7 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
          * still uses it. The saved path length, issuer key hash, and
          * authority key identifier are applied after this parse. */
         ret = ParseCert(cert, CA_TYPE, NO_VERIFY, NULL);
-        if ((ret == 0) && ((signer = MakeSigner(cm->heap)) == NULL)) {
+        if ((ret == 0) && ((signer = wc_local_MakeSigner(cm->heap)) == NULL)) {
             ret = MEMORY_E;
         }
         if (ret == 0) {
@@ -1842,14 +1842,14 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
             /* The same minimum this manager applies in AddCA(). */
             ret = cm_check_ca_key_sz(cm, cert->keyOID, cert->pubKeySize);
             if (ret == 0) {
-                ret = FillSigner(signer, cert, type, der);
+                ret = wc_local_FillSigner(signer, cert, type, der);
             }
         }
         FreeDecodedCert(cert);
     }
 
     if ((ret != 0) && (signer != NULL)) {
-        FreeSigner(signer, cm->heap);
+        wc_local_FreeSigner(signer, cm->heap);
         signer = NULL;
     }
     FreeDer(&der);
@@ -1991,9 +1991,8 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             /* Done one more Signer. */
             --listSz;
         }
-        if (signer != NULL) {
-            FreeSigner(signer, cm->heap);
-        }
+        if (signer != NULL)
+            wc_local_FreeSigner(signer, cm->heap);
     }
 
     if (ret == 0) {
@@ -2142,7 +2141,7 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte** current,
     byte*   data = NULL;
     Signer* signer;
 
-    signer = MakeSigner(cm->heap);
+    signer = wc_local_MakeSigner(cm->heap);
     if (signer == NULL) {
         return MEMORY_E;
     }
@@ -2267,7 +2266,7 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte** current,
         *pSigner = signer;
     }
     else {
-        FreeSigner(signer, cm->heap);
+        wc_local_FreeSigner(signer, cm->heap);
     }
     return ret;
 }
@@ -2315,7 +2314,7 @@ static int cm_restore_field_rows(WOLFSSL_CERT_MANAGER* cm,
         #endif
             {
                 WOLFSSL_MSG("Signer is in the wrong row");
-                FreeSigner(signer, cm->heap);
+                wc_local_FreeSigner(signer, cm->heap);
                 ret = PARSE_ERROR;
                 break;
             }
@@ -4086,7 +4085,7 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
 #endif
 
     if (AlreadySigner(cm, subjectHash)) {
-        FreeSigner(s, cm->heap);
+        wc_local_FreeSigner(s, cm->heap);
         return 0;
     }
 
@@ -4189,12 +4188,12 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     }
     else if (ret == 0) {
         /* take over signer parts */
-        signer = MakeSigner(cm->heap);
+        signer = wc_local_MakeSigner(cm->heap);
         if (!signer)
             ret = MEMORY_ERROR;
     }
     if (ret == 0 && signer != NULL) {
-        ret = FillSigner(signer, cert, type, der);
+        ret = wc_local_FillSigner(signer, cert, type, der);
 
         if (ret == 0){
         #ifndef NO_SKID
@@ -4244,7 +4243,7 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     WOLFSSL_MSG("\tFreeing Parsed CA");
     FreeDecodedCert(cert);
     if (ret != 0 && signer != NULL)
-        FreeSigner(signer, cm->heap);
+        wc_local_FreeSigner(signer, cm->heap);
     WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
     WOLFSSL_MSG("\tFreeing der CA");
     FreeDer(pDer);
@@ -4289,7 +4288,7 @@ int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
         if ((current->type == type) &&
             (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0)) {
             *prev = current->next;
-            FreeSigner(current, cm->heap);
+            wc_local_FreeSigner(current, cm->heap);
             ret = WOLFSSL_SUCCESS;
             break;
         }

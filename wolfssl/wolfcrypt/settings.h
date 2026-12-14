@@ -429,6 +429,12 @@
     #define __aarch64__ 1
 #endif
 
+/* SQRDMLSH only assembles when the target CPU has RDM. */
+#if defined(WOLFSSL_ARMASM) && defined(__aarch64__) && !defined(_MSC_VER) && \
+    !defined(__ARM_FEATURE_QRDMX) && !defined(WOLFSSL_AARCH64_NO_SQRDMLSH)
+    #define WOLFSSL_AARCH64_NO_SQRDMLSH
+#endif
+
 /* Versal Gen2 ASU port: enable the crypto callback and map WC_USE_DEVID before
  * the rest of settings.h and before the unmodified test and benchmark read it.
  * This header is macro only and pulls in no BSP dependencies. */
@@ -463,6 +469,15 @@
      * the application's job. */
     #if defined(WOLFSSL_NXP_ELE_USE_DEVID) && !defined(WC_USE_DEVID)
         #define WC_USE_DEVID WOLFSSL_NXP_ELE_DEVID
+    #endif
+#endif
+/* NXP CSEc (SHE) engine on S32K14x / MCXE24x: a crypto callback device. */
+#ifdef WOLFSSL_NXP_CSEC
+    #ifndef WOLF_CRYPTO_CB
+        #define WOLF_CRYPTO_CB
+    #endif
+    #ifndef WOLFSSL_NXP_CSEC_DEVID
+        #define WOLFSSL_NXP_CSEC_DEVID 0x43534543 /* "CSEC" */
     #endif
 #endif
 
@@ -4164,6 +4179,11 @@
     #define WOLFSSL_SP_4096
 #endif
 
+/* Tiny is small wherever there is no tiny code: other sizes, 64-bit, asm */
+#if defined(WOLFSSL_SP_TINY) && !defined(WOLFSSL_SP_SMALL)
+    #define WOLFSSL_SP_SMALL
+#endif
+
 /* The x86_64 SP assembly 4096-bit multiply, and elsewhere the RSA private key
  * CRT and the non-small 4096-bit multiply, call the 2048-bit functions. */
 #if defined(WOLFSSL_SP_4096) && defined(WOLFSSL_SP_NO_2048)
@@ -5440,6 +5460,14 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #define WOLFSSL_NO_HASH_RAW
 #endif
 
+/* The SE05x hash buffers the whole message and keeps no intermediate digest,
+ * so the raw accessors (wc_Sha*FinalRaw(), wc_Sha*Transform()) cannot serve
+ * it.  TLS, LMS and XMSS then use the full hash calls instead. */
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    #undef  WOLFSSL_NO_HASH_RAW
+    #define WOLFSSL_NO_HASH_RAW
+#endif
+
 #if defined(HAVE_XCHACHA) && !defined(HAVE_CHACHA)
     /* XChacha requires ChaCha */
     #undef HAVE_XCHACHA
@@ -6121,6 +6149,19 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #endif
 #if defined(HAVE_ED448) && !defined(WOLFSSL_SHA512)
     #error "ED448 (HAVE_ED448) requires SHA-512 (WOLFSSL_SHA512)"
+#endif
+#ifdef WC_SHA3_USER_BLOCK
+    #ifdef HAVE_FIPS
+        #error "WC_SHA3_USER_BLOCK is not supported with FIPS"
+    #endif
+    #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)
+        #error "WC_SHA3_USER_BLOCK is not supported with AArch64 assembly"
+    #endif
+    #ifdef WOLFSSL_PPC32_ASM
+        #error "WC_SHA3_USER_BLOCK is not supported with PPC32 assembly"
+    #endif
+    #undef  WC_SHA3_NO_ASM
+    #define WC_SHA3_NO_ASM
 #endif
 #if defined(WOLFSSL_SHAKE128) && !defined(WOLFSSL_SHA3)
     #error "SHAKE128 (WOLFSSL_SHAKE128) requires SHA-3 (WOLFSSL_SHA3)"
