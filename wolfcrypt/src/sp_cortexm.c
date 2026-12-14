@@ -4909,7 +4909,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_2048_mont_reduce_32(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #128]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -5296,7 +5296,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_2048_mont_reduce_32(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #128]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -7920,7 +7920,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_2048_mont_reduce_64(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #256]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -8467,7 +8467,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_2048_mont_reduce_64(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #256]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -17849,7 +17849,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_3072_mont_reduce_48(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #192]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -18316,7 +18316,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_3072_mont_reduce_48(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #192]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -21564,7 +21564,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_3072_mont_reduce_96(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #384]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -22271,7 +22271,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_3072_mont_reduce_96(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #384]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -30197,7 +30197,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_4096_mont_reduce_128(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #512]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
@@ -31064,7 +31064,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_4096_mont_reduce_128(
         "MOV	r3, #0\n\t"
         "ADC	r3, r3, #0\n\t"
         "ADDS	r10, r10, r4\n\t"
-        "ADC	r3, r3, r3\n\t"
+        "ADC	r3, r3, #0\n\t"
         "STR	r10, [r0, #512]\n\t"
         /* i += 1 */
         "ADD	r9, r9, #4\n\t"
