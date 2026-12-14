@@ -10881,6 +10881,7 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     ssl->pendingMsgSz = 0;
     ssl->pendingMsgOffset = 0;
     ssl->pendingMsgType = 0;
+    ssl->pendingHdrSz = 0;
     FreeKeyExchange(ssl);
 #ifdef WOLFSSL_ASYNC_IO
     /* Cleanup async */
@@ -14873,6 +14874,58 @@ int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type, word32 msgSz)
 #endif
 
     return ret;
+}
+
+/* Collect a handshake header that is split across records (RFC 8446 5.1,
+ * RFC 5246 6.2.1). When the header is complete it starts the defrag buffer,
+ * so the body is handled as a fragment. ssl->pendingMsgSz stays 0 until then.
+ *
+ * ssl       The SSL/TLS object.
+ * input     The buffer holding the message data.
+ * inOutIdx  On entry, the index into the buffer of the header data.
+ *           On exit, the index after the header data that was used.
+ * totalSz   The total size of data in the buffer.
+ * returns 0 on success and otherwise failure.
+ */
+int GetSplitHandshakeHeader(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
+                            word32 totalSz)
+{
+    word32 sz = min(totalSz - *inOutIdx,
+                    (word32)HANDSHAKE_HEADER_SZ - ssl->pendingHdrSz);
+    word32 size;
+
+    if (sz == 0) {
+        WOLFSSL_ERROR_VERBOSE(PARSE_ERROR);
+        return PARSE_ERROR;
+    }
+
+    XMEMCPY(ssl->pendingHdr + ssl->pendingHdrSz, input + *inOutIdx, sz);
+    ssl->pendingHdrSz = (byte)(ssl->pendingHdrSz + sz);
+    *inOutIdx += sz;
+
+    if (ssl->pendingHdrSz < HANDSHAKE_HEADER_SZ) {
+        /* The record ends here and the type is known, so check it now. */
+        return EarlySanityCheckMsgReceived(ssl, ssl->pendingHdr[0], 0);
+    }
+
+    c24to32(ssl->pendingHdr + 1, &size);
+    if (size > MAX_HANDSHAKE_SZ) {
+        WOLFSSL_MSG("Handshake message too large");
+        WOLFSSL_ERROR_VERBOSE(HANDSHAKE_SIZE_ERROR);
+        return HANDSHAKE_SIZE_ERROR;
+    }
+
+    ssl->pendingMsg = (byte*)XMALLOC(size + HANDSHAKE_HEADER_SZ, ssl->heap,
+                                     DYNAMIC_TYPE_ARRAYS);
+    if (ssl->pendingMsg == NULL)
+        return MEMORY_E;
+    XMEMCPY(ssl->pendingMsg, ssl->pendingHdr, HANDSHAKE_HEADER_SZ);
+    ssl->pendingMsgType = ssl->pendingHdr[0];
+    ssl->pendingMsgSz = size + HANDSHAKE_HEADER_SZ;
+    ssl->pendingMsgOffset = HANDSHAKE_HEADER_SZ;
+    ssl->pendingHdrSz = 0;
+
+    return 0;
 }
 
 static int RecordsCanSpanReads(WOLFSSL *ssl)
@@ -24121,7 +24174,26 @@ static int DoHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
     WOLFSSL_ENTER("DoHandShakeMsg");
 
-    if (ssl->arrays == NULL) {
+    /* totalSz is now curStartIdx + curSize (content-only, padSz already
+     * subtracted in ProcessReply). */
+    if (*inOutIdx > totalSz)
+        return BUFFER_ERROR;
+    inputLength = totalSz - *inOutIdx;
+
+    /* A record may end inside a handshake header (RFC 5246 6.2.1). */
+    if (ssl->pendingMsgSz == 0 &&
+            (ssl->pendingHdrSz != 0 || inputLength < HANDSHAKE_HEADER_SZ)) {
+        ret = GetSplitHandshakeHeader(ssl, input, inOutIdx, totalSz);
+        if (ret != 0) {
+            WOLFSSL_ERROR(ret);
+            return ret;
+        }
+        if (ssl->pendingMsgSz == 0)
+            return 0;
+        inputLength = totalSz - *inOutIdx;
+    }
+
+    if (ssl->arrays == NULL && ssl->pendingMsgSz == 0) {
         byte   type;
         word32 size;
 
@@ -24144,12 +24216,6 @@ static int DoHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
         return DoHandShakeMsgType(ssl, input, inOutIdx, type, size, totalSz);
     }
-
-    /* totalSz is now curStartIdx + curSize (content-only, padSz already
-     * subtracted in ProcessReply). */
-    if (*inOutIdx > totalSz)
-        return BUFFER_ERROR;
-    inputLength = totalSz - *inOutIdx;
 
     /* If there is a pending fragmented handshake message,
      * pending message size will be non-zero. */

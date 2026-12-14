@@ -7000,6 +7000,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->pendingMsgSz = 0;
         ssl->pendingMsgOffset = 0;
         ssl->pendingMsgType = 0;
+        ssl->pendingHdrSz = 0;
 
         FreeCiphers(ssl);
         InitCiphers(ssl);

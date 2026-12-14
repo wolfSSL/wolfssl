@@ -27,6 +27,9 @@ int test_tls12_unexpected_ccs(void);
 int test_tls12_early_server_ccs(void);
 int test_tls12_hello_verify_request_out_of_order(void);
 int test_tls12_early_hello_request(void);
+int test_tls_split_hs_records(void);
+int test_tls12_split_hs_header(void);
+int test_tls12_split_hs_header_post_hs(void);
 int test_tls13_unexpected_ccs(void);
 int test_tls13_plaintext_record_version_ignored(void);
 int test_tls_record_version_still_checked(void);
@@ -157,6 +160,9 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls12_early_server_ccs),                   \
         TEST_DECL_GROUP("tls", test_tls12_hello_verify_request_out_of_order),  \
         TEST_DECL_GROUP("tls", test_tls12_early_hello_request),                \
+        TEST_DECL_GROUP("tls", test_tls_split_hs_records),                     \
+        TEST_DECL_GROUP("tls", test_tls12_split_hs_header),                    \
+        TEST_DECL_GROUP("tls", test_tls12_split_hs_header_post_hs),            \
         TEST_DECL_GROUP("tls", test_tls13_unexpected_ccs),                     \
         TEST_DECL_GROUP("tls", test_tls13_plaintext_record_version_ignored),   \
         TEST_DECL_GROUP("tls", test_tls_record_version_still_checked),         \

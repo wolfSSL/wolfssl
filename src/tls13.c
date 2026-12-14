@@ -16958,6 +16958,19 @@ int DoTls13HandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         return BUFFER_ERROR;
     inputLength = totalSz - *inOutIdx;
 
+    /* A record may end inside a handshake header (RFC 8446 5.1). */
+    if (ssl->pendingMsgSz == 0 &&
+            (ssl->pendingHdrSz != 0 || inputLength < HANDSHAKE_HEADER_SZ)) {
+        ret = GetSplitHandshakeHeader(ssl, input, inOutIdx, totalSz);
+        if (ret != 0) {
+            WOLFSSL_ERROR(ret);
+            return ret;
+        }
+        if (ssl->pendingMsgSz == 0)
+            return 0;
+        inputLength = totalSz - *inOutIdx;
+    }
+
     /* If there is a pending fragmented handshake message,
      * pending message size will be non-zero. */
     if (ssl->pendingMsgSz == 0) {

@@ -7229,6 +7229,8 @@ struct WOLFSSL {
     word32          pendingMsgSz;       /* defrag buffer size */
     word32          pendingMsgOffset;   /* current offset into defrag buffer */
     byte            pendingMsgType;     /* defrag buffer message type */
+    byte            pendingHdr[HANDSHAKE_HEADER_SZ]; /* split message header */
+    byte            pendingHdrSz;       /* bytes held in pendingHdr */
 #ifdef WOLFSSL_TLS13
     byte            clientSecret[SECRET_LEN];
     byte            serverSecret[SECRET_LEN];
@@ -8315,6 +8317,8 @@ WOLFSSL_LOCAL  int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type,
         word32 msgSz);
 WOLFSSL_LOCAL int GetHandshakeHeader(WOLFSSL* ssl, const byte* input,
         word32* inOutIdx, byte* type, word32* size, word32 totalSz);
+WOLFSSL_LOCAL int GetSplitHandshakeHeader(WOLFSSL* ssl, const byte* input,
+        word32* inOutIdx, word32 totalSz);
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
 WOLFSSL_LOCAL void DoCertFatalAlert(WOLFSSL* ssl, int ret);
 #endif

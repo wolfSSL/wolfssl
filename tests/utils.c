@@ -886,6 +886,57 @@ int test_memio_modify_message_len(struct test_memio_ctx* ctx, int client,
     return 0;
 }
 
+/* Split a plaintext TLS record queued for the client or server in two. The
+ * first part keeps `split` bytes of the fragment. `rec` counts records from 0,
+ * a negative value picks the last one. */
+int test_memio_split_record(struct test_memio_ctx *ctx, int client, int rec,
+    int split)
+{
+    byte* buff = client ? ctx->c_buff : ctx->s_buff;
+    int   len = client ? ctx->c_len : ctx->s_len;
+    byte* tmp = NULL;
+    int   off = 0;
+    int   recSz = 0;
+    int   i = 0;
+    int   ret = -1;
+
+    /* Find the record. */
+    while (off + RECORD_HEADER_SZ <= len) {
+        recSz = (buff[off + 3] << 8) | buff[off + 4];
+        if (off + RECORD_HEADER_SZ + recSz > len)
+            return -1;
+        if (i == rec || (rec < 0 &&
+                off + RECORD_HEADER_SZ + recSz == len))
+            break;
+        off += RECORD_HEADER_SZ + recSz;
+        i++;
+    }
+    if (off + RECORD_HEADER_SZ > len || split <= 0 || split >= recSz)
+        return -1;
+
+    tmp = (byte*)XMALLOC((size_t)len + RECORD_HEADER_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (tmp == NULL)
+        return -1;
+
+    /* Everything up to the split point, then a second record header. */
+    i = off + RECORD_HEADER_SZ + split;
+    XMEMCPY(tmp, buff, (size_t)i);
+    tmp[off + 3] = (byte)(split >> 8);
+    tmp[off + 4] = (byte)split;
+    XMEMCPY(tmp + i, buff + off, RECORD_HEADER_SZ);
+    tmp[i + 3] = (byte)((recSz - split) >> 8);
+    tmp[i + 4] = (byte)(recSz - split);
+    XMEMCPY(tmp + i + RECORD_HEADER_SZ, buff + i, (size_t)(len - i));
+
+    test_memio_clear_buffer(ctx, client);
+    ret = test_memio_inject_message(ctx, client, (const char*)tmp,
+        len + RECORD_HEADER_SZ);
+
+    XFREE(tmp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
 int test_memio_setup(struct test_memio_ctx *ctx,
     WOLFSSL_CTX **ctx_c, WOLFSSL_CTX **ctx_s, WOLFSSL **ssl_c, WOLFSSL **ssl_s,
     method_provider method_c, method_provider method_s)
