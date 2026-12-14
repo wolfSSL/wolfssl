@@ -11277,8 +11277,8 @@ static int test_dtls13_hrr_cookie_alloc_round(int failOn, int* accRet,
         cookie_alloc_prev_free, cookie_alloc_prev_realloc);
 
     *accRet = ret;
-    *accErr = (ret == WOLFSSL_FATAL_ERROR) ?
-        wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR) : 0;
+    *accErr = (ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) ?
+        wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) : 0;
 
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
