@@ -485,6 +485,31 @@ int test_wc_CheckProbablePrime(void)
     ExpectIntEQ(wc_CheckProbablePrime(p, pSz, q, qSz, e, eSz, nlen, isPrime),
         0);
 
+#if RSA_MAX_SIZE >= 8192
+    {
+        byte bigP[8192 / 16];
+        int bigPrime = -1;
+
+        /* 2^4095 + 579 is prime but below the 8192-bit lower bound. */
+        XMEMSET(bigP, 0, sizeof(bigP));
+        bigP[0] = 0x80;
+        bigP[sizeof(bigP) - 2] = 0x02;
+        bigP[sizeof(bigP) - 1] = 0x43;
+        ExpectIntEQ(wc_CheckProbablePrime(bigP, (word32)sizeof(bigP), NULL, 0,
+            e, eSz, 8192, &bigPrime), 0);
+        ExpectIntEQ(bigPrime, 0);
+
+        /* 2^4096 - 2549 is prime and above the bound. */
+        bigPrime = -1;
+        XMEMSET(bigP, 0xFF, sizeof(bigP));
+        bigP[sizeof(bigP) - 2] = 0xF6;
+        bigP[sizeof(bigP) - 1] = 0x0B;
+        ExpectIntEQ(wc_CheckProbablePrime(bigP, (word32)sizeof(bigP), NULL, 0,
+            e, eSz, 8192, &bigPrime), 0);
+        ExpectIntEQ(bigPrime, 1);
+    }
+#endif
+
     DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     wc_FreeRng(&rng);
 #undef CHECK_PROBABLE_PRIME_KEY_BITS
