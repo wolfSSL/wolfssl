@@ -8966,6 +8966,30 @@ int test_wc_ParseCert_CaSelfSigned(void)
 #if defined(WOLFSSL_DUAL_ALG_CERTS) && !defined(NO_FILESYSTEM)
 #define TEST_ASN_DUAL_ALG
 
+/* A dual-alg root and two server certificates it issues, one whose alternative
+ * signature verifies (good) and one whose does not (bad). */
+static int dual_alg_make_certs(byte** root, int* rootSz, byte** good,
+    int* goodSz, byte** bad, int* badSz)
+{
+    EXPECT_DECLS;
+    char keyFile[] = "./certs/ca-key.der";
+    char sapkiFile[] = "./certs/ecc-keyPub.der";
+    char altPrivFile[] = "./certs/ecc-key.der";
+    char wrongPrivFile[] = "./certs/ecc-client-key.der";
+
+    ExpectIntGT(*rootSz = do_dual_alg_root_certgen(root, keyFile, sapkiFile,
+        altPrivFile), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(*goodSz = do_dual_alg_server_certgen(good, keyFile,
+            sapkiFile, altPrivFile, keyFile, *root, *rootSz), 0);
+    }
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(*badSz = do_dual_alg_server_certgen(bad, keyFile,
+            sapkiFile, wrongPrivFile, keyFile, *root, *rootSz), 0);
+    }
+    return EXPECT_RESULT();
+}
+
 static int dual_alg_parse(byte* der, int derSz, int verify,
                           WOLFSSL_CERT_MANAGER* cm)
 {
@@ -8978,7 +9002,7 @@ static int dual_alg_parse(byte* der, int derSz, int verify,
     return ret;
 }
 
-#ifndef NO_ASN_TIME
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
 /* 2051, after the generated certificates expire. */
 static time_t dual_alg_expired_time_cb(time_t* t)
 {
@@ -8998,10 +9022,6 @@ int test_dual_alg_verify_name(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_ASN_DUAL_ALG
-    char keyFile[] = "./certs/ca-key.der";
-    char sapkiFile[] = "./certs/ecc-keyPub.der";
-    char altPrivFile[] = "./certs/ecc-key.der";
-    char wrongPrivFile[] = "./certs/ecc-client-key.der";
     WOLFSSL_CERT_MANAGER* cm = NULL;
     byte *root = NULL;
     int rootSz = 0;
@@ -9010,19 +9030,8 @@ int test_dual_alg_verify_name(void)
     byte *bad = NULL;
     int badSz = 0;
 
-    rootSz = do_dual_alg_root_certgen(&root, keyFile, sapkiFile, altPrivFile);
-    ExpectIntGT(rootSz, 0);
-    if (EXPECT_SUCCESS()) {
-        goodSz = do_dual_alg_server_certgen(&good, keyFile, sapkiFile,
-            altPrivFile, keyFile, root, rootSz);
-    }
-    ExpectIntGT(goodSz, 0);
-    if (EXPECT_SUCCESS()) {
-        badSz = do_dual_alg_server_certgen(&bad, keyFile, sapkiFile,
-            wrongPrivFile, keyFile, root, rootSz);
-    }
-    ExpectIntGT(badSz, 0);
-
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
     ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
         WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
@@ -9034,7 +9043,7 @@ int test_dual_alg_verify_name(void)
     ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
         WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
 
-#ifndef NO_ASN_TIME
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
     /* After the certificates expire. */
     if (sizeof(time_t) >= 8) {
         ExpectIntEQ(wc_SetTimeCb(dual_alg_expired_time_cb), 0);
@@ -9093,10 +9102,6 @@ int test_dual_alg_verify_name_pk_cb(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_ASN_DUAL_ALG_PK_CB
-    char keyFile[] = "./certs/ca-key.der";
-    char sapkiFile[] = "./certs/ecc-keyPub.der";
-    char altPrivFile[] = "./certs/ecc-key.der";
-    char wrongPrivFile[] = "./certs/ecc-client-key.der";
     WOLFSSL_CERT_MANAGER* cm = NULL;
     byte *root = NULL;
     int rootSz = 0;
@@ -9106,19 +9111,8 @@ int test_dual_alg_verify_name_pk_cb(void)
     int badSz = 0;
     int calls = 0;
 
-    rootSz = do_dual_alg_root_certgen(&root, keyFile, sapkiFile, altPrivFile);
-    ExpectIntGT(rootSz, 0);
-    if (EXPECT_SUCCESS()) {
-        goodSz = do_dual_alg_server_certgen(&good, keyFile, sapkiFile,
-            altPrivFile, keyFile, root, rootSz);
-    }
-    ExpectIntGT(goodSz, 0);
-    if (EXPECT_SUCCESS()) {
-        badSz = do_dual_alg_server_certgen(&bad, keyFile, sapkiFile,
-            wrongPrivFile, keyFile, root, rootSz);
-    }
-    ExpectIntGT(badSz, 0);
-
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
     ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
         WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
@@ -9137,9 +9131,7 @@ int test_dual_alg_verify_name_pk_cb(void)
 }
 
 #if defined(TEST_ASN_DUAL_ALG) && defined(WOLF_CRYPTO_CB) && \
-    defined(WOLFSSL_ASYNC_REINVOKE) && \
-    defined(HAVE_ECC) && defined(WOLFSSL_TLS13) && \
-    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    defined(WOLFSSL_ASYNC_REINVOKE) && defined(HAVE_ECC)
 #define TEST_DUAL_ALG_PEND_DEVID 0x44414c47
 
 typedef struct DualAlgPendCtx {
@@ -9165,48 +9157,14 @@ static int dual_alg_pend_cb(int devId, wc_CryptoInfo* info, void* ctx)
     c->resume = 0;
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
 }
-
-static int dual_alg_pend_connect(byte* root, int rootSz, byte* server,
-    int serverSz, byte* key, word32 keySz, int expErr, DualAlgPendCtx* pend)
-{
-    EXPECT_DECLS;
-    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
-    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
-    struct test_memio_ctx test_ctx;
-
-    XMEMSET(pend, 0, sizeof(*pend));
-    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-        root, (word32)rootSz, server, (word32)serverSz, key, keySz), 0);
-    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_DUAL_ALG_PEND_DEVID),
-        WOLFSSL_SUCCESS);
-    if (expErr == 0) {
-        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
-    }
-    else {
-        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
-        ExpectIntEQ(wolfSSL_get_error(ssl_c,
-            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), expErr);
-    }
-
-    wolfSSL_free(ssl_c);
-    wolfSSL_free(ssl_s);
-    wolfSSL_CTX_free(ctx_c);
-    wolfSSL_CTX_free(ctx_s);
-    return EXPECT_RESULT();
-}
 #endif
 
 /* The alternative signature of a peer certificate completes asynchronously. */
 int test_dual_alg_alt_sig_pending(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_DUAL_ALG_PEND_DEVID
-    char keyFile[] = "./certs/ca-key.der";
-    char sapkiFile[] = "./certs/ecc-keyPub.der";
-    char altPrivFile[] = "./certs/ecc-key.der";
-    char wrongPrivFile[] = "./certs/ecc-client-key.der";
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
     DualAlgPendCtx pend;
     byte *serverKey = NULL;
     size_t serverKeySz = 0;
@@ -9217,33 +9175,27 @@ int test_dual_alg_alt_sig_pending(void)
     byte *bad = NULL;
     int badSz = 0;
 
-    ExpectIntEQ(load_file(keyFile, &serverKey, &serverKeySz), 0);
-    rootSz = do_dual_alg_root_certgen(&root, keyFile, sapkiFile, altPrivFile);
-    ExpectIntGT(rootSz, 0);
-    if (EXPECT_SUCCESS()) {
-        goodSz = do_dual_alg_server_certgen(&good, keyFile, sapkiFile,
-            altPrivFile, keyFile, root, rootSz);
-    }
-    ExpectIntGT(goodSz, 0);
-    if (EXPECT_SUCCESS()) {
-        badSz = do_dual_alg_server_certgen(&bad, keyFile, sapkiFile,
-            wrongPrivFile, keyFile, root, rootSz);
-    }
-    ExpectIntGT(badSz, 0);
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(load_file("./certs/ca-key.der", &serverKey, &serverKeySz), 0);
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
         dual_alg_pend_cb, &pend), 0);
 
-    ExpectIntEQ(dual_alg_pend_connect(root, rootSz, good, goodSz, serverKey,
-        (word32)serverKeySz, 0, &pend), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, (word32)rootSz, good,
+        (word32)goodSz, serverKey, (word32)serverKeySz, 0, NULL, 0,
+        TEST_DUAL_ALG_PEND_DEVID), TEST_SUCCESS);
 #ifdef WOLFSSL_SMALL_CERT_VERIFY
     /* The split certificate check does not offload its signatures. */
     ExpectIntEQ(pend.pended, 0);
 #else
     ExpectIntEQ(pend.pended, 1);
 #endif
-    ExpectIntEQ(dual_alg_pend_connect(root, rootSz, bad, badSz, serverKey,
-        (word32)serverKeySz, WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), &pend),
-        TEST_SUCCESS);
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, (word32)rootSz, bad,
+        (word32)badSz, serverKey, (word32)serverKeySz,
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), NULL, 0,
+        TEST_DUAL_ALG_PEND_DEVID), TEST_SUCCESS);
 #ifdef WOLFSSL_SMALL_CERT_VERIFY
     ExpectIntEQ(pend.pended, 0);
 #else
@@ -9255,6 +9207,56 @@ int test_dual_alg_alt_sig_pending(void)
     XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(serverKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(WOLF_CRYPTO_CB_FIND)
+#define TEST_DUAL_ALG_PEND_FIND
+static int dual_alg_pend_find_cb(int devId, int algoType)
+{
+    (void)algoType;
+    return (devId == INVALID_DEVID) ? TEST_DUAL_ALG_PEND_DEVID : devId;
+}
+#endif
+
+/* Under VERIFY_NAME a device found for the alternative signature may pend,
+ * and the check completes. */
+int test_dual_alg_verify_name_find_pending(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DUAL_ALG_PEND_FIND
+    DualAlgPendCtx pend;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
+        dual_alg_pend_cb, &pend), 0);
+    wc_CryptoCb_SetDeviceFindCb(dual_alg_pend_find_cb);
+
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm), 0);
+    ExpectIntEQ(pend.pended, 1);
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(pend.pended, 2);
+
+    wc_CryptoCb_SetDeviceFindCb(NULL);
+    wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }

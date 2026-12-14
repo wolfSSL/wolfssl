@@ -26694,8 +26694,8 @@ static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
     return ret;
 }
 
-/* The caller does not resume this check, so no PK callback is used and, in
- * async builds, no device. */
+/* The caller does not resume this check, so no PK callback is used, in async
+ * builds no device, and a pending operation is completed here. */
 static int ConfirmAltSignatureNoResume(DecodedCert* cert)
 {
     int ret;
@@ -26724,6 +26724,14 @@ static int ConfirmAltSignatureNoResume(DecodedCert* cert)
 #endif
     ret = ConfirmAltSignature(cert, cert->ca->sapkiDer, cert->ca->sapkiLen,
             cert->ca->sapkiOID);
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
+    /* A device found for INVALID_DEVID completes when called again. */
+    while (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
+                cert->ca->sapkiLen, cert->ca->sapkiOID);
+    }
+#endif
 #ifdef WOLFSSL_ASYNC_CRYPT
     cert->sigCtx.devId = devId;
 #endif
@@ -26735,7 +26743,8 @@ static int ConfirmAltSignatureNoResume(DecodedCert* cert)
     cert->sigCtx.pkCbRsa = pkCbRsa;
   #endif
 #endif
-#ifdef WOLFSSL_ASYNC_CRYPT
+#if defined(WOLFSSL_ASYNC_CRYPT) && (defined(WOLFSSL_ASYNC_CRYPT_SW) || \
+    defined(HAVE_INTEL_QA) || defined(HAVE_CAVIUM))
     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
         FreeSignatureCtx(&cert->sigCtx);
         XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
@@ -27564,13 +27573,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             #endif /* WOLFSSL_DUAL_ALG_CERTS */
             }
         #ifdef WOLFSSL_DUAL_ALG_CERTS
-            /* The caller checked the native signature only. */
+            /* The caller checked the native signature only. ret is 0 or
+             * cert->badDate here. */
             else if (verify == VERIFY_NAME) {
-                if ((ret == 0) || (ret == cert->badDate)) {
-                    int altRet = ConfirmAltSignatureNoResume(cert);
-                    if (altRet != 0) {
-                        return altRet;
-                    }
+                int altRet = ConfirmAltSignatureNoResume(cert);
+                if (altRet != 0) {
+                    return altRet;
                 }
             }
         #endif /* WOLFSSL_DUAL_ALG_CERTS */

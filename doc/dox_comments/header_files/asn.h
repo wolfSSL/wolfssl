@@ -197,8 +197,7 @@ int wc_CheckCertSignature(const byte* cert, word32 certSz, void* heap,
     \ingroup ASN
     \brief This function verifies the signature on a certificate using a
     certificate manager, as wc_CheckCertSignature() does, and reports the
-    public key of the CA that verified it. Only the native signature of a
-    dual-algorithm certificate is verified.
+    public key of the CA that verified it.
 
     \return 0 On successful signature verification.
     \return BAD_FUNC_ARG If cert is NULL, or caKey is not NULL and caKeySz

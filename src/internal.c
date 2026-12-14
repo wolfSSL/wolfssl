@@ -20722,17 +20722,17 @@ static int ProcessPeerCertDecodeKey(WOLFSSL* ssl, ProcPeerCertArgs* args,
                 else if (args->dCert->keyOID == DILITHIUM_LEVEL2k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_44_DRAFT);
-                    keySz = DILITHIUM_LEVEL2_KEY_SIZE;
+                    keySz = WC_MLDSA_44_KEY_SIZE;
                 }
                 else if (args->dCert->keyOID == DILITHIUM_LEVEL3k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_65_DRAFT);
-                    keySz = DILITHIUM_LEVEL3_KEY_SIZE;
+                    keySz = WC_MLDSA_65_KEY_SIZE;
                 }
                 else if (args->dCert->keyOID == DILITHIUM_LEVEL5k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_87_DRAFT);
-                    keySz = DILITHIUM_LEVEL5_KEY_SIZE;
+                    keySz = WC_MLDSA_87_KEY_SIZE;
                 }
                 #endif
             }
