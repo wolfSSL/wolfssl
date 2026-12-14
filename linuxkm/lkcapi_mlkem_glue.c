@@ -975,6 +975,10 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
             goto test_mlkem_end;
         }
         ret = wc_MlKemKey_EncodePublicKey(wc_key, ek_chk, ek_len);
+        /* The v7.0 service layer delivers the indicator even on public
+         * export of the seeded KAT key; v7.1+ doesn't consult there, so
+         * this absorb is inert on that pairing. */
+        LKCAPI_ABSORB_INDICATOR_SELFTEST(ret);
         if ((ret != 0) || (XMEMCMP(ek, ek_chk, ek_len) != 0)) {
             pr_err("error: glue ek != wolfCrypt ek (ret %d)\n", ret);
             free(ek_chk);
