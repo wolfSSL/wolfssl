@@ -23020,8 +23020,8 @@ int test_tls13_cert_chain_max_fragment(void)
         ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c,
             "./certs/client-ecc384-key.der", WOLFSSL_FILETYPE_ASN1),
             WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s,
-            "./certs/ca-ecc384-cert.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_s, ca, (long)caSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
         wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
             WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
 
