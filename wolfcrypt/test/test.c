@@ -1469,7 +1469,8 @@ static wc_test_ret_t keyid_test(void);
  * per-wrapper accounting may deliver the indicator anyway.  Fold it in
  * that pairing only: these sites assert functional results, and the
  * indicator's delivery contract is pinned strictly at the SSP-bearing
- * sites. */
+ * sites -- encapsulation against a marked pair included, which v7.1+
+ * consults (the minted shared secret chains through the pair). */
 #ifdef WC_FIPS_V70_PAIRING
     #define WC_FIPS_V70_PUB_FOLD(x) \
         do { if ((x) == WC_FIPS_NOT_APPROVED) (x) = 0; } while (0)
@@ -74679,7 +74680,12 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_Encapsulate(b, ct, ss, &rng);
-    if (ret != 0)
+    /* b is a marked pair, and the minted shared secret chains through it:
+     * the v7.1+ taint layer consults on encapsulation (fips.c
+     * wc_MlKemKey_Encapsulate_fips()); the v7.0 accounting may or may
+     * not, so the fold keeps that pairing agnostic. */
+    WC_FIPS_V70_PUB_FOLD(ret);
+    if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
     WC_FIPS_V70_PUB_FOLD(ret);

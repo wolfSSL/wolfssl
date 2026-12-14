@@ -3057,11 +3057,13 @@ enum Max_ASN {
  * non-approved establishment or by an enumerated exposure-class operation
  * (one that may have compromised the SSP's secrecy), is consulted by the
  * SSP-bearing service wrappers (which succeed with the WC_FIPS_NOT_APPROVED
- * indication -- never a refusal), is never consulted by services whose own
- * approval status does not depend on the SSP (verification, public-key
- * export), and is cleared only at re-genesis (init, or key generation by an
- * approved method).  Every new bit must name a provenance or exposure class
- * with its own written justification. */
+ * indication -- never a refusal) -- encapsulation included, since the
+ * shared secret it mints chains through the recipient pair -- is never
+ * consulted by services whose own approval status does not depend on the
+ * SSP (verification, public-key export), and is cleared only at
+ * re-genesis (init, or key generation by an approved method).  Every new
+ * bit must name a provenance or exposure class with its own written
+ * justification. */
 #define WC_FIPS_TAINT_NONE     0x00000000U /* no recorded cause: the
                                             * initializer, the cleared state,
                                             * and the no-taint comparand */
