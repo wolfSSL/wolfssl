@@ -40842,12 +40842,15 @@ static int ParseCRL_RevokedCerts(RevokedCert* rcert, DecodedCRL* dcrl,
 #endif /* WOLFSSL_ASN_TEMPLATE */
 
 /* A missing signature, and a signature that was compared, stay
- * ASN_CRL_CONFIRM_E. Every other ConfirmSignature result stays itself.
+ * ASN_CRL_CONFIRM_E. RSA-PSS reports that comparison as BAD_PADDING_E
+ * or PSS_SALTLEN_E. Every other ConfirmSignature result stays itself.
  * The load callback cannot waive that result. */
 static int CrlErrIsBadSignature(int err)
 {
     return (err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
-           (err == WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+           (err == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
+           (err == WC_NO_ERR_TRACE(BAD_PADDING_E)) ||
+           (err == WC_NO_ERR_TRACE(PSS_SALTLEN_E));
 }
 
 int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
