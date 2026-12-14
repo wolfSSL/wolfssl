@@ -127,7 +127,7 @@ static int    wc_HSE_AcquireTicket(uint8_t muInstance,
 static int8_t wc_HSE_TryClaimSlotLocked(uint8_t muInstance, int isChannel,
                                         int8_t scanStart, int8_t scanEnd,
                                         wc_HSE_TicketLock_t* tl,
-                                        wc_HSE_AbandonedSlot_t* reclaimedOut);
+                                        int8_t* reclaimedChOut);
 static int    wc_HSE_AcquirePooledSlot(uint8_t muInstance, int isChannel,
                                        int8_t scanStart, int8_t scanEnd,
                                        int8_t* outSlot);
@@ -362,7 +362,7 @@ static int wc_HSE_LockOrBarrier(uint8_t muInstance)
 
 static void wc_HSE_ReclaimChannel(uint8_t mu, int8_t ch)
 {
-    wc_HSE_AbandonedSlot_t reclaimed;
+    int8_t reclaimedCh = WC_HSE_CHANNEL_NONE;
 
     if (WC_HSE_MU_LOCK_FAILED(mu)) {
         return;
@@ -372,9 +372,8 @@ static void wc_HSE_ReclaimChannel(uint8_t mu, int8_t ch)
         return;
     }
 
-    reclaimed.active = WC_HSE_SLOT_INACTIVE;
-    (void)wc_HSE_TryReclaimAbandoned(mu, ch, &reclaimed, WC_HSE_RECLAIM_ONLY);
-    if (!reclaimed.active) {
+    (void)wc_HSE_TryReclaimAbandoned(mu, ch, &reclaimedCh, WC_HSE_RECLAIM_ONLY);
+    if (reclaimedCh < 0) {
         WC_HSE_MU_UNLOCK(mu);
         return;
     }
@@ -384,7 +383,7 @@ static void wc_HSE_ReclaimChannel(uint8_t mu, int8_t ch)
     WC_HSE_CHANNEL_CLAIM(mu, ch) = WC_HSE_SLOT_ACTIVE;
     WC_HSE_MU_UNLOCK(mu);
 
-    wc_HSE_FreeReclaimed(&reclaimed);
+    wc_HSE_FreeReclaimed(mu, reclaimedCh);
     wc_MU_ReleaseChannel(mu, ch);
     return;
 }
@@ -474,7 +473,7 @@ static int wc_HSE_WaitForTicketTurn(uint8_t muInstance,
  * then advances now_serving. */
 static int8_t wc_HSE_TryClaimSlotLocked(
     uint8_t muInstance, int isChannel, int8_t scanStart, int8_t scanEnd,
-    wc_HSE_TicketLock_t* tl, wc_HSE_AbandonedSlot_t* reclaimedOut)
+    wc_HSE_TicketLock_t* tl, int8_t* reclaimedChOut)
 {
     volatile uint8_t* claims;
     int8_t            span  = WC_HSE_SCAN_SPAN(scanStart, scanEnd);
@@ -483,7 +482,7 @@ static int8_t wc_HSE_TryClaimSlotLocked(
     int8_t            i;
     int8_t            slot;
 
-    reclaimedOut->active = WC_HSE_SLOT_INACTIVE;
+    *reclaimedChOut = WC_HSE_CHANNEL_NONE;
     if (isChannel) {
         claims = s_channel_claims[muInstance].claims;
     }
@@ -494,7 +493,7 @@ static int8_t wc_HSE_TryClaimSlotLocked(
     for (i = 0; i < span; i++) {
         slot = WC_HSE_RR_SLOT(scanStart, start, i, span);
         if (!WC_HSE_SLOT_IS_READY(muInstance, isChannel, claims, slot,
-                                  reclaimedOut)) {
+                                  reclaimedChOut)) {
             continue;
         }
         claims[slot] = WC_HSE_SLOT_ACTIVE;
@@ -536,10 +535,10 @@ static int wc_HSE_AcquirePooledSlot(uint8_t muInstance, int isChannel,
                                     int8_t scanStart, int8_t scanEnd,
                                     int8_t* outSlot)
 {
-    wc_HSE_TicketLock_t*   tl;
-    wc_HSE_AbandonedSlot_t reclaimed;
+    wc_HSE_TicketLock_t* tl;
     uint32_t waitCount;
     int8_t   slot;
+    int8_t   reclaimedCh;
     int      haveLock = 1;
     int      locked;
     int      ret;
@@ -559,15 +558,18 @@ static int wc_HSE_AcquirePooledSlot(uint8_t muInstance, int isChannel,
     /* Head of queue (mutex held on entry): claim a free slot and retire our
      * ticket within the remaining timeout budget. */
     do {
-        slot = -1;
+        slot        = -1;
+        reclaimedCh = WC_HSE_CHANNEL_NONE;
         if (haveLock || WC_HSE_MU_LOCK_OK(muInstance)) {
             haveLock = 0;
             slot = wc_HSE_TryClaimSlotLocked(muInstance, isChannel, scanStart,
-                                             scanEnd, tl, &reclaimed);
+                                             scanEnd, tl, &reclaimedCh);
             WC_HSE_MU_UNLOCK(muInstance);
         }
         if (slot >= 0) {
-            wc_HSE_FreeReclaimed(&reclaimed);
+            if (reclaimedCh >= 0) {
+                wc_HSE_FreeReclaimed(muInstance, reclaimedCh);
+            }
             *outSlot = slot;
             return 0;
         }

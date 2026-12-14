@@ -137,6 +137,21 @@ static const wc_HSE_MuIrqMap_t s_muIrqs[WC_HSE_NUM_MU_INSTANCES] = {
 #endif /* !WC_HSE_NO_DFLASH_WAIT */
 
 static volatile unsigned int s_hseInitialized = 0U;
+
+/* Per-(MU, channel) quarantine record for timed-out requests whose DMA
+ * descriptor and bounce/attribute buffer may still be owned by HSE until
+ * the late response is drained in wc_MU_AcquireChannel(). */
+typedef struct {
+    volatile wc_hseSrvDescriptor_t* desc;
+    uint8_t*    buf;
+    uint32_t    bufOrigSize;
+    void*       heap;
+    const void* userBuf;
+    uint8_t*    userWipe;
+    uint32_t    userWipeLen;
+    uint8_t     active;
+} wc_HSE_AbandonedSlot_t;
+
 static wc_HSE_AbandonedSlot_t
     s_abandoned[WC_HSE_NUM_MU_INSTANCES][WC_HSE_MU_NUM_CHANNELS];
 
@@ -251,12 +266,12 @@ int wc_HSE_ValidateChannelAcquire(uint8_t muInstance, int8_t requestedCh,
 }
 
 /* Drain/reclaim a timed-out channel (caller holds CryptHwMutex or s_mu_mutex).
- * Moves parked pointers to *reclaimedOut for deferred free outside the mutex.
+ * Marks the static slot WC_HSE_SLOT_RECLAIMING and stores channel in
+ * *reclaimedChOut for deferred free outside the mutex (zero stack copy).
  * When not quarantined, checks wc_MU_IsChannelClean if checkClean != 0, else
  * returns 1. Returns 1 if usable/reclaimed, 0 if still busy. */
 int wc_HSE_TryReclaimAbandoned(uint8_t muInstance, int8_t channel,
-                               wc_HSE_AbandonedSlot_t* reclaimedOut,
-                               int checkClean)
+                               int8_t* reclaimedChOut, int checkClean)
 {
     wc_HSE_AbandonedSlot_t* slot = &s_abandoned[muInstance][channel];
     uint32_t muBase;
@@ -282,30 +297,33 @@ int wc_HSE_TryReclaimAbandoned(uint8_t muInstance, int8_t channel,
         return 0;
     }
 
-    *reclaimedOut = *slot;
-    slot->active  = WC_HSE_SLOT_RECLAIMING;
+    slot->active    = WC_HSE_SLOT_RECLAIMING;
+    *reclaimedChOut = channel;
     return 1;
 }
 
-void wc_HSE_FreeReclaimed(wc_HSE_AbandonedSlot_t* slot)
+void wc_HSE_FreeReclaimed(uint8_t muInstance, int8_t reclaimedCh)
 {
+    wc_HSE_AbandonedSlot_t* slot;
     int locked;
 
-    if (!slot->active) {
+    if (muInstance >= WC_HSE_NUM_MU_INSTANCES || reclaimedCh < 0 ||
+        (uint8_t)reclaimedCh >= WC_HSE_MU_NUM_CHANNELS) {
         return;
     }
+    /* Slot is in WC_HSE_SLOT_RECLAIMING: no other writer can touch it until we
+     * zero it under s_mu_mutex below; concurrent ptr-quarantine queries only
+     * read it while active != 0. */
+    slot = &s_abandoned[muInstance][reclaimedCh];
     wc_HSE_Cleanup_ex(slot->desc, slot->heap);
     wc_HSE_DmaFree(slot->buf, slot->bufOrigSize, slot->heap);
     if (slot->userWipeLen > 0U) {
-        WC_HSE_CACHE_INVALIDATE(slot->userWipe, slot->userWipeLen);
         wc_ForceZero(slot->userWipe, slot->userWipeLen);
         WC_HSE_CACHE_CLEAN(slot->userWipe, slot->userWipeLen);
     }
-    locked = WC_HSE_LOCK_MU_IF_INIT(slot->mu);
-    wc_ForceZero(&s_abandoned[slot->mu][slot->ch],
-                 sizeof(s_abandoned[slot->mu][slot->ch]));
-    WC_HSE_UNLOCK_MU(slot->mu, locked);
+    locked = WC_HSE_LOCK_MU_IF_INIT(muInstance);
     wc_ForceZero(slot, sizeof(*slot));
+    WC_HSE_UNLOCK_MU(muInstance, locked);
     return;
 }
 
@@ -337,8 +355,6 @@ void wc_HSE_AbandonChannelUser_ex(uint8_t muInstance, int8_t channel,
         slot->userBuf     = userBuf;
         slot->userWipe    = userWipe;
         slot->userWipeLen = userWipeLen;
-        slot->mu          = muInstance;
-        slot->ch          = channel;
         WC_HSE_MEMORY_BARRIER();
         slot->active      = WC_HSE_SLOT_ACTIVE;
     }
@@ -735,15 +751,16 @@ static void wc_HSE_ReclaimAllPostDeInit(void)
     uint32_t i;
 
     for (i = 0; i < WC_HSE_TOTAL_CHANNELS; i++) {
-        wc_HSE_AbandonedSlot_t reclaimed;
+        int8_t   reclaimedCh = WC_HSE_CHANNEL_NONE;
         uint32_t primask;
 
-        reclaimed.active = WC_HSE_SLOT_INACTIVE;
         WC_HSE_IRQ_SAVE_DISABLE(primask);
         (void)wc_HSE_TryReclaimAbandoned(WC_HSE_SLOT_MU(i), WC_HSE_SLOT_CH(i),
-                                         &reclaimed, WC_HSE_RECLAIM_ONLY);
+                                         &reclaimedCh, WC_HSE_RECLAIM_ONLY);
         WC_HSE_IRQ_RESTORE(primask);
-        wc_HSE_FreeReclaimed(&reclaimed);
+        if (reclaimedCh >= 0) {
+            wc_HSE_FreeReclaimed(WC_HSE_SLOT_MU(i), reclaimedCh);
+        }
     }
     return;
 }

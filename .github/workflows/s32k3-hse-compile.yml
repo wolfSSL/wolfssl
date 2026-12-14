@@ -17,6 +17,8 @@ on:
     paths:
       - 'wolfcrypt/src/**'
       - 'wolfssl/wolfcrypt/**'
+      - 'wolfcrypt/test/test.c'
+      - 'wolfcrypt/benchmark/benchmark.c'
       - '.github/workflows/s32k3-hse-compile.yml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -24,6 +26,8 @@ on:
     paths:
       - 'wolfcrypt/src/**'
       - 'wolfssl/wolfcrypt/**'
+      - 'wolfcrypt/test/test.c'
+      - 'wolfcrypt/benchmark/benchmark.c'
       - '.github/workflows/s32k3-hse-compile.yml'
   workflow_dispatch:
 
@@ -381,6 +385,7 @@ jobs:
           #define WOLFSSL_S32K3_TRNG
           #define WOLFSSL_S32K3_RNG_DIRECT
           #define WC_HSE_RNG_DIRECT_ZERO_COPY
+          #define WC_HSE_NO_ALLOC
           #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
           #define WC_HSE_DMA_REACHABLE_END 0x20444000U
           #define WC_HSE_STATIC_BOUNCE_SIZE 128U'

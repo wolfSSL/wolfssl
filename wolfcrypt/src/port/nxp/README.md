@@ -1197,9 +1197,10 @@ DMA-window validation, and D-flash interlocks) plus hardware RNG/SEED offload:
   (fastest, prediction resistance disabled).
 - **`WC_ALGO_TYPE_RNG` (opt-in):** Define `WOLFSSL_S32K3_RNG_DIRECT` to route
   `wc_RNG_GenerateBlock()` directly to HSE instead of wolfSSL's Hash-DRBG.
-- **Per-tuple runtime selection:** Registering the umbrella device also
-  registers six child devIds covering all `{DRG3, DRG4, PTG3} x {MU0, MU1}`
-  combinations so callers can pick an RNG class and MU instance per `WC_RNG`.
+- **Per-tuple runtime selection (opt-in):** With `WOLFSSL_S32K3_RNG_MULTI_DEVID`
+  defined, registering the umbrella device also registers three child devIds
+  per configured MU (up to six across `{DRG3, DRG4, PTG3} x {MU0, MU1}`) so
+  callers can pick an RNG class and MU instance per `WC_RNG`.
 
 ### Building and required NXP headers
 
@@ -1516,7 +1517,8 @@ channel-saturation test counters under `WC_HSE_PUBLIC`.
   (`wc_S32K3_CryptoCb_UnRegisterDevice()` also runs a best-effort reclaim
   sweep). Any non-NULL `heap` hint passed to RNG/HAL functions must remain valid
   until quarantined channels are reclaimed. CryptoCB `WC_ALGO_TYPE_SEED`,
-  CryptoCB `WC_ALGO_TYPE_RNG`, and all non-zero-copy RNG paths DMA exclusively
+  CryptoCB `WC_ALGO_TYPE_RNG` (unless `WC_HSE_RNG_DIRECT_ZERO_COPY` is
+  explicitly enabled), and all non-zero-copy RNG paths DMA exclusively
   into port-owned quarantined bounce buffers (heap or, under `WC_HSE_NO_ALLOC`,
   static per-channel `WC_HSE_NC_ATTR`) so timeouts never leave late HSE DMA
   writing into caller-owned memory. Call `wc_HSE_ReclaimAbandoned()` (declared
