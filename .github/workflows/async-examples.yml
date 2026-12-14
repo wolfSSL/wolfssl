@@ -208,6 +208,8 @@ jobs:
             cppflags: ''
           - extra: '--enable-dtls --enable-dtls13'
             cppflags: '-DWOLFSSL_RW_THREADED'
+          - extra: '--enable-dtls --enable-dtls13 --enable-opensslextra'
+            cppflags: ''
     name: Crypto-cb async poll completion ${{ matrix.extra }} ${{ matrix.cppflags }}
     steps:
       - uses: actions/checkout@v5

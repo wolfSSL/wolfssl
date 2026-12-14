@@ -33469,8 +33469,8 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             outputSz = wolfssl_local_GetRecordSize(ssl, (word32)buffSz, 1);
             /* A write is one record here, so the negotiated max fragment
              * length and the send cap are handled like the MTU. */
-            if (outputSz > mtu ||
-                    buffSz > wolfssl_local_GetMaxSendFragSize(ssl)) {
+            if (!resume && (outputSz > mtu ||
+                    buffSz > wolfssl_local_GetMaxSendFragSize(ssl))) {
 #if defined(WOLFSSL_NO_DTLS_SIZE_CHECK)
                 /* split instead of error out */
                 buffSz = min(buffSz, wolfssl_local_GetMaxPlaintextSize(ssl));
@@ -33487,7 +33487,8 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #endif /* WOLFSSL_DTLS */
         {
             int maxFrag = wolfssl_local_GetMaxPlaintextSize(ssl);
-            if (maxFrag > 0)
+            /* A limit lowered since applies from the next record. */
+            if ((maxFrag > 0) && !resume)
                 buffSz = min((word32)buffSz, (word32)maxFrag);
             /* No MTU to respect here, so the record is simply allocated big
              * enough for deflate's worst case.  Without the allowance an

@@ -1964,6 +1964,46 @@ static int test_async_tls_read_done_write(method_provider method_c,
     return EXPECT_RESULT();
 }
 
+#ifdef OPENSSL_EXTRA
+/* A record suspended on its encrypt resumes at the size it was built after the
+ * send fragment limit is lowered: no part of the write goes out twice. */
+static int test_async_tls_resume_lower_frag(method_provider method_c,
+    method_provider method_s, const char* ciphers)
+{
+    EXPECT_DECLS;
+    TestAsyncPair p;
+    byte msg[1000];
+    byte buf[1000];
+    int ret;
+    int i;
+
+    for (i = 0; i < (int)sizeof(msg); i++)
+        msg[i] = (byte)i;
+    ret = test_async_pair_new(&p, method_c, method_s, ciphers, 0);
+    if (ret != TEST_SKIPPED) {
+        ExpectIntEQ(ret, TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(p.ssl_c, msg, (int)sizeof(msg)),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(wolfSSL_set_max_send_fragment(p.ssl_c, 512),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_async_write_all(p.ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+
+        ExpectIntEQ(wolfSSL_read(p.ssl_s, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(p.ssl_s, buf, (int)sizeof(buf)),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_s,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), WOLFSSL_ERROR_WANT_READ);
+    }
+    test_async_pair_free(&p);
+    return EXPECT_RESULT();
+}
+#endif /* OPENSSL_EXTRA */
 
 #endif /* TEST_ASYNC_TLS */
 
@@ -2029,6 +2069,22 @@ int test_wc_CryptoCb_AsyncPollTlsSuspendedRecord(void)
 #endif
     ExpectIntNE(test_async_tls_read_done_write(wolfTLSv1_3_client_method,
         wolfTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
+#ifdef OPENSSL_EXTRA
+    ExpectIntNE(test_async_tls_resume_lower_frag(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntNE(test_async_tls_resume_lower_frag(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, TEST_ASYNC_TLS12_GCM), TEST_FAIL);
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+    ExpectIntNE(test_async_tls_resume_lower_frag(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, TEST_ASYNC_TLS12_GCM), TEST_FAIL);
+#endif
+#ifdef WOLFSSL_DTLS13
+    ExpectIntNE(test_async_tls_resume_lower_frag(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
+#endif
+#endif
 #endif
     return EXPECT_RESULT();
 }
