@@ -2005,6 +2005,52 @@ static int test_async_tls_resume_lower_frag(method_provider method_c,
 }
 #endif /* OPENSSL_EXTRA */
 
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+/* A DTLS 1.2 timeout while a write record is suspended is not an error and
+ * sends nothing over the record: the flight waits for a later timeout. */
+static int test_async_dtls12_suspended_timeout(void)
+{
+    EXPECT_DECLS;
+    TestAsyncPair p;
+    byte msg[300];
+    byte buf[300];
+    int cLen = 0;
+    int ret;
+    int i;
+
+    for (i = 0; i < (int)sizeof(msg); i++)
+        msg[i] = (byte)i;
+    ret = test_async_pair_new(&p, wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, TEST_ASYNC_TLS12_GCM, 1);
+    if (ret != TEST_SKIPPED) {
+        ExpectIntEQ(ret, TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(p.ssl_s, msg, (int)sizeof(msg)),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_s,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        cLen = p.io.c_len;
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(p.ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(p.io.c_len, cLen);
+        /* Nor does one asked for while a handshake, as in a renegotiation,
+         * is not done. */
+        if (p.ssl_s != NULL)
+            p.ssl_s->options.handShakeDone = 0;
+        ExpectIntEQ(wolfSSL_dtls_retransmit(p.ssl_s), WOLFSSL_SUCCESS);
+        if (p.ssl_s != NULL)
+            p.ssl_s->options.handShakeDone = 1;
+        ExpectIntEQ(p.io.c_len, cLen);
+
+        ExpectIntEQ(test_async_write_all(p.ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(p.ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+    }
+    test_async_pair_free(&p);
+    return EXPECT_RESULT();
+}
+#endif /* WOLFSSL_DTLS && !WOLFSSL_NO_TLS12 */
 #endif /* TEST_ASYNC_TLS */
 
 /* A write suspended on a pending record encrypt resumes that record as built:
@@ -2084,6 +2130,9 @@ int test_wc_CryptoCb_AsyncPollTlsSuspendedRecord(void)
     ExpectIntNE(test_async_tls_resume_lower_frag(wolfDTLSv1_3_client_method,
         wolfDTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
 #endif
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+    ExpectIntNE(test_async_dtls12_suspended_timeout(), TEST_FAIL);
 #endif
 #endif
     return EXPECT_RESULT();

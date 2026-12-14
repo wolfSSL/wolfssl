@@ -1421,8 +1421,10 @@ int wolfSSL_dtls_got_timeout(WOLFSSL* ssl)
     }
 #endif /* WOLFSSL_DTLS13 */
 
-    /* Do we have any 1.2 messages stored? */
-    if (ssl->dtls_tx_msg_list != NULL || ssl->dtls_tx_msg != NULL) {
+    /* Do we have any 1.2 messages stored? None can go out before a suspended
+     * write record: wait for the next timeout, as DTLS 1.3 does. */
+    if (!AsyncRecordSuspended(ssl) &&
+            (ssl->dtls_tx_msg_list != NULL || ssl->dtls_tx_msg != NULL)) {
         if (DtlsMsgPoolTimeout(ssl) < 0){
             ssl->error = SOCKET_ERROR_E;
             WOLFSSL_ERROR(ssl->error);
@@ -1456,7 +1458,7 @@ int wolfSSL_dtls_retransmit(WOLFSSL* ssl)
     if (ssl == NULL)
         return WOLFSSL_FATAL_ERROR;
 
-    if (!ssl->options.handShakeDone) {
+    if (!ssl->options.handShakeDone && !AsyncRecordSuspended(ssl)) {
         int result;
 #ifdef WOLFSSL_DTLS13
         if (IsAtLeastTLSv1_3(ssl->version))
