@@ -37384,6 +37384,28 @@ WC_OMIT_FRAME_POINTER static int sp_256_mod_mul_norm_8(sp_digit* r,
         "SBCS	r7, r7, #0\n\t"
         "SBCS	r8, r8, r9\n\t"
         "SBC	r11, r11, r12\n\t"
+        /* Subtract modulus when result >= modulus */
+        "MVN	r10, #0\n\t"
+        "SUBS	r9, r2, r10\n\t"
+        "SBCS	r9, r3, r10\n\t"
+        "SBCS	r9, r4, r10\n\t"
+        "SBCS	r9, r5, #0\n\t"
+        "SBCS	r9, r6, #0\n\t"
+        "SBCS	r9, r7, #0\n\t"
+        "SBCS	r9, r8, #1\n\t"
+        "SBCS	r9, r11, r10\n\t"
+        /* Mask: all ones when no borrow (result >= modulus) */
+        "SBC	r12, r12, r12\n\t"
+        "MVN	r12, r12\n\t"
+        "LSR	r9, r12, #31\n\t"
+        "SUBS	r2, r2, r12\n\t"
+        "SBCS	r3, r3, r12\n\t"
+        "SBCS	r4, r4, r12\n\t"
+        "SBCS	r5, r5, #0\n\t"
+        "SBCS	r6, r6, #0\n\t"
+        "SBCS	r7, r7, #0\n\t"
+        "SBCS	r8, r8, r9\n\t"
+        "SBC	r11, r11, r12\n\t"
         /* Store result */
         "STM	r0, {r2, r3, r4, r5, r6, r7, r8, r11}\n\t"
         "MOV	r0, #0\n\t"
@@ -50058,6 +50080,43 @@ static int sp_384_mod_mul_norm_12(sp_digit* r, const sp_digit* a, const sp_digit
         t[1] -= o;
         t[3] += o;
         t[4] += o;
+        t[1] += t[0] >> 32; t[0] &= 0xffffffff;
+        t[2] += t[1] >> 32; t[1] &= 0xffffffff;
+        t[3] += t[2] >> 32; t[2] &= 0xffffffff;
+        t[4] += t[3] >> 32; t[3] &= 0xffffffff;
+        t[5] += t[4] >> 32; t[4] &= 0xffffffff;
+        t[6] += t[5] >> 32; t[5] &= 0xffffffff;
+        t[7] += t[6] >> 32; t[6] &= 0xffffffff;
+        t[8] += t[7] >> 32; t[7] &= 0xffffffff;
+        t[9] += t[8] >> 32; t[8] &= 0xffffffff;
+        t[10] += t[9] >> 32; t[9] &= 0xffffffff;
+        t[11] += t[10] >> 32; t[10] &= 0xffffffff;
+
+        /* Subtract modulus when t >= m (t < 2^384 < 2 * m). */
+        o = (t[0] - 0xffffffff) >> 32;
+        o = (t[1] + o) >> 32;
+        o = (t[2] + o) >> 32;
+        o = (t[3] - 0xffffffff + o) >> 32;
+        o = (t[4] - 0xfffffffe + o) >> 32;
+        o = (t[5] - 0xffffffff + o) >> 32;
+        o = (t[6] - 0xffffffff + o) >> 32;
+        o = (t[7] - 0xffffffff + o) >> 32;
+        o = (t[8] - 0xffffffff + o) >> 32;
+        o = (t[9] - 0xffffffff + o) >> 32;
+        o = (t[10] - 0xffffffff + o) >> 32;
+        o = (t[11] - 0xffffffff + o) >> 32;
+        /* o is -1 when t < m and 0 otherwise. */
+        o = ~o;
+        t[0] -= o & 0xffffffff;
+        t[3] -= o & 0xffffffff;
+        t[4] -= o & 0xfffffffe;
+        t[5] -= o & 0xffffffff;
+        t[6] -= o & 0xffffffff;
+        t[7] -= o & 0xffffffff;
+        t[8] -= o & 0xffffffff;
+        t[9] -= o & 0xffffffff;
+        t[10] -= o & 0xffffffff;
+        t[11] -= o & 0xffffffff;
         t[1] += t[0] >> 32; t[0] &= 0xffffffff;
         t[2] += t[1] >> 32; t[1] &= 0xffffffff;
         t[3] += t[2] >> 32; t[2] &= 0xffffffff;

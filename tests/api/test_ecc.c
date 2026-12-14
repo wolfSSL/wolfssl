@@ -1792,6 +1792,263 @@ int test_wc_ecc_shared_secret_p521_carry(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_shared_secret_p521_carry */
 
+/* Curves the unreduced Montgomery form tests can run on: built in and, with
+ * WOLFSSL_SP_MATH, supported by the SP code. */
+#if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 256) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)))
+    #define TEST_ECC_UNREDUCED_NORM_256
+#endif
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    #define TEST_ECC_UNREDUCED_NORM_384
+#endif
+
+/* Testing wc_ecc_shared_secret() with valid peer points whose y ordinate,
+ * once converted to Montgomery form by the SP code, was left as t + p rather
+ * than t. Point negation (p - y) and doubling then gave wrong results and a
+ * wrong shared secret was returned with success. */
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(NO_ECC_SECP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
+    (defined(TEST_ECC_UNREDUCED_NORM_256) || \
+     defined(TEST_ECC_UNREDUCED_NORM_384))
+struct ecc_unreduced_norm_case {
+    int         curveId;
+    const char* peerX;
+    const char* peerY;
+    const char* qx;
+    const char* qy;
+    const char* d;
+    const byte* secret;
+    word32      secretSz;
+};
+
+static int ecc_shared_secret_unreduced_norm(WC_RNG* rng,
+    const struct ecc_unreduced_norm_case* c)
+{
+    EXPECT_DECLS;
+    ecc_key key;
+    ecc_key peer;
+    byte    secret[MAX_ECC_BYTES];
+    word32  secretSz = (word32)sizeof(secret);
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&peer, 0, sizeof(peer));
+
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_init(&peer), 0);
+    ExpectIntEQ(wc_ecc_import_raw_ex(&key, c->qx, c->qy, c->d, c->curveId),
+        0);
+#ifdef ECC_TIMING_RESISTANT
+    ExpectIntEQ(wc_ecc_set_rng(&key, rng), 0);
+#else
+    (void)rng;
+#endif
+    ExpectIntEQ(wc_ecc_import_raw_ex(&peer, c->peerX, c->peerY, NULL,
+        c->curveId), 0);
+    ExpectIntEQ(wc_ecc_shared_secret(&key, &peer, secret, &secretSz), 0);
+    ExpectIntEQ(secretSz, c->secretSz);
+    ExpectBufEQ(secret, c->secret, c->secretSz);
+
+    wc_ecc_free(&peer);
+    wc_ecc_free(&key);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_wc_ecc_shared_secret_unreduced_norm(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(NO_ECC_SECP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
+    (defined(TEST_ECC_UNREDUCED_NORM_256) || \
+     defined(TEST_ECC_UNREDUCED_NORM_384))
+#ifdef TEST_ECC_UNREDUCED_NORM_256
+    static const byte secretcase2[] = {
+        0xf2, 0xfd, 0x3e, 0x68, 0x01, 0xb2, 0x85, 0x6e, 0xaa, 0x3a, 0x15, 0xbe,
+        0xec, 0xae, 0xa3, 0xd7, 0x53, 0x28, 0x20, 0x65, 0x6b, 0x25, 0x25, 0xb9,
+        0xd3, 0x59, 0xce, 0xd5, 0x36, 0x30, 0xb0, 0x1b
+    };
+#endif
+#ifdef TEST_ECC_UNREDUCED_NORM_384
+    static const byte secretcase1[] = {
+        0x23, 0x76, 0xb7, 0xff, 0x17, 0xb4, 0x98, 0x09, 0xd1, 0x9e, 0x72, 0xeb,
+        0x58, 0xcc, 0x7d, 0xb9, 0xe0, 0xba, 0xb0, 0xd5, 0xf7, 0x8e, 0xfc, 0xbe,
+        0x0c, 0x9e, 0x02, 0x24, 0xa4, 0x45, 0xbc, 0xbe, 0xa3, 0xbb, 0x47, 0xf7,
+        0x41, 0x57, 0x8f, 0xa0, 0x25, 0x7e, 0x2b, 0x74, 0x0a, 0x55, 0x51, 0xbb
+    };
+    static const byte secretcase3[] = {
+        0xd5, 0xb0, 0xf4, 0xed, 0x15, 0x17, 0xee, 0x50, 0x6b, 0x86, 0x7d, 0x52,
+        0x91, 0x92, 0x8f, 0x91, 0x06, 0x1c, 0xb8, 0x8b, 0xa8, 0x32, 0x73, 0x50,
+        0xa7, 0xda, 0xd6, 0x74, 0x03, 0x0d, 0xd3, 0x54, 0x5d, 0xe4, 0x0d, 0xcd,
+        0x95, 0xe3, 0x5a, 0xa1, 0x27, 0x7f, 0x34, 0xe4, 0x2d, 0xe0, 0x78, 0xc3
+    };
+#endif
+    /* Peer point, our public key, our private key and x(d * peer). */
+    static const struct ecc_unreduced_norm_case cases[] = {
+#ifdef TEST_ECC_UNREDUCED_NORM_256
+        { ECC_SECP256R1,
+          "0ae642e2e9a376bd3acfe1f16bcb56e6f9e557eefff418453b01974ada5145c2",
+          "c48fba62ee8301d6fa962ddb1f37a09783a20bc982f8492bdb9f99cad2b8f43c",
+          "6a9501d85bf5dc802a1f28a08acc7d8fdf53c8af01a7cd3832a290825d8bdac1",
+          "ca640ad19347374381c6c6e44a3c56a3f8461b5c697a6f3530aff53d5f1ef1a3",
+          "3f", secretcase2, (word32)sizeof(secretcase2) },
+#endif
+#ifdef TEST_ECC_UNREDUCED_NORM_384
+        { ECC_SECP384R1,
+          "7f034242c639c93353a3943dbba217541b80ec9141909de10688ea66e3af5ee9"
+          "74496942ea3e5d8d91e4cff2a70ecfdf",
+          "18020fb11ccae2abd3208d9d96fa10136dcec2e74886e80a7b529a6b5b821868"
+          "6733fd097ec8b3493cae680da5018dfc",
+          "b1bf8e0438e51d73f2f8a6531f4cb505c2a79264f1359ebc3cd777f69d0b449f"
+          "b21cfd125b4a8e585379c698abac5088",
+          "7a506386d01aba848b7b3a8c91982680ebdc4317e79dfa77d0ec2093e8f80419"
+          "a3e20f294088055eaae1c6554debf300",
+          "3ade98ea", secretcase1, (word32)sizeof(secretcase1) },
+        { ECC_SECP384R1,
+          "87d64439e188c5c8cbf7823f7737aafa4dd946a202d7fa76b169bb45a2410e3a"
+          "353021235f19f6a447653c566e90a8ea",
+          "00105108001051080009ca380002728dfffd8d71fffbebbdfffcbc97fffe5e4b"
+          "ffefaef7ffe02ec9ffe6b59a0004e51c",
+          "b32e89eb942aab112cae508f5164ca6cac334769de358b333c968cfbb83c8f7b"
+          "941560583def5431afd574f7e008f8af",
+          "b1e3ae7166d9710324e2bf69603ffd5ba770fc48b73edc0679cddd7a04990095"
+          "35daedff59e74a1ac81abe0944e11e2c",
+          "3f", secretcase3, (word32)sizeof(secretcase3) },
+#endif
+    };
+    WC_RNG rng;
+    int    i;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    PRIVATE_KEY_UNLOCK();
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        ExpectIntEQ(ecc_shared_secret_unreduced_norm(&rng, &cases[i]),
+            TEST_SUCCESS);
+    }
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    PRIVATE_KEY_LOCK();
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_shared_secret_unreduced_norm */
+
+/* Testing wc_ecc_verify_hash() on P-384 with public keys whose y ordinate was
+ * left as t + p by the SP conversion to Montgomery form: a valid signature
+ * must verify and an invalid one must not. */
+int test_wc_ecc_verify_hash_unreduced_norm(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && !defined(NO_ASN) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(NO_ECC_SECP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
+    defined(TEST_ECC_UNREDUCED_NORM_384)
+    static const struct {
+        const char* qx;
+        const char* qy;
+        byte        r[48];
+        byte        s[48];
+        byte        hash[48];
+        int         valid;
+    } cases[] = {
+        { "2d549a2f958d13276bec0be0d7ff5f477ea2c3d376e552e1060edc63c378d5bc"
+          "3e7eab7bfc00ceeb0b50e977d09f2ea2",
+          "00000014000000140000000c00000002fffffffcfffffffafffffffbfffffffd"
+          "ffffffebffffffd8ffffffe100000006",
+          {
+            0xf0, 0x95, 0xb1, 0x98, 0x9a, 0x30, 0x6d, 0x4e, 0xb7, 0x51,
+            0xa1, 0xb8, 0x34, 0xc4, 0x79, 0x4e, 0xef, 0xa2, 0x4d, 0xd9,
+            0x99, 0xdc, 0xee, 0x68, 0x0f, 0x15, 0x46, 0x73, 0xf8, 0x42,
+            0x88, 0xb3, 0x50, 0x1a, 0xc4, 0x7c, 0xe4, 0x14, 0x9a, 0xce,
+            0x35, 0xf6, 0x3c, 0xf3, 0xb3, 0x5c, 0xe6, 0x9d
+          },
+          {
+            0x96, 0xdb, 0x23, 0x6d, 0x07, 0xfc, 0x05, 0x29, 0x76, 0x99,
+            0xee, 0x2b, 0x95, 0x81, 0x51, 0x88, 0xe9, 0xc1, 0xcb, 0x37,
+            0x56, 0x5f, 0x71, 0x64, 0x30, 0x5a, 0x69, 0xc3, 0xc2, 0x1d,
+            0x80, 0x64, 0xed, 0xa8, 0xeb, 0x7b, 0xba, 0xf5, 0x9a, 0x8c,
+            0x6e, 0x7e, 0xe8, 0x59, 0x7c, 0xc2, 0xad, 0xc4
+          },
+          {
+            0x58, 0xf1, 0x72, 0xaf, 0x7d, 0x8a, 0x5a, 0x54, 0xf2, 0x60,
+            0x34, 0x1b, 0xa5, 0x4d, 0x22, 0x4a, 0x61, 0xa0, 0xba, 0x93,
+            0x6e, 0xb5, 0xd9, 0x25, 0xe0, 0x83, 0xa7, 0xef, 0x5a, 0x10,
+            0x30, 0xb9, 0xec, 0x00, 0xd2, 0x77, 0x74, 0x62, 0xf4, 0x56,
+            0x28, 0xa7, 0xd3, 0xc0, 0xa3, 0xb2, 0x31, 0xde
+          },
+          1 },
+        { "ca3b9d9fc1086b32a5c65143d2dcc8b4c94f246b862a769d210701b8c76d3cd3"
+          "4c255e239c3aaf6a8f24b78b0ba335c7",
+          "000c2bc8000c2bc800074d780001d35dfffe2ca1fffcf50dfffd90d7fffec86b"
+          "fff3d437ffe84439ffed228a0003a6bc",
+          {
+            0xdd, 0xe9, 0xe4, 0x7d, 0x83, 0x68, 0xc3, 0x97, 0x45, 0x43,
+            0x6a, 0x7e, 0x9e, 0x17, 0x57, 0xe8, 0x49, 0x25, 0x5e, 0x07,
+            0x3e, 0xfb, 0x9b, 0xbc, 0x94, 0x6d, 0x0f, 0x47, 0x09, 0x58,
+            0x1d, 0xcf, 0x5e, 0x14, 0x68, 0x78, 0x54, 0x7c, 0x17, 0xb1,
+            0x64, 0x78, 0x80, 0x4b, 0xcc, 0xda, 0x66, 0xbd
+          },
+          {
+            0x55, 0xf0, 0x17, 0x8a, 0x8b, 0x1c, 0x28, 0x71, 0xaa, 0xdd,
+            0xe8, 0xd1, 0x90, 0xbd, 0xea, 0x1d, 0xd2, 0xb4, 0x0f, 0x02,
+            0x81, 0xb2, 0xef, 0xfa, 0x2f, 0x21, 0x5f, 0xe0, 0xe0, 0xdb,
+            0x92, 0x34, 0x67, 0xfe, 0xe5, 0xaf, 0x96, 0x48, 0x26, 0x87,
+            0x7b, 0x08, 0x64, 0x09, 0xee, 0x03, 0x79, 0xed
+          },
+          {
+            0x0e, 0x67, 0x62, 0xeb, 0x2f, 0xa5, 0x97, 0x24, 0xf2, 0x10,
+            0x3c, 0xe7, 0xbc, 0x77, 0xd0, 0xf7, 0xd5, 0xc9, 0x4f, 0xcd,
+            0xf1, 0x44, 0xa8, 0xb8, 0x6a, 0x45, 0x4c, 0xc7, 0x6f, 0x07,
+            0x0c, 0x6b, 0x3a, 0x1f, 0x4d, 0x85, 0x26, 0xcd, 0xd5, 0x8f,
+            0x61, 0xf0, 0xff, 0xcd, 0x01, 0x82, 0x42, 0xb8
+          },
+          0 },
+    };
+    ecc_key key;
+    byte    sig[ECC_MAX_SIG_SIZE];
+    word32  sigSz;
+    int     verified;
+    int     i;
+
+    for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_ecc_init(&key), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, cases[i].qx, cases[i].qy, NULL,
+            ECC_SECP384R1), 0);
+        sigSz = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_rs_raw_to_sig(cases[i].r, sizeof(cases[i].r),
+            cases[i].s, sizeof(cases[i].s), sig, &sigSz), 0);
+        verified = -1;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigSz, cases[i].hash,
+            sizeof(cases[i].hash), &verified, &key), 0);
+        ExpectIntEQ(verified, cases[i].valid);
+        wc_ecc_free(&key);
+    }
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_verify_hash_unreduced_norm */
+
 #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
     (defined(HAVE_ECC384) || defined(HAVE_ECC521) || \
      defined(HAVE_ALL_CURVES)) && \
