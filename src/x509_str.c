@@ -1207,15 +1207,18 @@ static int X509StoreCertPartialChainEnabled(WOLFSSL_X509_STORE_CTX* ctx)
  * @param [in]  ctx     X509 store context.
  * @param [in]  issuer  Untrusted intermediate, or the caller's anchor.
  * @param [in]  anchor  Whether issuer is in the caller's trusted stack.
- * @param [out] out     Signer to free. NULL when the manager's copy is usable.
+ * @param [out] out     Signer to free. NULL when the manager's copy is usable
+ *                      or issuer is no signer.
  * @return  0 on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
- * @return  Other negative value when the intermediate cannot be decoded.
+ * @return  Other negative value when issuer cannot be decoded as a CA or the
+ *          signer cannot be filled in.
  */
 static int X509StoreMakePathSigner(WOLFSSL_X509_STORE_CTX* ctx,
         WOLFSSL_X509* issuer, int anchor, Signer** out)
 {
     int ret = 0;
+    int isSigner = 1;
     byte side = ctx->sysCaSide;
     DerBuffer* der = NULL;
     Signer* s = NULL;
@@ -1233,13 +1236,13 @@ static int X509StoreMakePathSigner(WOLFSSL_X509_STORE_CTX* ctx,
     /* Stores the key and name, which a signer takes over. */
     ret = ParseCertEx(cert, CA_TYPE, NO_VERIFY, ctx->store->cm, NULL);
 #ifndef ALLOW_INVALID_CERTSIGN
-    /* Not a signer for AddCA() either. */
+    /* Not a signer for AddCA() either, which is no error. */
     if ((ret == 0) && cert->isCA && cert->extKeyUsageSet &&
             ((cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
-        ret = NOT_CA_ERROR;
+        isSigner = 0;
     }
 #endif
-    if ((ret == 0) && (anchor || !cert->selfIssued) &&
+    if ((ret == 0) && isSigner && (anchor || !cert->selfIssued) &&
             ((wolfSSL_local_CertManagerCaNoSides(ctx->store->cm, cert) &
                 side) != 0)) {
         ret = AllocDer(&der, issuer->derCert->length, CA_TYPE, ctx->heap);
@@ -1453,10 +1456,14 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             }
         #ifdef WOLFSSL_SYS_CA_CERTS
             /* The manager keeps the copy it holds, which may be limited. */
-            if ((X509StoreMakePathSigner(ctx, issuer,
+            if (X509StoreMakePathSigner(ctx, issuer,
                     (ctx->setTrustedSk != NULL) &&
                     X509StoreCertIsTrusted(ctx, issuer, origTrustedSk),
-                    &pathSigner) == 0) && (pathSigner != NULL)) {
+                    &pathSigner) != 0) {
+                ret = WOLFSSL_FATAL_ERROR;
+                goto exit;
+            }
+            if (pathSigner != NULL) {
                 pathSigner->next = ctx->extraCa;
                 ctx->extraCa = pathSigner;
             }

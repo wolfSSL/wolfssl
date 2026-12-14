@@ -7466,6 +7466,162 @@ int test_wolfSSL_sys_ca_x509_held_intermediate(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY)
+static int cm_oom_failAt = -1;
+static int cm_oom_count = 0;
+static int cm_oom_failed = 0;
+static int cm_oom_noIssuer = 0;
+static wolfSSL_Malloc_cb cm_oom_prev_malloc = NULL;
+static wolfSSL_Free_cb cm_oom_prev_free = NULL;
+static wolfSSL_Realloc_cb cm_oom_prev_realloc = NULL;
+
+/* Fail only the allocation numbered cm_oom_failAt. */
+static void* cm_oom_malloc(size_t size)
+{
+    int i = cm_oom_count++;
+
+    if (i == cm_oom_failAt) {
+        cm_oom_failed = 1;
+        return NULL;
+    }
+    if (cm_oom_prev_malloc != NULL)
+        return cm_oom_prev_malloc(size);
+    return malloc(size);
+}
+
+static void cm_oom_free(void* ptr)
+{
+    if (cm_oom_prev_free != NULL)
+        cm_oom_prev_free(ptr);
+    else
+        free(ptr);
+}
+
+static void* cm_oom_realloc(void* ptr, size_t size)
+{
+    int i = cm_oom_count++;
+
+    if (i == cm_oom_failAt) {
+        cm_oom_failed = 1;
+        return NULL;
+    }
+    if (cm_oom_prev_realloc != NULL)
+        return cm_oom_prev_realloc(ptr, size);
+    return realloc(ptr, size);
+}
+
+/* Waive every error, noting a missing issuer. */
+static int cm_oom_waive_cb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
+{
+    (void)ok;
+    if (wolfSSL_X509_STORE_CTX_get_error(ctx) ==
+            WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY) {
+        cm_oom_noIssuer = 1;
+    }
+    return 1;
+}
+#endif
+
+/* Running out of memory building the signer for an intermediate the store
+ * holds limited never passes as a missing issuer a verify callback waives. */
+int test_wolfSSL_sys_ca_x509_held_intermediate_oom(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY)
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* ctx = NULL;
+    WOLFSSL_X509* root = NULL;
+    WOLFSSL_X509* inter = NULL;
+    WOLFSSL_X509* leaf = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+    Signer* s;
+    int done = 0;
+    int failed = 0;
+    int ret;
+    int n;
+    int j;
+
+    ExpectNotNull(root = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/root-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(inter = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/intermediate1-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/server1-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    if ((store != NULL) && (root != NULL) && (inter != NULL)) {
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
+            inter->derCert->buffer, (long)inter->derCert->length,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        for (j = 0; j < CA_TABLE_SIZE; j++) {
+            for (s = store->cm->caTable[j]; s != NULL; s = s->next) {
+                WOLFSSL_ATOMIC_STORE(s->sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+            }
+        }
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
+            root->derCert->buffer, (long)root->derCert->length,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+
+    /* Fail each allocation the verify makes in turn, until one runs with
+     * none failed. */
+    for (n = 0; (n < 10000) && !done && !EXPECT_FAIL(); n++) {
+        ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
+        ExpectNotNull(untrusted = wolfSSL_sk_X509_new_null());
+        ExpectIntGT(wolfSSL_sk_X509_push(untrusted, inter), 0);
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, leaf, untrusted),
+            WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_X509_STORE_CTX_set_verify_cb(ctx, cm_oom_waive_cb);
+            ctx->sysCaSide = WOLFSSL_CA_CLIENT_SIDE;
+            (void)wolfSSL_GetAllocators(&cm_oom_prev_malloc,
+                &cm_oom_prev_free, &cm_oom_prev_realloc);
+            ExpectIntEQ(wolfSSL_SetAllocators(cm_oom_malloc, cm_oom_free,
+                cm_oom_realloc), 0);
+            cm_oom_count = 0;
+            cm_oom_failed = 0;
+            cm_oom_noIssuer = 0;
+            cm_oom_failAt = n;
+            ret = wolfSSL_X509_verify_cert(ctx);
+            cm_oom_failAt = -1;
+            (void)wolfSSL_SetAllocators(cm_oom_prev_malloc, cm_oom_prev_free,
+                cm_oom_prev_realloc);
+            if (cm_oom_failed) {
+                failed++;
+                ExpectFalse((ret == WOLFSSL_SUCCESS) && cm_oom_noIssuer);
+                if (EXPECT_FAIL()) {
+                    fprintf(stderr, "allocation: %d\n", n);
+                }
+            }
+            else {
+                ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+                ExpectIntEQ(cm_oom_noIssuer, 0);
+                done = 1;
+            }
+        }
+        wolfSSL_X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+        wolfSSL_sk_X509_free(untrusted);
+        untrusted = NULL;
+    }
+    ExpectIntEQ(done, 1);
+    ExpectIntGT(failed, 0);
+
+    wolfSSL_X509_STORE_free(store);
+    wolfSSL_X509_free(leaf);
+    wolfSSL_X509_free(inter);
+    wolfSSL_X509_free(root);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)
