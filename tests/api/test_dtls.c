@@ -11290,8 +11290,7 @@ static int test_dtls13_hrr_cookie_alloc_round(int failOn, int* accRet,
 
 /* The cookie-verify HMAC allocation fails while CH2 is processed, once at
  * the primary verify and once at the secondary verify. Each round drives
- * the (ret != 0 && ret != WC_NO_ERR_TRACE(HRR_COOKIE_ERROR)) row to its
- * only true partner:
+ * the allocation-failure return row to its only true partner:
  * the MAC-mismatch row (T,F) comes from the secret rotation itself and the
  * valid-cookie row (F,*) from test_tls13_hrr_cookie_handshake(), so
  * without these rounds neither operand of tls13.c:7889 nor of :7899 has an
