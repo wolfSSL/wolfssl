@@ -3490,9 +3490,16 @@ int test_ParseCert_pilot_name_attrs(void)
     XMEMCPY(der, certDer, sizeof(der));
     ExpectIntEQ(der[mboxIdx], 3);
     der[mboxIdx] = 18;
+    /* A bad attribute OID in the subject. The template parser names the
+     * subject. The original parser returns ASN_PARSE_E. */
     wc_InitDecodedCert(&cert, der, (word32)sizeof(der), NULL);
+#ifdef WOLFSSL_ASN_TEMPLATE
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
+        WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+#else
     ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
     wc_FreeDecodedCert(&cert);
 
 #if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \
