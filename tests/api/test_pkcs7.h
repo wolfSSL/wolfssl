@@ -121,6 +121,8 @@ int test_wc_PKCS7_VerifySignedData_ReusePausedVerify(void);
 int test_wc_PKCS7_VerifySignedData_CertSetOverflow(void);
 int test_wc_PKCS7_VerifySignedData_CertSetAttrCert(void);
 int test_wc_PKCS7_VerifySignedData_ConstructedContent(void);
+int test_wc_PKCS7_VerifySignedData_IndefSignerInfosTail(void);
+int test_wc_PKCS7_VerifySignedData_EmptyContentPtr(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutDetached(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutWithCerts(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutCallbackReturn(void);
@@ -213,6 +215,10 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
         test_wc_PKCS7_VerifySignedData_CertSetAttrCert),                    \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_ConstructedContent),                 \
+    TEST_DECL_GROUP("pkcs7_sd",                                             \
+        test_wc_PKCS7_VerifySignedData_IndefSignerInfosTail),               \
+    TEST_DECL_GROUP("pkcs7_sd",                                             \
+        test_wc_PKCS7_VerifySignedData_EmptyContentPtr),                    \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_StreamOutDetached),                  \
     TEST_DECL_GROUP("pkcs7_sd",                                             \

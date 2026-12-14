@@ -3278,11 +3278,7 @@ static int wc_PKCS7_BuildPureSigMessage(wc_PKCS7* pkcs7, const byte* attribs,
         *outAlloc = 1;
     }
     else {
-        /* No signed attributes: the signature is over the eContent directly,
-         * which must be present. ML-DSA and SLH-DSA "pure" Sign/Verify require
-         * a non-NULL message pointer (a zero-length eContent is still passed
-         * by pointer), so a missing eContent with no signed attributes is
-         * rejected here rather than failing later with the same error.
+        /* No signed attributes: signature is over the eContent directly
          *
          * Scope: the eContent is signed verbatim. Unlike the RSA/ECC digest
          * path (wc_PKCS7_SignedDataGetDigest), this does not strip the ASN.1
@@ -3290,11 +3286,18 @@ static int wc_PKCS7_BuildPureSigMessage(wc_PKCS7* pkcs7, const byte* attribs,
          * == 1). Only CMS (OCTET STRING) eContent is supported for the
          * ML-DSA/SLH-DSA no-signed-attributes path; the common RFC 9882 and
          * RFC 9814 case carries signed attributes and is unaffected. */
-        if (pkcs7->content == NULL) {
+        static const byte emptyMsg[1] = { 0 };
+
+        if (pkcs7->content != NULL) {
+            *outMsg   = pkcs7->content;
+            *outMsgSz = pkcs7->contentSz;
+        }
+        else if (pkcs7->contentSz > 0) {
             return BAD_FUNC_ARG;
         }
-        *outMsg = pkcs7->content;
-        *outMsgSz = pkcs7->contentSz;
+        else {
+            *outMsg = (byte*)(wc_ptr_t)emptyMsg;
+        }
     }
 
     return 0;
@@ -7850,6 +7853,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     byte   contentMismatch = 0; /* eContent does not match caller content */
 #endif
     int indefEndCnt = 0; /* enclosing indefinite wrappers to terminate */
+    word32 signerInfosEnd = 0; /* end of the signerInfos SET */
     word32 msgEnd = 0; /* end of the innermost definite-length item, 0 = none */
     byte* callerContent = NULL;
     byte  restoreContent = 1;
@@ -7912,23 +7916,23 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     }
 #endif
 
-#ifdef ASN_BER_TO_DER
-    if (pkcs7->state == WC_PKCS7_START && pkcs7->der != NULL)
-        wc_PKCS7_FreeDer(pkcs7, hashedFooter);
-#endif
-
     switch (pkcs7->state) {
         case WC_PKCS7_START:
-            /* per-message flag, clear any value left by a previous verify */
-            pkcs7->contentIsPkcs7Type = 0;
-            wc_PKCS7_DropVerifyContent(pkcs7, hashedFooter);
-            pkcs7->verifyCert   = NULL;
-            pkcs7->verifyCertSz = 0;
+            /* contentSz of 0 requires a NULL content pointer */
             if (pkcs7->content != NULL && pkcs7->contentSz == 0) {
                 restoreContent = 0; /* no content saved for cleanup yet */
                 ret = BAD_FUNC_ARG;
                 break;
             }
+        #ifdef ASN_BER_TO_DER
+            if (pkcs7->der != NULL)
+                wc_PKCS7_FreeDer(pkcs7, hashedFooter);
+        #endif
+            /* per-message flag, clear any value left by a previous verify */
+            pkcs7->contentIsPkcs7Type = 0;
+            wc_PKCS7_DropVerifyContent(pkcs7, hashedFooter);
+            pkcs7->verifyCert   = NULL;
+            pkcs7->verifyCertSz = 0;
         #ifdef NO_PKCS7_STREAM
             callerContent   = pkcs7->content;
             callerContentSz = pkcs7->contentSz;
@@ -7995,29 +7999,11 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkiMsg   = in = pkcs7->der;
                 inSz = pkcs7->derSz = len;
                 idx = 0;
-            #ifdef NO_PKCS7_STREAM
                 pkiMsgSz = len;
-            #else
-                wc_PKCS7_ResetStream(pkcs7);
-                if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
-                                MAX_SEQ_SZ + MAX_VERSION_SZ + MAX_SEQ_SZ +
-                                MAX_LENGTH_SZ + ASN_TAG_SZ + MAX_OID_SZ +
-                                MAX_SEQ_SZ, &pkiMsg, &idx)) != 0) {
-                    break;
-                }
-
-                pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length:
-                                                        inSz;
-
                 totalSz = pkiMsgSz;
                 if (hashedFooter) {
                     totalSz += pkiMsg2Sz + pkcs7->contentSz;
                 }
-
-                if ((ret = wc_PKCS7_SetMaxStream(pkcs7, in, len)) != 0) {
-                    break;
-                }
-            #endif
                 if (GetSequence_ex(pkiMsg, &idx, &length, pkiMsgSz,
                             NO_USER_CHECK) < 0)
                     return ASN_PARSE_E;
@@ -9435,6 +9421,9 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             contentSz = (int)pkcs7->stream->contentSz;
         #endif
 
+            /* note where the signerInfos SET ends (first signer only) */
+            signerInfosEnd = idx + (word32)length;
+
             ret = wc_PKCS7_ParseSignerInfo(pkcs7, pkiMsg2, pkiMsg2Sz, &idx,
                     degenerate, &signedAttrib, &signedAttribSz);
 
@@ -9509,17 +9498,20 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
         #ifndef NO_PKCS7_STREAM
             indefEndCnt = pkcs7->stream->stage7EndCnt;
         #endif
-            /* make sure that terminating zero's follow */
+            /* make sure that terminating zero's follow the signerInfos set */
             if ((ret == WC_NO_ERR_TRACE(PKCS7_SIGNEEDS_CHECK) || ret >= 0) &&
                     indefEndCnt > 0) {
                 word32 endSz = (word32)indefEndCnt * ASN_INDEF_END_SZ;
-                if (idx + endSz > pkiMsg2Sz) {
+                if (idx > signerInfosEnd) {
+                    ret = ASN_PARSE_E;
+                }
+                else if (signerInfosEnd + endSz > pkiMsg2Sz) {
                     ret = ASN_PARSE_E;
                 }
                 else {
                     word32 i;
                     for (i = 0; i < endSz; i++) {
-                        if (pkiMsg2[idx + i] != 0) {
+                        if (pkiMsg2[signerInfosEnd + i] != 0) {
                             ret = ASN_PARSE_E;
                             break;
                         }
