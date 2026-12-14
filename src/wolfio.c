@@ -291,6 +291,14 @@ int wolfSSL_BioReceive(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     return SslBioReceive(ssl, buf, sz, ctx);
 }
 
+/* Datagrams one receive has dropped, those from an invalid peer, and when the
+ * receive started. */
+typedef struct BioDgramDrops {
+    word32 start;
+    int    count;
+    int    invalidPeer;
+} BioDgramDrops;
+
 #if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(WOLFSSL_DTLS) && \
     defined(USE_WOLFSSL_IO)
 /* Datagrams a receive that does not wait drops before it gives WANT_READ back
@@ -307,29 +315,24 @@ static WOLFSSL_BIO* BioChainEnd(WOLFSSL_BIO* bio)
     return bio;
 }
 
-/* Count a datagram dropped by a receive through the datagram BIO biord ends in.
- * Returns whether to read on: past the limit, only a socket that waits for data
- * does, or one that cannot be asked whether it waits. */
-static int BioDgramDropped(WOLFSSL_BIO* biord, int* dropped)
+/* Whether a receive through biord does not wait for data. */
+static int BioDgramNonblock(WOLFSSL* ssl, WOLFSSL_BIO* biord)
 {
-    int ret = 1;
+    int ret = 0;
 #ifdef XFCNTL
     WOLFSSL_BIO* end;
     int flags;
 #endif
 
-    if (*dropped < BIO_DGRAM_MAX_DROPPED) {
-        (*dropped)++;
+    if ((ssl != NULL) && wolfSSL_dtls_get_using_nonblock(ssl)) {
+        ret = 1;
     }
 #ifdef XFCNTL
     else {
         end = BioChainEnd(biord);
-        if (end == NULL) {
-            ret = 0;
-        }
-        else {
+        if (end != NULL) {
             flags = XFCNTL(end->num.fd, F_GETFL, 0);
-            ret = (flags == -1) || ((flags & O_NONBLOCK) == 0);
+            ret = (flags != -1) && ((flags & O_NONBLOCK) != 0);
         }
     }
 #else
@@ -337,11 +340,69 @@ static int BioDgramDropped(WOLFSSL_BIO* biord, int* dropped)
 #endif
     return ret;
 }
+
+/* Count a datagram dropped by a receive through the datagram BIO biord ends in,
+ * from an invalid peer when invalidPeer. Returns 0 to read the next one, else
+ * WANT_READ past the limit or TIMEOUT once a handshake's retransmit is due. */
+static int BioDgramDropped(WOLFSSL* ssl, WOLFSSL_BIO* biord,
+    BioDgramDrops* drops, int invalidPeer)
+{
+    int ret = 0;
+    int hs = (ssl != NULL) && ssl->options.dtls &&
+        (ssl->options.handShakeState != HANDSHAKE_DONE);
+#ifndef NO_ASN_TIME
+    word32 timeout;
 #endif
 
-static int BioReceiveDropping(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr,
-    char* buf, int sz, int* dropped)
+#ifdef WOLFSSL_DTLS13
+    /* As in EmbedReceiveFrom(), a DTLS 1.3 flight waiting on its ACK too. */
+    if (!hs && (ssl != NULL) && ssl->options.dtls &&
+            IsAtLeastTLSv1_3(ssl->version)) {
+    #ifdef WOLFSSL_RW_THREADED
+        if (wc_LockMutex(&ssl->dtls13Rtx.mutex) != 0)
+            return WOLFSSL_CBIO_ERR_GENERAL;
+    #endif
+        hs = (ssl->dtls13Rtx.rtxRecords != NULL) ||
+            (ssl->dtls13FastTimeout && (ssl->dtls13Rtx.seenRecords != NULL));
+    #ifdef WOLFSSL_RW_THREADED
+        wc_UnLockMutex(&ssl->dtls13Rtx.mutex);
+    #endif
+    }
+#endif
+
+    if (drops->count < BIO_DGRAM_MAX_DROPPED) {
+        drops->count++;
+    }
+    else if (BioDgramNonblock(ssl, biord)) {
+        ret = WOLFSSL_CBIO_ERR_WANT_READ;
+    }
+    /* As in EmbedReceiveFrom(), they cannot hold off the retransmit timer. */
+    if ((ret == 0) && hs) {
+    #ifndef NO_ASN_TIME
+        timeout = (word32)wolfSSL_dtls_get_current_timeout(ssl);
+        if ((timeout != 0) && (LowResTimer() - drops->start >= timeout)) {
+            ret = WOLFSSL_CBIO_ERR_TIMEOUT;
+        }
+    #elif !defined(DTLS_RECEIVEFROM_NO_TIMEOUT_ON_INVALID_PEER)
+        if (invalidPeer &&
+                (++drops->invalidPeer > DTLS_RECEIVEFROM_MAX_INVALID_PEER)) {
+            ret = BioDgramNonblock(ssl, biord) ? WOLFSSL_CBIO_ERR_WANT_READ :
+                WOLFSSL_CBIO_ERR_TIMEOUT;
+        }
+    #endif
+    }
+    (void)invalidPeer;
+    return ret;
+}
+#endif
+
+static int BioReceiveDropping(WOLFSSL* ssl, WOLFSSL_BIO* biord,
+    WOLFSSL_BIO* biowr, char* buf, int sz, BioDgramDrops* drops)
 {
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(WOLFSSL_DTLS) && \
+    defined(USE_WOLFSSL_IO)
+    int ret;
+#endif
     int recvd = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
 
     WOLFSSL_ENTER("SslBioReceive");
@@ -358,12 +419,14 @@ static int BioReceiveDropping(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr,
      * EmbedReceiveFrom() does. */
     while ((recvd == 0) && biord->readEmpty) {
         WOLFSSL_MSG("Ignoring 0-length datagram");
-        if (!BioDgramDropped(biord, dropped))
-            return WOLFSSL_CBIO_ERR_WANT_READ;
+        ret = BioDgramDropped(ssl, biord, drops, 0);
+        if (ret != 0)
+            return ret;
         recvd = wolfSSL_BIO_read(biord, buf, sz);
     }
 #else
-    (void)dropped;
+    (void)ssl;
+    (void)drops;
 #endif
     if (recvd <= 0) {
         if (biowr != NULL &&
@@ -407,9 +470,10 @@ static int BioReceiveDropping(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr,
 int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
                        int sz)
 {
-    int dropped = 0;
+    BioDgramDrops drops;
 
-    return BioReceiveDropping(biord, biowr, buf, sz, &dropped);
+    XMEMSET(&drops, 0, sizeof(drops));
+    return BioReceiveDropping(NULL, biord, biowr, buf, sz, &drops);
 }
 
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_HAVE_BIO_ADDR) && \
@@ -611,11 +675,18 @@ int SslBioReceive(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     WOLFSSL_BIO* dgram = NULL;
     int ret;
 #endif
-    int dropped = 0;
+    BioDgramDrops drops;
 
     WOLFSSL_ENTER("SslBioReceive");
     (void)ctx;
-    recvd = BioReceiveDropping(ssl->biord, ssl->biowr, buf, sz, &dropped);
+    XMEMSET(&drops, 0, sizeof(drops));
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_HAVE_BIO_ADDR) && \
+    defined(USE_WOLFSSL_IO) && !defined(NO_ASN_TIME)
+    /* As in EmbedReceiveFrom(), time spent waiting counts from the start. */
+    if (ssl->options.dtls)
+        drops.start = LowResTimer();
+#endif
+    recvd = BioReceiveDropping(ssl, ssl->biord, ssl->biowr, buf, sz, &drops);
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_HAVE_BIO_ADDR) && \
     defined(USE_WOLFSSL_IO)
     /* A dropped datagram is followed by a read of the next one, as in
@@ -628,11 +699,13 @@ int SslBioReceive(WOLFSSL* ssl, char* buf, int sz, void* ctx)
                 recvd = ret;
             break;
         }
-        if (!BioDgramDropped(ssl->biord, &dropped)) {
-            recvd = WOLFSSL_CBIO_ERR_WANT_READ;
+        ret = BioDgramDropped(ssl, ssl->biord, &drops, 1);
+        if (ret != 0) {
+            recvd = ret;
             break;
         }
-        recvd = BioReceiveDropping(ssl->biord, ssl->biowr, buf, sz, &dropped);
+        recvd = BioReceiveDropping(ssl, ssl->biord, ssl->biowr, buf, sz,
+            &drops);
     }
 #endif
     return recvd;

@@ -33,6 +33,7 @@ int test_wolfSSL_BIO_connect(void);
 int test_wolfSSL_BIO_tls(void);
 int test_wolfSSL_BIO_datagram(void);
 int test_wolfSSL_BIO_datagram_empty(void);
+int test_wolfSSL_BIO_datagram_drop_timeout(void);
 int test_wolfSSL_BIO_datagram_cookie_peer(void);
 int test_wolfSSL_BIO_datagram_unix_peer(void);
 int test_wolfSSL_BIO_s_null(void);
@@ -89,6 +90,7 @@ int test_wolfSSL_BIO_get_new_index_threaded(void);
     TEST_DECL_GROUP("ossl_bio_tls", test_wolfSSL_BIO_tls),        \
     TEST_DECL_GROUP("ossl_bio_tls", test_wolfSSL_BIO_datagram),   \
     TEST_DECL_GROUP("ossl_bio_tls", test_wolfSSL_BIO_datagram_empty), \
+    TEST_DECL_GROUP("ossl_bio_tls", test_wolfSSL_BIO_datagram_drop_timeout), \
     TEST_DECL_GROUP("ossl_bio_tls", test_wolfSSL_BIO_datagram_cookie_peer), \
     TEST_DECL_GROUP("ossl_bio_tls", test_wolfSSL_BIO_datagram_unix_peer)
 

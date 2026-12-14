@@ -1128,6 +1128,23 @@ int test_wolfSSL_BIO_datagram_empty(void)
         tcp_set_blocking(&fdS);
 #endif
 
+    /* So does one the application runs as not waiting, whatever the socket. */
+    wolfSSL_dtls_set_using_nonblock(ssl_s, 1);
+    for (i = 0; i < 32; i++)
+        ExpectIntEQ(send(fdC, buf, 0, 0), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(test_bio_dgram_to_server(&test_ctx, bio), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, bufSz), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    for (i = 0; EXPECT_SUCCESS() && (i < 32); i++) {
+        if (wolfSSL_read(ssl_s, buf, bufSz) == (int)sizeof(msg))
+            break;
+    }
+    ExpectIntLT(i, 32);
+    ExpectBufEQ(buf, msg, sizeof(msg));
+    wolfSSL_dtls_set_using_nonblock(ssl_s, 0);
+
 #ifndef NO_SHA256
     /* A filter BIO in front of the datagram BIO passes it on the same. */
     ExpectNotNull(dgram = wolfSSL_BIO_new_dgram(fdS, 0 /* closeF */));
@@ -1184,6 +1201,279 @@ int test_wolfSSL_BIO_datagram_empty(void)
     if (fdS != SOCKET_INVALID)
         CloseSocket(fdS);
     XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_BIO_DGRAM_DTLS
+/* Whether a datagram waiting on bio starts with an epoch 0 ServerHello, as the
+ * server's flight sent again does. Reads every one waiting. */
+static int test_bio_dgram_got_server_hello(WOLFSSL_BIO* bio, char* buf,
+    int bufSz)
+{
+    int found = 0;
+    int n;
+
+    while ((n = wolfSSL_BIO_read(bio, buf, bufSz)) > 0) {
+        if ((n > DTLS_RECORD_HEADER_SZ) && (buf[0] == handshake) &&
+                (buf[3] == 0) && (buf[4] == 0) &&
+                (buf[DTLS_RECORD_HEADER_SZ] == server_hello)) {
+            found = 1;
+        }
+    }
+    return found;
+}
+
+/* LowResTimer() reads wc_Time(), which wc_SetTimeCb() drives, only where the
+ * platform has no timer of its own. */
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN) && !defined(USER_TICKS) && \
+    !defined(WOLFSSL_OPTEE) && (defined(TIME_OVERRIDES) || \
+    (!defined(USE_WINDOWS_API) && !defined(HAVE_RTP_SYS) && \
+    !defined(WOLFSSL_DEOS) && !defined(MICRIUM) && \
+    !defined(MICROCHIP_TCPIP_V5) && !defined(MICROCHIP_TCPIP) && \
+    !defined(FREESCALE_MQX) && !defined(FREESCALE_KSDK_MQX) && \
+    !defined(FREESCALE_FREE_RTOS) && !defined(FREESCALE_KSDK_FREERTOS) && \
+    !defined(FREERTOS) && !defined(FREESCALE_KSDK_BM) && \
+    !defined(WOLFSSL_CMSIS_RTOS) && !defined(WOLFSSL_CMSIS_RTOSv2) && \
+    !defined(WOLFSSL_TIRTOS) && !defined(WOLFSSL_XILINX) && \
+    !defined(WOLFSSL_UTASKER) && !defined(WOLFSSL_NUCLEUS_1_2) && \
+    !defined(WOLFSSL_ZEPHYR) && !defined(WOLFSSL_LINUXKM)))
+#define TEST_BIO_DGRAM_FAKE_CLOCK
+#endif
+
+#ifdef TEST_BIO_DGRAM_FAKE_CLOCK
+static time_t test_bio_dgram_now;
+
+/* A clock a second further on each time it is read. */
+static time_t test_bio_dgram_clock_cb(time_t* t)
+{
+    time_t now = test_bio_dgram_now++;
+
+    if (t != NULL)
+        *t = now;
+    return now;
+}
+#endif
+#ifdef NO_ASN_TIME
+#ifdef DTLS_RECEIVEFROM_MAX_INVALID_PEER
+#define TEST_BIO_DGRAM_MAX_INVALID DTLS_RECEIVEFROM_MAX_INVALID_PEER
+#else
+#define TEST_BIO_DGRAM_MAX_INVALID 10
+#endif
+#endif
+
+/* Datagrams a DTLS server drops through a datagram BIO during a handshake do
+ * not hold off its retransmit, as in EmbedReceiveFrom(): it is due once the
+ * timeout, if any, passes, or with no clock past a count of invalid peers. */
+static int test_bio_dgram_drop_timeout(method_provider method_c,
+    method_provider method_s)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    SOCKET_T fdS = SOCKET_INVALID, fdC = SOCKET_INVALID;
+    WOLFSSL_BIO_ADDR sinS, sinC;
+    WOLFSSL_BIO* bio = NULL;
+    char* buf = NULL;
+    const int bufSz = 4096;
+    int i;
+#if defined(TEST_BIO_DGRAM_FAKE_CLOCK) || \
+    (defined(NO_ASN_TIME) && !defined(WOLFSSL_PEER_ADDRESS_CHANGES))
+    int j;
+    int found;
+#endif
+#if defined(NO_ASN_TIME) && !defined(WOLFSSL_PEER_ADDRESS_CHANGES)
+    SOCKET_T fdX = SOCKET_INVALID;
+    WOLFSSL_BIO_ADDR sinX;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    StartTCP();
+
+    ExpectNotNull(buf = (char*)XMALLOC((size_t)bufSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(test_bio_dgram_socket(&fdS, &sinS, AF_INET), 0);
+    ExpectIntEQ(test_bio_dgram_socket(&fdC, &sinC, AF_INET), 0);
+    ExpectIntEQ(test_bio_dgram_peer(&bio, fdC, &sinS), 0);
+    ExpectIntEQ(test_bio_dgram_server(&ctx_s, &ssl_s, fdS, method_s), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        method_c, NULL), 0);
+
+    /* The cookie exchange, then the server's flight that waits on the
+     * client's. */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_bio_dgram_to_server(&test_ctx, bio), 0);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        if (i == 0) {
+            ExpectIntEQ(test_bio_dgram_to_client(&test_ctx, bio, buf, bufSz),
+                0);
+        }
+    }
+    ExpectIntEQ(test_bio_dgram_got_server_hello(bio, buf, bufSz), 1);
+
+#ifndef NO_ASN_TIME
+#ifdef TEST_BIO_DGRAM_FAKE_CLOCK
+    /* An empty datagram a second into the receive reaches a timeout of a
+     * second. A DTLS 1.3 server may spend its first one on ACKs alone. */
+    ExpectIntEQ(wolfSSL_dtls_set_timeout_init(ssl_s, 1), WOLFSSL_SUCCESS);
+    found = 0;
+    for (j = 0; (j < 2) && !found && EXPECT_SUCCESS(); j++) {
+        ExpectIntEQ(send(fdC, buf, 0, 0), 0);
+        test_bio_dgram_now = wc_Time(NULL);
+        ExpectIntEQ(wc_SetTimeCb(test_bio_dgram_clock_cb), 0);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        (void)wc_SetTimeCb(NULL);
+        found = test_bio_dgram_got_server_hello(bio, buf, bufSz);
+    }
+    ExpectIntEQ(found, 1);
+#endif
+
+    /* No timeout set is none to reach. */
+    ExpectIntEQ(wolfSSL_dtls_set_timeout_init(ssl_s, 0), WOLFSSL_SUCCESS);
+    for (i = 0; i < 3; i++)
+        ExpectIntEQ(send(fdC, buf, 0, 0), 0);
+#ifdef TEST_BIO_DGRAM_FAKE_CLOCK
+    ExpectIntEQ(wc_SetTimeCb(test_bio_dgram_clock_cb), 0);
+#endif
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+#ifdef TEST_BIO_DGRAM_FAKE_CLOCK
+    (void)wc_SetTimeCb(NULL);
+#endif
+    ExpectIntEQ(test_bio_dgram_got_server_hello(bio, buf, bufSz), 0);
+#elif !defined(WOLFSSL_PEER_ADDRESS_CHANGES)
+    /* With no clock, one datagram from an invalid peer past the limit. A
+     * DTLS 1.3 server may spend its first timeout on ACKs alone. */
+    ExpectIntEQ(test_bio_dgram_socket(&fdX, &sinX, AF_INET), 0);
+    found = 0;
+    for (j = 0; (j < 2) && !found && EXPECT_SUCCESS(); j++) {
+        for (i = 0; i <= TEST_BIO_DGRAM_MAX_INVALID; i++) {
+            ExpectIntEQ((int)sendto(fdX, buf, 1, 0, &sinS.sa,
+                test_bio_dgram_addr_len(&sinS)), 1);
+        }
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        found = test_bio_dgram_got_server_hello(bio, buf, bufSz);
+    }
+#ifdef DTLS_RECEIVEFROM_NO_TIMEOUT_ON_INVALID_PEER
+    ExpectIntEQ(found, 0);
+#else
+    ExpectIntEQ(found, 1);
+#endif
+
+    /* Empty ones do not count. */
+    for (i = 0; i <= TEST_BIO_DGRAM_MAX_INVALID; i++)
+        ExpectIntEQ(send(fdC, buf, 0, 0), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_bio_dgram_got_server_hello(bio, buf, bufSz), 0);
+    if (fdX != SOCKET_INVALID)
+        CloseSocket(fdX);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_BIO_free(bio);
+    if (fdC != SOCKET_INVALID)
+        CloseSocket(fdC);
+    if (fdS != SOCKET_INVALID)
+        CloseSocket(fdS);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_BIO_DGRAM_FAKE_CLOCK) && defined(WOLFSSL_DTLS13)
+/* Nor, after a DTLS 1.3 handshake, that of a KeyUpdate waiting on its ACK. */
+static int test_bio_dgram_drop_timeout_key_update(void)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    SOCKET_T fdS = SOCKET_INVALID, fdC = SOCKET_INVALID;
+    WOLFSSL_BIO_ADDR sinS, sinC;
+    WOLFSSL_BIO* bio = NULL;
+    char* buf = NULL;
+    const int bufSz = 4096;
+    int sent = 0;
+    int j;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    StartTCP();
+
+    ExpectNotNull(buf = (char*)XMALLOC((size_t)bufSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(test_bio_dgram_socket(&fdS, &sinS, AF_INET), 0);
+    ExpectIntEQ(test_bio_dgram_socket(&fdC, &sinC, AF_INET), 0);
+    ExpectIntEQ(test_bio_dgram_peer(&bio, fdC, &sinS), 0);
+    ExpectIntEQ(test_bio_dgram_server(&ctx_s, &ssl_s, fdS,
+        wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        wolfDTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(test_bio_dgram_handshake(ssl_c, ssl_s, &test_ctx, bio, buf,
+        bufSz), 0);
+
+    /* The client never sees the KeyUpdate, so never ACKs it. */
+    ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    while (wolfSSL_BIO_read(bio, buf, bufSz) > 0) {
+    }
+    ExpectIntEQ(wolfSSL_dtls_set_timeout_init(ssl_s, 1), WOLFSSL_SUCCESS);
+    for (j = 0; (j < 2) && (sent == 0) && EXPECT_SUCCESS(); j++) {
+        ExpectIntEQ(send(fdC, buf, 0, 0), 0);
+        test_bio_dgram_now = wc_Time(NULL);
+        ExpectIntEQ(wc_SetTimeCb(test_bio_dgram_clock_cb), 0);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, bufSz), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        (void)wc_SetTimeCb(NULL);
+        while (wolfSSL_BIO_read(bio, buf, bufSz) > 0)
+            sent++;
+    }
+    ExpectIntGT(sent, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_BIO_free(bio);
+    if (fdC != SOCKET_INVALID)
+        CloseSocket(fdC);
+    if (fdS != SOCKET_INVALID)
+        CloseSocket(fdS);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+#endif /* TEST_BIO_DGRAM_DTLS */
+
+int test_wolfSSL_BIO_datagram_drop_timeout(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_BIO_DGRAM_DTLS
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntEQ(test_bio_dgram_drop_timeout(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(test_bio_dgram_drop_timeout(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+#if defined(TEST_BIO_DGRAM_FAKE_CLOCK) && defined(WOLFSSL_DTLS13)
+    ExpectIntEQ(test_bio_dgram_drop_timeout_key_update(), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 }
