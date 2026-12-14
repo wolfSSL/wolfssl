@@ -941,9 +941,23 @@ static void FreePacketList(PacketBuffer* in)
 
 
 /* Free Sniffer Session's resources/self */
+/* The sniffer decrypts records into the output buffer of a tracker without
+ * setting its idx or length, so the library frees or replaces that buffer
+ * without wiping the plaintext in it. */
+static void WipeDecrypted(WOLFSSL* ssl)
+{
+    if (ssl != NULL) {
+        ForceZero(ssl->buffers.outputBuffer.buffer,
+                  ssl->buffers.outputBuffer.bufferSize);
+    }
+}
+
+
 static void FreeSnifferSession(SnifferSession* session)
 {
     if (session) {
+        WipeDecrypted(session->sslClient);
+        WipeDecrypted(session->sslServer);
         wolfSSL_free(session->sslClient);
         wolfSSL_free(session->sslServer);
 
@@ -6873,6 +6887,10 @@ doMessage:
             SetError(DECRYPT_KEYS_NOT_SETUP, error, session, FATAL_ERROR_STATE);
             return WOLFSSL_FATAL_ERROR;
         }
+        /* A record that does not fit has the buffer replaced, with the last
+         * record's plaintext still in the old one. */
+        if (ssl->buffers.outputBuffer.bufferSize < (word32)rhSize)
+            WipeDecrypted(ssl);
         if (CheckAvailableSize(ssl, rhSize) < 0) {
             SetError(MEMORY_STR, error, session, FATAL_ERROR_STATE);
             return WOLFSSL_FATAL_ERROR;
@@ -7115,11 +7133,7 @@ doPart:
                     return WOLFSSL_FATAL_ERROR;
                 }
                 if (ssl->buffers.outputBuffer.dynamicFlag) {
-                    /* The sniffer decrypts into outputBuffer without setting
-                     * its idx or length, so ShrinkOutputBuffer() would free
-                     * the plaintext unwiped. */
-                    ForceZero(ssl->buffers.outputBuffer.buffer,
-                              ssl->buffers.outputBuffer.bufferSize);
+                    WipeDecrypted(ssl);
                     ShrinkOutputBuffer(ssl);
                 }
 
