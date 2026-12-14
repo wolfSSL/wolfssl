@@ -5295,7 +5295,7 @@ WOLFSSL_API int wolfSSL_NoKeyShares(WOLFSSL* ssl);
 /* Maximum length in bytes of a CKS signature specifier list. Only NATIVE,
  * ALTERNATIVE, and BOTH are valid specifiers (EXTERNAL is rejected), so a
  * well-formed preference list is never longer than this. Used to bound the
- * peer allocation in TLSX_CKS_Parse(). */
+ * peer allocation in wolfssl_local_TLSX_CKS_Parse(). */
 #define WOLFSSL_MAX_CKS_SIGSPEC_SZ      3
 
 WOLFSSL_API int wolfSSL_UseCKS(WOLFSSL* ssl, byte *sigSpec, word16 sigSpecSz);

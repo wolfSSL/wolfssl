@@ -184,7 +184,7 @@ static int wolfssl_write_dup_do_tls13_work(WOLFSSL* ssl)
                 }
                 ssl->dtls13KeyUpdateAcked = 0;
                 if (ret == 0) {
-                    ret = Dtls13DoScheduledWork(ssl);
+                    ret = wolfssl_local_Dtls13DoScheduledWork(ssl);
                 }
             }
             else

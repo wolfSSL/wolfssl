@@ -2550,8 +2550,8 @@ int test_DecodeAltNames_dup_hw_module_name(void)
     /* A single HardwareModuleName is decoded into hwType/hwSerialNum. */
     isUnknown = 0;
     wc_InitDecodedCert(&cert, oneHwName, (word32)sizeof(oneHwName), NULL);
-    ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
-        ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(oneHwName,
+        (word32)sizeof(oneHwName), ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
     ExpectNotNull(cert.hwType);
     ExpectIntEQ(cert.hwTypeSz, (int)sizeof(hwType));
     if (cert.hwType != NULL) {
@@ -2583,7 +2583,7 @@ int test_DecodeAltNames_dup_hw_module_name(void)
             }
             isUnknown = 0;
             wc_InitDecodedCert(&cert, extended, sizeof(extended), NULL);
-            ExpectIntEQ(DecodeExtensionType(extended, sizeof(extended),
+            ExpectIntEQ(wc_local_DecodeExtensionType(extended, sizeof(extended),
                         ALT_NAMES_OID, 0, &cert, &isUnknown),
                         WC_NO_ERR_TRACE(ASN_PARSE_E));
             ExpectNull(cert.hwType);
@@ -2594,16 +2594,17 @@ int test_DecodeAltNames_dup_hw_module_name(void)
 
     /* Retain only the serial from the previously parsed hardware name. */
     wc_InitDecodedCert(&cert, oneHwName, (word32)sizeof(oneHwName), NULL);
-    ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
-        ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(oneHwName,
+        (word32)sizeof(oneHwName), ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
     {
         byte* hwTypeSaved = cert.hwType;
         byte* hwSerialSaved = cert.hwSerialNum;
 
         cert.hwType = NULL;
         cert.extSubjAltNameSet = 0;
-        ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
-            ALT_NAMES_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(wc_local_DecodeExtensionType(oneHwName,
+            (word32)sizeof(oneHwName), ALT_NAMES_OID, 0, &cert, &isUnknown),
+            WC_NO_ERR_TRACE(ASN_PARSE_E));
         ExpectNull(cert.hwType);
         ExpectTrue(cert.hwSerialNum == hwSerialSaved);
         if (cert.hwSerialNum != hwSerialSaved)
@@ -2619,15 +2620,16 @@ int test_DecodeAltNames_dup_hw_module_name(void)
     /* A second HardwareModuleName is rejected. */
     isUnknown = 0;
     wc_InitDecodedCert(&cert, twoHwNames, (word32)sizeof(twoHwNames), NULL);
-    ExpectIntEQ(DecodeExtensionType(twoHwNames, (word32)sizeof(twoHwNames),
-        ALT_NAMES_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(twoHwNames,
+        (word32)sizeof(twoHwNames), ALT_NAMES_OID, 0, &cert, &isUnknown),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
     wc_FreeDecodedCert(&cert);
 
     /* Another otherName with a SEQUENCE value is not decoded as a
      * HardwareModuleName. */
     isUnknown = 0;
     wc_InitDecodedCert(&cert, permId, (word32)sizeof(permId), NULL);
-    ExpectIntEQ(DecodeExtensionType(permId, (word32)sizeof(permId),
+    ExpectIntEQ(wc_local_DecodeExtensionType(permId, (word32)sizeof(permId),
         ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
     ExpectNull(cert.hwType);
     ExpectNull(cert.hwSerialNum);
@@ -2638,7 +2640,7 @@ int test_DecodeAltNames_dup_hw_module_name(void)
 
 /* A certificate must not carry two certificatePolicies extensions
  * (non-repeatable per RFC 5280 4.2). DecodeCertExtensions calls
- * DecodeExtensionType once per extension; a second certificatePolicies
+ * wc_local_DecodeExtensionType once per extension; a second certificatePolicies
  * extension must be rejected (ASN_OBJECT_ID_E) rather than silently
  * overwriting the first - which happened in WOLFSSL_CERT_EXT builds without
  * WOLFSSL_SEP before the duplicate guard was extended to cover them. */
@@ -2667,7 +2669,7 @@ int test_DecodeCertExtensions_crldp_multiple_uri(void)
 
     wc_InitDecodedCert(&cert, crldp2, (word32)sizeof(crldp2), NULL);
 
-    ExpectIntEQ(DecodeExtensionType(crldp2, (word32)sizeof(crldp2),
+    ExpectIntEQ(wc_local_DecodeExtensionType(crldp2, (word32)sizeof(crldp2),
         CRL_DIST_OID, 0, &cert, &isUnknown), 0);
     /* The first URI is the one kept. */
     ExpectIntEQ(cert.extCrlInfoSz, 8);
@@ -2696,16 +2698,16 @@ int test_DecodeCertExtensions_dup_certpol(void)
     DecodedCert cert;
     int isUnknown = 0;
 
-    /* DecodeExtensionType only needs an initialized DecodedCert for its
-     * bit-fields and policy storage; the source buffer is never parsed here,
-     * so any non-NULL pointer/size suffices. */
+    /* wc_local_DecodeExtensionType only needs an initialized DecodedCert for
+     * its bit-fields and policy storage; the source buffer is never parsed
+     * here, so any non-NULL pointer/size suffices. */
     wc_InitDecodedCert(&cert, policy, (word32)sizeof(policy), NULL);
 
     /* First certificatePolicies extension: accepted. */
-    ExpectIntEQ(DecodeExtensionType(policy, (word32)sizeof(policy),
+    ExpectIntEQ(wc_local_DecodeExtensionType(policy, (word32)sizeof(policy),
         CERT_POLICY_OID, 0, &cert, &isUnknown), 0);
     /* Duplicate certificatePolicies extension: rejected as non-repeatable. */
-    ExpectIntEQ(DecodeExtensionType(policy, (word32)sizeof(policy),
+    ExpectIntEQ(wc_local_DecodeExtensionType(policy, (word32)sizeof(policy),
         CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
 
@@ -2731,8 +2733,8 @@ int test_DecodeCertExtensions_empty_certpol(void)
 
     wc_InitDecodedCert(&cert, emptyPolicy, (word32)sizeof(emptyPolicy), NULL);
 
-    ExpectIntEQ(DecodeExtensionType(emptyPolicy, (word32)sizeof(emptyPolicy),
-        CERT_POLICY_OID, 0, &cert, &isUnknown),
+    ExpectIntEQ(wc_local_DecodeExtensionType(emptyPolicy,
+        (word32)sizeof(emptyPolicy), CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
 
     wc_FreeDecodedCert(&cert);
@@ -2759,8 +2761,8 @@ int test_DecodeCertExtensions_certpol_trailing_junk(void)
 
     wc_InitDecodedCert(&cert, trailingJunk, (word32)sizeof(trailingJunk), NULL);
 
-    ExpectIntEQ(DecodeExtensionType(trailingJunk, (word32)sizeof(trailingJunk),
-        CERT_POLICY_OID, 0, &cert, &isUnknown),
+    ExpectIntEQ(wc_local_DecodeExtensionType(trailingJunk,
+        (word32)sizeof(trailingJunk), CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
 
     wc_FreeDecodedCert(&cert);
@@ -2787,7 +2789,7 @@ int test_DecodeCertExtensions_empty_certpol_trailing(void)
     wc_InitDecodedCert(&cert, emptyThenPolicy, (word32)sizeof(emptyThenPolicy),
         NULL);
 
-    ExpectIntEQ(DecodeExtensionType(emptyThenPolicy,
+    ExpectIntEQ(wc_local_DecodeExtensionType(emptyThenPolicy,
         (word32)sizeof(emptyThenPolicy), CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
 #ifdef WOLFSSL_CERT_EXT
@@ -2825,20 +2827,20 @@ int test_DecodeExtensions_der_boolean(void)
     int isUnknown = 0;
 
     wc_InitDecodedCert(&cert, caDer, (word32)sizeof(caDer), NULL);
-    ExpectIntEQ(DecodeExtensionType(caDer, (word32)sizeof(caDer), BASIC_CA_OID,
-        0, &cert, &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(caDer, (word32)sizeof(caDer),
+        BASIC_CA_OID, 0, &cert, &isUnknown), 0);
     ExpectIntEQ(cert.isCA, 1);
     wc_FreeDecodedCert(&cert);
 
     wc_InitDecodedCert(&cert, ca7f, (word32)sizeof(ca7f), NULL);
-    ExpectIntEQ(DecodeExtensionType(ca7f, (word32)sizeof(ca7f), BASIC_CA_OID,
-        0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(ca7f, (word32)sizeof(ca7f),
+        BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     ExpectIntEQ(cert.isCA, 0);
     wc_FreeDecodedCert(&cert);
 
     wc_InitDecodedCert(&cert, ca01, (word32)sizeof(ca01), NULL);
-    ExpectIntEQ(DecodeExtensionType(ca01, (word32)sizeof(ca01), BASIC_CA_OID,
-        0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(ca01, (word32)sizeof(ca01),
+        BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     ExpectIntEQ(cert.isCA, 0);
     wc_FreeDecodedCert(&cert);
 
@@ -2847,12 +2849,12 @@ int test_DecodeExtensions_der_boolean(void)
     /* Explicit FALSE passes BOOLEAN validation. BasicConstraints normally
      * rejects the encoding of its default value. */
     wc_InitDecodedCert(&cert, caFalse, (word32)sizeof(caFalse), NULL);
-    ExpectIntEQ(DecodeExtensionType(caFalse, (word32)sizeof(caFalse),
+    ExpectIntEQ(wc_local_DecodeExtensionType(caFalse, (word32)sizeof(caFalse),
         BASIC_CA_OID, 0, &cert, &isUnknown), caFalseExpected);
     wc_FreeDecodedCert(&cert);
 
     wc_InitDecodedCert(&cert, caWide, (word32)sizeof(caWide), NULL);
-    ExpectIntEQ(DecodeExtensionType(caWide, (word32)sizeof(caWide),
+    ExpectIntEQ(wc_local_DecodeExtensionType(caWide, (word32)sizeof(caWide),
         BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     wc_FreeDecodedCert(&cert);
 #endif
@@ -3962,8 +3964,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, MAX_CERTPOL_NB);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 1, &cert,
-        &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 1,
+        &cert, &isUnknown), 0);
     ExpectIntEQ(cert.extCertPoliciesNb, MAX_CERTPOL_NB);
     wc_FreeDecodedCert(&cert);
 
@@ -3974,8 +3976,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, MAX_CERTPOL_NB + 1);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 1, &cert,
-        &isUnknown), WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 1,
+        &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
     wc_FreeDecodedCert(&cert);
 #endif
 
@@ -3986,8 +3988,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, MAX_CERTPOL_NB + 1);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 0, &cert,
-        &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 0,
+        &cert, &isUnknown), 0);
     /* The policies that fit are still stored. */
     ExpectIntEQ(cert.extCertPoliciesNb, MAX_CERTPOL_NB);
     wc_FreeDecodedCert(&cert);
@@ -3996,8 +3998,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, 1);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 1, &cert,
-        &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 1,
+        &cert, &isUnknown), 0);
     ExpectIntEQ(cert.extCertPoliciesNb, 1);
     wc_FreeDecodedCert(&cert);
 #endif
@@ -4975,7 +4977,7 @@ int test_CheckOtherNameForm_DecisionCoverage(void)
     for (i = 0; i < XELEM_CNT(cases); i++) {
         isUnknown = 0;
         wc_InitDecodedCert(&cert, cases[i].der, cases[i].len, NULL);
-        ExpectIntEQ(DecodeExtensionType(cases[i].der, cases[i].len,
+        ExpectIntEQ(wc_local_DecodeExtensionType(cases[i].der, cases[i].len,
             ALT_NAMES_OID, 0, &cert, &isUnknown),
             cases[i].expected);
         wc_FreeDecodedCert(&cert);
@@ -4985,7 +4987,7 @@ int test_CheckOtherNameForm_DecisionCoverage(void)
 }
 
 /* Exercise the word32 unknown-extension dispatch in DecodeCertExtensions():
- * the OID is re-decoded with DecodeObjectId32() and handed to
+ * the OID is re-decoded with wc_local_DecodeObjectId32() and handed to
  * wc_SetUnknownExtCallback32()/wc_SetUnknownExtCallback32Ex().
  *
  * The fixture below is a self-signed certificate carrying two extensions the
@@ -5071,7 +5073,7 @@ int test_ParseCert_unknownExtCallback32(void)
         0x3a, 0x05, 0xa9, 0x2c, 0x8e, 0x8f, 0xb8, 0xd5, 0x38, 0xa3, 0xb5, 0x35,
         0x32, 0x5c
     };
-    /* Arcs of the two unknown OIDs, as DecodeObjectId32() yields them. */
+    /* Arcs of the two unknown OIDs, as wc_local_DecodeObjectId32() yields them. */
     static const word32 oid1[] = { 1, 2, 3, 4, 5 };
     static const word32 oid2[] = { 1, 2, 999999, 3 };
     /* The extension values, wrapped in their OCTET STRING as the callback
@@ -5310,7 +5312,7 @@ int test_wc_DecodeObjectId_FIPS16(void)
         word32 trueOutSz = sizeof(oid_dot_form) / sizeof(*oid_dot_form);
         /* Test 1: Normal decode */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz), 0);
         ExpectIntEQ((int)outSz, trueOutSz);
         for (i = 0; i < ((outSz <= trueOutSz) ? outSz : trueOutSz); i++) {
@@ -5319,26 +5321,26 @@ int test_wc_DecodeObjectId_FIPS16(void)
 
         /* Test 2: NULL args */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId(NULL, sizeof(oid_secp112r1),
+        ExpectIntEQ(wc_local_DecodeObjectId(NULL, sizeof(oid_secp112r1),
                     out, &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), NULL, &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
         /* Test 3 (Bug 1): outSz=1 must return BUFFER_E, not OOB write.
          * The first OID byte decodes into two arcs, so outSz must be >= 2. */
         outSz = 1;
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 4: outSz=0 must also return BUFFER_E */
         outSz = 0;
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
@@ -5346,8 +5348,9 @@ int test_wc_DecodeObjectId_FIPS16(void)
         {
             static const byte oid_one_byte[] = { 0x2a }; /* 1.2 */
             outSz = 2;
-            ExpectIntEQ(DecodeObjectId(oid_one_byte, sizeof(oid_one_byte),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId(oid_one_byte,
+                                                sizeof(oid_one_byte), out,
+                                                &outSz), 0);
             ExpectIntEQ((int)outSz, 2);
             ExpectIntEQ(out[0], 1);
             ExpectIntEQ(out[1], 2);
@@ -5355,7 +5358,7 @@ int test_wc_DecodeObjectId_FIPS16(void)
 
         /* Test 6: Buffer too small for later arcs */
         outSz = 3; /* only room for 3 arcs, but OID has 5 */
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
@@ -5363,7 +5366,7 @@ int test_wc_DecodeObjectId_FIPS16(void)
         {
             word32 trueOutSz2 = sizeof(oid_dot_2) / sizeof(*oid_dot_2);
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId(oid_start_with_2,
+            ExpectIntEQ(wc_local_DecodeObjectId(oid_start_with_2,
                         sizeof(oid_start_with_2),
                         out, &outSz), 0);
             ExpectIntEQ((int)outSz, trueOutSz2);
@@ -5388,8 +5391,9 @@ int test_wc_DecodeObjectId_FIPS16(void)
             word32 trueOutSz3 = sizeof(oid_dot_large_arc) / sizeof(word16);
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId(oid_large_arc, sizeof(oid_large_arc),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId(oid_large_arc,
+                                                sizeof(oid_large_arc), out,
+                                                &outSz), 0);
             ExpectIntEQ((int)outSz, (int)trueOutSz3);
             for (i = 0; i < ((outSz <= trueOutSz3) ? outSz : trueOutSz3); i++) {
                 ExpectIntEQ(out[i], oid_dot_large_arc[i]);
@@ -5441,8 +5445,8 @@ int test_wc_DecodeObjectId32(void)
         word32 trueOutSz = sizeof(oid_dot_form) / sizeof(word32);
         /* Test 1: Normal decode */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz), 0);
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz), 0);
         ExpectIntEQ((int)outSz, trueOutSz);
         for (i = 0; i < ((outSz <= trueOutSz) ? outSz : trueOutSz); i++) {
             ExpectIntEQ(out[i], oid_dot_form[i]);
@@ -5450,34 +5454,35 @@ int test_wc_DecodeObjectId32(void)
 
         /* Test 2: NULL args */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId32(NULL, sizeof(oid_secp112r1), out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(NULL, sizeof(oid_secp112r1), out,
+                                              &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, NULL),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   NULL, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), NULL, &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
         /* Test 3 (Bug 1): outSz=1 must return BUFFER_E, not OOB write.
          * The first OID byte decodes into two arcs, so outSz must be >= 2. */
         outSz = 1;
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 4: outSz=0 must also return BUFFER_E */
         outSz = 0;
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 5: outSz=2 is enough for a single-byte OID (two arcs) */
         {
             static const byte oid_one_byte[] = { 0x2a }; /* 1.2 */
             outSz = 2;
-            ExpectIntEQ(DecodeObjectId32(oid_one_byte, sizeof(oid_one_byte),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_one_byte,
+                                       sizeof(oid_one_byte), out, &outSz), 0);
             ExpectIntEQ((int)outSz, 2);
             ExpectIntEQ(out[0], 1);
             ExpectIntEQ(out[1], 2);
@@ -5485,15 +5490,15 @@ int test_wc_DecodeObjectId32(void)
 
         /* Test 6: Buffer too small for later arcs */
         outSz = 3; /* only room for 3 arcs, but OID has 5 */
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 7: first Arc is 2 */
         {
             word32 trueOutSz2 = sizeof(oid_dot_2) / sizeof(word32);
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_start_with_2,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_start_with_2,
                         sizeof(oid_start_with_2),
                         out, &outSz), 0);
             ExpectIntEQ((int)outSz, trueOutSz2);
@@ -5514,8 +5519,8 @@ int test_wc_DecodeObjectId32(void)
             word32 trueOutSz3 = sizeof(oid_dot_large_arc) / sizeof(word32);
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_large_arc, sizeof(oid_large_arc),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_large_arc,
+                                       sizeof(oid_large_arc), out, &outSz), 0);
             ExpectIntEQ((int)outSz, (int)trueOutSz3);
             for (i = 0; i < ((outSz <= trueOutSz3) ? outSz : trueOutSz3); i++) {
                 ExpectIntEQ(out[i], oid_dot_large_arc[i]);
@@ -5548,25 +5553,25 @@ int test_wc_DecodeObjectId32(void)
             };
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_overflow_arc,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_overflow_arc,
                         sizeof(oid_overflow_arc), out, &outSz),
                         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
 
         #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_overflow_arc_long,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_overflow_arc_long,
                         sizeof(oid_overflow_arc_long), out, &outSz),
                         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
         #endif
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_max_arc, sizeof(oid_max_arc),
-                        out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_max_arc,
+                        sizeof(oid_max_arc), out, &outSz), 0);
             ExpectIntEQ((int)outSz, 3);
             ExpectTrue(out[2] == 0xFFFFFFFFU);
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_over_max_arc,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_over_max_arc,
                         sizeof(oid_over_max_arc), out, &outSz),
                         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
         }
@@ -5711,7 +5716,8 @@ int test_wc_EncodeObjectId32(void)
             {
                 word32 dec[MAX_OID_SZ];
                 word32 decSz = MAX_OID_SZ;
-                ExpectIntEQ(DecodeObjectId32(out, outSz, dec, &decSz), 0);
+                ExpectIntEQ(wc_local_DecodeObjectId32(out, outSz, dec, &decSz),
+                    0);
                 ExpectIntEQ((int)decSz, (int)oid_large_cnt);
                 for (i = 0; i < decSz && i < oid_large_cnt; i++) {
                     ExpectIntEQ(dec[i], oid_large[i]);

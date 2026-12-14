@@ -1566,11 +1566,11 @@ static void wb_parse_crl_entry_extensions(void)
             ":36921 1st operand false (first callback rejected)");
     wbEntryCbRet = 0;
 
-    /* An OID with more sub-identifiers than DecodeObjectId()'s output buffer
-     * holds: GetASN_ObjectId() still accepts the encoding, so the dispatch
-     * block is entered, but DecodeObjectId() returns BUFFER_E -- the only way
-     * to make the cbRet==0 operand of the FIRST dispatch decision (:36917)
-     * false. */
+    /* An OID with more sub-identifiers than wc_local_DecodeObjectId()'s output
+     * buffer holds: GetASN_ObjectId() still accepts the encoding, so the
+     * dispatch block is entered, but wc_local_DecodeObjectId() returns BUFFER_E
+     * -- the only way to make the cbRet==0 operand of the FIRST dispatch
+     * decision (:36917) false. */
     {
         byte longOid[MAX_OID_SZ + 4];
         byte val[2] = { 0xAA, 0xBB };
@@ -1591,7 +1591,8 @@ static void wb_parse_crl_entry_extensions(void)
     reasonCode = -1;
     ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, &dcrl);
     WB_CHECK(wbEntryCbCalls == 0 && wbEntryCbExCalls == 0,
-            ":36917/:36921 1st operand false (DecodeObjectId overflow)");
+            ":36917/:36921 1st operand false (wc_local_DecodeObjectId "
+            "overflow)");
     (void)ret;
 #endif /* WC_ASN_UNKNOWN_EXT_CB */
 
@@ -1918,10 +1919,11 @@ static void wb_parse_crl_extensions(void)
 
     /* Unknown, non-critical extension with a callback registered that
      * accepts it (returns 0) -> :37549 both true (ret==0 from a successful
-     * DecodeObjectId(), unknownExtCallback!=NULL) -- the "true" side needed
-     * to pair against the DecodeObjectId()-overflow vector below (every
-     * other vector in this function either carries no callback at all, or
-     * a known OID that never reaches this "unknown extension" branch). */
+     * wc_local_DecodeObjectId(), unknownExtCallback!=NULL) -- the "true" side
+     * needed to pair against the wc_local_DecodeObjectId()-overflow vector
+     * below (every other vector in this function either carries no callback at
+     * all, or a known OID that never reaches this "unknown extension"
+     * branch). */
     InitDecodedCRL(&dcrl, NULL);
     dcrl.unknownExtCallback = wb_entry_ext_cb;
     dcrl.unknownExtCallbackEx = NULL;
@@ -1961,13 +1963,13 @@ static void wb_parse_crl_extensions(void)
     FreeDecodedCRL(&dcrl);
 
     /* An unknown extension OID with more sub-identifiers than
-     * DecodeObjectId()'s output buffer holds, with a callback registered so
-     * the dispatch block is entered: GetASN_OID()/GetASN_Items() still
-     * accept the encoding, but DecodeObjectId() itself returns BUFFER_E,
-     * setting ret!=0 before the ":37549 ret==0 && unknownExtCallback!=NULL"
-     * check runs -- the independence pair for its 1st operand, paired
-     * against the accepting-callback vector above. Mirrors the identical
-     * technique already used for ParseCRL_EntryExtensions() above. */
+     * wc_local_DecodeObjectId()'s output buffer holds, with a callback
+     * registered so the dispatch block is entered: GetASN_OID()/GetASN_Items()
+     * still accept the encoding, but wc_local_DecodeObjectId() itself returns
+     * BUFFER_E, setting ret!=0 before the ":37549 ret==0 &&
+     * unknownExtCallback!=NULL" check runs -- the independence pair for its 1st
+     * operand, paired against the accepting-callback vector above. Mirrors the
+     * identical technique already used for ParseCRL_EntryExtensions() above. */
     {
         byte longOid[MAX_OID_SZ + 4];
         byte val[2] = { 0xAA, 0xBB };
@@ -1984,7 +1986,7 @@ static void wb_parse_crl_extensions(void)
                 sizeof(val));
         ret = ParseCRL_Extensions(&dcrl, extList, 0, sz);
         WB_CHECK(ret != 0 && wbEntryCbCalls == 0,
-                ":37549 1st operand false (DecodeObjectId() overflow, "
+                ":37549 1st operand false (wc_local_DecodeObjectId() overflow, "
                 "callback never reached)");
         FreeDecodedCRL(&dcrl);
     }

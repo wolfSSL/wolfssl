@@ -296,7 +296,7 @@ static void wbn_ech_hash_hello_inner_guard(void)
 
 
 /* ------------------------------------------------------------------------- *
- * GROUP 4 -- TlsCheckCookie()'s cookie-secret guards.
+ * GROUP 4 -- wolfssl_local_TlsCheckCookie()'s cookie-secret guards.
  *
  *   if ((primary.buffer == NULL || primary.length == 0)
  *       && (secondary.buffer == NULL || secondary.length == 0))   [~:7134]
@@ -304,10 +304,11 @@ static void wbn_ech_hash_hello_inner_guard(void)
  *   if (ret == the cookie-mismatch code && secondary.buffer != NULL
  *                               && secondary.length > 0)          [~:7164]
  *
- * TlsCheckCookie is WOLFSSL_LOCAL and is called only from the HelloRetryRequest
- * cookie path, which a server enters only once wolfSSL_send_hrr_cookie() has
- * installed a primary secret -- so the "missing secret" arms and the
- * secondary/verify-only rotation arms never both occur on one live WOLFSSL.
+ * wolfssl_local_TlsCheckCookie is WOLFSSL_LOCAL and is called only from the
+ * HelloRetryRequest cookie path, which a server enters only once
+ * wolfSSL_send_hrr_cookie() has installed a primary secret -- so the "missing
+ * secret" arms and the secondary/verify-only rotation arms never both occur on
+ * one live WOLFSSL.
  * The four (buffer, length) shapes are ordinary buffer state, not an object
  * invariant, so a direct call can present each of them.
  *
@@ -356,7 +357,7 @@ static void wbn_tls_check_cookie_guards(void)
     word32 i;
 
     if (wbn_ssl == NULL) {
-        WB_NOTE("no ssl fixture; TlsCheckCookie guards skipped");
+        WB_NOTE("no ssl fixture; wolfssl_local_TlsCheckCookie guards skipped");
         return;
     }
 
@@ -369,35 +370,35 @@ static void wbn_tls_check_cookie_guards(void)
         wbn_secret_sec[i] = (byte)(0x50 + i);
 
     wbn_cookie_set(NULL, 0, NULL, 0);                        /* v1 */
-    (void)TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
+    (void)wolfssl_local_TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
 
     wbn_cookie_set(wbn_secret_pri, sizeof(wbn_secret_pri), NULL, 0); /* v2 */
-    (void)TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
+    (void)wolfssl_local_TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
 
     wbn_cookie_set(wbn_secret_pri, 0, NULL, 0);              /* v3 */
-    (void)TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
+    (void)wolfssl_local_TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
 
 #ifdef WOLFSSL_DTLS13
     wbn_cookie_set(NULL, 0, wbn_secret_sec, sizeof(wbn_secret_sec)); /* v4 */
-    (void)TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
+    (void)wolfssl_local_TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
 
     wbn_cookie_set(NULL, 0, wbn_secret_sec, 0);              /* v5 */
-    (void)TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
+    (void)wolfssl_local_TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
 
     wbn_cookie_set(wbn_secret_pri, 0,
                    wbn_secret_sec, sizeof(wbn_secret_sec));  /* v6 */
-    (void)TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
+    (void)wolfssl_local_TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
 
     wbn_cookie_set(wbn_secret_pri, sizeof(wbn_secret_pri),
                    wbn_secret_sec, 0);                       /* v7 */
-    (void)TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
+    (void)wolfssl_local_TlsCheckCookie(wbn_ssl, cookie, (word16)sizeof(cookie));
 #endif
 
     /* Detach the static secrets again so wolfSSL_free() has nothing to free. */
     wbn_cookie_set(NULL, 0, NULL, 0);
 
-    WB_NOTE("TlsCheckCookie: primary/secondary cookie-secret guards driven "
-            "with both halves of every pair");
+    WB_NOTE("wolfssl_local_TlsCheckCookie: primary/secondary cookie-secret "
+            "guards driven with both halves of every pair");
 }
 #else
 static void wbn_tls_check_cookie_guards(void)

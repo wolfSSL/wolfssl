@@ -2360,8 +2360,8 @@ int test_dtls13_oversized_msg_length(void)
     /* oversized message_length, single-byte first fragment of it */
     c32to24((word32)MAX_HANDSHAKE_SZ + 1, hsMsg + 1);
     hsMsg[DTLS_HANDSHAKE_HEADER_SZ - 1] = 1;
-    ExpectIntEQ(Dtls13HandshakeRecv(ssl_c, hsMsg, &idx, (word32)sizeof(hsMsg)),
-        HANDSHAKE_SIZE_ERROR);
+    ExpectIntEQ(wolfssl_local_Dtls13HandshakeRecv(ssl_c, hsMsg, &idx,
+        (word32)sizeof(hsMsg)), HANDSHAKE_SIZE_ERROR);
     ExpectNull(ssl_c->dtls_rx_msg_list);
 
     wolfSSL_free(ssl_c);
@@ -6194,14 +6194,15 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     XMEMSET(ssl, 0, sizeof(*ssl));
     XMEMSET(data, 0x5a, WOLFSSL_DTLS_RX_MAX_BYTES);
     ssl->options.dtlsStateful = 1;
-    ExpectIntEQ(DtlsMsgListRetainedBytes(NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(NULL), 0);
     /* Separate one-byte buckets cost a header each; bridging releases one. */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4, certificate, 0, 1,
         NULL), 0);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list), base + 1);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
+        base + 1);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4, certificate, 3, 1,
         NULL), 0);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
         TEST_DTLS_MSG_RETAINS(0, 2, 2));
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4, certificate, 1, 2,
         NULL), 0);
@@ -6210,23 +6211,25 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectNull(msg->fragBucketList);
     ExpectNotNull(raw = msg->raw);
     ExpectBufEQ(msg->fullMsg, data, 4);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(msg), base + 4);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(msg), base + 4);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4, certificate, 0, 4,
         NULL), 0);
     ExpectPtrEq(msg->raw, raw);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(msg), base + 4);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(msg), base + 4);
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, NULL);
     ssl->dtls_rx_msg_list = NULL;
     ssl->dtls_rx_msg_list_sz = 0;
     ssl->dtls_rx_msg_list_bytes = 0;
-    ExpectIntEQ(DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list), 0);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
+        0);
 
     /* Exactly full is admitted. The message the handshake waits for is never
      * evicted, for a new entry or for its own growth. */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, len + 1, certificate,
         0, len, NULL), 0);
     ExpectNotNull(msg = ssl->dtls_rx_msg_list);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(msg), WOLFSSL_DTLS_RX_MAX_BYTES);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(msg),
+        WOLFSSL_DTLS_RX_MAX_BYTES);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, data, 1, certificate, 0, 1, NULL),
         DTLS_MSG_STORE_DROPPED);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, len + 1, certificate,
@@ -6234,7 +6237,8 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectPtrEq(ssl->dtls_rx_msg_list, msg);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 1);
     ExpectIntEQ(msg->bytesReceived, len);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(msg), WOLFSSL_DTLS_RX_MAX_BYTES);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(msg),
+        WOLFSSL_DTLS_RX_MAX_BYTES);
     /* A fragment of another message takes the room of the one it replaces */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, len + 2, certificate,
         0, len, NULL), 0);
@@ -6242,7 +6246,8 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectNotNull(msg = ssl->dtls_rx_msg_list);
     ExpectIntEQ(msg->sz, len + 2);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes, WOLFSSL_DTLS_RX_MAX_BYTES);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(msg), WOLFSSL_DTLS_RX_MAX_BYTES);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(msg),
+        WOLFSSL_DTLS_RX_MAX_BYTES);
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, NULL);
     ssl->dtls_rx_msg_list = NULL;
     ssl->dtls_rx_msg_list_sz = 0;
@@ -6253,12 +6258,12 @@ int test_wolfSSL_DTLS_rx_bytes(void)
             EXPECT_SUCCESS(); i++) {
         ExpectIntEQ(DtlsMsgStore(ssl, 0, i, data, 1, certificate, 0, 1,
             NULL), 0);
-        ExpectIntEQ(DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
-            (i + 1) * (base + 1));
+        ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(
+            ssl->dtls_rx_msg_list), (i + 1) * (base + 1));
     }
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, i);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
     /* One more takes the place of the least recently used one, which is not
      * message 0, the one the handshake waits for */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, i, data, 1, certificate, 0, 1, NULL),
@@ -6269,12 +6274,13 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectNotNull(DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 2));
     ExpectNotNull(DtlsMsgFind(ssl->dtls_rx_msg_list, 0, i));
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, NULL);
     ssl->dtls_rx_msg_list = NULL;
     ssl->dtls_rx_msg_list_sz = 0;
     ssl->dtls_rx_msg_list_bytes = 0;
-    ExpectIntEQ(DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list), 0);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
+        0);
 
     /* A merge that reduces retained bytes must succeed even at capacity. */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4, certificate, 0, 1,
@@ -6285,7 +6291,7 @@ int test_wolfSSL_DTLS_rx_bytes(void)
         TEST_DTLS_MSG_RETAINS(0, 2, 2) - base);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, data, len, certificate, 0, len,
         NULL), 0);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
         WOLFSSL_DTLS_RX_MAX_BYTES);
     /* An empty fragment in a gap is not stored: nothing is evicted for it */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4, certificate, 2, 0,
@@ -6295,10 +6301,10 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4, certificate, 1, 2,
         NULL), 0);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 2);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list),
         TEST_DTLS_MSG_RETAINS(0, 1, 4) + base + len);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, NULL);
     ssl->dtls_rx_msg_list = NULL;
     ssl->dtls_rx_msg_list_sz = 0;
@@ -6326,8 +6332,8 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4 * DTLS_FRAG_POOL_SZ,
         certificate, 2, 2, NULL), 0);
     ExpectIntEQ(msg->fragBucketListCount, DTLS_FRAG_POOL_SZ - 1);
-    ExpectIntEQ(DtlsMsgListRetainedBytes(msg), TEST_DTLS_MSG_RETAINS(0,
-        DTLS_FRAG_POOL_SZ - 1, DTLS_FRAG_POOL_SZ + 3));
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(msg),
+        TEST_DTLS_MSG_RETAINS(0, DTLS_FRAG_POOL_SZ - 1, DTLS_FRAG_POOL_SZ + 3));
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, NULL);
     XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(ssl, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -7061,11 +7067,11 @@ int test_wolfSSL_DTLS_msg_list_purge(void)
 
     /* Nothing is stale yet */
     ssl->keys.dtls_expected_peer_handshake_number = 1;
-    DtlsMsgListPurge(ssl);
+    wolfssl_local_DtlsMsgListPurge(ssl);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 3);
     /* seq 1 and 2 were processed outside of the list */
     ssl->keys.dtls_expected_peer_handshake_number = 3;
-    DtlsMsgListPurge(ssl);
+    wolfssl_local_DtlsMsgListPurge(ssl);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 1);
     ExpectNotNull(cur = ssl->dtls_rx_msg_list);
     ExpectIntEQ(cur->seq, 3);
@@ -7113,13 +7119,13 @@ int test_wolfSSL_DTLS_msg_list_order(void)
     /* The complete expected message is found behind a partial one with the
      * same number from another epoch */
     ssl->keys.dtls_expected_peer_handshake_number = 2;
-    ExpectNotNull(cur = DtlsMsgListNextReady(ssl));
+    ExpectNotNull(cur = wolfssl_local_DtlsMsgListNextReady(ssl));
     ExpectIntEQ(cur->epoch, 2);
     ExpectIntEQ(cur->ready, 1);
     ssl->keys.dtls_expected_peer_handshake_number = 7;
-    ExpectNull(DtlsMsgListNextReady(ssl));
+    ExpectNull(wolfssl_local_DtlsMsgListNextReady(ssl));
     ssl->keys.dtls_expected_peer_handshake_number = 50;
-    ExpectNotNull(cur = DtlsMsgListNextReady(ssl));
+    ExpectNotNull(cur = wolfssl_local_DtlsMsgListNextReady(ssl));
     ExpectIntEQ(cur->seq, 50);
 
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, NULL);
@@ -7303,7 +7309,7 @@ static int rxn_shape_case(WOLFSSL* ssl, const rxn_shape* s, int mode)
         ExpectIntEQ(ret, 0);
     ExpectIntEQ(rxn_check(msg, model, covered), TEST_SUCCESS);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
 
     /* The rest of the message: exactly the gaps */
     for (i = 0; i < RXN_LEN; i = j) {
@@ -7371,7 +7377,7 @@ static int rxn_random_pass(WOLFSSL* ssl, int auth)
             ExpectIntEQ(rxn_check(DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 1),
                 model, covered), TEST_SUCCESS);
             ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-                DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+                wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
         }
         if (EXPECT_FAIL())
             printf("Failed at iteration %u fragment %u\n", iter, n);
@@ -7513,7 +7519,7 @@ int test_wolfSSL_DTLS_rx_contradiction(void)
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 3);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes, bytes - 5);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
     ExpectNotNull(msg = ssl->dtls_rx_msg_list);
     ExpectIntEQ(msg->seq, 1);
     ExpectIntEQ(msg->sz, 30);
@@ -7560,7 +7566,7 @@ int test_wolfSSL_DTLS_rx_contradiction(void)
     ExpectBufEQ(msg->fullMsg, a, 30);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 5);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
     dfbr_free_list(ssl);
 #endif
     return EXPECT_RESULT();
@@ -7766,7 +7772,7 @@ static int test_dtls_rx_sh_replaced(method_provider method_c,
         ExpectIntEQ(ssl_c->dtls_rx_msg_list->bytesReceived, first);
     }
     ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl_c->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl_c->dtls_rx_msg_list));
     ExpectIntEQ(ssl_c->msgsReceived.got_server_hello, 0);
 
     /* The rest of the ServerHello and of the flight */
@@ -8187,7 +8193,7 @@ int test_wolfSSL_DTLS_rx_evict(void)
             rxe_held(ssl, 8), 1);
         ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 4);
         ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-            DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+            wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
         ExpectIntLE(ssl->dtls_rx_msg_list_bytes, WOLFSSL_DTLS_RX_MAX_BYTES);
         dfbr_free_list(ssl);
     }
@@ -8217,7 +8223,7 @@ int test_wolfSSL_DTLS_rx_evict(void)
     ExpectIntEQ(rxe_held(ssl, 1) && rxe_held(ssl, 4), 1);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 3);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
     dfbr_free_list(ssl);
 
     /* The message the handshake waits for is never evicted, also as the
@@ -8449,7 +8455,7 @@ static int test_dtls_rx_evict_hs(method_provider method_c,
     }
     ExpectIntLE(ssl_c->dtls_rx_msg_list_bytes, WOLFSSL_DTLS_RX_MAX_BYTES);
     ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes,
-        DtlsMsgListRetainedBytes(ssl_c->dtls_rx_msg_list));
+        wolfssl_local_DtlsMsgListRetainedBytes(ssl_c->dtls_rx_msg_list));
     ExpectIntEQ(ssl_c->msgsReceived.got_server_hello, 0);
 
     /* The rest of the ServerHello and of the flight */
@@ -12100,15 +12106,16 @@ int test_dtls_cookie_policy(void)
             if (enabled) {
                 CookieSecrets cs;
 
-                ExpectIntEQ(CookieSecretGet(ssl_s, CTX_COOKIE_DTLS12, &cs), 0);
+                ExpectIntEQ(wolfssl_local_CookieSecretGet(ssl_s,
+                    CTX_COOKIE_DTLS12, &cs), 0);
                 ExpectIntGT(cs.priSz, 0);
-                CookieSecretsClear(&cs);
+                wolfssl_local_CookieSecretsClear(&cs);
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
                 if (version != 0) {
-                    ExpectIntEQ(CookieSecretGet(ssl_s, CTX_COOKIE_HRR, &cs),
-                        0);
+                    ExpectIntEQ(wolfssl_local_CookieSecretGet(ssl_s,
+                        CTX_COOKIE_HRR, &cs), 0);
                     ExpectIntGT(cs.priSz, 0);
-                    CookieSecretsClear(&cs);
+                    wolfssl_local_CookieSecretsClear(&cs);
                 }
 #endif
             }
@@ -17037,7 +17044,7 @@ int test_wolfSSL_dtls_retransmit(void)
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_DTLS13) && defined(WOLFSSL_TLS13)
     {
-        /* DTLS 1.3 exercises the Dtls13DoScheduledWork() branch. */
+        /* DTLS 1.3 exercises the wolfssl_local_Dtls13DoScheduledWork() branch. */
         WOLFSSL_CTX *ctx_c13 = NULL, *ctx_s13 = NULL;
         WOLFSSL *ssl_c13 = NULL, *ssl_s13 = NULL;
         struct test_memio_ctx test_ctx13;
@@ -23258,7 +23265,7 @@ int test_dtls_cs_resolves(const WOLFSSL* s, int type, const byte* pri,
 
     if (s == NULL)
         return 0;
-    if (CookieSecretGet(s, type, &cs) != 0)
+    if (wolfssl_local_CookieSecretGet(s, type, &cs) != 0)
         return pri == NULL;
     ok = pri != NULL && cs.pri != NULL && cs.priSz == priSz &&
         XMEMCMP(cs.pri, pri, priSz) == 0;
@@ -23267,7 +23274,7 @@ int test_dtls_cs_resolves(const WOLFSSL* s, int type, const byte* pri,
     else
         ok = ok && cs.sec != NULL && cs.secSz == secSz &&
             XMEMCMP(cs.sec, sec, secSz) == 0;
-    CookieSecretsClear(&cs);
+    wolfssl_local_CookieSecretsClear(&cs);
     return ok;
 }
 
@@ -23595,12 +23602,14 @@ int test_dtls_ctx_cookie_secret_api(void)
         CookieSecrets dtls12;
         CookieSecrets hrrCs;
 
-        ExpectIntEQ(CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &dtls12), 0);
-        ExpectIntEQ(CookieSecretGet(ssl, CTX_COOKIE_HRR, &hrrCs), 0);
+        ExpectIntEQ(wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_DTLS12,
+            &dtls12), 0);
+        ExpectIntEQ(wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_HRR, &hrrCs),
+            0);
         ExpectIntEQ(dtls12.priSz, hrrCs.priSz);
         ExpectBufNE(dtls12.pri, hrrCs.pri, dtls12.priSz);
-        CookieSecretsClear(&dtls12);
-        CookieSecretsClear(&hrrCs);
+        wolfssl_local_CookieSecretsClear(&dtls12);
+        wolfssl_local_CookieSecretsClear(&hrrCs);
     }
 #endif
     /* The secret itself is not a key */
@@ -23644,9 +23653,9 @@ int test_dtls_ctx_cookie_secret_api(void)
     if (EXPECT_SUCCESS()) {
         CookieSecrets cs;
 
-        ExpectIntEQ(CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs),
+        ExpectIntEQ(wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs),
             WC_NO_ERR_TRACE(COOKIE_ERROR));
-        CookieSecretsClear(&cs);
+        wolfssl_local_CookieSecretsClear(&cs);
     }
     wolfSSL_free(ssl);
     ssl = NULL;

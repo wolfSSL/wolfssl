@@ -1397,15 +1397,17 @@ int test_tls13_feat_ech_rejected_with_psk(void)
 }
 
 /* -------------------------------------------------------------------------
- * TLSX_Parse() certificate_authorities message-type gate (src/tls.c :19604):
+ * wolfssl_local_TLSX_Parse() certificate_authorities message-type gate
+ * (src/tls.c :19604):
  *
  *   if (msgType != client_hello && msgType != certificate_request)
  *       return EXT_NOT_ALLOWED;
  *
  * The group only ever parses this extension out of a ClientHello, so neither
- * of the two reject rows ever existed. TLSX_Parse is WOLFSSL_TEST_VIS and
- * callable from tests/api (the campaign notes say so for this module), so
- * the rows are driven directly with a hand-built extension list:
+ * of the two reject rows ever existed. wolfssl_local_TLSX_Parse is
+ * WOLFSSL_TEST_VIS and callable from tests/api (the campaign notes say so for
+ * this module), so the rows are driven directly with a hand-built extension
+ * list:
  *
  *   client_hello        -> parsed (both operands false)
  *   certificate_request -> parsed (second operand false)
@@ -1440,13 +1442,13 @@ int test_tls13_tlsx_parse_ca_names_msgtype(void)
     XMEMSET(&suites, 0, sizeof(suites));
 
     /* The two allowed message types parse. */
-    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
         client_hello, &suites), 0);
-    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
         certificate_request, &suites), 0);
 
     /* Anything else is rejected. */
-    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
         server_hello, NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
 
     wolfSSL_free(ssl_c);
@@ -1455,7 +1457,8 @@ int test_tls13_tlsx_parse_ca_names_msgtype(void)
     return EXPECT_RESULT();
 }
 
-/* TLSX_Parse() unknown-extension message-type gate (src/tls.c :19794):
+/* wolfssl_local_TLSX_Parse() unknown-extension message-type gate (src/tls.c
+ * :19794):
  *
  *   if (IsAtLeastTLSv1_3(ssl->version) &&
  *       (msgType == server_hello || msgType == hello_retry_request ||
@@ -1493,14 +1496,14 @@ int test_tls13_tlsx_parse_unknown_ext_msgtype(void)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
         wolfTLSv1_3_client_method, NULL), 0);
 
-    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
         server_hello, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
-    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
         hello_retry_request, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
-    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
         encrypted_extensions, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
     /* Ignored, not rejected: NST extensions are not CH responses. */
-    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
         session_ticket, NULL), 0);
 
     wolfSSL_free(ssl_c);

@@ -4018,8 +4018,8 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
 
 #ifdef WOLFSSL_SNIFFER_STATS
     {
-        const CipherSuiteInfo* suites = GetCipherNames();
-        int suitesSz = GetCipherNamesSize();
+        const CipherSuiteInfo* suites = wolfssl_local_GetCipherNames();
+        int suitesSz = wolfssl_local_GetCipherNamesSize();
         int match = 0;
 
         while (suitesSz) {

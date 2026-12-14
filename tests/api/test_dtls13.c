@@ -507,7 +507,7 @@ static int test_dtls13_pool_ok(const DtlsChPool* p)
             return 0;
     }
     return p->tail == prev &&
-        p->bytes == DtlsMsgListRetainedBytes(p->head) &&
+        p->bytes == wolfssl_local_DtlsMsgListRetainedBytes(p->head) &&
         p->bytes <= p->maxBytes;
 }
 
@@ -522,8 +522,8 @@ static int test_dtls13_pool_put(DtlsChPool* pool, int id, const byte* data,
     peer.sz = sizeof(id);
     peer.bufSz = sizeof(id);
     peer.sa = &id;
-    ret = DtlsChPoolStore(pool, NULL, &peer, 1, data, sz, off, len, NULL, &done,
-        NULL, NULL);
+    ret = wolfssl_local_DtlsChPoolStore(pool, NULL, &peer, 1, data, sz, off,
+        len, NULL, &done, NULL, NULL);
     DtlsMsgListDelete(done, NULL);
     return ret;
 }
@@ -555,7 +555,7 @@ static DtlsMsg* test_dtls13_pool_unlink(DtlsChPool* pool,
             pool->tail = m->prev;
         m->next = NULL;
         m->prev = NULL;
-        pool->bytes -= DtlsMsgListRetainedBytes(m);
+        pool->bytes -= wolfssl_local_DtlsMsgListRetainedBytes(m);
     }
 #ifndef SINGLE_THREADED
     wc_UnLockMutex(&pool->lock);
@@ -3392,13 +3392,13 @@ static int test_dtls13_cs_same(const WOLFSSL* a, const WOLFSSL* b)
 
     if (a == NULL || b == NULL)
         return 0;
-    if (CookieSecretGet(a, CTX_COOKIE_HRR, &ca) != 0)
+    if (wolfssl_local_CookieSecretGet(a, CTX_COOKIE_HRR, &ca) != 0)
         return 0;
-    if (CookieSecretGet(b, CTX_COOKIE_HRR, &cb) == 0) {
+    if (wolfssl_local_CookieSecretGet(b, CTX_COOKIE_HRR, &cb) == 0) {
         same = ca.priSz == cb.priSz && XMEMCMP(ca.pri, cb.pri, ca.priSz) == 0;
-        CookieSecretsClear(&cb);
+        wolfssl_local_CookieSecretsClear(&cb);
     }
-    CookieSecretsClear(&ca);
+    wolfssl_local_CookieSecretsClear(&ca);
     return same;
 }
 
@@ -6720,9 +6720,10 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_pool_worker(void* args)
         }
         else {
             /* No check: the bytes are no ClientHello */
-            (void)DtlsChPoolStore(&test_ch_pool_shared, NULL, &peer, 1, data,
-                TEST_CH_POOL_MSG_SZ, quarter * (TEST_CH_POOL_MSG_SZ / 4),
-                TEST_CH_POOL_MSG_SZ / 4, NULL, &msg, NULL, NULL);
+            (void)wolfssl_local_DtlsChPoolStore(&test_ch_pool_shared, NULL,
+                &peer, 1, data, TEST_CH_POOL_MSG_SZ,
+                quarter * (TEST_CH_POOL_MSG_SZ / 4), TEST_CH_POOL_MSG_SZ / 4,
+                NULL, &msg, NULL, NULL);
             /* Handed over complete and without its key */
             if (msg != NULL && (!msg->ready || msg->peer.sz != 0))
                 test_ch_pool_bad[tno]++;
@@ -6754,7 +6755,7 @@ int test_dtls13_ch_pool_threads(void)
     XMEMSET(test_ch_pool_out, 0, sizeof(test_ch_pool_out));
     ExpectTrue(TEST_CH_POOL_PEERS * TEST_DTLS_MSG_RETAINS(1, 1,
         TEST_CH_POOL_MSG_SZ / 4) > TEST_DTLS_RX_UNVERIFIED_LIMIT);
-    ExpectIntEQ(DtlsChPoolInit(&test_ch_pool_shared), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&test_ch_pool_shared), 0);
     if (EXPECT_FAIL())
         return EXPECT_RESULT();
     for (i = 0; i < TEST_CH_POOL_THREADS; i++) {
@@ -6770,7 +6771,7 @@ int test_dtls13_ch_pool_threads(void)
     ExpectTrue(test_dtls13_pool_ok(&test_ch_pool_shared));
     ExpectIntLE(test_dtls13_pool_count(&test_ch_pool_shared),
         TEST_CH_POOL_PEERS);
-    DtlsChPoolFree(&test_ch_pool_shared, NULL);
+    wolfssl_local_DtlsChPoolFree(&test_ch_pool_shared, NULL);
 #endif
     return EXPECT_RESULT();
 }
@@ -6996,10 +6997,10 @@ static int test_dtls13_cs_pri_is(const WOLFSSL* s, int type,
 
     if (s == NULL || test_dtls_ctx_cookie_key(secret, sz, type, key) != 0)
         return 0;
-    if (CookieSecretGet(s, type, &cs) != 0)
+    if (wolfssl_local_CookieSecretGet(s, type, &cs) != 0)
         return 0;
     ok = cs.priSz == sizeof(key) && XMEMCMP(cs.pri, key, sizeof(key)) == 0;
-    CookieSecretsClear(&cs);
+    wolfssl_local_CookieSecretsClear(&cs);
     return ok;
 }
 
@@ -7770,7 +7771,7 @@ static int test_dtls13_frag_ch1_no_cookie_conflict_ex(int plantedFirst)
         if (ssl_s->dtls_rx_msg_list != NULL)
             ExpectIntEQ(ssl_s->dtls_rx_msg_list->sz, msgLen);
         ExpectIntEQ(ssl_s->dtls_rx_msg_list_bytes,
-            DtlsMsgListRetainedBytes(ssl_s->dtls_rx_msg_list));
+            wolfssl_local_DtlsMsgListRetainedBytes(ssl_s->dtls_rx_msg_list));
         ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
         ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
             TEST_SUCCESS);
@@ -7831,11 +7832,11 @@ int test_dtls13_ch_pool_unit(void)
     size_t bytes;
     int i;
 
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (EXPECT_FAIL()) {
-        DtlsChPoolFree(&pool, NULL);
+        wolfssl_local_DtlsChPoolFree(&pool, NULL);
         return EXPECT_RESULT();
     }
     XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
@@ -7845,20 +7846,20 @@ int test_dtls13_ch_pool_unit(void)
     peer.sa = peerBuf;
     XMEMSET(&none, 0, sizeof(none));
 
-    ExpectIntEQ(DtlsChPoolStore(NULL, NULL, &peer, 0, data, len, 0, 1, NULL,
-        &done, NULL, NULL),
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(NULL, NULL, &peer, 0, data, len,
+        0, 1, NULL, &done, NULL, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, NULL, 0, data, len, 0, 1, NULL,
-        &done, NULL, NULL),
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, NULL, 0, data, len,
+        0, 1, NULL, &done, NULL, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, 4, 3, 2, NULL,
-        &done, NULL, NULL),
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data,
+        4, 3, 2, NULL, &done, NULL, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectNull(done);
 
     /* The peer copy is counted */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data, len,
+        0, 1, NULL, &done, NULL, NULL), 0);
     ExpectNull(done);
     ExpectNotNull(current = test_dtls13_pool_head(&pool));
     ExpectIntEQ(current != NULL ? (int)current->peer.bufSz : 0,
@@ -7869,13 +7870,13 @@ int test_dtls13_ch_pool_unit(void)
     /* Capacity remains allocated even if the logical address gets shorter */
     if (EXPECT_SUCCESS())
         current->peer.sz = 1;
-    ExpectIntEQ(DtlsMsgListRetainedBytes(current), base + 1);
+    ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(current), base + 1);
     if (EXPECT_SUCCESS())
         current->peer.sz = sizeof(peerBuf);
     /* A second peer goes after the first */
     peerBuf[0] = 2;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data, len,
+        0, 1, NULL, &done, NULL, NULL), 0);
     ExpectNotNull(other = test_dtls13_pool_next(&pool, current));
     bytes = 2 * (base + 1);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
@@ -7883,11 +7884,11 @@ int test_dtls13_ch_pool_unit(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
     /* An empty peer is no key, and a whole message is never held */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &none, 0, data, len, 0, 1, NULL,
-        &done, NULL, NULL),
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &none, 0, data, len,
+        0, 1, NULL, &done, NULL, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, 4, 0, 4, NULL,
-        &done, NULL, NULL),
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data,
+        4, 0, 4, NULL, &done, NULL, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectNull(done);
     ExpectPtrEq(test_dtls13_pool_head(&pool), current);
@@ -7899,8 +7900,8 @@ int test_dtls13_ch_pool_unit(void)
     /* An impossible completed CH must not evict the current entry or another
      * one. */
     peerBuf[0] = 3;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len + 1, 0, 1,
-        NULL, &done, NULL, NULL),
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data,
+        len + 1, 0, 1, NULL, &done, NULL, NULL),
         DTLS_MSG_STORE_DROPPED);
     peerBuf[0] = 1;
     ExpectNull(done);
@@ -7912,11 +7913,11 @@ int test_dtls13_ch_pool_unit(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
     /* A duplicate does not refresh; new bytes do, partial overlaps too */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data, len,
+        0, 1, NULL, &done, NULL, NULL), 0);
     ExpectPtrEq(test_dtls13_pool_head(&pool), current);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 2, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data, len,
+        0, 2, NULL, &done, NULL, NULL), 0);
     ExpectPtrEq(test_dtls13_pool_head(&pool), other);
     ExpectPtrEq(test_dtls13_pool_next(&pool, other), current);
     ExpectNull(test_dtls13_pool_next(&pool, current));
@@ -7924,13 +7925,13 @@ int test_dtls13_ch_pool_unit(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
     /* Refresh other, making current the oldest again */
     peerBuf[0] = 2;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 1, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data, len,
+        1, 1, NULL, &done, NULL, NULL), 0);
     ExpectPtrEq(test_dtls13_pool_head(&pool), current);
     /* A third peer holds half of the largest */
     peerBuf[0] = 3;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, len / 2,
-        NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data, len,
+        0, len / 2, NULL, &done, NULL, NULL), 0);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 3);
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
@@ -7938,8 +7939,8 @@ int test_dtls13_ch_pool_unit(void)
      * entries, never the one extended. The completed message leaves without
      * its peer. */
     peerBuf[0] = 1;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 2, len - 2,
-        NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data, len,
+        2, len - 2, NULL, &done, NULL, NULL), 0);
     ExpectPtrEq(done, current);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
@@ -7952,7 +7953,7 @@ int test_dtls13_ch_pool_unit(void)
         ExpectNull(done->next);
         ExpectNull(done->prev);
         ExpectBufEQ(done->fullMsg, data, len);
-        ExpectIntEQ(DtlsMsgListRetainedBytes(done),
+        ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(done),
             base - sizeof(peerBuf) + len);
     }
     DtlsMsgListDelete(done, NULL);
@@ -7960,15 +7961,15 @@ int test_dtls13_ch_pool_unit(void)
 
     /* One entry per peer, the newest: another message, or a fragment
      * contradicting the one held, replaces it */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, 4, 0, 1, NULL,
-        &done, NULL, NULL), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data,
+        4, 0, 1, NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        4, 0, 1, NULL, &done, NULL, NULL), 0);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     h = test_dtls13_pool_head(&pool);
     ExpectIntEQ(h != NULL ? (int)h->seq : -1, 1);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 5, 1, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        5, 1, 1, NULL, &done, NULL, NULL), 0);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     h = test_dtls13_pool_head(&pool);
     ExpectIntEQ(h != NULL ? (int)h->sz : -1, 5);
@@ -7981,21 +7982,21 @@ int test_dtls13_ch_pool_unit(void)
      * entry too. Agreeing and disjoint fragments merge. */
     XMEMSET(alt, 0xa5, sizeof(alt));
     peerBuf[0] = 2;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 0, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        8, 0, 1, NULL, &done, NULL, NULL), 0);
     peerBuf[0] = 1;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 0, 2, NULL,
-        &done, NULL, NULL), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 1, 1, NULL,
-        &done, NULL, NULL), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt, 8, 2, 2, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        8, 0, 2, NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        8, 1, 1, NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, alt,
+        8, 2, 2, NULL, &done, NULL, NULL), 0);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectNotNull(current = test_dtls13_pool_next(&pool,
         test_dtls13_pool_head(&pool)));
     ExpectIntEQ(current != NULL ? (int)current->bytesReceived : -1, 4);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 3, 2, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        8, 3, 2, NULL, &done, NULL, NULL), 0);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectNotNull(current = test_dtls13_pool_next(&pool,
         test_dtls13_pool_head(&pool)));
@@ -8005,12 +8006,12 @@ int test_dtls13_ch_pool_unit(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
     /* Every bucket the fragment spans is compared: [4,7) agrees with [3,5)
      * but not with [6,7), so it replaces the entry */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 6, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        8, 6, 1, NULL, &done, NULL, NULL), 0);
     ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1, 2);
     XMEMSET(alt, 0x5a, 6);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt + 4, 8, 4, 3, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1,
+        alt + 4, 8, 4, 3, NULL, &done, NULL, NULL), 0);
     ExpectNull(done);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectNotNull(current = test_dtls13_pool_next(&pool,
@@ -8020,11 +8021,11 @@ int test_dtls13_ch_pool_unit(void)
         (int)current->fragBucketList->m.m.offset : -1, 4);
     ExpectTrue(test_dtls13_pool_ok(&pool));
     /* The message it completes is all its own */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt, 8, 0, 4, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, alt,
+        8, 0, 4, NULL, &done, NULL, NULL), 0);
     ExpectNull(done);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt + 7, 8, 7, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1,
+        alt + 7, 8, 7, 1, NULL, &done, NULL, NULL), 0);
     ExpectNotNull(done);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     if (done != NULL) {
@@ -8044,7 +8045,7 @@ int test_dtls13_ch_pool_unit(void)
     test_dtls13_pool_clear(&pool, NULL);
     peerBuf[0] = 1;
     for (i = 0; i < DTLS_FRAG_POOL_SZ && EXPECT_SUCCESS(); i++) {
-        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
             2 * DTLS_FRAG_POOL_SZ + 2, 2 * i, 1, NULL, &done, NULL, NULL),
             0);
     }
@@ -8052,7 +8053,7 @@ int test_dtls13_ch_pool_unit(void)
     ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
         DTLS_FRAG_POOL_SZ);
     bytes = test_dtls13_pool_bytes(&pool);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
         2 * DTLS_FRAG_POOL_SZ + 2, 2 * DTLS_FRAG_POOL_SZ, 1, NULL, &done, NULL,
         NULL),
         DTLS_MSG_STORE_DROPPED);
@@ -8060,12 +8061,12 @@ int test_dtls13_ch_pool_unit(void)
     ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
         DTLS_FRAG_POOL_SZ);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), bytes);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
         2 * DTLS_FRAG_POOL_SZ + 2, 2 * DTLS_FRAG_POOL_SZ - 1, 1, NULL, &done,
         NULL, NULL), 0);
     ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
         DTLS_FRAG_POOL_SZ);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
         2 * DTLS_FRAG_POOL_SZ + 2, 1, 1, NULL, &done, NULL, NULL), 0);
     ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
         DTLS_FRAG_POOL_SZ - 1);
@@ -8082,12 +8083,12 @@ int test_dtls13_ch_pool_unit(void)
 #if !defined(WOLFSSL_STATIC_MEMORY) && !defined(XMALLOC_USER) && \
     !defined(WOLFSSL_HEAP_TEST)
     /* For a caller with another heap the completed message is rebuilt */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 2,
-        (void*)&pool, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        4, 0, 2, (void*)&pool, &done, NULL, NULL), 0);
     ExpectNull(done);
     ExpectNotNull(current = test_dtls13_pool_head(&pool));
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 2, 2,
-        (void*)&pool, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        4, 2, 2, (void*)&pool, &done, NULL, NULL), 0);
     ExpectNotNull(done);
     ExpectPtrNE(done, current);
     if (done != NULL) {
@@ -8104,16 +8105,16 @@ int test_dtls13_ch_pool_unit(void)
     ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
 
     /* Free leaves nothing, and the pool can be set up again */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 1, NULL,
-        &done, NULL, NULL), 0);
-    DtlsChPoolFree(&pool, NULL);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        4, 0, 1, NULL, &done, NULL, NULL), 0);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 1, NULL,
-        &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        4, 0, 1, NULL, &done, NULL, NULL), 0);
     ExpectTrue(test_dtls13_pool_ok(&pool));
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
@@ -8149,31 +8150,31 @@ int test_dtls13_ch_pool_head_check(void)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx, &ssl_c, &ssl,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
 
     /* A check needs somewhere to hand an entry and its version */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 1, NULL,
-        NULL, ssl, &isTls13), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 1, NULL,
-        &out, ssl, NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz,
+        0, 1, NULL, NULL, ssl, &isTls13), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz,
+        0, 1, NULL, &out, ssl, NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
 
     /* A fragment past the start leaves no head */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + 8, sz, 8, 4, NULL,
-        &out, ssl, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data + 8,
+        sz, 8, 4, NULL, &out, ssl, &isTls13), 0);
     ExpectNull(out);
     ExpectNotNull(cur = test_dtls13_pool_head(&pool));
 
     /* The head from its first byte, a duplicate, and the fragment that
      * closes the gap so the head takes in the bytes held past it */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 1, NULL,
-        &out, ssl, &isTls13), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + 1, sz, 1, 3, NULL,
-        &out, ssl, &isTls13), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 3, NULL,
-        &out, ssl, &isTls13), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + 4, sz, 4, 4, NULL,
-        &out, ssl, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz,
+        0, 1, NULL, &out, ssl, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data + 1,
+        sz, 1, 3, NULL, &out, ssl, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz,
+        0, 3, NULL, &out, ssl, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data + 4,
+        sz, 4, 4, NULL, &out, ssl, &isTls13), 0);
     ExpectNull(out);
     ExpectPtrEq(test_dtls13_pool_head(&pool), cur);
     ExpectIntEQ(cur != NULL ? (int)cur->bytesReceived : -1, 12);
@@ -8184,8 +8185,8 @@ int test_dtls13_ch_pool_head_check(void)
     /* The rest byte by byte: the entry stays, then the whole message leaves,
      * ready and unchecked */
     for (i = 12; i < sz && EXPECT_SUCCESS(); i++) {
-        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + i, sz, i, 1,
-            NULL, &out, ssl, &isTls13), 0);
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1,
+            data + i, sz, i, 1, NULL, &out, ssl, &isTls13), 0);
         ExpectIntEQ(test_dtls13_pool_count(&pool), i + 1 < sz ? 1 : 0);
         ExpectIntEQ(out != NULL, i + 1 == sz);
     }
@@ -8194,7 +8195,7 @@ int test_dtls13_ch_pool_head_check(void)
     DtlsMsgListDelete(out, NULL);
     out = NULL;
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx_c);
@@ -8210,7 +8211,7 @@ static int test_dtls13_head_pool_setup(DtlsChPool* pool, const byte* data,
 {
     EXPECT_DECLS;
 
-    ExpectIntEQ(DtlsChPoolInit(pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(pool), 0);
     ExpectIntEQ(test_dtls13_pool_put(pool, 0x77, data, sz, 0, 8), 0);
     ExpectIntEQ(test_dtls13_pool_count(pool), 1);
     return EXPECT_RESULT();
@@ -8253,22 +8254,23 @@ int test_dtls13_ch_pool_head_verified(void)
     ExpectIntEQ(test_dtls13_head_pool_setup(&pool, ch2, sz), TEST_SUCCESS);
 
     /* The bytes past the cookie, short of it by one: held, no head */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut + 1, sz,
-        cut + 1, sz - cut - 1, outHeap, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1,
+        ch2 + cut + 1, sz, cut + 1, sz - cut - 1, outHeap, &out, t.ssl_s,
+        &isTls13), 0);
     ExpectNull(out);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectNotNull(cur = test_dtls13_pool_next(&pool,
         test_dtls13_pool_head(&pool)));
 
     /* The head up to the cookie verifies, the gap after it still open */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut,
-        outHeap, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0,
+        cut, outHeap, &out, t.ssl_s, &isTls13), 0);
     ExpectNotNull(out);
     ExpectIntEQ(isTls13, 1);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     ExpectTrue(test_dtls13_pool_ok(&pool));
     ExpectIntEQ(test_dtls13_pool_bytes(&pool),
-        DtlsMsgListRetainedBytes(test_dtls13_pool_head(&pool)));
+        wolfssl_local_DtlsMsgListRetainedBytes(test_dtls13_pool_head(&pool)));
     if (out != NULL) {
         /* The entry itself on the pool's heap, a copy on another */
         ExpectIntEQ(out == cur, outHeap == NULL);
@@ -8300,8 +8302,8 @@ int test_dtls13_ch_pool_head_verified(void)
 
     /* The peer starts over in the pool and the same head verifies again */
     isTls13 = 0;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
-        &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0,
+        cut, NULL, &out, t.ssl_s, &isTls13), 0);
     ExpectNotNull(out);
     ExpectIntEQ(isTls13, 1);
     ExpectIntEQ(out != NULL ? out->ready : -1, 0);
@@ -8311,7 +8313,7 @@ int test_dtls13_ch_pool_head_verified(void)
     DtlsMsgListDelete(out, NULL);
     out = NULL;
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     test_dtls13_ch2_free(&t);
 #endif
     return EXPECT_RESULT();
@@ -8345,24 +8347,27 @@ int test_dtls13_ch_pool_head_bad_cookie(void)
     peer.sz = peer.bufSz = (unsigned int)sizeof(peerBuf);
     ExpectIntEQ(test_dtls13_head_pool_setup(&pool, ch2, sz), TEST_SUCCESS);
 
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut + 1, sz,
-        cut + 1, sz - cut - 1, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1,
+        ch2 + cut + 1, sz, cut + 1, sz - cut - 1, NULL, &out, t.ssl_s,
+        &isTls13), 0);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
-        &out, t.ssl_s, &isTls13), WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0,
+        cut, NULL, &out, t.ssl_s, &isTls13),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
     ExpectNull(out);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     ExpectNotNull(test_dtls13_held_for(&pool, 0x77));
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
     /* The peer starts over */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
-        &out, t.ssl_s, &isTls13), WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0,
+        cut, NULL, &out, t.ssl_s, &isTls13),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
     ExpectNull(out);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     test_dtls13_ch2_free(&t);
 #endif
     return EXPECT_RESULT();
@@ -8400,8 +8405,8 @@ int test_dtls13_ch_pool_head_kept(void)
     ExpectIntEQ(test_dtls13_head_pool_setup(&pool, ch2, sz), TEST_SUCCESS);
 
     /* One byte short of the cookie: checked and kept */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut - 1,
-        NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0,
+        cut - 1, NULL, &out, t.ssl_s, &isTls13), 0);
     ExpectNull(out);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectNotNull(cur = test_dtls13_held_for(&pool, 0x77));
@@ -8410,8 +8415,8 @@ int test_dtls13_ch_pool_head_kept(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
     /* The last byte of the cookie: the entry verifies on that fragment */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut - 1, sz,
-        cut - 1, 1, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1,
+        ch2 + cut - 1, sz, cut - 1, 1, NULL, &out, t.ssl_s, &isTls13), 0);
     ExpectNotNull(out);
     ExpectIntEQ(isTls13, 1);
     ExpectIntEQ(out != NULL ? out->ready : -1, 0);
@@ -8423,11 +8428,11 @@ int test_dtls13_ch_pool_head_kept(void)
 
     /* The fragment that completes a message: it leaves ready, with no
      * check */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut, sz, cut,
-        sz - cut, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut,
+        sz, cut, sz - cut, NULL, &out, t.ssl_s, &isTls13), 0);
     ExpectNull(out);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
-        &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0,
+        cut, NULL, &out, t.ssl_s, &isTls13), 0);
     ExpectNotNull(out);
     ExpectIntEQ(out != NULL ? out->ready : 0, 1);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
@@ -8437,8 +8442,8 @@ int test_dtls13_ch_pool_head_kept(void)
 
     /* The first ClientHello, with no cookie: all but its last byte is
      * checked and kept */
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch1, ch1Sz, 0,
-        ch1Sz - 1, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, ch1, ch1Sz,
+        0, ch1Sz - 1, NULL, &out, t.ssl_s, &isTls13), 0);
     ExpectNull(out);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectNotNull(cur = test_dtls13_held_for(&pool, 0x77));
@@ -8447,7 +8452,7 @@ int test_dtls13_ch_pool_head_kept(void)
         (int)ch1Sz - 1);
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     test_dtls13_ch2_free(&t);
 #endif
     return EXPECT_RESULT();
@@ -8498,8 +8503,8 @@ static int test_dtls13_adopt_put(DtlsChPool* pool, const byte* data,
     peer.sa = &id;
     test_dtls13_allocs = 0;
     test_dtls13_alloc_fail_at = failAt;
-    ret = DtlsChPoolStore(pool, NULL, &peer, 1, data + off, 8, off, 4,
-        outHeap, out, NULL, NULL);
+    ret = wolfssl_local_DtlsChPoolStore(pool, NULL, &peer, 1, data + off, 8,
+        off, 4, outHeap, out, NULL, NULL);
     test_dtls13_alloc_fail_at = 0;
     return ret;
 }
@@ -8526,7 +8531,7 @@ int test_dtls13_ch_pool_adopt_fails(void)
     int i;
 
     XMEMSET(data, 0x5a, sizeof(data));
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectIntEQ(wolfSSL_GetAllocators(&mf, &ff, &rf), 0);
     ExpectIntEQ(wolfSSL_SetAllocators(test_dtls13_malloc, test_dtls13_free,
         test_dtls13_realloc), 0);
@@ -8581,7 +8586,7 @@ int test_dtls13_ch_pool_adopt_fails(void)
         }
     }
     wolfSSL_SetAllocators(mf, ff, rf);
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
 #endif
     return EXPECT_RESULT();
 }
@@ -8601,7 +8606,7 @@ int test_dtls13_ch_pool_peer_key(void)
     DtlsMsg* done = NULL;
 
     XMEMSET(data, 0x5a, sizeof(data));
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
 
     /* The same bytes from another buffer complete the ClientHello */
     XMEMSET(o1, 0x01, sizeof(o1));
@@ -8610,12 +8615,12 @@ int test_dtls13_ch_pool_peer_key(void)
     pa.sz = pa.bufSz = (unsigned int)sizeof(o1);
     pb.sa = o2;
     pb.sz = pb.bufSz = (unsigned int)sizeof(o2);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL, &done,
-        NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pa, 0, data,
+        8, 0, 4, NULL, &done, NULL, NULL), 0);
     ExpectNull(done);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL, &done,
-        NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pb, 0, data,
+        8, 4, 4, NULL, &done, NULL, NULL), 0);
     ExpectNotNull(done);
     DtlsMsgListDelete(done, NULL);
     done = NULL;
@@ -8623,10 +8628,10 @@ int test_dtls13_ch_pool_peer_key(void)
 
     /* One byte off is another peer */
     o2[sizeof(o2) - 1] = 0x02;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL, &done,
-        NULL, NULL), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL, &done,
-        NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pa, 0, data,
+        8, 0, 4, NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pb, 0, data,
+        8, 4, 4, NULL, &done, NULL, NULL), 0);
     ExpectNull(done);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectTrue(test_dtls13_pool_ok(&pool));
@@ -8635,10 +8640,10 @@ int test_dtls13_ch_pool_peer_key(void)
     /* A shorter address is another peer, even as a prefix */
     pb.sa = o1;
     pb.sz = pb.bufSz = (unsigned int)sizeof(o1) - 1;
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL, &done,
-        NULL, NULL), 0);
-    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL, &done,
-        NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pa, 0, data,
+        8, 0, 4, NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pb, 0, data,
+        8, 4, 4, NULL, &done, NULL, NULL), 0);
     ExpectNull(done);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectTrue(test_dtls13_pool_ok(&pool));
@@ -8662,17 +8667,17 @@ int test_dtls13_ch_pool_peer_key(void)
         pa.sz = pa.bufSz = (unsigned int)sizeof(a4);
         pb.sa = &b4;
         pb.sz = pb.bufSz = (unsigned int)sizeof(b4);
-        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL,
-            &done, NULL, NULL), 0);
-        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL,
-            &done, NULL, NULL), 0);
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pa, 0, data,
+            8, 0, 4, NULL, &done, NULL, NULL), 0);
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &pb, 0, data,
+            8, 4, 4, NULL, &done, NULL, NULL), 0);
         ExpectNull(done);
         ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
         ExpectTrue(test_dtls13_pool_ok(&pool));
     }
 #endif
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
 #endif
     return EXPECT_RESULT();
 }
@@ -8707,16 +8712,16 @@ int test_dtls13_ch_pool_ctx_init(void)
         ExpectNotNull(tls->cookieSecret.lock);
         ExpectNotNull(dtls->cookieSecret.lock);
 #endif
-        ExpectIntEQ(DtlsChPoolStore(&dtls->dtlsChPool, dtls->heap, &peer, 0,
-            data, 8, 0, 4, NULL, &done, NULL, NULL), 0);
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&dtls->dtlsChPool, dtls->heap,
+            &peer, 0, data, 8, 0, 4, NULL, &done, NULL, NULL), 0);
         ExpectIntEQ(test_dtls13_pool_count(&dtls->dtlsChPool), 1);
     }
 #ifndef NO_WOLFSSL_CLIENT
     ExpectNotNull(client = wolfSSL_CTX_new(wolfDTLSv1_3_client_method()));
     if (client != NULL) {
         ExpectIntEQ(client->dtlsChPool.ready, 0);
-        ExpectIntEQ(DtlsChPoolStore(&client->dtlsChPool, client->heap, &peer, 0,
-            data, 8, 0, 4, NULL, &done, NULL,
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&client->dtlsChPool,
+            client->heap, &peer, 0, data, 8, 0, 4, NULL, &done, NULL,
             NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectNull(done);
         test_dtls13_pool_clear(&client->dtlsChPool, client->heap);
@@ -8892,11 +8897,11 @@ int test_dtls13_ch_pool_budget(void)
 
     left = TEST_DTLS_RX_UNVERIFIED_LIMIT - (size_t)capacity * entry;
     ExpectIntGT(capacity, 4);
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (EXPECT_FAIL()) {
-        DtlsChPoolFree(&pool, NULL);
+        wolfssl_local_DtlsChPoolFree(&pool, NULL);
         return EXPECT_RESULT();
     }
     XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
@@ -8989,7 +8994,7 @@ int test_dtls13_ch_pool_budget(void)
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
@@ -9017,11 +9022,11 @@ int test_dtls13_ch_pool_evict_behind_own(void)
     int i;
 
     ExpectIntGT(capacity, 3);
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (EXPECT_FAIL()) {
-        DtlsChPoolFree(&pool, NULL);
+        wolfssl_local_DtlsChPoolFree(&pool, NULL);
         return EXPECT_RESULT();
     }
     XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
@@ -9063,7 +9068,7 @@ int test_dtls13_ch_pool_evict_behind_own(void)
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
@@ -9081,7 +9086,7 @@ int test_dtls13_ch_pool_accounting(void)
     int p = 1;
 
     XMEMSET(data, 0x5a, sizeof(data));
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 0, 8), 0);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), overhead + 8);
     ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 0, 8), 0);
@@ -9095,7 +9100,7 @@ int test_dtls13_ch_pool_accounting(void)
     ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 12, 8), 0);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), overhead + 24);
     ExpectTrue(test_dtls13_pool_ok(&pool));
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
 #endif
     return EXPECT_RESULT();
 }
@@ -9127,11 +9132,11 @@ int test_dtls13_ch_pool_evict_own_oldest(void)
     int p = 1, q = 2, r = 3;
     int i;
 
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (EXPECT_FAIL()) {
-        DtlsChPoolFree(&pool, NULL);
+        wolfssl_local_DtlsChPoolFree(&pool, NULL);
         return EXPECT_RESULT();
     }
     XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
@@ -9200,7 +9205,7 @@ int test_dtls13_ch_pool_evict_own_oldest(void)
     ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
@@ -9226,10 +9231,10 @@ int test_dtls13_ch_pool_bucket_cap(void)
     int id;
     int i;
 
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectNotNull(data = (byte*)XMALLOC(msgSz, NULL, DYNAMIC_TYPE_TMP_BUFFER));
     if (EXPECT_FAIL()) {
-        DtlsChPoolFree(&pool, NULL);
+        wolfssl_local_DtlsChPoolFree(&pool, NULL);
         return EXPECT_RESULT();
     }
     XMEMSET(data, 0x5a, msgSz);
@@ -9271,7 +9276,7 @@ int test_dtls13_ch_pool_bucket_cap(void)
         held + (size_t)capacity * entry);
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
     XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
@@ -9321,7 +9326,7 @@ int test_dtls13_ch_pool_list(void)
     int i;
 
     XMEMSET(data, 0x5a, sizeof(data));
-    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&pool), 0);
     ExpectNull(pool.head);
     ExpectNull(pool.tail);
     ExpectIntEQ(pool.bytes, 0);
@@ -9404,7 +9409,7 @@ int test_dtls13_ch_pool_list(void)
     ExpectIntEQ(pool.bytes, 0);
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
-    DtlsChPoolFree(&pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
 #endif
     return EXPECT_RESULT();
 }
@@ -9709,8 +9714,9 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_stress_worker(void* args)
         }
         else {
             /* No check: the bytes are no ClientHello */
-            (void)DtlsChPoolStore(&test_ch_stress_pool, NULL, &peer, 1, data,
-                TEST_CH_STRESS_MSG_SZ, quarter * (TEST_CH_STRESS_MSG_SZ / 4),
+            (void)wolfssl_local_DtlsChPoolStore(&test_ch_stress_pool, NULL,
+                &peer, 1, data, TEST_CH_STRESS_MSG_SZ,
+                quarter * (TEST_CH_STRESS_MSG_SZ / 4),
                 TEST_CH_STRESS_MSG_SZ / 4, NULL, &msg, NULL, NULL);
             /* Handed over complete and without its key */
             if (msg != NULL && (!msg->ready || msg->peer.sz != 0))
@@ -9773,7 +9779,7 @@ int test_dtls13_ch_pool_stress_threads(void)
     ExpectTrue(TEST_CH_STRESS_PEERS * TEST_DTLS_MSG_RETAINS(2, 1,
         TEST_CH_STRESS_MSG_SZ / 4) > TEST_DTLS_RX_UNVERIFIED_LIMIT);
     ExpectIntEQ(wc_InitMutex(&test_ch_stress_mutex), 0);
-    ExpectIntEQ(DtlsChPoolInit(&test_ch_stress_pool), 0);
+    ExpectIntEQ(wolfssl_local_DtlsChPoolInit(&test_ch_stress_pool), 0);
     if (EXPECT_FAIL())
         return EXPECT_RESULT();
     for (i = 0; i <= TEST_CH_STRESS_THREADS; i++) {
@@ -9795,7 +9801,7 @@ int test_dtls13_ch_pool_stress_threads(void)
     ExpectIntLE(test_dtls13_pool_count(&test_ch_stress_pool),
         TEST_CH_STRESS_PEERS +
         (TEST_CH_STRESS_THREADS - 1) * TEST_CH_STRESS_OWN);
-    DtlsChPoolFree(&test_ch_stress_pool, NULL);
+    wolfssl_local_DtlsChPoolFree(&test_ch_stress_pool, NULL);
     ExpectIntEQ(test_dtls13_pool_bytes(&test_ch_stress_pool), 0);
     ExpectIntEQ(wc_FreeMutex(&test_ch_stress_mutex), 0);
 #endif
@@ -10914,7 +10920,7 @@ int test_dtls13_ack_dup_write_counter(void)
                                     w64From32(0, (word32)i)), 0);
     ExpectIntEQ(ssl_c->dtls13Rtx.seenRecordsCount, 5);
     ssl_c->dtls13Rtx.sendAcks = 1;
-    ExpectIntEQ(Dtls13DoScheduledWork(ssl_c), 0);
+    ExpectIntEQ(wolfssl_local_Dtls13DoScheduledWork(ssl_c), 0);
     /* seenRecords ownership was transferred to dupWrite->sendAckList;
      * seenRecordsCount must be reset to 0,  not left at 5. */
     ExpectNull(ssl_c->dtls13Rtx.seenRecords);
@@ -10928,7 +10934,7 @@ int test_dtls13_ack_dup_write_counter(void)
                                     w64From32(0, (word32)i)), 0);
     ExpectIntEQ(ssl_c->dtls13Rtx.seenRecordsCount, 5);
     ssl_c->dtls13Rtx.sendAcks = 1;
-    ExpectIntEQ(Dtls13DoScheduledWork(ssl_c), 0);
+    ExpectIntEQ(wolfssl_local_Dtls13DoScheduledWork(ssl_c), 0);
     ExpectNull(ssl_c->dtls13Rtx.seenRecords);
     ExpectIntEQ(ssl_c->dtls13Rtx.seenRecordsCount, 0);
 
@@ -11877,7 +11883,7 @@ int test_dtls13_epoch_slot_reuse_decrypt_epoch(void)
 
     for (i = 0; ssl_s != NULL && i < 2 * DTLS13_EPOCH_SIZE &&
             Dtls13GetEpoch(ssl_s, trafficEpoch) != NULL; i++) {
-        ExpectIntEQ(Dtls13NewEpoch(ssl_s,
+        ExpectIntEQ(wolfssl_local_Dtls13NewEpoch(ssl_s,
             w64From32(0, DTLS13_EPOCH_TRAFFIC0 + 4 + (word32)i),
             ENCRYPT_SIDE_ONLY), 0);
     }
@@ -12404,7 +12410,7 @@ int test_dtls13_ech_rejected_ticket_consumed(void)
     }
 
     if (EXPECT_SUCCESS()) {
-        ExpectIntEQ(Dtls13HandshakeRecv(ssl_c, msg, &idx,
+        ExpectIntEQ(wolfssl_local_Dtls13HandshakeRecv(ssl_c, msg, &idx,
             (word32)sizeof(msg)), 0);
         /* only the message is consumed, not the record padding */
         ExpectIntEQ(idx, (word32)sizeof(msg));

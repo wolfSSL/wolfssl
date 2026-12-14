@@ -2979,7 +2979,7 @@ int CertSetupCbWrapper(WOLFSSL* ssl)
         WOLFSSL_MSG("Calling user cert setup callback");
         ret = ssl->ctx->certSetupCb(ssl, ssl->ctx->certSetupCbArg);
     #ifndef NO_CERTS
-        if (CheckSSL_CTX_CertsAndKeys(ssl) != 0) {
+        if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(ssl) != 0) {
             SendAlert(ssl, alert_fatal, internal_error);
             return BAD_STATE_E;
         }

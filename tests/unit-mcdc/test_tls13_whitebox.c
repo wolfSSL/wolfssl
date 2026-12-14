@@ -233,13 +233,13 @@ static int wb_add_early_extension(WOLFSSL* ssl, word32 max, int response)
 static int wb_get_request_size(WOLFSSL* ssl, byte type, word32* length)
 {
     if (ssl != wb_early_extension_ssl)
-        return TLSX_GetRequestSize(ssl, type, length);
+        return wolfssl_local_TLSX_GetRequestSize(ssl, type, length);
     wb_hello_extension_offset = *length;
     return WC_NO_ERR_TRACE(BUFFER_ERROR);
 }
 #define TLSX_EarlyData_Use wb_add_early_extension
-#undef TLSX_GetRequestSize
-#define TLSX_GetRequestSize wb_get_request_size
+#undef wolfssl_local_TLSX_GetRequestSize
+#define wolfssl_local_TLSX_GetRequestSize wb_get_request_size
 
 #ifdef OPENSSL_EXTRA
 static WOLFSSL* wb_early_write_ssl;
@@ -291,7 +291,7 @@ static int wb_pick_sig_algo(WOLFSSL* ssl, const byte* algorithms,
 #undef ResetSessionForFullHandshake
 #undef SendData
 #undef TLSX_EchReplaceExtensions
-#undef TLSX_GetRequestSize
+#undef wolfssl_local_TLSX_GetRequestSize
 #undef TLSX_EarlyData_Use
 #undef wc_HmacInit
 #undef wolfSSL_connect
@@ -591,16 +591,16 @@ static void wb_build_handshake_hmac_guard(void)
 }
 
 /* ------------------------------------------------------------------------- *
- * CreateCookieExt(): the two argument/state guards.
+ * wolfssl_local_CreateCookieExt(): the two argument/state guards.
  *
  *   if (hash == NULL || hashSz == 0)                       -> BAD_FUNC_ARG
  *   if (cookieSecret.buffer == NULL || cookieSecret.length == 0)
  *                                                          -> COOKIE_ERROR
  *
  * Both callers (SendTls13ServerHello's HRR path and DoTls13ClientHello) reach
- * CreateCookieExt only after the server has a cookie secret and a computed
- * transcript hash, so from tests/api every operand of both decisions is stuck
- * false. Driven here directly:
+ * wolfssl_local_CreateCookieExt only after the server has a cookie secret and
+ * a computed transcript hash, so from tests/api every operand of both
+ * decisions is stuck false. Driven here directly:
  *
  *   hash guard:   (NULL, 32) / (hash, 0) / (hash, 32)
  *   secret guard: no secret -> (T,-); secret with length forced to 0 -> (F,T);
@@ -626,7 +626,7 @@ static void wb_create_cookie_ext_guards(void)
     int    ret;
 
     if (wb_ssl_c == NULL) {
-        WB_NOTE("no ssl fixture; CreateCookieExt guards skipped");
+        WB_NOTE("no ssl fixture; wolfssl_local_CreateCookieExt guards skipped");
         return;
     }
 
@@ -634,12 +634,14 @@ static void wb_create_cookie_ext_guards(void)
 
     /* hash guard, all three vectors. The third falls through to the cookie
      * secret guard, which on a fresh server is (T,-): no secret installed. */
-    (void)CreateCookieExt(wb_ssl_c, NULL, (word16)sizeof(hash), &exts,
-                          TLS13_BYTE, TLS_AES_128_GCM_SHA256);
-    (void)CreateCookieExt(wb_ssl_c, hash, 0, &exts,
-                          TLS13_BYTE, TLS_AES_128_GCM_SHA256);
-    (void)CreateCookieExt(wb_ssl_c, hash, (word16)sizeof(hash), &exts,
-                          TLS13_BYTE, TLS_AES_128_GCM_SHA256);
+    (void)wolfssl_local_CreateCookieExt(wb_ssl_c, NULL, (word16)sizeof(hash),
+                                        &exts, TLS13_BYTE,
+                                        TLS_AES_128_GCM_SHA256);
+    (void)wolfssl_local_CreateCookieExt(wb_ssl_c, hash, 0, &exts,
+                                        TLS13_BYTE, TLS_AES_128_GCM_SHA256);
+    (void)wolfssl_local_CreateCookieExt(wb_ssl_c, hash, (word16)sizeof(hash),
+                                        &exts, TLS13_BYTE,
+                                        TLS_AES_128_GCM_SHA256);
 
     /* wolfSSL_send_hrr_cookie() is server-only; the fixture is a client
      * because a server WOLFSSL_CTX with no certificate cannot be instantiated.
@@ -660,22 +662,25 @@ static void wb_create_cookie_ext_guards(void)
     /* buffer non-NULL, length 0 -> (F,T) */
     savedLen = wb_ssl_c->buffers.tls13CookieSecret.length;
     wb_ssl_c->buffers.tls13CookieSecret.length = 0;
-    (void)CreateCookieExt(wb_ssl_c, hash, (word16)sizeof(hash), &exts,
-                          TLS13_BYTE, TLS_AES_128_GCM_SHA256);
+    (void)wolfssl_local_CreateCookieExt(wb_ssl_c, hash, (word16)sizeof(hash),
+                                        &exts, TLS13_BYTE,
+                                        TLS_AES_128_GCM_SHA256);
     wb_ssl_c->buffers.tls13CookieSecret.length = savedLen;
 
     /* buffer non-NULL, length non-zero -> (F,F); runs the HMAC + cookie use */
-    (void)CreateCookieExt(wb_ssl_c, hash, (word16)sizeof(hash), &exts,
-                          TLS13_BYTE, TLS_AES_128_GCM_SHA256);
+    (void)wolfssl_local_CreateCookieExt(wb_ssl_c, hash, (word16)sizeof(hash),
+                                        &exts, TLS13_BYTE,
+                                        TLS_AES_128_GCM_SHA256);
 
     TLSX_FreeAll(exts, wb_ssl_c->heap);
 
-    WB_NOTE("CreateCookieExt hash and cookie-secret guards driven with both "
-            "halves of each independence pair");
+    WB_NOTE("wolfssl_local_CreateCookieExt hash and cookie-secret guards "
+            "driven with both halves of each independence pair");
 }
 #else
 static void wb_create_cookie_ext_guards(void)
-{ WB_NOTE("CreateCookieExt not compiled in this variant; skipped"); }
+{ WB_NOTE("wolfssl_local_CreateCookieExt not compiled in this variant; "
+          "skipped"); }
 #endif
 
 #else /* !WB_HAVE_SSL_FIXTURE */
@@ -4217,7 +4222,7 @@ static void wb_hrr_cookie_hmac_errors(void)
 #endif
             wb_hmac_init_calls = 0;
             wb_hmac_fail_at = cases[i].failAt;
-            ret = TlsCheckCookie(ssl, cookie, sizeof(cookie));
+            ret = wolfssl_local_TlsCheckCookie(ssl, cookie, sizeof(cookie));
             wb_hmac_fail_at = 0;
             ssl->buffers.tls13CookieSecret.buffer = NULL;
             ssl->buffers.tls13CookieSecret.length = 0;

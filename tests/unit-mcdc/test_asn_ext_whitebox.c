@@ -59,7 +59,7 @@
  *  17. DecodeCertPolicy() ............................... :21346-:21401
  *  18. DecodeSubjDirAttr() .............................. :21473-:21495
  *  19. DecodeSubjInfoAcc() ..................................... :21570
- *  20. DecodeExtensionType() dispatch .......... :21834,:21871,:21903
+ *  20. wc_local_DecodeExtensionType() dispatch .......... :21834,:21871,:21903
  *  21. DecodeCertExtensions() bad-args ......................... :22164
  *  22. CheckDate() ...................................... :22428-:22440
  *  23. DecodeCertInternal() ............................. :22578-:22812
@@ -2005,7 +2005,7 @@ static void wb_decode_subj_info_acc(void) { WB_NOTE("WOLFSSL_SUBJ_INFO_ACC off; 
 #endif
 
 /* ------------------------------------------------------------------------- *
- * Section 20: DecodeExtensionType() dispatch (WOLFSSL_TEST_VIS, called
+ * Section 20: wc_local_DecodeExtensionType() dispatch (WOLFSSL_TEST_VIS, called
  * directly with hand-picked OID sums so each sub-decoder's error path is
  * reached without needing the surrounding DecodeCertExtensions() wrapper).
  *   :21834  ret==0 && (DecodeAuthInfo(...) < 0)
@@ -2021,19 +2021,19 @@ static void wb_decode_extension_type_dispatch(void)
     static const byte badSkid[] = { 0xFF };
     static const byte okSkid[] = { 0x04,0x02, 0xAA,0xBB }; /* OCTET STRING */
 
-    WB_NOTE("DecodeExtensionType(): AUTH_INFO_OID failure propagation [:21834]");
+    WB_NOTE("wc_local_DecodeExtensionType(): AUTH_INFO_OID failure propagation [:21834]");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 0,
+    ret = wc_local_DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 0,
             &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
             "malformed AuthorityInfoAccess (ret==0 true, DecodeAuthInfo<0 true)");
 
-    WB_NOTE("DecodeExtensionType(): AUTH_KEY_OID failure propagation [:21871,:21872]");
+    WB_NOTE("wc_local_DecodeExtensionType(): AUTH_KEY_OID failure propagation [:21871,:21872]");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID, 0,
-            &cert, &isUnknown);
+    ret = wc_local_DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID,
+            0, &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
             "malformed AuthorityKeyIdentifier (both operands true)");
     /* critical==1 with the not-allowed-critical guard active makes ret!=0
@@ -2041,8 +2041,8 @@ static void wb_decode_extension_type_dispatch(void)
 #ifndef WOLFSSL_ALLOW_CRIT_AKID
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID, 1,
-            &cert, &isUnknown);
+    ret = wc_local_DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID,
+            1, &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E),
             "critical AKID rejected before reaching :21871 (1st operand false)");
 #endif
@@ -2058,37 +2058,37 @@ static void wb_decode_extension_type_dispatch(void)
         };
         XMEMSET(&cert, 0, sizeof(cert));
         isUnknown = 0;
-        ret = DecodeExtensionType(okAia, sizeof(okAia), AUTH_INFO_OID, 0,
-                &cert, &isUnknown);
+        ret = wc_local_DecodeExtensionType(okAia, sizeof(okAia), AUTH_INFO_OID,
+                0, &cert, &isUnknown);
         WB_CHECK(ret == 0, "well-formed AuthorityInfoAccess (2nd operand false)");
     }
 #ifndef WOLFSSL_ALLOW_CRIT_AIA
     /* critical==1 sets ret before the DecodeAuthInfo() step is reached. */
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 1,
+    ret = wc_local_DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 1,
             &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E),
             "critical AIA rejected before the decode step (1st operand false)");
 #endif
 
-    WB_NOTE("DecodeExtensionType(): SUBJ_KEY_OID failure propagation [:21903,:21904]");
+    WB_NOTE("wc_local_DecodeExtensionType(): SUBJ_KEY_OID failure propagation [:21903,:21904]");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badSkid, sizeof(badSkid), SUBJ_KEY_OID, 0,
-            &cert, &isUnknown);
+    ret = wc_local_DecodeExtensionType(badSkid, sizeof(badSkid), SUBJ_KEY_OID,
+            0, &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
             "malformed SubjectKeyIdentifier (both operands true)");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 0, &cert,
-            &isUnknown);
+    ret = wc_local_DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 0,
+            &cert, &isUnknown);
     WB_CHECK(ret == 0, "well-formed SubjectKeyIdentifier (2nd operand false)");
 #ifndef WOLFSSL_ALLOW_CRIT_SKID
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 1, &cert,
-            &isUnknown);
+    ret = wc_local_DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 1,
+            &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E),
             "critical SKID rejected before the decode step (1st operand false)");
 #endif

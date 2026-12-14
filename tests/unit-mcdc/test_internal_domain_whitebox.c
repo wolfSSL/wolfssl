@@ -1,5 +1,5 @@
 /* test_internal_domain_whitebox.c -- MC/DC white-box driver for
- * MatchDomainName in src/internal.c
+ * wolfssl_local_MatchDomainName in src/internal.c
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -20,11 +20,11 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
-/* MatchDomainName is the wildcard-certificate name matcher: it decides whether
- * a presented certificate name matches the host being connected to. It is a
- * pure function -- two strings, two lengths and a flags word, no ssl, no
- * allocation, no ownership -- which makes it the cheapest dense cluster in
- * internal.c to close, and one of the most security-relevant.
+/* wolfssl_local_MatchDomainName is the wildcard-certificate name matcher: it
+ * decides whether a presented certificate name matches the host being connected
+ * to. It is a pure function -- two strings, two lengths and a flags word, no
+ * ssl, no allocation, no ownership -- which makes it the cheapest dense cluster
+ * in internal.c to close, and one of the most security-relevant.
  *
  * It is nonetheless nearly uncovered from tests/api, because the callers reach
  * it only through a completed certificate verification: the name comes from a
@@ -65,7 +65,8 @@ static void wb_match(const char* pattern, int patternLen,
 {
     g_checks++;
     (void)what;
-    (void)MatchDomainName(pattern, patternLen, str, strLen, flags);
+    (void)wolfssl_local_MatchDomainName(pattern, patternLen, str, strLen,
+        flags);
 }
 
 static int wb_domain_policy(void)
@@ -103,13 +104,16 @@ static int wb_domain_policy(void)
         failed = 1;
 
     /* A rejected single-label hostname falls back to a byte comparison. */
-    if (!MatchDomainName("localhost", 9, "localhost", 9, WB_LEFTMOST_FLAG))
+    if (!wolfssl_local_MatchDomainName("localhost", 9, "localhost", 9,
+            WB_LEFTMOST_FLAG))
         failed = 1;
     if (WB_LEFTMOST_FLAG != 0 &&
 #ifdef WOLFSSL_ALLOW_SINGLE_LABEL_HOSTNAME
-            !MatchDomainName("localhost", 9, "LOCALHOST", 9, WB_LEFTMOST_FLAG))
+            !wolfssl_local_MatchDomainName("localhost", 9, "LOCALHOST", 9,
+                WB_LEFTMOST_FLAG))
 #else
-            MatchDomainName("localhost", 9, "LOCALHOST", 9, WB_LEFTMOST_FLAG))
+            wolfssl_local_MatchDomainName("localhost", 9, "LOCALHOST", 9,
+                WB_LEFTMOST_FLAG))
 #endif
         failed = 1;
     return failed;

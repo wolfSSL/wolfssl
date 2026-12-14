@@ -2101,7 +2101,7 @@ int DeriveTls13Keys(WOLFSSL* ssl, int secret, int side, int store)
                 ret = BAD_STATE_E;
                 goto end;
         }
-        ret = Dtls13NewEpoch(ssl, epochNumber, side);
+        ret = wolfssl_local_Dtls13NewEpoch(ssl, epochNumber, side);
         if (ret != 0)
             goto end;
     }
@@ -4035,8 +4035,9 @@ byte SuiteMac(const byte* suite)
  * hashSz  The size of the hash data in bytes.
  * returns 0 on success, otherwise failure.
  */
-int CreateCookieExt(const WOLFSSL* ssl, byte* hash, word16 hashSz,
-                    TLSX** exts, byte cipherSuite0, byte cipherSuite)
+int wolfssl_local_CreateCookieExt(const WOLFSSL* ssl, byte* hash, word16 hashSz,
+                                  TLSX** exts, byte cipherSuite0,
+                                  byte cipherSuite)
 {
     int  ret;
     byte mac[WC_MAX_DIGEST_SIZE] = {0};
@@ -4088,16 +4089,16 @@ int CreateCookieExt(const WOLFSSL* ssl, byte* hash, word16 hashSz,
     #error "No digest to available to use with HMAC for cookies."
 #endif /* NO_SHA */
 
-    ret = CookieSecretGet(ssl, CTX_COOKIE_HRR, &cs);
+    ret = wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_HRR, &cs);
     if (ret != 0)
         return ret;
     WC_ALLOC_VAR_EX(cookieHmac, Hmac, 1, ssl->heap, DYNAMIC_TYPE_HMAC,
-                    { CookieSecretsClear(&cs); return MEMORY_E; });
+        { wolfssl_local_CookieSecretsClear(&cs); return MEMORY_E; });
 
     ret = wc_HmacInit(cookieHmac, ssl->heap, ssl->devId);
     if (ret == 0)
         ret = wc_HmacSetKey(cookieHmac, cookieType, cs.pri, cs.priSz);
-    CookieSecretsClear(&cs);
+    wolfssl_local_CookieSecretsClear(&cs);
     if (ret == 0)
         ret = wc_HmacUpdate(cookieHmac, cookie, cookieSz);
 #ifdef WOLFSSL_DTLS13
@@ -4168,7 +4169,7 @@ static int CreateCookie(const WOLFSSL* ssl, byte** hash, byte* hashSz,
 
 #if defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_WOLFSSL_SERVER)
     if (ssl->options.sendCookie && ssl->options.side == WOLFSSL_SERVER_END)
-        ret = CreateCookieExt(ssl, *hash, *hashSz, exts,
+        ret = wolfssl_local_CreateCookieExt(ssl, *hash, *hashSz, exts,
                 ssl->options.cipherSuite0, ssl->options.cipherSuite);
 #endif
     return ret;
@@ -5308,7 +5309,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             args->preXLength = args->length;
 
             /* get expanded inner size (used for transcript) */
-            ret = TLSX_GetRequestSize(ssl, client_hello, &args->length);
+            ret = wolfssl_local_TLSX_GetRequestSize(ssl, client_hello,
+                &args->length);
             if (ret != 0) {
                 args->ech->type = ECH_TYPE_OUTER;
                 ssl->options.downgrade = downgrade;
@@ -5326,7 +5328,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             /* get encoded inner size */
             args->ech->writeEncoded = 1;
             encodedLen = args->preXLength;
-            ret = TLSX_GetRequestSize(ssl, client_hello, &encodedLen);
+            ret = wolfssl_local_TLSX_GetRequestSize(ssl, client_hello,
+                &encodedLen);
             args->ech->writeEncoded = 0;
             /* set the type to outer */
             args->ech->type = ECH_TYPE_OUTER;
@@ -5335,11 +5338,11 @@ int SendTls13ClientHello(WOLFSSL* ssl)
                 return ret;
 
             /* calculate padding (RFC 9849, section 6.1.3) */
-            nameLen = TLSX_SNI_GetRequest(ssl->extensions,
+            nameLen = wolfssl_local_TLSX_SNI_GetRequest(ssl->extensions,
                 WOLFSSL_SNI_HOST_NAME, &hostName, 1);
             if (nameLen == 0 && ssl->ctx != NULL)
-                nameLen = TLSX_SNI_GetRequest(ssl->ctx->extensions,
-                    WOLFSSL_SNI_HOST_NAME, &hostName, 1);
+                nameLen = wolfssl_local_TLSX_SNI_GetRequest(
+                    ssl->ctx->extensions, WOLFSSL_SNI_HOST_NAME, &hostName, 1);
 
             if (nameLen != 0) {
                 if (nameLen > args->ech->echConfig->maxNameLen)
@@ -5376,7 +5379,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif
 
         /* Include length of TLS extensions. */
-        ret = TLSX_GetRequestSize(ssl, client_hello, &args->length);
+        ret = wolfssl_local_TLSX_GetRequestSize(ssl, client_hello,
+            &args->length);
         if (ret != 0)
             return ret;
 
@@ -5401,7 +5405,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             if (ret != 0)
                 return ret;
             args->length = lenWithoutExts;
-            ret = TLSX_GetRequestSize(ssl, client_hello, &args->length);
+            ret = wolfssl_local_TLSX_GetRequestSize(ssl, client_hello,
+                &args->length);
             if (ret != 0)
                 return ret;
             args->sendSz = (int)(args->length +
@@ -5551,7 +5556,7 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 
         /* write the expanded extensions into the inner buffer */
         args->length = 0;
-        ret = TLSX_WriteRequest(ssl,
+        ret = wolfssl_local_TLSX_WriteRequest(ssl,
             args->ech->innerClientHello + args->preXLength, client_hello,
             &args->length);
         if (ret != 0) {
@@ -5577,7 +5582,7 @@ int SendTls13ClientHello(WOLFSSL* ssl)
         /* Rewrite inner buffer with the encoded form for sealing */
         args->ech->writeEncoded = 1;
         args->length = 0;
-        ret = TLSX_WriteRequest(ssl,
+        ret = wolfssl_local_TLSX_WriteRequest(ssl,
             args->ech->innerClientHello + args->preXLength, client_hello,
             &args->length);
         args->ech->writeEncoded = 0;
@@ -5591,8 +5596,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 
     /* Write out extensions for a request. */
     args->length = 0;
-    ret = TLSX_WriteRequest(ssl, args->output + args->idx, client_hello,
-        &args->length);
+    ret = wolfssl_local_TLSX_WriteRequest(ssl, args->output + args->idx,
+        client_hello, &args->length);
     if (ret != 0)
         return ret;
 
@@ -6224,7 +6229,7 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     /* Parse and handle extensions, unless lower than TLS1.3. In that case,
      * extensions will be parsed in DoServerHello. */
     if (args->totalExtSz > 0 && IsAtLeastTLSv1_3(ssl->version)) {
-        ret = TLSX_Parse(ssl, input + args->idx, args->totalExtSz,
+        ret = wolfssl_local_TLSX_Parse(ssl, input + args->idx, args->totalExtSz,
             *extMsgType, NULL);
         if (ret != 0) {
         #ifdef WOLFSSL_ASYNC_CRYPT
@@ -6634,8 +6639,8 @@ static int DoTls13EncryptedExtensions(WOLFSSL* ssl, const byte* input,
     /* Extension data. */
     if (i - begin + totalExtSz != totalSz)
         return BUFFER_ERROR;
-    if ((ret = TLSX_Parse(ssl, input + i, totalExtSz, encrypted_extensions,
-                                                                       NULL))) {
+    if ((ret = wolfssl_local_TLSX_Parse(ssl, input + i, totalExtSz,
+                                        encrypted_extensions, NULL))) {
         return ret;
     }
 
@@ -6781,8 +6786,8 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
      * 0, so an empty extensions block is parsed rather than rejected here. A
      * request missing the mandatory signature_algorithms extension is caught by
      * the check below. */
-    if ((ret = TLSX_Parse(ssl, input + *inOutIdx, len, certificate_request,
-                                                                &peerSuites))) {
+    if ((ret = wolfssl_local_TLSX_Parse(ssl, input + *inOutIdx, len,
+                                        certificate_request, &peerSuites))) {
         return ret;
     }
     *inOutIdx += len;
@@ -7472,10 +7477,10 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     }
 
     /* Wire-order check that PSK was the last extension in ClientHello is
-     * performed in DoTls13ClientHello immediately after TLSX_Parse, since
-     * post-parse code (e.g. ALPN_Select via TLSX_SetALPN) may legitimately
-     * prepend new entries to ssl->extensions before this point and would
-     * otherwise trip a head-of-list check here. */
+     * performed in DoTls13ClientHello immediately after
+     * wolfssl_local_TLSX_Parse, since post-parse code (e.g. ALPN_Select via
+     * TLSX_SetALPN) may legitimately prepend new entries to ssl->extensions
+     * before this point and would otherwise trip a head-of-list check here. */
 
     /* Assume we are going to resume with a pre-shared key. */
     ssl->options.resuming = 1;
@@ -7673,8 +7678,8 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
             certExt->resp = 1;
         #ifdef WOLFSSL_EARLY_DATA
             /* RFC 9973: early_data is not compatible with
-             * cert_with_extern_psk.  TLSX_Parse already rejects the
-             * combination in the ClientHello, but clear the response flag
+             * cert_with_extern_psk.  wolfssl_local_TLSX_Parse already rejects
+             * the combination in the ClientHello, but clear the response flag
              * here as a defense-in-depth measure. */
             if (extEarlyData != NULL) {
                 WOLFSSL_MSG("Rejecting early data: "
@@ -7815,7 +7820,7 @@ static int TlsCheckCookieMac(const WOLFSSL* ssl, const byte* cookie,
 }
 
 /* Check that the Cookie data's integrity, then that the cookie is not older
- * than WOLFSSL_COOKIE_MAX_AGE (layout in CreateCookieExt()).
+ * than WOLFSSL_COOKIE_MAX_AGE (layout in wolfssl_local_CreateCookieExt()).
  *
  * ssl       SSL/TLS object.
  * cookie    The cookie data - hash and MAC.
@@ -7823,7 +7828,8 @@ static int TlsCheckCookieMac(const WOLFSSL* ssl, const byte* cookie,
  * returns Length of the cookie data before the MAC on success, otherwise
  *         failure: HRR_COOKIE_ERROR for a bad or stale cookie.
  */
-int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie, word16 cookieSz)
+int wolfssl_local_TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie,
+    word16 cookieSz)
 {
     int  ret;
     byte cookieType = 0;
@@ -7847,13 +7853,13 @@ int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie, word16 cookieSz)
     #error "No digest to available to use with HMAC for cookies."
 #endif /* NO_SHA */
 
-    ret = CookieSecretGet(ssl, CTX_COOKIE_HRR, &cs);
+    ret = wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_HRR, &cs);
     if (ret != 0)
         return ret;
 
     minSz = (word16)(ssl->specs.hash_size + OPAQUE32_LEN + macSz);
     if (cookieSz < minSz) {
-        CookieSecretsClear(&cs);
+        wolfssl_local_CookieSecretsClear(&cs);
         return HRR_COOKIE_ERROR;
     }
     cookieSz -= macSz;
@@ -7866,7 +7872,7 @@ int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie, word16 cookieSz)
         ret = TlsCheckCookieMac(ssl, cookie, cookieSz, cs.sec, cs.secSz,
             cookieType, macSz);
     }
-    CookieSecretsClear(&cs);
+    wolfssl_local_CookieSecretsClear(&cs);
     if (ret != 0) {
         if (ret == WC_NO_ERR_TRACE(HRR_COOKIE_ERROR))
             WOLFSSL_ERROR_VERBOSE(HRR_COOKIE_ERROR);
@@ -7919,7 +7925,7 @@ static int RestartHandshakeHashWithCookie(WOLFSSL* ssl, Cookie* cookie)
     int    ret;
     byte   sessIdSz;
 
-    ret = TlsCheckCookie(ssl, cookie->data, cookie->len);
+    ret = wolfssl_local_TlsCheckCookie(ssl, cookie->data, cookie->len);
     if (ret < 0)
         return ret;
     cookieDataSz = (word16)ret;
@@ -8564,7 +8570,8 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif
 
     /* Parse extensions */
-    if ((ret = TLSX_Parse(ssl, input + args->idx, totalExtSz, client_hello,
+    if ((ret = wolfssl_local_TLSX_Parse(ssl, input + args->idx, totalExtSz,
+                                                            client_hello,
                                                             ssl->clSuites))) {
         goto exit_dch;
     }
@@ -8593,9 +8600,9 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif
 
 #if defined(HAVE_ECH)
-    /* ECH accept/reject reconciliation is done at the end of TLSX_Parse. On
-     * acceptance the inner hello was decrypted, so jump to exit and let the
-     * caller re-invoke with the inner hello. */
+    /* ECH accept/reject reconciliation is done at the end of
+     * wolfssl_local_TLSX_Parse. On acceptance the inner hello was decrypted, so
+     * jump to exit and let the caller re-invoke with the inner hello. */
     if (!ssl->options.echProcessingInner && ech != NULL &&
             ech->state == ECH_WRITE_NONE && ech->innerClientHello != NULL) {
         /* need to add handshake header to the inner hello ourselves */
@@ -9289,7 +9296,7 @@ static int SendTls13EncryptedExtensions(WOLFSSL* ssl)
 #endif
 
 #if defined(HAVE_SUPPORTED_CURVES) && !defined(WOLFSSL_NO_SERVER_GROUPS_EXT)
-    if ((ret = TLSX_SupportedCurve_CheckPriority(ssl)) != 0)
+    if ((ret = wolfssl_local_TLSX_SupportedCurve_CheckPriority(ssl)) != 0)
         return ret;
 #endif
 
@@ -9508,7 +9515,7 @@ static int SendTls13CertificateRequest(WOLFSSL* ssl, byte* reqCtx,
 #endif /* WOLFSSL_DTLS13 */
 
     reqSz = (word16)(OPAQUE8_LEN + reqCtxLen);
-    ret = TLSX_GetRequestSize(ssl, certificate_request, &reqSz);
+    ret = wolfssl_local_TLSX_GetRequestSize(ssl, certificate_request, &reqSz);
     if (ret != 0)
         return ret;
 
@@ -9535,7 +9542,8 @@ static int SendTls13CertificateRequest(WOLFSSL* ssl, byte* reqCtx,
 
     /* Certificate extensions. */
     reqSz = 0;
-    ret = TLSX_WriteRequest(ssl, output + i, certificate_request, &reqSz);
+    ret = wolfssl_local_TLSX_WriteRequest(ssl, output + i, certificate_request,
+        &reqSz);
     if (ret != 0)
         return ret;
     i += reqSz;
@@ -15100,7 +15108,8 @@ static int DoTls13NewSessionTicket(WOLFSSL* ssl, const byte* input,
         return MEMORY_ERROR;
     maxEarlyDataSz = ssl->session->maxEarlyDataSz;
 #endif
-    ret = TLSX_Parse(ssl, input + *inOutIdx, length, session_ticket, NULL);
+    ret = wolfssl_local_TLSX_Parse(ssl, input + *inOutIdx, length,
+        session_ticket, NULL);
 #ifdef WOLFSSL_EARLY_DATA
     /* Undo the early_data update to the session of the kept ticket. */
     if (!storeTicket)
@@ -17269,7 +17278,8 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
 
 #ifdef WOLFSSL_DTLS13
                 if (ssl->options.dtls) {
-                    if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
+                    if ((ssl->error =
+                            wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
                         WOLFSSL_ERROR(ssl->error);
                         return WOLFSSL_FATAL_ERROR;
                     }
@@ -17342,7 +17352,8 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
 
 #ifdef WOLFSSL_DTLS13
                 if (ssl->options.dtls) {
-                    if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
+                    if ((ssl->error =
+                            wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
                         WOLFSSL_ERROR(ssl->error);
                         return WOLFSSL_FATAL_ERROR;
                     }
@@ -17472,7 +17483,8 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
                         return WOLFSSL_FATAL_ERROR;
                     }
 
-                    if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
+                    if ((ssl->error =
+                            wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
                         WOLFSSL_ERROR(ssl->error);
                         return WOLFSSL_FATAL_ERROR;
                     }
@@ -18601,7 +18613,8 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
 
 #ifdef WOLFSSL_DTLS13
                 if (ssl->options.dtls) {
-                    if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
+                    if ((ssl->error =
+                            wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
                         WOLFSSL_ERROR(ssl->error);
                         return WOLFSSL_FATAL_ERROR;
                     }
@@ -18665,7 +18678,8 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
 
 #ifdef WOLFSSL_DTLS13
                 if (ssl->options.dtls) {
-                    if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
+                    if ((ssl->error =
+                            wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
                         WOLFSSL_ERROR(ssl->error);
                         return WOLFSSL_FATAL_ERROR;
                     }
@@ -18823,7 +18837,8 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
 
 #ifdef WOLFSSL_DTLS13
                 if (ssl->options.dtls) {
-                    if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
+                    if ((ssl->error =
+                            wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
                         WOLFSSL_ERROR(ssl->error);
                         return WOLFSSL_FATAL_ERROR;
                     }
@@ -19241,7 +19256,7 @@ int wolfSSL_read_early_data(WOLFSSL* ssl, void* data, int sz, int* outSz)
             ssl->error = WOLFSSL_ERROR_NONE;
 #ifdef WOLFSSL_DTLS13
             if (ssl->options.dtls) {
-                ret = Dtls13DoScheduledWork(ssl);
+                ret = wolfssl_local_Dtls13DoScheduledWork(ssl);
                 if (ret  < 0) {
                     ssl->error = ret;
                     WOLFSSL_ERROR(ssl->error);

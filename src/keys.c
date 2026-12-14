@@ -3651,9 +3651,9 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
      *   - TLS 1.3 only.  TLS 1.2 additionally reads
      *     keys->{client,server}_write_key for rehandshake/secure
      *     renegotiation flows.
-     *   - Non-DTLS.  Dtls13EpochCopyKeys (called from Dtls13NewEpoch)
-     *     references keys->*_write_key for epoch switching; DTLS 1.3
-     *     needs separate analysis.
+     *   - Non-DTLS.  Dtls13EpochCopyKeys (called from
+     *     wolfssl_local_Dtls13NewEpoch) references keys->*_write_key for
+     *     epoch switching; DTLS 1.3 needs separate analysis.
      *   - Non-QUIC.  QUIC traffic secrets live outside these buffers
      *     but the interaction with stack-installed QUIC handlers has
      *     not been audited; exclude until it is.

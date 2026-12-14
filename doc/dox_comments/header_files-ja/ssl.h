@@ -1576,7 +1576,7 @@ char* wolfSSL_get_cipher_list(int priority);
     }
     \endcode
 
-    \sa GetCipherNames
+    \sa wolfssl_local_GetCipherNames
     \sa wolfSSL_get_cipher_list
     \sa ShowCiphers
 */
@@ -10735,7 +10735,7 @@ int wolfSSL_Rehandshake(WOLFSSL* ssl);
     }
     \endcode
 
-    \sa TLSX_UseSessionTicket
+    \sa wolfssl_local_TLSX_UseSessionTicket
 */
 int wolfSSL_UseSessionTicket(WOLFSSL* ssl);
 
@@ -10763,7 +10763,7 @@ int wolfSSL_UseSessionTicket(WOLFSSL* ssl);
     }
     \endcode
 
-    \sa TLSX_UseSessionTicket
+    \sa wolfssl_local_TLSX_UseSessionTicket
 */
 int wolfSSL_CTX_UseSessionTicket(WOLFSSL_CTX* ctx);
 

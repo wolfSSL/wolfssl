@@ -2734,8 +2734,8 @@ int test_tls12_ec_point_formats_no_uncompressed(void)
             WOLFSSL_SUCCESS);
     /* Make the client advertise only the compressed point format (1 ==
      * ansiX962_compressed_prime), i.e. omit the uncompressed (0) format. */
-    ExpectIntEQ(TLSX_UsePointFormat(&ssl_c->extensions, 1, ssl_c->heap),
-            WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(&ssl_c->extensions, 1,
+            ssl_c->heap), WOLFSSL_SUCCESS);
     /* The server must reject the handshake with a fatal illegal_parameter
      * alert (surfaced as INVALID_PARAMETER), not complete it. */
     ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -2850,8 +2850,8 @@ int test_tls12_ec_point_formats_no_uncompressed_non_ecc(void)
             WOLFSSL_SUCCESS);
     /* Make the client advertise only the compressed point format (1 ==
      * ansiX962_compressed_prime), i.e. omit the uncompressed (0) format. */
-    ExpectIntEQ(TLSX_UsePointFormat(&ssl_c->extensions, 1, ssl_c->heap),
-            WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(&ssl_c->extensions, 1,
+            ssl_c->heap), WOLFSSL_SUCCESS);
     /* The handshake must complete: the missing uncompressed format is
      * irrelevant for a non-ECC (DHE) suite. */
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -8610,13 +8610,14 @@ int test_tls_ssl_ctx_certs_check(void)
         CERT_FILETYPE), WOLFSSL_SUCCESS);
 #endif
     ExpectNotNull(ssl = wolfSSL_new(ctx));
-    ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), 0);
+    ExpectIntEQ(wolfssl_local_CheckSSL_CTX_CertsAndKeys(ssl), 0);
 
     /* Chain replaced at the same address with a different count. */
     if (ctx != NULL) {
         ctx->certChainCnt++;
     }
-    ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wolfssl_local_CheckSSL_CTX_CertsAndKeys(ssl),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
     if (ctx != NULL) {
         ctx->certChainCnt--;
     }
@@ -8625,13 +8626,14 @@ int test_tls_ssl_ctx_certs_check(void)
     /* Alternative key replaced in the CTX. */
     ExpectIntEQ(wolfSSL_CTX_use_AltPrivateKey_file(ctx, eccKeyFile,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
-    ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wolfssl_local_CheckSSL_CTX_CertsAndKeys(ssl),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
 
     /* An alternative key the SSL owns is not checked against the CTX. */
     ExpectIntEQ(load_file("./certs/ecc-key.der", &altKey, &altKeySz), 0);
     ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl, altKey, (long)altKeySz,
         WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
-    ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), 0);
+    ExpectIntEQ(wolfssl_local_CheckSSL_CTX_CertsAndKeys(ssl), 0);
     XFREE(altKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 
@@ -8803,7 +8805,7 @@ int test_tls_ssl_keeps_ctx_certs(void)
  * binding check has the negotiated ALPN available), TLSX_SetALPN
  * prepends a new ALPN entry to ssl->extensions, displacing the PSK
  * extension from the head of the list. The "PSK was last in
- * ClientHello" check therefore must run right after TLSX_Parse,
+ * ClientHello" check therefore must run right after wolfssl_local_TLSX_Parse,
  * not inside CheckPreSharedKeys. This test exercises that path
  * (TLS 1.3 PSK resumption with ALPN, no SNI callback -- the grpc
  * server scenario). */
@@ -9604,10 +9606,11 @@ static int record_size_skip_cipher(const char *name)
     return 0;
 }
 
-/* Cross-check wolfssl_local_GetRecordSize() against BuildMessage(sizeOnly=1)
- * with the cache cold, then call it a second time and assert both calls
- * return the same size - that exercises the cached path for AEAD ciphers
- * without duplicating the BuildMessage arithmetic. */
+/* Cross-check wolfssl_local_GetRecordSize() against
+ * wolfssl_local_BuildMessage(sizeOnly=1) with the cache cold, then call it a
+ * second time and assert both calls return the same size - that exercises the
+ * cached path for AEAD ciphers without duplicating the
+ * wolfssl_local_BuildMessage arithmetic. */
 static int record_size_check_ssl(WOLFSSL *ssl)
 {
     EXPECT_DECLS;
@@ -9616,8 +9619,8 @@ static int record_size_check_ssl(WOLFSSL *ssl)
 
     for (k = 0; k < XELEM_CNT(payloads); k++) {
         int payloadSz = payloads[k];
-        int expectedSz = BuildMessage(ssl, NULL, 0, NULL, payloadSz,
-            application_data, 0, 1, 0, CUR_ORDER);
+        int expectedSz = wolfssl_local_BuildMessage(ssl, NULL, 0, NULL,
+            payloadSz, application_data, 0, 1, 0, CUR_ORDER);
         int firstSz, secondSz;
 
         ssl->recordSzOverhead = 0;
@@ -9694,8 +9697,8 @@ int test_record_size_matches_build_message(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
-    const CipherSuiteInfo *suites = GetCipherNames();
-    int n = GetCipherNamesSize();
+    const CipherSuiteInfo *suites = wolfssl_local_GetCipherNames();
+    int n = wolfssl_local_GetCipherNamesSize();
     int i;
 
     for (i = 0; i < n; i++) {
@@ -9740,8 +9743,9 @@ int test_record_size_matches_build_message(void)
     return EXPECT_RESULT();
 }
 
-/* MC/DC decision coverage for BuildMessage()'s two defensive argument
- * checks.  Both sit in the common prologue, before any TLS-version branch:
+/* MC/DC decision coverage for wolfssl_local_BuildMessage()'s two defensive
+ * argument checks.  Both sit in the common prologue, before any TLS-version
+ * branch:
  *
  *   if (!sizeOnly && (output == NULL || input == NULL))  return BAD_FUNC_ARG;
  *   if (sizeOnly && (output || input))                   return BAD_FUNC_ARG;
@@ -9771,30 +9775,30 @@ int test_internal_BuildMessage_DecisionCoverage(void)
 
         /* !sizeOnly && (output == NULL || input == NULL):
          * output NULL -> cond1 true, the || short-circuits. */
-        ret = BuildMessage(ssl_c, NULL, 0, payload, (int)sizeof(payload),
-                application_data, 0, 0, 0, CUR_ORDER);
+        ret = wolfssl_local_BuildMessage(ssl_c, NULL, 0, payload,
+                (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
         ExpectIntEQ(ret, BAD_FUNC_ARG);
         /* input NULL -> cond1 false, cond2 true. */
-        ret = BuildMessage(ssl_c, out, (int)sizeof(out), NULL, 0,
+        ret = wolfssl_local_BuildMessage(ssl_c, out, (int)sizeof(out), NULL, 0,
                 application_data, 0, 0, 0, CUR_ORDER);
         ExpectIntEQ(ret, BAD_FUNC_ARG);
         /* both present -> cond1 false, cond2 false; builds the record. */
-        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+        ret = wolfssl_local_BuildMessage(ssl_c, out, (int)sizeof(out), payload,
                 (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
         ExpectIntGT(ret, 0);
 
         /* sizeOnly && (output || input):
          * output set -> cond1 true. */
-        ret = BuildMessage(ssl_c, out, (int)sizeof(out), NULL, 0,
+        ret = wolfssl_local_BuildMessage(ssl_c, out, (int)sizeof(out), NULL, 0,
                 application_data, 0, 1, 0, CUR_ORDER);
         ExpectIntEQ(ret, BAD_FUNC_ARG);
         /* input set -> cond1 false, cond2 true. */
-        ret = BuildMessage(ssl_c, NULL, 0, payload, (int)sizeof(payload),
-                application_data, 0, 1, 0, CUR_ORDER);
+        ret = wolfssl_local_BuildMessage(ssl_c, NULL, 0, payload,
+                (int)sizeof(payload), application_data, 0, 1, 0, CUR_ORDER);
         ExpectIntEQ(ret, BAD_FUNC_ARG);
         /* both NULL -> cond1 false, cond2 false; sizes the record. */
-        ret = BuildMessage(ssl_c, NULL, 0, NULL, (int)sizeof(payload),
-                application_data, 0, 1, 0, CUR_ORDER);
+        ret = wolfssl_local_BuildMessage(ssl_c, NULL, 0, NULL,
+                (int)sizeof(payload), application_data, 0, 1, 0, CUR_ORDER);
         ExpectIntGT(ret, 0);
 
         /* TLS write sequence-wrap guard: !sizeOnly && !dtls && hi==MAX &&
@@ -9803,25 +9807,25 @@ int test_internal_BuildMessage_DecisionCoverage(void)
          * touched - a normal handshake never drives the sequence to max. */
         ssl_c->keys.sequence_number_hi = 0xFFFFFFFFU;
         ssl_c->keys.sequence_number_lo = 0xFFFFFFFFU;
-        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+        ret = wolfssl_local_BuildMessage(ssl_c, out, (int)sizeof(out), payload,
                 (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
         ExpectIntEQ(ret, SEQUENCE_NUMBER_E);
         /* First operand false (sizeOnly): the guard short-circuits before the
          * sequence operands, so sizing still succeeds at max sequence. */
-        ret = BuildMessage(ssl_c, NULL, 0, NULL, (int)sizeof(payload),
-                application_data, 0, 1, 0, CUR_ORDER);
+        ret = wolfssl_local_BuildMessage(ssl_c, NULL, 0, NULL,
+                (int)sizeof(payload), application_data, 0, 1, 0, CUR_ORDER);
         ExpectIntGT(ret, 0);
         /* sequence_number_hi below max: guard false, the record builds and
          * the sequence post-increments, so no wrap is reported. */
         ssl_c->keys.sequence_number_hi = 0x00000000U;
         ssl_c->keys.sequence_number_lo = 0xFFFFFFFFU;
-        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+        ret = wolfssl_local_BuildMessage(ssl_c, out, (int)sizeof(out), payload,
                 (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
         ExpectIntGT(ret, 0);
         /* sequence_number_lo below max: guard false, the record builds. */
         ssl_c->keys.sequence_number_hi = 0xFFFFFFFFU;
         ssl_c->keys.sequence_number_lo = 0x00000000U;
-        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+        ret = wolfssl_local_BuildMessage(ssl_c, out, (int)sizeof(out), payload,
                 (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
         ExpectIntGT(ret, 0);
     }
@@ -9837,11 +9841,12 @@ int test_internal_BuildMessage_DecisionCoverage(void)
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
         defined(WOLFSSL_ASYNC_CRYPT)
 /* SendData() sizes the output buffer on every retry, including while an
- * asynchronous BuildMessage is suspended part way through a record. Sizing
- * runs the same build state machine, so the probe must not re-enter it: it
- * would rewind buildMsgState, clear buildArgsSet, and the resumed record would
- * be sized a second time. Check that a suspended build survives a probe, and
- * that a probe from a clean state still returns the exact record size. */
+ * asynchronous wolfssl_local_BuildMessage is suspended part way through a
+ * record. Sizing runs the same build state machine, so the probe must not
+ * re-enter it: it would rewind buildMsgState, clear buildArgsSet, and the
+ * resumed record would be sized a second time. Check that a suspended build
+ * survives a probe, and that a probe from a clean state still returns the exact
+ * record size. */
 static int record_size_state_check(method_provider client_method,
         method_provider server_method)
 {
@@ -9857,15 +9862,15 @@ static int record_size_state_check(method_provider client_method,
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
     if (ssl_c != NULL) {
-        expectedSz = BuildMessage(ssl_c, NULL, 0, NULL, 256,
+        expectedSz = wolfssl_local_BuildMessage(ssl_c, NULL, 0, NULL, 256,
                 application_data, 0, 1, 0, CUR_ORDER);
         ssl_c->options.buildMsgState = BUILD_MSG_BEGIN;
         ssl_c->options.buildArgsSet = 0;
         ExpectIntGT(expectedSz, 256);
 
-        /* Clearing the cache is what forces the BuildMessage path; an AEAD
-         * suite would otherwise answer from ssl->recordSzOverhead and the
-         * assertions below would hold no matter what the probe did. */
+        /* Clearing the cache is what forces the wolfssl_local_BuildMessage
+         * path; an AEAD suite would otherwise answer from ssl->recordSzOverhead
+         * and the assertions below would hold no matter what the probe did. */
         ssl_c->recordSzOverhead = 0;
         cleanSz = wolfssl_local_GetRecordSize(ssl_c, 256, 1);
         ExpectIntEQ(cleanSz, expectedSz);
@@ -9934,7 +9939,7 @@ int test_record_size_cache_invalidated_on_renegotiation(void)
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
     sz = wolfssl_local_GetRecordSize(ssl_c, 256, 1);
-    ExpectIntEQ(sz, BuildMessage(ssl_c, NULL, 0, NULL, 256,
+    ExpectIntEQ(sz, wolfssl_local_BuildMessage(ssl_c, NULL, 0, NULL, 256,
             application_data, 0, 1, 0, CUR_ORDER));
     ExpectIntNE(ssl_c->recordSzOverhead, 0);
 
@@ -9946,7 +9951,7 @@ int test_record_size_cache_invalidated_on_renegotiation(void)
 
     /* SetKeysSide() during renegotiation must have cleared the cache. */
     sz = wolfssl_local_GetRecordSize(ssl_c, 256, 1);
-    ExpectIntEQ(sz, BuildMessage(ssl_c, NULL, 0, NULL, 256,
+    ExpectIntEQ(sz, wolfssl_local_BuildMessage(ssl_c, NULL, 0, NULL, 256,
             application_data, 0, 1, 0, CUR_ORDER));
 
     wolfSSL_free(ssl_c);

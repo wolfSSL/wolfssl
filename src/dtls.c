@@ -386,7 +386,8 @@ static int CheckDtlsCookie(const WOLFSSL* ssl, WolfSSL_CH* ch,
         ato16(ch->cookieExt.elements, &len);
         if (ch->cookieExt.size - OPAQUE16_LEN != len)
             return BUFFER_E;
-        ret = TlsCheckCookie(ssl, ch->cookieExt.elements + OPAQUE16_LEN,
+        ret = wolfssl_local_TlsCheckCookie(ssl,
+                ch->cookieExt.elements + OPAQUE16_LEN,
                 (word16)(ch->cookieExt.size - OPAQUE16_LEN));
         if (ret < 0 && ret != WC_NO_ERR_TRACE(HRR_COOKIE_ERROR))
             return ret;
@@ -402,7 +403,7 @@ static int CheckDtlsCookie(const WOLFSSL* ssl, WolfSSL_CH* ch,
 
         if (ch->cookie.size != DTLS_COOKIE_SZ)
             return 0;
-        ret = CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
+        ret = wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
         if (ret != 0)
             return ret;
         /* Rebuild with the issue time the peer echoes, its age is checked
@@ -423,7 +424,7 @@ static int CheckDtlsCookie(const WOLFSSL* ssl, WolfSSL_CH* ch,
                                               DTLS_COOKIE_SZ) == 0;
             }
         }
-        CookieSecretsClear(&cs);
+        wolfssl_local_CookieSecretsClear(&cs);
         if (ret == 0 && *cookieGood && CookieExpired(ch->cookie.elements)) {
             WOLFSSL_MSG("DTLS 1.2 cookie too old");
             *cookieGood = 0;
@@ -1022,8 +1023,9 @@ static int SendStatelessReplyDtls13(const WOLFSSL* ssl, WolfSSL_CH* ch)
         goto dtls13_cleanup;
 
     /* Push the cookie to extensions */
-    ret = CreateCookieExt(ssl, cookieHash, (word16)cookieHashSz,
-                          &parsedExts, cs.cipherSuite0, cs.cipherSuite);
+    ret = wolfssl_local_CreateCookieExt(ssl, cookieHash, (word16)cookieHashSz,
+                                        &parsedExts, cs.cipherSuite0,
+                                        cs.cipherSuite);
     if (ret != 0)
         goto dtls13_cleanup;
 
@@ -1084,11 +1086,11 @@ static int SendStatelessReply(const WOLFSSL* ssl, WolfSSL_CH* ch, byte isTls13)
         CookieSecrets cs;
         byte cookie[DTLS_COOKIE_SZ];
 
-        ret = CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
+        ret = wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
         if (ret == 0) {
             ret = CreateDtls12Cookie(ssl, ch, cs.pri, cs.priSz, CookieTime(),
                                      cookie);
-            CookieSecretsClear(&cs);
+            wolfssl_local_CookieSecretsClear(&cs);
         }
         if (ret != 0)
             return ret;
@@ -1561,8 +1563,8 @@ int TLSX_ConnectionID_Parse(WOLFSSL* ssl, const byte* input, word16 length,
          * extension exchange (before the cache can be populated). When
          * mid-connection CID change is added (DTLS 1.3), add a regression
          * test that primes the cache, changes the CID, and re-asserts that
-         * wolfssl_local_GetRecordSize() agrees with BuildMessage(sizeOnly=1)
-         * after the change. */
+         * wolfssl_local_GetRecordSize() agrees with
+         * wolfssl_local_BuildMessage(sizeOnly=1) after the change. */
         ssl->recordSzOverhead = 0;
     }
 
