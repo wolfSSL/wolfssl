@@ -264,8 +264,8 @@ int wc_KeyStore_ExportWrapped(int devId,
     \param deriv derivation data
     \param derivSz length of deriv in bytes, often fixed by the hardware
     \param attrs WC_KEYSTORE_ATTR_* requested for the key being created
-    (callers requiring enforced ENCRYPT/DECRYPT restrictions should confirm the
-    resulting attributes via wc_KeyStore_GetInfo())
+    (backends must fail if a requested ENCRYPT/DECRYPT usage bit cannot be
+    enforced; see WC_KEYSTORE_ATTR_* in cryptocb.h)
     \param ctx read-only caller context passed through to the device
 
     _Example_
@@ -301,8 +301,8 @@ int wc_KeyStore_Derive(int devId,
     \param keyRef opaque reference naming where the derived key should land
     \param keyRefSz length of keyRef in bytes
     \param keyType what the derived key is for, from enum wc_KeyStoreKeyType
-    \param keySz size in bytes of the key to create, or 0 if unused (e.g.
-    HKDF-Extract)
+    \param keySz size in bytes of the key to create; see keystore.op.derive in
+    cryptocb.h for keySz == 0 semantics
     \param srcKeyRef opaque reference naming the source key
     \param srcKeyRefSz length of srcKeyRef in bytes
     \param kdfType derivation function, from enum wc_KdfType
@@ -317,8 +317,8 @@ int wc_KeyStore_Derive(int devId,
     reject non-zero infoSz on HKDF-Extract)
     \param infoSz length of info in bytes
     \param attrs WC_KEYSTORE_ATTR_* requested for the key being created
-    (callers requiring enforced ENCRYPT/DECRYPT restrictions should confirm the
-    resulting attributes via wc_KeyStore_GetInfo())
+    (backends must fail if a requested ENCRYPT/DECRYPT usage bit cannot be
+    enforced; see WC_KEYSTORE_ATTR_* in cryptocb.h)
     \param ctx read-only backend-specific caller context (NULL when unused)
 
     _Example_
@@ -358,18 +358,18 @@ int wc_KeyStore_DeriveKdf(int devId,
     \param keyRef opaque reference naming the destination slot
     \param keyRefSz length of keyRef in bytes
     \param keyType what the destination key is for, from enum wc_KeyStoreKeyType
-    \param keySz size in bytes of the key to create (0 requests a backend
-    default where supported; backends may require explicit bounds and reject
-    unsupported sizes with BAD_FUNC_ARG)
+    \param keySz size in bytes of the key to copy; see keystore.op.copy in
+    cryptocb.h for keySz == 0 semantics (backends may require explicit bounds
+    and reject unsupported sizes with BAD_FUNC_ARG)
     \param srcKeyRef opaque reference naming the source key or shared secret
     \param srcKeyRefSz length of srcKeyRef in bytes
     \param startOffset byte offset within the source key material (when
     keySz > 0, startOffset + keySz must fit in word32; when keySz == 0 the
     wrapper skips the range check and backends enforce alignment or range
     limits)
-    \param attrs WC_KEYSTORE_ATTR_* requested for the destination key (callers
-    requiring enforced ENCRYPT/DECRYPT restrictions should confirm the
-    resulting attributes via wc_KeyStore_GetInfo())
+    \param attrs WC_KEYSTORE_ATTR_* requested for the destination key; may not
+    widen the source key's attributes (see keystore.op.copy and
+    WC_KEYSTORE_ATTR_* in cryptocb.h)
     \param ctx read-only caller context passed through to the device
 
     _Example_

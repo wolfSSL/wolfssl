@@ -1534,9 +1534,10 @@ static int wc_KDA_KDF_iteration(const byte* z, word32 zSz, word32 counter,
  * \brief Performs the single-step key derivation function (KDF) as specified in
  * SP800-56C option 1. This implementation uses a 32 bit counter. When
  * devId != INVALID_DEVID and WOLF_CRYPTO_CB is enabled, dispatches
- * WC_ALGO_TYPE_KDF / WC_KDF_TYPE_ONESTEP_HASH first (wiping derivedSecretSz
- * bytes of output on error) and falls back to per-iteration hashing using
- * devId on CRYPTOCB_UNAVAILABLE.
+ * WC_ALGO_TYPE_KDF / WC_KDF_TYPE_ONESTEP_HASH first (before checking software
+ * hash support), leaving output untouched on WC_PENDING_E for retry, wiping
+ * derivedSecretSz bytes of output on other callback errors, and falling back
+ * to per-iteration hashing using devId on CRYPTOCB_UNAVAILABLE.
  *
  * \param [in] z The input keying material.
  * \param [in] zSz The size of the input keying material.
@@ -1569,10 +1570,6 @@ int wc_KDA_KDF_onestep_ex(const byte* z, word32 zSz, const byte* fixedInfo,
     if (derivedSecretSz == 0)
         return BAD_FUNC_ARG;
 
-    hashOutSz = wc_HashGetDigestSize(hashType);
-    if (hashOutSz <= 0)
-        return BAD_FUNC_ARG;
-
 #ifdef WOLF_CRYPTO_CB
     if (devId != INVALID_DEVID) {
         ret = wc_CryptoCb_Kdf_Onestep((int)hashType, z, zSz, fixedInfo,
@@ -1585,6 +1582,10 @@ int wc_KDA_KDF_onestep_ex(const byte* z, word32 zSz, const byte* fixedInfo,
         }
     }
 #endif
+
+    hashOutSz = wc_HashGetDigestSize(hashType);
+    if (hashOutSz <= 0)
+        return BAD_FUNC_ARG;
 
     /* According to SP800_56C, table 1, the max input size (max_H_inputBits)
      * depends on the HASH algo. The smaller value in the table is (2**64-1)/8.

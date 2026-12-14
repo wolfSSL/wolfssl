@@ -30,7 +30,7 @@
 
 /* Defines the Crypto Callback interface version, for compatibility */
 /* Increment this when Crypto Callback interface changes are made */
-#define CRYPTO_CB_VER   6
+#define CRYPTO_CB_VER   7
 
 
 #ifdef WOLF_CRYPTO_CB
@@ -257,7 +257,9 @@ enum wc_KeyWrapFormat {
 /* Attributes requested when a key is created, fixed for its lifetime; there is
  * no operation to change them afterwards. A device that can express one must
  * report it back through WC_KEYSTORE_GET_INFO. Attributes it cannot represent
- * read as absent. */
+ * read as absent. A backend must fail (e.g. BAD_FUNC_ARG or NOT_COMPILED_IN)
+ * if a caller requests WC_KEYSTORE_ATTR_ENCRYPT or WC_KEYSTORE_ATTR_DECRYPT
+ * and the backend cannot enforce that usage restriction. */
 #define WC_KEYSTORE_ATTR_EXPORTABLE   0x0001 /* may later be wrapped out    */
 #define WC_KEYSTORE_ATTR_UNWRAP_ONLY  0x0002 /* KWK may unwrap, never wrap  */
 #define WC_KEYSTORE_ATTR_PERSISTENT   0x0004 /* survives reset, if supported */
@@ -1148,7 +1150,8 @@ typedef struct wc_CryptoInfo {
                 const byte* keyRef;        /* opaque: where it should land */
                 word32      keyRefSz;
                 word32      keyType;       /* enum wc_KeyStoreKeyType */
-                word32      keySz;         /* bytes; 0 = device's own default */
+                word32      keySz;         /* bytes; 0 = device or KDF default
+                                            * (e.g. HKDF-Extract PRK size) */
                 word32      attrs;         /* WC_KEYSTORE_ATTR_* */
                 const byte* srcKeyRef;     /* opaque: the derivation key */
                 word32      srcKeyRefSz;
@@ -1160,12 +1163,17 @@ typedef struct wc_CryptoInfo {
                 const byte* salt;          /* optional KDF salt */
                 word32      saltSz;
             } derive;
-            struct {                       /* WC_KEYSTORE_COPY */
+            struct {                       /* WC_KEYSTORE_COPY: destination
+                                            * attrs may not widen source attrs
+                                            * (e.g. non-exportable to
+                                            * EXPORTABLE must fail) */
                 const byte* keyRef;        /* opaque: destination slot */
                 word32      keyRefSz;
                 word32      keyType;       /* enum wc_KeyStoreKeyType */
-                word32      keySz;         /* bytes; 0 = device's own default */
-                word32      attrs;         /* WC_KEYSTORE_ATTR_* */
+                word32      keySz;         /* bytes to copy; 0 = device default
+                                            * (e.g. full source from
+                                            * startOffset) */
+                word32      attrs;         /* WC_KEYSTORE_ATTR_* (no widen) */
                 const byte* srcKeyRef;     /* opaque: source key/secret slot */
                 word32      srcKeyRefSz;
                 word32      startOffset;   /* byte offset in source key */
