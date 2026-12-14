@@ -399,8 +399,20 @@ jobs:
             # The script expects all the examples to be in the current directory.
             # Along with ./board_list.txt from examples repo
             echo "Current directory:           $PWD"
+            FQBN="${{ matrix.fqbn }}"
+            case "$FQBN" in
+              esp32:esp32:esp32c3)
+                # The TLS/DTLS sketches outgrow the C3's default 1.25MB app
+                # partition; build with the 3MB huge_app scheme instead. The
+                # script matches the FQBN against board_list.txt verbatim, so
+                # rewrite that line to the same value.
+                FQBN="$FQBN:PartitionScheme=huge_app"
+                sed -i "s/^esp32:esp32:esp32c3\r\?$/$FQBN/" ./board_list.txt
+                grep -qx "$FQBN" ./board_list.txt
+                ;;
+            esac
             echo "Calling ./compile-all-examples.sh"
-            bash ./compile-all-examples.sh  ./board_list.txt "${{ matrix.fqbn }}"
+            bash ./compile-all-examples.sh  ./board_list.txt "$FQBN"
           popd
           # End Compile Arduino Sketches for Various Boards
 

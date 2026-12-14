@@ -520,11 +520,17 @@ static int wb_server_flight(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 static int wb_client_auth_flight(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     unsigned int mask;
-    for (mask = 0; mask < 32; mask++) {
-        int expected = mask == 2 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0;
+    for (mask = 0; mask < 64; mask++) {
+        /* ClientKeyExchange is refused outside a full handshake (resuming,
+         * or a server not yet past ServerHelloDone), and after that when
+         * client auth is required but no certificate came. */
+        int expected = ((mask & 1) || (mask & 32) || (mask & 31) == 2) ?
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0;
         XMEMSET(ssl, 0, sizeof(*ssl));
         ssl->ctx = ctx;
         ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.acceptState = (mask & 32) ? ACCEPT_CLIENT_HELLO_DONE :
+                                                 SERVER_HELLO_DONE;
         ssl->msgsReceived.got_client_hello = 1;
         ssl->options.resuming = (mask & 1) != 0;
         ssl->options.verifyPeer = (mask & 2) != 0;
