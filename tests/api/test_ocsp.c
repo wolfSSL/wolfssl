@@ -4958,7 +4958,7 @@ static int test_ocsp_reneg_staple_crl_revoked_srv_ctx_ready(WOLFSSL_CTX* ctx)
     return EXPECT_RESULT();
 }
 
-int test_ocsp_reneg_staple_crl_revoked(void)
+static int test_ocsp_reneg_staple_crl_revoked_round(int v2)
 {
     EXPECT_DECLS;
     struct test_ssl_memio_ctx test_ctx;
@@ -4977,8 +4977,19 @@ int test_ocsp_reneg_staple_crl_revoked(void)
     test_ctx.s_cb.ctx_ready = test_ocsp_reneg_staple_crl_revoked_srv_ctx_ready;
     ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(test_ctx.c_ctx), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_UseOCSPStapling(test_ctx.c_ssl, WOLFSSL_CSR_OCSP, 0),
-        WOLFSSL_SUCCESS);
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+    if (v2) {
+        ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(test_ctx.c_ssl,
+            WOLFSSL_CSR2_OCSP_MULTI, 0), WOLFSSL_SUCCESS);
+    }
+    else
+#else
+    (void)v2;
+#endif
+    {
+        ExpectIntEQ(wolfSSL_UseOCSPStapling(test_ctx.c_ssl, WOLFSSL_CSR_OCSP, 0),
+            WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_UseSecureRenegotiation(test_ctx.c_ssl), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL), TEST_SUCCESS);
 
@@ -5004,6 +5015,17 @@ int test_ocsp_reneg_staple_crl_revoked(void)
     ExpectIntEQ(h.last_rx.code, certificate_revoked);
 
     test_ssl_memio_cleanup(&test_ctx);
+    return EXPECT_RESULT();
+}
+
+int test_ocsp_reneg_staple_crl_revoked(void)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(test_ocsp_reneg_staple_crl_revoked_round(0), TEST_SUCCESS);
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+    ExpectIntEQ(test_ocsp_reneg_staple_crl_revoked_round(1), TEST_SUCCESS);
+#endif
     return EXPECT_RESULT();
 }
 
