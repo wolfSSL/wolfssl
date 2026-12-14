@@ -338,8 +338,14 @@ static int wc_HSE_RngSelectBounce(const uint8_t* pOutput, uint32_t numBytes,
         return 1;
     }
     if (wc_HSE_CanDma(pOutput, numBytes)) {
-        *maxChunk = WC_HSE_RNG_MAX_SIZE;
-        return 0;
+        uint32_t zcChunk = WC_HSE_RNG_MAX_SIZE;
+#ifdef WC_HSE_STRICT_CACHE_ALIGN
+        zcChunk &= ~(uint32_t)(WC_HSE_CACHE_LINE_BYTES - 1U);
+#endif
+        if (zcChunk > 0U) {
+            *maxChunk = zcChunk;
+            return 0;
+        }
     }
     if (mode == WC_HSE_RNG_MODE_NATIVE) {
         return -1;

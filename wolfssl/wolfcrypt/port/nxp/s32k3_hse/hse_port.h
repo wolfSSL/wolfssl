@@ -221,7 +221,8 @@ typedef struct wc_HSE_Context wc_HSE_Context_t;
     #error "WC_HSE_MU_DEFAULT must be < WC_HSE_NUM_MU_INSTANCES"
 #endif
 
-/* Channel encoding for wc_MU_AcquireChannel / _ex HAL functions:
+/* Channel encoding for wc_MU_AcquireChannel (pass the acquired channel to
+ * _ex HAL functions):
  *   WC_HSE_CHANNEL_ANY (-1)    = scan the auto-scan span
  *   0..WC_HSE_MU_NUM_CHANNELS-1 = pin to that specific channel
  * Channel 0 is reserved for administrative services (see public NXP
@@ -300,8 +301,8 @@ typedef struct wc_HSE_Context wc_HSE_Context_t;
     #error "WC_HSE_RNG_RETRY_MAX must be at least 1"
 #endif
 /* Poll budget waiting for HSE_STATUS_RNG_INIT_OK after
- * HSE_SRV_RSP_RNG_INIT_IN_PROGRESS (distinct from HSE_INIT_TIMEOUT which
- * defaults to 0 = single non-blocking check). */
+ * HSE_SRV_RSP_RNG_INIT_IN_PROGRESS (distinct from HSE_INIT_TIMEOUT, which
+ * bounds the HSE_STATUS_INIT_OK wait in wc_HSE_TransportInit()). */
 #ifndef WC_HSE_RNG_INIT_TIMEOUT
     #define WC_HSE_RNG_INIT_TIMEOUT     WC_HSE_MU_TIMEOUT
 #endif

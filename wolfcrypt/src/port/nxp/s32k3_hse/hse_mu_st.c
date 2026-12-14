@@ -58,11 +58,12 @@ void wc_HSE_ReclaimAll(int lockHeld)
         return;
     }
     for (i = 0; i < WC_HSE_TOTAL_CHANNELS; i++) {
-        wc_HSE_AbandonedSlot_t reclaimed;
-        reclaimed.active = WC_HSE_SLOT_INACTIVE;
+        int8_t reclaimedCh = WC_HSE_CHANNEL_NONE;
         (void)wc_HSE_TryReclaimAbandoned(WC_HSE_SLOT_MU(i), WC_HSE_SLOT_CH(i),
-                                         &reclaimed, WC_HSE_RECLAIM_ONLY);
-        wc_HSE_FreeReclaimed(&reclaimed);
+                                         &reclaimedCh, WC_HSE_RECLAIM_ONLY);
+        if (reclaimedCh >= 0) {
+            wc_HSE_FreeReclaimed(WC_HSE_SLOT_MU(i), reclaimedCh);
+        }
     }
     if (!lockHeld) {
         wolfSSL_CryptHwMutexUnLock();
@@ -174,20 +175,21 @@ static int8_t wc_HSE_TryClaimStChannel(uint8_t muInstance, int8_t scanStart,
     int8_t i;
 
     for (i = 0; i < span; i++) {
-        wc_HSE_AbandonedSlot_t reclaimed;
+        int8_t reclaimedCh = WC_HSE_CHANNEL_NONE;
         int8_t ch = WC_HSE_RR_SLOT(scanStart, start, i, span);
 
-        reclaimed.active = WC_HSE_SLOT_INACTIVE;
         if (WC_HSE_SLOT_IS_CLAIMED(s_stChClaim[muInstance][ch])) {
             continue;
         }
-        if (!wc_HSE_TryReclaimAbandoned(muInstance, ch, &reclaimed,
+        if (!wc_HSE_TryReclaimAbandoned(muInstance, ch, &reclaimedCh,
                                         WC_HSE_RECLAIM_CHECK_CLEAN)) {
             continue;
         }
         s_stChClaim[muInstance][ch] = WC_HSE_SLOT_ACTIVE;
         s_stNextChOff[muInstance]++;
-        wc_HSE_FreeReclaimed(&reclaimed);
+        if (reclaimedCh >= 0) {
+            wc_HSE_FreeReclaimed(muInstance, reclaimedCh);
+        }
         return ch;
     }
     return -1;

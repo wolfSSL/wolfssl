@@ -34,7 +34,7 @@
  *  Helper Declarations
  * ===========================================================================*/
 
-#if defined(WOLFSSL_S32K3_TRNG) && defined(WOLFSSL_S32K3_RNG_MULTI_DEVID)
+#if defined(WOLFSSL_S32K3_TRNG)
 static int wc_S32K3_IsChildRngDevId(int devId);
 #define WC_HSE_IS_CHILD_RNG_DEVID(devId) wc_S32K3_IsChildRngDevId(devId)
 #else
@@ -175,7 +175,7 @@ int wc_S32K3_CryptoCb_Free(wc_CryptoInfo* info)
  *  Helper Functions
  * ===========================================================================*/
 
-#if defined(WOLFSSL_S32K3_TRNG) && defined(WOLFSSL_S32K3_RNG_MULTI_DEVID)
+#if defined(WOLFSSL_S32K3_TRNG)
 static int wc_S32K3_IsChildRngDevId(int devId)
 {
     switch (devId) {
@@ -190,7 +190,7 @@ static int wc_S32K3_IsChildRngDevId(int devId)
             return 0;
     }
 }
-#endif /* WOLFSSL_S32K3_TRNG && WOLFSSL_S32K3_RNG_MULTI_DEVID */
+#endif /* WOLFSSL_S32K3_TRNG */
 
 #else
     #error "WOLF_CRYPTO_CB is not defined, S32K3 HSE Port is not supported"

@@ -76,22 +76,7 @@ extern "C" {
     ((int8_t)((base) + (((off) + (i)) % (span))))
 #define WC_HSE_VALID_MU_OUT(mu, outPtr) \
     (((outPtr) != NULL) && ((mu) < WC_HSE_NUM_MU_INSTANCES))
-
-/* Per-(MU, channel) quarantine record for timed-out requests whose DMA
- * descriptor and bounce/attribute buffer may still be owned by HSE until
- * the late response is drained in wc_MU_AcquireChannel(). */
-typedef struct {
-    volatile wc_hseSrvDescriptor_t* desc;
-    uint8_t*    buf;
-    uint32_t    bufOrigSize;
-    void*       heap;
-    const void* userBuf;
-    uint8_t*    userWipe;
-    uint32_t    userWipeLen;
-    uint8_t     mu;
-    int8_t      ch;
-    uint8_t     active;
-} wc_HSE_AbandonedSlot_t;
+#define WC_HSE_CHANNEL_NONE             ((int8_t)-1)
 
 /* --- Level 0: defined in hse_dma.c (pure leaf - zero upward calls) ------- */
 WC_HSE_LOCAL void* wc_HSE_DmaAlloc(uint32_t size, void* heap,
@@ -207,9 +192,9 @@ WC_HSE_LOCAL void wc_HSE_AbandonChannelUser_ex(
     void* heap, const void* userBuf,
     uint8_t* userWipe, uint32_t userWipeLen);
 WC_HSE_LOCAL int wc_HSE_TryReclaimAbandoned(uint8_t muInstance, int8_t channel,
-                                        wc_HSE_AbandonedSlot_t* reclaimedOut,
-                                        int checkClean);
-WC_HSE_LOCAL void wc_HSE_FreeReclaimed(wc_HSE_AbandonedSlot_t* slot);
+                                            int8_t* reclaimedChOut,
+                                            int checkClean);
+WC_HSE_LOCAL void wc_HSE_FreeReclaimed(uint8_t muInstance, int8_t reclaimedCh);
 
 #ifdef WC_HSE_SINGLE_THREADED
 /* Single-threaded build: no per-MU mutexes to init/lock/destroy; DeInit
