@@ -3101,15 +3101,18 @@ static unsigned int test_psk_suites_server_cb(WOLFSSL* ssl, const char* id,
     return 32;
 }
 
-/* Each row connects a PSK client offering clientCs to a server with
- * serverCs, set on the object or the context, whose PSK is bound to
- * pskSuite. The server searches for the PSK in a temporary list of the suites
- * both sides offered, so its configured list must stay whole throughout.
- * With hrr set the client sends no key share, so the server searches again on
- * the second ClientHello (TLS only: DTLS answers the first one statelessly).
- * With abandon set the client stops once the server has chosen the PSK. When
- * reuseCs is set, the server is then cleared and must accept a certificate
- * client offering only reuseCs. */
+/* Runs a PSK handshake for each row and checks that choosing the PSK suite
+ * does not change the server's configured cipher suites.
+ *   onCtx     - server cipher list is set on the context, not the object
+ *   serverCs  - server cipher list
+ *   clientCs  - client cipher list
+ *   pskSuite  - cipher suite the server's PSK is for
+ *   expectPsk - whether the PSK is expected to be used
+ *   reuseCs   - when set, the server is cleared and then must complete a
+ *               certificate handshake with a client offering only this suite
+ *   hrr       - client sends no key share, so the server gets a second
+ *               ClientHello and searches for the PSK again
+ *   abandon   - stop the handshake once the server has chosen the PSK */
 static int test_psk_suites_run(method_provider method_c,
     method_provider method_s)
 {
@@ -3130,16 +3133,17 @@ static int test_psk_suites_run(method_provider method_c,
         /* Same, read from the context's list with no list on the object. */
         { 1, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1,
           TEST_PSK_AES256, 0, 0 },
-        /* A handshake given up after the PSK was chosen, as when the peer
-         * goes away: the list must still be whole on reuse. */
+        /* Handshake stopped after the PSK is chosen: the list is unchanged
+         * for the next handshake. */
         { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1,
           TEST_PSK_AES256, 0, 1 },
         /* PSK suite in the server's list only: declined. */
         { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES256, 0, NULL, 0, 0 },
         /* PSK suite in the client's list only: declined. */
         { 0, TEST_PSK_AES128, TEST_PSK_BOTH, TEST_PSK_AES256, 0, NULL, 0, 0 },
-        /* Searching on both ClientHellos leaves the list whole.
-         * Not reused: wolfSSL_clear() keeps the HelloRetryRequest group. */
+        /* HelloRetryRequest: the PSK is searched for on both ClientHellos.
+         * No reuse check, as wolfSSL_clear() keeps the group from the
+         * HelloRetryRequest. */
         { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1, NULL, 1, 0 }
     };
     WOLFSSL_CTX *ctx_c = NULL;
@@ -3160,7 +3164,9 @@ static int test_psk_suites_run(method_provider method_c,
                 NULL, method_c, method_s), 0);
             wolfSSL_CTX_set_psk_server_tls13_callback(ctx_s,
                 test_psk_suites_server_cb);
-            /* Not test_memio_setup: its SetDH() gives the object a list. */
+            /* Create the server object here, not in test_memio_setup(),
+             * which would give it its own cipher list. This row needs the
+             * object to use the context's list. */
             ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
             wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
             wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
@@ -3175,9 +3181,8 @@ static int test_psk_suites_run(method_provider method_c,
             wolfSSL_set_psk_server_tls13_callback(ssl_s,
                 test_psk_suites_server_cb);
         }
-        /* Without OPENSSL_EXTRA the object's suites are otherwise freed when
-         * the handshake completes, and reuse falls back to the context's
-         * list. Keep them so reuse tests the object's own list. */
+        /* Without OPENSSL_EXTRA the object's suites are freed after the
+         * handshake. Keep them so the reuse check uses the object's list. */
         if (!rows[i].abandon)
             ExpectIntEQ(wolfSSL_KeepHandshakeResources(ssl_s), 0);
         wolfSSL_set_psk_client_tls13_callback(ssl_c,
@@ -3187,8 +3192,8 @@ static int test_psk_suites_run(method_provider method_c,
         if (rows[i].hrr)
             ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
         if (rows[i].abandon) {
-            /* Stop once the server has sent its flight; DTLS first answers
-             * with a stateless HelloRetryRequest. */
+            /* Stop once the server has sent its flight. DTLS takes two rounds,
+             * as the server first sends a stateless HelloRetryRequest. */
             rounds = ((ssl_s != NULL) && wolfSSL_dtls(ssl_s)) ? 2 : 1;
             for (r = 0; r < rounds; r++) {
                 ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
@@ -3201,8 +3206,7 @@ static int test_psk_suites_run(method_provider method_c,
         }
         if ((ssl_c != NULL) && rows[i].hrr)
             ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
-        /* The configured list is never narrowed, so it is still whole while
-         * the connection is up, before the object is cleared. */
+        /* The server's configured list still has all its suites. */
         if ((ssl_s != NULL) && !rows[i].onCtx) {
             ExpectNotNull(ssl_s->suites);
         }
@@ -3338,7 +3342,8 @@ int test_tls13_cipher_name_by_hash(void)
     WOLFSSL* ssl = NULL;
     int failed = 0;
 
-    /* A client object, switched to the server side, needs no key. */
+    /* Use a client object switched to the server side, so no server key or
+     * certificate is needed. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     ExpectIntEQ(wolfSSL_set_cipher_list(ssl, serverCs), WOLFSSL_SUCCESS);
@@ -3365,7 +3370,7 @@ int test_tls13_cipher_name_by_hash(void)
     if (ssl != NULL)
         ssl->options.useClientOrder = 0;
 
-    /* The first configured suite was not offered: skipped. */
+    /* The first configured suite was not offered, so it is skipped. */
     ExpectIntEQ(test_name_by_hash_set_offer(ssl, chachaOnly,
         (word16)sizeof(chachaOnly)), TEST_SUCCESS);
     test_name_by_hash_expect(ssl, "SHA256", TEST_HASH_CHACHA, &failed);
@@ -3384,6 +3389,21 @@ int test_tls13_cipher_name_by_hash(void)
     test_name_by_hash_expect(ssl, "SHA256", TEST_HASH_AES128, &failed);
     ExpectIntEQ(failed, 0);
 
+    /* wolfSSL_clear() frees the client's cipher suites. As a server again,
+     * the lookup is not filtered by an old offer. */
+    ExpectIntEQ(wolfSSL_clear(ssl), WOLFSSL_SUCCESS);
+    if (ssl != NULL) {
+        ExpectNull(ssl->clSuites);
+        ssl->options.side = WOLFSSL_SERVER_END;
+    }
+    test_name_by_hash_expect(ssl, "SHA256", TEST_HASH_AES128, &failed);
+    ExpectIntEQ(failed, 0);
+
+    /* Free the offer if the clear failed. */
+    if (ssl != NULL) {
+        XFREE(ssl->clSuites, ssl->heap, DYNAMIC_TYPE_SUITES);
+        ssl->clSuites = NULL;
+    }
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 #endif

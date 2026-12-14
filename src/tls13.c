@@ -7508,10 +7508,8 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     if (shared == NULL)
         return MEMORY_E;
 #endif
-    /* Search only the suites both sides offered, in server or client order.
-     * The list is built in a temporary so that the configured list is never
-     * narrowed: reusing the object, or querying its cipher list, must still
-     * see what the user set. */
+    /* Search only the suites both sides offered. Use a temporary list so the
+     * user's configured suites are not changed. */
     refineSuites(WOLFSSL_SUITES(ssl), clSuites, shared,
             (byte)ssl->options.useClientOrder);
     ret = 0;
@@ -18299,9 +18297,8 @@ void wolfSSL_set_psk_server_tls13_callback(WOLFSSL* ssl,
 
 /* Get name of first supported cipher suite that uses the hash indicated.
  *
- * On a server that has received the client's cipher suites, as when called
- * from the TLS 1.3 PSK callback, only suites the client also offered are
- * considered, in server or client order as negotiation uses.
+ * On a server that has received a ClientHello, only suites the client also
+ * offered are considered, in the order negotiation uses.
  *
  * @param [in] ssl   SSL/TLS object.
  * @param [in] hash  Name of hash algorithm. e.g. "SHA256", "SHA384"
@@ -18314,9 +18311,9 @@ const char* wolfSSL_get_cipher_name_by_hash(WOLFSSL* ssl, const char* hash)
     byte mac = no_mac;
     int i;
     const Suites* suites;
-    /* List searched, in order of preference. */
+    /* Suites to search, in order of preference. */
     const Suites* order;
-    /* List the suite must also be in, or NULL for any. */
+    /* When not NULL, the suite must also be in this list. */
     const Suites* also = NULL;
 
     if (hash == NULL || ssl == NULL ||
