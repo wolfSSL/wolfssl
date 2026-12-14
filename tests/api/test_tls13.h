@@ -176,6 +176,7 @@ int test_tls_wrong_size_alert_record(void);
 int test_tls13_empty_handshake_record(void);
 int test_tls13_sh_no_key_exchange_alert(void);
 int test_tls13_interleaved_records(void);
+int test_tls13_key_change_record_boundary(void);
 int test_tls13_unoffered_suite_alert(void);
 int test_tls13_cert_context_mismatch_alert(void);
 int test_tls13_bad_client_key_share_alert(void);
@@ -399,6 +400,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_empty_handshake_record), \
     TEST_DECL_GROUP("tls13", test_tls13_sh_no_key_exchange_alert), \
     TEST_DECL_GROUP("tls13", test_tls13_interleaved_records), \
+    TEST_DECL_GROUP("tls13", test_tls13_key_change_record_boundary), \
     TEST_DECL_GROUP("tls13", test_tls13_unoffered_suite_alert), \
     TEST_DECL_GROUP("tls13", test_tls13_cert_context_mismatch_alert), \
     TEST_DECL_GROUP("tls13", test_tls13_bad_client_key_share_alert), \

@@ -17157,6 +17157,45 @@ int test_tls13_interleaved_records(void)
     return EXPECT_RESULT();
 }
 
+/* RFC 8446 Section 5.1: a message before a key change must end its record, or
+ * the connection fails with unexpected_message. */
+int test_tls13_key_change_record_boundary(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    static const byte keyUpdate[] = { key_update, 0x00, 0x00, 0x01, 0x00 };
+    byte finishedKu[HANDSHAKE_HEADER_SZ + 0x20 + sizeof(keyUpdate)];
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    /* The client Finished and a KeyUpdate in one record. */
+    XMEMSET(finishedKu, 0, sizeof(finishedKu));
+    finishedKu[0] = finished;
+    finishedKu[3] = 0x20;
+    XMEMCPY(finishedKu + sizeof(finishedKu) - sizeof(keyUpdate), keyUpdate,
+        sizeof(keyUpdate));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_tls13_wait_client_finished(&test_ctx, ssl_c, ssl_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_send_record(&test_ctx, ssl_c, handshake,
+        finishedKu, (int)sizeof(finishedKu)), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+    ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, unexpected_message),
+        TEST_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 8446 Sections 4.1.3 and 4.1.4: a cipher suite the client did not offer
  * must be answered with a fatal illegal_parameter alert, whether or not the
  * suite is known to the client. */
