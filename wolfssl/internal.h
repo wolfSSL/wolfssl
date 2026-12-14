@@ -6910,8 +6910,9 @@ typedef struct BuildMsgArgs {
 #endif
 
 #ifdef WOLFSSL_ASYNC_IO
-    /* 42 words holds ProcPeerCertArgs with a 48-byte key id. */
-    #define MAX_ASYNC_ARGS 42
+    /* 48 words holds ProcPeerCertArgs with a 48-byte key id when a
+     * pointer is 16 bytes. */
+    #define MAX_ASYNC_ARGS 48
     typedef void (*FreeArgsCb)(struct WOLFSSL* ssl, void* pArgs);
 
     struct WOLFSSL_ASYNC {
@@ -6923,7 +6924,10 @@ typedef struct BuildMsgArgs {
 #endif
         FreeArgsCb    freeArgs; /* function pointer to cleanup args */
 #ifdef WC_NO_PTR_INT_CAST
-        max_align_t args[MAX_ASYNC_ARGS * sizeof(word32) / sizeof(max_align_t)]; /* holder for current args */
+        /* Round up. Integer division drops the tail when max_align_t
+         * is wider than a word32. */
+        max_align_t args[(MAX_ASYNC_ARGS * sizeof(word32) +
+            sizeof(max_align_t) - 1) / sizeof(max_align_t)];
 #else
         word32        args[MAX_ASYNC_ARGS]; /* holder for current args */
 #endif

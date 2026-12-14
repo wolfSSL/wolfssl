@@ -677,6 +677,17 @@ static int CrlLoadShouldReport(int ret, int verify)
     }
     return 1;
 }
+
+/* The use-time callback may waive a missing CRL, a compared signature,
+ * a missing signer, or a past nextUpdate. An algorithm error and an
+ * encoding error stay failures. */
+static int CrlUseCanWaive(int error)
+{
+    return (error == WC_NO_ERR_TRACE(CRL_MISSING)) ||
+           (error == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) ||
+           (error == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
+           (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+}
 #endif /* WOLFSSL_CERT_VERIFY_DETAIL */
 
 /* cm is the CertManager to use for CRL signature verification and
@@ -781,6 +792,8 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         if (
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
                 !internalErr &&
+                /* A CRL for another issuer is not a missing CRL. */
+                !((reportMissing == 0) && (listRet == 0)) &&
 #endif
                 (cm != NULL) && (cm->cbMissingCRL != NULL)) {
             char url[256];
@@ -810,7 +823,8 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
              * decline leaves the public result CRL_MISSING. */
             int cbErr = (listRet != 0) ? listRet : ret;
 
-            if (cm->crlCb(cbErr, crl, cm, cm->crlCbCtx)) {
+            if (cm->crlCb(cbErr, crl, cm, cm->crlCbCtx) &&
+                    CrlUseCanWaive(cbErr)) {
                 if (ret != 0)
                     WOLFSSL_MSG("Overriding CRL error");
                 ret = 0;
