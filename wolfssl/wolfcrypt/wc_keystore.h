@@ -88,7 +88,8 @@ WOLFSSL_API int wc_KeyStore_Derive(int devId,
 /* Derive a new stored key using a parameterized KDF (such as HKDF or
  * SP800-56C One-Step) without key material touching RAM. hashType is
  * enum wc_HashType; salt/saltSz are optional (NULL/0 if unused); info/infoSz
- * carry KDF info/fixedInfo. */
+ * carry KDF info/fixedInfo. See keystore.op.derive in cryptocb.h for keySz
+ * and attrs semantics. */
 WOLFSSL_API int wc_KeyStore_DeriveKdf(int devId,
     const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
     const byte* srcKeyRef, word32 srcKeyRefSz,
@@ -98,9 +99,10 @@ WOLFSSL_API int wc_KeyStore_DeriveKdf(int devId,
     word32 attrs, const void* ctx);
 
 /* Extract or copy keySz bytes starting at startOffset in srcKeyRef (such as a
- * derived shared-secret slot) into keyRef, assigning keyType and attrs. When
- * keySz > 0, startOffset + keySz must fit in word32 (BAD_FUNC_ARG on
- * overflow). */
+ * derived shared-secret slot) into keyRef, assigning keyType and attrs. The
+ * destination attrs may not widen the source's attributes. When keySz > 0,
+ * startOffset + keySz must fit in word32 (BAD_FUNC_ARG on overflow); see
+ * keystore.op.copy in cryptocb.h for keySz == 0 semantics. */
 WOLFSSL_API int wc_KeyStore_Copy(int devId,
     const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
     const byte* srcKeyRef, word32 srcKeyRefSz, word32 startOffset,

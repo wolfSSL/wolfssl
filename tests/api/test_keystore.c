@@ -519,37 +519,13 @@ int test_wc_KeyStore_Derive(void)
         ksOtherRef, (word32)sizeof(ksOtherRef),
         WC_KDF_TYPE_NONE, NULL, (word32)sizeof(ksDeriv), 0, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    /* NULL salt with non-zero saltSz rejected. */
+    /* NULL salt or info with non-zero length rejected on wc_KeyStore_DeriveKdf
+     * (shared keyRef/srcKeyRef checks are covered by wc_KeyStore_Derive). */
     ExpectIntEQ(wc_KeyStore_DeriveKdf(KS_TEST_DEVID,
         ksKeyRef, (word32)sizeof(ksKeyRef), WC_KEYSTORE_KEY_AES,
         AES_256_KEY_SIZE, ksOtherRef, (word32)sizeof(ksOtherRef),
         WC_KDF_TYPE_HKDF, WC_HASH_TYPE_SHA256, NULL, 4, ksDeriv,
         (word32)sizeof(ksDeriv), 0, NULL),
-        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    /* Remaining MC/DC conditions directly on wc_KeyStore_DeriveKdf */
-    ExpectIntEQ(wc_KeyStore_DeriveKdf(KS_TEST_DEVID,
-        NULL, (word32)sizeof(ksKeyRef), WC_KEYSTORE_KEY_AES,
-        AES_256_KEY_SIZE, ksOtherRef, (word32)sizeof(ksOtherRef),
-        WC_KDF_TYPE_HKDF, WC_HASH_TYPE_SHA256, ksSalt, (word32)sizeof(ksSalt),
-        ksDeriv, (word32)sizeof(ksDeriv), 0, NULL),
-        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(wc_KeyStore_DeriveKdf(KS_TEST_DEVID,
-        ksKeyRef, 0, WC_KEYSTORE_KEY_AES,
-        AES_256_KEY_SIZE, ksOtherRef, (word32)sizeof(ksOtherRef),
-        WC_KDF_TYPE_HKDF, WC_HASH_TYPE_SHA256, ksSalt, (word32)sizeof(ksSalt),
-        ksDeriv, (word32)sizeof(ksDeriv), 0, NULL),
-        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(wc_KeyStore_DeriveKdf(KS_TEST_DEVID,
-        ksKeyRef, (word32)sizeof(ksKeyRef), WC_KEYSTORE_KEY_AES,
-        AES_256_KEY_SIZE, NULL, (word32)sizeof(ksOtherRef),
-        WC_KDF_TYPE_HKDF, WC_HASH_TYPE_SHA256, ksSalt, (word32)sizeof(ksSalt),
-        ksDeriv, (word32)sizeof(ksDeriv), 0, NULL),
-        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(wc_KeyStore_DeriveKdf(KS_TEST_DEVID,
-        ksKeyRef, (word32)sizeof(ksKeyRef), WC_KEYSTORE_KEY_AES,
-        AES_256_KEY_SIZE, ksOtherRef, 0,
-        WC_KDF_TYPE_HKDF, WC_HASH_TYPE_SHA256, ksSalt, (word32)sizeof(ksSalt),
-        ksDeriv, (word32)sizeof(ksDeriv), 0, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_KeyStore_DeriveKdf(KS_TEST_DEVID,
         ksKeyRef, (word32)sizeof(ksKeyRef), WC_KEYSTORE_KEY_AES,
