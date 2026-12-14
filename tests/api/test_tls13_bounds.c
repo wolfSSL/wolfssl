@@ -156,12 +156,12 @@ static int test_tls13b_ch_legacy_version(byte major, byte minor, int expErr)
 
 /* Same as test_tls13b_ch_legacy_version, but replays the rewritten
  * ClientHello to a downgrade-allowed server (the v23 method negotiates down
- * to its configured minimum protocol) whose minimum protocol is minProto.
+ * to its configured minimum protocol) pinned at a TLS 1.2 minimum.
  * That reaches the minDowngrade decision at tls13.c:8435, which the
  * TLS-1.3-only server vectors never evaluate: those are refused at the
  * downgrade-allowed check at :8429 first. */
 static int test_tls13b_ch_legacy_version_min(byte major, byte minor,
-    int minProto, int expErr)
+    int expErr)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX* ctx_c = NULL;
@@ -176,15 +176,16 @@ static int test_tls13b_ch_legacy_version_min(byte major, byte minor,
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfSSLv23_server_method), 0);
 
-    /* The min-proto setter is OpenSSL-compat; only compiled where it can
-     * reach the minDowngrade decision it exists to pin. */
+    /* Pin the server's minimum protocol at TLS 1.2, the floor the
+     * minDowngrade decision is read against. The OpenSSL-compat setter
+     * takes the 0x03xx version constant; the native setter compiled when
+     * compat is off takes the WOLFSSL_ enum instead. */
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
-    if (minProto != 0) {
-        ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_s, minProto),
-            WOLFSSL_SUCCESS);
-    }
+    ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_s, TLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
 #else
-    (void)minProto;
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_s, WOLFSSL_TLSV1_2),
+        WOLFSSL_SUCCESS);
 #endif
 
     /* Client emits the ClientHello and then blocks on the reply. */
@@ -634,7 +635,7 @@ int test_tls13_ch_legacy_downgrade_below_min(void)
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
     !defined(WOLFSSL_NO_TLS12)
     return test_tls13b_ch_legacy_version_min(SSLv3_MAJOR, TLSv1_MINOR,
-        TLS1_2_VERSION, WC_NO_ERR_TRACE(VERSION_ERROR));
+        WC_NO_ERR_TRACE(VERSION_ERROR));
 #else
     return TEST_SKIPPED;
 #endif
@@ -655,7 +656,7 @@ int test_tls13_ch_legacy_downgrade_major_above(void)
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
     !defined(WOLFSSL_NO_TLS12)
     return test_tls13b_ch_legacy_version_min(SSLv3_MAJOR + 1,
-        TLSv1_2_MINOR, TLS1_2_VERSION, WOLFSSL_ERROR_WANT_READ);
+        TLSv1_2_MINOR, WOLFSSL_ERROR_WANT_READ);
 #else
     return TEST_SKIPPED;
 #endif
