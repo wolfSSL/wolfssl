@@ -189,7 +189,10 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
         der.length = mode == 3 ? 1 : 0;
         for (cachedRequest = 0; cachedRequest <= 1; cachedRequest++) {
             for (own = 0; own <= 1; own++) {
-                int calls = mode >= 3 && cachedRequest && !own;
+                int calls = mode >= 3 && cachedRequest;
+#ifdef WOLFSSL_COPY_CERT
+                calls = calls && !own;
+#endif
                 request = cachedRequest ? &cached : NULL;
                 ssl->buffers.weOwnCert = (byte)own;
                 wb_status_calls = wb_leaf_status = 0;
@@ -230,6 +233,8 @@ static int wb_stapling_verdicts(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
         { WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), 0, 0, 0 }
     };
     OcspRequest leaf, issuer;
+    DerBuffer cert;
+    byte certByte = 0;
     size_t i;
     int which, ret, expected, failed = 0;
 
@@ -242,6 +247,12 @@ static int wb_stapling_verdicts(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
     XMEMSET(&leaf, 0, sizeof(leaf));
     XMEMSET(&issuer, 0, sizeof(issuer));
+    /* The responder is stubbed, but cache lookup still matches the DER. */
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.buffer = &certByte;
+    cert.length = sizeof(certByte);
+    ssl->buffers.certificate = &cert;
+    ctx->certOcspRequestCert = &cert;
     ctx->certOcspRequest = &leaf;
     ctx->chainOcspRequest[0] = &issuer;
 
@@ -261,6 +272,8 @@ static int wb_stapling_verdicts(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
         }
     }
     ctx->certOcspRequest = NULL;
+    ctx->certOcspRequestCert = NULL;
+    ssl->buffers.certificate = NULL;
     ctx->chainOcspRequest[0] = NULL;
     return failed;
 }
