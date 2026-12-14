@@ -22,6 +22,7 @@
 #ifndef TESTS_API_SSL_PK_H
 #define TESTS_API_SSL_PK_H
 
+int test_private_key_callbacks(void);
 int test_wolfSSL_CTX_SetMinEccKey_Sz(void);
 int test_wolfSSL_SetMinEccKey_Sz(void);
 int test_wolfSSL_CTX_SetMinRsaKey_Sz(void);
@@ -42,6 +43,7 @@ int test_wolfSSL_CTX_set_dh_auto(void);
 int test_wolfSSL_CTX_psa_enable_ecc_verify(void);
 
 #define TEST_SSL_PK_DECLS                                                      \
+        TEST_DECL_GROUP("ssl_pk", test_private_key_callbacks),                \
         TEST_DECL_GROUP("ssl_pk", test_wolfSSL_CTX_SetMinEccKey_Sz),           \
         TEST_DECL_GROUP("ssl_pk", test_wolfSSL_SetMinEccKey_Sz),               \
         TEST_DECL_GROUP("ssl_pk", test_wolfSSL_CTX_SetMinRsaKey_Sz),           \

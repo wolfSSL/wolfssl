@@ -429,6 +429,12 @@
     #define __aarch64__ 1
 #endif
 
+/* SQRDMLSH only assembles when the target CPU has RDM. */
+#if defined(WOLFSSL_ARMASM) && defined(__aarch64__) && !defined(_MSC_VER) && \
+    !defined(__ARM_FEATURE_QRDMX) && !defined(WOLFSSL_AARCH64_NO_SQRDMLSH)
+    #define WOLFSSL_AARCH64_NO_SQRDMLSH
+#endif
+
 /* Versal Gen2 ASU port: enable the crypto callback and map WC_USE_DEVID before
  * the rest of settings.h and before the unmodified test and benchmark read it.
  * This header is macro only and pulls in no BSP dependencies. */
@@ -463,6 +469,15 @@
      * the application's job. */
     #if defined(WOLFSSL_NXP_ELE_USE_DEVID) && !defined(WC_USE_DEVID)
         #define WC_USE_DEVID WOLFSSL_NXP_ELE_DEVID
+    #endif
+#endif
+/* NXP CSEc (SHE) engine on S32K14x / MCXE24x: a crypto callback device. */
+#ifdef WOLFSSL_NXP_CSEC
+    #ifndef WOLF_CRYPTO_CB
+        #define WOLF_CRYPTO_CB
+    #endif
+    #ifndef WOLFSSL_NXP_CSEC_DEVID
+        #define WOLFSSL_NXP_CSEC_DEVID 0x43534543 /* "CSEC" */
     #endif
 #endif
 
@@ -545,6 +560,10 @@
         #undef  WOLFSSL_NO_HASH_RAW
         #define WOLFSSL_NO_HASH_RAW
     #endif
+#endif
+
+#if defined(WOLFSSL_NRF54L_CRACEN)
+    #include <wolfssl/wolfcrypt/port/nordic/cracen_settings.h>
 #endif
 
 /* Forward propagation of the legacy parent gate to the canonical name
@@ -4162,6 +4181,11 @@
 #if defined(WOLFSSL_HAVE_SP_DH) && !defined(NO_DH) && \
     !defined(WOLFSSL_SP_4096) && (MIN_FFDHE_BITS >= 4096)
     #define WOLFSSL_SP_4096
+#endif
+
+/* Tiny is small wherever there is no tiny code: other sizes, 64-bit, asm */
+#if defined(WOLFSSL_SP_TINY) && !defined(WOLFSSL_SP_SMALL)
+    #define WOLFSSL_SP_SMALL
 #endif
 
 /* The x86_64 SP assembly 4096-bit multiply, and elsewhere the RSA private key

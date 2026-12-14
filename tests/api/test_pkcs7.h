@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_wc_PKCS7_New(void);
+int test_wc_PKCS7_PadData(void);
 int test_wc_PKCS7_Init(void);
 int test_wc_PKCS7_InitWithCert(void);
 int test_wc_PKCS7_InitWithCert_guardrails(void);
@@ -45,10 +46,9 @@ int test_wc_PKCS7_EncodeSignedData_RSA_PSS(void);
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
 int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void);
 #endif
-#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
-    defined(WOLFSSL_AES_256) && !defined(NO_HMAC) && \
-    !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_AES_256) && !defined(WOLFSSL_NO_MALLOC) && \
     (defined(USE_CERT_BUFFERS_2048) || defined(USE_CERT_BUFFERS_1024) || \
      !defined(NO_FILESYSTEM))
 int test_wc_PKCS7_EnvelopedData_KTRI_BadRsaPad(void);
@@ -82,6 +82,7 @@ int test_wc_PKCS7_DecodeEnvelopedData_forgedRecipientSetLen(void);
 int test_wc_PKCS7_DecodeEnvelopedData_KTRI_emptyEncryptedKey(void);
 int test_wc_PKCS7_DecodeEnvelopedData_constructedDefiniteOctet(void);
 int test_wc_PKCS7_DecodeEnvelopedData_version(void);
+int test_wc_PKCS7_DecodeEnvelopedData_pwriShortCek(void);
 int test_wc_PKCS7_DecodeEnvelopedData_fragmented(void);
 int test_wc_PKCS7_DecodeAuthEnvelopedData_fragmented(void);
 int test_wc_PKCS7_DecodeOpenSslStream(void);
@@ -98,6 +99,8 @@ int test_wc_PKCS7_VerifySignedData_IndefLenOOB(void);
 int test_wc_PKCS7_VerifySignedData_TruncEContentTag(void);
 int test_wc_PKCS7_VerifySignedData_TruncCertSetTag(void);
 int test_wc_PKCS7_VerifySignedData_DegenerateMinimal(void);
+int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void);
+int test_wc_PKCS7_VerifySignedData_EmptyEContentCallerContent(void);
 int test_wc_PKCS7_EncodeSignedData_Degenerate(void);
 int test_wc_PKCS7_VerifySignedData_ReuseCertsOnly(void);
 int test_wc_PKCS7_VerifySignedData_DegenerateEmptyEContent(void);
@@ -118,6 +121,8 @@ int test_wc_PKCS7_VerifySignedData_ReusePausedVerify(void);
 int test_wc_PKCS7_VerifySignedData_CertSetOverflow(void);
 int test_wc_PKCS7_VerifySignedData_CertSetAttrCert(void);
 int test_wc_PKCS7_VerifySignedData_ConstructedContent(void);
+int test_wc_PKCS7_VerifySignedData_IndefSignerInfosTail(void);
+int test_wc_PKCS7_VerifySignedData_EmptyContentPtr(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutDetached(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutWithCerts(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutCallbackReturn(void);
@@ -130,6 +135,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
 
 #define TEST_PKCS7_DECLS                                        \
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_New),                \
+    TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_PadData),            \
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_Init)
 
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
@@ -149,10 +155,9 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
 #define TEST_PKCS7_RSA_PSS_ED_DECL
 #endif
 
-#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
-    defined(WOLFSSL_AES_256) && !defined(NO_HMAC) && \
-    !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_AES_256) && !defined(WOLFSSL_NO_MALLOC) && \
     (defined(USE_CERT_BUFFERS_2048) || defined(USE_CERT_BUFFERS_1024) || \
      !defined(NO_FILESYSTEM))
 #define TEST_PKCS7_KTRI_BADRSAPAD_DECL \
@@ -186,6 +191,8 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_TruncEContentTag), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_TruncCertSetTag), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_DegenerateMinimal), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_DetachedEdgeCase), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_EmptyEContentCallerContent), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_Degenerate), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ReuseCertsOnly), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_DegenerateEmptyEContent), \
@@ -208,6 +215,10 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
         test_wc_PKCS7_VerifySignedData_CertSetAttrCert),                    \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_ConstructedContent),                 \
+    TEST_DECL_GROUP("pkcs7_sd",                                             \
+        test_wc_PKCS7_VerifySignedData_IndefSignerInfosTail),               \
+    TEST_DECL_GROUP("pkcs7_sd",                                             \
+        test_wc_PKCS7_VerifySignedData_EmptyContentPtr),                    \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_StreamOutDetached),                  \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
@@ -247,6 +258,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeEnvelopedData_KTRI_emptyEncryptedKey), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeEnvelopedData_constructedDefiniteOctet), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeEnvelopedData_version), \
+    TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeEnvelopedData_pwriShortCek), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeEnvelopedData_fragmented), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeAuthEnvelopedData_fragmented), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeOpenSslStream), \

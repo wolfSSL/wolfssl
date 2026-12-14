@@ -41,6 +41,7 @@ int test_wolfSSL_CertManagerNameConstraint_DNS_CN(void);
 int test_wolfSSL_CertManagerNameConstraint_EmptyDNS(void);
 int test_wolfSSL_CertManagerNameConstraint_IP_SAN(void);
 int test_wolfSSL_CertManagerNameConstraint_RID_SAN(void);
+int test_wolfSSL_CertManagerNameConstraint_SubjectEmails(void);
 int test_wolfSSL_X509_get_ext_d2i_RID_SAN(void);
 int test_wolfSSL_X509_check_host_IP_only_SAN_CN_fallback(void);
 int test_wolfSSL_X509_check_host_URI_SAN_not_DNS_match(void);
@@ -96,6 +97,8 @@ int test_wolfSSL_trust_peer_cert_dates(void);
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerNameConstraint_EmptyDNS), \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerNameConstraint_IP_SAN), \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerNameConstraint_RID_SAN), \
+    TEST_DECL_GROUP("certman",                                                \
+        test_wolfSSL_CertManagerNameConstraint_SubjectEmails),                \
     TEST_DECL_GROUP("certman", test_wolfSSL_X509_get_ext_d2i_RID_SAN),       \
     TEST_DECL_GROUP("certman",                                              \
         test_wolfSSL_X509_check_host_IP_only_SAN_CN_fallback),              \

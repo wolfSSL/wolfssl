@@ -1056,6 +1056,12 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
         }
         iov[1].iov_base = out;
         iov[1].iov_len  = sz;
+        if (authInSz == 0 && sz == 0) {
+            /* A zero-length read returns before the kernel runs the decrypt
+             * and checks the tag; nothing is written to the 1-byte buffer. */
+            iov[1].iov_base = scratch;
+            iov[1].iov_len  = 1;
+        }
         ret = (int)readv(aes->rdFd, iov, 2);
         XFREE(tmp, aes->heap, DYNAMIC_TYPE_TMP_BUFFER);
     }

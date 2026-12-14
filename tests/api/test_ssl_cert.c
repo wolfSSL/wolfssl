@@ -2007,6 +2007,81 @@ int test_wolfSSL_get_peer_cert_chain(void)
     return EXPECT_RESULT();
 }
 
+/* The server hands out the same stack and session peer on every request. */
+int test_wolfSSL_get_peer_cert_chain_server(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(SESSION_CERTS) && \
+    defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) \
+    && !defined(NO_TLS) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+    WOLFSSL_X509* peer = NULL;
+    char buf[1];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    ExpectNotNull(peer = wolfSSL_SESSION_get0_peer(ssl_s->session));
+    /* The client sent only its own certificate, which is the session peer,
+     * so the stack of the rest is empty. */
+    ExpectNotNull(sk = wolfSSL_get_peer_cert_chain(ssl_s));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 0);
+    ExpectPtrEq(wolfSSL_SESSION_get0_peer(ssl_s->session), peer);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+    ExpectPtrEq(wolfSSL_SESSION_get0_peer(ssl_s->session), peer);
+
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+
+    /* Closing the connection keeps the stack that was handed out. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+#if MAX_CHAIN_DEPTH > 1
+    /* A certificate too big to keep leaves an empty slot in the chain. */
+    if (EXPECT_SUCCESS()) {
+        ssl_s->session->chain.certs[1].length = 0;
+        ssl_s->session->chain.count = 2;
+    }
+#endif
+    ExpectNotNull(sk = wolfSSL_get_peer_cert_chain(ssl_s));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 0);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test building the stack of the peer's certificates.
  *
  * @return  TEST_SUCCESS on success.
@@ -2022,6 +2097,9 @@ int test_wolfSSL_set_peer_cert_chain(void)
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
     WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+#ifndef WOLFSSL_NO_CLIENT_AUTH
+    WOLFSSL_X509* peer = NULL;
+#endif
 
     ExpectNull(wolfSSL_set_peer_cert_chain(NULL));
 
@@ -2063,12 +2141,12 @@ int test_wolfSSL_set_peer_cert_chain(void)
     /* Server side: the leaf is moved out of the stack into the session. */
     ExpectNotNull(wolfSSL_set_peer_cert_chain(ssl_s));
     if (ssl_s != NULL) {
-        ExpectNotNull(ssl_s->session->peer);
+        ExpectNotNull(peer = ssl_s->session->peer);
     }
-    /* Building it again releases the peer stored by the previous call. */
+    /* Building it again keeps the peer stored by the previous call. */
     ExpectNotNull(wolfSSL_set_peer_cert_chain(ssl_s));
     if (ssl_s != NULL) {
-        ExpectNotNull(ssl_s->session->peer);
+        ExpectPtrEq(ssl_s->session->peer, peer);
     }
 #else
     /* With no client certificate the server has no chain to build. */
@@ -7697,6 +7775,13 @@ int test_wolfSSL_dtls_api_more_guards(void)
 #endif
 
 #if !defined(NO_WOLFSSL_SERVER)
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(NULL, NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret_secondary(NULL, NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_rotate_cookie_secret(NULL, NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
     {
         byte secret[16];
 
@@ -7813,6 +7898,69 @@ int test_ssl_cert_decision_coverage(void)
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3 && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
+/* The Apple trust test deliberately unloads the wolfSSL CA cache. */
+#define TEST_INTERMEDIATE_CA_CACHE_REUSE
+static int chainCAsAdded;
+
+static void count_chain_ca(unsigned char* der, int size, int type)
+{
+    (void)der;
+    (void)size;
+    if (type == WOLFSSL_CHAIN_CA)
+        chainCAsAdded++;
+}
+#endif
+
+int test_intermediate_ca_cache_reuse(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_INTERMEDIATE_CA_CACHE_REUSE
+    struct test_memio_ctx io;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    int rounds = 2;
+    int round;
+
+#if !defined(OPENSSL_EXTRA) && !defined(OPENSSL_EXTRA_X509_SMALL)
+    /* Native verification also checks the presented chain length on cache hits. */
+    rounds++;
+#endif
+
+    for (round = 0; round < rounds && EXPECT_SUCCESS(); round++) {
+        WOLFSSL *client = NULL, *server = NULL;
+        if (round == 2)
+            wolfSSL_CTX_set_verify_depth(ctx_c, 2);
+        XMEMSET(&io, 0, sizeof(io));
+        ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &client, &server,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        chainCAsAdded = 0;
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_CTX_SetCACb(ctx_c, count_chain_ca);
+            wolfSSL_set_verify(client, WOLFSSL_VERIFY_PEER, NULL);
+        }
+        ExpectIntEQ(wolfSSL_use_certificate_chain_file_format(server,
+            "certs/intermediate/server-chain.der", WOLFSSL_FILETYPE_ASN1),
+            WOLFSSL_SUCCESS);
+        if (round == 2) {
+            ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), -1);
+            ExpectIntEQ(client->error, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), 0);
+            ExpectIntEQ(wolfSSL_session_reused(client), 0);
+        }
+        ExpectIntEQ(chainCAsAdded, round == 0 ? 2 : 0);
+        wolfSSL_free(client);
+        wolfSSL_free(server);
+    }
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }

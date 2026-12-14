@@ -44,6 +44,15 @@ int test_DecodeCertExtensions_empty_certpol_trailing(void);
 int test_DecodeExtensions_der_boolean(void);
 int test_ParseCRLEntryExtensions_der_boolean(void);
 int test_wc_PemToDer_trusted_cert(void);
+int test_wc_PemPubKeyToDer(void);
+int test_wc_PemCertToDer(void);
+int test_ParseCertReq_dup_extension_request(void);
+int test_wc_FreeDer_wipes_private_key(void);
+int test_wc_FreeDer_wipes_pkcs8_tail(void);
+int test_ParseCert_pkcs9_not_email(void);
+int test_ParseCert_pilot_name_attrs(void);
+int test_ParseCert_name_oid_extra_arc(void);
+int test_wc_PemToDer_trusted_cert_aux(void);
 int test_ParseCert_validity_length_overrun(void);
 int test_DecodeCertPolicy_tooMany(void);
 int test_ParseCert_SM3wSM2_short_pubkey(void);
@@ -57,6 +66,9 @@ int test_ParseCert_critical_qc_statements(void);
 int test_ParseCert_nc_before_basic_constraints(void);
 int test_SetCertificatePolicies_no_empty_qualifiers(void);
 int test_ParseCert_unknownExtCallback32(void);
+int test_wc_CheckCertSignature_ex(void);
+int test_ParseCertRelative_DecisionCoverage(void);
+int test_CheckOtherNameForm_DecisionCoverage(void);
 int test_wc_DecodeObjectId32(void);
 int test_wc_DecodeObjectId_FIPS16(void);
 int test_wc_EncodeObjectId(void);
@@ -80,6 +92,8 @@ int test_wc_AltNameNewEx(void);
 
 int test_wc_MakeCertReq_version(void);
 int test_wc_MakeCertReq_custom_oid_size(void);
+int test_wc_SignCert_hash_devId(void);
+int test_wc_ParseCert_CaSelfSigned(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -102,6 +116,15 @@ int test_wc_MakeCertReq_custom_oid_size(void);
     TEST_DECL_GROUP("asn", test_DecodeExtensions_der_boolean),      \
     TEST_DECL_GROUP("asn", test_ParseCRLEntryExtensions_der_boolean), \
     TEST_DECL_GROUP("asn", test_wc_PemToDer_trusted_cert), \
+    TEST_DECL_GROUP("asn", test_wc_PemPubKeyToDer),                 \
+    TEST_DECL_GROUP("asn", test_wc_PemCertToDer),                   \
+    TEST_DECL_GROUP("asn", test_ParseCertReq_dup_extension_request), \
+    TEST_DECL_GROUP("asn", test_wc_FreeDer_wipes_private_key), \
+    TEST_DECL_GROUP("asn", test_wc_FreeDer_wipes_pkcs8_tail), \
+    TEST_DECL_GROUP("asn", test_ParseCert_pkcs9_not_email), \
+    TEST_DECL_GROUP("asn", test_ParseCert_pilot_name_attrs), \
+    TEST_DECL_GROUP("asn", test_ParseCert_name_oid_extra_arc), \
+    TEST_DECL_GROUP("asn", test_wc_PemToDer_trusted_cert_aux), \
     TEST_DECL_GROUP("asn", test_ParseCert_validity_length_overrun), \
     TEST_DECL_GROUP("asn", test_DecodeCertPolicy_tooMany),          \
     TEST_DECL_GROUP("asn", test_ParseCert_SM3wSM2_short_pubkey),    \
@@ -114,6 +137,9 @@ int test_wc_MakeCertReq_custom_oid_size(void);
     TEST_DECL_GROUP("asn", test_ParseCert_critical_qc_statements),  \
     TEST_DECL_GROUP("asn", test_ParseCert_nc_before_basic_constraints), \
     TEST_DECL_GROUP("asn", test_ParseCert_unknownExtCallback32),    \
+    TEST_DECL_GROUP("asn", test_wc_CheckCertSignature_ex), \
+    TEST_DECL_GROUP("asn", test_ParseCertRelative_DecisionCoverage), \
+    TEST_DECL_GROUP("asn", test_CheckOtherNameForm_DecisionCoverage), \
     TEST_DECL_GROUP("asn", test_wc_DecodeObjectId32),               \
     TEST_DECL_GROUP("asn", test_wc_EncodeObjectId32),               \
     TEST_DECL_GROUP("asn", test_wc_EncodeObjectId),                 \
@@ -136,6 +162,8 @@ int test_wc_MakeCertReq_custom_oid_size(void);
     TEST_DECL_GROUP("asn", test_wc_Pkcs8EncryptDecisionCoverage),   \
     TEST_DECL_GROUP("asn", test_wc_AltNameNewEx),                   \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_version),            \
-    TEST_DECL_GROUP("asn", test_wc_MakeCertReq_custom_oid_size)
+    TEST_DECL_GROUP("asn", test_wc_MakeCertReq_custom_oid_size),    \
+    TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId),            \
+    TEST_DECL_GROUP("asn", test_wc_ParseCert_CaSelfSigned)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */

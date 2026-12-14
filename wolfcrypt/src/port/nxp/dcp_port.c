@@ -185,8 +185,10 @@ static int dcp_key_slot(int ch)
     (void)ch;
     return kDCP_OtpKey;
 #elif defined(SINGLE_THREADED)
+    /* Every context shares channel 0, so no SRAM key slot is its own:
+     * carry each context's key in its handle with the request instead. */
     (void)ch;
-    return 0;
+    return kDCP_PayloadKey;
 #else
     int i;
     int ret = -1;

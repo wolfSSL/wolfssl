@@ -281,6 +281,13 @@ int wc_InitSha224_ex(wc_Sha224* sha, void* heap, int devId)
         return BAD_ALIGN_E;
     }
 #endif
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
+#ifdef WOLF_CRYPTO_CB
+    sha->devId = devId;
+#endif
     return KcapiHashInit(&sha->kcapi, heap, devId, WC_NAME_SHA224);
 }
 
@@ -343,6 +350,13 @@ int wc_InitSha256_ex(wc_Sha256* sha, void* heap, int devid)
         return BAD_ALIGN_E;
     }
 #endif
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
+#ifdef WOLF_CRYPTO_CB
+    sha->devId = devid;
+#endif
     return KcapiHashInit(&sha->kcapi, heap, devid, WC_NAME_SHA256);
 }
 
@@ -399,6 +413,13 @@ int wc_InitSha384_ex(wc_Sha384* sha, void* heap, int devid)
     if (sha == NULL) {
         return BAD_FUNC_ARG;
     }
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
+#ifdef WOLF_CRYPTO_CB
+    sha->devId = devid;
+#endif
     return KcapiHashInit(&sha->kcapi, heap, devid, WC_NAME_SHA384);
 }
 
@@ -451,6 +472,13 @@ int wc_InitSha512_ex(wc_Sha512* sha, void* heap, int devid)
     if (sha == NULL) {
         return BAD_FUNC_ARG;
     }
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
+#ifdef WOLF_CRYPTO_CB
+    sha->devId = devid;
+#endif
     ret = KcapiHashInit(&sha->kcapi, heap, devid, WC_NAME_SHA512);
 #if defined(WOLFSSL_SHA512_HASHTYPE)
     if (ret == 0) {
@@ -507,6 +535,13 @@ int wc_InitSha512_224_ex(wc_Sha512* sha, void* heap, int devid)
     if (sha == NULL) {
         return BAD_FUNC_ARG;
     }
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
+#ifdef WOLF_CRYPTO_CB
+    sha->devId = devid;
+#endif
     ret = KcapiHashInit(&sha->kcapi, heap, devid, WC_NAME_SHA512_224);
 #if defined(WOLFSSL_SHA512_HASHTYPE)
     if (ret == 0) {
@@ -553,6 +588,13 @@ int wc_InitSha512_256_ex(wc_Sha512* sha, void* heap, int devid)
     if (sha == NULL) {
         return BAD_FUNC_ARG;
     }
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
+#ifdef WOLF_CRYPTO_CB
+    sha->devId = devid;
+#endif
     ret = KcapiHashInit(&sha->kcapi, heap, devid, WC_NAME_SHA512_256);
 #if defined(WOLFSSL_SHA512_HASHTYPE)
     if (ret == 0) {

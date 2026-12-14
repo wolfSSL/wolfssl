@@ -1346,6 +1346,7 @@ static int wolfssl_x509_add_custom_ext(WOLFSSL_X509 *x509,
     char *oid = NULL;
     byte *val = NULL;
     int err = 0;
+    int oidSz;
 
     if ((ext->obj == NULL) || (ext->value.length == 0) ||
         (ext->value.data == NULL)) {
@@ -1371,7 +1372,9 @@ static int wolfssl_x509_add_custom_ext(WOLFSSL_X509 *x509,
 
     if (err == 0) {
         XMEMCPY(val, ext->value.data, ext->value.length);
-        if (wolfSSL_OBJ_obj2txt(oid, MAX_OID_STRING_SZ, ext->obj, 1) < 0) {
+        oidSz = wolfSSL_OBJ_obj2txt(oid, MAX_OID_STRING_SZ, ext->obj, 1);
+        /* Text that did not fit is truncated and may name another OID. */
+        if ((oidSz <= 0) || (oidSz >= MAX_OID_STRING_SZ)) {
             err = 1;
         }
     }
@@ -2215,10 +2218,10 @@ void* wolfSSL_X509V3_EXT_d2i(WOLFSSL_X509_EXTENSION* ext)
             goto out;
         }
 
-        ret = DecodeExtensionType((const byte*)asn1String->data,
+        ret = wc_local_DecodeExtensionType((const byte*)asn1String->data,
                 asn1String->length, object->type, (byte)ext->crit, cert, NULL);
         if (ret != 0) {
-            WOLFSSL_MSG("DecodeExtensionType() failed");
+            WOLFSSL_MSG("wc_local_DecodeExtensionType() failed");
             goto out;
         }
     }
@@ -6801,6 +6804,22 @@ WOLFSSL_X509* wolfSSL_X509_load_certificate_file(const char* fname, int format)
 }
 #endif /* !NO_FILESYSTEM */
 
+#ifdef WOLFSSL_PEM_TO_DER
+/* The X509 keeps only the certificate, so refuse one whose trust data
+ * excludes TLS use rather than drop the restriction. */
+static int x509_check_trusted_cert_aux(const DerBuffer* der)
+{
+    word32 idx = 0;
+    int certLen;
+
+    if (GetSequence(der->buffer, &idx, &certLen, der->length) < 0) {
+        return ASN_PARSE_E;
+    }
+    return wc_local_CheckTrustedCertAux(der->buffer, idx + (word32)certLen,
+        der->length, der->heap);
+}
+#endif
+
 static WOLFSSL_X509* loadX509orX509REQFromBuffer(
     const unsigned char* buf, int sz, int format, int type,
     wc_pem_password_cb *cb, void *u)
@@ -6822,6 +6841,9 @@ static WOLFSSL_X509* loadX509orX509REQFromBuffer(
 
     #ifdef WOLFSSL_PEM_TO_DER
         ret = PemToDer(buf, sz, type, &der, NULL, &info, NULL);
+        if ((ret == 0) && (type == TRUSTED_CERT_TYPE)) {
+            ret = x509_check_trusted_cert_aux(der);
+        }
         if (ret != 0) {
             FreeDer(&der);
         }

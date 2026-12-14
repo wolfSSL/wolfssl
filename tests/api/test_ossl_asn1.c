@@ -1366,6 +1366,7 @@ int test_wolfSSL_i2a_ASN1_OBJECT(void)
     BIO *bio = NULL;
     const unsigned char notObjDer[] = { 0x04, 0x01, 0xff };
     const unsigned char* p;
+    char* out = NULL;
 
     ExpectNotNull(obj = OBJ_nid2obj(NID_sha256));
     ExpectTrue((bio = BIO_new(BIO_s_mem())) != NULL);
@@ -1380,10 +1381,16 @@ int test_wolfSSL_i2a_ASN1_OBJECT(void)
     ExpectIntEQ(wolfSSL_i2a_ASN1_OBJECT(bio, a), 0);
     ASN1_OBJECT_free(a);
     a = NULL;
-    /* DER encoding */
+    /* DER encoding: last arc is unterminated so the content is dumped. */
     p = notObjDer;
     ExpectNotNull(a = c2i_ASN1_OBJECT(NULL, &p, 3));
-    ExpectIntEQ(wolfSSL_i2a_ASN1_OBJECT(bio, a), 5);
+    ExpectIntEQ(BIO_reset(bio), 1);
+    ExpectIntGT(wolfSSL_i2a_ASN1_OBJECT(bio, a), 9);
+    ExpectIntGT(BIO_get_mem_data(bio, &out), 9);
+    ExpectNotNull(out);
+    if (out != NULL) {
+        ExpectIntEQ(XMEMCMP(out, "<INVALID>", 9), 0);
+    }
     ASN1_OBJECT_free(a);
 
     BIO_free(bio);

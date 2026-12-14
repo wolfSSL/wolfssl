@@ -2229,12 +2229,7 @@ static int maxq10xx_gen_tls_master_secret(WOLFSSL* ssl, void *ctx)
     wolfSSL_CryptHwMutexUnLock();
 
 #ifdef MAXQ_EXPORT_TLS_KEYS
-    rc = StoreKeys(ssl, secret_conf.PSK_info.psk_key_bloc,
-                   PROVISION_CLIENT_SERVER);
-    if (rc != 0) {
-        WOLFSSL_ERROR_MSG("MAXQ: StoreKeys() failed");
-        return rc;
-    }
+    StoreKeys(ssl, secret_conf.PSK_info.psk_key_bloc, PROVISION_CLIENT_SERVER);
 #endif
 
     return 0;

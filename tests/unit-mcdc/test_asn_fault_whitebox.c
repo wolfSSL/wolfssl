@@ -100,10 +100,10 @@
  * The original pass concluded nothing here was structurally unreachable.
  * The gap-closing wave added sections 25 and 26 and, while doing so, did
  * reach that conclusion for four conditions:
- *   - FillSigner() :24917/:24921/:24925 2nd operand (signer != NULL): the
- *     function returns BAD_FUNC_ARG at asn.c:24895-:24896 when signer is
+ *   - wc_local_FillSigner() :24917/:24921/:24925 2nd operand (signer != NULL):
+ *     the function returns BAD_FUNC_ARG at asn.c:24895-:24896 when signer is
  *     NULL, so every later `signer != NULL` test is constant true.
- *   - FillSigner() :24917 1st operand (ret == 0): ret is a local
+ *   - wc_local_FillSigner() :24917 1st operand (ret == 0): ret is a local
  *     initialised to 0 at :24893 and the only assignment before that line
  *     is inside `#ifdef WOLFSSL_DUAL_ALG_CERTS`, which none of the asn
  *     module's variants define. Configuration-scoped constant true. The
@@ -2125,13 +2125,13 @@ static void wb_ocsp_helpers(void) { WB_NOTE("HAVE_OCSP off; skipped"); }
 #endif
 
 /* ------------------------------------------------------------------------- *
- * Section 27: FillSigner() (:24895).
+ * Section 27: wc_local_FillSigner() (:24895).
  *   if (signer == NULL || cert == NULL) return BAD_FUNC_ARG;
  * The all-false row has to be a REAL fill, because the function immediately
  * copies out of the DecodedCert -- so this parses a certificate first. The
  * Signer's allocations are intentionally not released: there is no
- * asn.c-visible Signer destructor (FreeSigner lives in ssl.c), and this is a
- * one-shot test process.
+ * asn.c-visible Signer destructor (wc_local_FreeSigner lives in asn.c), and
+ * this is a one-shot test process.
  * ------------------------------------------------------------------------- */
 #if !defined(NO_CERTS) && defined(USE_CERT_BUFFERS_2048) && !defined(NO_RSA)
 static void wb_fill_signer_null_args(void)
@@ -2141,11 +2141,11 @@ static void wb_fill_signer_null_args(void)
     Signer*     signer;
     int         ret;
 
-    WB_NOTE("FillSigner(): signer/cert NULL OR [:24895]");
+    WB_NOTE("wc_local_FillSigner(): signer/cert NULL OR [:24895]");
 
     if (AllocDer(&der, (word32)sizeof_client_cert_der_2048, CERT_TYPE,
             NULL) != 0 || der == NULL) {
-        WB_NOTE("AllocDer failed; FillSigner section skipped");
+        WB_NOTE("AllocDer failed; wc_local_FillSigner section skipped");
         return;
     }
     XMEMCPY(der->buffer, client_cert_der_2048, sizeof_client_cert_der_2048);
@@ -2153,7 +2153,7 @@ static void wb_fill_signer_null_args(void)
     wc_InitDecodedCert(&dc, der->buffer, der->length, NULL);
     ret = wc_ParseCert(&dc, CERT_TYPE, NO_VERIFY, NULL);
     if (ret != 0) {
-        WB_NOTE("wc_ParseCert failed; FillSigner section skipped");
+        WB_NOTE("wc_ParseCert failed; wc_local_FillSigner section skipped");
         wc_FreeDecodedCert(&dc);
         FreeDer(&der);
         return;
@@ -2161,20 +2161,21 @@ static void wb_fill_signer_null_args(void)
 
     signer = (Signer*)XMALLOC(sizeof(Signer), NULL, DYNAMIC_TYPE_SIGNER);
     if (signer == NULL) {
-        WB_NOTE("Signer allocation failed; FillSigner section skipped");
+        WB_NOTE("Signer allocation failed; wc_local_FillSigner section "
+                "skipped");
         wc_FreeDecodedCert(&dc);
         FreeDer(&der);
         return;
     }
     XMEMSET(signer, 0, sizeof(Signer));
 
-    ret = FillSigner(NULL, &dc, CERT_TYPE, der);
+    ret = wc_local_FillSigner(NULL, &dc, CERT_TYPE, der);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "signer==NULL");
 
-    ret = FillSigner(signer, NULL, CERT_TYPE, der);
+    ret = wc_local_FillSigner(signer, NULL, CERT_TYPE, der);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "cert==NULL");
 
-    ret = FillSigner(signer, &dc, CERT_TYPE, der);
+    ret = wc_local_FillSigner(signer, &dc, CERT_TYPE, der);
     WB_CHECK(ret == 0, "both non-NULL (guard false, real fill)");
 
     /* The `ret == 0` operand of the two inner steps (:24921, :24925) can
@@ -2187,7 +2188,7 @@ static void wb_fill_signer_null_args(void)
         Signer sweepSigner;
         XMEMSET(&sweepSigner, 0, sizeof(sweepSigner));
         mcdc_fa_arm(ret);
-        (void)FillSigner(&sweepSigner, &dc, CERT_TYPE, der);
+        (void)wc_local_FillSigner(&sweepSigner, &dc, CERT_TYPE, der);
         mcdc_fa_disarm();
         if (sweepSigner.derCert != NULL) {
             FreeDer(&sweepSigner.derCert);
@@ -2203,7 +2204,7 @@ static void wb_fill_signer_null_args(void)
 #else
 static void wb_fill_signer_null_args(void)
 {
-    WB_NOTE("NO_CERTS/no cert buffers; FillSigner skipped");
+    WB_NOTE("NO_CERTS/no cert buffers; wc_local_FillSigner skipped");
 }
 #endif
 
@@ -2406,10 +2407,10 @@ static void wb_decode_cert_extensions_unknown_cb(void)
             ":22258 unknownExtCallbackEx dispatched (3rd operand true)");
     (void)ret;
 
-    /* (c2) unknown OID with MORE sub-identifiers than DecodeObjectId()'s
-     *      output array holds (MAX_OID_SZ == 32): the re-decode at :22262
-     *      fails, so both callback dispatches at :22273 and :22279 run with
-     *      ret != 0 and their leading operand false. */
+    /* (c2) unknown OID with MORE sub-identifiers than
+     *      wc_local_DecodeObjectId()'s output array holds (MAX_OID_SZ == 32):
+     *      the re-decode at :22262 fails, so both callback dispatches at :22273
+     *      and :22279 run with ret != 0 and their leading operand false. */
     {
         static byte longOidExts[64];
         word32 o = 0;

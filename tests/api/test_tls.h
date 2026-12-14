@@ -25,6 +25,8 @@
 int test_utils_memio_move_message(void);
 int test_tls12_unexpected_ccs(void);
 int test_tls12_early_server_ccs(void);
+int test_tls12_hello_verify_request_out_of_order(void);
+int test_tls12_early_hello_request(void);
 int test_tls13_unexpected_ccs(void);
 int test_tls13_plaintext_record_version_ignored(void);
 int test_tls_record_version_still_checked(void);
@@ -48,6 +50,7 @@ int test_tls12_bad_cv_sig_content(void);
 int test_tls13_curve_intersection(void);
 int test_tls_certreq_order(void);
 int test_tls12_certreq_odd_sigalgs(void);
+int test_tls12_short_sigalgs_ext(void);
 int test_tls12_bad_cv_sig_alg(void);
 int test_tls12_no_null_compression(void);
 int test_tls12_bad_ccs_alert(void);
@@ -69,6 +72,8 @@ int test_tls12_etm_failed_resumption(void);
 int test_tls12_resume_ticket_wrong_suite(void);
 int test_tls12_clear_resets_options(void);
 int test_tls_clear_resets_psk_flags(void);
+int test_tls12_server_cert_no_cert_suite(void);
+int test_tls12_client_flight_state(void);
 int test_tls12_clear_keeps_borrowed_session(void);
 int test_tls13_psk_clear_restores_verify_peer(void);
 int test_tls12_ticket_declined_no_id_resumption(void);
@@ -139,6 +144,7 @@ int test_chain_verify_cb_stapling(void);
 int test_record_size_matches_build_message(void);
 int test_internal_SetSSL_CTX_DecisionCoverage(void);
 int test_internal_CheckVersion_DecisionCoverage(void);
+int test_internal_BuildMessage_DecisionCoverage(void);
 int test_record_size_preserves_build_msg_state(void);
 int test_record_size_cache_invalidated_on_renegotiation(void);
 int test_wolfSSL_get_shared_ciphers(void);
@@ -151,6 +157,8 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
         TEST_DECL_GROUP("tls", test_tls12_unexpected_ccs),                     \
         TEST_DECL_GROUP("tls", test_tls12_early_server_ccs),                   \
+        TEST_DECL_GROUP("tls", test_tls12_hello_verify_request_out_of_order),  \
+        TEST_DECL_GROUP("tls", test_tls12_early_hello_request),                \
         TEST_DECL_GROUP("tls", test_tls13_unexpected_ccs),                     \
         TEST_DECL_GROUP("tls", test_tls13_plaintext_record_version_ignored),   \
         TEST_DECL_GROUP("tls", test_tls_record_version_still_checked),         \
@@ -174,6 +182,7 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls13_curve_intersection),                 \
         TEST_DECL_GROUP("tls", test_tls_certreq_order),                        \
         TEST_DECL_GROUP("tls", test_tls12_certreq_odd_sigalgs),                \
+        TEST_DECL_GROUP("tls", test_tls12_short_sigalgs_ext),                  \
         TEST_DECL_GROUP("tls", test_tls12_bad_cv_sig_alg),                     \
         TEST_DECL_GROUP("tls", test_tls12_no_null_compression),                \
         TEST_DECL_GROUP("tls", test_tls12_bad_ccs_alert),                      \
@@ -195,6 +204,8 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls12_resume_ticket_wrong_suite),          \
         TEST_DECL_GROUP("tls", test_tls12_clear_resets_options),               \
         TEST_DECL_GROUP("tls", test_tls_clear_resets_psk_flags),               \
+        TEST_DECL_GROUP("tls", test_tls12_server_cert_no_cert_suite),          \
+        TEST_DECL_GROUP("tls", test_tls12_client_flight_state),                \
         TEST_DECL_GROUP("tls", test_tls12_clear_keeps_borrowed_session),       \
         TEST_DECL_GROUP("tls", test_tls13_psk_clear_restores_verify_peer),     \
         TEST_DECL_GROUP("tls", test_tls12_ticket_declined_no_id_resumption),   \
@@ -277,6 +288,7 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_chain_verify_cb_stapling),                 \
         TEST_DECL_GROUP("tls", test_internal_SetSSL_CTX_DecisionCoverage),     \
         TEST_DECL_GROUP("tls", test_internal_CheckVersion_DecisionCoverage), \
+        TEST_DECL_GROUP("tls", test_internal_BuildMessage_DecisionCoverage), \
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
         TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io)
 

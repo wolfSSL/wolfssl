@@ -783,6 +783,8 @@ struct WOLFSSL_EVP_CIPHER_CTX {
     WC_BITFIELD authIvGenEnable:1;
     WC_BITFIELD authIncIv:1;
     WC_BITFIELD authIvUsed:1;
+    WC_BITFIELD authMsgTried:1; /* EVP_Cipher payload call made */
+    WC_BITFIELD authMsgDone:1;  /* ... and it succeeded */
 #endif
 #endif
 };

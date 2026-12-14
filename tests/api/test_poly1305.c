@@ -93,18 +93,29 @@ int test_wc_Poly1305UpdateFinal(void)
     Poly1305 ctx;
     byte tag[WC_POLY1305_MAC_SZ];
 
+    word32 first, second;
+
     /* Single update */
     ExpectIntEQ(wc_Poly1305SetKey(&ctx, key, sizeof(key)), 0);
     ExpectIntEQ(wc_Poly1305Update(&ctx, msg, sizeof(msg)), 0);
     ExpectIntEQ(wc_Poly1305Final(&ctx, tag), 0);
     ExpectBufEQ(tag, expected, sizeof(expected));
 
-    /* Multi-chunk update produces the same result */
-    ExpectIntEQ(wc_Poly1305SetKey(&ctx, key, sizeof(key)), 0);
-    ExpectIntEQ(wc_Poly1305Update(&ctx, msg, 16), 0);
-    ExpectIntEQ(wc_Poly1305Update(&ctx, msg + 16, sizeof(msg) - 16), 0);
-    ExpectIntEQ(wc_Poly1305Final(&ctx, tag), 0);
-    ExpectBufEQ(tag, expected, sizeof(expected));
+    /* Every ordered pair of split points in the RFC vector. This exercises
+     * an empty update in each position and partial blocks completed by either
+     * of the following updates. */
+    for (first = 0; first <= sizeof(msg); first++) {
+        for (second = first; second <= sizeof(msg); second++) {
+            ExpectIntEQ(wc_Poly1305SetKey(&ctx, key, sizeof(key)), 0);
+            ExpectIntEQ(wc_Poly1305Update(&ctx, msg, first), 0);
+            ExpectIntEQ(wc_Poly1305Update(&ctx, msg + first, second - first),
+                        0);
+            ExpectIntEQ(wc_Poly1305Update(&ctx, msg + second,
+                        (word32)sizeof(msg) - second), 0);
+            ExpectIntEQ(wc_Poly1305Final(&ctx, tag), 0);
+            ExpectBufEQ(tag, expected, sizeof(expected));
+        }
+    }
 
     /* Bad args */
     ExpectIntEQ(wc_Poly1305Update(NULL, msg, sizeof(msg)),

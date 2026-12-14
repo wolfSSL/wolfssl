@@ -870,6 +870,116 @@ int test_tls_timing_pad_verify_hmac_len(void)
     return EXPECT_RESULT();
 } /* END test_tls_timing_pad_verify_hmac_len */
 
+#if defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_NO_HASH_RAW) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA256) && !defined(WOLFSSL_KCAPI_HMAC) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(NO_HMAC) && \
+    !defined(WOLFSSL_AEAD_ONLY) && !defined(NO_TLS) && defined(NO_OLD_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SHA256) && \
+    !defined(NO_WOLFSSL_CLIENT)
+#define TEST_TLS_HMAC_VERIFY_BLOCKS
+#define TEST_TLS_HMAC_VERIFY_BLOCKS_DEVID 0x484d4143
+
+typedef struct TlsHmacVerifyBlocks {
+    word32 msgSz;
+    word32 extraSz;
+    int    finals;
+} TlsHmacVerifyBlocks;
+
+/* Tally the bytes hashed before and after the MAC is produced and leave the
+ * work to the software HMAC. */
+static int TlsHmacVerifyBlocksCb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    TlsHmacVerifyBlocks* cnt = (TlsHmacVerifyBlocks*)ctx;
+
+    (void)devId;
+
+    if (info->algo_type == WC_ALGO_TYPE_HMAC) {
+        if (info->hmac.digest != NULL) {
+            cnt->finals++;
+        }
+        else if (cnt->finals == 0) {
+            cnt->msgSz += info->hmac.inSz;
+        }
+        else {
+            cnt->extraSz += info->hmac.inSz;
+        }
+    }
+
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The update/final constant time CBC verify hashes the same number of blocks
+ * for every padding length of a record of a given size. */
+int test_tls_hmac_verify_block_count(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TLS_HMAC_VERIFY_BLOCKS) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    /* The second length puts the longest message one byte short of filling
+     * its last block with the minimum padding. */
+    static const int    recLens[] = { 320, 331 };
+    WOLFSSL_CTX*        ctx = NULL;
+    WOLFSSL*            ssl = NULL;
+    TlsHmacVerifyBlocks cnt;
+    byte                digest[WC_MAX_DIGEST_SIZE];
+    byte                record[331];
+    int                 macSz = WC_SHA256_DIGEST_SIZE;
+    int                 pLen;
+    int                 pad;
+    int                 i;
+    word32              maxSz;
+    word32              blocks;
+
+    XMEMSET(record, 0, sizeof(record));
+    XMEMSET(digest, 0, sizeof(digest));
+    XMEMSET(&cnt, 0, sizeof(cnt));
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS_HMAC_VERIFY_BLOCKS_DEVID,
+        TlsHmacVerifyBlocksCb, &cnt), 0);
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_SetDevId(ssl, TEST_TLS_HMAC_VERIFY_BLOCKS_DEVID),
+        WOLFSSL_SUCCESS);
+
+    if (EXPECT_SUCCESS()) {
+        ssl->specs.hash_size = WC_SHA256_DIGEST_SIZE;
+        ssl->specs.mac_algorithm = sha256_mac;
+    }
+
+    for (i = 0; (i < (int)(sizeof(recLens) / sizeof(recLens[0]))) &&
+                EXPECT_SUCCESS(); i++) {
+        pLen = recLens[i];
+        /* Bytes hashed when the record holds no padding. */
+        maxSz = (word32)(WOLFSSL_TLS_HMAC_INNER_SZ + pLen - 1 - macSz);
+
+        for (pad = 0; (pad < 256) && EXPECT_SUCCESS(); pad++) {
+            record[pLen - 1] = (byte)pad;
+            XMEMSET(&cnt, 0, sizeof(cnt));
+
+            ExpectIntEQ(ssl->hmac(ssl, digest, record,
+                (word32)(pLen - macSz - pad - 1), pad, application_data, 1,
+                PEER_ORDER), 0);
+            ExpectIntEQ(cnt.finals, 1);
+
+            /* A SHA-256 message takes a block more when the 9 bytes of
+             * minimum padding do not fit in its last block. */
+            blocks = (cnt.msgSz + 8) / WC_SHA256_BLOCK_SIZE + 1 +
+                     cnt.extraSz / WC_SHA256_BLOCK_SIZE;
+            /* As many as the longest message takes, and one more. */
+            ExpectIntEQ(blocks, (maxSz + 8) / WC_SHA256_BLOCK_SIZE + 2);
+        }
+        record[pLen - 1] = 0;
+    }
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS_HMAC_VERIFY_BLOCKS_DEVID);
+#endif /* TEST_TLS_HMAC_VERIFY_BLOCKS */
+    return EXPECT_RESULT();
+} /* END test_tls_hmac_verify_block_count */
+
 /*
  * MC/DC: wc_HmacSizeByType() has its own physical copy of the "which hash
  * type" compound guard (a second, separately-tracked copy of the same-

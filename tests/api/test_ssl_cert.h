@@ -22,6 +22,7 @@
 #ifndef TESTS_API_SSL_CERT_H
 #define TESTS_API_SSL_CERT_H
 
+int test_intermediate_ca_cache_reuse(void);
 int test_wolfSSL_cert_api_arg_guards(void);
 int test_ssl_cert_decision_coverage(void);
 int test_wolfSSL_crl_ocsp_api_arg_guards(void);
@@ -62,6 +63,7 @@ int test_wolfSSL_CTX_set_client_cert_cb(void);
 int test_wolfSSL_CTX_set_cert_cb(void);
 int test_wolfSSL_cert_setup_cb_ret(void);
 int test_wolfSSL_get_peer_cert_chain(void);
+int test_wolfSSL_get_peer_cert_chain_server(void);
 int test_wolfSSL_set_peer_cert_chain(void);
 int test_wolfSSL_get0_verified_chain(void);
 int test_wolfSSL_get0_verified_chain_path(void);
@@ -99,6 +101,7 @@ int test_wolfSSL_clear_peer_cert_key(void);
 int test_wolfSSL_SESSION_get0_peer_full_chain(void);
 
 #define TEST_SSL_CERT_DECLS                                                    \
+        TEST_DECL_GROUP("ssl_cert", test_intermediate_ca_cache_reuse),        \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_certificate_buffer_options), \
         TEST_DECL_GROUP("ssl_cert",                                          \
             test_wolfSSL_certificate_chain_buffer_reload),                    \
@@ -132,6 +135,7 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_set_cert_cb),             \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_cert_setup_cb_ret),           \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_peer_cert_chain),         \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_peer_cert_chain_server),  \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_set_peer_cert_chain),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get0_verified_chain),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get0_verified_chain_path),    \

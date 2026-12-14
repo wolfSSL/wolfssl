@@ -858,7 +858,8 @@ int wc_DsaSign_ex(const byte* digest, word32 digestSz, byte* out, DsaKey* key,
             break;
         }
 
-        halfSz = min(DSA_MAX_HALF_SIZE, (word32)mp_unsigned_bin_size(&key->q));
+        halfSz = (word32)mp_unsigned_bin_size(&key->q);
+        halfSz = min(DSA_MAX_HALF_SIZE, halfSz);
         /* NIST FIPS 186-4: Sections 4.1
          * q is a prime divisor where 2^(N-1) < q < 2^N and N is the bit length
          * of q.

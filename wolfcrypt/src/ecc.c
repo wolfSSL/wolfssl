@@ -5016,7 +5016,7 @@ int wc_ecc_get_curve_id_from_oid(const byte* oid, word32 len)
 #ifdef HAVE_OID_DECODING
     /* in elements, not bytes */
     decOidSz = (word32)(sizeof(decOid) / sizeof(decOid[0]));
-    ret = DecodeObjectId(oid, len, decOid, &decOidSz);
+    ret = wc_local_DecodeObjectId(oid, len, decOid, &decOidSz);
     if (ret != 0) {
         return ret;
     }
@@ -5345,6 +5345,15 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
                                ecc_sets[private_key->idx].id == ECC_SM2P256V1) {
         err = sp_ecc_secret_gen_sm2_256(k, point, out, outlen,
                                                              private_key->heap);
+        if ((err == MP_OKAY) && checkInf) {
+            /* The SM2 generator (wolfsm) serializes the identity as an
+             * all-zero x-coordinate and reports success, so recognize it from
+             * the output, SP 800-56Ar3 5.7.1.2. ConstantIsZero scans the whole
+             * buffer so the check does not branch on the secret. */
+            if (ConstantIsZero(out, *outlen)) {
+                err = ECC_INF_E;
+            }
+        }
     }
     else
 #endif
@@ -5507,16 +5516,13 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
     }
 #endif
 
-#ifdef WOLFSSL_HAVE_SP_ECC
-    if ((err == MP_OKAY) && checkInf) {
-        /* The single precision implementations above serialize the point at
-         * infinity as an all-zero x-coordinate and report success, so the
-         * identity has to be recognized from the output. SP 800-56Ar3 5.7.1.2
-         * requires an error and stop in that case. ConstantIsZero scans the
-         * whole buffer so the check does not branch on the secret. */
-        if (ConstantIsZero(out, *outlen)) {
-            err = ECC_INF_E;
-        }
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SE050)
+    /* The single precision generators return ECC_INF_E for the identity,
+     * SP 800-56Ar3 5.7.1.2, after writing its all-zero x-coordinate. A key-id
+     * handle computes the identity by design (see checkInf): keep that
+     * output. */
+    if (!checkInf && (err == WC_NO_ERR_TRACE(ECC_INF_E))) {
+        err = MP_OKAY;
     }
 #endif
 
@@ -5552,7 +5558,7 @@ static int wc_ecc_shared_secret_gen_async(ecc_key* private_key,
     if (err == MP_OKAY) {
         err = wc_ecc_curve_load(private_key->dp, &curve,
             (ECC_CURVE_FIELD_PRIME | ECC_CURVE_FIELD_AF |
-             ECC_CURVE_FIELD_ORDER));
+             ECC_CURVE_FIELD_BF));
     }
 
     if (err != MP_OKAY) {
@@ -5591,8 +5597,6 @@ static int wc_ecc_shared_secret_gen_async(ecc_key* private_key,
                 private_key->e->raw.buf, &private_key->e->raw.len,
                 &curve->prime->raw);
     #else
-        if (err == MP_OKAY)
-            err = wc_ecc_curve_load(private_key->dp, &curve, ECC_CURVE_FIELD_BF);
         if (err == MP_OKAY)
             err = IntelQaEcdh(&private_key->asyncDev,
                 &ecc_get_k(private_key)->raw, &point->x->raw, &point->y->raw,
@@ -15078,6 +15082,44 @@ static int fp_comb_ct(int idx, const unsigned char* kb, unsigned lut_gap,
 }
 #endif /* ECC_TIMING_RESISTANT */
 
+/* Load into order the order of the ecc_sets curve whose prime is modulus.
+ * Curves that share a prime but not an order can't be told apart. */
+static int fp_ecc_get_order(mp_int* modulus, mp_int* order)
+{
+   int x;
+   int found = -1;
+   int err = MP_OKAY;
+   int sz = mp_unsigned_bin_size(modulus);
+
+   for (x = 0; (err == MP_OKAY) && (ecc_sets[x].size != 0); x++) {
+      if (ecc_sets[x].size != sz) {
+         continue;
+      }
+   #ifdef WOLFSSL_CUSTOM_CURVES
+      if (ecc_sets[x].id == ECC_CURVE_CUSTOM) {
+         continue;
+      }
+   #endif
+      err = mp_read_radix(order, ecc_sets[x].prime, MP_RADIX_HEX);
+      if ((err == MP_OKAY) && (mp_cmp(order, modulus) == MP_EQ)) {
+         if ((found >= 0) &&
+                 (XSTRNCMP(ecc_sets[found].order, ecc_sets[x].order,
+                           XSTRLEN(ecc_sets[found].order) + 1) != 0)) {
+            err = ECC_BAD_ARG_E;
+         }
+         found = x;
+      }
+   }
+   if ((err == MP_OKAY) && (found < 0)) {
+      err = ECC_BAD_ARG_E;
+   }
+   if (err == MP_OKAY) {
+      err = mp_read_radix(order, ecc_sets[found].order, MP_RADIX_HEX);
+   }
+
+   return err;
+}
+
 /* perform a fixed point ECC mulmod */
 static int accel_fp_mul(int idx, const mp_int* k, ecc_point *R, mp_int* a,
                         mp_int* modulus, mp_digit mp, WC_RNG* rng, int map)
@@ -15134,17 +15176,7 @@ static int accel_fp_mul(int idx, const mp_int* k, ecc_point *R, mp_int* a,
 
    /* if it's smaller than modulus we fine */
    if (ecc_k_too_long(k, mp_unsigned_bin_size(modulus) * 8)) {
-      /* find order */
-       y = (unsigned)mp_unsigned_bin_size(modulus);
-      for (x = 0; ecc_sets[x].size; x++) {
-         if (y <= (unsigned)ecc_sets[x].size) break;
-      }
-
-      /* back off if we are on the 521 bit curve */
-      if (y == 66) --x;
-
-      if ((err = mp_read_radix(order, ecc_sets[x].order,
-                                                MP_RADIX_HEX)) != MP_OKAY) {
+      if ((err = fp_ecc_get_order(modulus, order)) != MP_OKAY) {
          goto done;
       }
 
@@ -15345,17 +15377,7 @@ static int accel_fp_mul2add(int idx1, int idx2,
 
    /* if it's smaller than modulus we fine */
    if (mp_unsigned_bin_size(kA) > mp_unsigned_bin_size(modulus)) {
-      /* find order */
-      y = (unsigned)mp_unsigned_bin_size(modulus);
-      for (x = 0; ecc_sets[x].size; x++) {
-         if (y <= (unsigned)ecc_sets[x].size) break;
-      }
-
-      /* back off if we are on the 521 bit curve */
-      if (y == 66) --x;
-
-      if ((err = mp_read_radix(order, ecc_sets[x].order,
-                                                MP_RADIX_HEX)) != MP_OKAY) {
+      if ((err = fp_ecc_get_order(modulus, order)) != MP_OKAY) {
          goto done;
       }
 
@@ -15380,17 +15402,7 @@ static int accel_fp_mul2add(int idx1, int idx2,
 
    /* if it's smaller than modulus we fine */
    if (mp_unsigned_bin_size(kB) > mp_unsigned_bin_size(modulus)) {
-      /* find order */
-      y = (unsigned)mp_unsigned_bin_size(modulus);
-      for (x = 0; ecc_sets[x].size; x++) {
-         if (y <= (unsigned)ecc_sets[x].size) break;
-      }
-
-      /* back off if we are on the 521 bit curve */
-      if (y == 66) --x;
-
-      if ((err = mp_read_radix(order, ecc_sets[x].order,
-                                                MP_RADIX_HEX)) != MP_OKAY) {
+      if ((err = fp_ecc_get_order(modulus, order)) != MP_OKAY) {
          goto done;
       }
 

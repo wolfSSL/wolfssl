@@ -555,11 +555,17 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
     #if defined(WOLFSSL_MAX3266X) || defined(WOLFSSL_MAX3266X_OLD)
         #include <wolfssl/wolfcrypt/port/maxim/max3266x-cryptocb.h>
     #endif
+    #ifdef WOLFSSL_NRF54L_CRACEN
+        #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
+    #endif
     #ifdef WOLFSSL_RTL8735B_HOST_TEST
         #include <wolfssl/wolfcrypt/port/realtek/rtl8735b.h>
     #endif
     #ifdef WOLFSSL_MPFS_ATHENA
         #include <wolfssl/wolfcrypt/port/microchip/mpfs_athena.h>
+    #endif
+    #ifdef WOLFSSL_NXP_CSEC
+        #include <wolfssl/wolfcrypt/port/nxp/csec_port.h>
     #endif
 #endif
 
@@ -647,6 +653,10 @@ static int devId = WC_USE_DEVID;
   #else
 static int devId = INVALID_DEVID;
   #endif
+#endif
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW)
+/* The software async device; the crypto callback tests change devId. */
+static int asyncSwDevId = INVALID_DEVID;
 #endif
 
 /* The RNG lock tests need a device that never answers a generate request,
@@ -1006,6 +1016,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  cmac_test(void);
 #ifdef WOLFSSL_SHE
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  she_test(void);
 #endif
+#ifdef WOLFSSL_NXP_CSEC
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  csec_test(void);
+#endif
 #ifdef WOLF_CRYPTO_CB_KEYSTORE
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  keystore_cb_test(void);
 #endif
@@ -1171,7 +1184,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  falcon_test(void);
 #endif
 #if defined(WOLFSSL_HAVE_XMSS)
-    #if !defined(WOLFSSL_SMALL_STACK) && WOLFSSL_XMSS_MIN_HEIGHT <= 10
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 10
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  xmss_test_verify_only(void);
     #endif
     #if !defined(WOLFSSL_XMSS_VERIFY_ONLY)
@@ -1179,12 +1192,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
     #endif
 #endif
 #if defined(WOLFSSL_HAVE_LMS)
-    #if !defined(WOLFSSL_SMALL_STACK) && (LMS_MAX_HEIGHT >= 10) && \
-        !defined(WOLFSSL_NO_LMS_SHA256_256)
+    #if (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_verify_only(void);
     #endif
-    #if !defined(WOLFSSL_SMALL_STACK) && \
-        (defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256))
+    #if defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256)
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_kat(void);
     #endif
     #if !defined(WOLFSSL_LMS_VERIFY_ONLY)
@@ -2723,6 +2734,9 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
     if (ret < 0) {
         printf("Async device open failed\nRunning without async\n");
     }
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+    asyncSwDevId = devId;
+#endif
 #else
     (void)devId;
 #endif /* WOLFSSL_ASYNC_CRYPT */
@@ -2751,6 +2765,18 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
      * AES-256-CTR cases reach the engine rather than running in software. */
     if ((ret = wc_MpfsAthena_RegisterDevice(WC_MPFS_ATHENA_DEVID)) != 0)
         TEST_FAIL("MPFS Athena register failed!\n", ret);
+#endif
+#ifdef WOLFSSL_NXP_CSEC
+    /* The application may have registered the engine already. */
+    ret = wc_Csec_RegisterDevice(WOLFSSL_NXP_CSEC_DEVID);
+    if (ret != 0 && ret != WC_NO_ERR_TRACE(ALREADY_E))
+        TEST_FAIL("NXP CSEc register failed!\n", ret);
+#endif
+#ifdef WOLFSSL_NRF54L_CRACEN
+    if (wc_CracenInit() != 0 &&
+            !wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID)) {
+        printf("Couldn't init the CRACEN device\n");
+    }
 #endif
 #endif
 
@@ -3761,7 +3787,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 
 #if defined(WOLFSSL_HAVE_XMSS) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_XMSS) || defined(WOLFSSL_SWDEV))
-    #if !defined(WOLFSSL_SMALL_STACK) && WOLFSSL_XMSS_MIN_HEIGHT <= 10 && \
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 10 && \
         defined(WC_XMSS_SHA256) && \
         WOLFSSL_WC_XMSS_MIN_HASH_SIZE <= 256 && \
         WOLFSSL_WC_XMSS_MAX_HASH_SIZE >= 256
@@ -3781,16 +3807,14 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 
 #if defined(WOLFSSL_HAVE_LMS) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_LMS) || defined(WOLFSSL_SWDEV))
-    #if !defined(WOLFSSL_SMALL_STACK) && (LMS_MAX_HEIGHT >= 10) && \
-        !defined(WOLFSSL_NO_LMS_SHA256_256)
+    #if (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
     if ( (ret = lms_test_verify_only()) != 0)
         TEST_FAIL("LMS Vfy  test failed!\n", ret);
     else
         TEST_PASS("LMS Vfy  test passed!\n");
     #endif
 
-    #if !defined(WOLFSSL_SMALL_STACK) && \
-        (defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256))
+    #if defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256)
     if ( (ret = lms_test_kat()) != 0)
         TEST_FAIL("LMS KAT  test failed!\n", ret);
     else
@@ -3837,6 +3861,13 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_FAIL("SHE      test failed!\n", ret);
     else
         TEST_PASS("SHE      test passed!\n");
+#endif
+
+#ifdef WOLFSSL_NXP_CSEC
+    if ( (ret = csec_test()) != 0)
+        TEST_FAIL("CSEC     test failed!\n", ret);
+    else
+        TEST_PASS("CSEC     test passed!\n");
 #endif
 
 #ifdef WOLF_CRYPTO_CB_KEYSTORE
@@ -6866,11 +6897,26 @@ static wc_test_ret_t sha_large_hash_test(wc_Sha* sha)
 #ifndef NO_UNALIGNED_MEMORY_TEST
     /* Unaligned memory access test */
     for (i = 1; i < 16; i++) {
-        ret = wc_ShaUpdate(sha, (byte*)large_input + i,
-            (word32)sizeof(large_input) - (word32)i);
+        byte hashU[WC_SHA_DIGEST_SIZE];
+        word32 n = (word32)sizeof(large_input) - 16;
+        int j;
+        for (j = 0; j < (int)sizeof(large_input); j++)
+            large_input[j] = (byte)(j & 0xFF);
+        ret = wc_ShaUpdate(sha, (byte*)large_input + i, 7);
+        if (ret == 0)
+            ret = wc_ShaUpdate(sha, (byte*)large_input + i + 7, n - 7);
+        if (ret == 0)
+            ret = wc_ShaFinal(sha, hashU);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
-        ret = wc_ShaFinal(sha, hash);
+        XMEMMOVE(large_input, large_input + i, n);
+        ret = wc_ShaUpdate(sha, (byte*)large_input, n);
+        if (ret == 0)
+            ret = wc_ShaFinal(sha, hash);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+        if (XMEMCMP(hash, hashU, WC_SHA_DIGEST_SIZE) != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), exit);
     }
 #endif
 exit:
@@ -7708,6 +7754,119 @@ exit:
 
     return ret;
 }
+
+#ifndef NO_WOLFSSL_SHA256_INTERLEAVE
+/* Copy after more than one block, then drive both contexts independently. */
+static wc_test_ret_t sha224_copy_update_test(wc_Sha224* sha,
+    wc_Sha224* shaCopy)
+{
+    wc_test_ret_t ret = 0;
+    byte hash[WC_SHA224_DIGEST_SIZE];
+    byte expectA[WC_SHA224_DIGEST_SIZE];
+    byte expectB[WC_SHA224_DIGEST_SIZE];
+    byte expectS[WC_SHA224_DIGEST_SIZE];
+    byte msg[WC_SHA224_BLOCK_SIZE + WC_SHA224_BLOCK_SIZE / 2];
+    const byte tailA[] = "original";
+    const byte tailB[] = "copy";
+    word32 tailASz = (word32)sizeof(tailA) - 1;
+    word32 tailBSz = (word32)sizeof(tailB) - 1;
+    int i;
+
+    for (i = 0; i < (int)sizeof(msg); i++)
+        msg[i] = (byte)i;
+
+    ret = wc_InitSha224_ex(sha, HEAP_HINT, devId);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_InitSha224_ex(shaCopy, HEAP_HINT, devId);
+    if (ret != 0) {
+        wc_Sha224Free(sha);
+        return WC_TEST_RET_ENC_EC(ret);
+    }
+
+    /* Reference digests of msg || tailA, msg || tailB and tailA alone. */
+    ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, expectA);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailB, tailBSz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, expectB);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, expectS);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+
+    /* Copy, update both, then finalize both. */
+    ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Copy(sha, shaCopy);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Update(shaCopy, tailB, tailBSz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectA, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+    ret = wc_Sha224Final(shaCopy, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectB, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* Copy, then finish the original before touching the copy. */
+    ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Copy(sha, shaCopy);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectA, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+    ret = wc_Sha224Update(shaCopy, tailB, tailBSz);
+    if (ret == 0)
+        ret = wc_Sha224Final(shaCopy, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectB, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* Message that fits in the block buffer: finalizing the original resets
+     * its buffer, which must not change the copy's digest. */
+    ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Copy(sha, shaCopy);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectS, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+    ret = wc_Sha224Final(shaCopy, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectS, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+exit:
+    wc_Sha224Free(sha);
+    wc_Sha224Free(shaCopy);
+
+    return ret;
+}
+#endif /* !NO_WOLFSSL_SHA256_INTERLEAVE */
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION_GE(7, 0)) */
 
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
@@ -7777,6 +7936,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha224_test(void)
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7, 0))
     if ((ret = sha224_copy_test(&sha, &shaCopy)) != 0)
         return ret;
+# ifndef NO_WOLFSSL_SHA256_INTERLEAVE
+    if ((ret = sha224_copy_update_test(&sha, &shaCopy)) != 0)
+        return ret;
+# endif
 #endif
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST)
@@ -7972,11 +8135,26 @@ static wc_test_ret_t sha256_large_hash_test(wc_Sha256* sha)
 #ifndef NO_UNALIGNED_MEMORY_TEST
     /* Unaligned memory access test */
     for (i = 1; i < 16; i++) {
-        ret = wc_Sha256Update(sha, (byte*)large_input + i,
-            LARGE_HASH_TEST_INPUT_SZ - (word32)i);
+        byte hashU[WC_SHA256_DIGEST_SIZE];
+        word32 n = LARGE_HASH_TEST_INPUT_SZ - 16;
+        int j;
+        for (j = 0; j < LARGE_HASH_TEST_INPUT_SZ; j++)
+            large_input[j] = (byte)(j & 0xFF);
+        ret = wc_Sha256Update(sha, (byte*)large_input + i, 7);
+        if (ret == 0)
+            ret = wc_Sha256Update(sha, (byte*)large_input + i + 7, n - 7);
+        if (ret == 0)
+            ret = wc_Sha256Final(sha, hashU);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
-        ret = wc_Sha256Final(sha, hash);
+        XMEMMOVE(large_input, large_input + i, n);
+        ret = wc_Sha256Update(sha, (byte*)large_input, n);
+        if (ret == 0)
+            ret = wc_Sha256Final(sha, hash);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+        if (XMEMCMP(hash, hashU, WC_SHA256_DIGEST_SIZE) != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), exit);
     }
 #endif
 exit:
@@ -29243,6 +29421,28 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t puf_test(void)
     if (wc_PufZeroize(NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         return WC_TEST_RET_ENC_NC;
 
+    if (wc_PufDeriveKey(NULL, info, sizeof(info), key1, sizeof(key1))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufReconstruct(&ctx, NULL, WC_PUF_HELPER_BYTES)
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufGetIdentity(NULL, id1, sizeof(id1))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufGetIdentity(&ctx, NULL, sizeof(id1))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufGetHelperData(&ctx, NULL, WC_PUF_HELPER_BYTES)
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufSetTestData(NULL, testSram, sizeof(testSram))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufSetTestData(&ctx, NULL, sizeof(testSram))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+
     /* too-small identity buffer */
     if (wc_PufGetIdentity(&ctx, id1, WC_PUF_ID_SZ - 1)
             != WC_NO_ERR_TRACE(PUF_IDENTITY_E))
@@ -29262,17 +29462,26 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t puf_test(void)
      * This also catches a build-system mismatch where the library and the
      * including application disagree on the selected profile. */
     {
-        int pm = 0, pn = 0, pk = 0, pt = 0, pnc = 0;
-        ret = wc_PufGetParams(&pm, &pn, &pk, &pt, &pnc);
-        if (ret != 0)
-            return WC_TEST_RET_ENC_EC(ret);
-        if (pm != WC_PUF_BCH_M || pn != WC_PUF_BCH_N || pk != WC_PUF_BCH_K ||
-                pt != WC_PUF_BCH_T || pnc != WC_PUF_NUM_CODEWORDS)
-            return WC_TEST_RET_ENC_NC;
-        /* every output is optional, but an all-NULL call is a usage error */
-        if (wc_PufGetParams(NULL, NULL, NULL, NULL, NULL)
-                != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
-            return WC_TEST_RET_ENC_NC;
+        static const int expected[] = { WC_PUF_BCH_M, WC_PUF_BCH_N,
+            WC_PUF_BCH_K, WC_PUF_BCH_T, WC_PUF_NUM_CODEWORDS };
+        unsigned int mask, i;
+        int value[5];
+        int* output[5];
+
+        for (mask = 0; mask < 32; mask++) {
+            for (i = 0; i < 5; i++) {
+                value[i] = -1;
+                output[i] = (mask & (1U << i)) ? &value[i] : NULL;
+            }
+            ret = wc_PufGetParams(output[0], output[1], output[2],
+                                  output[3], output[4]);
+            if (ret != (mask ? 0 : WC_NO_ERR_TRACE(BAD_FUNC_ARG)))
+                return WC_TEST_RET_ENC_NC;
+            for (i = 0; i < 5; i++) {
+                if (value[i] != (output[i] ? expected[i] : -1))
+                    return WC_TEST_RET_ENC_NC;
+            }
+        }
     }
 
     /* ---- Test 8: new accessors and the checked reconstruct path ---- */
@@ -41153,8 +41362,8 @@ static wc_test_ret_t cert_no_malloc_test(void)
 
 #if !defined(NO_ASN_TIME) && !defined(NO_RSA) && defined(WOLFSSL_TEST_CERT) && \
     !defined(NO_FILESYSTEM)
-/* Test that FillSigner clears pubKeyStored/subjectCNStored after transferring
- * ownership, so a second call doesn't copy stale NULL pointers. */
+/* Test that wc_local_FillSigner clears pubKeyStored/subjectCNStored after
+ * transferring ownership, so a second call doesn't copy stale NULL pointers. */
 static wc_test_ret_t fill_signer_twice_test(void)
 {
     WC_DECLARE_VAR(cert, DecodedCert, 1, HEAP_HINT);
@@ -41187,8 +41396,8 @@ static wc_test_ret_t fill_signer_twice_test(void)
     if (bytes == 0)
         ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
 
-    /* Create a DerBuffer for FillSigner (needed when WOLFSSL_SIGNER_DER_CERT
-     * is defined). */
+    /* Create a DerBuffer for wc_local_FillSigner (needed when
+     * WOLFSSL_SIGNER_DER_CERT is defined). */
     ret = AllocDer(&der, (word32)bytes, CERT_TYPE, HEAP_HINT);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
@@ -41204,12 +41413,13 @@ static wc_test_ret_t fill_signer_twice_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
-    /* First FillSigner: transfers publicKey and subjectCN ownership. */
-    signer1 = MakeSigner(HEAP_HINT);
+    /* First wc_local_FillSigner: transfers publicKey and subjectCN
+     * ownership. */
+    signer1 = wc_local_MakeSigner(HEAP_HINT);
     if (signer1 == NULL)
         ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
 
-    ret = FillSigner(signer1, cert, CA_TYPE, der);
+    ret = wc_local_FillSigner(signer1, cert, CA_TYPE, der);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
 
@@ -41218,13 +41428,14 @@ static wc_test_ret_t fill_signer_twice_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
-    /* After FillSigner, cert->publicKey should be NULL. */
+    /* After wc_local_FillSigner, cert->publicKey should be NULL. */
     if (cert->publicKey != NULL) {
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
     /* BUG CHECK: pubKeyStored should have been cleared to 0.
-     * If it is still set, a second FillSigner would copy a NULL pointer. */
+     * If it is still set, a second wc_local_FillSigner would copy a NULL
+     * pointer. */
     if (cert->pubKeyStored != 0) {
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
@@ -41234,12 +41445,13 @@ static wc_test_ret_t fill_signer_twice_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
-    /* Second FillSigner on the same cert should not copy NULL pointers. */
-    signer2 = MakeSigner(HEAP_HINT);
+    /* Second wc_local_FillSigner on the same cert should not copy NULL
+     * pointers. */
+    signer2 = wc_local_MakeSigner(HEAP_HINT);
     if (signer2 == NULL)
         ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
 
-    ret = FillSigner(signer2, cert, CA_TYPE, der);
+    ret = wc_local_FillSigner(signer2, cert, CA_TYPE, der);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
 
@@ -41252,9 +41464,9 @@ done:
     FreeDecodedCert(cert);
     WC_FREE_VAR_EX(cert, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     if (signer1 != NULL)
-        FreeSigner(signer1, HEAP_HINT);
+        wc_local_FreeSigner(signer1, HEAP_HINT);
     if (signer2 != NULL)
-        FreeSigner(signer2, HEAP_HINT);
+        wc_local_FreeSigner(signer2, HEAP_HINT);
     FreeDer(&der);
     XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 
@@ -45164,11 +45376,36 @@ done:
     !defined(WOLFSSL_NO_RSA_SW) && !defined(WOLF_CRYPTO_CB_ONLY_RSA) && \
     !defined(WOLFSSL_ASYNC_CRYPT) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
+/* Check base^e mod m against the expected value. buf holds m, base, the
+ * expected value and room for the result, bytes each. */
+static wc_test_ret_t rsa_sp_modexp_check(RsaKey* key, byte* buf, word32 bytes,
+    byte e)
+{
+    wc_test_ret_t ret;
+    word32 outSz = bytes;
+
+    ret = wc_InitRsaKey_ex(key, HEAP_HINT, INVALID_DEVID);
+    if (ret == 0) {
+        ret = wc_RsaPublicKeyDecodeRaw(buf, bytes, &e, sizeof(e), key);
+        if (ret == 0) {
+            ret = wc_RsaFunction(buf + bytes, bytes, buf + 3 * bytes, &outSz,
+                                 RSA_PUBLIC_ENCRYPT, key, NULL);
+        }
+        wc_FreeRsaKey(key);
+    }
+    if (ret != 0) {
+        ret = WC_TEST_RET_ENC_EC(ret);
+    }
+    else if ((outSz != bytes) ||
+             (XMEMCMP(buf + 3 * bytes, buf + 2 * bytes, bytes) != 0)) {
+        ret = WC_TEST_RET_ENC_NC;
+    }
+    return ret;
+}
+
 /* Exclude FIPS and selftest builds, which use validated RSA implementations.
- * Exercise the SP multipliers with limbs near their upper bounds. These are
- * modular exponentiation inputs, not RSA key pairs: for m = 2^bits - 189,
- * (m-1)^2 mod m = 1 and (m-1)^3 mod m = m-1. In particular, the 3072-bit
- * input covers the arithmetic fixed in this change. */
+ * Exercise the SP multipliers and Montgomery reductions with limbs near their
+ * upper bounds. These are modular exponentiation inputs, not RSA key pairs. */
 static wc_test_ret_t rsa_sp_modexp_test(void)
 {
     static const word32 sizes[] = {
@@ -45186,67 +45423,190 @@ static wc_test_ret_t rsa_sp_modexp_test(void)
 #endif
         0
     };
+#if !defined(WOLFSSL_SP_NO_2048) && \
+    (!defined(SP_INT_BITS) || SP_INT_BITS >= 2048)
+    static const byte base_2048[] = {
+        0x14, 0x15, 0xab, 0x9a, 0x00, 0x35, 0x14, 0xd0, 0xd2, 0xfe, 0xc1, 0x4a,
+        0x22, 0x5b, 0xf9, 0x62, 0xc0, 0x3b, 0x3f, 0x10, 0x9d, 0x84, 0xe8, 0x88,
+        0x8e, 0xaf, 0xc4, 0x4d, 0x86, 0x1f, 0x6a, 0xe0, 0x9c, 0x55, 0xd4, 0x1f,
+        0x45, 0xfb, 0x81, 0x8b, 0x32, 0xe0, 0x8b, 0xe4, 0xca, 0xde, 0xe0, 0xc4,
+        0x55, 0xf4, 0x11, 0x0f, 0x07, 0x20, 0x25, 0xed, 0xf2, 0x9e, 0x1d, 0xfb,
+        0x6c, 0x6e, 0xb5, 0x5c, 0x3c, 0x8f, 0xbe, 0x66, 0x7a, 0x18, 0x55, 0x2c,
+        0x01, 0x45, 0xa6, 0x7f, 0x87, 0xc4, 0x6b, 0xec, 0xd3, 0x6e, 0x46, 0xc1,
+        0x87, 0x8c, 0x74, 0xf0, 0x43, 0x07, 0x91, 0x7b, 0x4e, 0xa8, 0xe7, 0xad,
+        0xf4, 0xbe, 0x06, 0xcf, 0x04, 0x26, 0x98, 0x44, 0x06, 0x6b, 0xfc, 0xe9,
+        0xfe, 0xe2, 0x34, 0x29, 0x3b, 0x00, 0x9d, 0x1d, 0x31, 0x73, 0x5a, 0x12,
+        0x83, 0x61, 0x86, 0xfa, 0xaf, 0x50, 0xd4, 0xa7, 0x8a, 0x3f, 0x40, 0x68,
+        0x97, 0xc6, 0xdd, 0x36, 0xb4, 0x10, 0x8a, 0x77, 0x6d, 0x13, 0x5d, 0x65,
+        0xfd, 0x86, 0x29, 0x0b, 0x6b, 0x54, 0x83, 0x2d, 0xc4, 0x85, 0xe5, 0x67,
+        0x12, 0xf9, 0xb7, 0x84, 0x4d, 0xf2, 0x4c, 0x97, 0x0e, 0x5e, 0x9c, 0xcb,
+        0x2a, 0xbc, 0xe3, 0x77, 0x82, 0xe1, 0xd3, 0x1f, 0xd7, 0xfb, 0xf8, 0xed,
+        0xf0, 0x41, 0x53, 0xa0, 0x64, 0xe0, 0xcd, 0x99, 0x78, 0x32, 0x8e, 0xa4,
+        0xde, 0xd1, 0x08, 0xbc, 0x06, 0x25, 0x2a, 0x4c, 0x55, 0x8b, 0x8e, 0x6d,
+        0x68, 0x6b, 0x19, 0x89, 0x90, 0xdc, 0x52, 0xc6, 0x19, 0x3c, 0x71, 0x8a,
+        0xc3, 0x6f, 0xa3, 0x40, 0x8d, 0x2f, 0x43, 0x8f, 0x67, 0x1f, 0x74, 0x14,
+        0x41, 0xe4, 0xa8, 0x12, 0x7a, 0x34, 0x1f, 0xdf, 0x70, 0x91, 0x94, 0x97,
+        0x43, 0x76, 0x48, 0x15, 0x53, 0x34, 0x24, 0xb8, 0x9b, 0xb2, 0xd5, 0xff,
+        0x0e, 0xd4, 0xbb, 0x0f
+    };
+    static const byte sqr_2048[] = {
+        0xae, 0xbb, 0xf0, 0x7b, 0x4a, 0xd3, 0x49, 0x50, 0x06, 0x67, 0x7a, 0x78,
+        0xa2, 0x38, 0xaf, 0x93, 0x37, 0xa7, 0x16, 0x90, 0x13, 0x16, 0x17, 0x61,
+        0x14, 0x41, 0x7f, 0x0e, 0xb8, 0x9d, 0xcd, 0x53, 0xf7, 0x96, 0x2f, 0x70,
+        0x28, 0x76, 0x88, 0xc3, 0x6f, 0x99, 0x7b, 0x42, 0xa0, 0x25, 0xb1, 0xfb,
+        0x06, 0xc1, 0x91, 0xe4, 0x12, 0xf1, 0xa8, 0xc3, 0xc8, 0x0c, 0x67, 0xcf,
+        0x7c, 0x23, 0x51, 0xbf, 0xe2, 0xf3, 0xa6, 0xcc, 0xc6, 0x52, 0x0f, 0x09,
+        0x39, 0x82, 0x90, 0x6b, 0x55, 0x21, 0x7b, 0x1d, 0x82, 0xda, 0xef, 0x9b,
+        0xa6, 0x54, 0x7a, 0xed, 0x53, 0x06, 0x48, 0x6d, 0x65, 0x6e, 0x8b, 0x12,
+        0x7a, 0x83, 0xdc, 0xcd, 0xd5, 0x69, 0x8e, 0x40, 0x19, 0xcb, 0x29, 0x4a,
+        0xef, 0x99, 0x1d, 0xb5, 0x46, 0x50, 0x0a, 0x45, 0xb5, 0xd9, 0x78, 0xf0,
+        0xf5, 0x87, 0xba, 0x87, 0xdb, 0x97, 0x27, 0x45, 0x0b, 0xc1, 0x7e, 0x67,
+        0x47, 0xf6, 0x9f, 0x84, 0xd6, 0x69, 0x7b, 0x5c, 0x60, 0x63, 0x80, 0x8b,
+        0xe2, 0x5a, 0x0f, 0x11, 0x44, 0x85, 0x7a, 0x75, 0xbc, 0xdc, 0xa7, 0x79,
+        0x70, 0x7f, 0x7b, 0xb8, 0x7d, 0x28, 0x60, 0x6c, 0xcf, 0xa0, 0x3f, 0xdd,
+        0x39, 0x8b, 0x02, 0x45, 0xc7, 0xe6, 0x8c, 0xa1, 0x04, 0xbd, 0x82, 0x65,
+        0x9b, 0x62, 0x08, 0x17, 0xb2, 0x2c, 0x6f, 0x97, 0x3b, 0x5d, 0x9b, 0x8a,
+        0x87, 0x34, 0xba, 0xad, 0x0f, 0x76, 0xe1, 0xc3, 0x2e, 0x63, 0x13, 0x65,
+        0x94, 0x73, 0xaf, 0x12, 0x2d, 0x22, 0x6c, 0xe5, 0x2c, 0x21, 0xb9, 0x56,
+        0x5b, 0x76, 0xcc, 0x5c, 0x97, 0xd0, 0xb9, 0x84, 0x18, 0xd7, 0xb5, 0xeb,
+        0x8e, 0xed, 0x40, 0xea, 0x58, 0xab, 0x45, 0x37, 0x4d, 0xa9, 0x4b, 0xaf,
+        0xcd, 0x69, 0x32, 0xf8, 0x71, 0x24, 0x37, 0x0a, 0xe9, 0x3e, 0xb2, 0x65,
+        0x8a, 0x9f, 0xb9, 0xf9
+    };
+#endif
+#if !defined(WOLFSSL_SP_NO_3072) && \
+    (!defined(SP_INT_BITS) || SP_INT_BITS >= 3072)
+    static const byte base_3072[] = {
+        0xc6, 0x2f, 0x7b, 0x1d, 0xe5, 0xb3, 0x24, 0x8b, 0xa5, 0x20, 0x96, 0xe2,
+        0x19, 0x35, 0xc9, 0x70, 0x7f, 0x11, 0x26, 0xf5, 0x79, 0x66, 0x5c, 0x3c,
+        0xcd, 0x0a, 0xa9, 0x90, 0xad, 0x72, 0xaa, 0x8c, 0x8c, 0xe9, 0xfc, 0xd7,
+        0x40, 0x66, 0x28, 0x62, 0x0e, 0x05, 0x5d, 0xd1, 0xdf, 0x1b, 0x4a, 0x17,
+        0xad, 0x17, 0x84, 0x96, 0xf0, 0x6d, 0x5e, 0x20, 0x6a, 0x2f, 0xd0, 0xff,
+        0x65, 0xc8, 0x64, 0x73, 0xa5, 0xa2, 0x2d, 0xd2, 0xbd, 0x2a, 0x61, 0xbe,
+        0x4e, 0x53, 0x35, 0x5f, 0xf6, 0x3d, 0x2b, 0x88, 0xd1, 0xf5, 0x92, 0xdf,
+        0x2a, 0xcd, 0x6c, 0x79, 0x9f, 0x59, 0x02, 0x17, 0x74, 0xae, 0x3a, 0x2a,
+        0x4c, 0xfd, 0x7d, 0xeb, 0x99, 0x3e, 0xb1, 0xed, 0x7e, 0x7d, 0xb9, 0xdc,
+        0xed, 0x54, 0xdd, 0x6f, 0xf5, 0xda, 0x00, 0x2a, 0x12, 0x2b, 0x0b, 0x06,
+        0x4e, 0x2d, 0xa6, 0xd8, 0x02, 0xda, 0x68, 0x1b, 0xc6, 0x7e, 0xed, 0xcf,
+        0x2e, 0xb2, 0xa2, 0x6f, 0x09, 0x15, 0x24, 0x03, 0x09, 0xa4, 0x8e, 0xd4,
+        0x3e, 0xd5, 0x8e, 0x87, 0x09, 0x45, 0x4e, 0xbd, 0xfe, 0xd4, 0xff, 0x4f,
+        0x07, 0x8f, 0x28, 0x55, 0x4b, 0x4a, 0xb3, 0x18, 0x1a, 0x56, 0xab, 0xed,
+        0xae, 0x1d, 0x4e, 0x51, 0xab, 0x94, 0xb6, 0x28, 0x3e, 0x21, 0x9b, 0xa5,
+        0x53, 0x58, 0xff, 0x9c, 0x0e, 0xfb, 0xb4, 0xa8, 0x1b, 0xb3, 0x78, 0xec,
+        0x19, 0xd9, 0x84, 0x7a, 0x86, 0x87, 0x33, 0xc2, 0xcf, 0x71, 0x4e, 0x39,
+        0x50, 0x61, 0x01, 0x77, 0xbd, 0x75, 0x2d, 0x0f, 0x9d, 0x76, 0x84, 0xbb,
+        0x2d, 0xe6, 0xce, 0x8b, 0xf3, 0x17, 0xe7, 0xa2, 0x28, 0x4d, 0x7e, 0xb1,
+        0x77, 0xbd, 0xde, 0x56, 0x46, 0x23, 0xc4, 0x02, 0xb7, 0x36, 0x0d, 0x1a,
+        0x0c, 0x1b, 0xc8, 0x62, 0xcc, 0x5b, 0x03, 0x0d, 0xa4, 0x76, 0xb8, 0x45,
+        0xc4, 0x10, 0x47, 0x61, 0xd4, 0x68, 0xa0, 0xdc, 0xfb, 0xb3, 0xaa, 0xd6,
+        0xa0, 0x08, 0x4c, 0xb8, 0x78, 0x75, 0x31, 0x03, 0xa3, 0x8a, 0x13, 0x00,
+        0xc9, 0xc0, 0xde, 0x5a, 0x20, 0x6d, 0x7e, 0x17, 0xd9, 0xac, 0xf1, 0x0a,
+        0x69, 0xae, 0x5e, 0xc6, 0x23, 0x44, 0x5d, 0x70, 0x60, 0xd9, 0xb6, 0x41,
+        0x42, 0x3a, 0xa8, 0x8f, 0xcf, 0x60, 0x18, 0x32, 0x06, 0xee, 0xe5, 0x86,
+        0xb2, 0x15, 0x08, 0x8d, 0x2c, 0x32, 0xf9, 0x44, 0x59, 0xd9, 0x07, 0x8f,
+        0x77, 0xfe, 0xb3, 0x4f, 0xd4, 0x26, 0x4c, 0x78, 0xea, 0x2d, 0xc8, 0x0f,
+        0xea, 0x0e, 0xd7, 0x26, 0xc3, 0xbf, 0x4d, 0x4c, 0x54, 0xba, 0x4a, 0x76,
+        0x7f, 0x44, 0x91, 0x45, 0xf2, 0xa7, 0xb1, 0xd1, 0xc5, 0xd5, 0xa8, 0x08,
+        0x99, 0x66, 0x2a, 0xab, 0xe0, 0x99, 0x4f, 0x52, 0xcd, 0xa0, 0x82, 0x43,
+        0x93, 0xd6, 0xc8, 0x05, 0x07, 0x17, 0x09, 0x98, 0x10, 0x26, 0x61, 0x18
+    };
+    static const byte sqr_3072[] = {
+        0xf3, 0xd3, 0x74, 0x16, 0xfc, 0x54, 0x0e, 0x89, 0xea, 0x83, 0x94, 0xe8,
+        0xa7, 0x17, 0xef, 0xee, 0xfd, 0xc9, 0x77, 0x1a, 0xa6, 0xee, 0x7a, 0x07,
+        0xa9, 0x45, 0xc9, 0xcc, 0x78, 0x6a, 0x58, 0xf1, 0x97, 0xec, 0x6a, 0x54,
+        0x09, 0x73, 0x03, 0xbf, 0x39, 0xa6, 0x23, 0xe6, 0x6b, 0x05, 0x04, 0x89,
+        0x3c, 0xd8, 0xd8, 0xd3, 0x15, 0x26, 0x43, 0xdc, 0x50, 0x0c, 0xc7, 0xb1,
+        0x59, 0x8d, 0x5b, 0x69, 0x86, 0xe7, 0x09, 0x67, 0x93, 0x1b, 0x79, 0xcc,
+        0xd6, 0x1a, 0x10, 0xab, 0xd0, 0xec, 0xa1, 0x2f, 0x24, 0xc9, 0x0d, 0x1a,
+        0xba, 0xfb, 0x01, 0x89, 0x7e, 0x3c, 0x45, 0x91, 0xe1, 0xd8, 0x9f, 0xd7,
+        0x81, 0xb9, 0x65, 0x28, 0xe0, 0xea, 0x9a, 0x07, 0x84, 0xac, 0xdb, 0xb1,
+        0x9c, 0x40, 0x57, 0xe0, 0x13, 0x6c, 0xe1, 0xb1, 0x93, 0x4a, 0x2f, 0xfe,
+        0x05, 0x6d, 0x47, 0x4e, 0xa8, 0xbd, 0xd1, 0x6b, 0xbc, 0x8d, 0x64, 0x6f,
+        0xf5, 0x75, 0x43, 0x4c, 0x38, 0xd9, 0x9a, 0x30, 0x0f, 0xd0, 0xe3, 0x55,
+        0x6c, 0x96, 0xd0, 0xb4, 0xf3, 0xcc, 0x58, 0x3b, 0x92, 0x4f, 0xe8, 0xd1,
+        0x74, 0xac, 0x8f, 0x0c, 0xa5, 0x30, 0xf7, 0x35, 0x5f, 0x88, 0x9b, 0x42,
+        0x62, 0x4d, 0x26, 0x4d, 0x25, 0x4f, 0x25, 0x50, 0x42, 0x38, 0x4b, 0x28,
+        0x46, 0x51, 0x3e, 0xd1, 0xd7, 0x22, 0x64, 0x4b, 0x7b, 0x24, 0x2e, 0xca,
+        0x1b, 0x96, 0x23, 0x9d, 0xfa, 0x12, 0x6a, 0x5d, 0x33, 0x8a, 0x7c, 0x9d,
+        0x57, 0xc7, 0x62, 0xc3, 0x0a, 0xee, 0x25, 0xef, 0x5a, 0xc5, 0x79, 0xc9,
+        0x72, 0xb9, 0xd2, 0x1f, 0x93, 0xb0, 0x39, 0x0b, 0xa4, 0x0d, 0x27, 0x94,
+        0x9d, 0x37, 0x69, 0x95, 0x41, 0x81, 0x7d, 0xf3, 0xcb, 0x71, 0x3e, 0xeb,
+        0xf2, 0x06, 0x77, 0x79, 0xc1, 0xcd, 0x4f, 0x50, 0x2e, 0x15, 0x64, 0xa9,
+        0xd7, 0xcd, 0xea, 0x32, 0x47, 0xff, 0x7d, 0xd0, 0xe6, 0xd7, 0x52, 0xcc,
+        0x40, 0xf0, 0x1c, 0x0d, 0x6b, 0x0a, 0x26, 0xb0, 0x2a, 0x97, 0x50, 0xbf,
+        0x5b, 0xd4, 0x7a, 0x6d, 0x55, 0xf8, 0xea, 0xf7, 0x87, 0x21, 0x54, 0xc8,
+        0xd5, 0x57, 0xca, 0x29, 0x86, 0x2c, 0xdd, 0xd6, 0xcc, 0x09, 0xd2, 0xc5,
+        0x57, 0xa8, 0x0e, 0x5c, 0x66, 0xcb, 0xd6, 0x3d, 0x61, 0xd9, 0x1d, 0xb5,
+        0x6a, 0x52, 0xc8, 0x03, 0xdf, 0xf2, 0x59, 0xdd, 0x23, 0x64, 0xfa, 0x98,
+        0x60, 0x0b, 0x66, 0x6e, 0x4f, 0x1c, 0x96, 0x37, 0x38, 0x54, 0xa6, 0xed,
+        0x18, 0xe5, 0xe3, 0xe4, 0x88, 0x05, 0xec, 0xbb, 0x0e, 0x81, 0xc0, 0x92,
+        0xa4, 0x11, 0xe1, 0xe4, 0xe1, 0x3b, 0x44, 0x0b, 0x60, 0xa4, 0x83, 0xbd,
+        0xf7, 0x55, 0xbf, 0xee, 0xc1, 0xc1, 0xf2, 0xd2, 0xcc, 0x41, 0x3a, 0x92,
+        0x6d, 0x34, 0xd0, 0xc0, 0xf8, 0xe4, 0x25, 0x11, 0xf1, 0xb6, 0xb0, 0xcc
+    };
+#endif
+    static const struct {
+        const byte* base;
+        const byte* sqr;
+        word32 bytes;
+    } kat[] = {
+#if !defined(WOLFSSL_SP_NO_2048) && \
+    (!defined(SP_INT_BITS) || SP_INT_BITS >= 2048)
+        { base_2048, sqr_2048, (word32)sizeof(base_2048) },
+#endif
+#if !defined(WOLFSSL_SP_NO_3072) && \
+    (!defined(SP_INT_BITS) || SP_INT_BITS >= 3072)
+        { base_3072, sqr_3072, (word32)sizeof(base_3072) },
+#endif
+        { NULL, NULL, 0 }
+    };
     wc_test_ret_t ret = 0;
-    int keyInit = 0;
     int i;
     byte e;
+    word32 bit;
     word32 bytes;
-    word32 outSz;
     WC_DECLARE_VAR(key, RsaKey, 1, HEAP_HINT);
-    WC_DECLARE_VAR(buf, byte, 3 * (4096 / 8), HEAP_HINT);
+    WC_DECLARE_VAR(buf, byte, 4 * (4096 / 8), HEAP_HINT);
 
     WC_ALLOC_VAR(key, RsaKey, 1, HEAP_HINT);
-    WC_ALLOC_VAR(buf, byte, 3 * (4096 / 8), HEAP_HINT);
+    WC_ALLOC_VAR(buf, byte, 4 * (4096 / 8), HEAP_HINT);
     if (!WC_VAR_OK(key) || !WC_VAR_OK(buf)) {
         ret = WC_TEST_RET_ENC_EC(MEMORY_E);
-        goto done;
     }
 
-    for (i = 0; sizes[i] != 0; i++) {
+    /* m = 2^bits - 189, base = m - 1: (m-1)^2 mod m = 1 and
+     * (m-1)^3 mod m = m-1. */
+    for (i = 0; (ret == 0) && (sizes[i] != 0); i++) {
         bytes = sizes[i];
-        for (e = 2; e <= 3; e++) {
+        for (e = 2; (ret == 0) && (e <= 3); e++) {
             XMEMSET(buf, 0xff, bytes);
-            buf[bytes - 1] = 0x43; /* m = 2^bits - 189 */
+            buf[bytes - 1] = 0x43;
             XMEMCPY(buf + bytes, buf, bytes);
-            buf[2 * bytes - 1] = 0x42; /* base = m - 1 */
-
-            ret = wc_InitRsaKey_ex(key, HEAP_HINT, INVALID_DEVID);
-            if (ret != 0) {
-                ret = WC_TEST_RET_ENC_EC(ret);
-                goto done;
-            }
-            keyInit = 1;
-            ret = wc_RsaPublicKeyDecodeRaw(buf, bytes, &e, sizeof(e), key);
-            if (ret != 0) {
-                ret = WC_TEST_RET_ENC_EC(ret);
-                goto done;
-            }
-            outSz = bytes;
-            ret = wc_RsaFunction(buf + bytes, bytes, buf + 2 * bytes, &outSz,
-                                 RSA_PUBLIC_ENCRYPT, key, NULL);
-            if (ret != 0) {
-                ret = WC_TEST_RET_ENC_EC(ret);
-                goto done;
-            }
+            buf[2 * bytes - 1] = 0x42;
             if (e == 2) {
-                XMEMSET(buf, 0, bytes);
-                buf[bytes - 1] = 1;
+                XMEMSET(buf + 2 * bytes, 0, bytes);
+                buf[3 * bytes - 1] = 1;
             }
             else {
-                XMEMCPY(buf, buf + bytes, bytes);
+                XMEMCPY(buf + 2 * bytes, buf + bytes, bytes);
             }
-            if (outSz != bytes || XMEMCMP(buf + 2 * bytes, buf, bytes) != 0) {
-                ret = WC_TEST_RET_ENC_NC;
-                goto done;
-            }
-            wc_FreeRsaKey(key);
-            keyInit = 0;
+            ret = rsa_sp_modexp_check(key, buf, bytes, e);
         }
     }
 
-done:
-    if (keyInit)
-        wc_FreeRsaKey(key);
+    /* Every 57-bit limb of m is 2^57 - 2^28 - 1, and base makes every
+     * Montgomery multiplier of base^2 add close to 2^58 to each limb. */
+    for (i = 0; (ret == 0) && (kat[i].bytes != 0); i++) {
+        bytes = kat[i].bytes;
+        XMEMSET(buf, 0xff, bytes);
+        for (bit = 28; bit < bytes * 8; bit += 57) {
+            buf[bytes - 1 - bit / 8] &= (byte)~(1 << (bit % 8));
+        }
+        XMEMCPY(buf + bytes, kat[i].base, bytes);
+        XMEMCPY(buf + 2 * bytes, kat[i].sqr, bytes);
+        ret = rsa_sp_modexp_check(key, buf, bytes, 2);
+    }
+
     WC_FREE_VAR(buf, HEAP_HINT);
     WC_FREE_VAR(key, HEAP_HINT);
     return ret;
@@ -57264,7 +57624,491 @@ done_free:
 #endif
     return ret;
 }
+
+#if defined(HAVE_ECC_KEY_IMPORT) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(NO_ECC_MAKE_PUB) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5, 0))
+/* FIPS v2 and selftest ecc.c predate wc_ecc_make_pub_ex and wc_ecc_set_rng */
+#define WC_TEST_P256_EDGE
+/* P-256 edge cases through the public API: d = n - 1 gives -G, out-of-range
+ * r and s never verify, off-curve and zero points fail the key check,
+ * compressed G and -G decode, and ECDH with d = 1 returns the peer's x. */
+static wc_test_ret_t ecc_p256_edge_test(WC_RNG* rng)
+{
+    wc_test_ret_t ret = 0;
+#if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
+    ecc_key* key = NULL;
+#else
+    ecc_key key[2];
 #endif
+    static const byte gx[32] = {
+        0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47,
+        0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2,
+        0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0,
+        0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96
+    };
+    static const byte gy[32] = {
+        0x4f, 0xe3, 0x42, 0xe2, 0xfe, 0x1a, 0x7f, 0x9b,
+        0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0x0f, 0x9e, 0x16,
+        0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce,
+        0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5
+    };
+    static const byte negGy[32] = {
+        0xb0, 0x1c, 0xbd, 0x1c, 0x01, 0xe5, 0x80, 0x65,
+        0x71, 0x18, 0x14, 0xb5, 0x83, 0xf0, 0x61, 0xe9,
+        0xd4, 0x31, 0xcc, 0xa9, 0x94, 0xce, 0xa1, 0x31,
+        0x34, 0x49, 0xbf, 0x97, 0xc8, 0x40, 0xae, 0x0a
+    };
+    static const byte order[32] = {
+        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84,
+        0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x51
+    };
+    static const byte zero[1] = { 0x00 };
+    static const byte one[1] = { 0x01 };
+#if defined(HAVE_ECC_VERIFY) && !defined(NO_ASN)
+    /* r and s of a signature by d = n - 1 over a hash that is 0 modulo n */
+    static const byte zeroHashR[32] = {
+        0x6a, 0xfb, 0x36, 0x2f, 0x76, 0xf4, 0x9a, 0x0b,
+        0x83, 0xe4, 0x80, 0x85, 0x5f, 0x02, 0x24, 0xfb,
+        0x50, 0x8b, 0xc1, 0x4d, 0xf6, 0x9d, 0x14, 0x2e,
+        0xbf, 0x05, 0x45, 0x8b, 0xde, 0xe4, 0x43, 0xae
+    };
+    static const byte zeroHashS[32] = {
+        0xfe, 0xa0, 0xa6, 0x53, 0xf1, 0x5a, 0x4c, 0x33,
+        0x11, 0x5a, 0xc6, 0x76, 0xd8, 0x31, 0x54, 0x0a,
+        0xfa, 0x84, 0xe2, 0x7f, 0x52, 0xf0, 0x00, 0xd7,
+        0x85, 0x67, 0xc4, 0x97, 0xe4, 0xd2, 0x97, 0x71
+    };
+#endif
+    const byte* rs[8];
+    word32 rsSz[8];
+    byte pt[1 + 2 * 32];
+    byte out[1 + 2 * 32];
+    byte nm1[32];
+    byte hash[32];
+    byte sig[ECC_MAX_SIG_SIZE];
+    word32 outSz;
+    word32 sigSz;
+    int verified;
+    int inited0 = 0;
+    int inited1 = 0;
+    int i;
+
+    if (sizeof(hash) < WC_MIN_DIGEST_SIZE_FOR_SIGN ||
+        sizeof(hash) < WC_MIN_DIGEST_SIZE_FOR_VERIFY ||
+        sizeof(hash) > WC_MAX_DIGEST_SIZE)
+        return 0;
+
+    if (wc_ecc_get_curve_idx(ECC_SECP256R1) == ECC_CURVE_INVALID)
+        return 0;
+#if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
+    key = (ecc_key*)XMALLOC(2 * sizeof(ecc_key), HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (key == NULL)
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+#endif
+    XMEMCPY(nm1, order, sizeof(nm1));
+    nm1[31] -= 1;
+    XMEMSET(hash, 0x5a, sizeof(hash));
+
+    ret = wc_ecc_init_ex(&key[0], HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    inited0 = 1;
+    ret = wc_ecc_init_ex(&key[1], HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    inited1 = 1;
+
+    /* d = n - 1: the public key is -G and signatures round-trip */
+    ret = wc_ecc_import_private_key_ex(nm1, sizeof(nm1), NULL, 0, &key[0],
+        ECC_SECP256R1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    ret = wc_ecc_make_pub_ex(&key[0], NULL, rng);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    outSz = sizeof(out);
+    ret = wc_ecc_export_x963(&key[0], out, &outSz);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if ((outSz != sizeof(out)) || (out[0] != 0x04) ||
+            (XMEMCMP(out + 1, gx, 32) != 0) ||
+            (XMEMCMP(out + 33, negGy, 32) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    ret = wc_ecc_check_key(&key[0]);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+#if defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && !defined(WC_NO_RNG)
+    sigSz = sizeof(sig);
+    ret = wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigSz, rng, &key[0]);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    verified = 0;
+    ret = wc_ecc_verify_hash(sig, sigSz, hash, sizeof(hash), &verified,
+        &key[0]);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if (verified != 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+#endif
+
+#if defined(HAVE_ECC_VERIFY) && !defined(NO_ASN)
+    /* r or s of 0 or n is rejected; the call may also fail outright */
+    rs[0] = zero;  rsSz[0] = 1;  rs[1] = one;   rsSz[1] = 1;
+    rs[2] = one;   rsSz[2] = 1;  rs[3] = zero;  rsSz[3] = 1;
+    rs[4] = order; rsSz[4] = 32; rs[5] = one;   rsSz[5] = 1;
+    rs[6] = one;   rsSz[6] = 1;  rs[7] = order; rsSz[7] = 32;
+    for (i = 0; i < 8; i += 2) {
+        sigSz = sizeof(sig);
+        ret = wc_ecc_rs_raw_to_sig(rs[i], rsSz[i], rs[i + 1], rsSz[i + 1],
+            sig, &sigSz);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+        verified = 1;
+        (void)wc_ecc_verify_hash(sig, sigSz, hash, sizeof(hash), &verified,
+            &key[0]);
+        if (verified != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+    }
+
+    /* A hash of n is 0 modulo n: u1.G is infinity and u2.Q alone gives r */
+    sigSz = sizeof(sig);
+    ret = wc_ecc_rs_raw_to_sig(zeroHashR, sizeof(zeroHashR), zeroHashS,
+        sizeof(zeroHashS), sig, &sigSz);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    verified = 0;
+    ret = wc_ecc_verify_hash(sig, sigSz, order, sizeof(order), &verified,
+        &key[0]);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if (verified != 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    /* and the same signature fails when the hash is not 0 modulo n */
+    verified = 1;
+    (void)wc_ecc_verify_hash(sig, sigSz, hash, sizeof(hash), &verified,
+        &key[0]);
+    if (verified != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+#else
+    (void)rs;
+    (void)rsSz;
+    (void)zero;
+#endif
+    (void)one;
+
+#ifdef HAVE_ECC_DHE
+    /* d = 1 against -G: the shared x is G's x */
+    pt[0] = 0x04;
+    XMEMCPY(pt + 1, gx, 32);
+    XMEMCPY(pt + 33, negGy, 32);
+    ret = wc_ecc_import_x963_ex(pt, sizeof(pt), &key[1], ECC_SECP256R1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    wc_ecc_free(&key[0]);
+    inited0 = 0;
+    ret = wc_ecc_init_ex(&key[0], HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    inited0 = 1;
+    ret = wc_ecc_import_private_key_ex(one, sizeof(one), NULL, 0, &key[0],
+        ECC_SECP256R1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+#if defined(ECC_TIMING_RESISTANT) && !defined(WC_NO_RNG)
+    ret = wc_ecc_set_rng(&key[0], rng);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+#endif
+    outSz = 32;
+    ret = wc_ecc_shared_secret(&key[0], &key[1], out, &outSz);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if ((outSz != 32) || (XMEMCMP(out, gx, 32) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    wc_ecc_free(&key[1]);
+    inited1 = 0;
+    ret = wc_ecc_init_ex(&key[1], HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    inited1 = 1;
+#endif
+
+    /* G with y off by one, and (0, 0), fail at import or at the key check */
+    for (i = 0; i < 2; i++) {
+        pt[0] = 0x04;
+        if (i == 0) {
+            XMEMCPY(pt + 1, gx, 32);
+            XMEMCPY(pt + 33, gy, 32);
+            pt[64] ^= 0x01;
+        }
+        else {
+            XMEMSET(pt + 1, 0, 64);
+        }
+        wc_ecc_free(&key[1]);
+        inited1 = 0;
+        ret = wc_ecc_init_ex(&key[1], HEAP_HINT, INVALID_DEVID);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        inited1 = 1;
+        ret = wc_ecc_import_x963_ex(pt, sizeof(pt), &key[1], ECC_SECP256R1);
+        if ((ret == 0) && (wc_ecc_check_key(&key[1]) == 0))
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+    }
+    ret = 0;
+
+#ifdef HAVE_COMP_KEY
+    /* 0x03 || Gx is G (odd y) and 0x02 || Gx is -G */
+    for (i = 0; i < 2; i++) {
+        pt[0] = (byte)(0x03 - i);
+        XMEMCPY(pt + 1, gx, 32);
+        wc_ecc_free(&key[1]);
+        inited1 = 0;
+        ret = wc_ecc_init_ex(&key[1], HEAP_HINT, INVALID_DEVID);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        inited1 = 1;
+        ret = wc_ecc_import_x963_ex(pt, 33, &key[1], ECC_SECP256R1);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        outSz = sizeof(out);
+        ret = wc_ecc_export_x963(&key[1], out, &outSz);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        if ((outSz != sizeof(out)) || (XMEMCMP(out + 1, gx, 32) != 0) ||
+                (XMEMCMP(out + 33, (i == 0) ? gy : negGy, 32) != 0))
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+    }
+#endif
+
+done:
+    if (inited1)
+        wc_ecc_free(&key[1]);
+    if (inited0)
+        wc_ecc_free(&key[0]);
+#if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
+    XFREE(key, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    (void)rs;
+    (void)rsSz;
+    (void)sig;
+    (void)sigSz;
+    (void)verified;
+    return ret;
+}
+#endif /* HAVE_ECC_KEY_IMPORT && HAVE_ECC_KEY_EXPORT && ... */
+
+#if defined(WOLFSSL_SP_MATH) && defined(WOLFSSL_PUBLIC_ECC_ADD_DBL) && \
+    defined(WOLFSSL_PUBLIC_MP) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_ECC_KEY_EXPORT) && !defined(WOLFSSL_SP_NO_256) && \
+    !defined(WOLFSSL_NO_MALLOC)
+#define WC_TEST_P256_PROJ
+/* SP P-256 projective add, double and map through the public point API:
+ * 2G, map and double of a Z = 2 input, in-place 2G + 2G, G + -G and inf + G */
+static wc_test_ret_t ecc_p256_proj_test(void)
+{
+    wc_test_ret_t ret = 0;
+    static const byte g[65] = {
+        0x04,
+        0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47,
+        0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2,
+        0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0,
+        0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96,
+        0x4f, 0xe3, 0x42, 0xe2, 0xfe, 0x1a, 0x7f, 0x9b,
+        0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0x0f, 0x9e, 0x16,
+        0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce,
+        0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5
+    };
+    /* G and -G in Montgomery form, z = R mod p, as the projective API takes */
+    static const byte gM[65] = {
+        0x04,
+        0x18, 0x90, 0x5f, 0x76, 0xa5, 0x37, 0x55, 0xc6,
+        0x79, 0xfb, 0x73, 0x2b, 0x77, 0x62, 0x25, 0x10,
+        0x75, 0xba, 0x95, 0xfc, 0x5f, 0xed, 0xb6, 0x01,
+        0x79, 0xe7, 0x30, 0xd4, 0x18, 0xa9, 0x14, 0x3c,
+        0x85, 0x71, 0xff, 0x18, 0x25, 0x88, 0x5d, 0x85,
+        0xd2, 0xe8, 0x86, 0x88, 0xdd, 0x21, 0xf3, 0x25,
+        0x8b, 0x4a, 0xb8, 0xe4, 0xba, 0x19, 0xe4, 0x5c,
+        0xdd, 0xf2, 0x53, 0x57, 0xce, 0x95, 0x56, 0x0a
+    };
+    static const byte negGM[65] = {
+        0x04,
+        0x18, 0x90, 0x5f, 0x76, 0xa5, 0x37, 0x55, 0xc6,
+        0x79, 0xfb, 0x73, 0x2b, 0x77, 0x62, 0x25, 0x10,
+        0x75, 0xba, 0x95, 0xfc, 0x5f, 0xed, 0xb6, 0x01,
+        0x79, 0xe7, 0x30, 0xd4, 0x18, 0xa9, 0x14, 0x3c,
+        0x7a, 0x8e, 0x00, 0xe6, 0xda, 0x77, 0xa2, 0x7b,
+        0x2d, 0x17, 0x79, 0x77, 0x22, 0xde, 0x0c, 0xda,
+        0x74, 0xb5, 0x47, 0x1c, 0x45, 0xe6, 0x1b, 0xa3,
+        0x22, 0x0d, 0xac, 0xa8, 0x31, 0x6a, 0xa9, 0xf5
+    };
+    static const byte montOne[32] = {
+        0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xfe,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01
+    };
+    /* G as Jacobian (4x, 8y, 2) in Montgomery form */
+    static const byte gJ[65] = {
+        0x04,
+        0x62, 0x41, 0x7d, 0xda, 0x94, 0xdd, 0x57, 0x19,
+        0xe7, 0xed, 0xcc, 0xad, 0xdd, 0x88, 0x94, 0x41,
+        0xd6, 0xea, 0x57, 0xf1, 0x7f, 0xb6, 0xd8, 0x05,
+        0xe7, 0x9c, 0xc3, 0x50, 0x62, 0xa4, 0x50, 0xf0,
+        0x2b, 0x8f, 0xf8, 0xc5, 0x2c, 0x42, 0xec, 0x2a,
+        0x97, 0x44, 0x34, 0x46, 0xe9, 0x0f, 0x99, 0x2c,
+        0x5a, 0x55, 0xc7, 0x21, 0xd0, 0xcf, 0x22, 0xe6,
+        0xef, 0x92, 0x9a, 0xbe, 0x74, 0xaa, 0xb0, 0x54
+    };
+    static const byte montTwo[32] = {
+        0x00, 0x00, 0x00, 0x01, 0xff, 0xff, 0xff, 0xfd,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xfe, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02
+    };
+    static const byte g2[65] = {
+        0x04,
+        0x7c, 0xf2, 0x7b, 0x18, 0x8d, 0x03, 0x4f, 0x7e,
+        0x8a, 0x52, 0x38, 0x03, 0x04, 0xb5, 0x1a, 0xc3,
+        0xc0, 0x89, 0x69, 0xe2, 0x77, 0xf2, 0x1b, 0x35,
+        0xa6, 0x0b, 0x48, 0xfc, 0x47, 0x66, 0x99, 0x78,
+        0x07, 0x77, 0x55, 0x10, 0xdb, 0x8e, 0xd0, 0x40,
+        0x29, 0x3d, 0x9a, 0xc6, 0x9f, 0x74, 0x30, 0xdb,
+        0xba, 0x7d, 0xad, 0xe6, 0x3c, 0xe9, 0x82, 0x29,
+        0x9e, 0x04, 0xb7, 0x9d, 0x22, 0x78, 0x73, 0xd1
+    };
+    static const byte prime[32] = {
+        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    };
+    ecc_point* pt[4] = { NULL, NULL, NULL, NULL };
+    mp_int modulus;
+    mp_int a;
+    byte out[65];
+    byte out2[65];
+    word32 outSz;
+    int idx;
+    int i;
+
+    idx = wc_ecc_get_curve_idx(ECC_SECP256R1);
+    if (idx < 0)
+        return 0;
+    ret = mp_init_multi(&modulus, &a, NULL, NULL, NULL, NULL);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    for (i = 0; i < 4; i++) {
+        pt[i] = wc_ecc_new_point_h(HEAP_HINT);
+        if (pt[i] == NULL)
+            ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
+    }
+    ret = mp_read_unsigned_bin(&modulus, prime, sizeof(prime));
+    if (ret == 0)
+        ret = wc_ecc_import_point_der(gM, sizeof(gM), idx, pt[0]);
+    if (ret == 0)
+        ret = wc_ecc_import_point_der(negGM, sizeof(negGM), idx, pt[1]);
+    if (ret == 0)
+        ret = mp_read_unsigned_bin(pt[0]->z, montOne, sizeof(montOne));
+    if (ret == 0)
+        ret = mp_read_unsigned_bin(pt[1]->z, montOne, sizeof(montOne));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+
+    ret = ecc_projective_dbl_point(pt[0], pt[2], &a, &modulus, 1);
+    if (ret == 0)
+        ret = ecc_map(pt[2], &modulus, 1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    outSz = sizeof(out);
+    ret = wc_ecc_export_point_der(idx, pt[2], out, &outSz);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if ((outSz != sizeof(g2)) || (XMEMCMP(out, g2, sizeof(g2)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    /* A Z that is not one: the same G must map to G and double to 2G */
+    ret = wc_ecc_import_point_der(gJ, sizeof(gJ), idx, pt[3]);
+    if (ret == 0)
+        ret = mp_read_unsigned_bin(pt[3]->z, montTwo, sizeof(montTwo));
+    if (ret == 0)
+        ret = ecc_projective_dbl_point(pt[3], pt[2], &a, &modulus, 1);
+    if (ret == 0)
+        ret = ecc_map(pt[2], &modulus, 1);
+    if (ret == 0)
+        ret = ecc_map(pt[3], &modulus, 1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    outSz = sizeof(out);
+    ret = wc_ecc_export_point_der(idx, pt[2], out, &outSz);
+    if (ret == 0) {
+        outSz = sizeof(out2);
+        ret = wc_ecc_export_point_der(idx, pt[3], out2, &outSz);
+    }
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if ((XMEMCMP(out, g2, sizeof(g2)) != 0) ||
+            (XMEMCMP(out2, g, sizeof(g)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    /* 4G as (G + G) + (G + G) and as dbl(dbl(G)), both in place */
+    ret = ecc_projective_add_point(pt[0], pt[0], pt[3], &a, &modulus, 1);
+    if (ret == 0)
+        ret = ecc_projective_add_point(pt[3], pt[3], pt[3], &a, &modulus, 1);
+    if (ret == 0)
+        ret = ecc_projective_dbl_point(pt[0], pt[2], &a, &modulus, 1);
+    if (ret == 0)
+        ret = ecc_projective_dbl_point(pt[2], pt[2], &a, &modulus, 1);
+    if (ret == 0)
+        ret = ecc_map(pt[3], &modulus, 1);
+    if (ret == 0)
+        ret = ecc_map(pt[2], &modulus, 1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    outSz = sizeof(out);
+    ret = wc_ecc_export_point_der(idx, pt[2], out, &outSz);
+    if (ret == 0) {
+        outSz = sizeof(out2);
+        ret = wc_ecc_export_point_der(idx, pt[3], out2, &outSz);
+    }
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if (XMEMCMP(out, out2, sizeof(out)) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    ret = ecc_projective_add_point(pt[0], pt[1], pt[3], &a, &modulus, 1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if (!mp_iszero(pt[3]->z))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+#if defined(WOLFSSL_SP_TINY) && !defined(WOLFSSL_SP_ASM) && \
+    (SP_WORD_SIZE == 32)
+    /* only the tiny P-256 takes Z = 0 as infinity on input */
+    ret = ecc_projective_add_point(pt[3], pt[0], pt[3], &a, &modulus, 1);
+    if (ret == 0)
+        ret = ecc_map(pt[3], &modulus, 1);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    outSz = sizeof(out);
+    ret = wc_ecc_export_point_der(idx, pt[3], out, &outSz);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if ((outSz != sizeof(g)) || (XMEMCMP(out, g, sizeof(g)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+#endif
+
+done:
+    for (i = 0; i < 4; i++)
+        wc_ecc_del_point_h(pt[i], HEAP_HINT);
+    mp_clear(&modulus);
+    mp_clear(&a);
+    return ret;
+}
+#endif
+#endif /* WC_TEST_P256_SOFTWARE_SP */
 
 #if defined(HAVE_ECC_KEY_IMPORT) && defined(HAVE_ECC_KEY_EXPORT) && \
    (!defined(WOLF_CRYPTO_CB_ONLY_ECC) || defined(WOLFSSL_SWDEV)) && \
@@ -59348,7 +60192,7 @@ static wc_test_ret_t ecc_test_nonblock_dhe(int curveId, word32 curveSz,
             ret = WC_TEST_RET_ENC_EC(ret);
     }
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "ECC non-block key gen: %d times\n", count);
+    printf("ECC non-block key gen: %d times\n", count);
 #endif
     (void)count;
     if (ret == 0) {
@@ -59374,7 +60218,7 @@ static wc_test_ret_t ecc_test_nonblock_dhe(int curveId, word32 curveSz,
             ret = WC_TEST_RET_ENC_EC(ret);
     }
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "ECC non-block shared secret: %d times\n", count);
+    printf("ECC non-block shared secret: %d times\n", count);
 #endif
     if (ret == 0) {
         PRIVATE_KEY_UNLOCK();
@@ -60560,6 +61404,20 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t ecc_test(void)
         goto done;
 #endif
 #undef WC_TEST_P256_SOFTWARE_SP
+#ifdef WC_TEST_P256_EDGE
+    PRIVATE_KEY_UNLOCK();
+    ret = ecc_p256_edge_test(&rng);
+    PRIVATE_KEY_LOCK();
+    if (ret != 0)
+        goto done;
+#endif
+#undef WC_TEST_P256_EDGE
+#ifdef WC_TEST_P256_PROJ
+    ret = ecc_p256_proj_test();
+    if (ret != 0)
+        goto done;
+#endif
+#undef WC_TEST_P256_PROJ
 
     ret = ecc_test_all_curves(&rng);
     if (ret < 0)
@@ -73283,6 +74141,25 @@ out:
         if ((ret == 0) && !(cond))                                         \
             ret = WC_TEST_RET_ENC_NC;                                      \
     } while (0)
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW)
+/* Software async: the call pends once and the poll runs it to completion, so
+ * it is waited on and not called again. */
+#define NB_ASYNC(dev, call)                                                \
+    do {                                                                   \
+        if (ret == 0) {                                                    \
+            rc = (call);                                                   \
+            if (rc == 0)                                                   \
+                ret = WC_TEST_RET_ENC_NC;                                  \
+            else if (rc != WC_NO_ERR_TRACE(WC_PENDING_E))                  \
+                ret = WC_TEST_RET_ENC_EC(rc);                              \
+            else {                                                         \
+                rc = wc_AsyncWait(rc, (dev), WC_ASYNC_FLAG_NONE);          \
+                if (rc != 0)                                               \
+                    ret = WC_TEST_RET_ENC_EC(rc);                          \
+            }                                                              \
+        }                                                                  \
+    } while (0)
+#endif
 #endif /* WC_MLKEM_NONBLOCK || WC_MLDSA_NONBLOCK */
 
 #if defined(WC_MLKEM_NONBLOCK) && !defined(WC_NO_RNG) && \
@@ -73321,7 +74198,8 @@ static wc_test_ret_t mlkem_nonblock_test_type(int type, WC_RNG* rng)
     int              keyInited = 0;
     int              refInited = 0;
 
-    rc = wc_MlKemKey_Init(&key, type, HEAP_HINT, devId);
+    /* No device: the test drives the MP_WOULDBLOCK loop. */
+    rc = wc_MlKemKey_Init(&key, type, HEAP_HINT, INVALID_DEVID);
     if (rc == WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
         /* Parameter set not built. */
         return 0;
@@ -73508,6 +74386,49 @@ static wc_test_ret_t mlkem_nonblock_test_type(int type, WC_RNG* rng)
     return ret;
 }
 
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_MLKEM)
+/* Each operation through the software async device, against the blocking
+ * decapsulation of the same cipher text. */
+static wc_test_ret_t mlkem_async_sw_test_type(int type, WC_RNG* rng)
+{
+    wc_test_ret_t    ret = 0;
+    int              rc = 0;
+    MlKemKey         key;
+    wc_MlKemNonBlock nb;
+    byte             ct[WC_ML_KEM_MAX_CIPHER_TEXT_SIZE];
+    byte             ss[WC_ML_KEM_SS_SZ];
+    byte             ss2[WC_ML_KEM_SS_SZ];
+    byte             ss3[WC_ML_KEM_SS_SZ];
+    word32           ctSz = 0;
+    int              keyInited = 0;
+
+    if ((devId == INVALID_DEVID) || (devId != asyncSwDevId))
+        return 0;
+    rc = wc_MlKemKey_Init(&key, type, HEAP_HINT, devId);
+    if (rc == WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        return 0;
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    else
+        keyInited = 1;
+    NB_STEP(wc_MlKemKey_CipherTextSize(&key, &ctSz));
+    NB_STEP(wc_MlKemKey_set_nonblock(&key, &nb));
+    NB_ASYNC(&key.asyncDev, wc_MlKemKey_MakeKey(&key, rng));
+    NB_ASYNC(&key.asyncDev, wc_MlKemKey_Encapsulate(&key, ct, ss, rng));
+    NB_ASYNC(&key.asyncDev, wc_MlKemKey_Decapsulate(&key, ss2, ct, ctSz));
+    NB_EXPECT(XMEMCMP(ss, ss2, sizeof(ss)) == 0);
+    /* The blocking path gets the same secret from the cipher text. */
+    NB_STEP(wc_MlKemKey_set_nonblock(&key, NULL));
+    NB_STEP(wc_MlKemKey_Decapsulate(&key, ss3, ct, ctSz));
+    NB_EXPECT(XMEMCMP(ss, ss3, sizeof(ss)) == 0);
+
+    if (keyInited)
+        wc_MlKemKey_Free(&key);
+    return ret;
+}
+#endif
+
 static wc_test_ret_t mlkem_nonblock_test(WC_RNG* rng)
 {
     wc_test_ret_t ret;
@@ -73517,6 +74438,15 @@ static wc_test_ret_t mlkem_nonblock_test(WC_RNG* rng)
         ret = mlkem_nonblock_test_type(WC_ML_KEM_768, rng);
     if (ret == 0)
         ret = mlkem_nonblock_test_type(WC_ML_KEM_1024, rng);
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_MLKEM)
+    if (ret == 0)
+        ret = mlkem_async_sw_test_type(WC_ML_KEM_512, rng);
+    if (ret == 0)
+        ret = mlkem_async_sw_test_type(WC_ML_KEM_768, rng);
+    if (ret == 0)
+        ret = mlkem_async_sw_test_type(WC_ML_KEM_1024, rng);
+#endif
     return ret;
 }
 #endif /* WC_MLKEM_NONBLOCK && RNG && keygen && encapsulate && decapsulate */
@@ -79522,7 +80452,8 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
     static const byte msg2[] = "wolfSSL ML-DSA another message";
     static const byte ctx[] = { 0x6e, 0x62 };
 
-    rc = wc_MlDsaKey_Init(&key, HEAP_HINT, devId);
+    /* No device: the test drives the MP_WOULDBLOCK loop. */
+    rc = wc_MlDsaKey_Init(&key, HEAP_HINT, INVALID_DEVID);
     if (rc != 0)
         ret = WC_TEST_RET_ENC_EC(rc);
     else
@@ -79872,7 +80803,8 @@ static wc_test_ret_t mldsa_nonblock_match_test_level(int level)
     NB_STEP(wc_MlDsaKey_Init(key, HEAP_HINT, devId));
     keyInited = (ret == 0);
     NB_STEP(wc_MlDsaKey_SetParams(key, (byte)level));
-    NB_STEP(wc_MlDsaKey_Init(nbKey, HEAP_HINT, devId));
+    /* No device: the test drives the MP_WOULDBLOCK loop. */
+    NB_STEP(wc_MlDsaKey_Init(nbKey, HEAP_HINT, INVALID_DEVID));
     nbInited = (ret == 0);
     NB_STEP(wc_MlDsaKey_SetParams(nbKey, (byte)level));
     NB_STEP(wc_MlDsaKey_set_nonblock(nbKey, &nb));
@@ -79927,7 +80859,7 @@ static wc_test_ret_t mldsa_nonblock_match_test_level(int level)
 }
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FREE) && \
-    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)
+    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) && !defined(WOLFSSL_ASYNC_CRYPT_SW)
 #define MLDSA_NB_FREE_DEVID 0x4d4c4e42
 #if defined(WOLFSSL_MLDSA_TEST_REJ_NTT_FAIL) && !defined(WOLFSSL_SWDEV) && \
     !defined(WOLFSSL_MLDSA_VERIFY_PRECOMP_A)
@@ -80083,6 +81015,81 @@ static wc_test_ret_t mldsa_nonblock_free_test_level(int level)
 }
 #endif
 
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_MLDSA)
+/* Each operation through the software async device; the signature also
+ * verifies on the blocking path. */
+static wc_test_ret_t mldsa_async_sw_test_level(int level, WC_RNG* rng)
+{
+    wc_test_ret_t    ret = 0;
+    int              rc = 0;
+    wc_MlDsaKey*     key = NULL;
+    wc_MlDsaNonBlock nb;
+    byte*            sig = NULL;
+    int              sigSz = 0;
+    word32           sigLen = 0;
+    int              res = 0;
+    int              keyInited = 0;
+    static const byte msg[] = "wolfSSL ML-DSA software async test";
+
+    if ((devId == INVALID_DEVID) || (devId != asyncSwDevId))
+        return 0;
+    key = (wc_MlDsaKey*)XMALLOC(sizeof(*key), HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (key == NULL)
+        ret = WC_TEST_RET_ENC_EC(MEMORY_E);
+    NB_STEP(wc_MlDsaKey_Init(key, HEAP_HINT, devId));
+    keyInited = (ret == 0);
+    NB_STEP(wc_MlDsaKey_SetParams(key, (byte)level));
+    NB_STEP(wc_MlDsaKey_set_nonblock(key, &nb));
+    NB_ASYNC(&key->asyncDev, wc_MlDsaKey_MakeKey(key, rng));
+    NB_STEP(wc_MlDsaKey_GetSigLen(key, &sigSz));
+    if (ret == 0) {
+        sig = (byte*)XMALLOC((size_t)sigSz, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        if (sig == NULL)
+            ret = WC_TEST_RET_ENC_EC(MEMORY_E);
+        sigLen = (word32)sigSz;
+    }
+    NB_ASYNC(&key->asyncDev, wc_MlDsaKey_SignCtx(key, NULL, 0, sig, &sigLen,
+        msg, (word32)sizeof(msg), rng));
+    NB_ASYNC(&key->asyncDev, wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0,
+        msg, (word32)sizeof(msg), &res));
+    NB_EXPECT(res == 1);
+    /* An operation that fails in the poll leaves the next one pending. */
+    if (ret == 0) {
+        rc = wc_MlDsaKey_VerifyCtx(key, sig, sigLen - 1, NULL, 0, msg,
+            (word32)sizeof(msg), &res);
+        if (rc != WC_NO_ERR_TRACE(WC_PENDING_E))
+            ret = WC_TEST_RET_ENC_EC(rc);
+        else if (wc_AsyncWait(rc, &key->asyncDev, WC_ASYNC_FLAG_NONE) == 0)
+            ret = WC_TEST_RET_ENC_NC;
+    }
+    NB_ASYNC(&key->asyncDev, wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0,
+        msg, (word32)sizeof(msg), &res));
+    NB_EXPECT(res == 1);
+    /* A tampered signature is rejected through the same path. */
+    if (ret == 0)
+        sig[0] ^= 0x01;
+    res = 1;
+    NB_ASYNC(&key->asyncDev, wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0,
+        msg, (word32)sizeof(msg), &res));
+    NB_EXPECT(res == 0);
+    if (ret == 0)
+        sig[0] ^= 0x01;
+    res = 0;
+    NB_STEP(wc_MlDsaKey_set_nonblock(key, NULL));
+    NB_STEP(wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
+        (word32)sizeof(msg), &res));
+    NB_EXPECT(res == 1);
+
+    XFREE(sig, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    if (keyInited)
+        wc_MlDsaKey_Free(key);
+    XFREE(key, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+#endif
+
 static wc_test_ret_t mldsa_nonblock_test(WC_RNG* rng)
 {
     wc_test_ret_t ret = 0;
@@ -80092,9 +81099,14 @@ static wc_test_ret_t mldsa_nonblock_test(WC_RNG* rng)
     if (ret == 0)
         ret = mldsa_nonblock_match_test_level(WC_ML_DSA_44);
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FREE) && \
-    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)
+    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) && !defined(WOLFSSL_ASYNC_CRYPT_SW)
     if (ret == 0)
         ret = mldsa_nonblock_free_test_level(WC_ML_DSA_44);
+#endif
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_MLDSA)
+    if (ret == 0)
+        ret = mldsa_async_sw_test_level(WC_ML_DSA_44, rng);
 #endif
 #endif
 #ifndef WOLFSSL_NO_ML_DSA_65
@@ -80103,9 +81115,14 @@ static wc_test_ret_t mldsa_nonblock_test(WC_RNG* rng)
     if (ret == 0)
         ret = mldsa_nonblock_match_test_level(WC_ML_DSA_65);
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FREE) && \
-    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)
+    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) && !defined(WOLFSSL_ASYNC_CRYPT_SW)
     if (ret == 0)
         ret = mldsa_nonblock_free_test_level(WC_ML_DSA_65);
+#endif
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_MLDSA)
+    if (ret == 0)
+        ret = mldsa_async_sw_test_level(WC_ML_DSA_65, rng);
 #endif
 #endif
 #ifndef WOLFSSL_NO_ML_DSA_87
@@ -80114,9 +81131,14 @@ static wc_test_ret_t mldsa_nonblock_test(WC_RNG* rng)
     if (ret == 0)
         ret = mldsa_nonblock_match_test_level(WC_ML_DSA_87);
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FREE) && \
-    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)
+    defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) && !defined(WOLFSSL_ASYNC_CRYPT_SW)
     if (ret == 0)
         ret = mldsa_nonblock_free_test_level(WC_ML_DSA_87);
+#endif
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_MLDSA)
+    if (ret == 0)
+        ret = mldsa_async_sw_test_level(WC_ML_DSA_87, rng);
 #endif
 #endif
     return ret;
@@ -80690,10 +81712,10 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
     bufSz = sigSz;
 
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "param: %s\n", param);
-    fprintf(stderr, "pkSz:  %d\n", pkSz);
-    fprintf(stderr, "skSz:  %d\n", skSz);
-    fprintf(stderr, "sigSz: %d\n", sigSz);
+    printf("param: %s\n", param);
+    printf("pkSz:  %d\n", pkSz);
+    printf("skSz:  %d\n", skSz);
+    printf("sigSz: %d\n", sigSz);
 #endif
 
     /* Allocate the secret key buffer used by the software write/read
@@ -80997,7 +82019,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test(void)
  * hash-size range includes the 32-byte sets AND that has SHA-256 compiled in:
  * NO_SHA256 or WOLFSSL_WC_XMSS_NO_SHA256 drops the SHA-2 sets without
  * narrowing the range. */
-#if defined(WOLFSSL_HAVE_XMSS) && !defined(WOLFSSL_SMALL_STACK) && \
+#if defined(WOLFSSL_HAVE_XMSS) && \
     defined(WC_XMSS_SHA256) && \
     WOLFSSL_XMSS_MIN_HEIGHT <= 10 && \
     WOLFSSL_WC_XMSS_MIN_HASH_SIZE <= 256 && \
@@ -81387,9 +82409,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
     if (ret != 0) { return WC_TEST_RET_ENC_EC(ret); }
 
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "param: %s\n", param);
-    fprintf(stderr, "pkSz:  %d\n", pkSz);
-    fprintf(stderr, "sigSz: %d\n", sigSz);
+    printf("param: %s\n", param);
+    printf("pkSz:  %d\n", pkSz);
+    printf("sigSz: %d\n", sigSz);
 #endif
 
     if (sigSz != sizeof(xmss_sig)) {
@@ -81466,8 +82488,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
 
     return ret;
 }
-#endif /* WOLFSSL_HAVE_XMSS && !WOLFSSL_SMALL_STACK &&
-        * WOLFSSL_XMSS_MIN_HEIGHT <= 10 */
+#endif /* WOLFSSL_HAVE_XMSS &&          */
+       /* WOLFSSL_XMSS_MIN_HEIGHT <= 10 */
 
 
 #if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_LMS_VERIFY_ONLY)
@@ -81756,7 +82778,7 @@ out:
 
 #endif /* if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_LMS_VERIFY_ONLY) */
 
-#if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_SMALL_STACK) && \
+#if defined(WOLFSSL_HAVE_LMS) && \
     (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
 
 /* A simple LMS verify only test.
@@ -82101,9 +83123,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t lms_test_verify_only(void)
     return ret;
 }
 
-#endif /* if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_SMALL_STACK) */
+#endif /* if defined(WOLFSSL_HAVE_LMS) */
 
-#if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_SMALL_STACK) && \
+#if defined(WOLFSSL_HAVE_LMS) && \
     (defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256))
 
 /* Known-answer verify tests for the n = 24, w = 1 LM-OTS parameter sets
@@ -83487,8 +84509,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t lms_test_kat(void)
     return ret;
 }
 
-#endif /* WOLFSSL_HAVE_LMS && !WOLFSSL_SMALL_STACK &&
-        * (WOLFSSL_LMS_SHA256_192 || WOLFSSL_LMS_SHAKE256) */
+#endif /* WOLFSSL_HAVE_LMS &&                              */
+       /* (WOLFSSL_LMS_SHA256_192 || WOLFSSL_LMS_SHAKE256) */
 
 #if defined(WOLFSSL_HAVE_SLHDSA)
 
@@ -89409,6 +90431,1004 @@ exit_SHE_Test:
 }
 
 #endif /* WOLFSSL_SHE && !NO_AES */
+
+#ifdef WOLFSSL_NXP_CSEC
+/* Slots expected to hold the NIST SP 800-38A/38B key 2b7e1516..09cf4f3c,
+ * the CMAC one with KEY_USAGE set. An empty slot skips its checks. */
+#ifndef WC_TEST_CSEC_AES_KEY
+    #define WC_TEST_CSEC_AES_KEY    WC_CSEC_KEY_N(1)
+#endif
+#ifndef WC_TEST_CSEC_CMAC_KEY
+    #define WC_TEST_CSEC_CMAC_KEY   WC_CSEC_KEY_N(2)
+#endif
+/* CMAC tags are requested at the configured maximum length */
+#define CSEC_TAG_SZ                 WC_CMAC_TAG_MAX_SZ
+
+#if defined(WOLF_PRIVATE_KEY_ID) && \
+    (defined(WOLFSSL_NXP_CSEC_HAVE_AES) || defined(WOLFSSL_NXP_CSEC_HAVE_CMAC))
+    #define CSEC_TEST_SLOTS
+#endif
+#if defined(WOLFSSL_SHE) && !defined(NO_AES) && defined(WOLFSSL_CMAC) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_SHE) && !defined(NO_WC_SHE_EXPORTKEY) && \
+    !defined(NO_WC_SHE_IMPORT_M123) && !defined(NO_WC_SHE_LOADKEY) && \
+    !defined(NO_WC_SHE_GETUID) && !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    #define CSEC_TEST_SHE
+#endif
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    #define CSEC_TEST_RAM_KEY
+#endif
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_AES) && \
+    defined(HAVE_AES_ECB) && defined(HAVE_AES_CBC) && \
+    defined(HAVE_AES_DECRYPT)
+    #define CSEC_TEST_AES
+#endif
+
+#ifdef CSEC_TEST_SLOTS
+WOLFSSL_SMALL_STACK_STATIC const byte csecNistKey[] = {
+    0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6,
+    0xab, 0xf7, 0x15, 0x88, 0x09, 0xcf, 0x4f, 0x3c
+};
+/* SP 800-38A F.1.1 / F.2.1 plaintext, also the SP 800-38B D.1 message.
+ * Aligned to its size so wc_Csec_CmacFlash can MAC it where it sits in
+ * flash, never across a read partition boundary. */
+WOLFSSL_SMALL_STACK_STATIC const XALIGNED(64) byte csecNistPt[] = {
+    0x6b, 0xc1, 0xbe, 0xe2, 0x2e, 0x40, 0x9f, 0x96,
+    0xe9, 0x3d, 0x7e, 0x11, 0x73, 0x93, 0x17, 0x2a,
+    0xae, 0x2d, 0x8a, 0x57, 0x1e, 0x03, 0xac, 0x9c,
+    0x9e, 0xb7, 0x6f, 0xac, 0x45, 0xaf, 0x8e, 0x51,
+    0x30, 0xc8, 0x1c, 0x46, 0xa3, 0x5c, 0xe4, 0x11,
+    0xe5, 0xfb, 0xc1, 0x19, 0x1a, 0x0a, 0x52, 0xef,
+    0xf6, 0x9f, 0x24, 0x45, 0xdf, 0x4f, 0x9b, 0x17,
+    0xad, 0x2b, 0x41, 0x7b, 0xe6, 0x6c, 0x37, 0x10
+};
+#endif
+
+#if !defined(WC_NO_RNG) && !defined(WOLFSSL_NXP_CSEC_NO_RNG)
+static wc_test_ret_t csec_rng_test(void)
+{
+    int ret;
+    byte a[32];
+    byte b[32];
+    byte entropy[WC_CSEC_PAGE_SZ];
+
+    XMEMSET(entropy, 0x5a, sizeof(entropy));
+    ret = wc_Csec_GenerateSeed(a, sizeof(a));
+    if (ret == 0)
+        ret = wc_Csec_GenerateSeed(b, sizeof(b));
+    if (ret == 0)
+        ret = wc_Csec_ExtendSeed(entropy, sizeof(entropy));
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (XMEMCMP(a, b, sizeof(a)) == 0)
+        return WC_TEST_RET_ENC_NC;
+
+    ret = wc_Csec_ExtendSeed(NULL, WC_CSEC_PAGE_SZ);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Csec_ExtendSeed(entropy, WC_CSEC_PAGE_SZ - 1);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+
+    return 0;
+}
+#endif
+
+static wc_test_ret_t csec_id_test(byte* uid)
+{
+    int ret;
+    byte sreg = 0;
+    byte uid2[WC_CSEC_UID_SZ];
+    byte chal[WC_CSEC_PAGE_SZ];
+    byte mac[WC_CSEC_PAGE_SZ];
+    byte status = 0;
+
+    ret = wc_Csec_GetStatus(&status);
+    if (ret == 0)
+        ret = wc_Csec_GetId(NULL, uid, WC_CSEC_UID_SZ, &sreg, mac);
+    XMEMSET(chal, 0xa5, sizeof(chal));
+    if (ret == 0)
+        ret = wc_Csec_GetId(chal, uid2, sizeof(uid2), NULL, NULL);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (XMEMCMP(uid, uid2, sizeof(uid2)) != 0)
+        return WC_TEST_RET_ENC_NC;
+
+    ret = wc_Csec_GetId(NULL, NULL, WC_CSEC_UID_SZ, NULL, NULL);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Csec_GetId(NULL, uid2, WC_CSEC_UID_SZ - 1, NULL, NULL);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+
+    return 0;
+}
+
+#ifdef CSEC_TEST_AES
+/* Software has no copy of a slot key, so the modes CSEc cannot run must fail
+ * rather than run with an all-zero key. sw holds the same key in software,
+ * set for encryption. */
+static wc_test_ret_t csec_aes_no_sw_test(Aes* aes, Aes* sw)
+{
+    int rc = 0;
+    byte out[WC_AES_BLOCK_SIZE];
+    byte ref[WC_AES_BLOCK_SIZE];
+    byte iv[WC_AES_BLOCK_SIZE];
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM)
+    byte tag[WC_AES_BLOCK_SIZE];
+#endif
+
+    XMEMSET(iv, 0, sizeof(iv));
+#if defined(WOLFSSL_AES_DIRECT) && defined(WC_AES_DIRECT_CRYPTO_CB)
+    /* A direct block is a one-block ECB, which CSEc runs */
+    rc = wc_AesEncryptDirect(sw, ref, csecNistPt);
+    if (rc == 0)
+        rc = wc_AesEncryptDirect(aes, out, csecNistPt);
+    if (rc != 0)
+        return WC_TEST_RET_ENC_EC(rc);
+    if (XMEMCMP(out, ref, WC_AES_BLOCK_SIZE) != 0)
+        return WC_TEST_RET_ENC_NC;
+#endif
+#ifdef WOLFSSL_AES_COUNTER
+    rc = wc_AesCtrEncrypt(aes, out, csecNistPt, sizeof(out));
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef WOLFSSL_AES_CFB
+    rc = wc_AesCfbEncrypt(aes, out, csecNistPt, sizeof(out));
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef WOLFSSL_AES_OFB
+    rc = wc_AesOfbEncrypt(aes, out, csecNistPt, sizeof(out));
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef HAVE_AESGCM
+    rc = wc_AesGcmEncrypt(aes, out, csecNistPt, sizeof(out), iv,
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0);
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef HAVE_AESCCM
+    rc = wc_AesCcmEncrypt(aes, out, csecNistPt, sizeof(out), iv,
+        CCM_NONCE_MAX_SZ, tag, sizeof(tag), NULL, 0);
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+
+    (void)rc;
+    (void)aes;
+    (void)sw;
+    (void)ref;
+    (void)out;
+    (void)iv;
+    return 0;
+}
+
+static wc_test_ret_t csec_aes_slot_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte id[1] = { WC_TEST_CSEC_AES_KEY };
+    byte id2[2];
+    byte out[sizeof(csecNistPt)];
+    byte ref[sizeof(csecNistPt)];
+    byte iv[WC_AES_BLOCK_SIZE];
+    WC_DECLARE_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_DECLARE_VAR(sw, Aes, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_ALLOC_VAR(sw, Aes, 1, HEAP_HINT);
+    if (!WC_VAR_OK(aes) || !WC_VAR_OK(sw)) {
+        WC_FREE_VAR(aes, HEAP_HINT);
+        WC_FREE_VAR(sw, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
+
+    /* Software reference with the same key and IV */
+    for (rc = 0; rc < (int)sizeof(iv); rc++)
+        iv[rc] = (byte)rc;
+    rc = wc_AesInit(sw, HEAP_HINT, INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), NULL,
+            AES_ENCRYPTION);
+    if (rc == 0)
+        rc = wc_AesEcbEncrypt(sw, ref, csecNistPt, sizeof(csecNistPt));
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+
+    if (ret == 0) {
+        rc = wc_AesInit_Id(aes, id, (int)sizeof(id), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesEcbEncrypt(aes, out, csecNistPt, sizeof(csecNistPt));
+        if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+            printf("CSEC     AES slot 0x%02x empty, skipped\n", id[0]);
+        }
+        else if (rc != 0) {
+            ret = WC_TEST_RET_ENC_EC(rc);
+        }
+        else if (XMEMCMP(out, ref, sizeof(ref)) != 0) {
+            ret = WC_TEST_RET_ENC_NC;
+        }
+        else {
+            /* CBC, split in two calls to check the IV chaining */
+            rc = wc_AesSetIV(aes, iv);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out, csecNistPt,
+                    WC_AES_BLOCK_SIZE);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out + WC_AES_BLOCK_SIZE,
+                    csecNistPt + WC_AES_BLOCK_SIZE,
+                    sizeof(csecNistPt) - WC_AES_BLOCK_SIZE);
+            if (rc == 0)
+                rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), iv,
+                    AES_ENCRYPTION);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(sw, ref, csecNistPt,
+                    sizeof(csecNistPt));
+            if (rc != 0)
+                ret = WC_TEST_RET_ENC_EC(rc);
+            else if (XMEMCMP(out, ref, sizeof(ref)) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (ret == 0) {
+                rc = wc_AesSetIV(aes, iv);
+                if (rc == 0)
+                    rc = wc_AesCbcDecrypt(aes, out, ref, sizeof(ref));
+                if (rc != 0)
+                    ret = WC_TEST_RET_ENC_EC(rc);
+                else if (XMEMCMP(out, csecNistPt, sizeof(out)) != 0)
+                    ret = WC_TEST_RET_ENC_NC;
+            }
+            /* A partial block cannot fall back to software with a slot key.
+             * CBC passes it to the device (ECB refuses it before). */
+            if (ret == 0) {
+                rc = wc_AesCbcEncrypt(aes, out, csecNistPt, 15);
+                if (rc != WC_NO_ERR_TRACE(BAD_LENGTH_E))
+                    ret = WC_TEST_RET_ENC_EC(rc);
+            }
+            if (ret == 0)
+                ret = csec_aes_no_sw_test(aes, sw);
+        }
+        wc_AesFree(aes);
+    }
+
+    /* An ID that is not one slot byte is refused, not run in software */
+    if (ret == 0) {
+        id2[0] = id[0];
+        id2[1] = 0;
+        rc = wc_AesInit_Id(aes, id2, (int)sizeof(id2), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesEcbEncrypt(aes, out, csecNistPt, WC_AES_BLOCK_SIZE);
+            wc_AesFree(aes);
+        }
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    wc_AesFree(sw);
+    WC_FREE_VAR(aes, HEAP_HINT);
+    WC_FREE_VAR(sw, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+static wc_test_ret_t csec_cmac_slot_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte id[1] = { WC_TEST_CSEC_CMAC_KEY };
+    byte id2[2];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    word32 macSz = sizeof(mac);
+    word32 refSz = sizeof(ref);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(cmac))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+
+    rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, csecNistPt,
+        sizeof(csecNistPt), csecNistKey, sizeof(csecNistKey), HEAP_HINT,
+        INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0)
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+            sizeof(csecNistPt), NULL, 0, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+        printf("CSEC     CMAC slot 0x%02x empty, skipped\n", id[0]);
+    }
+    else if (rc != 0) {
+        ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    else if (macSz != refSz || XMEMCMP(mac, ref, refSz) != 0) {
+        ret = WC_TEST_RET_ENC_NC;
+    }
+    wc_CmacFree(cmac);
+
+    /* Verify generates the MAC on CSEc and compares it, then a bad tag */
+    if (ret == 0 && rc == 0) {
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacVerify_ex(cmac, ref, refSz, csecNistPt,
+                sizeof(csecNistPt), NULL, 0, HEAP_HINT,
+                WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    if (ret == 0 && rc == 0) {
+        ref[0] ^= 0x01;
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacVerify_ex(cmac, ref, refSz, csecNistPt,
+                sizeof(csecNistPt), NULL, 0, HEAP_HINT,
+                WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(MAC_CMP_FAILED_E))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    /* Slot keys run one-shot only; streaming must not reach software */
+    if (ret == 0) {
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_CmacUpdate(cmac, csecNistPt, WC_AES_BLOCK_SIZE);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_STATE_E))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    /* A NULL key with a key size is refused, as in software */
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+                sizeof(csecNistPt), NULL, sizeof(csecNistKey), HEAP_HINT,
+                WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    /* A NULL tag with a tag size is refused, not taken for an init */
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacGenerate_ex(cmac, NULL, &macSz, NULL, 0, NULL, 0,
+                HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    /* An ID that is not one slot byte is refused */
+    if (ret == 0) {
+        id2[0] = id[0];
+        id2[1] = 0;
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id2,
+            (int)sizeof(id2), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_AES) || \
+    (defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC))
+/* Long enough to take more than one command: 15 blocks for AES, and a CMAC
+ * message over the 112 bytes of one command that is not whole blocks. */
+#define CSEC_LONG_SZ        240
+#define CSEC_LONG_MAC_SZ    200
+
+static void csec_long_msg(byte* msg)
+{
+    word32 i;
+
+    for (i = 0; i < CSEC_LONG_SZ; i++) {
+        msg[i] = (byte)(csecNistPt[i % sizeof(csecNistPt)] ^
+                        (i / sizeof(csecNistPt)));
+    }
+}
+#endif
+
+#ifdef CSEC_TEST_AES
+/* ECB and CBC over CSEC_LONG_SZ bytes against software, with the slot key
+ * and, with WOLFSSL_NXP_CSEC_AES_RAM_KEY, with the plain key in RAM_KEY */
+static wc_test_ret_t csec_aes_long_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+#if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    int rc2;
+#endif
+    int slot = 1;
+    byte id[1] = { WC_TEST_CSEC_AES_KEY };
+    byte iv[WC_AES_BLOCK_SIZE];
+    byte* msg;
+    byte* out;
+    byte* ref;
+    WC_DECLARE_VAR(buf, byte, 3 * CSEC_LONG_SZ, HEAP_HINT);
+    WC_DECLARE_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_DECLARE_VAR(sw, Aes, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(buf, byte, 3 * CSEC_LONG_SZ, HEAP_HINT);
+    WC_ALLOC_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_ALLOC_VAR(sw, Aes, 1, HEAP_HINT);
+    if (!WC_VAR_OK(buf) || !WC_VAR_OK(aes) || !WC_VAR_OK(sw)) {
+        WC_FREE_VAR(buf, HEAP_HINT);
+        WC_FREE_VAR(aes, HEAP_HINT);
+        WC_FREE_VAR(sw, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
+    msg = buf;
+    out = buf + CSEC_LONG_SZ;
+    ref = buf + 2 * CSEC_LONG_SZ;
+    csec_long_msg(msg);
+    for (rc = 0; rc < (int)sizeof(iv); rc++)
+        iv[rc] = (byte)(0xA0 + rc);
+
+    /* ECB */
+    rc = wc_AesInit(sw, HEAP_HINT, INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), NULL,
+            AES_ENCRYPTION);
+    if (rc == 0)
+        rc = wc_AesEcbEncrypt(sw, ref, msg, CSEC_LONG_SZ);
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    if (ret == 0) {
+        rc = wc_AesInit_Id(aes, id, (int)sizeof(id), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesEcbEncrypt(aes, out, msg, CSEC_LONG_SZ);
+            if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+                printf("CSEC     AES slot 0x%02x empty, skipped\n", id[0]);
+                slot = 0;
+                rc = 0;
+            }
+            else if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (slot && ret == 0 && rc == 0) {
+                rc = wc_AesEcbDecrypt(aes, out, ref, CSEC_LONG_SZ);
+                if (rc == 0 && XMEMCMP(out, msg, CSEC_LONG_SZ) != 0)
+                    ret = WC_TEST_RET_ENC_NC;
+            }
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    if (ret == 0) {
+        rc = wc_AesInit(aes, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey), NULL,
+                AES_ENCRYPTION);
+            if (rc == 0)
+                rc = wc_AesEcbEncrypt(aes, out, msg, CSEC_LONG_SZ);
+            if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            /* After a rejected rekey CSEc must do what software does: some
+             * AES builds keep the old key, others mark the context unkeyed */
+            if (rc == 0 && ret == 0) {
+                rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey) - 1,
+                    NULL, AES_ENCRYPTION);
+                rc2 = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey) - 1,
+                    NULL, AES_ENCRYPTION);
+                if (rc == 0 || rc2 == 0) {
+                    ret = WC_TEST_RET_ENC_NC;
+                }
+                else {
+                    rc = wc_AesEcbEncrypt(aes, out, msg, WC_AES_BLOCK_SIZE);
+                    rc2 = wc_AesEcbEncrypt(sw, out + WC_AES_BLOCK_SIZE, msg,
+                        WC_AES_BLOCK_SIZE);
+                    if (rc != rc2)
+                        ret = WC_TEST_RET_ENC_EC(rc);
+                    else if (rc == 0 && XMEMCMP(out, out + WC_AES_BLOCK_SIZE,
+                                 WC_AES_BLOCK_SIZE) != 0)
+                        ret = WC_TEST_RET_ENC_NC;
+                }
+                rc = 0;
+            }
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+
+    /* CBC, the slot key split after 5 blocks to chain the IV over calls */
+    if (ret == 0) {
+        rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), iv,
+            AES_ENCRYPTION);
+        if (rc == 0)
+            rc = wc_AesCbcEncrypt(sw, ref, msg, CSEC_LONG_SZ);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    if (ret == 0 && slot) {
+        rc = wc_AesInit_Id(aes, id, (int)sizeof(id), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesSetIV(aes, iv);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out, msg, 5 * WC_AES_BLOCK_SIZE);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out + 5 * WC_AES_BLOCK_SIZE,
+                    msg + 5 * WC_AES_BLOCK_SIZE,
+                    CSEC_LONG_SZ - 5 * WC_AES_BLOCK_SIZE);
+            if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (rc == 0 && ret == 0)
+                rc = wc_AesSetIV(aes, iv);
+            if (rc == 0 && ret == 0)
+                rc = wc_AesCbcDecrypt(aes, out, ref, CSEC_LONG_SZ);
+            if (rc == 0 && ret == 0 && XMEMCMP(out, msg, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    if (ret == 0) {
+        rc = wc_AesInit(aes, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey), iv,
+                AES_ENCRYPTION);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out, msg, CSEC_LONG_SZ);
+            if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (rc == 0 && ret == 0)
+                rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey), iv,
+                    AES_DECRYPTION);
+            if (rc == 0 && ret == 0)
+                rc = wc_AesCbcDecrypt(aes, out, ref, CSEC_LONG_SZ);
+            if (rc == 0 && ret == 0 && XMEMCMP(out, msg, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+
+    wc_AesFree(sw);
+    WC_FREE_VAR(buf, HEAP_HINT);
+    WC_FREE_VAR(aes, HEAP_HINT);
+    WC_FREE_VAR(sw, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+/* One-shot CMAC over CSEC_LONG_MAC_SZ bytes against software, with the slot
+ * key and with the plain key in RAM_KEY */
+static wc_test_ret_t csec_cmac_long_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte id[1] = { WC_TEST_CSEC_CMAC_KEY };
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    word32 macSz = sizeof(mac);
+    word32 refSz = sizeof(ref);
+    WC_DECLARE_VAR(msg, byte, CSEC_LONG_SZ, HEAP_HINT);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(msg, byte, CSEC_LONG_SZ, HEAP_HINT);
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(msg) || !WC_VAR_OK(cmac)) {
+        WC_FREE_VAR(msg, HEAP_HINT);
+        WC_FREE_VAR(cmac, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
+    csec_long_msg(msg);
+
+    rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, msg, CSEC_LONG_MAC_SZ,
+        csecNistKey, sizeof(csecNistKey), HEAP_HINT, INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, msg, CSEC_LONG_MAC_SZ,
+            NULL, 0, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+    }
+    if (rc == WC_NO_ERR_TRACE(MISSING_KEY))
+        printf("CSEC     CMAC slot 0x%02x empty, skipped\n", id[0]);
+    else if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    else if (macSz != refSz || XMEMCMP(mac, ref, refSz) != 0)
+        ret = WC_TEST_RET_ENC_NC;
+
+#ifndef WOLFSSL_NXP_CSEC_NO_RAM_KEY
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, msg, CSEC_LONG_MAC_SZ,
+            csecNistKey, sizeof(csecNistKey), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+        else if (macSz != refSz || XMEMCMP(mac, ref, refSz) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+    }
+#endif
+
+    WC_FREE_VAR(msg, HEAP_HINT);
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+/* Pointer-method CMAC of csecNistPt read from flash by the engine */
+static wc_test_ret_t csec_flash_mac_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte keyId = WC_TEST_CSEC_CMAC_KEY;
+    word32 addr = (word32)(wc_ptr_t)csecNistPt;
+    word32 part = WC_CSEC_READ_PART_SZ;
+    word32 i;
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    byte swapped[sizeof(csecNistPt)];
+    word32 refSz = sizeof(ref);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    /* Argument checks come before any command */
+    rc = wc_Csec_CmacFlash(keyId, addr, sizeof(csecNistPt), NULL,
+        sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, addr, sizeof(csecNistPt), mac, 3);
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(WC_CSEC_KEY_BOOT_MAC_KEY, addr,
+            sizeof(csecNistPt), mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(WC_CSEC_KEY_RAM, addr, sizeof(csecNistPt),
+            mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, part + 8U, 16, mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, part, 0, mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, part, 18, mac, sizeof(mac));
+    if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(rc);
+    /* The range checks need the program flash size from SIM_SDID */
+    rc = wc_Csec_CmacFlash(keyId, part - 16U, 32, mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_STATE_E)) {
+        printf("CSEC     flash MAC on an unknown part, skipped\n");
+        return 0;
+    }
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, WC_CSEC_PFLASH_MAX_SZ, 16, mac,
+            sizeof(mac));
+    if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(rc);
+
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(cmac))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    /* The engine reads big-endian words: reverse each word's bytes */
+    for (i = 0; i < (word32)sizeof(csecNistPt); i++) {
+        swapped[i] = csecNistPt[(i & ~3U) + 3U - (i & 3U)];
+    }
+    rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, swapped, sizeof(swapped),
+        csecNistKey, sizeof(csecNistKey), HEAP_HINT, INVALID_DEVID);
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+
+    if (ret == 0) {
+        rc = wc_Csec_CmacFlash(keyId, addr, sizeof(csecNistPt), mac,
+            sizeof(mac));
+        if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+            printf("CSEC     flash MAC slot 0x%02x empty, skipped\n", keyId);
+        }
+        else if (rc == WC_NO_ERR_TRACE(BAD_STATE_E) ||
+                 rc == WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
+            /* Needs WOLFSSL_NXP_CSEC_RAMFUNC and interrupt masking */
+            printf("CSEC     flash MAC not available, skipped\n");
+        }
+        else if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG) &&
+                 (addr >= WC_CSEC_PFLASH_MAX_SZ ||
+                  (addr % WC_CSEC_PAGE_SZ) != 0U)) {
+            /* XALIGNED expands to nothing on some compilers */
+            printf("CSEC     flash MAC message not in flash or not aligned, "
+                   "skipped\n");
+        }
+        else if (rc != 0) {
+            ret = WC_TEST_RET_ENC_EC(rc);
+        }
+        else if (XMEMCMP(mac, ref, sizeof(ref)) != 0) {
+            ret = WC_TEST_RET_ENC_NC;
+        }
+    }
+
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#ifdef CSEC_TEST_RAM_KEY
+/* CMAC of csecNistPt with RAM_KEY named by ID, as the slot holds it now */
+static int csec_ram_cmac(Cmac* cmac, byte* mac)
+{
+    int rc;
+    byte id[1] = { WC_CSEC_KEY_RAM };
+    word32 macSz = CSEC_TAG_SZ;
+
+    rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+        (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+            sizeof(csecNistPt), NULL, 0, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+    }
+
+    return rc;
+}
+
+/* A plain-key operation leaves zeros in RAM_KEY, or its key with
+ * WOLFSSL_NXP_CSEC_KEEP_RAM_KEY; a key loaded by wc_Csec_LoadPlainKey stays
+ * for use by ID. */
+static wc_test_ret_t csec_ram_key_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte key[WC_CSEC_PAGE_SZ];
+    byte zero[WC_CSEC_PAGE_SZ];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    byte left[CSEC_TAG_SZ];
+    word32 macSz = sizeof(mac);
+    word32 refSz = sizeof(ref);
+    word32 leftSz = sizeof(left);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(cmac))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+
+    XMEMSET(key, 0x3c, sizeof(key));
+    XMEMSET(zero, 0, sizeof(zero));
+    /* What RAM_KEY should hold after the plain-key CMAC below */
+#ifndef WOLFSSL_NXP_CSEC_KEEP_RAM_KEY
+    rc = wc_AesCmacGenerate_ex(cmac, left, &leftSz, csecNistPt,
+        sizeof(csecNistPt), zero, sizeof(zero), HEAP_HINT, INVALID_DEVID);
+#else
+    rc = wc_AesCmacGenerate_ex(cmac, left, &leftSz, csecNistPt,
+        sizeof(csecNistPt), key, sizeof(key), HEAP_HINT, INVALID_DEVID);
+#endif
+    if (rc == 0)
+        rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, csecNistPt,
+            sizeof(csecNistPt), key, sizeof(key), HEAP_HINT, INVALID_DEVID);
+    if (rc == 0) {
+        /* The offload must leave an uninitialized Cmac safe to free */
+        XMEMSET(cmac, 0xff, sizeof(Cmac));
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+            sizeof(csecNistPt), key, sizeof(key), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_CmacFree(cmac);
+    }
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    else if (XMEMCMP(mac, ref, sizeof(ref)) != 0)
+        ret = WC_TEST_RET_ENC_NC;
+
+    if (ret == 0) {
+        rc = csec_ram_cmac(cmac, mac);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+        else if (XMEMCMP(mac, left, sizeof(left)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+    }
+
+    /* A loaded key serves more than one operation */
+    if (ret == 0) {
+        rc = wc_Csec_LoadPlainKey(key, sizeof(key));
+        if (rc == 0)
+            rc = csec_ram_cmac(cmac, mac);
+        if (rc == 0 && XMEMCMP(mac, ref, sizeof(ref)) == 0)
+            rc = csec_ram_cmac(cmac, mac);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+        else if (XMEMCMP(mac, ref, sizeof(ref)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+    }
+    rc = wc_Csec_LoadPlainKey(zero, sizeof(zero));
+    if (ret == 0 && rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+
+    if (ret == 0) {
+        rc = wc_Csec_LoadPlainKey(NULL, WC_CSEC_PAGE_SZ);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    if (ret == 0) {
+        rc = wc_Csec_LoadPlainKey(key, sizeof(key) - 1);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    ForceZero(key, sizeof(key));
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#ifdef CSEC_TEST_SHE
+/* Volatile only: load RAM_KEY in plain text, export it as M1 to M5 and load
+ * it back. No key in the non-volatile store is touched. */
+static wc_test_ret_t csec_she_ram_test(const byte* uid)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte key[WC_SHE_KEY_SZ];
+    byte m1[WC_SHE_M1_SZ];
+    byte m2[WC_SHE_M2_SZ];
+    byte m3[WC_SHE_M3_SZ];
+    byte m4[WC_SHE_M4_SZ];
+    byte m5[WC_SHE_M5_SZ];
+    byte e4[WC_SHE_M4_SZ];
+    byte e5[WC_SHE_M5_SZ];
+    byte uid2[WC_CSEC_UID_SZ];
+    byte chal[WC_CSEC_PAGE_SZ];
+    word32 counter = 0;
+    WC_DECLARE_VAR(she, wc_SHE, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(she, wc_SHE, 1, HEAP_HINT);
+    if (!WC_VAR_OK(she))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+
+    /* GET_ID through the SHE API, with and without a challenge */
+    XMEMSET(chal, 0x5a, sizeof(chal));
+    rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_SHE_GetUID(she, uid2, sizeof(uid2), NULL);
+        if (rc == 0 && XMEMCMP(uid2, uid, sizeof(uid2)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+        if (rc == 0 && ret == 0) {
+            XMEMSET(uid2, 0, sizeof(uid2));
+            rc = wc_SHE_GetUID(she, uid2, sizeof(uid2), chal);
+        }
+        if (rc == 0 && ret == 0 && XMEMCMP(uid2, uid, sizeof(uid2)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+        wc_SHE_Free(she);
+    }
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    if (ret != 0) {
+        WC_FREE_VAR(she, HEAP_HINT);
+        return ret;
+    }
+
+    XMEMSET(key, 0x3c, sizeof(key));
+    rc = wc_Csec_LoadPlainKey(key, sizeof(key));
+    if (rc == 0)
+        rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_SHE_ExportKey(she, m1, sizeof(m1), m2, sizeof(m2), m3,
+            sizeof(m3), e4, sizeof(e4), e5, sizeof(e5), NULL);
+        wc_SHE_Free(she);
+    }
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    /* M1 = UID | ID RAM_KEY | ID SECRET_KEY */
+    else if (XMEMCMP(m1, uid, WC_CSEC_UID_SZ) != 0 ||
+            m1[WC_SHE_M1_KID_OFFSET] != (WC_CSEC_KEY_RAM << 4))
+        ret = WC_TEST_RET_ENC_NC;
+
+    if (ret == 0) {
+        rc = wc_SHE_LoadKey_Verify(HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID,
+            m1, sizeof(m1), m2, sizeof(m2), m3, sizeof(m3),
+            m4, sizeof(m4), m5, sizeof(m5), e4, sizeof(e4), e5, sizeof(e5));
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#ifdef WOLF_PRIVATE_KEY_ID
+    /* Labels are not resolved, so a load by label is refused */
+    if (ret == 0) {
+        rc = wc_SHE_LoadKey_Label("csec", HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID,
+            m1, sizeof(m1), m2, sizeof(m2), m3, sizeof(m3),
+            m4, sizeof(m4), m5, sizeof(m5));
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+    /* A RAM_KEY loaded from M1 to M3 cannot be exported */
+    if (ret == 0) {
+        rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_SHE_ExportKey(she, m1, sizeof(m1), NULL, 0, NULL, 0,
+                NULL, 0, NULL, 0, NULL);
+            wc_SHE_Free(she);
+            if (rc == 0)
+                ret = WC_TEST_RET_ENC_NC;
+        }
+        else {
+            ret = WC_TEST_RET_ENC_EC(rc);
+        }
+    }
+#if !defined(NO_WC_SHE_GETCOUNTER) && !defined(WC_SHE_SW_DEFAULT)
+    /* The counter is not readable on CSEc */
+    if (ret == 0) {
+        rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_SHE_GetCounter(she, &counter, NULL);
+            wc_SHE_Free(she);
+        }
+        if (rc != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+
+    (void)counter;
+    ForceZero(key, sizeof(key));
+    WC_FREE_VAR(she, HEAP_HINT);
+    return ret;
+}
+#endif
+
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t csec_test(void)
+{
+    wc_test_ret_t ret = 0;
+    byte uid[WC_CSEC_UID_SZ];
+
+    WOLFSSL_ENTER("csec_test");
+
+#if !defined(WC_NO_RNG) && !defined(WOLFSSL_NXP_CSEC_NO_RNG)
+    ret = csec_rng_test();
+#endif
+    if (ret == 0)
+        ret = csec_id_test(uid);
+#ifdef CSEC_TEST_AES
+    if (ret == 0)
+        ret = csec_aes_slot_test();
+    if (ret == 0)
+        ret = csec_aes_long_test();
+#endif
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+    if (ret == 0)
+        ret = csec_cmac_slot_test();
+    if (ret == 0)
+        ret = csec_cmac_long_test();
+    if (ret == 0)
+        ret = csec_flash_mac_test();
+#endif
+#ifdef CSEC_TEST_RAM_KEY
+    if (ret == 0)
+        ret = csec_ram_key_test();
+#endif
+#ifdef CSEC_TEST_SHE
+    if (ret == 0)
+        ret = csec_she_ram_test(uid);
+#endif
+
+    return ret;
+}
+#endif /* WOLFSSL_NXP_CSEC */
 
 
 #ifdef WOLF_CRYPTO_CB_KEYSTORE
@@ -95424,14 +97444,14 @@ static wc_test_ret_t pkcs7_signed_no_content_test(byte* cert, word32 certSz,
     }
 
     /* caller content buffer present but zero-length must not let a non-empty
-     * eContent verify: the length mismatch must be refused */
+     * eContent verify: content of size 0 has to be a NULL pointer */
     pkcs7 = wc_PKCS7_New(HEAP_HINT, devId);
     if (pkcs7 == NULL)
         ERROR_OUT(WC_TEST_RET_ENC_ERRNO, out_lbl);
     pkcs7->content   = (byte*)content;
     pkcs7->contentSz = 0;
     ret = wc_PKCS7_VerifySignedData(pkcs7, out, (word32)encSz);
-    if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         ERROR_OUT(WC_TEST_RET_ENC_NC, out_lbl);
     wc_PKCS7_Free(pkcs7);
     pkcs7 = NULL;
@@ -100105,6 +102125,37 @@ static wc_test_ret_t mp_test_div(mp_int* a, mp_int* d, mp_int* r, mp_int* rem,
     if (mp_cmp_d(d, 5) != MP_EQ)
         return WC_TEST_RET_ENC_NC;
     if (mp_cmp(rem, r) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
+
+    /* Top digit cleared by the first subtraction, then a trial quotient digit
+     * one too big: a = 2^DIGIT_BIT * d + 2^(2 * DIGIT_BIT - 1) + 1, where
+     * d = 2^(2 * DIGIT_BIT - 1) + 2. */
+    mp_zero(d);
+    ret = mp_set_bit(d, DIGIT_BIT * 2 - 1);
+    if (ret == MP_OKAY)
+        ret = mp_add_d(d, 2, d);
+    if (ret == MP_OKAY) {
+        mp_zero(a);
+        ret = mp_set_bit(a, DIGIT_BIT * 3 - 1);
+    }
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, DIGIT_BIT * 2 - 1);
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, DIGIT_BIT + 1);
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, 0);
+    if (ret == MP_OKAY)
+        ret = mp_div(a, d, r, rem);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(rem, d) != MP_LT)
+        return WC_TEST_RET_ENC_NC;
+    ret = mp_mul(r, d, r);
+    if (ret == MP_OKAY)
+        ret = mp_add(r, rem, r);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(r, a) != MP_EQ)
         return WC_TEST_RET_ENC_NC;
 
     return 0;
@@ -111869,7 +113920,14 @@ static wc_test_ret_t cryptocb_aes_xts_test(myCryptoDevCtx* myCtx)
     ret = wc_AesXtsEncrypt(xaes, out, msg, sizeof(msg), tweak, sizeof(tweak));
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    if ((myCtx->xtsCount != count + 1) || (XMEMCMP(out, ref, sizeof(ref)) != 0))
+    if (myCtx->xtsCount != count + 1) {
+#ifdef HAVE_FIPS
+        ERROR_OUT(WC_TEST_RET_ENC_EC(WC_NO_ERR_TRACE(FIPS_NOT_ALLOWED_E)), out);
+#else
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#endif
+    }
+    if (XMEMCMP(out, ref, sizeof(ref)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
 
     myCtx->xtsPendingOp = WC_AES_XTS_OP_ONESHOT;
@@ -113426,8 +115484,18 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
     if (ret == 0)
         ret = aes_xts_test();
     #ifdef WOLFSSL_AES_128
-    if (ret == 0)
+    if (ret == 0) {
         ret = cryptocb_aes_xts_test(&myCtx);
+#ifdef HAVE_FIPS
+        /* Currently, FIPS configurations do not allow crypto callback usage --
+         * thus it is an error if cryptocb_aes_xts_test() succeeds in a FIPS
+         * build. */
+        if (WC_TEST_RET_DEC_EC(ret) == WC_NO_ERR_TRACE(FIPS_NOT_ALLOWED_E))
+            ret = 0;
+        else
+            ret = WC_TEST_RET_ENC_EC(FIPS_NOT_ALLOWED_E);
+#endif
+    }
     #endif
     #endif
     #if defined(HAVE_AESCCM) && defined(WOLFSSL_AES_128)
@@ -115746,6 +117814,10 @@ static void print_fiducials(void) {
     printf(" [fiducial line numbers: %d %d %d %d]\n",
            fiducial1, fiducial2, fiducial3, fiducial4);
 }
+
+#ifndef WC_TEST_RET_HAVE_CUSTOM_MACROS
+wc_static_assert(__LINE__ < (1L << WC_TEST_RET_ENC_LINENUM_BITS));
+#endif
 
 #else /* NO_CRYPT_TEST && !WC_TEST_EXPORT_SUBTESTS */
     #ifndef NO_MAIN_DRIVER

@@ -170,6 +170,7 @@ struct PKCS7State {
     wc_HashAlg  hashAlg;
     enum wc_HashType hashType;
     int   cntIdfCnt; /* count of in-definite length in content info */
+    int   stage7EndCnt; /* enclosing indefinite wrappers left at stage 7 */
 
     /* stack variables to store for when returning */
     word32 varOne;
@@ -220,6 +221,9 @@ struct PKCS7State {
     WC_BITFIELD indefContent:1; /* encryptedContent is fragmented */
     WC_BITFIELD certSetOverflow:1; /* certs set exceeds MAX_PKCS7_CERTS */
     WC_BITFIELD hashCopied:1; /* hashCopy holds this message's caller hash */
+    WC_BITFIELD emptyMismatch:1; /* empty eContent with caller content, seen
+                                  * while provisionally degenerate */
+    WC_BITFIELD defEnd:1; /* maxLen is the end of a definite-length item */
 };
 
 
@@ -315,6 +319,9 @@ static void wc_PKCS7_ResetStream(wc_PKCS7* pkcs7)
         pkcs7->stream->certSetOverflow = 0;
         pkcs7->stream->hashCopied   = 0;
         pkcs7->stream->cntIdfCnt    = 0;
+        pkcs7->stream->stage7EndCnt = 0;
+        pkcs7->stream->emptyMismatch = 0;
+        pkcs7->stream->defEnd       = 0;
         pkcs7->stream->currContIdx  = 0;
         pkcs7->stream->currContSz   = 0;
         pkcs7->stream->currContRmnSz= 0;
@@ -3271,11 +3278,7 @@ static int wc_PKCS7_BuildPureSigMessage(wc_PKCS7* pkcs7, const byte* attribs,
         *outAlloc = 1;
     }
     else {
-        /* No signed attributes: the signature is over the eContent directly,
-         * which must be present. ML-DSA and SLH-DSA "pure" Sign/Verify require
-         * a non-NULL message pointer (a zero-length eContent is still passed
-         * by pointer), so a missing eContent with no signed attributes is
-         * rejected here rather than failing later with the same error.
+        /* No signed attributes: signature is over the eContent directly
          *
          * Scope: the eContent is signed verbatim. Unlike the RSA/ECC digest
          * path (wc_PKCS7_SignedDataGetDigest), this does not strip the ASN.1
@@ -3283,11 +3286,18 @@ static int wc_PKCS7_BuildPureSigMessage(wc_PKCS7* pkcs7, const byte* attribs,
          * == 1). Only CMS (OCTET STRING) eContent is supported for the
          * ML-DSA/SLH-DSA no-signed-attributes path; the common RFC 9882 and
          * RFC 9814 case carries signed attributes and is unaffected. */
-        if (pkcs7->content == NULL) {
+        static const byte emptyMsg[1] = { 0 };
+
+        if (pkcs7->content != NULL) {
+            *outMsg   = pkcs7->content;
+            *outMsgSz = pkcs7->contentSz;
+        }
+        else if (pkcs7->contentSz > 0) {
             return BAD_FUNC_ARG;
         }
-        *outMsg = pkcs7->content;
-        *outMsgSz = pkcs7->contentSz;
+        else {
+            *outMsg = (byte*)(wc_ptr_t)emptyMsg;
+        }
     }
 
     return 0;
@@ -6442,8 +6452,9 @@ static int wc_PKCS7_BuildSignedDataDigest(wc_PKCS7* pkcs7, byte* signedAttrib,
             if (hashSz != hashBufSz)
                 return BAD_FUNC_ARG;
         }
-        else if (pkcs7->content == NULL)
+        else if (pkcs7->content == NULL && pkcs7->contentSz > 0) {
             return BAD_FUNC_ARG;
+        }
     }
 
     WC_ALLOC_VAR_EX(digestInfo, byte, MAX_PKCS7_DIGEST_SZ, pkcs7->heap,
@@ -6479,7 +6490,10 @@ static int wc_PKCS7_BuildSignedDataDigest(wc_PKCS7* pkcs7, byte* signedAttrib,
             if (ret == 0)
                 ret = wc_HashFinal(hash, hashType, digest);
         } else {
-            ret = wc_HashUpdate(hash, hashType, pkcs7->content, pkcs7->contentSz);
+            if (pkcs7->contentSz > 0) {
+                ret = wc_HashUpdate(hash, hashType, pkcs7->content,
+                        pkcs7->contentSz);
+            }
             if (ret == 0)
                 ret = wc_HashFinal(hash, hashType, digest);
         }
@@ -7747,6 +7761,41 @@ static void wc_PKCS7_DropVerifyContent(wc_PKCS7* pkcs7, int keepSz)
     pkcs7->contentDynamicSz = 0;
 }
 
+
+/* Tracks where the innermost definite-length item around the SignedData fields
+ * ends. ContentInfo, its [0] content and the SignedData SEQUENCE are each the
+ * last item inside of their parent.
+ *
+ * msg    - message the item was parsed from
+ * idx    - index into msg of the first content octet of the item
+ * length - length parsed for the item, 0 when indefinite
+ * end    - [IN/OUT] index the innermost definite-length item ends at, 0 when
+ *          there is none
+ *
+ * returns 0 on success, ASN_PARSE_E if the item does not fit in its parent */
+static int wc_PKCS7_SignedDataEnd(const byte* msg, word32 idx, int length,
+                                  word32* end)
+{
+    if (length == 0 && msg[idx - 1] == ASN_INDEF_LENGTH) {
+        if (*end != 0) {
+            if (*end < idx + ASN_INDEF_END_SZ) {
+                return ASN_PARSE_E;
+            }
+            *end -= ASN_INDEF_END_SZ;
+        }
+    }
+    else {
+        if (*end != 0 && idx + (word32)length != *end) {
+            WOLFSSL_MSG("PKCS#7 SignedData length does not match the length "
+                        "of what it is inside of");
+            return ASN_PARSE_E;
+        }
+        *end = idx + (word32)length;
+    }
+
+    return 0;
+}
+
 /* Finds the certificates in the message and saves it. By default allows
  * degenerate cases which can have no signer, as long as eContent is omitted
  * or empty.
@@ -7794,15 +7843,21 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     word32 pkiMsgSz = inSz;
 #ifndef NO_PKCS7_STREAM
     word32 stateIdx = 0;
+    word32 avail = 0;
     word32 hashOID = 0;
     enum wc_HashType hashType = WC_HASH_TYPE_NONE;
     byte*   src = NULL;
     word32  srcSz;
 #else
     word32 callerContentSz = 0;
+    byte   contentMismatch = 0; /* eContent does not match caller content */
 #endif
+    int indefEndCnt = 0; /* enclosing indefinite wrappers to terminate */
+    word32 signerInfosEnd = 0; /* end of the signerInfos SET */
+    word32 msgEnd = 0; /* end of the innermost definite-length item, 0 = none */
     byte* callerContent = NULL;
     byte  restoreContent = 1;
+    byte  userContent = 0; /* user supplied content or hash */
     byte* pkiMsg2 = in2;
     word32 pkiMsg2Sz = in2Sz;
     (void)keepContent;
@@ -7861,13 +7916,18 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     }
 #endif
 
-#ifdef ASN_BER_TO_DER
-    if (pkcs7->state == WC_PKCS7_START && pkcs7->der != NULL)
-        wc_PKCS7_FreeDer(pkcs7, hashedFooter);
-#endif
-
     switch (pkcs7->state) {
         case WC_PKCS7_START:
+            /* contentSz of 0 requires a NULL content pointer */
+            if (pkcs7->content != NULL && pkcs7->contentSz == 0) {
+                restoreContent = 0; /* no content saved for cleanup yet */
+                ret = BAD_FUNC_ARG;
+                break;
+            }
+        #ifdef ASN_BER_TO_DER
+            if (pkcs7->der != NULL)
+                wc_PKCS7_FreeDer(pkcs7, hashedFooter);
+        #endif
             /* per-message flag, clear any value left by a previous verify */
             pkcs7->contentIsPkcs7Type = 0;
             wc_PKCS7_DropVerifyContent(pkcs7, hashedFooter);
@@ -7939,29 +7999,11 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkiMsg   = in = pkcs7->der;
                 inSz = pkcs7->derSz = len;
                 idx = 0;
-            #ifdef NO_PKCS7_STREAM
                 pkiMsgSz = len;
-            #else
-                wc_PKCS7_ResetStream(pkcs7);
-                if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
-                                MAX_SEQ_SZ + MAX_VERSION_SZ + MAX_SEQ_SZ +
-                                MAX_LENGTH_SZ + ASN_TAG_SZ + MAX_OID_SZ +
-                                MAX_SEQ_SZ, &pkiMsg, &idx)) != 0) {
-                    break;
-                }
-
-                pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length:
-                                                        inSz;
-
                 totalSz = pkiMsgSz;
                 if (hashedFooter) {
                     totalSz += pkiMsg2Sz + pkcs7->contentSz;
                 }
-
-                if ((ret = wc_PKCS7_SetMaxStream(pkcs7, in, len)) != 0) {
-                    break;
-                }
-            #endif
                 if (GetSequence_ex(pkiMsg, &idx, &length, pkiMsgSz,
                             NO_USER_CHECK) < 0)
                     return ASN_PARSE_E;
@@ -7971,8 +8013,15 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     #else
                 /* the bundle has indefinite length encoding */
                 pkcs7->stream->indefLen = 1;
+                /* the ContentInfo end of contents octets */
+                pkcs7->stream->stage7EndCnt = 1;
 
     #endif /* NO_PKCS7_STREAM */
+            }
+            /* Octets past the end of the ContentInfo are not part of the
+             * message, even when the buffer passed in is larger. */
+            if (ret == 0) {
+                ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
             }
 
             /* Get the contentInfo contentType */
@@ -7995,11 +8044,42 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             if (ret == 0 && GetLength_ex(pkiMsg, &idx, &length, totalSz,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
+            if (ret == 0) {
+                /* only an indefinite length has end of contents octets */
+                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH) {
+                #ifndef NO_PKCS7_STREAM
+                    pkcs7->stream->stage7EndCnt++;
+                #else
+                    indefEndCnt++;
+                #endif
+                }
+                ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
+            }
 
             /* Get the signedData sequence */
             if (ret == 0 && GetSequence_ex(pkiMsg, &idx, &length, totalSz,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
+            if (ret == 0) {
+                /* only an indefinite length has end of contents octets */
+                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH) {
+                #ifndef NO_PKCS7_STREAM
+                    pkcs7->stream->stage7EndCnt++;
+                #else
+                    indefEndCnt++;
+                #endif
+                }
+                ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
+            }
+        #ifndef NO_PKCS7_STREAM
+            /* The SignedData fields end with the innermost definite length,
+             * which can be before the end of the ContentInfo. This also holds
+             * inside of an indefinite-length ContentInfo. */
+            if (ret == 0 && msgEnd != 0) {
+                pkcs7->stream->maxLen = msgEnd;
+                pkcs7->stream->defEnd = 1;
+            }
+        #endif
 
             /* Get the version */
             if (ret == 0 && GetMyVersion(pkiMsg, &idx, &version, pkiMsgSz) < 0)
@@ -8478,6 +8558,20 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkcs7->contentSz = pkcs7->stream->contentSz;
                 pkcs7->content   = pkcs7->contentDynamic;
             }
+            else if (keepContent && pkcs7->stream->contentSz == 0 &&
+                     pkcs7->content != NULL) {
+                /* Empty embedded eContent does not match caller-supplied
+                 * content. */
+                if (!pkcs7->stream->degenerate) {
+                    ret = SIG_VERIFY_E;
+                    break;
+                }
+                /* An empty digestAlgorithms only suggests a bundle without
+                 * signers, which is rejected with PKCS7_NO_SIGNER_E once
+                 * signerInfos is seen to be empty. Checked again there in
+                 * case it is not. */
+                pkcs7->stream->emptyMismatch = 1;
+            }
 
             /* expect data length to be enough to check set and seq of certs,
              * but never request more than the bundle has left. The old code
@@ -8490,14 +8584,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
              * malformed fails there with a real parse error.
              */
             pkcs7->stream->expected = (ASN_TAG_SZ + MAX_LENGTH_SZ) * 2;
-            if (!pkcs7->stream->indefLen) {
+            if (pkcs7->stream->defEnd) {
                 /* cap to what can actually still show up: bytes already
                  * buffered (stream->length) plus whatever the outer
                  * length still allows past totalRd. Matches the same
                  * (maxLen - totalRd) + length expression used at every
-                 * other stage in this function. For indefinite-length
-                 * (BER) bundles maxLen is only a running estimate, so
-                 * this cap does not apply. */
+                 * other stage in this function. Without a definite length
+                 * around the SignedData fields maxLen is only a running
+                 * estimate, so this cap does not apply. */
                 if (pkcs7->stream->totalRd >= pkcs7->stream->maxLen) {
                     if (pkcs7->stream->expected > pkcs7->stream->length) {
                         pkcs7->stream->expected = pkcs7->stream->length;
@@ -8619,13 +8713,20 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 content = pkcs7->content;
                 contentSz = pkcs7->contentSz;
             }
-            else if (pkcs7->content != NULL && !degenerate) {
+            else if (pkcs7->content != NULL) {
                 /* embedded eContent must match caller-supplied content */
                 if (pkcs7->contentSz != (word32)contentSz ||
                     (content != NULL && contentSz > 0 &&
                      XMEMCMP(content, pkcs7->content, (word32)contentSz) != 0)) {
-                    ret = SIG_VERIFY_E;
-                    break;
+                    /* An empty digestAlgorithms only suggests a bundle
+                     * without signers, which is rejected with
+                     * PKCS7_NO_SIGNER_E once signerInfos is seen to be empty.
+                     * Checked again there in case it is not. */
+                    if (!degenerate) {
+                        ret = SIG_VERIFY_E;
+                        break;
+                    }
+                    contentMismatch = 1;
                 }
             }
         #endif /* !NO_PKCS7_STREAM */
@@ -9092,7 +9193,6 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 }
                 if (ret == 0) {
                     idx += (word32)pkcs7->stream->cntIdfCnt * ASN_INDEF_END_SZ;
-                    pkcs7->stream->cntIdfCnt = 0;
                 }
             }
         #endif /* !NO_PKCS7_STREAM */
@@ -9117,26 +9217,89 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 ret = ASN_PARSE_E;
 
         #ifndef NO_PKCS7_STREAM
-            /* claimed signerInfos content must fit in what can still
-             * arrive, or stage 7 stalls on WANT_READ_E forever */
-            if (ret == 0 && !pkcs7->stream->indefLen) {
-                word32 avail;
+            /* Check on octet length to avoid streaming stall in stage 7. */
+            if (ret == 0 && pkcs7->stream->defEnd) {
                 if (pkcs7->stream->length > 0) {
                     avail = pkcs7->stream->length - idx;
                     if (pkcs7->stream->totalRd < pkcs7->stream->maxLen) {
                         avail += pkcs7->stream->maxLen -
                                  pkcs7->stream->totalRd;
                     }
+                    else {
+                        word32 overRd;
+
+                        /* cap on avail bytes to read */
+                        overRd = pkcs7->stream->totalRd - pkcs7->stream->maxLen;
+                        avail = (avail > overRd) ? avail - overRd : 0;
+                    }
                 }
                 else {
-                    word32 used = pkcs7->stream->totalRd +
-                                  (idx - stateIdx);
+                    word32 used;
+
+                    used = pkcs7->stream->totalRd + (idx - stateIdx);
                     avail = (used < pkcs7->stream->maxLen) ?
                             pkcs7->stream->maxLen - used : 0;
                 }
+
                 if ((word32)length > avail) {
                     ret = ASN_PARSE_E;
                 }
+            }
+        #else
+            /* Bound the definite-length signerInfos SET by the end of the
+             * enclosing SignedData. */
+            if (ret == 0 && !hasFooter && msgEnd > 0 &&
+                    !(length == 0 && idx > 0 &&
+                        pkiMsg2[idx - 1] == ASN_INDEF_LENGTH) &&
+                    idx + (word32)length > msgEnd) {
+                ret = ASN_PARSE_E;
+            }
+        #endif
+
+            /* An indefinite-length signerInfos is only accepted when empty. */
+            if (ret == 0 && length == 0 && idx > 0 &&
+                    pkiMsg2[idx - 1] == ASN_INDEF_LENGTH) {
+            #ifndef NO_PKCS7_STREAM
+                if (pkcs7->stream->defEnd && avail < ASN_INDEF_END_SZ) {
+                    /* End of contents octets do not fit in the message. */
+                    ret = BER_INDEF_E;
+                }
+                else if (idx + ASN_INDEF_END_SZ > pkiMsg2Sz) {
+                    /* End of contents octets are outside the current stored
+                     * buffer. Get either WC_PKCS7_WANT_READ_E and rerun or get
+                     * more buffer input and continue parsing on it. */
+                    word32 need = (idx + ASN_INDEF_END_SZ) - stateIdx;
+
+                    pkcs7->stream->expected = need;
+                    localIdx = 0;
+                    ret = wc_PKCS7_AddDataToStream(pkcs7, src, srcSz, need,
+                            &pkiMsg2, &localIdx);
+                    if (ret == 0) {
+                        pkiMsg2Sz = pkcs7->stream->length;
+                    }
+                }
+            #else
+                /* Same bound without streaming. A footer buffer is indexed
+                 * separately from the message, so only checked without one. */
+                if (!hasFooter && msgEnd > 0 &&
+                        idx + ASN_INDEF_END_SZ > msgEnd) {
+                    ret = BER_INDEF_E;
+                }
+            #endif
+                if (ret == 0 && !((idx + 1) < pkiMsg2Sz && pkiMsg2[idx] == 0 &&
+                            pkiMsg2[idx + 1] == 0)) {
+                    WOLFSSL_MSG("PKCS#7 indefinite-length signerInfos SET with "
+                                "content is not supported");
+                    ret = BER_INDEF_E;
+                }
+                else if (ret == 0) {
+                    /* advance past the BER closing octets */
+                    idx += ASN_INDEF_END_SZ;
+                }
+            }
+        #ifndef NO_PKCS7_STREAM
+            if (ret == 0) {
+                pkcs7->stream->cntIdfCnt = 0;
             }
         #endif
 
@@ -9149,11 +9312,36 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             #ifndef NO_PKCS7_STREAM
                 pkcs7->stream->degenerate = (degenerate != 0);
                 certSetOverflow = pkcs7->stream->certSetOverflow;
+                /* There is a signer after all, so the empty eContent does
+                 * not match the content from the caller. */
+                if (!degenerate && pkcs7->stream->emptyMismatch) {
+                    ret = SIG_VERIFY_E;
+                }
+            #else
+                /* There is a signer after all, so the eContent has to match
+                 * the content from the caller. */
+                if (!degenerate && contentMismatch) {
+                    ret = SIG_VERIFY_E;
+                }
             #endif
             }
 
             /* RFC 5652 5.2: a SignedData without signers must omit eContent */
-            if (ret == 0 && degenerate == 1 && hasEContent == 1) {
+        #ifndef NO_PKCS7_STREAM
+            if ((pkcs7->stream->callerContent != NULL &&
+                        pkcs7->stream->callerContentSz > 0) ||
+                    pkcs7->stream->hashCopySz > 0) {
+                userContent = 1;
+            }
+        #else
+            if ((callerContent != NULL && callerContentSz > 0) ||
+                    (hashBuf != NULL && hashSz > 0)) {
+                userContent = 1;
+            }
+        #endif
+
+            if (ret == 0 && degenerate == 1 &&
+                    (hasEContent == 1 || userContent == 1)) {
                 WOLFSSL_MSG("PKCS#7 SignedData has content but no signer");
                 ret = PKCS7_NO_SIGNER_E;
             }
@@ -9194,8 +9382,9 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             /* In case of indefinite length used in the bundle, terminating
              * zero's should exist at the end of the bundle.
              */
-            if (pkcs7->stream->indefLen == 1) {
-                pkcs7->stream->expected = (word32)length + 3 * ASN_INDEF_END_SZ;
+            if (pkcs7->stream->stage7EndCnt > 0) {
+                pkcs7->stream->expected = (word32)length +
+                    (word32)pkcs7->stream->stage7EndCnt * ASN_INDEF_END_SZ;
             }
             else  {
                 pkcs7->stream->expected = (word32)length;
@@ -9231,6 +9420,9 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             content   = pkcs7->stream->content;
             contentSz = (int)pkcs7->stream->contentSz;
         #endif
+
+            /* note where the signerInfos SET ends (first signer only) */
+            signerInfosEnd = idx + (word32)length;
 
             ret = wc_PKCS7_ParseSignerInfo(pkcs7, pkiMsg2, pkiMsg2Sz, &idx,
                     degenerate, &signedAttrib, &signedAttribSz);
@@ -9304,23 +9496,28 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             }
 
         #ifndef NO_PKCS7_STREAM
-            /* make sure that terminating zero's follow */
+            indefEndCnt = pkcs7->stream->stage7EndCnt;
+        #endif
+            /* make sure that terminating zero's follow the signerInfos set */
             if ((ret == WC_NO_ERR_TRACE(PKCS7_SIGNEEDS_CHECK) || ret >= 0) &&
-                    pkcs7->stream->indefLen == 1) {
-                if (idx + (3 * ASN_INDEF_END_SZ) > pkiMsg2Sz) {
+                    indefEndCnt > 0) {
+                word32 endSz = (word32)indefEndCnt * ASN_INDEF_END_SZ;
+                if (idx > signerInfosEnd) {
+                    ret = ASN_PARSE_E;
+                }
+                else if (signerInfosEnd + endSz > pkiMsg2Sz) {
                     ret = ASN_PARSE_E;
                 }
                 else {
                     word32 i;
-                    for (i = 0; i < 3 * ASN_INDEF_END_SZ; i++) {
-                        if (pkiMsg2[idx + i] != 0) {
+                    for (i = 0; i < endSz; i++) {
+                        if (pkiMsg2[signerInfosEnd + i] != 0) {
                             ret = ASN_PARSE_E;
                             break;
                         }
                     }
                 }
             }
-        #endif /* NO_PKCS7_STREAM */
 
             if (ret < 0)
                 break;
@@ -11993,6 +12190,7 @@ static int wc_PKCS7_PwriKek_KeyUnWrap(wc_PKCS7* pkcs7, const byte* kek,
     fail |= ctMaskNotEq((int)(outTmp[3] ^ outTmp[6]), 0xFF);
     /* verify length */
     fail |= ctMaskGT(cekLen, (int)outSz);
+    fail |= ctMaskEq(cekLen, 0);
 
     if (fail) {
         ForceZero(outTmp, inSz);
@@ -12978,30 +13176,20 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
 }
 
 #ifndef NO_RSA
-#if !defined(NO_HMAC) && !defined(NO_SHA256)
 /* Bleichenbacher padding-oracle mitigation for PKCS#7/CMS KTRI: produce a
- * WC_SHA256_DIGEST_SIZE-byte pseudo-random CEK derived from a fresh
- * random seed and the encrypted-key ciphertext. The output is random per
- * call (driven by the RNG seed); deriving via HMAC of the ciphertext
- * simply gives the same value within one call regardless of where it is
- * referenced. Called unconditionally so the work is in the timing path
- * regardless of RSA padding validity. */
-static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, const byte* encryptedKey,
-                                word32 encryptedKeySz, byte* out)
+ * MAX_CONTENT_KEY_LEN-byte random CEK to substitute for the real one when
+ * the RSA unwrap fails. Called unconditionally so the work is in the timing
+ * path regardless of RSA padding validity. */
+static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, byte* out)
 {
     int ret;
-    byte seed[WC_SHA256_DIGEST_SIZE];
     WC_RNG* rng = NULL;
     int ownRng = 0;
     WC_DECLARE_VAR(localRng, WC_RNG, 1, pkcs7->heap);
-    WC_DECLARE_VAR(hmac, Hmac, 1, pkcs7->heap);
 
-    if (pkcs7 == NULL || encryptedKey == NULL || out == NULL) {
+    if (pkcs7 == NULL || out == NULL) {
         return BAD_FUNC_ARG;
     }
-
-    WC_ALLOC_VAR_EX(hmac, Hmac, 1, pkcs7->heap, DYNAMIC_TYPE_HMAC,
-                    return MEMORY_E);
 
     /* Prefer a caller-provided RNG to avoid paying a DRBG init/reseed cost
      * on every decrypt (and to keep the timing envelope flatter on FIPS /
@@ -13012,58 +13200,25 @@ static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, const byte* encryptedKey,
     }
     else {
         WC_ALLOC_VAR_EX(localRng, WC_RNG, 1, pkcs7->heap, DYNAMIC_TYPE_RNG,
-                        WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
                         return MEMORY_E);
         ret = wc_InitRng_ex(localRng, pkcs7->heap, pkcs7->devId);
         if (ret != 0) {
             WC_FREE_VAR_EX(localRng, pkcs7->heap, DYNAMIC_TYPE_RNG);
-            WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
             return ret;
         }
         rng = localRng;
         ownRng = 1;
     }
 
-    ret = wc_RNG_GenerateBlock(rng, seed, (word32)sizeof(seed));
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-    /* seed will be used as an HMAC key to derive the fallback CEK. Register
-     * it immediately after generation; both exits below ForceZero+Check it. */
-    wc_MemZero_Add("wc_PKCS7_KtriFakeCEK seed", seed, sizeof(seed));
-#endif
+    ret = wc_RNG_GenerateBlock(rng, out, MAX_CONTENT_KEY_LEN);
 
     if (ownRng) {
         wc_FreeRng(localRng);
         WC_FREE_VAR_EX(localRng, pkcs7->heap, DYNAMIC_TYPE_RNG);
     }
 
-    if (ret != 0) {
-        ForceZero(seed, sizeof(seed));
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-        wc_MemZero_Check(seed, sizeof(seed));
-#endif
-        WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
-        return ret;
-    }
-
-    ret = wc_HmacInit(hmac, pkcs7->heap, pkcs7->devId);
-    if (ret == 0) {
-        ret = wc_HmacSetKey(hmac, WC_SHA256, seed, (word32)sizeof(seed));
-        if (ret == 0) {
-            ret = wc_HmacUpdate(hmac, encryptedKey, encryptedKeySz);
-        }
-        if (ret == 0) {
-            ret = wc_HmacFinal(hmac, out);
-        }
-        wc_HmacFree(hmac);
-    }
-    ForceZero(seed, sizeof(seed));
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-    wc_MemZero_Check(seed, sizeof(seed));
-#endif
-    WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
     return ret;
 }
-#endif /* !NO_HMAC && !NO_SHA256 */
 
 /* decode KeyTransRecipientInfo (ktri), return 0 on success, <0 on error */
 static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
@@ -13322,6 +13477,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                                           DYNAMIC_TYPE_WOLF_BIGINT);
             if (encryptedKey == NULL)
                 return MEMORY_E;
+            XMEMSET(encryptedKey, 0, (word32)encryptedKeySz);
 
             if (*recipFound == 1)
                 XMEMCPY(encryptedKey, &pkiMsg[*idx], (word32)encryptedKeySz);
@@ -13409,6 +13565,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                             WOLFSSL_ERROR_VERBOSE(MEMORY_E);
                             return MEMORY_E;
                         }
+                        XMEMSET(outKey, 0, outKeySz);
 
                         keySz = wc_RsaPrivateDecrypt_ex(encryptedKey,
                                     (word32)encryptedKeySz, outKey, outKeySz,
@@ -13428,7 +13585,6 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             }
             wc_FreeRsaKey(privKey);
 
-        #if !defined(NO_HMAC) && !defined(NO_SHA256)
             {
                 /* Bleichenbacher padding-oracle mitigation: always compute
                  * a pseudo-random fallback CEK so timing and error
@@ -13436,7 +13592,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                  * unwrap failure we substitute the fallback and let
                  * content decryption fail indistinguishably from "unwrap
                  * succeeded but CEK is wrong". */
-                byte fakeKey[WC_SHA256_DIGEST_SIZE];
+                byte fakeKey[MAX_CONTENT_KEY_LEN];
                 int  fakeRet;
             #ifdef WOLFSSL_CHECK_MEM_ZERO
                 /* Register fakeKey from declaration (baseline-zeroed so it is
@@ -13446,12 +13602,10 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 wc_MemZero_Add("wc_PKCS7_DecryptKtri fakeKey", fakeKey,
                                sizeof(fakeKey));
             #endif
-                fakeRet = wc_PKCS7_KtriFakeCEK(pkcs7, encryptedKey,
-                                               (word32)encryptedKeySz,
-                                               fakeKey);
+                fakeRet = wc_PKCS7_KtriFakeCEK(pkcs7, fakeKey);
 
                 if (fakeRet != 0) {
-                    /* Fallback generation failed (e.g. RNG/HMAC error).
+                    /* Fallback generation failed (e.g. RNG error).
                      * Return the fallback-generation status, which does
                      * not depend on RSA padding validity, rather than the
                      * RSA status which would re-open the oracle. */
@@ -13489,7 +13643,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                     word32 i;
                     byte   useFake;
                     int    realLen = keySz;
-                    byte   realPad[WC_SHA256_DIGEST_SIZE];
+                    byte   realPad[MAX_CONTENT_KEY_LEN];
 
                     XMEMSET(realPad, 0, sizeof(realPad));
                 #ifdef WOLFSSL_CHECK_MEM_ZERO
@@ -13498,43 +13652,53 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                     wc_MemZero_Add("wc_PKCS7_DecryptKtri realPad", realPad,
                                    sizeof(realPad));
                 #endif
-                    /* Constant-time copy: avoid data-dependent branches
-                     * that could leak whether RSA padding was valid.
-                     * When outKey is NULL (inline RSA failure), use
-                     * encryptedKey as a safe readable source; the mask
-                     * will zero out all bytes anyway.  Both encryptedKey
-                     * and outKey (when non-NULL) are at least
-                     * sizeof(realPad) bytes for any RSA key size.
-                     *
-                     * Use constant-time pointer selection to avoid
-                     * branching on outKey nullity, which would leak
-                     * whether RSA PKCS#1 v1.5 padding was valid. */
+                    /* Load the real (padded) CEK into realPad with a
+                     * constant-time gather over the whole RSA output buffer,
+                     * so the memory accessed does not depend on RSA padding
+                     * validity. The location of the key inside the buffer
+                     * depends on who did the RSA operation: the software
+                     * inline un-pad leaves it right-aligned at the end of
+                     * encryptedKey, while hardware / crypto callback paths
+                     * (SE050, WOLF_CRYPTO_CB_RSA_PAD) and OAEP place it at
+                     * offset 0. Take the offset from outKey rather than
+                     * assuming a layout. */
                     {
-                        byte haveSrc = ctMaskGTE(realLen, 1);
-                        const byte* srcTbl[2];
-                        const byte* src;
-                        word32 j = 0;
-                        word32 safeJ = 0;
+                        byte        haveSrc  = ctMaskGTE(realLen, 1);
+                        const byte* src      = encryptedKey;
+                        word32      srcSz    = (word32)encryptedKeySz;
+                        word32      startOff = 0;
+                        word32      j, k;
 
-                        /* Select source without integer pointer synthesis.
-                         * Some safety-oriented compilers (e.g. Fil-C) treat
-                         * int-to-pointer reconstruction as a null-object
-                         * pointer on dereference. */
-                        srcTbl[0] = encryptedKey;
-                        srcTbl[1] = outKey;
-                        src = srcTbl[haveSrc & 1];
+                    #ifndef WC_NO_RSA_OAEP
+                        if (encOID == RSAESOAEPk) {
+                            /* OAEP decrypts into a dedicated buffer with the
+                             * key at offset 0. */
+                            src   = outKey;
+                            srcSz = outKeySz;
+                        }
+                        else
+                    #endif
+                        {
+                            /* Inline PKCS#1 v1.5: outKey points into
+                             * encryptedKey on success. On failure it may be
+                             * NULL or stale, mask the offset to 0 without
+                             * branching on padding validity. */
+                            startOff = ctMaskSelWord32(haveSrc,
+                                (word32)((wc_ptr_t)outKey -
+                                         (wc_ptr_t)encryptedKey), 0);
+                        }
 
-                        /* safeJ is clamped to max(0, realLen-1): it
-                         * only advances while the next index would
-                         * still be inside realLen, so src[safeJ] is
-                         * always in bounds.  Bytes at j >= realLen are
-                         * masked to zero by inBounds anyway. */
-                        for (j = 0; j < (word32)sizeof(realPad); j++) {
-                            byte inBounds = ctMaskLT((int)j, realLen);
-                            byte advance = ctMaskLT((int)(safeJ + 1),
-                                                    realLen);
-                            realPad[j] = src[safeJ] & haveSrc & inBounds;
-                            safeJ += (word32)(advance & 1);
+                        /* realPad[k] = src[startOff + k]. Indices outside
+                         * of the buffer never match and are left as zero. */
+                        for (k = 0; k < (word32)sizeof(realPad); k++) {
+                            byte   acc      = 0;
+                            byte   inBounds = ctMaskLT((int)k, realLen);
+                            word32 want     = startOff + k;
+
+                            for (j = 0; j < srcSz; j++) {
+                                acc |= src[j] & ctMaskEq((int)j, (int)want);
+                            }
+                            realPad[k] = acc & haveSrc & inBounds;
                         }
                     }
                     useFake = ctMaskLT(realLen, 1); /* 0xFF if realLen<=0 */
@@ -13563,35 +13727,6 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                  * plaintext CEK after the unwrap. Zero it before free. */
                 ForceZero(encryptedKey, (word32)encryptedKeySz);
             }
-        #else /* NO_HMAC || NO_SHA256: mitigation unavailable */
-            #if !defined(WOLFSSL_NO_KTRI_ORACLE_WARNING)
-                #warning "PKCS7 KTRI Bleichenbacher mitigation requires HMAC " \
-                    "and SHA256; build without them leaves the RSA unwrap " \
-                    "error path observable to callers. " \
-                    "Define WOLFSSL_NO_KTRI_ORACLE_WARNING to silence."
-            #endif
-
-            if (keySz <= 0 || outKey == NULL) {
-                ForceZero(encryptedKey, (word32)encryptedKeySz);
-                XFREE(encryptedKey, pkcs7->heap, DYNAMIC_TYPE_WOLF_BIGINT);
-                WC_FREE_VAR_EX(privKey, pkcs7->heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
-            #ifndef WC_NO_RSA_OAEP
-                if (encOID == RSAESOAEPk) {
-                    if (outKey) {
-                        ForceZero(outKey, outKeySz);
-                        XFREE(outKey, pkcs7->heap, DYNAMIC_TYPE_TMP_BUFFER);
-                    }
-                }
-            #endif
-                return keySz;
-            }
-            else {
-                *decryptedKeySz = (word32)keySz;
-                XMEMCPY(decryptedKey, outKey, (word32)keySz);
-                ForceZero(encryptedKey, (word32)encryptedKeySz);
-            }
-        #endif /* !NO_HMAC && !NO_SHA256 */
 
             XFREE(encryptedKey, pkcs7->heap, DYNAMIC_TYPE_WOLF_BIGINT);
             WC_FREE_VAR_EX(privKey, pkcs7->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -14495,6 +14630,7 @@ static int wc_PKCS7_DecryptPwri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 
             XMEMCPY(decryptedKey, cek, cekSz);
             *decryptedKeySz = cekSz;
+            pkcs7->pwriCekSz = cekSz;
 
             XFREE(salt, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
             ForceZero(kek, (word32)kekKeySz);
@@ -15651,6 +15787,7 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             wc_MemZero_Add("wc_PKCS7 decryptedKey", decryptedKey,
                             MAX_ENCRYPTED_KEY_SZ);
         #endif
+            pkcs7->pwriCekSz = 0;
             wc_PKCS7_ChangeState(pkcs7, WC_PKCS7_ENV_2);
             tmpIdx = idx;
             recipientSetSz = (word32)ret;
@@ -15829,6 +15966,11 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             blockKeySz = wc_PKCS7_GetOIDKeySize((int)encOID);
             if (ret == 0 && blockKeySz < 0) {
                 ret = blockKeySz;
+            }
+            /* The PWRI CEK length byte is not authenticated. */
+            if (ret == 0 && pkcs7->pwriCekSz != 0 &&
+                    pkcs7->pwriCekSz != (word32)blockKeySz) {
+                ret = BAD_FUNC_ARG;
             }
 
             expBlockSz = wc_PKCS7_GetOIDBlockSize((int)encOID);
@@ -17156,6 +17298,7 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             pkcs7->stream->key = decryptedKey;
         #endif
             XMEMSET(decryptedKey, 0, MAX_ENCRYPTED_KEY_SZ);
+            pkcs7->pwriCekSz = 0;
             FALL_THROUGH;
 
         case WC_PKCS7_DECRYPT_KTRI:
@@ -17305,6 +17448,11 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                 if (blockKeySz < 0) {
                     ret = blockKeySz;
                 }
+            }
+            /* The PWRI CEK length byte is not authenticated. */
+            if (ret == 0 && pkcs7->pwriCekSz != 0 &&
+                    pkcs7->pwriCekSz != (word32)blockKeySz) {
+                ret = BAD_FUNC_ARG;
             }
 
             if (ret == 0) {

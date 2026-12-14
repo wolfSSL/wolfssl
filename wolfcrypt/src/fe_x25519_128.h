@@ -24,6 +24,17 @@
  *   ruby ./x25519/fe_x25519_128_gen.rb > ../wolfssl/wolfcrypt/src/fe_x25519_128.h
  */
 
+/* Hide a secret-derived mask from the optimizer so that masked selection is
+ * not converted into a conditional branch or conditional loads/stores (seen
+ * with GCC on PPC, PPC64, m68k, SH-4, RISC-V 64 and s390x).
+ *
+ * This copy of the definitions is here for FIPS bundles that replace
+ * fe_operations.h but not fe_x25519_128.h.
+ */
+#ifndef FE_CT_BARRIER
+    #define FE_CT_BARRIER(v) WC_BARRIER_DATA(&(v))
+#endif
+
 void fe_init(void)
 {
 }

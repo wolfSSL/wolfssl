@@ -558,6 +558,9 @@ int wc_MlKemKey_Init(MlKemKey* key, int type, void* heap, int devId)
     #ifdef WC_MLKEM_NONBLOCK
         key->nb = NULL;
     #endif
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        XMEMSET(&key->asyncDev, 0, sizeof(key->asyncDev));
+    #endif
 
     #ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
         key->priv = NULL;
@@ -581,6 +584,13 @@ int wc_MlKemKey_Init(MlKemKey* key, int type, void* heap, int devId)
     if (ret == 0) {
         mlkem_init();
     }
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_MLKEM) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_MLKEM_NONBLOCK)
+    if (ret == 0) {
+        ret = wolfAsync_DevCtxInit(&key->asyncDev, WOLFSSL_ASYNC_MARKER_MLKEM,
+            heap, devId);
+    }
+#endif
 
     (void)devId;
 
@@ -734,6 +744,10 @@ int wc_MlKemKey_Free(MlKemKey* key)
         /* An operation abandoned mid-flight must not leak its scratch. */
         mlkemkey_nb_release(key);
         key->nb = NULL;
+#endif
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_MLKEM) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_MLKEM_NONBLOCK)
+        wolfAsync_DevCtxFree(&key->asyncDev, WOLFSSL_ASYNC_MARKER_MLKEM);
 #endif
 #ifdef WOLF_CRYPTO_CB
         /* Mark the key as having no device so a second free does not call
@@ -962,6 +976,20 @@ int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng)
         ret = NO_VALID_DEVID;
     }
 #endif
+#endif
+
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_MLKEM) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_MLKEM_NONBLOCK) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+    if ((ret == 0) && (key->asyncDev.marker == WOLFSSL_ASYNC_MARKER_MLKEM) &&
+            (key->nb != NULL)) {
+        if (wc_AsyncSwInit(&key->asyncDev, ASYNC_SW_MLKEM_MAKE)) {
+            WC_ASYNC_SW* sw = &key->asyncDev.sw;
+            sw->mlkemMake.key = key;
+            sw->mlkemMake.rng = rng;
+            return WC_PENDING_E;
+        }
+    }
 #endif
 
     if (ret == 0) {
@@ -1285,16 +1313,12 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
     }
     if (ret == 0) {
 #ifndef WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM
-        /* Generate noise using PRF.
+        /* Generate noise using PRF and the matrix A.
          * Alg 13: Steps 8-15: generate s and e
-         */
-        ret = mlkem_get_noise(&key->prf, k, s, e, NULL, sigma);
-    }
-    if (ret == 0) {
-        /* Generate the matrix A.
          * Alg 13: Steps 3-7
          */
-        ret = mlkem_gen_matrix(&key->prf, a, k, rho, 0);
+        ret = mlkem_gen_noise_matrix(&key->prf, s, e, NULL, sigma, a, k, rho,
+            0);
     }
     if (ret == 0) {
         /* Generate key pair from random data.
@@ -1645,12 +1669,18 @@ int wc_MlKemKey_SharedSecretSize(MlKemKey* key, word32* len)
  * @param  [in]      cmp   Cipher text to compare against. May be NULL.
  * @param  [out]     fail  Set to 0 on a match and -1 on a mismatch, once every
  *                         block is compared. Only used when cmp is not NULL.
+ * @param  [in]      jct   Cipher text to derive J(z || c) from. May be NULL.
+ * @param  [in]      jctSz Length of jct in bytes.
+ * @param  [out]     jss   J(z || c) when it was derived with the matrix.
+ * @param  [out]     jSet  Set to 1 when jss was written. Not NULL when jct is
+ *                         not NULL.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when cmp is not NULL and comparing is not compiled in.
  * @return  NOT_COMPILED_IN when key type is not supported.
  */
 static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
-    const byte* cmp, int* fail)
+    const byte* cmp, int* fail, const byte* jct, word32 jctSz, byte* jss,
+    int* jSet)
 {
     int ret = 0;
     sword16* a = NULL;
@@ -1742,6 +1772,18 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
         ret = BAD_FUNC_ARG;
     }
 #endif
+#ifdef WOLFSSL_MLKEM_CACHE_A
+    /* The noise and matrix are generated apart around the cached matrix. */
+    jct = NULL;
+#endif
+#if defined(WOLFSSL_NO_ML_KEM) || defined(WOLFSSL_MLKEM_NO_DECAPSULATE) || \
+    defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM)
+    /* J(z || c) is only derived here for ML-KEM decapsulation. */
+    (void)jct;
+    (void)jctSz;
+    (void)jss;
+    (void)jSet;
+#endif
 
 #ifndef WOLFSSL_NO_MALLOC
     if (ret == 0) {
@@ -1795,10 +1837,12 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
         ret = mlkem_prf_reset(&key->prf);
     }
     if (ret == 0) {
+    #ifdef WOLFSSL_MLKEM_CACHE_A
         /* Generate noise using PRF.
          * Steps 9-17: generate y, e_1, e_2
-         */
+         * Without the cached matrix, it is generated with the matrix. */
         ret = mlkem_get_noise(&key->prf, (int)k, y, e1, e2, r);
+    #endif
     }
     #ifdef WOLFSSL_MLKEM_CACHE_A
     if ((ret == 0) && ((key->flags & MLKEM_FLAG_A_SET) == 0)) {
@@ -1826,10 +1870,33 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
     }
     else
     #endif /* WOLFSSL_MLKEM_CACHE_A */
+#if !defined(WOLFSSL_NO_ML_KEM) && !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+    if ((ret == 0) && (jct != NULL)) {
+        /* Generate the noise and transposed matrix, and derive J(z || c)
+         * with them.
+         *   Steps 9-17: generate y, e_1, e_2
+         *   Step 4-8: generate matrix A_hat
+         *   FIPS 203, Algorithm 18, Step 7: K_bar <- J(z || c) */
+        ret = mlkem_gen_noise_matrix_derive_secret(&key->prf, y, e1, e2, r,
+            a, (int)k, key->pubSeed, 1, key->z, jct, jctSz, jss);
+        if (ret == 0) {
+            *jSet = 1;
+        }
+    }
+    else
+#endif
     if (ret == 0) {
+    #ifndef WOLFSSL_MLKEM_CACHE_A
+        /* Generate the noise and transposed matrix.
+         *   Steps 9-17: generate y, e_1, e_2
+         *   Step 4-8: generate matrix A_hat */
+        ret = mlkem_gen_noise_matrix(&key->prf, y, e1, e2, r, a, (int)k,
+            key->pubSeed, 1);
+    #else
         /* Generate the transposed matrix.
          *   Step 4-8: generate matrix A_hat */
         ret = mlkem_gen_matrix(&key->prf, a, (int)k, key->pubSeed, 1);
+    #endif
     }
     if (ret == 0) {
         /* Assign remaining allocated dynamic memory to pointers.
@@ -2156,6 +2223,22 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct, unsigned char* ss,
         ret = BAD_STATE_E;
     }
 
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_MLKEM) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_MLKEM_NONBLOCK) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+    if ((ret == 0) && (key->asyncDev.marker == WOLFSSL_ASYNC_MARKER_MLKEM) &&
+            (key->nb != NULL)) {
+        if (wc_AsyncSwInit(&key->asyncDev, ASYNC_SW_MLKEM_ENCAP)) {
+            WC_ASYNC_SW* sw = &key->asyncDev.sw;
+            sw->mlkemEncap.key = key;
+            sw->mlkemEncap.ct = ct;
+            sw->mlkemEncap.ss = ss;
+            sw->mlkemEncap.rng = rng;
+            return WC_PENDING_E;
+        }
+    }
+#endif
+
     if (ret == 0) {
 #ifdef WC_MLKEM_NONBLOCK
         if ((key->nb != NULL) && (key->nb->op == MLKEM_NB_OP_ENCAP) &&
@@ -2384,7 +2467,7 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
 #ifdef WOLFSSL_MLKEM_KYBER
         {
             ret = mlkemkey_encapsulate(key, msg, kr + WC_ML_KEM_SYM_SZ, ct,
-                NULL, NULL);
+                NULL, NULL, NULL, 0, NULL, NULL);
         }
 #endif
 #if defined(WOLFSSL_MLKEM_KYBER) && !defined(WOLFSSL_NO_ML_KEM)
@@ -2394,7 +2477,7 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
         {
             /* Step 2: c <- K-PKE.Encrypt(ek,m,r) */
             ret = mlkemkey_encapsulate(key, rand, kr + WC_ML_KEM_SYM_SZ, ct,
-                NULL, NULL);
+                NULL, NULL, NULL, 0, NULL, NULL);
         }
 #endif
     }
@@ -2709,6 +2792,9 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
     unsigned int i = 0;
     int fail = -1; /* mismatch until mlkem_cmp() says otherwise */
 #ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
+    /* J(z || c) when derived alongside the matrix of the re-encryption. */
+    byte jss[WC_ML_KEM_SS_SZ];
+    int jSet = 0;
 #if defined(WOLFSSL_SMALL_STACK) || \
     (!defined(USE_INTEL_SPEEDUP) && !defined(WOLFSSL_NO_MALLOC))
     byte* cmp = NULL;
@@ -2796,6 +2882,21 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
     if ((ret == 0) && ((key->flags & MLKEM_FLAG_PUB_SET) == 0)) {
         ret = BAD_STATE_E;
     }
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_MLKEM) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_MLKEM_NONBLOCK) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+    if ((ret == 0) && (key->asyncDev.marker == WOLFSSL_ASYNC_MARKER_MLKEM) &&
+            (key->nb != NULL)) {
+        if (wc_AsyncSwInit(&key->asyncDev, ASYNC_SW_MLKEM_DECAP)) {
+            WC_ASYNC_SW* sw = &key->asyncDev.sw;
+            sw->mlkemDecap.key = key;
+            sw->mlkemDecap.ss = ss;
+            sw->mlkemDecap.ct = ct;
+            sw->mlkemDecap.ctLen = len;
+            return WC_PENDING_E;
+        }
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB_ONLY_MLKEM
     if (ret == 0) {
@@ -2900,11 +3001,26 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
         /* Encapsulate the message. Non-blocking, this yields per row and the
          * compare completes on the call that finishes it. */
 #ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
+        /* ML-KEM derives J(z || c) with the matrix, when it can. */
+        const byte* jct = ct;
+    #ifdef WOLFSSL_MLKEM_KYBER
+        if (key->type & MLKEM_KYBER) {
+            jct = NULL;
+        }
+    #endif
+    #ifdef WOLFSSL_NO_ML_KEM
+        jct = NULL;
+    #endif
+    #ifdef WC_MLKEM_NONBLOCK
+        if (key->nb != NULL) {
+            jct = NULL;
+        }
+    #endif
         ret = mlkemkey_encapsulate(key, msg, kr + WC_ML_KEM_SYM_SZ, cmp, NULL,
-            NULL);
+            NULL, jct, ctSz, jss, &jSet);
 #else
         ret = mlkemkey_encapsulate(key, msg, kr + WC_ML_KEM_SYM_SZ, NULL, ct,
-            &fail);
+            &fail, NULL, 0, NULL, NULL);
 #endif
     }
 #ifdef WC_MLKEM_NONBLOCK
@@ -2950,7 +3066,15 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
 #endif
 #ifndef WOLFSSL_NO_ML_KEM
         {
-            ret = mlkem_derive_secret(&key->prf, key->z, ct, ctSz, msg);
+        #ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
+            if (jSet) {
+                XMEMCPY(msg, jss, WC_ML_KEM_SS_SZ);
+            }
+            else
+        #endif
+            {
+                ret = mlkem_derive_secret(&key->prf, key->z, ct, ctSz, msg);
+            }
             if (ret == 0) {
                /* Set secret to kr or fake secret on comparison failure. */
                for (i = 0; i < WC_ML_KEM_SYM_SZ; i++) {
@@ -2988,6 +3112,9 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
 
     ForceZero(msg, sizeof(msg));
     ForceZero(kr, sizeof(kr));
+#ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
+    ForceZero(jss, sizeof(jss));
+#endif
     /* The implicit-rejection flag is destroyed too (FIPS 203 6.3). */
     ForceZero(&fail, sizeof(fail));
 #ifdef WOLFSSL_CHECK_MEM_ZERO

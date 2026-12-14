@@ -29,6 +29,10 @@
 #include <wolfssl/wolfcrypt/random.h>
 #include <wolfssl/wolfcrypt/rsa.h>
 
+#ifdef WOLFSSL_HAVE_MLKEM
+    #include <wolfssl/wolfcrypt/wc_mlkem.h>
+#endif
+
 /* A lone "." dNSName constraint base covers every DNS name, except with
  * OPENSSL_COMPATIBLE_DEFAULTS where it matches no name. */
 #ifdef OPENSSL_COMPATIBLE_DEFAULTS
@@ -2065,6 +2069,35 @@ int test_wolfssl_local_MatchUriNameConstraint(void)
     ExpectIntEQ(uriNC("https://www.ex_ample.com/",    ".ex_ample.com"), 1);
     ExpectIntEQ(uriNC("https://h~st.example.com/",    ".example.com"), 1);
     ExpectIntEQ(uriNC("https://h%7Est.example.com/",  ".example.com"), 1);
+    /* Every possible escaped octet in a DNS label. Check both the subtree
+     * match and the normalized exact host for all RFC 3986 unreserved bytes. */
+    {
+        static const char hex[] = "0123456789ABCDEF";
+        static const char unreserved[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+        char uri[] = "https://x%00y.example/";
+        char host[] = "x?y.example";
+        unsigned int octet;
+
+        for (octet = 0; octet < 256; octet++) {
+            size_t i;
+            int allowed = 0;
+            for (i = 0; i < sizeof(unreserved) - 1; i++) {
+                if (octet == (unsigned char)unreserved[i]) {
+                    allowed = 1;
+                    break;
+                }
+            }
+            uri[10] = hex[octet >> 4];
+            uri[11] = hex[octet & 15];
+            ExpectIntEQ(uriNC(uri, ".example"), allowed);
+            if (allowed) {
+                host[1] = (char)octet;
+                ExpectIntEQ(uriNC(uri, host), 1);
+            }
+        }
+    }
+
     /* An encoded host is limited to URI_HOST_MAX_SZ. */
     XMEMCPY(longUri, "https://%61", 11);
     XMEMSET(longUri + 11, 'a', 246);
@@ -2517,8 +2550,8 @@ int test_DecodeAltNames_dup_hw_module_name(void)
     /* A single HardwareModuleName is decoded into hwType/hwSerialNum. */
     isUnknown = 0;
     wc_InitDecodedCert(&cert, oneHwName, (word32)sizeof(oneHwName), NULL);
-    ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
-        ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(oneHwName,
+        (word32)sizeof(oneHwName), ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
     ExpectNotNull(cert.hwType);
     ExpectIntEQ(cert.hwTypeSz, (int)sizeof(hwType));
     if (cert.hwType != NULL) {
@@ -2533,18 +2566,45 @@ int test_DecodeAltNames_dup_hw_module_name(void)
 
 #if defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
+    /* A third component is outside HardwareModuleName's two-field
+     * definition, whether appended inside its SEQUENCE or after its value. */
+    {
+        byte extended[sizeof(oneHwName) + 2];
+        int inside;
+        for (inside = 0; inside <= 1; inside++) {
+            XMEMCPY(extended, oneHwName, sizeof(oneHwName));
+            extended[sizeof(oneHwName)] = ASN_TAG_NULL;
+            extended[sizeof(oneHwName) + 1] = 0;
+            extended[1] += 2;  /* GeneralNames */
+            extended[3] += 2;  /* otherName */
+            if (inside) {
+                extended[15] += 2; /* explicit value */
+                extended[17] += 2; /* HardwareModuleName */
+            }
+            isUnknown = 0;
+            wc_InitDecodedCert(&cert, extended, sizeof(extended), NULL);
+            ExpectIntEQ(wc_local_DecodeExtensionType(extended, sizeof(extended),
+                        ALT_NAMES_OID, 0, &cert, &isUnknown),
+                        WC_NO_ERR_TRACE(ASN_PARSE_E));
+            ExpectNull(cert.hwType);
+            ExpectNull(cert.hwSerialNum);
+            wc_FreeDecodedCert(&cert);
+        }
+    }
+
     /* Retain only the serial from the previously parsed hardware name. */
     wc_InitDecodedCert(&cert, oneHwName, (word32)sizeof(oneHwName), NULL);
-    ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
-        ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(oneHwName,
+        (word32)sizeof(oneHwName), ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
     {
         byte* hwTypeSaved = cert.hwType;
         byte* hwSerialSaved = cert.hwSerialNum;
 
         cert.hwType = NULL;
         cert.extSubjAltNameSet = 0;
-        ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
-            ALT_NAMES_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(wc_local_DecodeExtensionType(oneHwName,
+            (word32)sizeof(oneHwName), ALT_NAMES_OID, 0, &cert, &isUnknown),
+            WC_NO_ERR_TRACE(ASN_PARSE_E));
         ExpectNull(cert.hwType);
         ExpectTrue(cert.hwSerialNum == hwSerialSaved);
         if (cert.hwSerialNum != hwSerialSaved)
@@ -2560,15 +2620,16 @@ int test_DecodeAltNames_dup_hw_module_name(void)
     /* A second HardwareModuleName is rejected. */
     isUnknown = 0;
     wc_InitDecodedCert(&cert, twoHwNames, (word32)sizeof(twoHwNames), NULL);
-    ExpectIntEQ(DecodeExtensionType(twoHwNames, (word32)sizeof(twoHwNames),
-        ALT_NAMES_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(twoHwNames,
+        (word32)sizeof(twoHwNames), ALT_NAMES_OID, 0, &cert, &isUnknown),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
     wc_FreeDecodedCert(&cert);
 
     /* Another otherName with a SEQUENCE value is not decoded as a
      * HardwareModuleName. */
     isUnknown = 0;
     wc_InitDecodedCert(&cert, permId, (word32)sizeof(permId), NULL);
-    ExpectIntEQ(DecodeExtensionType(permId, (word32)sizeof(permId),
+    ExpectIntEQ(wc_local_DecodeExtensionType(permId, (word32)sizeof(permId),
         ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
     ExpectNull(cert.hwType);
     ExpectNull(cert.hwSerialNum);
@@ -2579,7 +2640,7 @@ int test_DecodeAltNames_dup_hw_module_name(void)
 
 /* A certificate must not carry two certificatePolicies extensions
  * (non-repeatable per RFC 5280 4.2). DecodeCertExtensions calls
- * DecodeExtensionType once per extension; a second certificatePolicies
+ * wc_local_DecodeExtensionType once per extension; a second certificatePolicies
  * extension must be rejected (ASN_OBJECT_ID_E) rather than silently
  * overwriting the first - which happened in WOLFSSL_CERT_EXT builds without
  * WOLFSSL_SEP before the duplicate guard was extended to cover them. */
@@ -2608,7 +2669,7 @@ int test_DecodeCertExtensions_crldp_multiple_uri(void)
 
     wc_InitDecodedCert(&cert, crldp2, (word32)sizeof(crldp2), NULL);
 
-    ExpectIntEQ(DecodeExtensionType(crldp2, (word32)sizeof(crldp2),
+    ExpectIntEQ(wc_local_DecodeExtensionType(crldp2, (word32)sizeof(crldp2),
         CRL_DIST_OID, 0, &cert, &isUnknown), 0);
     /* The first URI is the one kept. */
     ExpectIntEQ(cert.extCrlInfoSz, 8);
@@ -2637,16 +2698,16 @@ int test_DecodeCertExtensions_dup_certpol(void)
     DecodedCert cert;
     int isUnknown = 0;
 
-    /* DecodeExtensionType only needs an initialized DecodedCert for its
-     * bit-fields and policy storage; the source buffer is never parsed here,
-     * so any non-NULL pointer/size suffices. */
+    /* wc_local_DecodeExtensionType only needs an initialized DecodedCert for
+     * its bit-fields and policy storage; the source buffer is never parsed
+     * here, so any non-NULL pointer/size suffices. */
     wc_InitDecodedCert(&cert, policy, (word32)sizeof(policy), NULL);
 
     /* First certificatePolicies extension: accepted. */
-    ExpectIntEQ(DecodeExtensionType(policy, (word32)sizeof(policy),
+    ExpectIntEQ(wc_local_DecodeExtensionType(policy, (word32)sizeof(policy),
         CERT_POLICY_OID, 0, &cert, &isUnknown), 0);
     /* Duplicate certificatePolicies extension: rejected as non-repeatable. */
-    ExpectIntEQ(DecodeExtensionType(policy, (word32)sizeof(policy),
+    ExpectIntEQ(wc_local_DecodeExtensionType(policy, (word32)sizeof(policy),
         CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
 
@@ -2672,8 +2733,8 @@ int test_DecodeCertExtensions_empty_certpol(void)
 
     wc_InitDecodedCert(&cert, emptyPolicy, (word32)sizeof(emptyPolicy), NULL);
 
-    ExpectIntEQ(DecodeExtensionType(emptyPolicy, (word32)sizeof(emptyPolicy),
-        CERT_POLICY_OID, 0, &cert, &isUnknown),
+    ExpectIntEQ(wc_local_DecodeExtensionType(emptyPolicy,
+        (word32)sizeof(emptyPolicy), CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
 
     wc_FreeDecodedCert(&cert);
@@ -2700,8 +2761,8 @@ int test_DecodeCertExtensions_certpol_trailing_junk(void)
 
     wc_InitDecodedCert(&cert, trailingJunk, (word32)sizeof(trailingJunk), NULL);
 
-    ExpectIntEQ(DecodeExtensionType(trailingJunk, (word32)sizeof(trailingJunk),
-        CERT_POLICY_OID, 0, &cert, &isUnknown),
+    ExpectIntEQ(wc_local_DecodeExtensionType(trailingJunk,
+        (word32)sizeof(trailingJunk), CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
 
     wc_FreeDecodedCert(&cert);
@@ -2728,7 +2789,7 @@ int test_DecodeCertExtensions_empty_certpol_trailing(void)
     wc_InitDecodedCert(&cert, emptyThenPolicy, (word32)sizeof(emptyThenPolicy),
         NULL);
 
-    ExpectIntEQ(DecodeExtensionType(emptyThenPolicy,
+    ExpectIntEQ(wc_local_DecodeExtensionType(emptyThenPolicy,
         (word32)sizeof(emptyThenPolicy), CERT_POLICY_OID, 0, &cert, &isUnknown),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
 #ifdef WOLFSSL_CERT_EXT
@@ -2766,20 +2827,20 @@ int test_DecodeExtensions_der_boolean(void)
     int isUnknown = 0;
 
     wc_InitDecodedCert(&cert, caDer, (word32)sizeof(caDer), NULL);
-    ExpectIntEQ(DecodeExtensionType(caDer, (word32)sizeof(caDer), BASIC_CA_OID,
-        0, &cert, &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(caDer, (word32)sizeof(caDer),
+        BASIC_CA_OID, 0, &cert, &isUnknown), 0);
     ExpectIntEQ(cert.isCA, 1);
     wc_FreeDecodedCert(&cert);
 
     wc_InitDecodedCert(&cert, ca7f, (word32)sizeof(ca7f), NULL);
-    ExpectIntEQ(DecodeExtensionType(ca7f, (word32)sizeof(ca7f), BASIC_CA_OID,
-        0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(ca7f, (word32)sizeof(ca7f),
+        BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     ExpectIntEQ(cert.isCA, 0);
     wc_FreeDecodedCert(&cert);
 
     wc_InitDecodedCert(&cert, ca01, (word32)sizeof(ca01), NULL);
-    ExpectIntEQ(DecodeExtensionType(ca01, (word32)sizeof(ca01), BASIC_CA_OID,
-        0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(ca01, (word32)sizeof(ca01),
+        BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     ExpectIntEQ(cert.isCA, 0);
     wc_FreeDecodedCert(&cert);
 
@@ -2788,12 +2849,12 @@ int test_DecodeExtensions_der_boolean(void)
     /* Explicit FALSE passes BOOLEAN validation. BasicConstraints normally
      * rejects the encoding of its default value. */
     wc_InitDecodedCert(&cert, caFalse, (word32)sizeof(caFalse), NULL);
-    ExpectIntEQ(DecodeExtensionType(caFalse, (word32)sizeof(caFalse),
+    ExpectIntEQ(wc_local_DecodeExtensionType(caFalse, (word32)sizeof(caFalse),
         BASIC_CA_OID, 0, &cert, &isUnknown), caFalseExpected);
     wc_FreeDecodedCert(&cert);
 
     wc_InitDecodedCert(&cert, caWide, (word32)sizeof(caWide), NULL);
-    ExpectIntEQ(DecodeExtensionType(caWide, (word32)sizeof(caWide),
+    ExpectIntEQ(wc_local_DecodeExtensionType(caWide, (word32)sizeof(caWide),
         BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     wc_FreeDecodedCert(&cert);
 #endif
@@ -2874,12 +2935,866 @@ int test_wc_PemToDer_trusted_cert(void)
     ExpectBufEQ(der->buffer, encoded, sizeof(encoded));
     wc_FreeDer(&der);
 
+#ifdef WOLFSSL_ASN_TEMPLATE
     ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, CERT_TYPE,
         &der, NULL, NULL, NULL), 0);
     ExpectNotNull(der);
     ExpectIntEQ(der->length, 5);
     ExpectBufEQ(der->buffer, encoded, 5);
+#else
+    /* The auxiliary data cannot be parsed, so it is not dropped. */
+    ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, CERT_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
     wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+#endif
+    wc_FreeDer(&der);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_PemPubKeyToDer(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && \
+    (defined(WOLFSSL_CERT_EXT) || defined(WOLFSSL_PUB_PEM_TO_DER))
+    const char* key = "./certs/ecc-client-keyPub.pem";
+    size_t cert_dersz = 1024;
+    byte* cert_der = NULL;
+    byte* exact = NULL;
+    int derSz = 0;
+
+    ExpectIntEQ(wc_PemPubKeyToDer(key, NULL, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    ExpectNotNull(cert_der = (byte*)XMALLOC(cert_dersz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemPubKeyToDer(NULL, cert_der, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, cert_der, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, cert_der, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntGT(derSz = wc_PemPubKeyToDer(key, cert_der, (int)cert_dersz), 0);
+    XFREE(cert_der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    /* A buffer must be at least as long as the returned DER length. */
+    ExpectNotNull(exact = (byte*)XMALLOC((size_t)derSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, exact, derSz - 1),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, exact, derSz), derSz);
+    XFREE(exact, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_PemCertToDer(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_GEN) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER)
+    const char* cert = "./certs/ca-cert.pem";
+    size_t cert_dersz = 4096;
+    byte* cert_der = NULL;
+    byte* exact = NULL;
+    int derSz = 0;
+
+    ExpectIntEQ(wc_PemCertToDer(cert, NULL, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    ExpectNotNull(cert_der = (byte*)XMALLOC(cert_dersz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemCertToDer(NULL, cert_der, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemCertToDer(cert, cert_der, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemCertToDer(cert, cert_der, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntGT(derSz = wc_PemCertToDer(cert, cert_der, (int)cert_dersz), 0);
+    XFREE(cert_der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    /* A buffer must be at least as long as the returned DER length. */
+    ExpectNotNull(exact = (byte*)XMALLOC((size_t)derSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemCertToDer(cert, exact, derSz - 1),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_PemCertToDer(cert, exact, derSz), derSz);
+    XFREE(exact, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A certificate request may hold only one extensionRequest attribute:
+ * decoding a second one merged its extensions into the decoded fields while
+ * only the last set stayed referenced. */
+int test_ParseCertReq_dup_extension_request(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_REQ) && !defined(NO_CERTS) && !defined(NO_ASN) && \
+    defined(HAVE_ECC) && !defined(NO_SHA256)
+    /* extensionRequest { basicConstraints CA:TRUE, subjectAltName DNS:b } */
+    static const byte csrOneAttr[] = {
+        0x30, 0x81, 0xb8, 0x30, 0x81, 0x9e, 0x02, 0x01, 0x00, 0x30, 0x0c, 0x31,
+        0x0a, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x01, 0x61, 0x30,
+        0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42,
+        0x00, 0x04, 0xf1, 0x50, 0x63, 0x34, 0xbd, 0xa8, 0x50, 0x26, 0x90, 0xa8,
+        0xf0, 0x27, 0x68, 0x92, 0x67, 0xf3, 0x6f, 0x24, 0x80, 0x6f, 0x1f, 0x57,
+        0x56, 0xc2, 0xf7, 0x68, 0x18, 0x6f, 0x60, 0x39, 0xef, 0x97, 0x33, 0x20,
+        0xe7, 0x58, 0xd1, 0x53, 0x1c, 0xc0, 0x8b, 0xe1, 0xb9, 0x9d, 0x16, 0x38,
+        0x9b, 0x74, 0x72, 0xff, 0x88, 0x99, 0x90, 0xd5, 0xa7, 0x18, 0x00, 0xa6,
+        0xf4, 0x9e, 0x6f, 0xa0, 0xc5, 0x93, 0xa0, 0x30, 0x30, 0x2e, 0x06, 0x09,
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x0e, 0x31, 0x21, 0x30,
+        0x1f, 0x30, 0x0f, 0x06, 0x03, 0x55, 0x1d, 0x13, 0x01, 0x01, 0xff, 0x04,
+        0x05, 0x30, 0x03, 0x01, 0x01, 0xff, 0x30, 0x0c, 0x06, 0x03, 0x55, 0x1d,
+        0x11, 0x04, 0x05, 0x30, 0x03, 0x82, 0x01, 0x62, 0x30, 0x0a, 0x06, 0x08,
+        0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02, 0x03, 0x09, 0x00, 0x30,
+        0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01
+    };
+    /* extensionRequest { subjectAltName DNS:b },
+     * extensionRequest { basicConstraints CA:TRUE } */
+    static const byte csrTwoAttrs[] = {
+        0x30, 0x81, 0xc9, 0x30, 0x81, 0xaf, 0x02, 0x01, 0x00, 0x30, 0x0c, 0x31,
+        0x0a, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x01, 0x61, 0x30,
+        0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42,
+        0x00, 0x04, 0xf1, 0x50, 0x63, 0x34, 0xbd, 0xa8, 0x50, 0x26, 0x90, 0xa8,
+        0xf0, 0x27, 0x68, 0x92, 0x67, 0xf3, 0x6f, 0x24, 0x80, 0x6f, 0x1f, 0x57,
+        0x56, 0xc2, 0xf7, 0x68, 0x18, 0x6f, 0x60, 0x39, 0xef, 0x97, 0x33, 0x20,
+        0xe7, 0x58, 0xd1, 0x53, 0x1c, 0xc0, 0x8b, 0xe1, 0xb9, 0x9d, 0x16, 0x38,
+        0x9b, 0x74, 0x72, 0xff, 0x88, 0x99, 0x90, 0xd5, 0xa7, 0x18, 0x00, 0xa6,
+        0xf4, 0x9e, 0x6f, 0xa0, 0xc5, 0x93, 0xa0, 0x41, 0x30, 0x1d, 0x06, 0x09,
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x0e, 0x31, 0x10, 0x30,
+        0x0e, 0x30, 0x0c, 0x06, 0x03, 0x55, 0x1d, 0x11, 0x04, 0x05, 0x30, 0x03,
+        0x82, 0x01, 0x62, 0x30, 0x20, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7,
+        0x0d, 0x01, 0x09, 0x0e, 0x31, 0x13, 0x30, 0x11, 0x30, 0x0f, 0x06, 0x03,
+        0x55, 0x1d, 0x13, 0x01, 0x01, 0xff, 0x04, 0x05, 0x30, 0x03, 0x01, 0x01,
+        0xff, 0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03,
+        0x02, 0x03, 0x09, 0x00, 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01
+    };
+    DecodedCert cert;
+
+    wc_InitDecodedCert(&cert, csrOneAttr, (word32)sizeof(csrOneAttr), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERTREQ_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(cert.isCA, 1);
+    wc_FreeDecodedCert(&cert);
+
+    wc_InitDecodedCert(&cert, csrTwoAttrs, (word32)sizeof(csrTwoAttrs),
+        NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERTREQ_TYPE, NO_VERIFY, NULL),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDecodedCert(&cert);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_PEM_TO_DER) && defined(HAVE_ECC) && \
+    !defined(NO_ASN) && !defined(NO_CERTS) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
+    !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
+    !defined(HAVE_IO_POOL) && !defined(WOLFSSL_TELIT_M2MB) && \
+    !defined(WOLFSSL_CHECK_MEM_ZERO) && !defined(WOLFSSL_MEMORY_LOG)
+/* USE_WOLFSSL_MEMORY is repeated at the allocator call sites, so
+ * tests/api/check-api-guards.py can see it. The excluded allocators pass the
+ * free callback a pointer other than the one returned to the caller. */
+#define TEST_FREEDER_WIPE
+
+static wolfSSL_Free_cb freeDerWipePrevFree = NULL;
+static const void* freeDerWipeBlock = NULL;
+static const byte* freeDerWipeBuf = NULL;
+static word32 freeDerWipeLen = 0;
+static int freeDerWipeSeen = 0;
+static int freeDerWipeClean = 0;
+
+static void freeDerWipeFree(void* ptr)
+{
+    if ((ptr != NULL) && (ptr == freeDerWipeBlock)) {
+        word32 i;
+
+        freeDerWipeSeen = 1;
+        freeDerWipeClean = 1;
+        for (i = 0; i < freeDerWipeLen; i++) {
+            if (freeDerWipeBuf[i] != 0) {
+                freeDerWipeClean = 0;
+            }
+        }
+    }
+    if (freeDerWipePrevFree != NULL) {
+        freeDerWipePrevFree(ptr);
+    }
+    else {
+        free(ptr);
+    }
+}
+#endif
+
+/* A private key that wc_PemToDer() decodes under a type other than
+ * PRIVATEKEY_TYPE is wiped when its buffer is freed. */
+int test_wc_FreeDer_wipes_private_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_FREEDER_WIPE) && defined(USE_WOLFSSL_MEMORY)
+    /* Placeholder key SEQUENCE { INTEGER 1 } */
+    static const byte ecPriv[] =
+        "-----BEGIN EC PRIVATE KEY-----\nMAMCAQE=\n"
+        "-----END EC PRIVATE KEY-----\n";
+    DerBuffer* der = NULL;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int swapped = 0;
+
+    ExpectIntEQ(wc_PemToDer(ecPriv, sizeof(ecPriv) - 1, ECC_PRIVATEKEY_TYPE,
+        &der, NULL, NULL, NULL), 0);
+    ExpectNotNull(der);
+    if (der != NULL) {
+        ExpectIntEQ(der->length, 5);
+        freeDerWipeBlock = der;
+        freeDerWipeBuf = der->buffer;
+        freeDerWipeLen = der->length;
+    }
+    freeDerWipeSeen = 0;
+    freeDerWipeClean = 0;
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &freeDerWipePrevFree, &prevR),
+        0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_SetAllocators(prevM, freeDerWipeFree, prevR), 0);
+        swapped = EXPECT_SUCCESS();
+    }
+    wc_FreeDer(&der);
+    if (swapped) {
+        (void)wolfSSL_SetAllocators(prevM, freeDerWipePrevFree, prevR);
+    }
+    freeDerWipeBlock = NULL;
+
+    ExpectIntEQ(freeDerWipeSeen, 1);
+    ExpectIntEQ(freeDerWipeClean, 1);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_FREEDER_WIPE) && defined(USE_WOLFSSL_MEMORY) && \
+    defined(HAVE_PKCS8) && !defined(NO_RSA) && defined(WOLFSSL_DER_TO_PEM) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#define TEST_FREEDER_WIPE_PKCS8
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED) && \
+    defined(HAVE_AES_CBC) && defined(HAVE_AES_DECRYPT) && \
+    defined(WOLFSSL_AES_256) && defined(HAVE_PBKDF2) && !defined(NO_HMAC) && \
+    !defined(NO_SHA) && !defined(WC_NO_RNG)
+#define TEST_FREEDER_WIPE_ENC_PKCS8
+#endif
+
+#ifdef TEST_FREEDER_WIPE_ENC_PKCS8
+static int freeDerWipePassCb(char* passwd, int sz, int rw, void* userdata)
+{
+    (void)rw;
+    (void)userdata;
+    if (sz < 8) {
+        return -1;
+    }
+    XMEMCPY(passwd, "test1234", 8);
+    return 8;
+}
+#endif
+
+/* Decode a PEM private key, shortened in place to its traditional form, and
+ * check all derSz bytes it was decoded into are zero when freed. */
+static int freeDerWipeCheckPem(const byte* pem, int pemSz, word32 derSz)
+{
+    EXPECT_DECLS;
+    DerBuffer* der = NULL;
+    EncryptedInfo info;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int swapped = 0;
+
+    XMEMSET(&info, 0, sizeof(info));
+#ifdef TEST_FREEDER_WIPE_ENC_PKCS8
+    info.passwd_cb = freeDerWipePassCb;
+#endif
+    ExpectIntEQ(wc_PemToDer(pem, pemSz, PRIVATEKEY_TYPE, &der, NULL, &info,
+        NULL), 0);
+    ExpectNotNull(der);
+    if (der != NULL) {
+        ExpectIntLT(der->length, derSz);
+        freeDerWipeBlock = der;
+        freeDerWipeBuf = der->buffer;
+        freeDerWipeLen = derSz;
+    }
+    freeDerWipeSeen = 0;
+    freeDerWipeClean = 0;
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &freeDerWipePrevFree, &prevR),
+        0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_SetAllocators(prevM, freeDerWipeFree, prevR), 0);
+        swapped = EXPECT_SUCCESS();
+    }
+    wc_FreeDer(&der);
+    if (swapped) {
+        (void)wolfSSL_SetAllocators(prevM, freeDerWipePrevFree, prevR);
+    }
+    freeDerWipeBlock = NULL;
+
+    ExpectIntEQ(freeDerWipeSeen, 1);
+    ExpectIntEQ(freeDerWipeClean, 1);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Removing the PKCS#8 header, and decrypting a PKCS#8 key, move the key down
+ * in place. The bytes left behind the shorter key are wiped too. */
+int test_wc_FreeDer_wipes_pkcs8_tail(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_FREEDER_WIPE_PKCS8) && defined(USE_WOLFSSL_MEMORY)
+    /* [0] { SEQUENCE { friendlyName, SET { BMPString "AB" } } } */
+    static const byte attrs[] = {
+        0xa0, 0x15, 0x30, 0x13, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d,
+        0x01, 0x09, 0x14, 0x31, 0x06, 0x1e, 0x04, 0x00, 0x41, 0x00, 0x42
+    };
+    byte* pkcs8 = NULL;
+    byte* pem = NULL;
+    word32 pkcs8Sz = 4096;
+    int pemSz = 0;
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_PUBLIC_ASN)
+    byte* copy = NULL;
+    word32 i;
+    int keySz = 0;
+#endif
+#ifdef TEST_FREEDER_WIPE_ENC_PKCS8
+    byte* enc = NULL;
+    word32 encSz = 4096;
+    int ret = 0;
+    WC_RNG rng;
+#endif
+
+    ExpectNotNull(pkcs8 = (byte*)XMALLOC(4096, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(pem = (byte*)XMALLOC(4096, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+
+    ExpectIntGT(wc_CreatePKCS8Key(pkcs8, &pkcs8Sz, (byte*)server_key_der_2048,
+        (word32)sizeof_server_key_der_2048, RSAk, NULL, 0), 0);
+    ExpectIntGT(pemSz = wc_DerToPem(pkcs8, pkcs8Sz, pem, 4096,
+        PKCS8_PRIVATEKEY_TYPE), 0);
+    ExpectIntEQ(freeDerWipeCheckPem(pem, pemSz, pkcs8Sz), TEST_SUCCESS);
+
+    /* Attributes after the key are wiped, data after the PKCS#8 is not. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(pkcs8[1], 0x82);
+        XMEMCPY(pkcs8 + pkcs8Sz, attrs, sizeof(attrs));
+        pkcs8Sz += (word32)sizeof(attrs);
+        pkcs8[2] = (byte)((pkcs8Sz - 4) >> 8);
+        pkcs8[3] = (byte)(pkcs8Sz - 4);
+        pkcs8[pkcs8Sz] = 0x5a;
+    }
+    ExpectIntGT(pemSz = wc_DerToPem(pkcs8, pkcs8Sz, pem, 4096,
+        PKCS8_PRIVATEKEY_TYPE), 0);
+    ExpectIntEQ(freeDerWipeCheckPem(pem, pemSz, pkcs8Sz), TEST_SUCCESS);
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_PUBLIC_ASN)
+    ExpectNotNull(copy = (byte*)XMALLOC(4096, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    if (copy != NULL) {
+        XMEMCPY(copy, pkcs8, 4096);
+    }
+    ExpectIntGT(keySz = ToTraditional(copy, pkcs8Sz + 1), 0);
+    for (i = (word32)keySz; EXPECT_SUCCESS() && (i < pkcs8Sz); i++) {
+        ExpectIntEQ(copy[i], 0);
+    }
+    if (copy != NULL) {
+        ExpectIntEQ(copy[pkcs8Sz], 0x5a);
+    }
+    XFREE(copy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+
+#ifdef TEST_FREEDER_WIPE_ENC_PKCS8
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectNotNull(enc = (byte*)XMALLOC(4096, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntGT(ret = wc_EncryptPKCS8Key(pkcs8, pkcs8Sz, enc, &encSz,
+        "test1234", 8, PKCS5, PBES2, AES256CBCb, NULL, 0, 100, &rng, NULL), 0);
+    encSz = (word32)ret;
+    ExpectIntGT(pemSz = wc_DerToPem(enc, encSz, pem, 4096,
+        PKCS8_ENC_PRIVATEKEY_TYPE), 0);
+    ExpectIntEQ(freeDerWipeCheckPem(pem, pemSz, encSz), TEST_SUCCESS);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    XFREE(enc, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pkcs8, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Only the whole emailAddress OID makes a name attribute an e-mail address:
+ * another PKCS#9 attribute such as unstructuredName is not taken for one. */
+int test_ParseCert_pkcs9_not_email(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && defined(HAVE_ECC) && \
+    !defined(NO_SHA256)
+    /* Self-signed, subject and issuer:
+     *   CN=a, 2.5.4.97=AAA, 1.2.840.113549.1.9.2=x@y.z */
+    static const byte certDer[] = {
+        0x30, 0x82, 0x01, 0xa1, 0x30, 0x82, 0x01, 0x47, 0xa0, 0x03, 0x02, 0x01,
+        0x02, 0x02, 0x01, 0x01, 0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
+        0x3d, 0x04, 0x03, 0x02, 0x30, 0x30, 0x31, 0x0a, 0x30, 0x08, 0x06, 0x03,
+        0x55, 0x04, 0x03, 0x0c, 0x01, 0x61, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03,
+        0x55, 0x04, 0x61, 0x0c, 0x03, 0x41, 0x41, 0x41, 0x31, 0x14, 0x30, 0x12,
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x02, 0x0c,
+        0x05, 0x78, 0x40, 0x79, 0x2e, 0x7a, 0x30, 0x20, 0x17, 0x0d, 0x32, 0x30,
+        0x30, 0x31, 0x30, 0x31, 0x30, 0x38, 0x30, 0x30, 0x30, 0x30, 0x5a, 0x18,
+        0x0f, 0x32, 0x31, 0x31, 0x39, 0x31, 0x32, 0x30, 0x38, 0x30, 0x38, 0x30,
+        0x30, 0x30, 0x30, 0x5a, 0x30, 0x30, 0x31, 0x0a, 0x30, 0x08, 0x06, 0x03,
+        0x55, 0x04, 0x03, 0x0c, 0x01, 0x61, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03,
+        0x55, 0x04, 0x61, 0x0c, 0x03, 0x41, 0x41, 0x41, 0x31, 0x14, 0x30, 0x12,
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x02, 0x0c,
+        0x05, 0x78, 0x40, 0x79, 0x2e, 0x7a, 0x30, 0x59, 0x30, 0x13, 0x06, 0x07,
+        0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48,
+        0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04, 0xf1, 0x50, 0x63,
+        0x34, 0xbd, 0xa8, 0x50, 0x26, 0x90, 0xa8, 0xf0, 0x27, 0x68, 0x92, 0x67,
+        0xf3, 0x6f, 0x24, 0x80, 0x6f, 0x1f, 0x57, 0x56, 0xc2, 0xf7, 0x68, 0x18,
+        0x6f, 0x60, 0x39, 0xef, 0x97, 0x33, 0x20, 0xe7, 0x58, 0xd1, 0x53, 0x1c,
+        0xc0, 0x8b, 0xe1, 0xb9, 0x9d, 0x16, 0x38, 0x9b, 0x74, 0x72, 0xff, 0x88,
+        0x99, 0x90, 0xd5, 0xa7, 0x18, 0x00, 0xa6, 0xf4, 0x9e, 0x6f, 0xa0, 0xc5,
+        0x93, 0xa3, 0x50, 0x30, 0x4e, 0x30, 0x1d, 0x06, 0x03, 0x55, 0x1d, 0x0e,
+        0x04, 0x16, 0x04, 0x14, 0x29, 0xab, 0xf7, 0x4f, 0x18, 0x5a, 0x41, 0xb5,
+        0x19, 0x85, 0xe4, 0x79, 0xf8, 0x9a, 0x16, 0x6e, 0xf3, 0x17, 0xfe, 0xc5,
+        0x30, 0x1f, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x18, 0x30, 0x16, 0x80,
+        0x14, 0x29, 0xab, 0xf7, 0x4f, 0x18, 0x5a, 0x41, 0xb5, 0x19, 0x85, 0xe4,
+        0x79, 0xf8, 0x9a, 0x16, 0x6e, 0xf3, 0x17, 0xfe, 0xc5, 0x30, 0x0c, 0x06,
+        0x03, 0x55, 0x1d, 0x13, 0x01, 0x01, 0xff, 0x04, 0x02, 0x30, 0x00, 0x30,
+        0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02, 0x03,
+        0x48, 0x00, 0x30, 0x45, 0x02, 0x21, 0x00, 0xc8, 0xc9, 0x2d, 0x42, 0x6a,
+        0xb1, 0x8f, 0xcb, 0x47, 0xb2, 0x81, 0x92, 0x91, 0x13, 0x5f, 0x2a, 0xa6,
+        0x21, 0x0b, 0xc0, 0x39, 0xc7, 0xc7, 0x8b, 0xab, 0x75, 0x16, 0x94, 0x10,
+        0x1d, 0xae, 0xdc, 0x02, 0x20, 0x0e, 0x96, 0xf0, 0xe7, 0x72, 0x97, 0xf3,
+        0x45, 0xe0, 0x7f, 0xd1, 0x4c, 0x2b, 0x5b, 0x13, 0xb0, 0x5b, 0x72, 0xed,
+        0xb1, 0xf0, 0x2b, 0x42, 0x12, 0xa7, 0x46, 0x75, 0xc0, 0x6b, 0x16, 0x9e,
+        0x5f
+    };
+    DecodedCert cert;
+#if defined(OPENSSL_EXTRA) && !defined(WOLFCRYPT_ONLY)
+    const unsigned char* p;
+    WOLFSSL_X509* x509 = NULL;
+    WOLFSSL_X509_NAME* name = NULL;
+    char buf[64];
+#endif
+
+    wc_InitDecodedCert(&cert, certDer, (word32)sizeof(certDer), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+#if !defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_GEN) || \
+    defined(WOLFSSL_CERT_EXT)
+    ExpectNull(cert.subjectEmail);
+#endif
+    ExpectNull(XSTRSTR(cert.subject, "x@y.z"));
+    wc_FreeDecodedCert(&cert);
+
+#if defined(OPENSSL_EXTRA) && !defined(WOLFCRYPT_ONLY)
+    p = certDer;
+    ExpectNotNull(x509 = wolfSSL_d2i_X509(NULL, &p, (long)sizeof(certDer)));
+    ExpectNotNull(name = wolfSSL_X509_get_subject_name(x509));
+    ExpectIntEQ(wolfSSL_X509_NAME_get_text_by_NID(name, WC_NID_emailAddress,
+        buf, (int)sizeof(buf)), -1);
+    wolfSSL_X509_free(x509);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Pilot name attributes are matched on their own OID: rfc822Mailbox is .3 and
+ * favouriteDrink .5, while .18 is not userId. */
+int test_ParseCert_pilot_name_attrs(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && defined(HAVE_ECC) && \
+    !defined(NO_SHA256)
+    /* Self-signed, subject and issuer: CN=ok, rfc822Mailbox=a@b.c,
+     *   favouriteDrink=tea */
+    static const byte certDer[] = {
+        0x30, 0x82, 0x01, 0x70, 0x30, 0x82, 0x01, 0x15, 0x02, 0x14, 0x07, 0x1a,
+        0x71, 0x3c, 0xb1, 0x3b, 0xb6, 0x26, 0x09, 0xea, 0xe3, 0xbb, 0x15, 0xbf,
+        0xa4, 0x97, 0x43, 0x3d, 0x45, 0xc1, 0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86,
+        0x48, 0xce, 0x3d, 0x04, 0x03, 0x02, 0x30, 0x39, 0x31, 0x0b, 0x30, 0x09,
+        0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x02, 0x6f, 0x6b, 0x31, 0x15, 0x30,
+        0x13, 0x06, 0x0a, 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01,
+        0x03, 0x16, 0x05, 0x61, 0x40, 0x62, 0x2e, 0x63, 0x31, 0x13, 0x30, 0x11,
+        0x06, 0x0a, 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x05,
+        0x0c, 0x03, 0x74, 0x65, 0x61, 0x30, 0x20, 0x17, 0x0d, 0x32, 0x36, 0x31,
+        0x32, 0x31, 0x31, 0x31, 0x34, 0x33, 0x31, 0x32, 0x32, 0x5a, 0x18, 0x0f,
+        0x32, 0x31, 0x32, 0x36, 0x31, 0x31, 0x31, 0x37, 0x31, 0x34, 0x33, 0x31,
+        0x32, 0x32, 0x5a, 0x30, 0x39, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03, 0x55,
+        0x04, 0x03, 0x0c, 0x02, 0x6f, 0x6b, 0x31, 0x15, 0x30, 0x13, 0x06, 0x0a,
+        0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x03, 0x16, 0x05,
+        0x61, 0x40, 0x62, 0x2e, 0x63, 0x31, 0x13, 0x30, 0x11, 0x06, 0x0a, 0x09,
+        0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x05, 0x0c, 0x03, 0x74,
+        0x65, 0x61, 0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce,
+        0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01,
+        0x07, 0x03, 0x42, 0x00, 0x04, 0x77, 0x9e, 0xa3, 0xcf, 0xd8, 0x8f, 0x2c,
+        0x94, 0xea, 0x47, 0x4a, 0x36, 0x59, 0x14, 0xce, 0x41, 0xa3, 0x9c, 0x3d,
+        0xd2, 0x97, 0x52, 0x2c, 0x2f, 0x71, 0xb1, 0x2b, 0xf5, 0xc2, 0x8e, 0x1c,
+        0x62, 0xfc, 0xb8, 0x44, 0x2f, 0xcf, 0x03, 0x72, 0xce, 0x51, 0x9f, 0x22,
+        0xc6, 0x40, 0x58, 0x73, 0xa8, 0xaf, 0xe0, 0xbf, 0xc6, 0xb9, 0xd3, 0x74,
+        0xf6, 0x47, 0xc9, 0x3e, 0xa2, 0xdb, 0x6f, 0x2e, 0x83, 0x30, 0x0a, 0x06,
+        0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02, 0x03, 0x49, 0x00,
+        0x30, 0x46, 0x02, 0x21, 0x00, 0x90, 0x29, 0x15, 0xf6, 0x95, 0x1b, 0x88,
+        0xf0, 0xed, 0x56, 0x86, 0xa9, 0x57, 0x5c, 0xe6, 0xb6, 0xba, 0x7e, 0x18,
+        0x48, 0x82, 0x94, 0xb1, 0x19, 0x26, 0x1d, 0xf8, 0x07, 0xaa, 0xa2, 0xaf,
+        0x34, 0x02, 0x21, 0x00, 0x94, 0xeb, 0x17, 0xd5, 0x2f, 0x7e, 0xa6, 0xe4,
+        0x78, 0x46, 0x02, 0x84, 0x2e, 0xba, 0x37, 0x59, 0x6d, 0xee, 0x7e, 0x20,
+        0xc5, 0x55, 0xf3, 0xf2, 0xd1, 0x14, 0x7e, 0xf1, 0x89, 0x02, 0x61, 0xf7
+    };
+    /* Last byte of the subject's rfc822Mailbox OID. */
+    static const word32 mboxIdx = 165;
+    byte der[sizeof(certDer)];
+    DecodedCert cert;
+#if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_REQ) && !defined(WOLFCRYPT_ONLY)
+    WOLFSSL_X509_NAME* name = NULL;
+    WOLFSSL_X509_NAME* decoded = NULL;
+    unsigned char* nameDer = NULL;
+    unsigned char* p = NULL;
+    char* text = NULL;
+    int nameDerSz = 0;
+#endif
+
+    wc_InitDecodedCert(&cert, certDer, (word32)sizeof(certDer), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectNotNull(XSTRSTR(cert.subject, "/rfc822Mailbox=a@b.c"));
+    ExpectNotNull(XSTRSTR(cert.subject, "/favouriteDrink=tea"));
+    wc_FreeDecodedCert(&cert);
+
+    XMEMCPY(der, certDer, sizeof(der));
+    ExpectIntEQ(der[mboxIdx], 3);
+    der[mboxIdx] = 18;
+    wc_InitDecodedCert(&cert, der, (word32)sizeof(der), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDecodedCert(&cert);
+
+#if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_REQ) && !defined(WOLFCRYPT_ONLY)
+    ExpectNotNull(name = wolfSSL_X509_NAME_new());
+    ExpectIntEQ(wolfSSL_X509_NAME_add_entry_by_NID(name, WC_NID_rfc822Mailbox,
+        WOLFSSL_MBSTRING_ASC, (const unsigned char*)"a@b.c", -1, -1, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_NAME_add_entry_by_NID(name,
+        WC_NID_favouriteDrink, WOLFSSL_MBSTRING_ASC,
+        (const unsigned char*)"tea", -1, -1, 0), WOLFSSL_SUCCESS);
+    ExpectIntGT(nameDerSz = wolfSSL_i2d_X509_NAME(name, &nameDer), 0);
+    p = nameDer;
+    ExpectNotNull(decoded = wolfSSL_d2i_X509_NAME(NULL, &p, (long)nameDerSz));
+    ExpectNotNull(text = wolfSSL_X509_NAME_oneline(decoded, NULL, 0));
+    ExpectNotNull(XSTRSTR(text, "/rfc822Mailbox=a@b.c"));
+    ExpectNotNull(XSTRSTR(text, "/favouriteDrink=tea"));
+    XFREE(text, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(nameDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    wolfSSL_X509_NAME_free(decoded);
+    wolfSSL_X509_NAME_free(name);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A name attribute OID that extends a known one by an extra arc is not taken
+ * for the known attribute. */
+int test_ParseCert_name_oid_extra_arc(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && defined(HAVE_ECC) && \
+    !defined(NO_SHA256)
+    /* Self-signed, subject and issuer: CN=ok,
+     *   1.3.6.1.4.1.311.60.2.1.3.1=XX (jurisdictionC + arc),
+     *   0.9.2342.19200300.100.1.25.1=dc (domainComponent + arc),
+     *   2.5.4.3.1=evil (commonName + arc) */
+    static const byte certDer[] = {
+        0x30, 0x82, 0x01, 0x7a, 0x30, 0x82, 0x01, 0x20, 0x02, 0x01, 0x01, 0x30,
+        0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02, 0x30,
+        0x48, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x02,
+        0x6f, 0x6b, 0x31, 0x14, 0x30, 0x12, 0x06, 0x0c, 0x2b, 0x06, 0x01, 0x04,
+        0x01, 0x82, 0x37, 0x3c, 0x02, 0x01, 0x03, 0x01, 0x0c, 0x02, 0x58, 0x58,
+        0x31, 0x13, 0x30, 0x11, 0x06, 0x0b, 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2,
+        0x2c, 0x64, 0x01, 0x19, 0x01, 0x0c, 0x02, 0x64, 0x63, 0x31, 0x0e, 0x30,
+        0x0c, 0x06, 0x04, 0x55, 0x04, 0x03, 0x01, 0x0c, 0x04, 0x65, 0x76, 0x69,
+        0x6c, 0x30, 0x20, 0x17, 0x0d, 0x32, 0x30, 0x30, 0x31, 0x30, 0x31, 0x30,
+        0x38, 0x30, 0x30, 0x30, 0x30, 0x5a, 0x18, 0x0f, 0x32, 0x31, 0x31, 0x39,
+        0x31, 0x32, 0x30, 0x38, 0x30, 0x38, 0x30, 0x30, 0x30, 0x30, 0x5a, 0x30,
+        0x48, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x02,
+        0x6f, 0x6b, 0x31, 0x14, 0x30, 0x12, 0x06, 0x0c, 0x2b, 0x06, 0x01, 0x04,
+        0x01, 0x82, 0x37, 0x3c, 0x02, 0x01, 0x03, 0x01, 0x0c, 0x02, 0x58, 0x58,
+        0x31, 0x13, 0x30, 0x11, 0x06, 0x0b, 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2,
+        0x2c, 0x64, 0x01, 0x19, 0x01, 0x0c, 0x02, 0x64, 0x63, 0x31, 0x0e, 0x30,
+        0x0c, 0x06, 0x04, 0x55, 0x04, 0x03, 0x01, 0x0c, 0x04, 0x65, 0x76, 0x69,
+        0x6c, 0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d,
+        0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
+        0x03, 0x42, 0x00, 0x04, 0x9a, 0x3a, 0x35, 0x92, 0xdc, 0xa7, 0x5c, 0x8b,
+        0x52, 0x84, 0x7c, 0x1b, 0x09, 0xb3, 0xb6, 0x06, 0x6e, 0x13, 0xd0, 0xfe,
+        0xcc, 0x7b, 0x87, 0xf3, 0xa3, 0xfa, 0x4e, 0x8b, 0xc9, 0xa2, 0x19, 0xee,
+        0x0a, 0x55, 0x8f, 0x0a, 0x72, 0x3f, 0xab, 0xca, 0xc9, 0x23, 0x0b, 0x8d,
+        0x91, 0x3e, 0x42, 0x55, 0x66, 0x4d, 0x26, 0xb8, 0x24, 0x56, 0x23, 0x0c,
+        0x75, 0x6c, 0x94, 0xac, 0x18, 0x8f, 0xdf, 0x4a, 0x30, 0x0a, 0x06, 0x08,
+        0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02, 0x03, 0x48, 0x00, 0x30,
+        0x45, 0x02, 0x20, 0x6b, 0x7e, 0xf9, 0xd7, 0xb7, 0xfb, 0xa1, 0x92, 0x76,
+        0xca, 0x38, 0xa6, 0x2b, 0xb7, 0xbf, 0x6a, 0xd6, 0x06, 0xda, 0xb1, 0xe0,
+        0x08, 0x82, 0x64, 0x2b, 0xd6, 0x7a, 0xa2, 0xd6, 0x60, 0x3a, 0xe2, 0x02,
+        0x21, 0x00, 0xe0, 0x52, 0x88, 0xd0, 0x64, 0xd7, 0x05, 0x94, 0x48, 0xb3,
+        0x78, 0x0c, 0x19, 0xa4, 0x4b, 0x5a, 0xc5, 0x71, 0x12, 0xce, 0xe5, 0x2d,
+        0x3f, 0x48, 0x57, 0x0d, 0xa5, 0x65, 0x44, 0xc7, 0x7c, 0x66
+    };
+    DecodedCert cert;
+
+    wc_InitDecodedCert(&cert, certDer, (word32)sizeof(certDer), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(cert.subjectCNLen, 2);
+    if ((cert.subjectCN != NULL) && (cert.subjectCNLen == 2)) {
+        ExpectIntEQ(XMEMCMP(cert.subjectCN, "ok", 2), 0);
+    }
+    ExpectNull(XSTRSTR(cert.subject, "evil"));
+    ExpectNull(XSTRSTR(cert.subject, "/DC="));
+    ExpectNull(XSTRSTR(cert.subject, "jurisdiction"));
+#ifdef WOLFSSL_CERT_EXT
+    ExpectNull(cert.subjectJC);
+#endif
+    wc_FreeDecodedCert(&cert);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The X509_CERT_AUX after a certificate under the TRUSTED CERTIFICATE label
+ * is checked before it is dropped: a certificate trusted for no TLS purpose,
+ * or rejected for one, is refused for a certificate or CA load. */
+int test_wc_PemToDer_trusted_cert_aux(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PEM_TO_DER) && !defined(NO_CERTS) && !defined(NO_ASN) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
+    /* Placeholder certificate SEQUENCE { INTEGER 1 } followed by: */
+    /* trust { serverAuth } */
+    static const byte trustSA[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDDAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject [0] { serverAuth } */
+    static const byte rejectSA[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDKAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { emailProtection } */
+    static const byte trustEmail[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDDAKBggrBgEFBQcDBA==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { } */
+    static const byte trustNone[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwAjAA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth } reject [0] { anyExtendedKeyUsage } */
+    static const byte rejectAny[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwFDAKBggrBgEFBQcDAaAGBgRVHSUA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* Empty auxiliary data followed by a stray byte. */
+    static const byte trailing[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwAAA=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { OCTET STRING } */
+    static const byte notOid[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwBzAFBAMBAgM=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject { serverAuth with its last arc padded by 0x80 } */
+    static const byte rejectPadded[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDaALBgkrBgEFBQcDgAE=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject list under a primitive [0] tag */
+    static const byte primReject[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDIAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, alias, keyid and an empty other list */
+    static const byte allFields[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwFDAKBggrBgEFBQcDAQwBYQQBYqEA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { sha256 } */
+    static const byte otherAlgo[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwHTAKBggrBgEFBQcDAaEPMA0GCWCGSAFlAwQCAQUA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth } twice */
+    static const byte dupTrust[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwGDAKBggrBgEFBQcDATAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject [0] { emailProtection } before trust { serverAuth } */
+    static const byte rejectFirst[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwGKAKBggrBgEFBQcDBDAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { INTEGER 1 } */
+    static const byte otherInt[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwETAKBggrBgEFBQcDAaEDAgEB\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { SEQUENCE { NULL } } */
+    static const byte otherNoOid[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwEjAKBggrBgEFBQcDAaEEMAIFAA==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { OID with an arc padded by 0x80 } */
+    static const byte otherPadded[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwFTAKBggrBgEFBQcDAaEHMAUGAyqAAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { sha256 with a truncated NULL } */
+    static const byte otherTrunc[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwHDAKBggrBgEFBQcDAaEOMAwGCWCGSAFlAwQCAQU=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { sha256 with two NULLs } */
+    static const byte otherTwoParams[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwHzAKBggrBgEFBQcDAaERMA8GCWCGSAFlAwQCAQUABQA=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    const byte* badOrder[7];
+    word32 badOrderSz[7];
+    int b;
+    DerBuffer* der = NULL;
+
+    ExpectIntEQ(wc_PemToDer(trustSA, sizeof(trustSA) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), 0);
+    ExpectNotNull(der);
+    if (der != NULL) {
+        ExpectIntEQ(der->length, 5);
+    }
+    wc_FreeDer(&der);
+
+    ExpectIntEQ(wc_PemToDer(rejectSA, sizeof(rejectSA) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(rejectSA, sizeof(rejectSA) - 1, CERT_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trustEmail, sizeof(trustEmail) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trustNone, sizeof(trustNone) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(rejectAny, sizeof(rejectAny) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trailing, sizeof(trailing) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(notOid, sizeof(notOid) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(rejectPadded, sizeof(rejectPadded) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(primReject, sizeof(primReject) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(allFields, sizeof(allFields) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), 0);
+    if (der != NULL) {
+        ExpectIntEQ(der->length, 5);
+    }
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(otherAlgo, sizeof(otherAlgo) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), 0);
+    wc_FreeDer(&der);
+
+    /* Fields out of X509_CERT_AUX order, repeated, or an other list that is
+     * not AlgorithmIdentifiers. */
+    badOrder[0] = dupTrust;    badOrderSz[0] = (word32)sizeof(dupTrust) - 1;
+    badOrder[1] = rejectFirst; badOrderSz[1] = (word32)sizeof(rejectFirst) - 1;
+    badOrder[2] = otherInt;    badOrderSz[2] = (word32)sizeof(otherInt) - 1;
+    badOrder[3] = otherNoOid;  badOrderSz[3] = (word32)sizeof(otherNoOid) - 1;
+    badOrder[4] = otherPadded; badOrderSz[4] = (word32)sizeof(otherPadded) - 1;
+    badOrder[5] = otherTrunc;  badOrderSz[5] = (word32)sizeof(otherTrunc) - 1;
+    badOrder[6] = otherTwoParams;
+    badOrderSz[6] = (word32)sizeof(otherTwoParams) - 1;
+    for (b = 0; b < 7; b++) {
+        ExpectIntEQ(wc_PemToDer(badOrder[b], (long)badOrderSz[b], CA_TYPE,
+            &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        wc_FreeDer(&der);
+    }
+
+    /* The X509_AUX reader keeps the whole block. */
+    ExpectIntEQ(wc_PemToDer(rejectSA, sizeof(rejectSA) - 1,
+        TRUSTED_CERT_TYPE, &der, NULL, NULL, NULL), 0);
+    wc_FreeDer(&der);
+#endif
+#if defined(WOLFSSL_PEM_TO_DER) && defined(WOLFSSL_DER_TO_PEM) && \
+    !defined(NO_CERTS) && !defined(NO_ASN) && !defined(WOLFCRYPT_ONLY) && \
+    defined(HAVE_ECC) && !defined(NO_SHA256) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
+    {
+        /* trust { serverAuth }, then reject [0] { serverAuth } */
+        static const byte auxTrust[] = {
+            0x30, 0x0c, 0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05,
+            0x05, 0x07, 0x03, 0x01
+        };
+        static const byte auxReject[] = {
+            0x30, 0x0c, 0xa0, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05,
+            0x05, 0x07, 0x03, 0x01
+        };
+        const byte* aux[2];
+        byte* blob = NULL;
+        byte* pem = NULL;
+        word32 certSz = (word32)sizeof_ca_ecc_cert_der_256;
+        int pemSz = 0;
+        int i;
+        WOLFSSL_CERT_MANAGER* cm = NULL;
+    #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+        WOLFSSL_BIO* bio = NULL;
+        WOLFSSL_X509* x509 = NULL;
+    #endif
+
+        aux[0] = auxTrust;
+        aux[1] = auxReject;
+        ExpectNotNull(blob = (byte*)XMALLOC(certSz + sizeof(auxTrust), NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(pem = (byte*)XMALLOC(4096, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        for (i = 0; (i < 2) && EXPECT_SUCCESS(); i++) {
+            XMEMCPY(blob, ca_ecc_cert_der_256, certSz);
+            XMEMCPY(blob + certSz, aux[i], sizeof(auxTrust));
+            ExpectIntGT(pemSz = wc_DerToPemEx(blob,
+                certSz + (word32)sizeof(auxTrust), pem, 4096, NULL,
+                TRUSTED_CERT_TYPE), 0);
+            ExpectNotNull(cm = wolfSSL_CertManagerNew());
+            if (i == 0) {
+                ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, pem, pemSz,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            }
+            else {
+                ExpectIntNE(wolfSSL_CertManagerLoadCABuffer(cm, pem, pemSz,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            }
+            wolfSSL_CertManagerFree(cm);
+            cm = NULL;
+        #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+            /* The X509 keeps no trust data, so the X509_AUX reader refuses
+             * the rejected certificate too. */
+            ExpectNotNull(bio = wolfSSL_BIO_new_mem_buf(pem, pemSz));
+            x509 = wolfSSL_PEM_read_bio_X509_AUX(bio, NULL, NULL, NULL);
+            if (i == 0) {
+                ExpectNotNull(x509);
+            }
+            else {
+                ExpectNull(x509);
+            }
+            wolfSSL_X509_free(x509);
+            x509 = NULL;
+            wolfSSL_BIO_free(bio);
+            bio = NULL;
+        #endif
+        }
+        XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(blob, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -3049,8 +3964,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, MAX_CERTPOL_NB);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 1, &cert,
-        &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 1,
+        &cert, &isUnknown), 0);
     ExpectIntEQ(cert.extCertPoliciesNb, MAX_CERTPOL_NB);
     wc_FreeDecodedCert(&cert);
 
@@ -3061,8 +3976,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, MAX_CERTPOL_NB + 1);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 1, &cert,
-        &isUnknown), WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 1,
+        &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
     wc_FreeDecodedCert(&cert);
 #endif
 
@@ -3073,8 +3988,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, MAX_CERTPOL_NB + 1);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 0, &cert,
-        &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 0,
+        &cert, &isUnknown), 0);
     /* The policies that fit are still stored. */
     ExpectIntEQ(cert.extCertPoliciesNb, MAX_CERTPOL_NB);
     wc_FreeDecodedCert(&cert);
@@ -3083,8 +3998,8 @@ int test_DecodeCertPolicy_tooMany(void)
     len = test_certpol_build(ext, 1);
     isUnknown = 0;
     wc_InitDecodedCert(&cert, ext, len, NULL);
-    ExpectIntEQ(DecodeExtensionType(ext, len, CERT_POLICY_OID, 1, &cert,
-        &isUnknown), 0);
+    ExpectIntEQ(wc_local_DecodeExtensionType(ext, len, CERT_POLICY_OID, 1,
+        &cert, &isUnknown), 0);
     ExpectIntEQ(cert.extCertPoliciesNb, 1);
     wc_FreeDecodedCert(&cert);
 #endif
@@ -3914,8 +4829,165 @@ static int unk_ext16_cb(const word16* oid, word32 oidSz, int crit,
 }
 #endif /* !NO_CERTS && !NO_ASN && !NO_RSA && WC_ASN_UNKNOWN_EXT_CB */
 
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    defined(WC_ASN_UNKNOWN_EXT_CB) && !defined(WOLFCRYPT_ONLY) && \
+    defined(USE_CERT_BUFFERS_2048)
+static int unk_ext16_cb_ex(const word16* oid, word32 oidSz, int crit,
+    const unsigned char* der, word32 derSz, void* ctx)
+{
+    (void)ctx;
+    return unk_ext16_cb(oid, oidSz, crit, der, derSz);
+}
+#endif
+
+int test_wc_CheckCertSignature_ex(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(USE_CERT_BUFFERS_2048) && \
+    (!defined(WOLFSSL_MIN_RSA_BITS) || WOLFSSL_MIN_RSA_BITS <= 2048) && \
+    (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    const byte* caKey = server_cert_der_2048;
+    word32 caKeySz = 1;
+    byte changed[sizeof_server_cert_der_2048];
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, &caKeySz),
+        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+    ExpectNull(caKey);
+    ExpectIntEQ(caKeySz, 0);
+
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca_cert_der_2048,
+        sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CheckCertSignature(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm), 0);
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, &caKeySz), 0);
+    ExpectNotNull(caKey);
+    ExpectIntGT(caKeySz, 0);
+    ExpectIntEQ(wc_CheckCertSigPubKey(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, caKey, caKeySz, RSAk), 0);
+
+    /* A rejected signature must clear the previously returned signer key. */
+    XMEMCPY(changed, server_cert_der_2048, sizeof(changed));
+    changed[sizeof(changed) - 1] ^= 1;
+    ExpectIntLT(wc_CheckCertSignature_ex(changed, sizeof(changed), NULL, cm,
+        &caKey, &caKeySz), 0);
+    ExpectNull(caKey);
+    ExpectIntEQ(caKeySz, 0);
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_ParseCertRelative_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    defined(WC_ASN_UNKNOWN_EXT_CB) && !defined(WOLFCRYPT_ONLY) && \
+    defined(USE_CERT_BUFFERS_2048)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    DecodedCert cert;
+    int i;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        wolfSSL_CertManagerSetUnknownExtCallback32(cm, unk_ext32_cb);
+        for (i = 0; i < 5; i++) {
+            wc_InitDecodedCert(&cert, ca_cert_der_2048,
+                sizeof_ca_cert_der_2048, NULL);
+
+            /* Each row changes one local callback in the inheritance gate. */
+            switch (i) {
+                case 1:
+                    ExpectIntEQ(wc_SetUnknownExtCallback(&cert,
+                        unk_ext16_cb), 0);
+                    break;
+                case 2:
+                    ExpectIntEQ(wc_SetUnknownExtCallback32(&cert,
+                        unk_ext32_cb_reject), 0);
+                    break;
+                case 3:
+                    ExpectIntEQ(wc_SetUnknownExtCallbackEx(&cert,
+                        unk_ext16_cb_ex, NULL), 0);
+                    break;
+                case 4:
+                    ExpectIntEQ(wc_SetUnknownExtCallback32Ex(&cert,
+                        unk_ext32_cb_ex, NULL), 0);
+                    break;
+                default:
+                    break;
+            }
+            ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, cm), 0);
+            if (i == 0) {
+                ExpectTrue(cert.unknownExtCallback32 == unk_ext32_cb);
+            }
+            else if (i == 2) {
+                ExpectTrue(cert.unknownExtCallback32 == unk_ext32_cb_reject);
+            }
+            else {
+                ExpectTrue(cert.unknownExtCallback32 == NULL);
+            }
+            wc_FreeDecodedCert(&cert);
+        }
+        wolfSSL_CertManagerFree(cm);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_CheckOtherNameForm_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && \
+    defined(WOLFSSL_ASN_TEMPLATE) && !defined(WOLFSSL_SEP) && \
+    !defined(WOLFSSL_FPKI)
+    static const byte valid[] = {
+        0x30, 0x09, 0xa0, 0x07, 0x06, 0x01, 0x2a, 0xa0, 0x02, 0x05, 0x00
+    };
+    static const byte empty[] = { 0x30, 0x02, 0xa0, 0x00 };
+    static const byte wrongTag[] = { 0x30, 0x03, 0xa0, 0x01, 0x05 };
+    static const byte missingLength[] = { 0x30, 0x03, 0xa0, 0x01, 0x06 };
+    static const byte emptyOid[] = {
+        0x30, 0x08, 0xa0, 0x06, 0x06, 0x00, 0xa0, 0x02, 0x05, 0x00
+    };
+    static const struct {
+        const byte* der;
+        word32 len;
+        int expected;
+    } cases[] = {
+        { valid, sizeof(valid), 0 },
+        { empty, sizeof(empty), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { wrongTag, sizeof(wrongTag), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { missingLength, sizeof(missingLength), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { emptyOid, sizeof(emptyOid), WC_NO_ERR_TRACE(ASN_PARSE_E) }
+    };
+    DecodedCert cert;
+    word32 i;
+    int isUnknown;
+
+    /* Pair the valid type-id with each independent tag and length failure. */
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        isUnknown = 0;
+        wc_InitDecodedCert(&cert, cases[i].der, cases[i].len, NULL);
+        ExpectIntEQ(wc_local_DecodeExtensionType(cases[i].der, cases[i].len,
+            ALT_NAMES_OID, 0, &cert, &isUnknown),
+            cases[i].expected);
+        wc_FreeDecodedCert(&cert);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Exercise the word32 unknown-extension dispatch in DecodeCertExtensions():
- * the OID is re-decoded with DecodeObjectId32() and handed to
+ * the OID is re-decoded with wc_local_DecodeObjectId32() and handed to
  * wc_SetUnknownExtCallback32()/wc_SetUnknownExtCallback32Ex().
  *
  * The fixture below is a self-signed certificate carrying two extensions the
@@ -4001,7 +5073,7 @@ int test_ParseCert_unknownExtCallback32(void)
         0x3a, 0x05, 0xa9, 0x2c, 0x8e, 0x8f, 0xb8, 0xd5, 0x38, 0xa3, 0xb5, 0x35,
         0x32, 0x5c
     };
-    /* Arcs of the two unknown OIDs, as DecodeObjectId32() yields them. */
+    /* Arcs of the two unknown OIDs, as wc_local_DecodeObjectId32() yields them. */
     static const word32 oid1[] = { 1, 2, 3, 4, 5 };
     static const word32 oid2[] = { 1, 2, 999999, 3 };
     /* The extension values, wrapped in their OCTET STRING as the callback
@@ -4240,7 +5312,7 @@ int test_wc_DecodeObjectId_FIPS16(void)
         word32 trueOutSz = sizeof(oid_dot_form) / sizeof(*oid_dot_form);
         /* Test 1: Normal decode */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz), 0);
         ExpectIntEQ((int)outSz, trueOutSz);
         for (i = 0; i < ((outSz <= trueOutSz) ? outSz : trueOutSz); i++) {
@@ -4249,26 +5321,26 @@ int test_wc_DecodeObjectId_FIPS16(void)
 
         /* Test 2: NULL args */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId(NULL, sizeof(oid_secp112r1),
+        ExpectIntEQ(wc_local_DecodeObjectId(NULL, sizeof(oid_secp112r1),
                     out, &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), NULL, &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
         /* Test 3 (Bug 1): outSz=1 must return BUFFER_E, not OOB write.
          * The first OID byte decodes into two arcs, so outSz must be >= 2. */
         outSz = 1;
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 4: outSz=0 must also return BUFFER_E */
         outSz = 0;
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
@@ -4276,8 +5348,9 @@ int test_wc_DecodeObjectId_FIPS16(void)
         {
             static const byte oid_one_byte[] = { 0x2a }; /* 1.2 */
             outSz = 2;
-            ExpectIntEQ(DecodeObjectId(oid_one_byte, sizeof(oid_one_byte),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId(oid_one_byte,
+                                                sizeof(oid_one_byte), out,
+                                                &outSz), 0);
             ExpectIntEQ((int)outSz, 2);
             ExpectIntEQ(out[0], 1);
             ExpectIntEQ(out[1], 2);
@@ -4285,7 +5358,7 @@ int test_wc_DecodeObjectId_FIPS16(void)
 
         /* Test 6: Buffer too small for later arcs */
         outSz = 3; /* only room for 3 arcs, but OID has 5 */
-        ExpectIntEQ(DecodeObjectId(oid_secp112r1,
+        ExpectIntEQ(wc_local_DecodeObjectId(oid_secp112r1,
                     sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
@@ -4293,7 +5366,7 @@ int test_wc_DecodeObjectId_FIPS16(void)
         {
             word32 trueOutSz2 = sizeof(oid_dot_2) / sizeof(*oid_dot_2);
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId(oid_start_with_2,
+            ExpectIntEQ(wc_local_DecodeObjectId(oid_start_with_2,
                         sizeof(oid_start_with_2),
                         out, &outSz), 0);
             ExpectIntEQ((int)outSz, trueOutSz2);
@@ -4318,8 +5391,9 @@ int test_wc_DecodeObjectId_FIPS16(void)
             word32 trueOutSz3 = sizeof(oid_dot_large_arc) / sizeof(word16);
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId(oid_large_arc, sizeof(oid_large_arc),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId(oid_large_arc,
+                                                sizeof(oid_large_arc), out,
+                                                &outSz), 0);
             ExpectIntEQ((int)outSz, (int)trueOutSz3);
             for (i = 0; i < ((outSz <= trueOutSz3) ? outSz : trueOutSz3); i++) {
                 ExpectIntEQ(out[i], oid_dot_large_arc[i]);
@@ -4371,8 +5445,8 @@ int test_wc_DecodeObjectId32(void)
         word32 trueOutSz = sizeof(oid_dot_form) / sizeof(word32);
         /* Test 1: Normal decode */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz), 0);
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz), 0);
         ExpectIntEQ((int)outSz, trueOutSz);
         for (i = 0; i < ((outSz <= trueOutSz) ? outSz : trueOutSz); i++) {
             ExpectIntEQ(out[i], oid_dot_form[i]);
@@ -4380,34 +5454,35 @@ int test_wc_DecodeObjectId32(void)
 
         /* Test 2: NULL args */
         outSz = MAX_OID_SZ;
-        ExpectIntEQ(DecodeObjectId32(NULL, sizeof(oid_secp112r1), out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(NULL, sizeof(oid_secp112r1), out,
+                                              &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, NULL),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   NULL, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), NULL, &outSz),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
         /* Test 3 (Bug 1): outSz=1 must return BUFFER_E, not OOB write.
          * The first OID byte decodes into two arcs, so outSz must be >= 2. */
         outSz = 1;
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 4: outSz=0 must also return BUFFER_E */
         outSz = 0;
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 5: outSz=2 is enough for a single-byte OID (two arcs) */
         {
             static const byte oid_one_byte[] = { 0x2a }; /* 1.2 */
             outSz = 2;
-            ExpectIntEQ(DecodeObjectId32(oid_one_byte, sizeof(oid_one_byte),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_one_byte,
+                                       sizeof(oid_one_byte), out, &outSz), 0);
             ExpectIntEQ((int)outSz, 2);
             ExpectIntEQ(out[0], 1);
             ExpectIntEQ(out[1], 2);
@@ -4415,15 +5490,15 @@ int test_wc_DecodeObjectId32(void)
 
         /* Test 6: Buffer too small for later arcs */
         outSz = 3; /* only room for 3 arcs, but OID has 5 */
-        ExpectIntEQ(DecodeObjectId32(oid_secp112r1, sizeof(oid_secp112r1),
-                                   out, &outSz),
+        ExpectIntEQ(wc_local_DecodeObjectId32(oid_secp112r1,
+                                   sizeof(oid_secp112r1), out, &outSz),
                     WC_NO_ERR_TRACE(BUFFER_E));
 
         /* Test 7: first Arc is 2 */
         {
             word32 trueOutSz2 = sizeof(oid_dot_2) / sizeof(word32);
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_start_with_2,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_start_with_2,
                         sizeof(oid_start_with_2),
                         out, &outSz), 0);
             ExpectIntEQ((int)outSz, trueOutSz2);
@@ -4444,8 +5519,8 @@ int test_wc_DecodeObjectId32(void)
             word32 trueOutSz3 = sizeof(oid_dot_large_arc) / sizeof(word32);
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_large_arc, sizeof(oid_large_arc),
-                                       out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_large_arc,
+                                       sizeof(oid_large_arc), out, &outSz), 0);
             ExpectIntEQ((int)outSz, (int)trueOutSz3);
             for (i = 0; i < ((outSz <= trueOutSz3) ? outSz : trueOutSz3); i++) {
                 ExpectIntEQ(out[i], oid_dot_large_arc[i]);
@@ -4478,25 +5553,25 @@ int test_wc_DecodeObjectId32(void)
             };
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_overflow_arc,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_overflow_arc,
                         sizeof(oid_overflow_arc), out, &outSz),
                         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
 
         #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_overflow_arc_long,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_overflow_arc_long,
                         sizeof(oid_overflow_arc_long), out, &outSz),
                         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
         #endif
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_max_arc, sizeof(oid_max_arc),
-                        out, &outSz), 0);
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_max_arc,
+                        sizeof(oid_max_arc), out, &outSz), 0);
             ExpectIntEQ((int)outSz, 3);
             ExpectTrue(out[2] == 0xFFFFFFFFU);
 
             outSz = MAX_OID_SZ;
-            ExpectIntEQ(DecodeObjectId32(oid_over_max_arc,
+            ExpectIntEQ(wc_local_DecodeObjectId32(oid_over_max_arc,
                         sizeof(oid_over_max_arc), out, &outSz),
                         WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
         }
@@ -4641,7 +5716,8 @@ int test_wc_EncodeObjectId32(void)
             {
                 word32 dec[MAX_OID_SZ];
                 word32 decSz = MAX_OID_SZ;
-                ExpectIntEQ(DecodeObjectId32(out, outSz, dec, &decSz), 0);
+                ExpectIntEQ(wc_local_DecodeObjectId32(out, outSz, dec, &decSz),
+                    0);
                 ExpectIntEQ((int)decSz, (int)oid_large_cnt);
                 for (i = 0; i < decSz && i < oid_large_cnt; i++) {
                     ExpectIntEQ(dec[i], oid_large[i]);
@@ -7612,6 +8688,275 @@ int test_wc_MakeCertReq_custom_oid_size(void)
     XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     if (keyInit)
         wc_FreeRsaKey(&key);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_ONLY_SHA256)
+    #if defined(TEST_SIGN_CERT_BOUNDS_ECC) && defined(HAVE_ECC_SIGN) && \
+        !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+        #define TEST_SIGNCERT_DEVID_ECC
+    #endif
+    #if defined(TEST_SIGN_CERT_BOUNDS_RSA) && \
+        !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+        !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLF_CRYPTO_CB_ONLY_RSA)
+        #define TEST_SIGNCERT_DEVID_RSA
+    #endif
+#endif
+
+#if defined(TEST_SIGNCERT_DEVID_ECC) || defined(TEST_SIGNCERT_DEVID_RSA)
+#include <wolfssl/wolfcrypt/cryptocb.h>
+
+#define TEST_SIGNCERT_HASH_DEVID 17
+static int signCertSha256DevCalls;
+
+static int test_SignCert_hash_devId_cb(int devId, wc_CryptoInfo* info,
+    void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    if ((info->algo_type == WC_ALGO_TYPE_HASH) &&
+            (info->hash.type == WC_HASH_TYPE_SHA256)) {
+        signCertSha256DevCalls++;
+    }
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* Signing a certificate with an RSA or ECC key on a device hashes the body on
+ * that device too. */
+int test_wc_SignCert_hash_devId(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SIGNCERT_DEVID_ECC) || defined(TEST_SIGNCERT_DEVID_RSA)
+    WC_RNG  rng;
+    Cert    cert;
+    byte*   der = NULL;
+    word32  idx;
+    int     ret;
+    int     rngInit = 0;
+#ifdef TEST_SIGNCERT_DEVID_RSA
+    RsaKey  rsaKey;
+    int     rsaInit = 0;
+#endif
+#ifdef TEST_SIGNCERT_DEVID_ECC
+    ecc_key eccKey;
+    int     eccInit = 0;
+#endif
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_SIGNCERT_HASH_DEVID,
+        test_SignCert_hash_devId_cb, NULL), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectNotNull(der = (byte*)XMALLOC(SIGN_CERT_SCRATCH_SZ, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+#ifdef TEST_SIGNCERT_DEVID_RSA
+    idx = 0;
+    XMEMSET(&rsaKey, 0, sizeof(rsaKey));
+    ExpectIntEQ(wc_InitRsaKey_ex(&rsaKey, HEAP_HINT, TEST_SIGNCERT_HASH_DEVID),
+        0);
+    if (EXPECT_SUCCESS()) rsaInit = 1;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &rsaKey,
+        sizeof_server_key_der_2048), 0);
+    ExpectIntGT(test_wc_SignCert_makeBody(&cert, &rsaKey, &rng, der,
+        SIGN_CERT_SCRATCH_SZ), 0);
+    signCertSha256DevCalls = 0;
+    ret = 0;
+    do {
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        ret = wc_AsyncWait(ret, &rsaKey.asyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
+    #endif
+        if ((ret >= 0) && EXPECT_SUCCESS()) {
+            ret = wc_SignCert(cert.bodySz, cert.sigType, der,
+                SIGN_CERT_SCRATCH_SZ, &rsaKey, NULL, &rng);
+        }
+    } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
+    ExpectIntGT(ret, 0);
+    ExpectIntGT(signCertSha256DevCalls, 0);
+#endif
+
+#ifdef TEST_SIGNCERT_DEVID_ECC
+    idx = 0;
+    XMEMSET(&eccKey, 0, sizeof(eccKey));
+    ExpectIntEQ(wc_ecc_init_ex(&eccKey, HEAP_HINT, TEST_SIGNCERT_HASH_DEVID),
+        0);
+    if (EXPECT_SUCCESS()) eccInit = 1;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_key_der_256, &idx, &eccKey,
+        sizeof_ecc_key_der_256), 0);
+    ExpectIntGT(test_wc_SignCert_makeBodyEcc(&cert, &eccKey, &rng, der,
+        SIGN_CERT_SCRATCH_SZ), 0);
+    signCertSha256DevCalls = 0;
+    ret = 0;
+    do {
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        ret = wc_AsyncWait(ret, &eccKey.asyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
+    #endif
+        if ((ret >= 0) && EXPECT_SUCCESS()) {
+            ret = wc_SignCert(cert.bodySz, cert.sigType, der,
+                SIGN_CERT_SCRATCH_SZ, NULL, &eccKey, &rng);
+        }
+    } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
+    ExpectIntGT(ret, 0);
+    ExpectIntGT(signCertSha256DevCalls, 0);
+#endif
+
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#ifdef TEST_SIGNCERT_DEVID_ECC
+    if (eccInit)
+        wc_ecc_free(&eccKey);
+#endif
+#ifdef TEST_SIGNCERT_DEVID_RSA
+    if (rsaInit)
+        wc_FreeRsaKey(&rsaKey);
+#endif
+    if (rngInit)
+        wc_FreeRng(&rng);
+    wc_CryptoCb_UnRegisterDevice(TEST_SIGNCERT_HASH_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(HAVE_ECC) && !defined(NO_CERTS) && !defined(NO_ASN_TIME) && \
+    !defined(NO_SHA256)
+#define TEST_CA_SELF_SIGNED
+
+#define TEST_CA_AKID_NONE    0
+#define TEST_CA_AKID_KEYID   1
+#define TEST_CA_AKID_ISSUER  2
+
+/* Build a CA named "SelfIssuedCA" signed by signKey, with the subject key
+ * subjKey, Key Usage ku and the AKID form akid. Returns the DER size. */
+static int test_asn_make_self_issued_ca(WC_RNG* rng, ecc_key* signKey,
+    ecc_key* subjKey, word16 ku, int akid, byte* der, word32 derSz)
+{
+#ifdef WOLFSSL_AKID_NAME
+    /* AuthorityKeyIdentifier with only authorityCertIssuer (a dNSName) and
+     * authorityCertSerialNumber 1. */
+    static const byte akidIssuerSerial[] = {
+        0x30, 0x0b, 0xa1, 0x06, 0x82, 0x04, 'r', 'o', 'o', 't',
+        0x82, 0x01, 0x01
+    };
+#endif
+    static const byte keyId[] = { 0x01, 0x02, 0x03, 0x04 };
+    Cert cert;
+    int ret;
+
+    ret = wc_InitCert(&cert);
+    if (ret == 0) {
+        (void)XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE);
+        (void)XSTRNCPY(cert.subject.commonName, "SelfIssuedCA",
+            CTC_NAME_SIZE);
+        XMEMCPY(&cert.issuer, &cert.subject, sizeof(cert.issuer));
+        cert.selfSigned = 0;
+        cert.isCA = 1;
+        cert.sigType = CTC_SHA256wECDSA;
+        cert.keyUsage = ku;
+        if (akid == TEST_CA_AKID_KEYID) {
+            XMEMCPY(cert.akid, keyId, sizeof(keyId));
+            cert.akidSz = (int)sizeof(keyId);
+        }
+    #ifdef WOLFSSL_AKID_NAME
+        else if (akid == TEST_CA_AKID_ISSUER) {
+            XMEMCPY(cert.akid, akidIssuerSerial, sizeof(akidIssuerSerial));
+            cert.akidSz = (int)sizeof(akidIssuerSerial);
+            cert.rawAkid = 1;
+        }
+    #endif
+        ret = wc_MakeCert(&cert, der, derSz, NULL, subjKey, rng);
+    }
+    if (ret >= 0) {
+        ret = wc_SignCert(cert.bodySz, cert.sigType, der, derSz, NULL,
+            signKey, rng);
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+
+    return ret;
+}
+
+/* Parse der as a trusted CA and return its selfSigned flag, or -1. */
+static int test_asn_ca_self_signed(const byte* der, int derSz)
+{
+    DecodedCert dc;
+    int ret;
+
+    wc_InitDecodedCert(&dc, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(&dc, CA_TYPE, NO_VERIFY, NULL);
+    if (ret == 0) {
+        ret = dc.selfSigned ? 1 : 0;
+    }
+    else {
+        ret = -1;
+    }
+    wc_FreeDecodedCert(&dc);
+
+    return ret;
+}
+#endif /* TEST_CA_SELF_SIGNED */
+
+/* selfSigned of a self-issued CA parsed as trusted. A key-rollover CA (signed
+ * by another key) is self signed only when WOLFSSL_CA_NO_SELF_SIG_VERIFY is
+ * defined, it has no AKID extension at all, and Key Usage allows
+ * keyCertSign. */
+int test_wc_ParseCert_CaSelfSigned(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CA_SELF_SIGNED
+    const word16 caKu = KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN;
+    WC_RNG rng;
+    ecc_key rKey;
+    ecc_key kKey;
+    byte der[1024];
+    int derSz = 0;
+#ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+    const int noAkidRollover = 1;
+#else
+    const int noAkidRollover = 0;
+#endif
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&rKey, 0, sizeof(rKey));
+    XMEMSET(&kKey, 0, sizeof(kKey));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&rKey), 0);
+    ExpectIntEQ(wc_ecc_init(&kKey), 0);
+    ExpectIntEQ(wc_ecc_make_key(&rng, 32, &rKey), 0);
+    ExpectIntEQ(wc_ecc_make_key(&rng, 32, &kKey), 0);
+
+    /* Signed by its own key: self signed either way. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &kKey, &kKey,
+        caKu, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 1);
+
+    /* Key rollover, no AKID. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), noAkidRollover);
+
+    /* Key rollover, no AKID, Key Usage without keyCertSign. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        KEYUSE_DIGITAL_SIG, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+
+    /* Key rollover, AKID with a keyIdentifier. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_KEYID, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+
+#ifdef WOLFSSL_AKID_NAME
+    /* Key rollover, AKID with only issuer and serial number. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_ISSUER, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+#endif
+
+    wc_ecc_free(&kKey);
+    wc_ecc_free(&rKey);
+    wc_FreeRng(&rng);
 #endif
     return EXPECT_RESULT();
 }

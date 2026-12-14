@@ -499,7 +499,7 @@ static volatile sig_atomic_t test_http_signal_count;
 static void test_http_signal_handler(int sig)
 {
     (void)sig;
-    test_http_signal_count++;
+    test_http_signal_count = test_http_signal_count + 1;
 }
 
 static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
@@ -7129,7 +7129,7 @@ static int test_ocsp_ctx_request_drop_io_cb(void* ioCtx, const char* url,
     int urlSz, unsigned char* req, int reqSz, unsigned char** respBuf)
 {
     if (test_ocsp_ctx_request_drop_ctx != NULL) {
-        FreeCtxOcspRequestCache(test_ocsp_ctx_request_drop_ctx);
+        wolfssl_local_FreeCtxOcspRequestCache(test_ocsp_ctx_request_drop_ctx);
     }
     return test_ocsp_ctx_request_cache_io_cb(ioCtx, url, urlSz, req, reqSz,
         respBuf);

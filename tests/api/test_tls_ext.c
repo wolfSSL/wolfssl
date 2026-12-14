@@ -2668,8 +2668,8 @@ int test_certificate_authorities_empty_cert_request(void) {
 }
 
 /* A certificate_authorities list shorter than 3 bytes must be rejected on
- * receive. TLSX_Parse only size-checks ClientHello and ServerHello, so a
- * CertificateRequest used to slip an empty list through. */
+ * receive. wolfssl_local_TLSX_Parse only size-checks ClientHello and
+ * ServerHello, so a CertificateRequest used to slip an empty list through. */
 int test_certificate_authorities_short_parse(void) {
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
@@ -2686,8 +2686,9 @@ int test_certificate_authorities_short_parse(void) {
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_Parse(ssl, emptyList, (word16)sizeof(emptyList),
-                           certificate_request, &suites),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, emptyList,
+                                         (word16)sizeof(emptyList),
+                                         certificate_request, &suites),
                 WC_NO_ERR_TRACE(BUFFER_ERROR));
 
     wolfSSL_free(ssl);
@@ -2843,8 +2844,9 @@ int test_TLSX_ECH_msg_type_validation(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           finished, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), finished,
+                                         NULL),
                 WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
 
     wolfSSL_free(ssl);
@@ -2990,9 +2992,9 @@ int test_wolfSSL_CTX_add_client_custom_ext(void)
     return EXPECT_RESULT();
 }
 
-/* TLSX_CustomExt_BuildRequest must reject NULL arguments, and an add_cb that
- * returns a non-zero length with a NULL data pointer must fail cleanly
- * (running free_cb) instead of crashing. */
+/* wolfssl_local_TLSX_CustomExt_BuildRequest must reject NULL arguments, and an
+ * add_cb that returns a non-zero length with a NULL data pointer must fail
+ * cleanly (running free_cb) instead of crashing. */
 int test_wolfSSL_custom_ext_add_null(void)
 {
     EXPECT_DECLS;
@@ -3010,12 +3012,12 @@ int test_wolfSSL_custom_ext_add_null(void)
         NULL, NULL), WOLFSSL_SUCCESS);
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_CustomExt_BuildRequest(NULL, &builtSz),
+    ExpectIntEQ(wolfssl_local_TLSX_CustomExt_BuildRequest(NULL, &builtSz),
                 WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(TLSX_CustomExt_BuildRequest(ssl, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_CustomExt_BuildRequest(ssl, NULL),
                 WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    ExpectIntNE(TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
+    ExpectIntNE(wolfssl_local_TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
     ExpectIntEQ(test_custom_ext_free_called, 1);
 
     wolfSSL_free(ssl);
@@ -3143,10 +3145,11 @@ int test_wolfSSL_custom_ext_parse(void)
 
     /* Emit the extension first (records it as sent) so the server's echo is
      * accepted rather than rejected as unsolicited. */
-    ExpectIntEQ(TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           server_hello, NULL), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), server_hello,
+                                         NULL), 0);
     ExpectIntEQ(test_custom_ext_parse_called, 1);
     ExpectIntEQ(test_custom_ext_parse_bad, 0);
 
@@ -3176,8 +3179,9 @@ int test_wolfSSL_custom_ext_unsolicited(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
     /* No BuildRequest: nothing was sent, so the echo is unsolicited. */
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           server_hello, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), server_hello,
+                                         NULL),
                 WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
     ExpectIntEQ(test_custom_ext_parse_called, 0);
 
@@ -3209,10 +3213,11 @@ int test_wolfSSL_custom_ext_duplicate(void)
         test_custom_ext_parse_cb, TEST_CUSTOM_PARSE_ARG), WOLFSSL_SUCCESS);
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           server_hello, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), server_hello,
+                                         NULL),
                 WC_NO_ERR_TRACE(DUPLICATE_TLS_EXT_E));
 
     wolfSSL_free(ssl);
@@ -3242,7 +3247,7 @@ int test_wolfSSL_custom_ext_resumption_ignored(void)
         test_custom_ext_parse_cb, TEST_CUSTOM_PARSE_ARG), WOLFSSL_SUCCESS);
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
 
     /* Simulate a confirmed resumption: the server echoes our session ID, the
      * signal the parse gate keys on. */
@@ -3255,8 +3260,9 @@ int test_wolfSSL_custom_ext_resumption_ignored(void)
         XMEMSET(ssl->session->sessionID, 0xA5, ID_LEN);
     }
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           server_hello, NULL), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), server_hello,
+                                         NULL), 0);
     ExpectIntEQ(test_custom_ext_parse_called, 0);
 
     wolfSSL_free(ssl);
@@ -3293,8 +3299,9 @@ int test_wolfSSL_custom_ext_resumption_fallback(void)
         ssl->options.haveSessionId = 0;
     }
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           server_hello, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), server_hello,
+                                         NULL),
                 WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
     ExpectIntEQ(test_custom_ext_parse_called, 0);
 
@@ -3334,8 +3341,9 @@ int test_wolfSSL_custom_ext_ticket_fallback(void)
         ssl->session->ticketLen = 16;
     }
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           server_hello, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), server_hello,
+                                         NULL),
                 WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
     ExpectIntEQ(test_custom_ext_parse_called, 0);
 
@@ -3370,18 +3378,21 @@ int test_TLSX_CSR2_tls13_msg_type_validation(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           encrypted_extensions, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes),
+                                         encrypted_extensions, NULL),
                 WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
     /* certificate_request is parsed as a request, so it needs a suites list. */
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           certificate_request, &suites),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes),
+                                         certificate_request, &suites),
                 WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
     /* In a Certificate message the earlier RFC 8446 4.4.2 gate fires first,
      * because nothing offered status_request_v2 in the ClientHello. Either way
      * it never reaches TLSX_CSR2_Parse(). */
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           certificate, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), certificate,
+                                         NULL),
                 WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
 
     /* Nothing was recorded on the way out. */
@@ -3410,8 +3421,9 @@ int test_TLSX_SRTP_msg_type_validation(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           finished, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), finished,
+                                         NULL),
                 WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
 
     wolfSSL_free(ssl);
@@ -3439,10 +3451,12 @@ int test_TLSX_TCA_tls13_msg_type_validation(void)
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           client_hello, suites), 0);
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           encrypted_extensions, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), client_hello,
+                                         suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes),
+                                         encrypted_extensions, NULL),
                 WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
 
     wolfSSL_free(ssl);
@@ -3469,8 +3483,9 @@ int test_TLSX_QUIC_TP_non_quic(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           encrypted_extensions, NULL),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes),
+                                         encrypted_extensions, NULL),
                 WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
     ExpectIntEQ(wolfSSL_get_alert_history(ssl, &history), WOLFSSL_SUCCESS);
     ExpectIntEQ(history.last_tx.level, alert_fatal);
@@ -3510,9 +3525,9 @@ int test_TLSX_ALPN_server_response_count(void)
                                 WOLFSSL_ALPN_FAILED_ON_MISMATCH),
                 WOLFSSL_SUCCESS);
 
-    ExpectIntEQ(TLSX_Parse(ssl, extBytes, (word16)sizeof(extBytes),
-                           server_hello, NULL),
-                WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, extBytes,
+                                         (word16)sizeof(extBytes), server_hello,
+                                         NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
@@ -3541,10 +3556,11 @@ int test_TLSX_SupportedCurve_empty_or_unsupported(void)
                                      !defined(WOLFSSL_NO_SERVER_GROUPS_EXT)))
     /* This exercises the server's parsing of a received ClientHello: the
      * relevant code path (TLSX_SupportedCurve_Parse) is selected by the
-     * message type passed to TLSX_Parse (client_hello => isRequest), not by
-     * the side of the WOLFSSL object. A client-side WOLFSSL is used purely as
-     * the parse vehicle because creating a server-side WOLFSSL would require a
-     * certificate to be loaded first (NO_PRIVATE_KEY otherwise). */
+     * message type passed to wolfssl_local_TLSX_Parse (client_hello =>
+     * isRequest), not by the side of the WOLFSSL object. A client-side WOLFSSL
+     * is used purely as the parse vehicle because creating a server-side
+     * WOLFSSL would require a certificate to be loaded first (NO_PRIVATE_KEY
+     * otherwise). */
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     Suites* suites = NULL;
@@ -3560,8 +3576,9 @@ int test_TLSX_SupportedCurve_empty_or_unsupported(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, emptyList, (word16)sizeof(emptyList),
-                           client_hello, suites),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, emptyList,
+                                         (word16)sizeof(emptyList),
+                                         client_hello, suites),
                 WC_NO_ERR_TRACE(BUFFER_ERROR));
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -3574,8 +3591,9 @@ int test_TLSX_SupportedCurve_empty_or_unsupported(void)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
     /* Precondition: server has not preconfigured supported groups. */
     ExpectNull(TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS));
-    ExpectIntEQ(TLSX_Parse(ssl, unsupportedOnly, (word16)sizeof(unsupportedOnly),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, unsupportedOnly,
+                                         (word16)sizeof(unsupportedOnly),
+                                         client_hello, suites), 0);
     /* The fix records an (empty) supported_groups node. */
     ExpectNotNull(TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS));
     wolfSSL_free(ssl);
@@ -3601,8 +3619,9 @@ int test_TLSX_SupportedCurve_empty_or_unsupported(void)
             ssl13->version.major = SSLv3_MAJOR;
             ssl13->version.minor = TLSv1_3_MINOR;
         }
-        ExpectIntEQ(TLSX_Parse(ssl13, emptyListEE, (word16)sizeof(emptyListEE),
-                               encrypted_extensions, NULL),
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl13, emptyListEE,
+                                             (word16)sizeof(emptyListEE),
+                                             encrypted_extensions, NULL),
                     WC_NO_ERR_TRACE(BUFFER_ERROR));
         wolfSSL_free(ssl13);
         wolfSSL_CTX_free(ctx13);
@@ -4208,8 +4227,8 @@ int test_TLSX_SignatureAlgorithmsCert_parse(void)
         ExpectIntEQ(ssl->certHashSigAlgoSz, 0);
     }
 
-    ExpectIntEQ(TLSX_Parse(ssl, first, (word16)sizeof(first), client_hello,
-                           &suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, first, (word16)sizeof(first),
+                                         client_hello, &suites), 0);
     if (ssl != NULL) {
         ExpectNotNull(ssl->certHashSigAlgo);
         ExpectIntEQ(ssl->certHashSigAlgoSz, 4);
@@ -4218,8 +4237,8 @@ int test_TLSX_SignatureAlgorithmsCert_parse(void)
         ExpectIntEQ(XMEMCMP(ssl->certHashSigAlgo, first + 6, 4), 0);
     }
 
-    ExpectIntEQ(TLSX_Parse(ssl, second, (word16)sizeof(second), client_hello,
-                           &suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, second, (word16)sizeof(second),
+                                         client_hello, &suites), 0);
     if (ssl != NULL) {
         ExpectNotNull(ssl->certHashSigAlgo);
         ExpectIntEQ(ssl->certHashSigAlgoSz, 6);
@@ -4237,8 +4256,8 @@ int test_TLSX_SignatureAlgorithmsCert_parse(void)
     for (i = 0; i < WOLFSSL_MAX_SIGALGO + 2; i++) {
         tooLong[OPAQUE16_LEN + OPAQUE16_LEN + OPAQUE16_LEN + i] = (byte)i;
     }
-    ExpectIntEQ(TLSX_Parse(ssl, tooLong, (word16)sizeof(tooLong), client_hello,
-                           &suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, tooLong, (word16)sizeof(tooLong),
+                                         client_hello, &suites), 0);
     if (ssl != NULL) {
         ExpectNotNull(ssl->certHashSigAlgo);
         ExpectIntEQ(ssl->certHashSigAlgoSz, WOLFSSL_MAX_SIGALGO);
@@ -4262,7 +4281,8 @@ int test_TLSX_SignatureAlgorithmsCert_parse(void)
 }
 
 /* The formats live in a counted array that doubles when it fills. No in-tree
- * caller reaches the growth path, so drive TLSX_UsePointFormat() directly. */
+ * caller reaches the growth path, so drive wolfssl_local_TLSX_UsePointFormat()
+ * directly. */
 int test_TLSX_PointFormat_list(void)
 {
     EXPECT_DECLS;
@@ -4297,12 +4317,14 @@ int test_TLSX_PointFormat_list(void)
     }
 
     /* The three formats RFC 8422 defines, then a repeat of the first. */
-    ExpectIntEQ(TLSX_UsePointFormat(exts, WOLFSSL_EC_PF_UNCOMPRESSED, heap),
-                WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_UsePointFormat(exts, 1, heap), WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_UsePointFormat(exts, 2, heap), WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_UsePointFormat(exts, WOLFSSL_EC_PF_UNCOMPRESSED, heap),
-                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(exts,
+        WOLFSSL_EC_PF_UNCOMPRESSED, heap), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(exts, 1, heap),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(exts, 2, heap),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(exts,
+        WOLFSSL_EC_PF_UNCOMPRESSED, heap), WOLFSSL_SUCCESS);
     ExpectNotNull(extension = TLSX_Find(*exts, TLSX_EC_POINT_FORMATS));
     if (extension != NULL)
         formats = (PointFormats*)extension->data;
@@ -4318,7 +4340,7 @@ int test_TLSX_PointFormat_list(void)
 
     /* Past the initial capacity the list grows and keeps what it held. */
     for (i = 3; EXPECT_SUCCESS() && (i < 10); i++) {
-        ExpectIntEQ(TLSX_UsePointFormat(exts, (byte)i, heap),
+        ExpectIntEQ(wolfssl_local_TLSX_UsePointFormat(exts, (byte)i, heap),
                     WOLFSSL_SUCCESS);
     }
     if (extension != NULL)
@@ -4335,7 +4357,7 @@ int test_TLSX_PointFormat_list(void)
      * any bound a byte capacity can hold. */
     ret = WOLFSSL_SUCCESS;
     for (i = 10; (ret == WOLFSSL_SUCCESS) && (i < 256); i++)
-        ret = TLSX_UsePointFormat(exts, (byte)i, heap);
+        ret = wolfssl_local_TLSX_UsePointFormat(exts, (byte)i, heap);
     ExpectIntEQ(ret, WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     if (extension != NULL)
         formats = (PointFormats*)extension->data;
@@ -4381,8 +4403,8 @@ int test_TLSX_MaxFragment_value(void)
     /* A server response carrying the requested code is accepted. */
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, match, (word16)sizeof(match), server_hello,
-                           suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, match, (word16)sizeof(match),
+                                         server_hello, suites), 0);
     if (ssl != NULL) {
         ExpectIntEQ(ssl->max_fragment, 1024);
         if (ssl->session != NULL)
@@ -4397,8 +4419,8 @@ int test_TLSX_MaxFragment_value(void)
                 WOLFSSL_SUCCESS);
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, differs, (word16)sizeof(differs), server_hello,
-                           suites),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, differs, (word16)sizeof(differs),
+                                         server_hello, suites),
                 WC_NO_ERR_TRACE(UNKNOWN_MAX_FRAG_LEN_E));
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -4412,8 +4434,8 @@ int test_TLSX_MaxFragment_value(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, match, (word16)sizeof(match), server_hello,
-                           suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, match, (word16)sizeof(match),
+                                         server_hello, suites), 0);
     wolfSSL_free(ssl);
 
     wolfSSL_CTX_free(ctx);
@@ -4523,8 +4545,8 @@ int test_TLSX_SupportedCurve_grow(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, oneName, (word16)sizeof(oneName),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, oneName, (word16)sizeof(oneName),
+                                         client_hello, suites), 0);
     if (ssl != NULL)
         extension = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
     ExpectNotNull(extension);
@@ -4543,8 +4565,9 @@ int test_TLSX_SupportedCurve_grow(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, peerList, (word16)sizeof(peerList),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, peerList,
+                                         (word16)sizeof(peerList), client_hello,
+                                         suites), 0);
 
     if (ssl != NULL)
         extension = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
@@ -4610,8 +4633,9 @@ int test_TLSX_SupportedCurve_intersection(void)
                 WOLFSSL_SUCCESS);
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, peerList, (word16)sizeof(peerList),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, peerList,
+                                         (word16)sizeof(peerList), client_hello,
+                                         suites), 0);
     if (ssl != NULL)
         extension = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
     ExpectNotNull(extension);
@@ -4633,8 +4657,9 @@ int test_TLSX_SupportedCurve_intersection(void)
                 WOLFSSL_SUCCESS);
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, noCommon, (word16)sizeof(noCommon),
-                           client_hello, suites),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, noCommon,
+                                         (word16)sizeof(noCommon), client_hello,
+                                         suites),
                 WC_NO_ERR_TRACE(ECC_CURVE_ERROR));
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -4650,8 +4675,9 @@ int test_TLSX_SupportedCurve_intersection(void)
                 WOLFSSL_SUCCESS);
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, ffdheMix, (word16)sizeof(ffdheMix),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ffdheMix,
+                                         (word16)sizeof(ffdheMix), client_hello,
+                                         suites), 0);
     if (ssl != NULL)
         extension = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
     ExpectNotNull(extension);
@@ -4693,8 +4719,9 @@ int test_TLSX_SupportedCurve_intersection(void)
                 WOLFSSL_SUCCESS);
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, noCommon13, (word16)sizeof(noCommon13),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, noCommon13,
+                                         (word16)sizeof(noCommon13),
+                                         client_hello, suites), 0);
     if (ssl != NULL)
         extension = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
     ExpectNotNull(extension);
@@ -4748,9 +4775,10 @@ int test_TLSX_SupportedFFDHE_Set(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, ffdheOnly, (word16)sizeof(ffdheOnly),
-                           client_hello, suites), 0);
-    ExpectIntEQ(TLSX_SupportedFFDHE_Set(ssl), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ffdheOnly,
+                                         (word16)sizeof(ffdheOnly),
+                                         client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_SupportedFFDHE_Set(ssl), 0);
     if (ssl != NULL) {
         ExpectIntEQ(ssl->namedGroup, WOLFSSL_FFDHE_2048);
         ExpectIntEQ(ssl->options.haveDH, 1);
@@ -4773,9 +4801,10 @@ int test_TLSX_SupportedFFDHE_Set(void)
     ExpectIntEQ(wolfSSL_SetMinDhKey_Sz(ssl, 8192), WOLFSSL_SUCCESS);
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, ffdheOnly, (word16)sizeof(ffdheOnly),
-                           client_hello, suites), 0);
-    ExpectIntEQ(TLSX_SupportedFFDHE_Set(ssl), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ffdheOnly,
+                                         (word16)sizeof(ffdheOnly),
+                                         client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_SupportedFFDHE_Set(ssl), 0);
     if (ssl != NULL) {
         ExpectIntEQ(ssl->options.haveDH, 0);
         ExpectNull(ssl->buffers.serverDH_P.buffer);
@@ -4790,9 +4819,10 @@ int test_TLSX_SupportedFFDHE_Set(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, ffdheBoth, (word16)sizeof(ffdheBoth),
-                           client_hello, suites), 0);
-    ExpectIntEQ(TLSX_SupportedFFDHE_Set(ssl), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ffdheBoth,
+                                         (word16)sizeof(ffdheBoth),
+                                         client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_SupportedFFDHE_Set(ssl), 0);
     if (ssl != NULL)
         ExpectIntEQ(ssl->namedGroup, WOLFSSL_FFDHE_3072);
     wolfSSL_free(ssl);
@@ -4807,9 +4837,10 @@ int test_TLSX_SupportedFFDHE_Set(void)
                 WOLFSSL_SUCCESS);
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, ffdheBoth, (word16)sizeof(ffdheBoth),
-                           client_hello, suites), 0);
-    ExpectIntEQ(TLSX_SupportedFFDHE_Set(ssl), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ffdheBoth,
+                                         (word16)sizeof(ffdheBoth),
+                                         client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_SupportedFFDHE_Set(ssl), 0);
     if (ssl != NULL)
         ExpectIntEQ(ssl->namedGroup, WOLFSSL_FFDHE_2048);
     wolfSSL_free(ssl);
@@ -4822,9 +4853,9 @@ int test_TLSX_SupportedFFDHE_Set(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, noFfdhe, (word16)sizeof(noFfdhe),
-                           client_hello, suites), 0);
-    ExpectIntEQ(TLSX_SupportedFFDHE_Set(ssl), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, noFfdhe, (word16)sizeof(noFfdhe),
+                                         client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_SupportedFFDHE_Set(ssl), 0);
     if (ssl != NULL) {
         ExpectIntEQ(ssl->options.haveDH, 0);
         ExpectIntEQ(ssl->namedGroup, 0);
@@ -4874,7 +4905,7 @@ int test_TLSX_SupportedCurve_check_priority(void)
     /* The public API rejects an unsupported name, so store it directly. */
     if (curves != NULL)
         curves->name[0] = 0xeeee;
-    ExpectIntEQ(TLSX_SupportedCurve_CheckPriority(ssl), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_SupportedCurve_CheckPriority(ssl), 0);
     if (extension != NULL)
         ExpectIntEQ(extension->resp, 1);
     if ((extension != NULL) && (extension->data != NULL)) {
@@ -4903,7 +4934,7 @@ int test_TLSX_SupportedCurve_check_priority(void)
     ExpectNotNull(curves);
     if ((curves != NULL) && (preferred != 0))
         curves->name[0] = preferred;
-    ExpectIntEQ(TLSX_SupportedCurve_CheckPriority(ssl), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_SupportedCurve_CheckPriority(ssl), 0);
     if (extension != NULL)
         ExpectIntEQ(extension->resp, 0);
     if ((extension != NULL) && (extension->data != NULL)) {
@@ -5009,10 +5040,10 @@ int test_TLSX_PointFormat_uncompressed_required(void)
     defined(HAVE_TLS_EXTENSIONS) && !defined(WOLFSSL_NO_TLS12)
     /* This exercises the server's parsing of a received ClientHello: the
      * relevant code path (TLSX_PointFormat_Parse) is selected by the message
-     * type passed to TLSX_Parse (client_hello => isRequest), not by the side
-     * of the WOLFSSL object. A client-side WOLFSSL is used purely as the parse
-     * vehicle because creating a server-side WOLFSSL would require a
-     * certificate to be loaded first (NO_PRIVATE_KEY otherwise). The server
+     * type passed to wolfssl_local_TLSX_Parse (client_hello => isRequest), not
+     * by the side of the WOLFSSL object. A client-side WOLFSSL is used purely
+     * as the parse vehicle because creating a server-side WOLFSSL would require
+     * a certificate to be loaded first (NO_PRIVATE_KEY otherwise). The server
      * build is required because TLSX_PointFormat_Parse (the PF_PARSE dispatch
      * macro) is compiled to a no-op when NO_WOLFSSL_SERVER is defined. */
     WOLFSSL_CTX* ctx = NULL;
@@ -5034,8 +5065,9 @@ int test_TLSX_PointFormat_uncompressed_required(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, withUncomp, (word16)sizeof(withUncomp),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, withUncomp,
+                                         (word16)sizeof(withUncomp),
+                                         client_hello, suites), 0);
     if (ssl != NULL)
         ExpectIntEQ(ssl->options.peerNoUncompPF, 0);
     ExpectNotNull(TLSX_Find(ssl->extensions, TLSX_EC_POINT_FORMATS));
@@ -5046,8 +5078,9 @@ int test_TLSX_PointFormat_uncompressed_required(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, noUncomp, (word16)sizeof(noUncomp),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, noUncomp,
+                                         (word16)sizeof(noUncomp), client_hello,
+                                         suites), 0);
     if (ssl != NULL)
         ExpectIntEQ(ssl->options.peerNoUncompPF, 1);
     wolfSSL_free(ssl);
@@ -5057,8 +5090,9 @@ int test_TLSX_PointFormat_uncompressed_required(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
-    ExpectIntEQ(TLSX_Parse(ssl, noUncomp2, (word16)sizeof(noUncomp2),
-                           client_hello, suites), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, noUncomp2,
+                                         (word16)sizeof(noUncomp2),
+                                         client_hello, suites), 0);
     if (ssl != NULL)
         ExpectIntEQ(ssl->options.peerNoUncompPF, 1);
     wolfSSL_free(ssl);
@@ -5282,8 +5316,9 @@ int test_TLSX_certificate_authorities_empty_vector(void)
         suites = (Suites*)WOLFSSL_SUITES(ssl);
     }
 
-    ExpectIntEQ(TLSX_Parse(ssl, emptyVector, (word16)sizeof(emptyVector),
-                           certificate_request, suites),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, emptyVector,
+                                         (word16)sizeof(emptyVector),
+                                         certificate_request, suites),
                 WC_NO_ERR_TRACE(BUFFER_ERROR));
     ExpectIntEQ(wolfSSL_GetPeerCertificateAuthorityCount(ssl), 0);
 

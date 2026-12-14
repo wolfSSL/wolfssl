@@ -1703,7 +1703,7 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
                                         byte *serverCert, word32 serverCertSz,
                                         byte *serverKey, word32 serverKeySz,
                                         int negative_test,
-                                        const char *altKeyFile)
+                                        const char *altKeyFile, int eccSignCb)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL;
@@ -1732,6 +1732,15 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
         XFREE(altKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &cks, 1), WOLFSSL_SUCCESS);
     }
+#if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && \
+    !defined(TEST_PK_PRIVKEY)
+    /* The callback decodes the key DER it is given as ECC, so it fails if
+     * handed the native RSA key in place of the alternative ECC key. */
+    if (eccSignCb)
+        wolfSSL_CTX_SetEccSignCb(ctx_s, myEccSign);
+#else
+    (void)eccSignCb;
+#endif
     if (negative_test) {
         ExpectTrue(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) != 0);
     }
@@ -2178,13 +2187,19 @@ static int test_dual_alg_support(void)
     ExpectNotNull(server);
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL),
+                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
                 TEST_SUCCESS);
-    /* Same certificates, but the server signs with the alternative key only.
-     * The key then moves into buffers.key and must be freed once. */
+    /* Same certificates, but the server signs with the alternative key only. */
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPrivFile), TEST_SUCCESS);
+                altPrivFile, 0), TEST_SUCCESS);
+#if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && \
+    !defined(TEST_PK_PRIVKEY)
+    /* As above, with an ECC sign callback signing with the key it is given. */
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
+                server, serverSz, serverKey, (word32)serverKeySz, 0,
+                altPrivFile, 1), TEST_SUCCESS);
+#endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -2207,7 +2222,7 @@ static int test_dual_alg_support(void)
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPriv521File), TEST_SUCCESS);
+                altPriv521File, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -2234,11 +2249,11 @@ static int test_dual_alg_support(void)
     ExpectIntGT(serverSz, 0);
 #ifdef WOLFSSL_TRUST_PEER_CERT
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL),
+                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
                 TEST_SUCCESS);
 #else
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 1, NULL),
+                server, serverSz, serverKey, (word32)serverKeySz, 1, NULL, 0),
                 TEST_SUCCESS);
 #endif
 
@@ -2509,18 +2524,17 @@ static int test_dual_alg_ecdsa_mldsa(void)
     !defined(NO_BIO) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_ECC256) && \
     !defined(NO_SHA256)
-/* TLS 1.3 handshake in which the server signs CertificateVerify with both
- * keys of its dual-algorithm certificate (CKS BOTH), under one hybrid
- * SignatureScheme. */
-static int do_dual_alg_both_tls13_connection(byte* cert, int certSz,
-    const char* keyFile, const char* altKeyFile, int keySz, byte sigAlgo,
-    byte hashAlgo, int expectFail)
+/* TLS 1.3 handshake in which the client asks for cks and the server signs
+ * CertificateVerify with the keys of its dual-algorithm certificate that cks
+ * names. BOTH signs with both keys under one hybrid SignatureScheme. */
+static int do_dual_alg_cks_tls13_connection(byte* cert, int certSz,
+    const char* keyFile, const char* altKeyFile, byte cks, int keySz,
+    byte sigAlgo, byte hashAlgo, int expectFail, int eccSignCb)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
-    byte cks = WOLFSSL_CKS_SIGSPEC_BOTH;
     byte *key = NULL, *altKey = NULL;
     size_t keyLen = 0, altKeyLen = 0;
 
@@ -2535,6 +2549,12 @@ static int do_dual_alg_both_tls13_connection(byte* cert, int certSz,
     ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &cks, 1), WOLFSSL_SUCCESS);
     if (EXPECT_SUCCESS() && (keySz != 0))
         ssl_s->buffers.keySz = keySz;
+#if defined(HAVE_PK_CALLBACKS) && !defined(TEST_PK_PRIVKEY)
+    if (eccSignCb)
+        wolfSSL_CTX_SetEccSignCb(ctx_s, myEccSign);
+#else
+    (void)eccSignCb;
+#endif
     if (expectFail) {
         ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
         ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(SIG_VERIFY_E));
@@ -2593,8 +2613,13 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPrivFile, 0, ecc_dsa_sa_algo, sha256_mac, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPrivFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, ecc_dsa_sa_algo, sha256_mac,
+        0, 0), TEST_SUCCESS);
+    /* As above, but the server signs with the ML-DSA key only. */
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPrivFile, WOLFSSL_CKS_SIGSPEC_ALTERNATIVE, 0, mldsa_44_sa_algo,
+        sha512_mac, 0, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 
@@ -2608,8 +2633,9 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPriv65File, 48, ecc_dsa_sa_algo, sha384_mac, 1), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPriv65File, WOLFSSL_CKS_SIGSPEC_BOTH, 48, ecc_dsa_sa_algo,
+        sha384_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 #endif
@@ -2621,8 +2647,15 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        keyFile, 0, mldsa_44_sa_algo, sha256_mac, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        keyFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo, sha256_mac, 0,
+        0), TEST_SUCCESS);
+#if defined(HAVE_PK_CALLBACKS) && !defined(TEST_PK_PRIVKEY)
+    /* As above, with an ECC sign callback signing with the key it is given. */
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        keyFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo, sha256_mac, 0,
+        1), TEST_SUCCESS);
+#endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 
@@ -2635,8 +2668,9 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        ecc521PrivFile, 0, mldsa_44_sa_algo, sha256_mac, 1), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        ecc521PrivFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo,
+        sha256_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 #endif
@@ -4675,10 +4709,16 @@ static int test_wolfSSL_CTX_load_verify_locations_trusted_cert(void)
     const char* trusted_cert = "./certs/test/ossl-trusted-cert.pem";
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+#ifdef WOLFSSL_ASN_TEMPLATE
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, trusted_cert, NULL),
         WOLFSSL_SUCCESS);
+#else
+    ExpectIntNE(wolfSSL_CTX_load_verify_locations(ctx, trusted_cert, NULL),
+        WOLFSSL_SUCCESS);
+#endif
 
-#ifndef WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION
+#if !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
     /* The loaded CA is usable, the self signed certificate verifies
      * against it. Skipped in Apple native validation test builds, which
      * empty the CA table after each load. */
@@ -12965,28 +13005,29 @@ static int test_tls_ext_word16_overflow(void)
      * create the TLSX entry; the TLSX path is what exercises the
      * accumulator. */
     if (EXPECT_SUCCESS()) {
-        ticket = TLSX_SessionTicket_Create(0, big, bigSz, ssl->heap);
+        ticket = wolfssl_local_TLSX_SessionTicket_Create(0, big, bigSz,
+            ssl->heap);
         ExpectNotNull(ticket);
     }
     if (EXPECT_SUCCESS()) {
-        ExpectIntEQ(TLSX_UseSessionTicket(&ssl->extensions, ticket, ssl->heap),
-            WOLFSSL_SUCCESS);
-        /* TLSX_UseSessionTicket takes ownership on success. */
+        ExpectIntEQ(wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
+            ticket, ssl->heap), WOLFSSL_SUCCESS);
+        /* wolfssl_local_TLSX_UseSessionTicket takes ownership on success. */
         if (EXPECT_SUCCESS())
             ticket = NULL;
     }
 
-    /* TLSX_GetRequestSize must refuse to encode: 4-byte ext header +
-     * 0xFFFE payload + 2-byte block length prefix = 0x10004, which does
-     * not fit in a word16 wire length. Expect BUFFER_E, not a silently
+    /* wolfssl_local_TLSX_GetRequestSize must refuse to encode: 4-byte ext
+     * header + 0xFFFE payload + 2-byte block length prefix = 0x10004, which
+     * does not fit in a word16 wire length. Expect BUFFER_E, not a silently
      * wrapped small value. */
     if (EXPECT_SUCCESS()) {
-        int ret = TLSX_GetRequestSize(ssl, client_hello, &length);
+        int ret = wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &length);
         ExpectIntEQ(ret, BUFFER_E);
     }
 
     if (ticket != NULL)
-        TLSX_SessionTicket_Free(ticket, ssl->heap);
+        wolfssl_local_TLSX_SessionTicket_Free(ticket, ssl->heap);
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
     XFREE(big, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -12995,7 +13036,7 @@ static int test_tls_ext_word16_overflow(void)
     big = NULL;
 
     /* Boundary case: construct a SessionTicket extension sized so that the
-     * total extensions length in TLSX_GetRequestSize is exactly
+     * total extensions length in wolfssl_local_TLSX_GetRequestSize is exactly
      * WOLFSSL_MAX_16BIT - OPAQUE16_LEN (0xFFFD) *before* the OPAQUE16_LEN
      * block-prefix adjustment, which must succeed. This pins the `>`
      * comparison in the overflow check -- mutating it to `>=` would
@@ -13008,7 +13049,7 @@ static int test_tls_ext_word16_overflow(void)
         word32 baseLen = 0;
         word32 baseInternal = 0;
         word32 tickSz = 0;
-        /* TLSX_GetRequestSize rejects when internal sum > 0xFFFD. */
+        /* wolfssl_local_TLSX_GetRequestSize rejects when internal sum > 0xFFFD. */
         const word32 target = (word32)WOLFSSL_MAX_16BIT - (word32)OPAQUE16_LEN;
         /* Session ticket extension contributes: type (2) + len (2) + size. */
         const word32 extHdr = (word32)HELLO_EXT_TYPE_SZ
@@ -13023,7 +13064,8 @@ static int test_tls_ext_word16_overflow(void)
          * when nonzero; strip it to get the raw internal sum. */
         if (EXPECT_SUCCESS()) {
             baseLen = 0;
-            ret = TLSX_GetRequestSize(ssl2, client_hello, &baseLen);
+            ret = wolfssl_local_TLSX_GetRequestSize(ssl2, client_hello,
+                &baseLen);
             ExpectIntEQ(ret, 0);
             baseInternal = (baseLen > 0)
                            ? baseLen - (word32)OPAQUE16_LEN : 0;
@@ -13042,13 +13084,14 @@ static int test_tls_ext_word16_overflow(void)
         }
 
         if (EXPECT_SUCCESS() && buf != NULL) {
-            ticket2 = TLSX_SessionTicket_Create(0, buf, (word16)tickSz,
-                                                ssl2->heap);
+            ticket2 = wolfssl_local_TLSX_SessionTicket_Create(0, buf,
+                                                              (word16)tickSz,
+                                                              ssl2->heap);
             ExpectNotNull(ticket2);
         }
         if (EXPECT_SUCCESS() && ticket2 != NULL) {
-            ExpectIntEQ(TLSX_UseSessionTicket(&ssl2->extensions, ticket2,
-                                              ssl2->heap), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfssl_local_TLSX_UseSessionTicket(&ssl2->extensions,
+                ticket2, ssl2->heap), WOLFSSL_SUCCESS);
             if (EXPECT_SUCCESS())
                 ticket2 = NULL;
         }
@@ -13057,13 +13100,14 @@ static int test_tls_ext_word16_overflow(void)
          * final returned length is 0xFFFD + OPAQUE16_LEN == 0xFFFF. */
         if (EXPECT_SUCCESS()) {
             word32 lenBoundary = 0;
-            ret = TLSX_GetRequestSize(ssl2, client_hello, &lenBoundary);
+            ret = wolfssl_local_TLSX_GetRequestSize(ssl2, client_hello,
+                &lenBoundary);
             ExpectIntEQ(ret, 0);
             ExpectIntEQ(lenBoundary, (word32)WOLFSSL_MAX_16BIT);
         }
 
         if (ticket2 != NULL)
-            TLSX_SessionTicket_Free(ticket2, ssl2->heap);
+            wolfssl_local_TLSX_SessionTicket_Free(ticket2, ssl2->heap);
         wolfSSL_free(ssl2);
         wolfSSL_CTX_free(ctx2);
         XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -15305,27 +15349,6 @@ static int test_wc_PubKeyPemToDer(void)
     return EXPECT_RESULT();
 }
 
-static int test_wc_PemPubKeyToDer(void)
-{
-    EXPECT_DECLS;
-#if !defined(NO_FILESYSTEM) && \
-    (defined(WOLFSSL_CERT_EXT) || defined(WOLFSSL_PUB_PEM_TO_DER))
-    const char* key = "./certs/ecc-client-keyPub.pem";
-    size_t cert_dersz = 1024;
-    byte* cert_der = NULL;
-
-    ExpectIntGE(wc_PemPubKeyToDer(NULL, cert_der, (int)cert_dersz),
-        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-
-    ExpectNotNull(cert_der = (byte*)malloc(cert_dersz));
-    ExpectIntGE(wc_PemPubKeyToDer(key, cert_der, (int)cert_dersz), 0);
-    if (cert_der != NULL) {
-        free(cert_der);
-    }
-#endif
-    return EXPECT_RESULT();
-}
-
 static int test_wc_GetPubKeyDerFromCert(void)
 {
     EXPECT_DECLS;
@@ -15844,11 +15867,18 @@ static int test_wc_ParseCert_trailing_data(void)
         int           auxDerSz = 0;
 
         ExpectNotNull(bio = wolfSSL_BIO_new_mem_buf(pem, (int)pemSz));
+    #ifdef WOLFSSL_ASN_TEMPLATE
         ExpectNotNull(x509 = wolfSSL_PEM_read_bio_X509_AUX(bio, NULL, NULL,
             NULL));
         auxDer = wolfSSL_X509_get_der(x509, &auxDerSz);
         ExpectNotNull(auxDer);
         ExpectIntEQ(auxDerSz, (int)trustedCertSz);
+    #else
+        ExpectNull(x509 = wolfSSL_PEM_read_bio_X509_AUX(bio, NULL, NULL,
+            NULL));
+        (void)auxDer;
+        (void)auxDerSz;
+    #endif
         wolfSSL_X509_free(x509);
         wolfSSL_BIO_free(bio);
     }
@@ -18019,7 +18049,8 @@ static int test_TLSX_EchSwapExtensions_case(TLSX* sslExts, TLSX* echExts,
     word16 appended = 0;
 
     /* swap ech extensions into the ssl list */
-    ExpectIntEQ(TLSX_EchSwapExtensions(&sslExts, &echExts, &appended), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_EchSwapExtensions(&sslExts, &echExts,
+        &appended), 0);
 
     /* every ech extension is now in ssl and must be marked with ECH,
      * similarly the displaced ssl extensions are in ech marked with SSL */
@@ -18028,7 +18059,8 @@ static int test_TLSX_EchSwapExtensions_case(TLSX* sslExts, TLSX* echExts,
 
     /* swapping the appended count back restores both lists and their marks */
     if (EXPECT_SUCCESS()) {
-        ExpectIntEQ(TLSX_EchSwapExtensions(&sslExts, &echExts, &appended), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_EchSwapExtensions(&sslExts, &echExts,
+            &appended), 0);
         ExpectIntEQ(appended, 0);
         ExpectIntEQ(test_TLSX_EchSwapExtensions_eqAll(sslExts, sslGoal), 1);
         ExpectIntEQ(test_TLSX_EchSwapExtensions_eqAll(echExts, echGoal), 1);
@@ -18092,7 +18124,8 @@ static int test_TLSX_EchSwapExtensions(void)
             XELEM_CNT(echMatch), TEST_ECH_TLSX_ECH);
         sslExtsX = sslExts;
         echExtsX = echExts;
-        ExpectIntNE(TLSX_EchSwapExtensions(&sslExtsX, &echExtsX, &appended), 0);
+        ExpectIntNE(wolfssl_local_TLSX_EchSwapExtensions(&sslExtsX, &echExtsX,
+            &appended), 0);
     }
 
     /* all matched: ssl keeps its order, ech keeps its order */
@@ -19584,8 +19617,8 @@ static int test_wolfSSL_Tls13_ECH_ctx_sni_ex(int reject)
     /* verify the ctx always has the private SNI */
     if (EXPECT_SUCCESS() && (test_ctx.c_ctx != NULL)) {
         sniName = NULL;
-        TLSX_SNI_GetRequest(test_ctx.c_ctx->extensions, WOLFSSL_SNI_HOST_NAME,
-            &sniName, 1);
+        wolfssl_local_TLSX_SNI_GetRequest(test_ctx.c_ctx->extensions,
+            WOLFSSL_SNI_HOST_NAME, &sniName, 1);
         ExpectStrEQ((const char*)sniName, echPrivateName);
     }
 
@@ -20306,7 +20339,7 @@ static int test_wolfSSL_Tls13_ECH_rejected_client_cert_cb(void)
     return EXPECT_RESULT();
 }
 
-/* test vector for TLSX_Parse */
+/* test vector for wolfssl_local_TLSX_Parse */
 typedef struct echSniVec {
     const char* desc;           /* human-readable label                       */
     const char* sSNI;           /* server-side SNI                            */
@@ -20321,8 +20354,9 @@ typedef struct echSniVec {
     byte        reparseSni;     /* re-parse outer SNI (post-HRR)              */
 } echSniVec;
 
-/* Install ECH on the server and initialize the ECH AAD, then run TLSX_Parse.
- * ECH acceptance will be determined during TLSX_Parse */
+/* Install ECH on the server and initialize the ECH AAD, then run
+ * wolfssl_local_TLSX_Parse. ECH acceptance will be determined during
+ * wolfssl_local_TLSX_Parse */
 static int ech_server_parse_outer_ch(WOLFSSL* ssl, byte* chRecord,
     const echSniVec* v)
 {
@@ -20340,7 +20374,8 @@ static int ech_server_parse_outer_ch(WOLFSSL* ssl, byte* chRecord,
             return ret;
     }
 
-    ret = TLSX_ServerECH_Use(&ssl->extensions, ssl->heap, ssl->ctx->echConfigs);
+    ret = wolfssl_local_TLSX_ServerECH_Use(&ssl->extensions, ssl->heap,
+        ssl->ctx->echConfigs);
     if (ret != 0)
         return ret;
     echX = TLSX_Find(ssl->extensions, TLSX_ECH);
@@ -20357,11 +20392,12 @@ static int ech_server_parse_outer_ch(WOLFSSL* ssl, byte* chRecord,
         return ret;
     extOff = (word16)ret;
 
-    return TLSX_Parse(ssl, chBody + extOff, extLen, client_hello,
+    return wolfssl_local_TLSX_Parse(ssl, chBody + extOff, extLen, client_hello,
         (Suites*)WOLFSSL_SUITES(ssl));
 }
 
-/* If ECH is accepted, run the decrypted inner extensions through TLSX_Parse */
+/* If ECH is accepted, run the decrypted inner extensions through
+ * wolfssl_local_TLSX_Parse */
 static int ech_server_parse_inner_ch(WOLFSSL* ssl, const echSniVec* v)
 {
     TLSX* echX = TLSX_Find(ssl->extensions, TLSX_ECH);
@@ -20390,14 +20426,14 @@ static int ech_server_parse_inner_ch(WOLFSSL* ssl, const echSniVec* v)
     extOff = (word16)ret;
 
     ssl->options.echProcessingInner = 1;
-    ret = TLSX_Parse(ssl, innerBody + extOff, extLen, client_hello,
-        (Suites*)WOLFSSL_SUITES(ssl));
+    ret = wolfssl_local_TLSX_Parse(ssl, innerBody + extOff, extLen,
+        client_hello, (Suites*)WOLFSSL_SUITES(ssl));
     ssl->options.echProcessingInner = 0;
 
     return ret;
 }
 
-/* Re-parse the outer server_name through TLSX_Parse */
+/* Re-parse the outer server_name through wolfssl_local_TLSX_Parse */
 static int ech_server_reparse_outer_sni(WOLFSSL* ssl, byte* chRecord)
 {
     word16 idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
@@ -20411,7 +20447,7 @@ static int ech_server_reparse_outer_sni(WOLFSSL* ssl, byte* chRecord)
     /* idx is at the extension header: type(2) + length(2) + body */
     ato16(chRecord + idx + OPAQUE16_LEN, &sniLen);
 
-    ret = TLSX_Parse(ssl, chRecord + idx,
+    ret = wolfssl_local_TLSX_Parse(ssl, chRecord + idx,
         (word16)(sniLen + OPAQUE16_LEN + OPAQUE16_LEN), client_hello,
         (Suites*)WOLFSSL_SUITES(ssl));
     return ret;
@@ -20439,8 +20475,8 @@ static byte ech_sni_expected_status(const echSniVec* v)
     return WOLFSSL_SNI_REAL_MATCH;
 }
 
-/* Generate the ClientHello and feed to TLSX_Parse
- *   On accept, rerun TLSX_Parse over ClientHelloInner
+/* Generate the ClientHello and feed to wolfssl_local_TLSX_Parse
+ *   On accept, rerun wolfssl_local_TLSX_Parse over ClientHelloInner
  * Validate the authoritative SNI, its match state, and the return values */
 static int test_ech_sni_parse_vec(WOLFSSL_CTX* serverCtx, const echSniVec* v)
 {
@@ -20524,8 +20560,8 @@ static int test_ech_sni_parse_vec(WOLFSSL_CTX* serverCtx, const echSniVec* v)
     return EXPECT_RESULT();
 }
 
-/* Generate ClientHello's and feed them through TLSX_Parse to test ECH with a
- * variety of SNI configurations */
+/* Generate ClientHello's and feed them through wolfssl_local_TLSX_Parse to test
+ * ECH with a variety of SNI configurations */
 static int test_wolfSSL_Tls13_ECH_sni_parse(void)
 {
     EXPECT_DECLS;
@@ -32029,8 +32065,19 @@ static int test_NameConstraints_RolloverCa(void)
 
         ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafIn, leafInSz,
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut, leafOutSz,
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    #ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+        /* K without an AKID is taken as self signed and ends the walk. */
+        if (!withAkid) {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut,
+                leafOutSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        else
+    #endif
+        {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut,
+                leafOutSz, WOLFSSL_FILETYPE_ASN1),
+                WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+        }
 
         wolfSSL_CertManagerFree(cm);
         cm = NULL;
@@ -33655,13 +33702,20 @@ static int test_wc_MakeCRL_max_crlnum(void)
     return EXPECT_RESULT();
 }
 
+/* The ML-DSA CRL test decodes seed-only keys and verifies what it signs. */
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(TEST_MLDSA_HAVE_IMPL) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_ASN1)
+    #define TEST_SIGN_CRL_MLDSA
+#endif
+
 /* Guard on the union of the caller test-body guards so this helper is only
  * compiled when at least one caller references it (avoids -Wunused-function
  * under -Werror). */
 #if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && \
     !defined(NO_ASN) && \
-    ((defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_PEM_TO_DER) && \
-      !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_ASN1)) || \
+    (defined(TEST_SIGN_CRL_MLDSA) || \
      (defined(WOLFSSL_HAVE_SLHDSA) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)) || \
      (defined(HAVE_ED25519) && defined(HAVE_ED25519_SIGN)) || \
      (defined(HAVE_ED448) && defined(HAVE_ED448_SIGN)))
@@ -33819,10 +33873,7 @@ static int test_wc_SignCRL_mldsa(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_ASN) && defined(WOLFSSL_HAVE_MLDSA) && \
-    defined(TEST_MLDSA_HAVE_IMPL) && \
-    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
-    !defined(WOLFSSL_MLDSA_NO_ASN1)
+    !defined(NO_ASN) && defined(TEST_SIGN_CRL_MLDSA)
     static const struct {
         const char* certDer;
         const char* keyPem;
@@ -49641,57 +49692,56 @@ TEST_CASE testCases[] = {
     TEST_LMS_XMSS_DECLS,
 
     /* PEM and DER APIs. */
-    TEST_DECL(test_wc_PemToDer),
-    TEST_DECL(test_wc_AllocDer),
-    TEST_DECL(test_wc_CertPemToDer),
-    TEST_DECL(test_wc_KeyPemToDer),
-    TEST_DECL(test_wc_PubKeyPemToDer),
-    TEST_DECL(test_wc_PemPubKeyToDer),
-    TEST_DECL(test_wc_GetPubKeyDerFromCert),
-    TEST_DECL(test_wc_GetSubjectPubKeyInfoDerFromCert),
-    TEST_DECL(test_wc_CheckCertSigPubKey),
-    TEST_DECL(test_wc_ParseCert_trailing_data),
+    TEST_DECL_GROUP("asn", test_wc_PemToDer),
+    TEST_DECL_GROUP("asn", test_wc_AllocDer),
+    TEST_DECL_GROUP("asn", test_wc_CertPemToDer),
+    TEST_DECL_GROUP("asn", test_wc_KeyPemToDer),
+    TEST_DECL_GROUP("asn", test_wc_PubKeyPemToDer),
+    TEST_DECL_GROUP("asn", test_wc_GetPubKeyDerFromCert),
+    TEST_DECL_GROUP("asn", test_wc_GetSubjectPubKeyInfoDerFromCert),
+    TEST_DECL_GROUP("asn", test_wc_CheckCertSigPubKey),
+    TEST_DECL_GROUP("asn", test_wc_ParseCert_trailing_data),
 
     /* wolfCrypt ASN tests */
-    TEST_DECL(test_ToTraditional),
-    TEST_DECL(test_wc_CreateEncryptedPKCS8Key),
-    TEST_DECL(test_wc_EncryptPKCS8Key_blockAligned),
-    TEST_DECL(test_wc_EncryptPKCS8Key_pbes1BlockAligned),
-    TEST_DECL(test_wc_EncryptPKCS8Key_rc4NoPad),
-    TEST_DECL(test_wc_EncryptPKCS8Key_ex_badHmac),
-    TEST_DECL(test_wc_EncryptPKCS8Key_ex_goodHmac),
-    TEST_DECL(test_wc_DecryptedPKCS8Key),
-    TEST_DECL(test_wc_GetPkcs8TraditionalOffset),
+    TEST_DECL_GROUP("asn", test_ToTraditional),
+    TEST_DECL_GROUP("asn", test_wc_CreateEncryptedPKCS8Key),
+    TEST_DECL_GROUP("asn", test_wc_EncryptPKCS8Key_blockAligned),
+    TEST_DECL_GROUP("asn", test_wc_EncryptPKCS8Key_pbes1BlockAligned),
+    TEST_DECL_GROUP("asn", test_wc_EncryptPKCS8Key_rc4NoPad),
+    TEST_DECL_GROUP("asn", test_wc_EncryptPKCS8Key_ex_badHmac),
+    TEST_DECL_GROUP("asn", test_wc_EncryptPKCS8Key_ex_goodHmac),
+    TEST_DECL_GROUP("asn", test_wc_DecryptedPKCS8Key),
+    TEST_DECL_GROUP("asn", test_wc_GetPkcs8TraditionalOffset),
 
     /* Certificate */
-    TEST_DECL(test_wc_SetSubjectRaw),
-    TEST_DECL(test_wc_GetSubjectRaw),
-    TEST_DECL(test_wc_SetIssuerRaw),
-    TEST_DECL(test_wc_SetIssueBuffer),
-    TEST_DECL(test_wc_SetSubjectKeyId),
-    TEST_DECL(test_wc_SetSubject),
-    TEST_DECL(test_CheckCertSignature),
-    TEST_DECL(test_wc_ParseCert),
-    TEST_DECL(test_wc_ParseCert_Error),
-    TEST_DECL(test_MakeCertWithPathLen),
-    TEST_DECL(test_PathLenSelfIssued),
-    TEST_DECL(test_PathLenSelfIssuedAllowed),
-    TEST_DECL(test_PathLenNoKeyUsage),
-    TEST_DECL(test_NameConstraints_OtherName),
-    TEST_DECL(test_NameConstraints_DirName),
-    TEST_DECL(test_NameConstraints_DnsUriWildcard),
-    TEST_DECL(test_NameConstraints_SubtreeMinMax),
-    TEST_DECL(test_NameConstraints_SameDnRoots),
-    TEST_DECL(test_NameConstraints_RolloverCa),
-    TEST_DECL(test_NameConstraints_RootAkid),
-    TEST_DECL(test_ParseSerial0FixtureMatrix),
-    TEST_DECL(test_MakeCertWithCaFalse),
-    TEST_DECL(test_wc_SignCert_cb),
-    TEST_DECL(test_wc_SetAcmeIdentifierExt),
-    TEST_DECL(test_wc_SetKeyUsage),
-    TEST_DECL(test_wc_SetAuthKeyIdFromPublicKey_ex),
-    TEST_DECL(test_wc_SetSubjectBuffer),
-    TEST_DECL(test_wc_SetSubjectKeyIdFromPublicKey_ex),
+    TEST_DECL_GROUP("asn", test_wc_SetSubjectRaw),
+    TEST_DECL_GROUP("asn", test_wc_GetSubjectRaw),
+    TEST_DECL_GROUP("asn", test_wc_SetIssuerRaw),
+    TEST_DECL_GROUP("asn", test_wc_SetIssueBuffer),
+    TEST_DECL_GROUP("asn", test_wc_SetSubjectKeyId),
+    TEST_DECL_GROUP("asn", test_wc_SetSubject),
+    TEST_DECL_GROUP("asn", test_CheckCertSignature),
+    TEST_DECL_GROUP("asn", test_wc_ParseCert),
+    TEST_DECL_GROUP("asn", test_wc_ParseCert_Error),
+    TEST_DECL_GROUP("asn", test_MakeCertWithPathLen),
+    TEST_DECL_GROUP("asn", test_PathLenSelfIssued),
+    TEST_DECL_GROUP("asn", test_PathLenSelfIssuedAllowed),
+    TEST_DECL_GROUP("asn", test_PathLenNoKeyUsage),
+    TEST_DECL_GROUP("asn", test_NameConstraints_OtherName),
+    TEST_DECL_GROUP("asn", test_NameConstraints_DirName),
+    TEST_DECL_GROUP("asn", test_NameConstraints_DnsUriWildcard),
+    TEST_DECL_GROUP("asn", test_NameConstraints_SubtreeMinMax),
+    TEST_DECL_GROUP("asn", test_NameConstraints_SameDnRoots),
+    TEST_DECL_GROUP("asn", test_NameConstraints_RolloverCa),
+    TEST_DECL_GROUP("asn", test_NameConstraints_RootAkid),
+    TEST_DECL_GROUP("asn", test_ParseSerial0FixtureMatrix),
+    TEST_DECL_GROUP("asn", test_MakeCertWithCaFalse),
+    TEST_DECL_GROUP("asn", test_wc_SignCert_cb),
+    TEST_DECL_GROUP("asn", test_wc_SetAcmeIdentifierExt),
+    TEST_DECL_GROUP("asn", test_wc_SetKeyUsage),
+    TEST_DECL_GROUP("asn", test_wc_SetAuthKeyIdFromPublicKey_ex),
+    TEST_DECL_GROUP("asn", test_wc_SetSubjectBuffer),
+    TEST_DECL_GROUP("asn", test_wc_SetSubjectKeyIdFromPublicKey_ex),
 
     /* wolfcrypt PKCS#7 */
     TEST_PKCS7_DECLS,

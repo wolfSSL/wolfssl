@@ -90,7 +90,7 @@ jobs:
             "--enable-blake2s", "--enable-hkdf", "--enable-hashdrbg",
             "--enable-hashflags", "--enable-curve25519", "--enable-ed25519",
             "--enable-curve448", "--enable-ed448", "--enable-mlkem",
-            "--enable-dilithium", "--enable-scrypt", "--enable-pwdbased",
+            "--enable-mldsa", "--enable-scrypt", "--enable-pwdbased",
             "--enable-pkcs7", "--enable-pkcs12", "--enable-certgen",
             "--enable-certreq", "--enable-certext", "--enable-keygen",
             "--enable-asn=all", "--enable-cmac", "--enable-xchacha",

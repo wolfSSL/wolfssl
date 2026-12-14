@@ -1237,11 +1237,26 @@ enum {
     #define WOLFSSL_DTLS_MTU_ADDITIONAL_READ_BUFFER 500
 #endif /* WOLFSSL_DTLS_MTU_ADDITIONAL_READ_BUFFER */
 
+/* Disjoint fragment buckets a buffered handshake message may have. A fragment
+ * that would open one more gap is dropped, not acknowledged. */
 #ifndef WOLFSSL_DTLS_FRAG_POOL_SZ
     #define WOLFSSL_DTLS_FRAG_POOL_SZ 10
 #endif
 #if WOLFSSL_DTLS_FRAG_POOL_SZ > 255
     #error "WOLFSSL_DTLS_FRAG_POOL_SZ must be at most 255"
+#endif
+
+/* Bytes a WOLFSSL's DTLS receive list retains, metadata included. Room for a
+ * maximum certificate message and other buffered messages. A build with
+ * WOLFSSL_DTLS_CH_FRAG asserts it has room for the largest ClientHello. */
+#ifndef WOLFSSL_DTLS_RX_MAX_BYTES
+    #define WOLFSSL_DTLS_RX_MAX_BYTES (MAX_HANDSHAKE_SZ + 16UL * 1024UL)
+#endif
+/* The most a WOLFSSL_CTX holds for ClientHellos whose cookie has not verified,
+ * counted like the above: one budget for all its servers, one entry per
+ * peer. */
+#ifndef WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
+    #define WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES (64UL * 1024UL)
 #endif
 
 /* set minimum DH key size allowed */
@@ -1492,6 +1507,19 @@ enum {
 #error "WOLFSSL_COOKIE_LEN must be <= 255 per RFC 6347 (opaque<0..2^8-1>)"
 #endif
 
+/* Seconds a HelloVerifyRequest or HelloRetryRequest cookie verifies after it
+ * was issued. 0 disables the age check; the issue time is still sent. */
+#ifndef WOLFSSL_COOKIE_MAX_AGE
+#define WOLFSSL_COOKIE_MAX_AGE 60
+#endif
+
+/* Seconds a cookie's issue time may be ahead of the clock: servers that
+ * share a cookie secret do not have equal clocks. 0 allows none. Not used
+ * with the age check disabled. */
+#ifndef WOLFSSL_COOKIE_MAX_SKEW
+#define WOLFSSL_COOKIE_MAX_SKEW 5
+#endif
+
 #if defined(WOLFSSL_TLS13) || !defined(NO_PSK)
 
 #define TLS13_TICKET_NONCE_MAX_SZ 255
@@ -1631,7 +1659,6 @@ enum Misc {
     RAN_LEN      = 32,         /* random length           */
     SEED_LEN     = RAN_LEN * 2, /* tls prf seed length    */
     ID_LEN       = 32,         /* session id length       */
-    COOKIE_SECRET_SZ = 14,     /* dtls cookie secret size */
     MAX_COOKIE_LEN = WOLFSSL_COOKIE_LEN, /* max dtls cookie size */
     COOKIE_SZ    = 20,         /* use a 20 byte cookie    */
     SUITE_LEN    =  2,         /* cipher suite sz length  */
@@ -1673,8 +1700,7 @@ enum Misc {
     DTLS_RECORD_EXTRA        = 8,  /* diff from normal */
     DTLS_HANDSHAKE_SEQ_SZ    = 2,  /* handshake header sequence number */
     DTLS_HANDSHAKE_FRAG_SZ   = 3,  /* fragment offset and length are 24 bit */
-    DTLS_POOL_SZ             = 20, /* allowed number of list items in TX and
-                                    * RX pool */
+    DTLS_POOL_SZ             = 20, /* allowed number of list items in TX pool */
     DTLS_FRAG_POOL_SZ        = WOLFSSL_DTLS_FRAG_POOL_SZ,
                                    /* allowed number of fragments per msg */
     DTLS_EXPORT_PRO          = 165,/* wolfSSL protocol for serialized session */
@@ -2483,7 +2509,8 @@ WOLFSSL_LOCAL void wolfssl_priv_der_unblind_free(DerBuffer* key);
 #endif
 WOLFSSL_LOCAL int  DecodePrivateKey(WOLFSSL *ssl, word32* sigLen);
 #ifdef WOLFSSL_DUAL_ALG_CERTS
-WOLFSSL_LOCAL int  DecodeAltPrivateKey(WOLFSSL *ssl, word32* sigLen);
+WOLFSSL_LOCAL int  DecodeAltPrivateKey(WOLFSSL *ssl, word32* hsType,
+                                       void** hsKey, word32* sigLen);
 #endif
 #if defined(WOLF_PRIVATE_KEY_ID) || defined(HAVE_PK_CALLBACKS)
 WOLFSSL_LOCAL int GetPrivateKeySigSize(WOLFSSL* ssl);
@@ -2502,12 +2529,10 @@ WOLFSSL_LOCAL void FreeKeyExchange(WOLFSSL* ssl);
 WOLFSSL_LOCAL void FreePeerCertKeys(WOLFSSL* ssl);
 WOLFSSL_LOCAL void FreeSuites(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx, word32 totalSz);
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define MatchDomainName wolfSSL_MatchDomainName
-#endif
-WOLFSSL_TEST_VIS int  MatchDomainName(const char* pattern, int len,
-                                      const char* str, word32 strLen,
-                                      unsigned int flags);
+WOLFSSL_TEST_VIS int  wolfssl_local_MatchDomainName(const char* pattern,
+                                                    int len, const char* str,
+                                                    word32 strLen,
+                                                    unsigned int flags);
 #if !defined(NO_CERTS) && !defined(NO_ASN)
 WOLFSSL_LOCAL int  CheckForAltNames(DecodedCert* dCert, const char* domain,
                                     word32 domainLen, int* checkCN,
@@ -3119,6 +3144,76 @@ struct WOLFSSL_SOCKADDR {
     void*        sa; /* pointer to the sockaddr_in or sockaddr_in6 */
 };
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* ClientHellos a DTLS 1.3 server holds before their cookie verifies, owned by
+ * a WOLFSSL_CTX whose heap each call takes. See
+ * wolfssl_local_DtlsChPoolStore(). */
+typedef struct DtlsChPool {
+    struct DtlsMsg* head;     /* least recently progressed entry */
+    struct DtlsMsg* tail;     /* most recently progressed entry */
+    size_t          bytes;    /* retained by the entries */
+    size_t          maxBytes; /* the budget */
+#ifndef SINGLE_THREADED
+    wolfSSL_Mutex   lock;     /* guards the list, its entries and the counts */
+#endif
+    byte            ready;    /* initialized: not a client context's */
+} DtlsChPool;
+#endif
+
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+/* Each cookie type gets its own key, an HMAC of a label under the context's
+ * secret, so a cookie of one type never verifies as the other. */
+#ifndef NO_SHA256
+    #define CTX_COOKIE_KEY_TYPE WC_SHA256
+    #define CTX_COOKIE_KEY_SZ   WC_SHA256_DIGEST_SIZE
+#elif defined(WOLFSSL_SHA384)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA384
+    #define CTX_COOKIE_KEY_SZ   WC_SHA384_DIGEST_SIZE
+#elif defined(WOLFSSL_TLS13_SHA512)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA512
+    #define CTX_COOKIE_KEY_SZ   WC_SHA512_DIGEST_SIZE
+#elif defined(WOLFSSL_SM3)
+    #define CTX_COOKIE_KEY_TYPE WC_SM3
+    #define CTX_COOKIE_KEY_SZ   WC_SM3_DIGEST_SIZE
+#elif !defined(NO_SHA)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA
+    #define CTX_COOKIE_KEY_SZ   WC_SHA_DIGEST_SIZE
+#else
+    #error "No digest available to make the cookie keys with."
+#endif
+#define CTX_COOKIE_DTLS12 0 /* HelloVerifyRequest cookie */
+#define CTX_COOKIE_HRR    1 /* HelloRetryRequest cookie */
+
+/* Cookie secret the servers of a context share, as the key of each type */
+typedef struct CookieSecretCtx {
+    /* The key of each cookie type, [primary, secondary] */
+    byte   hvrKey[2][CTX_COOKIE_KEY_SZ];
+    byte   hrrKey[2][CTX_COOKIE_KEY_SZ];
+    word32 keySz[2];      /* 0: not set */
+#ifndef SINGLE_THREADED
+    wolfSSL_RwLock* lock; /* NULL until the lock is ready */
+#endif
+} CookieSecretCtx;
+
+/* The secrets a cookie of one type is made and checked with, resolved at use:
+ * the object's own, else copies of the context's keys in key. */
+typedef struct CookieSecrets {
+    const byte* pri;     /* NULL: none */
+    const byte* sec;     /* NULL: none */
+    word32      priSz;
+    word32      secSz;
+    byte        key[2][CTX_COOKIE_KEY_SZ];
+} CookieSecrets;
+
+WOLFSSL_LOCAL int  CookieSecretCtxInit(WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL void CookieSecretCtxFree(WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL int  CookieSecretCtxDefault(WOLFSSL_CTX* ctx);
+WOLFSSL_TEST_VIS int  wolfssl_local_CookieSecretGet(const WOLFSSL* ssl,
+    int type, CookieSecrets* cs);
+WOLFSSL_TEST_VIS void wolfssl_local_CookieSecretsClear(CookieSecrets* cs);
+#endif
+
 #ifdef WOLFSSL_DTLS
 typedef struct WOLFSSL_DTLS_CTX {
 #ifdef WOLFSSL_RW_THREADED
@@ -3641,17 +3736,11 @@ WOLFSSL_LOCAL int TLSX_FinalizeEch(WOLFSSL* ssl, WOLFSSL_ECH* ech, byte* aad,
 
 WOLFSSL_LOCAL int TLSX_EchReplaceExtensions(WOLFSSL* ssl, byte accepted);
 
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_EchSwapExtensions wolfSSL_TLSX_EchSwapExtensions
-#endif
-WOLFSSL_TEST_VIS int TLSX_EchSwapExtensions(TLSX** sslExts, TLSX** echExts,
-    word16* appended);
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_EchSwapExtensions(TLSX** sslExts,
+    TLSX** echExts, word16* appended);
 
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_ServerECH_Use wolfSSL_TLSX_ServerECH_Use
-#endif
-WOLFSSL_TEST_VIS int TLSX_ServerECH_Use(TLSX** extensions, void* heap,
-    WOLFSSL_EchConfig* configs);
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_ServerECH_Use(TLSX** extensions,
+    void* heap, WOLFSSL_EchConfig* configs);
 
 WOLFSSL_TEST_VIS int wolfSSL_local_SetEchConfigsEx(
     WOLFSSL_EchConfig** outputConfigs, void* heap,
@@ -3697,10 +3786,8 @@ typedef struct WOLFSSL_CustomExt {
 } WOLFSSL_CustomExt;
 
 WOLFSSL_LOCAL void TLSX_CustomExt_FreeAll(WOLFSSL_CustomExt* list, void* heap);
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_CustomExt_BuildRequest wolfSSL_TLSX_CustomExt_BuildRequest
-#endif
-WOLFSSL_TEST_VIS int TLSX_CustomExt_BuildRequest(WOLFSSL* ssl, word16* pSz);
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_CustomExt_BuildRequest(WOLFSSL* ssl,
+        word16* pSz);
 WOLFSSL_LOCAL int  TLSX_CustomExt_Parse(WOLFSSL* ssl, byte msgType, word16 type,
         const byte* input, word16 size, int* found);
 #endif /* HAVE_TLS_EXTENSIONS && OPENSSL_EXTRA */
@@ -3715,14 +3802,11 @@ WOLFSSL_LOCAL int   TLSX_SupportExtensions(WOLFSSL* ssl);
 WOLFSSL_LOCAL int   TLSX_PopulateExtensions(WOLFSSL* ssl, byte isRequest);
 
 #if defined(WOLFSSL_TLS13) || !defined(NO_WOLFSSL_CLIENT)
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_GetRequestSize wolfSSL_TLSX_GetRequestSize
-    #define TLSX_WriteRequest   wolfSSL_TLSX_WriteRequest
-#endif
-WOLFSSL_TEST_VIS int   TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType,
-                                         word32* pLength);
-WOLFSSL_TEST_VIS int   TLSX_WriteRequest(WOLFSSL* ssl, byte* output,
-                                       byte msgType, word32* pOffset);
+WOLFSSL_TEST_VIS int   wolfssl_local_TLSX_GetRequestSize(WOLFSSL* ssl,
+                                         byte msgType, word32* pLength);
+WOLFSSL_TEST_VIS int   wolfssl_local_TLSX_WriteRequest(WOLFSSL* ssl,
+                                       byte* output, byte msgType,
+                                       word32* pOffset);
 #endif
 
 #if defined(WOLFSSL_TLS13) || !defined(NO_WOLFSSL_SERVER)
@@ -3738,11 +3822,8 @@ WOLFSSL_LOCAL int   TLSX_ParseVersion(WOLFSSL* ssl, const byte* input,
 WOLFSSL_LOCAL int TLSX_SupportedVersions_Parse(const WOLFSSL* ssl,
         const byte* input, word16 length, byte msgType, ProtocolVersion* pv,
         Options* opts, TLSX** exts);
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_Parse wolfSSL_TLSX_Parse
-#endif
-WOLFSSL_TEST_VIS int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length,
-                               byte msgType, Suites *suites);
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
+                               word16 length, byte msgType, Suites *suites);
 WOLFSSL_LOCAL int TLSX_Push(TLSX** list, TLSX_Type type,
                             const void* data, void* heap);
 WOLFSSL_LOCAL int TLSX_Append(TLSX** list, TLSX_Type type,
@@ -3790,11 +3871,8 @@ typedef struct SNI {
 WOLFSSL_LOCAL int TLSX_UseSNI(TLSX** extensions, byte type, const void* data,
                                                        word16 size, void* heap);
 WOLFSSL_LOCAL byte TLSX_SNI_Status(TLSX* extensions, byte type);
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_SNI_GetRequest wolfSSL_TLSX_SNI_GetRequest
-#endif
-WOLFSSL_TEST_VIS word16 TLSX_SNI_GetRequest(TLSX* extensions, byte type,
-                                                void** data, byte ignoreStatus);
+WOLFSSL_TEST_VIS word16 wolfssl_local_TLSX_SNI_GetRequest(TLSX* extensions,
+                                     byte type, void** data, byte ignoreStatus);
 #ifdef WOLFSSL_API_PREFIX_MAP
     #define TLSX_SNI_GetSize wolfSSL_TLSX_SNI_GetSize
 #endif
@@ -4012,25 +4090,18 @@ WOLFSSL_LOCAL int TLSX_SupportedCurve_Copy(TLSX* src, TLSX** dst, void* heap);
 WOLFSSL_LOCAL int TLSX_UseSupportedCurve(TLSX** extensions, word16 name,
                                                           void* heap, int side);
 
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_UsePointFormat wolfSSL_TLSX_UsePointFormat
-#endif
 /* WOLFSSL_TEST_VIS so the API tests can seed a client's ec_point_formats
  * extension (the point-format negotiation has no public API). */
-WOLFSSL_TEST_VIS int TLSX_UsePointFormat(TLSX** extensions, byte point,
-                                                                    void* heap);
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_UsePointFormat(TLSX** extensions,
+                                                        byte point, void* heap);
 WOLFSSL_LOCAL int TLSX_IsGroupSupported(int namedGroup, int side);
 
 #ifndef NO_WOLFSSL_SERVER
 WOLFSSL_LOCAL int TLSX_ValidateSupportedCurves(const WOLFSSL* ssl, byte first,
                                                byte second, word32* ecdhCurveOID);
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_SupportedCurve_CheckPriority \
-            wolfSSL_TLSX_SupportedCurve_CheckPriority
-    #define TLSX_SupportedFFDHE_Set wolfSSL_TLSX_SupportedFFDHE_Set
-#endif
-WOLFSSL_TEST_VIS int TLSX_SupportedCurve_CheckPriority(WOLFSSL* ssl);
-WOLFSSL_TEST_VIS int TLSX_SupportedFFDHE_Set(WOLFSSL* ssl);
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_SupportedCurve_CheckPriority(
+    WOLFSSL* ssl);
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_SupportedFFDHE_Set(WOLFSSL* ssl);
 #endif
 WOLFSSL_LOCAL int TLSX_SupportedCurve_IsSupported(WOLFSSL* ssl, word16 name);
 WOLFSSL_LOCAL int TLSX_SupportedCurve_Preferred(WOLFSSL* ssl,
@@ -4249,11 +4320,12 @@ typedef struct TicketEncCbCtx {
     byte key[2][WOLFSSL_TICKET_KEY_SZ];
     /* Expirary date of keys. */
     word32 expirary[2];
-    /* Random number generator to use for generating name, keys and IV. */
+    /* Random number generator to use for generating name and keys. */
     WC_RNG rng;
 #ifndef SINGLE_THREADED
-    /* Mutex for access to changing keys. */
-    wolfSSL_Mutex mutex;
+    /* Read lock to use the name, keys and expirary. Write lock to change
+     * them; the RNG is only used while changing them. */
+    wolfSSL_RwLock lock;
 #endif
     /* Pointer back to SSL_CTX. */
     WOLFSSL_CTX* ctx;
@@ -4261,16 +4333,13 @@ typedef struct TicketEncCbCtx {
 
 #endif /* !WOLFSSL_NO_DEF_TICKET_ENC_CB && !NO_WOLFSSL_SERVER */
 
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_UseSessionTicket     wolfSSL_TLSX_UseSessionTicket
-    #define TLSX_SessionTicket_Create wolfSSL_TLSX_SessionTicket_Create
-    #define TLSX_SessionTicket_Free   wolfSSL_TLSX_SessionTicket_Free
-#endif
-WOLFSSL_TEST_VIS int  TLSX_UseSessionTicket(TLSX** extensions,
+WOLFSSL_TEST_VIS int  wolfssl_local_TLSX_UseSessionTicket(TLSX** extensions,
                                              SessionTicket* ticket, void* heap);
-WOLFSSL_TEST_VIS SessionTicket* TLSX_SessionTicket_Create(word32 lifetime,
-                                           byte* data, word16 size, void* heap);
-WOLFSSL_TEST_VIS void TLSX_SessionTicket_Free(SessionTicket* ticket, void* heap);
+WOLFSSL_TEST_VIS SessionTicket* wolfssl_local_TLSX_SessionTicket_Create(
+                                           word32 lifetime, byte* data,
+                                           word16 size, void* heap);
+WOLFSSL_TEST_VIS void wolfssl_local_TLSX_SessionTicket_Free(
+                                           SessionTicket* ticket, void* heap);
 
 #endif /* HAVE_SESSION_TICKET */
 
@@ -4335,8 +4404,9 @@ typedef struct Cookie {
 
 WOLFSSL_LOCAL int TLSX_Cookie_Use(const WOLFSSL* ssl, const byte* data,
         word16 len, byte* mac, byte macSz, int resp, TLSX** exts);
-WOLFSSL_LOCAL int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie,
-                                 word16 cookieSz);
+WOLFSSL_TEST_VIS int wolfssl_local_TlsCheckCookie(const WOLFSSL* ssl,
+                                                  const byte* cookie,
+                                                  word16 cookieSz);
 
 
 /* Key Share - TLS v1.3 Specification */
@@ -4389,12 +4459,10 @@ WOLFSSL_LOCAL int TLSX_KeyShare_Parse_ClientHello(const WOLFSSL* ssl,
 WOLFSSL_LOCAL int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
         KeyShareEntry* keyShareEntry, byte* data, word16 len);
 #ifdef WOLFSSL_DUAL_ALG_CERTS
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define TLSX_CKS_Parse wolfSSL_TLSX_CKS_Parse
-#endif
-WOLFSSL_TEST_VIS int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input,
+WOLFSSL_TEST_VIS int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input,
                                  word16 length, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions);
+WOLFSSL_LOCAL int TLSX_CKS_CheckNative(const WOLFSSL* ssl);
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 
@@ -4750,6 +4818,17 @@ struct WOLFSSL_CTX {
 #if defined(WOLFSSL_DTLS) && \
     (defined(WOLFSSL_SCTP) || defined(WOLFSSL_DTLS_MTU))
     word16      dtlsMtuSz;        /* DTLS MTU size */
+#endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool      dtlsChPool;      /* unverified ClientHellos of all
+                                      * servers */
+#endif
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    CookieSecretCtx cookieSecret;
+#ifndef SINGLE_THREADED
+    wolfSSL_RwLock  cookieSecretLock; /* see cookieSecret.lock */
+#endif
 #endif
 #ifndef NO_DH
     word16      minDhKeySz;       /* minimum DH key size */
@@ -5865,10 +5944,8 @@ WOLFSSL_LOCAL int SetSSL_CTX_CertsAndKeys(WOLFSSL* ssl, WOLFSSL_CTX* ctx);
 #endif
 #if !defined(NO_CERTS) && \
     (defined(HAVE_SNI) || defined(WOLFSSL_CERT_SETUP_CB))
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define CheckSSL_CTX_CertsAndKeys wolfSSL_CheckSSL_CTX_CertsAndKeys
-#endif
-WOLFSSL_TEST_VIS int CheckSSL_CTX_CertsAndKeys(const WOLFSSL* ssl);
+WOLFSSL_TEST_VIS int wolfssl_local_CheckSSL_CTX_CertsAndKeys(
+    const WOLFSSL* ssl);
 #endif
 
 /* sub-states for send/do key share (key exchange) */
@@ -6147,11 +6224,14 @@ struct Options {
 #ifdef WOLFSSL_DTLS13
     word16            dtls13SendMoreAcks:1;  /* Send more acks during the
                                               * handshake process */
+    word16            dtls13ChVerified:1;    /* Server: the cookie of a DTLS 1.3
+                                              * ClientHello verified */
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
     word16            dtls13NoHrrOnResume:1;
 #endif
 #ifdef WOLFSSL_DTLS_CH_FRAG
     word16            dtls13ChFrag:1;
+    word16            dtls13SendCh1Frag:1;
 #endif
 #endif
 #ifdef WOLFSSL_TLS13
@@ -6687,11 +6767,26 @@ typedef struct DtlsMsg {
     word32          seq;       /* Handshake sequence number    */
     word32          sz;        /* Length of whole message      */
     byte            type;
-    byte            fragBucketListCount;
+    word32          fragBucketListCount;
     byte            ready:1;
     byte            encrypted:1;
+    word32          stamp;     /* the receive list's counter when the message
+                                * last gained bytes */
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    struct DtlsMsg* prev;      /* entry before this one in the pool's list,
+                                * NULL outside it */
+    WOLFSSL_SOCKADDR peer;     /* remote address a pooled ClientHello is
+                                * keyed on */
+#endif
 } DtlsMsg;
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* A server's receive list is empty until a ClientHello verifies. Then it
+ * has room for whatever the ClientHello pool hands it: the largest message
+ * with every bucket a message may have. */
+wc_static_assert(WOLFSSL_DTLS_RX_MAX_BYTES >= MAX_HANDSHAKE_SZ +
+    sizeof(DtlsMsg) + WOLFSSL_DTLS_FRAG_POOL_SZ * sizeof(DtlsFragBucket));
+#endif
 
 #ifdef HAVE_NETX
 
@@ -6784,7 +6879,7 @@ typedef struct HS_Hashes {
 
 
 #if !defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13)
-/* Persistable BuildMessage/BuildTls13Message arguments */
+/* Persistable wolfssl_local_BuildMessage/BuildTls13Message arguments */
 typedef struct BuildMsgArgs {
     word32 digestSz;
     word32 sz;
@@ -6806,8 +6901,8 @@ typedef struct BuildMsgArgs {
     struct WOLFSSL_ASYNC {
 #if defined(WOLFSSL_ASYNC_CRYPT) && \
     (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
-        /* Record builder resume args, shared by BuildMessage() and
-         * BuildTls13Message(): a connection runs only one of them. */
+        /* Record builder resume args, shared by wolfssl_local_BuildMessage()
+         * and BuildTls13Message(): a connection runs only one of them. */
         BuildMsgArgs  buildArgs;
 #endif
         FreeArgsCb    freeArgs; /* function pointer to cleanup args */
@@ -7291,7 +7386,8 @@ struct WOLFSSL {
     byte*           ourCertSigAlgo;     /* own list, see ownCertSigAlgo */
     word16          ourCertSigAlgoSz;
 #endif
-#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
+#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448) || \
+    defined(WOLFSSL_HAVE_MLDSA)
     int             eccVerifyRes;
 #endif
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_CURVE25519) || \
@@ -7358,6 +7454,8 @@ struct WOLFSSL {
 #endif /* !NO_ASN_TIME */
     word32          dtls_tx_msg_list_sz;
     word32          dtls_rx_msg_list_sz;
+    size_t          dtls_rx_msg_list_bytes; /* retained by the list */
+    word32          dtls_rx_msg_list_stamp; /* stores that added bytes */
     DtlsMsg*        dtls_tx_msg_list;
     DtlsMsg*        dtls_tx_msg;
     DtlsMsg*        dtls_rx_msg_list;
@@ -7472,8 +7570,9 @@ struct WOLFSSL {
     TLSX* extensions;                  /* RFC 6066 TLS Extensions data */
     #ifdef OPENSSL_EXTRA
         /* Pre-built wire bytes for app-defined custom extensions in the
-         * ClientHello. Produced in TLSX_GetRequestSize and consumed (then
-         * freed) in TLSX_WriteRequest. See WOLFSSL_CustomExt. */
+         * ClientHello. Produced in wolfssl_local_TLSX_GetRequestSize and
+         * consumed (then freed) in wolfssl_local_TLSX_WriteRequest. See
+         * WOLFSSL_CustomExt. */
         byte*   customExtData;
         word16  customExtSz;
         /* Custom extension types actually emitted in the ClientHello, so an
@@ -7723,6 +7822,8 @@ struct WOLFSSL {
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     byte *sigSpec;         /* This pointer never owns the memory. */
     word16 sigSpecSz;
+    byte *sigSpecCfg;      /* The configured list; never owns the memory. */
+    word16 sigSpecCfgSz;
     byte *peerSigSpec;     /* This pointer always owns the memory. */
     word16 peerSigSpecSz;
 #endif
@@ -7742,9 +7843,9 @@ struct WOLFSSL {
 #endif
 #endif
 #endif
-    /* Cached BuildMessage(sizeOnly) overhead (recordSz - payloadSz) for AEAD
-     * ciphers; 0 means uncached and is never a valid AEAD overhead. EtM does
-     * not apply to AEAD. */
+    /* Cached wolfssl_local_BuildMessage(sizeOnly) overhead (recordSz -
+     * payloadSz) for AEAD ciphers; 0 means uncached and is never a valid AEAD
+     * overhead. EtM does not apply to AEAD. */
     word32 recordSzOverhead;
 #ifdef WOLFSSL_ASYNC_CRYPT
     /* Async device for the TLS 1.3 key schedule: HKDF has no key object
@@ -8019,12 +8120,9 @@ WOLFSSL_LOCAL int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
 #if !defined(NO_WOLFSSL_SERVER) && \
     (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
      defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define FreeCtxOcspRequestCache wolfSSL_FreeCtxOcspRequestCache
-#endif
-WOLFSSL_TEST_VIS void FreeCtxOcspRequestCache(WOLFSSL_CTX* ctx);
+WOLFSSL_TEST_VIS void wolfssl_local_FreeCtxOcspRequestCache(WOLFSSL_CTX* ctx);
 #else
-    #define FreeCtxOcspRequestCache(ctx) WC_DO_NOTHING
+    #define wolfssl_local_FreeCtxOcspRequestCache(ctx) WC_DO_NOTHING
 #endif
 #if defined(HAVE_SECURE_RENEGOTIATION) && \
     !defined(NO_WOLFSSL_SERVER)
@@ -8049,7 +8147,7 @@ WOLFSSL_LOCAL int GetCipherSpec(word16 side, byte cipherSuite0,
 WOLFSSL_LOCAL int MakeMasterSecret(WOLFSSL* ssl);
 
 WOLFSSL_LOCAL int DeriveKeys(WOLFSSL* ssl);
-WOLFSSL_LOCAL int StoreKeys(WOLFSSL* ssl, const byte* keyData, int side);
+WOLFSSL_LOCAL void StoreKeys(WOLFSSL* ssl, const byte* keyData, int side);
 
 WOLFSSL_LOCAL int IsTLS(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int IsTLS_ex(const ProtocolVersion pv);
@@ -8168,6 +8266,12 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
             word32 inSz, const byte* msg, word32 msgSz, ed448_key* key,
             buffer* keyBufInfo);
     #endif /* HAVE_ED448 */
+    #ifdef WOLFSSL_HAVE_MLDSA
+        WOLFSSL_LOCAL int MlDsaSign(WOLFSSL* ssl, const byte* in, word32 inSz,
+            byte* out, word32* outSz, wc_MlDsaKey* key);
+        WOLFSSL_LOCAL int MlDsaVerify(WOLFSSL* ssl, const byte* in,
+            word32 inSz, const byte* msg, word32 msgSz, wc_MlDsaKey* key);
+    #endif /* WOLFSSL_HAVE_MLDSA */
 
 #ifndef NO_CERTS
     #ifdef WOLFSSL_TRUST_PEER_CERT
@@ -8258,16 +8362,14 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 #ifdef WOLFSSL_DTLS
     #ifdef WOLFSSL_API_PREFIX_MAP
         #define DtlsMsgListDelete wolfSSL_DtlsMsgListDelete
-        #define DtlsMsgListPurge wolfSSL_DtlsMsgListPurge
-        #define DtlsMsgListNextReady wolfSSL_DtlsMsgListNextReady
         #define DtlsMsgFind wolfSSL_DtlsMsgFind
         #define DtlsMsgStore wolfSSL_DtlsMsgStore
     #endif /* WOLFSSL_API_PREFIX_MAP */
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgNew(word32 sz, byte tx, void* heap);
     WOLFSSL_LOCAL void DtlsMsgDelete(DtlsMsg* item, void* heap);
     WOLFSSL_TEST_VIS void DtlsMsgListDelete(DtlsMsg* head, void* heap);
-    WOLFSSL_TEST_VIS void DtlsMsgListPurge(WOLFSSL* ssl);
-    WOLFSSL_TEST_VIS DtlsMsg* DtlsMsgListNextReady(WOLFSSL* ssl);
+    WOLFSSL_TEST_VIS void wolfssl_local_DtlsMsgListPurge(WOLFSSL* ssl);
+    WOLFSSL_TEST_VIS DtlsMsg* wolfssl_local_DtlsMsgListNextReady(WOLFSSL* ssl);
     WOLFSSL_LOCAL void DtlsMsgListRemove(WOLFSSL* ssl, DtlsMsg* item);
     WOLFSSL_LOCAL void DtlsTxMsgListClean(WOLFSSL* ssl);
     WOLFSSL_LOCAL int  DtlsMsgSet(DtlsMsg* msg, word32 seq, word16 epoch,
@@ -8276,10 +8378,32 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
                                   word32 totalLen, byte encrypted);
     WOLFSSL_TEST_VIS DtlsMsg* DtlsMsgFind(DtlsMsg* head, word16 epoch, word32 seq);
 
+    WOLFSSL_TEST_VIS size_t wolfssl_local_DtlsMsgListRetainedBytes(
+            const DtlsMsg* head);
+    /* A store kept nothing and the connection goes on: the fragment must
+     * not be acknowledged. Positive: an error that ends it is not. */
+    #define DTLS_MSG_STORE_DROPPED 1
     WOLFSSL_TEST_VIS int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq,
                                     const byte* data, word32 dataSz, byte type,
                                     word32 fragOffset, word32 fragSz,
                                     void* heap);
+    WOLFSSL_LOCAL void DtlsMsgRxListInsert(WOLFSSL* ssl, DtlsMsg* msg);
+    WOLFSSL_LOCAL DtlsMsg* DtlsMsgRxListDetach(WOLFSSL* ssl, DtlsMsg* item);
+    WOLFSSL_LOCAL void DtlsMsgRxListFree(WOLFSSL* ssl);
+#ifdef WOLFSSL_DTLS13
+    WOLFSSL_LOCAL void DtlsMsgRxListDropPlaintext(WOLFSSL* ssl);
+#endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_TEST_VIS int  wolfssl_local_DtlsChPoolInit(DtlsChPool* pool);
+    WOLFSSL_TEST_VIS void wolfssl_local_DtlsChPoolFree(DtlsChPool* pool,
+            void* heap);
+    WOLFSSL_TEST_VIS int  wolfssl_local_DtlsChPoolStore(DtlsChPool* pool,
+            void* heap, const WOLFSSL_SOCKADDR* peer, word32 seq,
+            const byte* data, word32 dataSz, word32 fragOffset, word32 fragSz,
+            void* outHeap, DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13);
+    WOLFSSL_LOCAL int DtlsChPoolSetMaxBytes(DtlsChPool* pool, void* heap,
+            size_t maxBytes);
+#endif
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgInsert(DtlsMsg* head, DtlsMsg* item);
 
     WOLFSSL_LOCAL int  DtlsMsgPoolSave(WOLFSSL* ssl, const byte* data,
@@ -8304,7 +8428,13 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 
 #if !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_LOCAL int DoClientHelloStateless(WOLFSSL* ssl,
-            const byte* input, word32 helloSz, byte isFirstCHFrag, byte* tls13);
+            const byte* input, word32 fragSz, word32 msgSz);
+    WOLFSSL_LOCAL void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13);
+    WOLFSSL_LOCAL int DtlsChGoodCb(WOLFSSL* ssl);
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    WOLFSSL_LOCAL int DoClientHelloStatelessHead(const WOLFSSL* ssl,
+            const byte* head, word32 headSz, word32 msgSz, byte* isTls13);
+#endif
 #endif /* !defined(NO_WOLFSSL_SERVER) */
 #if !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_NO_SOCK) && \
     (defined(USE_WOLFSSL_IO) || defined(WOLFSSL_USER_IO))
@@ -8326,7 +8456,6 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
     WOLFSSL_LOCAL void ScrPeerCertFromSession(WOLFSSL* ssl);
 #endif
     WOLFSSL_LOCAL int IsDtlsNotSctpMode(WOLFSSL* ssl);
-    WOLFSSL_LOCAL int IsDtlsNotSrtpMode(WOLFSSL* ssl);
 
     WOLFSSL_LOCAL void WriteSEQ(WOLFSSL* ssl, int verifyOrder, byte* out);
 
@@ -8366,6 +8495,8 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 
 #endif
 WOLFSSL_LOCAL word32  LowResTimer(void);
+WOLFSSL_LOCAL word32  CookieTime(void);
+WOLFSSL_LOCAL int     CookieExpired(const byte* issued);
 
 WOLFSSL_LOCAL int FindSuiteSSL(const WOLFSSL* ssl, byte* suite);
 WOLFSSL_LOCAL int FindSuite(const Suites* suites, byte first, byte second);
@@ -8470,12 +8601,8 @@ typedef struct CipherSuiteInfo {
     byte flags;
 } CipherSuiteInfo;
 
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define GetCipherNames wolfSSL_GetCipherNames
-    #define GetCipherNamesSize wolfSSL_GetCipherNamesSize
-#endif
-WOLFSSL_TEST_VIS const CipherSuiteInfo* GetCipherNames(void);
-WOLFSSL_TEST_VIS int GetCipherNamesSize(void);
+WOLFSSL_TEST_VIS const CipherSuiteInfo* wolfssl_local_GetCipherNames(void);
+WOLFSSL_TEST_VIS int wolfssl_local_GetCipherNamesSize(void);
 WOLFSSL_LOCAL int GetCipherNamesIdx(byte cipherSuite0, byte cipherSuite);
 WOLFSSL_LOCAL const char* GetCipherNameInternal(const byte cipherSuite0, const byte cipherSuite);
 #if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
@@ -8560,12 +8687,10 @@ WOLFSSL_LOCAL int InitHandshakeHashesAndCopy(WOLFSSL* ssl, HS_Hashes* source,
 #ifndef WOLFSSL_NO_TLS12
 WOLFSSL_LOCAL void FreeBuildMsgArgs(WOLFSSL* ssl, BuildMsgArgs* args);
 #endif
-#ifdef WOLFSSL_API_PREFIX_MAP
-    #define BuildMessage wolfSSL_BuildMessage
-#endif
-WOLFSSL_TEST_VIS int BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
-                        const byte* input, int inSz, int type, int hashOutput,
-                        int sizeOnly, int asyncOkay, int epochOrder);
+WOLFSSL_TEST_VIS int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output,
+                        int outSz, const byte* input, int inSz, int type,
+                        int hashOutput, int sizeOnly, int asyncOkay,
+                        int epochOrder);
 
 #ifdef WOLFSSL_TLS13
 #ifdef WOLFSSL_API_PREFIX_MAP
@@ -8651,27 +8776,26 @@ WOLFSSL_LOCAL int DtlsNoCookieChGood(WOLFSSL* ssl);
 #ifdef WOLFSSL_DTLS13
     #ifdef WOLFSSL_API_PREFIX_MAP
         #define Dtls13GetEpoch wolfSSL_Dtls13GetEpoch
-        #define Dtls13NewEpoch wolfSSL_Dtls13NewEpoch
         #define Dtls13CheckEpoch wolfSSL_Dtls13CheckEpoch
-        #define Dtls13HandshakeRecv wolfSSL_Dtls13HandshakeRecv
         #define Dtls13WriteAckMessage wolfSSL_Dtls13WriteAckMessage
         #define Dtls13RtxAddAck wolfSSL_Dtls13RtxAddAck
-        #define Dtls13DoScheduledWork wolfSSL_Dtls13DoScheduledWork
     #endif
 
 WOLFSSL_TEST_VIS struct Dtls13Epoch* Dtls13GetEpoch(WOLFSSL* ssl,
     w64wrapper epochNumber);
 WOLFSSL_LOCAL void Dtls13SetOlderEpochSide(WOLFSSL* ssl, w64wrapper epochNumber,
     int side);
-WOLFSSL_TEST_VIS int Dtls13NewEpoch(WOLFSSL* ssl, w64wrapper epochNumber,
-    int side);
+WOLFSSL_TEST_VIS int wolfssl_local_Dtls13NewEpoch(WOLFSSL* ssl,
+    w64wrapper epochNumber, int side);
 WOLFSSL_LOCAL int Dtls13SetEpochKeys(WOLFSSL* ssl, w64wrapper epochNumber,
     enum encrypt_side side);
 WOLFSSL_LOCAL int Dtls13GetSeq(WOLFSSL* ssl, int order, word32* seq,
     byte increment);
+WOLFSSL_LOCAL void wolfssl_local_Dtls13RtxRemoveEpoch(WOLFSSL* ssl,
+    w64wrapper epoch);
 WOLFSSL_LOCAL void Dtls13RtxRemoveRecord(WOLFSSL* ssl, w64wrapper epoch,
     w64wrapper seq);
-WOLFSSL_TEST_VIS int Dtls13DoScheduledWork(WOLFSSL* ssl);
+WOLFSSL_TEST_VIS int wolfssl_local_Dtls13DoScheduledWork(WOLFSSL* ssl);
 WOLFSSL_LOCAL int Dtls13DeriveSnKeys(WOLFSSL* ssl, int provision);
 WOLFSSL_LOCAL int Dtls13SetRecordNumberKeys(WOLFSSL* ssl,
     enum encrypt_side side);
@@ -8701,9 +8825,10 @@ WOLFSSL_LOCAL int Dtls13HandshakeSend(WOLFSSL* ssl, byte* output,
     word16 output_size, word16 length, enum HandShakeType handshake_type,
     int hash_output);
 WOLFSSL_LOCAL int Dtls13RecordRecvd(WOLFSSL* ssl);
+WOLFSSL_LOCAL int Dtls13ShouldDropInvalidRecord(WOLFSSL* ssl);
 WOLFSSL_TEST_VIS int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type);
-WOLFSSL_TEST_VIS int Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input,
-    word32* inOutIdx, word32 totalSz);
+WOLFSSL_TEST_VIS int wolfssl_local_Dtls13HandshakeRecv(WOLFSSL* ssl,
+    byte* input, word32* inOutIdx, word32 totalSz);
 WOLFSSL_LOCAL int Dtls13HandshakeAddHeader(WOLFSSL* ssl, byte* output,
     enum HandShakeType msg_type, word32 length);
 #define EE_MASK 0x3
@@ -8786,7 +8911,7 @@ WOLFSSL_LOCAL int wolfssl_local_get_ex_new_index(int class_index, long ctx_l,
 WOLFSSL_LOCAL WC_RNG* wolfssl_get_global_rng(void);
 WOLFSSL_LOCAL WC_RNG* wolfssl_make_global_rng(void);
 #ifdef OPENSSL_EXTRA
-WOLFSSL_TEST_VIS void wolfssl_rand_cleanup(void);
+WOLFSSL_TEST_VIS void wolfssl_local_rand_cleanup(void);
 #endif
 
 #if !defined(WOLFCRYPT_ONLY) && defined(OPENSSL_EXTRA)
@@ -8848,9 +8973,9 @@ WOLFSSL_LOCAL int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk,
 WOLFSSL_LOCAL int wolfSSL_GetHmacType_ex(CipherSpecs* specs);
 
 #if defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_WOLFSSL_SERVER)
-WOLFSSL_LOCAL int CreateCookieExt(const WOLFSSL* ssl, byte* hash,
-                                  word16 hashSz, TLSX** exts,
-                                  byte cipherSuite0, byte cipherSuite);
+WOLFSSL_TEST_VIS int wolfssl_local_CreateCookieExt(const WOLFSSL* ssl,
+    byte* hash, word16 hashSz, TLSX** exts, byte cipherSuite0,
+    byte cipherSuite);
 #endif
 
 WOLFSSL_LOCAL int TranslateErrorToAlert(int err);

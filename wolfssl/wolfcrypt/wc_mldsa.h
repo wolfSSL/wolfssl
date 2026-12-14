@@ -111,6 +111,9 @@
 #ifndef WOLFSSL_MLDSA_VERIFY_ONLY
     #include <wolfssl/wolfcrypt/random.h>
 #endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    #include <wolfssl/wolfcrypt/async.h>
+#endif
 
 #if defined(WC_MLDSA_CACHE_PRIV_VECTORS) && \
         !defined(WC_MLDSA_CACHE_MATRIX_A)
@@ -670,7 +673,12 @@ typedef struct wc_MlDsaParams MlDsaParams;
  * BAD_STATE_E, as does wc_MlDsaKey_SetParams() while an operation is in
  * flight. A key generation from an RNG has no arguments to tell it from the
  * one in flight, so it resumes that one: re-attach the context to start
- * another. */
+ * another.
+ *
+ * With the software async device (WOLFSSL_ASYNC_CRYPT_SW) and a key opened on
+ * it, the operation instead returns WC_PENDING_E once and the poll runs it to
+ * completion: finish it with wc_AsyncWait(..., WC_ASYNC_FLAG_NONE) and do not
+ * call it again, as for X25519. */
 typedef struct wc_MlDsaNonBlock {
     void*  work;    /* working allocation kept alive across yields */
     const void* in; /* message the operation was started with */
@@ -742,6 +750,9 @@ struct wc_MlDsaKey {
     wc_Shake shake;
 #ifdef WC_MLDSA_NONBLOCK
     wc_MlDsaNonBlock* nb;  /* non-NULL selects resumable operation */
+#endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    WC_ASYNC_DEV asyncDev;
 #endif
 #ifdef WOLFSSL_MLDSA_VERIFY_PRECOMP_A
     /* Caller-supplied matrix A, expanded off-target and typically flash
@@ -1054,6 +1065,10 @@ WOLFSSL_LOCAL void wc_mldsa_invntt_full_avx2(sword32* r);
 
 WOLFSSL_LOCAL void wc_mldsa_mul_avx2(sword32* r, const sword32* a,
     const sword32* b);
+/* 16-bit NTT modulo 769 for c*s1 and c*s2 when signing. */
+WOLFSSL_LOCAL void wc_mldsa_ntt16_avx2(sword16* r, const sword32* a);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_avx2(sword32* r, const sword16* a,
+    const sword16* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_4_avx2(sword32* r, const sword32* a,
     const sword32* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_5_avx2(sword32* r, const sword32* a,
@@ -1192,6 +1207,15 @@ WOLFSSL_LOCAL void wc_mldsa_mul_vec_5_avx512(sword32* r, const sword32* a,
     const sword32* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_7_avx512(sword32* r, const sword32* a,
     const sword32* b);
+/* 16-bit NTT modulo 769 for c*s1 and c*s2 when signing. The x2 forms do two
+ * polynomials for the cost of one. */
+WOLFSSL_LOCAL void wc_mldsa_ntt16_avx512(sword16* r, const sword32* a);
+WOLFSSL_LOCAL void wc_mldsa_ntt16_x2_avx512(sword16* rA, const sword32* aA,
+    sword16* rB, const sword32* aB);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_avx512(sword32* r, const sword16* a,
+    const sword16* b);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_x2_avx512(sword32* rA, sword32* rB,
+    const sword16* a, const sword16* bA, const sword16* bB);
 
 WOLFSSL_LOCAL void wc_mldsa_decompose_q88_avx512(const sword32* r, sword32* r0,
     sword32* r1);

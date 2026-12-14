@@ -110,6 +110,7 @@ noinst_HEADERS+= \
                          wolfssl/wolfcrypt/port/nxp/dcp_port.h \
                          wolfssl/wolfcrypt/port/nxp/casper_port.h \
                          wolfssl/wolfcrypt/port/nxp/hashcrypt_port.h \
+                         wolfssl/wolfcrypt/port/nxp/csec_port.h \
                          wolfssl/wolfcrypt/port/nxp/hwpuf_port.h \
                          wolfssl/wolfcrypt/port/nxp/els_pkc_port.h \
                          wolfssl/wolfcrypt/port/xilinx/xil-sha3.h \
@@ -171,6 +172,10 @@ nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_random.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_settings.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_cryptocb.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_shim.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_settings.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_regs.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_hw.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h
 
 if BUILD_SHA3
 if BUILD_V5_NONFIPS_SHAKE

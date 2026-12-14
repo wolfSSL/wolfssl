@@ -34,6 +34,10 @@
 #include <tests/api/api.h>
 #include <tests/api/test_ecc.h>
 
+#ifdef WOLFSSL_NRF54L_CRACEN
+    #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
+#endif
+
 int test_wc_ecc_get_curve_size_from_name(void)
 {
     EXPECT_DECLS;
@@ -755,6 +759,190 @@ int test_wc_ecc_signVerify_hash(void)
     return EXPECT_RESULT();
 } /*  END test_wc_ecc_sign_hash */
 
+/* Compare CRACEN and software with digests on either side of prime239v1's
+ * 239-bit order, exercising both byte and bit truncation. */
+int test_wc_ecc_cracen_hash_truncation(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_NRF54L_CRACEN) && defined(WOLFSSL_CRACEN_PK) && \
+    defined(WOLFSSL_CRACEN_HOST_EMULATE) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && !defined(NO_ASN) && \
+    (defined(HAVE_ECC239) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 239 && !defined(NO_ECC_SECP) && \
+    !defined(WOLFSSL_SP_MATH) && defined(WOLFSSL_SHA224) && \
+    !defined(NO_SHA256)
+    static const word32 hashLens[] = {28, 30, 32};
+    ecc_key key;
+    WC_RNG  rng;
+    byte    hash[32];
+    byte    sig[ECC_BUFSIZE];
+    word32  sigLen;
+    int     verify;
+    int     registered;
+    int     i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(hash, 0xa5, sizeof(hash));
+    registered = wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID);
+    if (!registered) {
+        ExpectIntEQ(wc_CracenInit(), 0);
+    }
+    ExpectIntEQ(wc_CracenPkReady(), 1);
+    ExpectIntEQ(wc_InitRng_ex(&rng, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_init_ex(&key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, 30, &key, ECC_PRIME239V1), 0);
+
+    for (i = 0; i < (int)(sizeof(hashLens) / sizeof(hashLens[0])); i++) {
+        key.devId = WOLFSSL_CRACEN_DEVID;
+        sigLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, hashLens[i], sig, &sigLen, &rng,
+            &key), 0);
+        key.devId = INVALID_DEVID;
+        verify = 0;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigLen, hash, hashLens[i],
+            &verify, &key), 0);
+        ExpectIntEQ(verify, 1);
+
+        sigLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, hashLens[i], sig, &sigLen, &rng,
+            &key), 0);
+        key.devId = WOLFSSL_CRACEN_DEVID;
+        verify = 0;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigLen, hash, hashLens[i],
+            &verify, &key), 0);
+        ExpectIntEQ(verify, 1);
+    }
+
+    wc_ecc_free(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    if (!registered) {
+        wc_CracenCleanup();
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Offloaded operations must erase the unblinded private scalar even when
+ * they fail. Verifying with a private-only key also exercises public-key
+ * recovery inside the CRACEN verifier. */
+int test_wc_ecc_cracen_blind_k(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_NRF54L_CRACEN) && defined(WOLFSSL_CRACEN_PK) && \
+    defined(WOLFSSL_CRACEN_HOST_EMULATE) && defined(WOLFSSL_ECC_BLIND_K) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_CHECK_KEY) && !defined(WC_NO_RNG) && !defined(NO_ASN) && \
+    !defined(NO_ECC256) && !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256 && \
+    !defined(NO_SHA256) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    ecc_key key;
+    ecc_key peer;
+    WC_RNG  rng;
+    byte    hash[32];
+    byte    sig[ECC_BUFSIZE];
+    byte    secret[32];
+    byte    peerSecret[32];
+    word32  sigLen;
+    word32  outLen;
+    int     verify;
+    int     registered;
+    int     expected;
+    int     i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&peer, 0, sizeof(peer));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(hash, 0xa5, sizeof(hash));
+    registered = wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID);
+    if (!registered) {
+        ExpectIntEQ(wc_CracenInit(), 0);
+    }
+    ExpectIntEQ(wc_CracenPkReady(), 1);
+    ExpectIntEQ(wc_InitRng_ex(&rng, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_init_ex(&peer, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, 32, &peer, ECC_SECP256R1), 0);
+    ExpectIntEQ(wc_ecc_set_rng(&peer, &rng), 0);
+
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wc_ecc_init_ex(&key, NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_ecc_make_key_ex(&rng, 32, &key, ECC_SECP256R1), 0);
+        ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+        sigLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigLen,
+            &rng, &key), 0);
+
+        /* Keep a valid signature and public point to reach the private-key
+         * checks with a zero scalar, without relying on import validation. */
+        if (i == 1 && EXPECT_SUCCESS()) {
+            mp_zero(ecc_get_k_raw(&key));
+            mp_zero(key.kb);
+        }
+        expected = i == 0 ? 0 : WC_NO_ERR_TRACE(ECC_PRIV_KEY_E);
+        key.devId = WOLFSSL_CRACEN_DEVID;
+
+        outLen = (word32)sizeof(secret);
+        ExpectIntEQ(wc_ecc_shared_secret(&key, &peer, secret, &outLen),
+            expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        if (i == 0) {
+            outLen = (word32)sizeof(peerSecret);
+            ExpectIntEQ(wc_ecc_shared_secret(&peer, &key, peerSecret,
+                &outLen), 0);
+            ExpectBufEQ(secret, peerSecret, sizeof(secret));
+        }
+
+        outLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, sizeof(hash), sig, &outLen,
+            &rng, &key), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        /* On failure the signer leaves the valid signature untouched. */
+        if (i == 0)
+            sigLen = outLen;
+
+        ExpectIntEQ(wc_ecc_check_key(&key), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+
+        key.type = ECC_PRIVATEKEY_ONLY;
+        verify = 0;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigLen, hash, sizeof(hash),
+            &verify, &key), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        if (i == 0) {
+            ExpectIntEQ(verify, 1);
+        }
+
+        ExpectIntEQ(wc_ecc_make_pub(&key, NULL), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+
+        if (i == 0) {
+            /* A late signing error still has a nonzero private scalar. */
+            outLen = 1;
+            ExpectIntEQ(wc_ecc_sign_hash(hash, sizeof(hash), sig, &outLen,
+                &rng, &key), WC_NO_ERR_TRACE(BUFFER_E));
+            ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+
+            /* A valid public point belonging to another private key fails
+             * only after the callback reads this key's private scalar. */
+            ExpectIntEQ(mp_copy(peer.pubkey.x, key.pubkey.x), MP_OKAY);
+            ExpectIntEQ(mp_copy(peer.pubkey.y, key.pubkey.y), MP_OKAY);
+            ExpectIntEQ(wc_ecc_check_key(&key),
+                WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+            ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        }
+        wc_ecc_free(&key);
+    }
+
+    wc_ecc_free(&peer);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    if (!registered) {
+        wc_CracenCleanup();
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Testing deterministic signing with a digest length that does not match the
  * hash type. */
 int test_wc_ecc_deterministic_hash_type(void)
@@ -1273,6 +1461,21 @@ static int ecc_shared_secret_inf_case(const char* qx, const char* qy,
 #if defined(WOLFSSL_PUBLIC_MP) && !defined(WOLFSSL_ECC_BLIND_K)
     ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
         WC_NO_ERR_TRACE(ECC_INF_E));
+#ifdef WC_ECC_NONBLOCK
+    /* The non-blocking generators must reject the identity too. */
+    {
+        ecc_nb_ctx_t nbCtx;
+        int ret;
+
+        XMEMSET(&nbCtx, 0, sizeof(nbCtx));
+        outlen = (word32)sizeof(out);
+        ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+        do {
+            ret = wc_ecc_shared_secret(&key, &pubKey, out, &outlen);
+        } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_INF_E));
+    }
+#endif
 #endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
@@ -1291,9 +1494,8 @@ static int ecc_shared_secret_inf_case(const char* qx, const char* qy,
  * A shared secret that computes to the point at infinity must be rejected
  * (SP 800-56Ar3 5.7.1.2), not returned as an all-zero secret. Both math
  * backends are covered because they detect the identity differently: the
- * software path checks the mapped point, while the single precision
- * generators report success and serialize the identity as an all-zero
- * x-coordinate, so it has to be caught from the output.
+ * software path checks the mapped point in wc_ecc_shared_secret(), while each
+ * single precision generator makes its own check.
  */
 int test_wc_ecc_shared_secret_at_infinity(void)
 {
@@ -1325,9 +1527,270 @@ int test_wc_ecc_shared_secret_at_infinity(void)
         "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
         "SECP256R1"), 1);
 #endif
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    ExpectIntEQ(ecc_shared_secret_inf_case(
+        "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e08254"
+        "2a385502f25dbf55296c3a545e3872760ab7",
+        "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0"
+        "b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
+        "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f437"
+        "2ddf581a0db248b0a77aecec196accc52973",
+        "SECP384R1"), 1);
+#endif
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 521) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_521)))
+    ExpectIntEQ(ecc_shared_secret_inf_case(
+        "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af60"
+        "6b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e"
+        "7e31c2e5bd66",
+        "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17"
+        "273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be"
+        "94769fd16650",
+        "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "fffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6f"
+        "b71e91386409",
+        "SECP521R1"), 1);
+#endif
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ecc_shared_secret_at_infinity */
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(WC_NO_RNG) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+#define TEST_ECC_SHARED_SECRET_X_ZERO
+
+/* Agree on a shared point whose x-coordinate is 0. The point is finite, so
+ * wc_ecc_shared_secret() must succeed and return an all-zero secret, not
+ * mistake it for the point at infinity. */
+static int ecc_shared_secret_x_zero_case(const char* qx, const char* qy,
+    const char* d, const char* curveName, word32 fieldSz)
+{
+    EXPECT_DECLS;
+    ecc_key key;
+    ecc_key pubKey;
+    WC_RNG  rng;
+    byte    out[MAX_ECC_BYTES];
+    byte    zero[MAX_ECC_BYTES];
+    byte    priv[MAX_ECC_BYTES];
+    word32  privSz;
+    word32  outlen = (word32)sizeof(out);
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&pubKey, 0, sizeof(pubKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(out, 0xff, sizeof(out));
+    XMEMSET(zero, 0, sizeof(zero));
+
+    PRIVATE_KEY_UNLOCK();
+
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_init(&pubKey), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    /* Import only the private scalar: the vectors give no matching public
+     * key, and the peer point belongs to pubKey. */
+    privSz = ecc_curve_param_to_bin(d, priv);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(priv, privSz, NULL, 0, &key,
+        wc_ecc_get_curve_id_from_name(curveName)), 0);
+    ExpectIntEQ(wc_ecc_import_raw(&pubKey, qx, qy, NULL, curveName), 0);
+    ExpectIntEQ(wc_ecc_check_key(&pubKey), 0);
+#if defined(ECC_TIMING_RESISTANT)
+    ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+#endif
+
+    ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen), 0);
+    ExpectIntEQ(outlen, fieldSz);
+    ExpectBufEQ(out, zero, fieldSz);
+
+#ifdef WC_ECC_NONBLOCK
+    /* The non-blocking generators must tell x = 0 from the identity too. */
+    {
+        ecc_nb_ctx_t nbCtx;
+        int ret;
+
+        XMEMSET(&nbCtx, 0, sizeof(nbCtx));
+        XMEMSET(out, 0xff, sizeof(out));
+        outlen = (word32)sizeof(out);
+        ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+        do {
+            ret = wc_ecc_shared_secret(&key, &pubKey, out, &outlen);
+        } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+        ExpectIntEQ(ret, 0);
+        ExpectIntEQ(outlen, fieldSz);
+        ExpectBufEQ(out, zero, fieldSz);
+    }
+#endif
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wc_ecc_free(&pubKey);
+    wc_ecc_free(&key);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    PRIVATE_KEY_LOCK();
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * A shared point with x = 0 is finite on P-256, P-384 and P-521. The single
+ * precision implementations encode it the same way as the point at infinity
+ * (all-zero x), so it must not be rejected with ECC_INF_E. Vectors are
+ * Wycheproof ecdh_secp*r1_test.json tcId 3, "shared secret has x-coordinate
+ * that satisfies x**2 = 0".
+ */
+int test_wc_ecc_shared_secret_x_zero(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_SHARED_SECRET_X_ZERO
+#if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 256) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)))
+    ExpectIntEQ(ecc_shared_secret_x_zero_case(
+        "58fd4168a87795603e2b04390285bdca6e57de6027fe211dd9d25e2212d29e62",
+        "080d36bd224d7405509295eed02a17150e03b314f96da37445b0d1d29377d12c",
+        "0a0d622a47e48f6bc1038ace438c6f528aa00ad2bd1da5f13ee46bf5f633d71a",
+        "SECP256R1", 32), 1);
+#endif
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    ExpectIntEQ(ecc_shared_secret_x_zero_case(
+        "490e96d17f4c6ceccd45def408cea33e9704a5f1b01a3de2"
+        "eaaa3409fd160d78d395d6b3b003d71fd1f590fad95bf1c9",
+        "d8665efc2070d059aa847125c2f707435955535c7c5df6d6"
+        "c079ec806dce6b6849d337140db7ca50616f9456de1323c4",
+        "a2b6442a37f8a3759d2cb91df5eca75b14f5a6766da8035c"
+        "c1943b15a8e4ebb6025f373be334080f22ab821a3535a6a7",
+        "SECP384R1", 48), 1);
+#endif
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 521) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_521)))
+    ExpectIntEQ(ecc_shared_secret_x_zero_case(
+        "014c643329691ba27459a40dfe7c4ce17b3ea14d0cd7aa47b01f1315404d"
+        "b51436fbbfe6de0842e0f7e1265f6ff3aca28750677d3370b2fb2a6ef497"
+        "356f4b958112",
+        "01051b14178639a09a41465c72d3743436ee1c191ff7388a40140b34d531"
+        "7de5911ea03cdbb0329fdeb446695a3b92d437271a9f3c318b02dec4d473"
+        "908158140e97",
+        "00a2b6442a37f8a3759d2cb91df5eca75af6b89e27baf2f6cbf971dee505"
+        "8ffa9d8dac805c7bc72f3718489d6a9cb2787af8c93a17ddeb1a19211ab2"
+        "3604d47b7646",
+        "SECP521R1", 66), 1);
+#endif
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_shared_secret_x_zero */
+
+/* Testing wc_ecc_shared_secret() on P-521 with peer points whose doubling
+ * makes the small SP multiply leave a digit one bit over its size. */
+int test_wc_ecc_shared_secret_p521_carry(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(WC_NO_RNG) && \
+    (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521 && !defined(NO_ECC_SECP) && \
+    (!defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_521)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100)
+    /* x ordinate of [2](x, y) for each peer point below. */
+    static const byte secret58[] = {
+        0x01, 0xa9, 0x52, 0x87, 0xab, 0x8d, 0xc2, 0xcf, 0x67, 0xc8, 0x81,
+        0x18, 0x08, 0x31, 0xad, 0xe8, 0x50, 0x90, 0x83, 0x49, 0xc1, 0xf3,
+        0x34, 0x1b, 0x0e, 0xb7, 0x2f, 0xe5, 0x4c, 0xe4, 0x41, 0xa0, 0x8e,
+        0x03, 0x6b, 0x65, 0x4d, 0x63, 0xc2, 0xd8, 0x27, 0x6a, 0x14, 0x58,
+        0x21, 0xf3, 0x70, 0xde, 0xff, 0x0f, 0x38, 0x77, 0x3b, 0x25, 0x1b,
+        0x2e, 0x0f, 0xd4, 0x44, 0xc2, 0x85, 0x89, 0x14, 0x36, 0x3f, 0x83
+    };
+    static const byte secret25[] = {
+        0x00, 0x4d, 0xf2, 0x98, 0x49, 0x3f, 0xca, 0xf8, 0x77, 0x1d, 0x13,
+        0x14, 0x1c, 0x47, 0x76, 0xe2, 0x99, 0x0b, 0x74, 0xe4, 0x6e, 0xcc,
+        0x1c, 0x9c, 0x99, 0x35, 0x4c, 0x1f, 0xb9, 0xf9, 0xbc, 0xbc, 0x90,
+        0xe4, 0x99, 0x26, 0x32, 0x9d, 0xcb, 0xcf, 0x91, 0x4c, 0xeb, 0x86,
+        0xb8, 0xdd, 0xba, 0xf6, 0xc7, 0x15, 0x23, 0x71, 0x68, 0x64, 0x53,
+        0x82, 0xf8, 0x29, 0x8f, 0xb9, 0x54, 0xad, 0xb6, 0x31, 0xcb, 0xa6
+    };
+    static const struct {
+        const char* x;
+        const char* y;
+        const byte* secret;
+    } peers[] = {
+        { "01ffffffffffffffffffffffffffffe00000000000000000000000000000000000"
+          "000000000000000000000000000000000000000000000000000000000000000000",
+          "00d09dde5f6d186fffe98aee431cbe678c87e703e53a9fc5be383b21d2cd34d073"
+          "801d3c02e53e172edee13f3134ef8f0dd61d700a02f61a04fc3dc6cb7f23e5294d",
+          secret58 },
+        { "01ffffffffffffffffe00000000000000000000000000000000000000000000000"
+          "000000000000000000000000000000000000000000000000000000000000000000",
+          "00e1e99408ea44cc0b80956bdbedd57d406d94600c184734f62d9072bb73e33afd"
+          "ab55ad82c770864a3a3a2683927f8d8a404a12cbdab9789b6052a5fd41c38df423",
+          secret25 },
+    };
+    /* [2]G: the public key of private key 2. */
+    const char* qx =
+        "00433c219024277e7e682fcb288148c282747403279b1ccc06352c6e5505d769be"
+        "97b3b204da6ef55507aa104a3a35c5af41cf2fa364d60fd967f43e3933ba6d783d";
+    const char* qy =
+        "00f4bb8cc7f86db26700a7f3eceeeed3f0b5c6b5107c4da97740ab21a29906c42d"
+        "bbb3e377de9f251f6b93937fa99a3248f4eafcbe95edc0f4f71be356d661f41b02";
+    ecc_key key;
+    ecc_key peer;
+    WC_RNG  rng;
+    byte    secret[MAX_ECC_BYTES];
+    word32  secretSz;
+    int     i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    PRIVATE_KEY_UNLOCK();
+
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_import_raw_ex(&key, qx, qy, "02", ECC_SECP521R1), 0);
+#ifdef ECC_TIMING_RESISTANT
+    ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+#endif
+
+    for (i = 0; i < (int)(sizeof(peers) / sizeof(peers[0])); i++) {
+        XMEMSET(&peer, 0, sizeof(peer));
+        ExpectIntEQ(wc_ecc_init(&peer), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&peer, peers[i].x, peers[i].y, NULL,
+            ECC_SECP521R1), 0);
+        secretSz = (word32)sizeof(secret);
+        ExpectIntEQ(wc_ecc_shared_secret(&key, &peer, secret, &secretSz), 0);
+        ExpectIntEQ(secretSz, (word32)sizeof(secret58));
+        ExpectBufEQ(secret, peers[i].secret, sizeof(secret58));
+        wc_ecc_free(&peer);
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wc_ecc_free(&key);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    PRIVATE_KEY_LOCK();
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_shared_secret_p521_carry */
 
 #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
     (defined(HAVE_ECC384) || defined(HAVE_ECC521) || \
@@ -2485,6 +2948,193 @@ int test_wc_ecc_import_x963_non_canonical(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ecc_import_x963_non_canonical */
+
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(WOLFSSL_CUSTOM_CURVES) && defined(WOLFSSL_VALIDATE_ECC_IMPORT) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(NO_ECC_CHECK_PUBKEY_ORDER) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_HAVE_SP_ECC) && !defined(NO_ECC_SECP) && \
+    (((!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+      ECC_MIN_KEY_SZ <= 256) || \
+     ((defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+      ECC_MIN_KEY_SZ <= 384) || \
+     ((defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+      ECC_MIN_KEY_SZ <= 521))
+    #define TEST_ECC_CHECK_GENERATOR_PAIR
+#endif
+
+#ifdef TEST_ECC_CHECK_GENERATOR_PAIR
+static int ecc_check_generator_pair(int curveId)
+{
+    EXPECT_DECLS;
+    const ecc_set_type* dp = wc_ecc_get_curve_params(
+        wc_ecc_get_curve_idx(curveId));
+    ecc_set_type custom;
+    ecc_key key;
+    mp_int prime;
+
+    ExpectNotNull(dp);
+    if (dp != NULL) {
+        XMEMSET(&key, 0, sizeof(key));
+        XMEMSET(&prime, 0, sizeof(prime));
+        ExpectIntEQ(wc_ecc_init(&key), 0);
+        ExpectIntEQ(mp_init(&prime), MP_OKAY);
+
+        /* The named curve checks the public-only key and then the pair. */
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, dp->Gx, dp->Gy, NULL,
+            curveId), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, dp->Gx, dp->Gy, "01",
+            curveId), 0);
+
+        /* The same pair as a custom curve skips the named SP dispatch. */
+        custom = *dp;
+        custom.id = ECC_CURVE_CUSTOM;
+        ExpectIntEQ(wc_ecc_set_custom_curve(&key, &custom), 0);
+        ExpectIntEQ(wc_ecc_check_key(&key), 0);
+
+        /* -G is valid and shares G's x coordinate, but differs in y. */
+        ExpectIntEQ(mp_read_radix(&prime, dp->prime, MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_sub(&prime, key.pubkey.y, key.pubkey.y), MP_OKAY);
+        ExpectIntEQ(wc_ecc_check_key(&key), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+
+        /* 2G differs from G in x, so the first comparison rejects it. */
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, dp->Gx, dp->Gy, "02",
+            ECC_CURVE_CUSTOM), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+
+        mp_clear(&prime);
+        wc_ecc_free(&key);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_ecc_check_privkey_gen_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_CHECK_GENERATOR_PAIR
+    #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+        ECC_MIN_KEY_SZ <= 256
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP256R1), TEST_SUCCESS);
+    #endif
+    #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+        ECC_MIN_KEY_SZ <= 384
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP384R1), TEST_SUCCESS);
+    #endif
+    #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+        ECC_MIN_KEY_SZ <= 521
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP521R1), TEST_SUCCESS);
+    #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_ecc_import_point_der_ex_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_COMP_KEY) && !defined(WOLFSSL_HAVE_SP_ECC) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    byte compressed[33] = { ECC_POINT_COMP_EVEN };
+    ecc_point* pt = NULL;
+    int idx = wc_ecc_get_curve_idx(ECC_SECP256R1);
+
+    ExpectNotNull(pt = wc_ecc_new_point());
+
+    /* P-256 square roots for x = 5 and x = 6 have opposite parity.
+     * Hold the requested parity even to toggle the even-root condition. */
+    compressed[32] = 5;
+    ExpectIntEQ(wc_ecc_import_point_der_ex(compressed, sizeof(compressed),
+        idx, pt, 0), 0);
+#ifdef WOLFSSL_PUBLIC_MP
+    ExpectIntEQ(mp_isodd(pt->y), MP_NO);
+#endif
+    ExpectIntEQ(wc_ecc_point_is_on_curve(pt, idx), 0);
+
+    compressed[32] = 6;
+    ExpectIntEQ(wc_ecc_import_point_der_ex(compressed, sizeof(compressed),
+        idx, pt, 0), 0);
+#ifdef WOLFSSL_PUBLIC_MP
+    ExpectIntEQ(mp_isodd(pt->y), MP_NO);
+#endif
+    ExpectIntEQ(wc_ecc_point_is_on_curve(pt, idx), 0);
+    wc_ecc_del_point(pt);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_ecc_import_x963_custom_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_COMP_KEY) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_ATECC508A) && \
+    !defined(WOLFSSL_ATECC608A) && !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_STM32_PKA) && !defined(WOLFSSL_KCAPI_ECC) && \
+    !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    byte compressed[33] = { ECC_POINT_COMP_EVEN };
+    const ecc_set_type* dp = wc_ecc_get_curve_params(
+        wc_ecc_get_curve_idx(ECC_SECP256R1));
+    ecc_set_type custom;
+    ecc_set_type composite;
+    ecc_key key;
+
+    ExpectNotNull(dp);
+    if (dp != NULL) {
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_ecc_init(&key), 0);
+        custom = *dp;
+        custom.id = ECC_CURVE_CUSTOM;
+        composite = custom;
+    #ifdef WOLFSSL_ECC_CURVE_STATIC
+        XMEMCPY(composite.prime, "0F", sizeof("0F"));
+    #else
+        composite.prime = "0F";
+    #endif
+
+        /* The same x coordinate succeeds under the named and custom prime. */
+        compressed[32] = 5;
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_SECP256R1), 0);
+        ExpectIntEQ(wc_ecc_set_custom_curve(&key, &custom), 0);
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_CURVE_CUSTOM), 0);
+#ifdef WOLFSSL_PUBLIC_MP
+        ExpectIntEQ(mp_isodd(key.pubkey.y), MP_NO);
+#endif
+
+        compressed[32] = 6;
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_CURVE_CUSTOM), 0);
+#ifdef WOLFSSL_PUBLIC_MP
+        ExpectIntEQ(mp_isodd(key.pubkey.y), MP_NO);
+#endif
+
+        /* Only the modulus changes. The primality check rejects 15. */
+        ExpectIntEQ(wc_ecc_set_custom_curve(&key, &composite), 0);
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_CURVE_CUSTOM), WC_NO_ERR_TRACE(MP_VAL));
+
+        wc_ecc_free(&key);
+    }
+#endif
+    return EXPECT_RESULT();
+}
 
 /*
  * testing wc_ecc_import_private_key()
@@ -3905,6 +4555,28 @@ static int myEciesApiCryptoCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
     }
     return ret;
 }
+
+/* A device completing the whole ECIES operation leaves protocol bookkeeping
+ * to wolfCrypt. The mock returns an empty result or the injected error. */
+static int test_ecc_ecies_device_result(int devId, wc_CryptoInfo* info,
+                                       void* context)
+{
+    word32* outSz;
+    int result = *(int*)context;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK)
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    if (info->pk.type == WC_PK_TYPE_ECIES_ENCRYPT)
+        outSz = info->pk.eciesencrypt.outSz;
+    else if (info->pk.type == WC_PK_TYPE_ECIES_DECRYPT)
+        outSz = info->pk.eciesdecrypt.outSz;
+    else
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    if (result == 0)
+        *outSz = 0;
+    return result;
+}
 #endif
 
 /*
@@ -3937,6 +4609,7 @@ int test_wc_ecc_ecies_cryptocb(void)
     int         i;
     int         registered = 0;
     int         cbInvoked  = 0;
+    int         deviceRet = WC_NO_ERR_TRACE(WC_HW_E);
 
     XMEMSET(&rng, 0, sizeof(rng));
     XMEMSET(&cliKey, 0, sizeof(cliKey));
@@ -3999,6 +4672,59 @@ int test_wc_ecc_ecies_cryptocb(void)
     ExpectIntEQ(cbInvoked, 1);
     ExpectIntEQ(plainSz, sizeof(msg));
     ExpectIntEQ(XMEMCMP(plain, msg, sizeof(msg)), 0);
+
+    /* The peer replies in the opposite direction. Re-entry must advance
+     * only once, whether the callback changes the server or client state. */
+    outSz = sizeof(out);
+    plainSz = sizeof(plain);
+    ExpectIntEQ(wc_ecc_encrypt(&srvKey, &cliKey, msg, sizeof(msg), out,
+        &outSz, srvCtx), 0);
+    ExpectIntEQ(wc_ecc_decrypt(&cliKey, &srvKey, out, outSz, plain,
+        &plainSz, cliCtx), 0);
+    ExpectIntEQ(plainSz, sizeof(msg));
+    ExpectBufEQ(plain, msg, sizeof(msg));
+
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(cbDevId);
+        registered = 0;
+    }
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(cbDevId, test_ecc_ecies_device_result,
+        &deviceRet), 0);
+    if (EXPECT_SUCCESS())
+        registered = 1;
+    ExpectIntEQ(wc_ecc_ctx_reset(cliCtx, &rng), 0);
+    ExpectIntEQ(wc_ecc_ctx_reset(srvCtx, &rng), 0);
+    ExpectNotNull(tmpSalt = wc_ecc_ctx_get_own_salt(cliCtx));
+    if (tmpSalt != NULL)
+        XMEMCPY(cliSalt, tmpSalt, sizeof(cliSalt));
+    ExpectNotNull(tmpSalt = wc_ecc_ctx_get_own_salt(srvCtx));
+    if (tmpSalt != NULL)
+        XMEMCPY(srvSalt, tmpSalt, sizeof(srvSalt));
+    ExpectIntEQ(wc_ecc_ctx_set_peer_salt(cliCtx, srvSalt), 0);
+    ExpectIntEQ(wc_ecc_ctx_set_peer_salt(srvCtx, cliSalt), 0);
+
+    /* A device failure leaves both sides able to retry. Once the device
+     * succeeds the library consumes that operation, even though the device
+     * itself would accept a duplicate. */
+    outSz = sizeof(out);
+    plainSz = sizeof(plain);
+    ExpectIntEQ(wc_ecc_encrypt(&cliKey, &srvKey, msg, sizeof(msg), out,
+        &outSz, cliCtx), deviceRet);
+    ExpectIntEQ(wc_ecc_decrypt(&srvKey, &cliKey, msg, sizeof(msg), plain,
+        &plainSz, srvCtx), deviceRet);
+    deviceRet = 0;
+    ExpectIntEQ(wc_ecc_encrypt(&cliKey, &srvKey, msg, sizeof(msg), out,
+        &outSz, cliCtx), 0);
+    ExpectIntEQ(outSz, 0);
+    ExpectIntEQ(wc_ecc_decrypt(&srvKey, &cliKey, msg, sizeof(msg), plain,
+        &plainSz, srvCtx), 0);
+    ExpectIntEQ(plainSz, 0);
+    outSz = sizeof(out);
+    plainSz = sizeof(plain);
+    ExpectIntEQ(wc_ecc_encrypt(&cliKey, &srvKey, msg, sizeof(msg), out,
+        &outSz, cliCtx), WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wc_ecc_decrypt(&srvKey, &cliKey, msg, sizeof(msg), plain,
+        &plainSz, srvCtx), WC_NO_ERR_TRACE(BAD_STATE_E));
 
     wc_ecc_ctx_free(srvCtx);
     wc_ecc_ctx_free(cliCtx);
@@ -5490,6 +6216,140 @@ int test_wc_ecc_mulmod_zero(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ecc_mulmod_zero */
+
+#if defined(TEST_ECC_MULMOD_ZERO) && defined(ECC_SHAMIR)
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521
+    #define TEST_ECC_WIDE_P521
+#endif
+#if defined(HAVE_ECC_KOBLITZ) && ECC_MIN_KEY_SZ <= 256
+    #define TEST_ECC_WIDE_K256
+#endif
+#if defined(HAVE_ECC_BRAINPOOL) && ECC_MIN_KEY_SZ <= 256
+    #define TEST_ECC_WIDE_BP256
+#endif
+#if defined(FP_ECC) && (defined(HAVE_ECC112) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 112 && defined(HAVE_ECC_SECPR2) && \
+    defined(HAVE_ECC_KOBLITZ)
+    #define TEST_ECC_WIDE_112
+#endif
+#endif
+
+#if defined(TEST_ECC_WIDE_P521) || defined(TEST_ECC_WIDE_K256) || \
+    defined(TEST_ECC_WIDE_BP256) || defined(TEST_ECC_WIDE_112)
+/* Calculate (5 + n * 2^16)G + (7 + n * 2^16)(2G) with ecc_mul2add() a few
+ * times so that, with FP_ECC, the fixed point tables are used. Each result must
+ * be 19G. When the curve can't be told from its prime the calls that use the
+ * tables fail instead. */
+static int test_ecc_mul2add_wide(int curveId, int ambiguous)
+{
+    EXPECT_DECLS;
+    const ecc_set_type* dp = NULL;
+    ecc_key     base;
+    ecc_key     curve;
+    ecc_point*  b = NULL;
+    ecc_point*  r = NULL;
+    ecc_point*  expect = NULL;
+    mp_int      order;
+    mp_int      k;
+    mp_int      wideA;
+    mp_int      wideB;
+    int         i;
+    int         ret = 0;
+
+    XMEMSET(&base, 0, sizeof(ecc_key));
+    XMEMSET(&curve, 0, sizeof(ecc_key));
+    XMEMSET(&order, 0, sizeof(mp_int));
+    XMEMSET(&k, 0, sizeof(mp_int));
+    XMEMSET(&wideA, 0, sizeof(mp_int));
+    XMEMSET(&wideB, 0, sizeof(mp_int));
+
+    test_ecc_fp_reset();
+
+    ExpectNotNull(dp = wc_ecc_get_curve_params(wc_ecc_get_curve_idx(curveId)));
+    ExpectIntEQ(wc_ecc_init(&base), 0);
+    ExpectIntEQ(wc_ecc_init(&curve), 0);
+    ExpectIntEQ(mp_init_multi(&order, &k, &wideA, &wideB, NULL, NULL), 0);
+    ExpectNotNull(b = wc_ecc_new_point());
+    ExpectNotNull(r = wc_ecc_new_point());
+    ExpectNotNull(expect = wc_ecc_new_point());
+
+    if (dp != NULL) {
+        ExpectIntEQ(wc_ecc_import_raw_ex(&base, dp->Gx, dp->Gy, NULL,
+            curveId), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&curve, dp->Af, dp->prime, NULL,
+            curveId), 0);
+        ExpectIntEQ(mp_read_radix(&order, dp->order, MP_RADIX_HEX), 0);
+    }
+    ExpectIntEQ(mp_mul_2d(&order, 16, &wideA), 0);
+    ExpectIntEQ(mp_add_d(&wideA, 5, &wideA), 0);
+    ExpectIntEQ(mp_mul_2d(&order, 16, &wideB), 0);
+    ExpectIntEQ(mp_add_d(&wideB, 7, &wideB), 0);
+    ExpectIntGT(mp_unsigned_bin_size(&wideA),
+        mp_unsigned_bin_size(curve.pubkey.y));
+    ExpectIntEQ(mp_set(&k, 2), 0);
+    ExpectIntEQ(wc_ecc_mulmod(&k, &base.pubkey, b, curve.pubkey.x,
+        curve.pubkey.y, 1), 0);
+    ExpectIntEQ(mp_set(&k, 19), 0);
+    ExpectIntEQ(wc_ecc_mulmod(&k, &base.pubkey, expect, curve.pubkey.x,
+        curve.pubkey.y, 1), 0);
+
+    for (i = 0; (EXPECT_SUCCESS()) && (i < 3); i++) {
+        ret = ecc_mul2add(&base.pubkey, &wideA, b, &wideB, r, curve.pubkey.x,
+            curve.pubkey.y, NULL);
+        if (ret == 0) {
+            ExpectIntEQ(wc_ecc_cmp_point(r, expect), MP_EQ);
+        }
+        else if (ambiguous) {
+            ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
+        }
+        else {
+            ExpectIntEQ(ret, 0);
+        }
+    }
+    if (ambiguous) {
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
+    }
+
+    wc_ecc_del_point(expect);
+    wc_ecc_del_point(r);
+    wc_ecc_del_point(b);
+    mp_free(&wideB);
+    mp_free(&wideA);
+    mp_free(&k);
+    mp_free(&order);
+    wc_ecc_free(&curve);
+    wc_ecc_free(&base);
+
+    test_ecc_fp_reset();
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that ecc_mul2add() reduces a scalar wider than the prime by the
+ * order of the point's curve, including once the fixed point tables are in
+ * use.
+ */
+int test_wc_ecc_mul2add_wide_scalar(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_WIDE_P521
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP521R1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_K256
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP256K1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_BP256
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_BRAINPOOLP256R1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_112
+    /* secp112r1 and secp112r2 share a prime but not an order. */
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP112R1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP112R2, 1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_mul2add_wide_scalar */
 
 #if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
     defined(WOLFSSL_PUBLIC_ECC_ADD_DBL) && \
