@@ -3352,7 +3352,8 @@ int test_wolfssl_EVP_chacha20_poly1305(void)
 }
 
 /* An IV given before the key is the one the cipher runs with, and an IV that
- * data ran under is not started over by an initialisation without one. */
+ * data ran under is started over by an initialisation without one only to
+ * decrypt. */
 int test_wolfssl_EVP_chacha_iv_before_key(void)
 {
     EXPECT_DECLS;
@@ -3365,6 +3366,7 @@ int test_wolfssl_EVP_chacha_iv_before_key(void)
     byte cipherText[sizeof(plainText)];
     EVP_CIPHER_CTX* ctx = NULL;
     int outSz;
+    int keptIvRet;
 #ifdef HAVE_POLY1305
     byte expected2[sizeof(plainText)];
     byte decrypted[sizeof(plainText)];
@@ -3436,6 +3438,52 @@ int test_wolfssl_EVP_chacha_iv_before_key(void)
     ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
                 sizeof(plainText)), WOLFSSL_SUCCESS);
     ExpectBufEQ(cipherText, expected, sizeof(expected));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* A used IV starts over to decrypt again, but not to encrypt. A build
+     * with no room in ctx->iv to keep it takes no data until a new IV. */
+    keptIvRet = (sizeof(ctx->iv) >= sizeof(iv)) ? WOLFSSL_SUCCESS :
+        WOLFSSL_FAILURE;
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20(), key, iv, 0),
+                WOLFSSL_SUCCESS);
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, cipherText, &outSz, expected,
+                sizeof(expected)), WOLFSSL_SUCCESS);
+    ExpectBufEQ(cipherText, plainText, sizeof(plainText));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, NULL, 0),
+                WOLFSSL_SUCCESS);
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, cipherText, &outSz, expected,
+                sizeof(expected)), keptIvRet);
+    if (keptIvRet == WOLFSSL_SUCCESS) {
+        ExpectBufEQ(cipherText, plainText, sizeof(plainText));
+    }
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 0),
+                WOLFSSL_SUCCESS);
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, cipherText, &outSz, expected,
+                sizeof(expected)), keptIvRet);
+    if (keptIvRet == WOLFSSL_SUCCESS) {
+        ExpectBufEQ(cipherText, plainText, sizeof(plainText));
+    }
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv2, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    /* Nor does a used IV that was not started over decrypt. */
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_set_iv_length(ctx, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 0),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, cipherText, &outSz, expected,
+                sizeof(expected)), WOLFSSL_FAILURE);
     EVP_CIPHER_CTX_free(ctx);
     ctx = NULL;
 

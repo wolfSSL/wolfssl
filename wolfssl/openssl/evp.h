@@ -789,7 +789,7 @@ struct WOLFSSL_EVP_CIPHER_CTX {
 #endif
 #ifdef HAVE_CHACHA
     WC_BITFIELD chachaIvUsed:1;   /* Data ran under the kept ChaCha IV */
-    WC_BITFIELD chachaNeedIv:1;   /* ChaCha key set after use: data waits */
+    WC_BITFIELD chachaNeedIv:1;   /* Used ChaCha IV: data waits for a new one */
 #endif
 };
 
