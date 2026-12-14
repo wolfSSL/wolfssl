@@ -5899,6 +5899,40 @@ typedef struct Dsh13Args {
  * match. */
 wc_static_assert(ID_LEN == RAN_LEN);
 
+/* Check that the client may accept a ServerHello selecting TLS 1.2 or older.
+ * Called on every path where a ServerHello selects a version below TLS 1.3,
+ * before the downgrade is applied.
+ *
+ * returns INVALID_PARAMETER after a HelloRetryRequest, VERSION_ERROR when
+ * 0-RTT data was attempted, otherwise 0.
+ */
+static int Tls13CheckServerHelloDowngrade(const WOLFSSL* ssl)
+{
+    /* RFC 8446 Section 4.1.4: a HelloRetryRequest selects TLS 1.3 and its
+     * selected_version MUST be retained in the ServerHello; the client MUST
+     * abort with illegal_parameter if it changes. Checked first because the
+     * second ClientHello no longer offers early data, so ssl->earlyData has
+     * been reset even when 0-RTT data was sent with the first one. */
+    if (ssl->msgsReceived.got_hello_retry_request) {
+        WOLFSSL_MSG("Server downgraded to TLS 1.2 or older after a "
+                    "HelloRetryRequest");
+        WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+        return INVALID_PARAMETER;
+    }
+#ifdef WOLFSSL_EARLY_DATA
+    /* RFC 9846 Appendix E.3 (RFC 8446 Appendix D.3): "A client that attempts
+     * to send 0-RTT data MUST fail a connection if it receives a ServerHello
+     * with TLS 1.2 or older." */
+    if (ssl->earlyData != no_early_data) {
+        WOLFSSL_MSG("Server downgraded to TLS 1.2 or older after client "
+                    "attempted 0-RTT data");
+        WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
+        return VERSION_ERROR;
+    }
+#endif
+    return 0;
+}
+
 int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                        word32 helloSz, byte* extMsgType)
 {
@@ -6000,6 +6034,9 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif /* WOLFSSL_DTLS13 */
 
         if (wantDowngrade && ssl->options.downgrade) {
+            ret = Tls13CheckServerHelloDowngrade(ssl);
+            if (ret != 0)
+                return ret;
             /* Force client hello version 1.2 to work for static RSA. */
             ssl->chVersion.minor = TLSv1_2_MINOR;
             ssl->version.minor = TLSv1_2_MINOR;
@@ -6142,6 +6179,9 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
             return VERSION_ERROR;
         }
+        ret = Tls13CheckServerHelloDowngrade(ssl);
+        if (ret != 0)
+            return ret;
 #ifndef WOLFSSL_NO_TLS12
         /* Force client hello version 1.2 to work for static RSA. */
         ssl->chVersion.minor = TLSv1_2_MINOR;
@@ -6211,6 +6251,9 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                 WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
                 return VERSION_ERROR;
             }
+            ret = Tls13CheckServerHelloDowngrade(ssl);
+            if (ret != 0)
+                return ret;
 #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
     defined(WOLFSSL_WPAS_SMALL)
             /* Check if client has disabled TLS 1.2 */
