@@ -19612,6 +19612,16 @@ PRAGMA_GCC_DIAG_POP
             ssl->heap, args->dCert->ca->publicKey,
             args->dCert->ca->pubKeySize, (int)args->dCert->ca->keyOID);
     }
+    /* The lookup skips CAs limited for this side, so it can settle on another
+     * signer of that name than the one checked above: verify with its key. */
+    else if (sigRet == 0 && sigCaKey != NULL && args->dCert->ca != NULL &&
+            args->dCert->ca->publicKey != NULL &&
+            (sigCaKeySz != args->dCert->ca->pubKeySize ||
+             XMEMCMP(sigCaKey, args->dCert->ca->publicKey, sigCaKeySz) != 0)) {
+        sigRet = CheckCertSignaturePubKey(cert->buffer, cert->length,
+            ssl->heap, args->dCert->ca->publicKey,
+            args->dCert->ca->pubKeySize, (int)args->dCert->ca->keyOID);
+    }
 
     /* get signature check failures from above (a negotiated RPK leaf is parsed
      * with NO_VERIFY, so no signature check was run for it) */
