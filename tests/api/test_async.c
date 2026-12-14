@@ -1835,7 +1835,7 @@ static void test_async_pair_free(TestAsyncPair* p)
 /* Retry a write of sz, polling each pending encrypt, until it is done. */
 static int test_async_write_all(WOLFSSL* ssl, const byte* msg, int sz)
 {
-    int ret = WOLFSSL_FATAL_ERROR;
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
     int i;
 
     for (i = 0; i < 40; i++) {
