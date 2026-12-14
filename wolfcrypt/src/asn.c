@@ -21997,13 +21997,11 @@ static int DecodeGeneralName(const byte* input, word32* inOutIdx, byte tag,
      * default builds:
      *   - wolfSSL_X509_get_next_altname (string iterator): skips
      *     ASN_RID_TYPE entries (raw OID bytes are not a C string).
-     *   - CheckForAltNames (TLS hostname matching): skips ASN_RID_TYPE
-     *     unconditionally and excludes them from *checkCN, so a cert
-     *     with only registeredID SANs still falls back to CN.
-     *   - CheckForAltNames (TLS hostname matching): skips ASN_URI_TYPE
-     *     for DNS hostname checks (RFC 9525 Sec. 6.3) but URI SAN presence
-     *     still suppresses CN fallback because URI-ID is a distinct presented
-     *     identifier.
+     *   - CheckForAltNames (TLS hostname matching): compares a hostname
+     *     with ASN_DNS_TYPE entries only (RFC 9525 Sec. 6.3).
+     *     ASN_RID_TYPE does not count toward *checkCN, so a cert with
+     *     only registeredID SANs still falls back to CN. ASN_URI_TYPE
+     *     and ASN_OTHER_TYPE entries do suppress CN fallback.
      *   - DNS_to_GENERAL_NAME (used by wolfSSL_X509_get_ext) and the
      *     ALT_NAMES_OID arm of wolfSSL_X509_get_ext_d2i: build a proper
      *     ASN1_OBJECT in d.registeredID from raw OID bytes regardless
