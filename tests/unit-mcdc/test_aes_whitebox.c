@@ -1921,6 +1921,11 @@ static void wb_gcm_setiv_carry(void)
         "0xFF field row expected a saturated invocation counter");
 
     /* field[0] != 0xFF: the scan stops at i == 0. */
+#ifdef WC_AESGCM_IV_LOCK
+    /* One generated IV per key (SP 800-38D 8.2, 8.3): rekeying releases the
+     * lock; this second whitebox row just resets it directly. */
+    aes.gcmIvLock = 0;
+#endif
     wb_rng_fill = 0x00;
     ret = wc_AesGcmSetIV(&aes, GCM_NONCE_MAX_SZ, fixed, sizeof(fixed), &rng);
     WB_CHECK(ret == 0, "0x00 field row expected 0");
