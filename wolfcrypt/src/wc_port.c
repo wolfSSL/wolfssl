@@ -2204,9 +2204,6 @@ char* wc_strdup_ex(const char *src, int memType) {
     #endif
     /* Set by an exec that changed IDs, even once they are equal again. */
     #define WC_SECURE_EXEC() (issetugid() != 0)
-#else
-    /* Nothing to ask: only the IDs tell that an exec gave privileges. */
-    #define WC_SECURE_EXEC() 0
 #endif
 
 static int secureGetenvRestricted = 0;
@@ -2218,17 +2215,22 @@ void wc_SecureGetenvSetRestricted(int on)
 }
 
 /* getenv() for a variable that names a file to trust. Gives NULL while the
- * real and effective IDs differ, or after an exec that gave privileges when
- * WC_SECURE_EXEC() can tell. */
+ * real and effective IDs differ or after an exec that gave privileges, and
+ * always when the build cannot tell about the exec. */
 char* wc_secure_getenv(const char* name)
 {
     char* val = NULL;
 
+#ifdef WC_SECURE_EXEC
     if ((!secureGetenvRestricted) && (getuid() == geteuid()) &&
             (getgid() == getegid()) && (!WC_SECURE_EXEC())) {
         /* // NOLINTNEXTLINE(concurrency-mt-unsafe) */
         val = getenv(name);
     }
+#else
+    /* IDs made equal again can still hide privileges an exec gave. */
+    (void)name;
+#endif
 
     return val;
 }

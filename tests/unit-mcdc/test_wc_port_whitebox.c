@@ -413,9 +413,15 @@ static int wb_init_cleanup_abort(void)
 #endif
 
 #ifdef WB_HAVE_SECURE_EXEC_HOOK
+#if defined(WC_SECURE_EXEC_AUXV) || defined(WC_SECURE_EXEC_ISSETUGID)
+    #define WB_SECURE_GETENV_READS 1
+#else
+    #define WB_SECURE_GETENV_READS 0
+#endif
 static void wb_secure_getenv_is(int set, const char* what)
 {
-    if ((wc_secure_getenv("WOLFSSL_WB_ENV") != NULL) != set) {
+    if ((wc_secure_getenv("WOLFSSL_WB_ENV") != NULL) !=
+            (set && WB_SECURE_GETENV_READS)) {
         printf("  [wb] FAIL: secure getenv, %s\n", what);
         wb_fail++;
     }

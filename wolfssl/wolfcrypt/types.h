@@ -1555,7 +1555,7 @@ WOLFSSL_API int wc_PackOctets(byte* out, word32 outSz, const byte* in,
                 WOLFSSL_TEST_VIS void wc_SecureGetenvSetRestricted(int on);
                 #define XSECURE_GETENV wc_secure_getenv
                 /* How an exec that gave the process privileges is detected.
-                 * With neither, only the user and group IDs are compared. */
+                 * With neither, the variables are never read. */
                 #if !defined(__linux__) && !defined(__ANDROID__) && \
                     !defined(__QNXNTO__)
                     #define WC_SECURE_EXEC_ISSETUGID
