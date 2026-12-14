@@ -16602,11 +16602,11 @@ static int test_tls13_send_record(struct test_memio_ctx* test_ctx,
     return EXPECT_RESULT();
 }
 
-/* Run the handshake until the server waits for the client Finished. The
- * server's own Finished is dropped, so the client keeps writing under its
- * handshake traffic keys. */
-static int test_tls13_wait_client_finished(struct test_memio_ctx* test_ctx,
-    WOLFSSL* ssl_c, WOLFSSL* ssl_s)
+/* Run the handshake until the server waits for the client Finished, dropping
+ * the server's own so the client keeps writing under its handshake traffic
+ * keys. With earlyData the client offered early data. */
+static int test_tls13_wait_client_finished_ex(struct test_memio_ctx* test_ctx,
+    WOLFSSL* ssl_c, WOLFSSL* ssl_s, int earlyData)
 {
     EXPECT_DECLS;
     byte flight[TEST_MEMIO_BUF_SZ];
@@ -16618,8 +16618,14 @@ static int test_tls13_wait_client_finished(struct test_memio_ctx* test_ctx,
     ExpectIntEQ(wolfSSL_no_ticket_TLSv13(ssl_s), 0);
     ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
-    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    if (earlyData) {
+        /* The server returns once its Finished is sent. */
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    }
 
     if (EXPECT_SUCCESS()) {
         flightSz = test_ctx->c_len;
@@ -16639,6 +16645,12 @@ static int test_tls13_wait_client_finished(struct test_memio_ctx* test_ctx,
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
 
     return EXPECT_RESULT();
+}
+
+static int test_tls13_wait_client_finished(struct test_memio_ctx* test_ctx,
+    WOLFSSL* ssl_c, WOLFSSL* ssl_s)
+{
+    return test_tls13_wait_client_finished_ex(test_ctx, ssl_c, ssl_s, 0);
 }
 
 /* Check that the last alert ssl sent is fatal and has the description. */
@@ -17505,11 +17517,21 @@ int test_tls13_app_data_before_finished(void)
         0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a,
         0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a
     };
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    WOLFSSL_SESSION *sess = NULL;
+    char buf[16];
+    int sz = 0;
+    int cnt = 5;
+#else
+    int cnt = 3;
+#endif
     int i;
 
     /* 0: empty record and 1: data under the handshake keys, 2: after a
-     * HelloRetryRequest. No early data is offered. */
-    for (i = 0; i < 3 && !EXPECT_FAIL(); i++) {
+     * HelloRetryRequest. No early data is offered. 3: as 1 after early data
+     * that the server did not accept and 4: as 3 once early data is over. */
+    for (i = 0; i < cnt && !EXPECT_FAIL(); i++) {
         WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
         WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
         struct test_memio_ctx test_ctx;
@@ -17517,9 +17539,41 @@ int test_tls13_app_data_before_finished(void)
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
-        if (i < 2) {
-            ExpectIntEQ(test_tls13_wait_client_finished(&test_ctx, ssl_c,
-                ssl_s), TEST_SUCCESS);
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+        if (i >= 3) {
+            ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 128), 0);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method),
+                0);
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, (int)sizeof(msg),
+                &sz), (int)sizeof(msg));
+            wolfSSL_SESSION_free(sess);
+            sess = NULL;
+        }
+#endif
+        if (i != 2) {
+            ExpectIntEQ(test_tls13_wait_client_finished_ex(&test_ctx, ssl_c,
+                ssl_s, i >= 3), TEST_SUCCESS);
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+            if (i == 4 && EXPECT_SUCCESS()) {
+                /* As if the early data and EndOfEarlyData had been read. */
+                test_memio_clear_buffer(&test_ctx, 0);
+                ssl_s->earlyData = done_early_data;
+            }
+#endif
             ExpectIntEQ(test_tls13_send_record(&test_ctx, ssl_c,
                 application_data, msg, (i == 0) ? 0 : (int)sizeof(msg)),
                 TEST_SUCCESS);
@@ -17553,12 +17607,14 @@ int test_tls13_app_data_before_finished(void)
     defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
     !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
 /* Resume with 128 bytes of early data under a ticket that allows limit bytes
- * and have the server send a HelloRetryRequest. With readEarly the server asks
- * for early data, so it has the keys for it. Then extraCnt more records follow,
- * of extraSz bytes that no key can open or, when extraSz is 0, protected by the
- * client without any data. */
+ * and, with hrr, have the server send a HelloRetryRequest. With readEarly the
+ * server asks for early data, so it has the keys for it. With readAhead it
+ * reads the early data along with the ClientHello. Then extraCnt more records
+ * follow, of extraSz bytes that no key can open or, when extraSz is 0,
+ * protected by the client without any data. An expErr of 0 means the server's
+ * first flight goes out. */
 static int test_tls13_early_data_hrr_skip(const char* ciphers, int readEarly,
-    int limit, int extraSz, int extraCnt, int expErr)
+    int readAhead, int hrr, int limit, int extraSz, int extraCnt, int expErr)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -17600,7 +17656,14 @@ static int test_tls13_early_data_hrr_skip(const char* ciphers, int readEarly,
         /* The client does not keep to the limit. */
         ssl_c->session->maxEarlyDataSz = sizeof(early);
     }
-    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    if (hrr) {
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    }
+#ifdef WOLFSSL_TLS_READ_AHEAD
+    ExpectIntEQ(wolfSSL_set_read_ahead(ssl_s, readAhead), WOLFSSL_SUCCESS);
+#else
+    (void)readAhead;
+#endif
     ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
         &sz), (int)sizeof(early));
     for (i = 0; i < extraCnt && EXPECT_SUCCESS(); i++) {
@@ -17631,10 +17694,14 @@ static int test_tls13_early_data_hrr_skip(const char* ciphers, int readEarly,
         ExpectIntEQ(sz, 0);
     }
     else {
-        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        /* Without a HelloRetryRequest it returns once its Finished is sent. */
+        ExpectIntEQ(wolfSSL_accept(ssl_s), (expErr == 0) ? WOLFSSL_SUCCESS :
+            WOLFSSL_FATAL_ERROR);
     }
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), expErr);
-    if (expErr != WOLFSSL_ERROR_WANT_READ) {
+    if (expErr != 0) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), expErr);
+    }
+    if (expErr != WOLFSSL_ERROR_WANT_READ && expErr != 0) {
         ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, unexpected_message),
             TEST_SUCCESS);
     }
@@ -17662,9 +17729,10 @@ static int test_tls13_early_data_hrr_skip(const char* ciphers, int readEarly,
 }
 #endif
 
-/* Early data the server cannot use because of a HelloRetryRequest is skipped up
- * to the server's limits and no further, whether or not the server has the keys
- * for it and whatever the size of the tag. */
+/* Early data the server cannot use because of a HelloRetryRequest, or that it
+ * reads before there are keys for it, is skipped up to the server's limits and
+ * no further, whether or not the server has the keys for it and whatever the
+ * size of the tag. */
 int test_tls13_early_data_hrr_skip_limit(void)
 {
     EXPECT_DECLS;
@@ -17707,9 +17775,22 @@ int test_tls13_early_data_hrr_skip_limit(void)
 
     for (i = 0; i < XELEM_CNT(cases) && !EXPECT_FAIL(); i++) {
         ExpectIntEQ(test_tls13_early_data_hrr_skip(cases[i].ciphers,
-            cases[i].readEarly, cases[i].limit, cases[i].extraSz,
+            cases[i].readEarly, 0, 1, cases[i].limit, cases[i].extraSz,
             cases[i].extraCnt, cases[i].expErr), TEST_SUCCESS);
     }
+#ifdef WOLFSSL_TLS_READ_AHEAD
+    /* Early data read with the ClientHello, before there are keys for it. */
+    ExpectIntEQ(test_tls13_early_data_hrr_skip(NULL, 0, 1, 1, 128, 0, 0,
+        WOLFSSL_ERROR_WANT_READ), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_hrr_skip(NULL, 0, 1, 1, 127, 0, 0,
+        WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA)), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_hrr_skip(NULL, 1, 1, 1, 127, 0, 0,
+        WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA)), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_hrr_skip(NULL, 0, 1, 0, 128, 0, 0, 0),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_hrr_skip(NULL, 0, 1, 0, 127, 0, 0,
+        WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA)), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 }

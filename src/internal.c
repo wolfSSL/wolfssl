@@ -26584,8 +26584,12 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     int    isEarlyData = ssl->options.tls1_3 &&
                          ssl->options.handShakeDone == 0 &&
                          ssl->options.side == WOLFSSL_SERVER_END;
-    int    acceptEarlyData = ssl->earlyData != no_early_data &&
-                         ssl->options.clientState == CLIENT_HELLO_COMPLETE;
+    int    hrr = ssl->options.clientState == CLIENT_HELLO_RETRY ||
+                 ssl->options.serverState ==
+                                         SERVER_HELLO_RETRY_REQUEST_COMPLETE;
+    int    acceptEarlyData = ssl->earlyData == process_early_data &&
+                         ssl->options.clientState == CLIENT_HELLO_COMPLETE &&
+                         !hrr;
     int    limitSkip = !ssl->options.dtls && sniff == NO_SNIFF;
 #endif
 
@@ -26609,11 +26613,11 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     if (isEarlyData && acceptEarlyData) {
         WOLFSSL_MSG("Processing EarlyData");
     }
-    /* Over TLS only early data sent ahead of a HelloRetryRequest is skipped
-     * here, RFC 8446 Section 4.2.10. */
+    /* Over TLS only early data sent ahead of a HelloRetryRequest, or read
+     * before there are keys for it, is skipped, RFC 8446 Section 4.2.10. */
     else if (isEarlyData && (!limitSkip ||
                 (ssl->earlyData != no_early_data &&
-                 ssl->options.clientState == CLIENT_HELLO_RETRY))) {
+                 (hrr || !ssl->keys.decryptedCur)))) {
         WOLFSSL_MSG("Ignoring EarlyData!");
         if (limitSkip) {
             int ret = CountSkippedEarlyData(ssl, msgSz);
