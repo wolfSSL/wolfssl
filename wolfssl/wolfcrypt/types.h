@@ -2133,6 +2133,17 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
     #endif
 #endif
 
+/* MIPS before release 6 faults on an unaligned word access. Use the byte-wise
+ * code, but leave out the alignment attributes as they change structure sizes
+ * and the PIC32 crypto API has fixed size contexts (see mcapi/crypto.h). */
+#if (defined(__mips__) || defined(__mips)) && \
+    (!defined(__mips_isa_rev) || (__mips_isa_rev < 6))
+    #ifndef WOLFSSL_USE_ALIGN
+        #define WOLFSSL_USE_ALIGN
+        #define WC_NO_ALIGN_ATTRIBUTE
+    #endif
+#endif
+
 /* Helpers for memory alignment */
 #ifndef XALIGNED
     #if defined(__GNUC__) || defined(__llvm__) || \
@@ -2153,7 +2164,7 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
 #endif
 
 /* Only use alignment in wolfSSL/wolfCrypt if WOLFSSL_USE_ALIGN is set */
-#ifdef WOLFSSL_USE_ALIGN
+#if defined(WOLFSSL_USE_ALIGN) && !defined(WC_NO_ALIGN_ATTRIBUTE)
     /* For IAR ARM the maximum variable alignment on stack is 8-bytes.
         * Variables declared outside stack (like static globals) can have
         * higher alignment. */

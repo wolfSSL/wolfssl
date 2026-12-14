@@ -75,6 +75,31 @@ static int Pic32GetBlockSize(int algo)
     return 0;
 }
 
+/* The crypto engine uses physical memory and does not see the data cache */
+typedef struct Pic32CryptDesc {
+    bufferDescriptor bd;
+    securityAssociation sa;
+    word32 result[PIC32_RESULT_SIZE / sizeof(word32)];
+    word32 block[PIC32_BLOCKSIZE_AES / sizeof(word32)];
+} __attribute__((aligned (PIC32MZ_CACHE_LINE))) Pic32CryptDesc;
+
+/* Write back and invalidate the cache lines holding a RAM buffer, so a later
+ * eviction can't overwrite what the engine wrote */
+static void Pic32CacheFlush(const void* ptr, int len)
+{
+    size_t addr = (size_t)PA_TO_KVA0(KVA_TO_PA(ptr));
+    size_t end = addr + (size_t)len;
+
+    if (PIC32MZ_IF_RAM(ptr)) {
+        addr &= ~(size_t)(PIC32MZ_CACHE_LINE - 1);
+        for (; addr < end; addr += PIC32MZ_CACHE_LINE) {
+            /* Hit Writeback Invalidate D */
+            __asm__ volatile ("cache 0x15, 0(%0)" : : "r" (addr) : "memory");
+        }
+    }
+    __asm__ volatile ("sync" : : : "memory");
+}
+
 static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
     int dir, int algo, int cryptoalgo,
 
@@ -83,59 +108,59 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
 {
     int ret = 0;
     int blockSize = Pic32GetBlockSize(algo);
-    volatile bufferDescriptor bd __attribute__((aligned (8)));
-    securityAssociation sa __attribute__((aligned (8)));
-    securityAssociation *sa_p;
-    bufferDescriptor *bd_p;
-    byte *in_p;
-    byte *out_p;
-    unsigned int *updptrVal_p;
+    Pic32CryptDesc desc;
+    volatile Pic32CryptDesc *desc_p;
+    volatile securityAssociation *sa_p;
+    volatile bufferDescriptor *bd_p;
+    word32 *out_p;
+    byte* tmp = NULL;
     word32* dst;
     word32 padRemain;
     int timeout = 0xFFFFFF;
     word32* in = (word32*)pIn;
     word32* out = pOut;
-    word32 updptrVal = 0;
-    int isDynamic = 0;
+    int useTmp;
 
     /* check args */
     if (in == NULL || inLen <= 0 || out == NULL || blockSize == 0) {
         return BAD_FUNC_ARG;
     }
 
-    /* check pointer alignment - must be word aligned */
-    if (((size_t)in % sizeof(word32)) || ((size_t)out % sizeof(word32))) {
-        /* dynamically allocate aligned pointers */
-        isDynamic = 1;
-        in = (word32*)XMALLOC(inLen, NULL, DYNAMIC_TYPE_AES_BUFFER);
-        if (in == NULL)
-            return MEMORY_E;
-        if ((word32*)pIn == pOut) /* inline */
-            out = (word32*)in;
-        else {
-            out = (word32*)XMALLOC(outLen, NULL, DYNAMIC_TYPE_AES_BUFFER);
-            if (out == NULL) {
-                XFREE(in, NULL, DYNAMIC_TYPE_AES_BUFFER);
-                return MEMORY_E;
-            }
+    /* Input must be word aligned. Output can't share a cache line, or a write
+     * to its neighbor by an interrupt or other task could undo the engine's. */
+    useTmp = (((size_t)in % sizeof(word32)) != 0);
+    if (key && ((((size_t)out | (size_t)outLen) % PIC32MZ_CACHE_LINE) != 0))
+        useTmp = 1;
+    if (useTmp) {
+        if (inLen <= (int)sizeof(desc.block)) {
+            in = desc.block;
         }
-        XMEMCPY(in, pIn, inLen);
+        else {
+            tmp = (byte*)XMALLOC(inLen + (2 * PIC32MZ_CACHE_LINE), NULL,
+                DYNAMIC_TYPE_AES_BUFFER);
+            if (tmp == NULL)
+                return MEMORY_E;
+            in = (word32*)(((size_t)tmp + PIC32MZ_CACHE_LINE - 1) &
+                ~(size_t)(PIC32MZ_CACHE_LINE - 1));
+        }
+        out = in;
     }
 
     /* get uncached address */
-    sa_p = KVA0_TO_KVA1(&sa);
-    bd_p = KVA0_TO_KVA1(&bd);
-    out_p= KVA0_TO_KVA1(out);
-    in_p = KVA0_TO_KVA1(in);
-    updptrVal_p = KVA0_TO_KVA1(&updptrVal);
+    desc_p = (volatile Pic32CryptDesc*)KVA0_TO_KVA1(&desc);
+    sa_p = &desc_p->sa;
+    bd_p = &desc_p->bd;
+    out_p = (word32*)KVA0_TO_KVA1(key ? out : desc.result);
 
-    /* Sync cache if in physical memory (not flash) */
-    if (PIC32MZ_IF_RAM(in_p)) {
-        XMEMCPY(in_p, in, inLen);
-    }
+    Pic32CacheFlush(&desc, sizeof(desc));
+    XMEMSET((void*)desc_p, 0, sizeof(desc));
+    Pic32CacheFlush(in, inLen);
+    if (useTmp)
+        XMEMCPY(KVA0_TO_KVA1(in), pIn, inLen);
+    else if (key)
+        Pic32CacheFlush(out, outLen);
 
     /* Set up the Security Association */
-    XMEMSET(sa_p, 0, sizeof(sa));
     sa_p->SA_CTRL.ALGO = algo;
     sa_p->SA_CTRL.ENCTYPE = dir;
     sa_p->SA_CTRL.FB = 1; /* first block */
@@ -157,14 +182,15 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
                 break;
         }
 
-        dst = (word32*)KVA0_TO_KVA1(sa.SA_ENCKEY +
-            (sizeof(sa.SA_ENCKEY)/sizeof(word32)) - (keyLen/sizeof(word32)));
+        dst = (word32*)(sa_p->SA_ENCKEY +
+            (sizeof(sa_p->SA_ENCKEY)/sizeof(word32)) - (keyLen/sizeof(word32)));
         ByteReverseWords(dst, key, keyLen);
 
         if (iv && ivLen > 0) {
             sa_p->SA_CTRL.LOADIV = 1;
-            dst = (word32*)KVA0_TO_KVA1(sa.SA_ENCIV +
-                (sizeof(sa.SA_ENCIV)/sizeof(word32)) - (ivLen/sizeof(word32)));
+            dst = (word32*)(sa_p->SA_ENCIV +
+                (sizeof(sa_p->SA_ENCIV)/sizeof(word32)) -
+                (ivLen/sizeof(word32)));
             ByteReverseWords(dst, iv, ivLen);
         }
     }
@@ -173,13 +199,12 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
         sa_p->SA_CTRL.LOADIV = 1;
         sa_p->SA_CTRL.IRFLAG = 0; /* immediate result for hashing */
 
-        dst = (word32*)KVA0_TO_KVA1(sa.SA_AUTHIV +
-            (sizeof(sa.SA_AUTHIV)/sizeof(word32)) - (outLen/sizeof(word32)));
-        ByteReverseWords(dst, out, outLen);
+        dst = (word32*)(sa_p->SA_AUTHIV +
+            (sizeof(sa_p->SA_AUTHIV)/sizeof(word32)) - (outLen/sizeof(word32)));
+        ByteReverseWords(dst, pOut, outLen);
     }
 
     /* Set up the Buffer Descriptor */
-    XMEMSET(bd_p, 0, sizeof(bd));
     bd_p->BD_CTRL.BUFLEN = inLen;
     padRemain = (inLen % 4); /* make sure buffer is 4-byte multiple */
     if (padRemain != 0) {
@@ -189,21 +214,21 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
     bd_p->BD_CTRL.PKT_INT_EN = 1;  /* enable interrupt */
     bd_p->BD_CTRL.LAST_BD = 1;     /* last buffer desc in chain */
     bd_p->BD_CTRL.LIFM = 1;        /* last in frame */
-    bd_p->SA_ADDR = (unsigned int)KVA_TO_PA(&sa);
+    bd_p->SA_ADDR = (unsigned int)KVA_TO_PA(&desc.sa);
     bd_p->SRCADDR = (unsigned int)KVA_TO_PA(in);
     if (key) {
         /* cipher */
         if (in != out)
             XMEMSET(out_p, 0, outLen); /* clear output buffer */
         bd_p->DSTADDR = (unsigned int)KVA_TO_PA(out);
-        bd_p->UPDPTR = (unsigned int)KVA_TO_PA(updptrVal_p);
+        bd_p->UPDPTR = (unsigned int)KVA_TO_PA(desc.result);
     }
     else {
         /* hashing */
         /* digest result returned in UPDPTR */
-        bd_p->UPDPTR = (unsigned int)KVA_TO_PA(out);
+        bd_p->UPDPTR = (unsigned int)KVA_TO_PA(desc.result);
     }
-    bd_p->NXTPTR = (unsigned int)KVA_TO_PA(&bd);
+    bd_p->NXTPTR = (unsigned int)KVA_TO_PA(&desc.bd);
     bd_p->MSGLEN = inLen;          /* actual message size */
     bd_p->BD_CTRL.DESC_EN = 1;     /* enable this descriptor */
 
@@ -218,7 +243,7 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
         CEINTSRC = 0xF;
 
         /* Run the engine */
-        CEBDPADDR = (unsigned int)KVA_TO_PA(&bd);
+        CEBDPADDR = (unsigned int)KVA_TO_PA(&desc.bd);
         CEINTEN = 0x07; /* enable DMA Packet Completion Interrupt */
 
         /* input swap, enable BD fetch and start DMA */
@@ -240,6 +265,9 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
             printf("PIC32 Crypto: ERROP %x, ERRPHASE %x, TIMEOUT %s\n",
                 CESTATbits.ERROP, CESTATbits.ERRPHASE, timeout <= 0 ? "yes" : "no");
         #endif
+            /* Stop any DMA still using the descriptor */
+            CECON = 1 << 6;
+            while (CECON);
             ret = ASYNC_OP_E;
         }
 
@@ -249,28 +277,13 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
             /* copy result to output */
         #if PIC32_NO_OUT_SWAP
             /* swap bytes */
-            ByteReverseWords(out, (word32*)out_p, outLen);
-        #elif defined(_SYS_DEVCON_LOCAL_H)
-            /* sync cache */
-            SYS_DEVCON_DataCacheInvalidate((word32)out, outLen);
-        #else
-            XMEMCPY(out, out_p, outLen);
+            ByteReverseWords(out_p, out_p, outLen);
         #endif
+            XMEMCPY(pOut, out_p, outLen);
         }
     }
 
-    /* handle unaligned */
-    if (isDynamic) {
-        if (ret == 0) {
-            /* return result */
-            XMEMCPY(pOut, out, outLen);
-        }
-
-        /* free dynamic buffers */
-        XFREE(in, NULL, DYNAMIC_TYPE_AES_BUFFER);
-        if ((word32*)pIn != pOut)
-            XFREE(out, NULL, DYNAMIC_TYPE_AES_BUFFER);
-    }
+    XFREE(tmp, NULL, DYNAMIC_TYPE_AES_BUFFER);
 
     return ret;
 }
@@ -307,6 +320,7 @@ typedef struct {
     int engine_ready;
     volatile bufferDescriptor   bd[PIC32MZ_MAX_BD] __attribute__((aligned (8)));
     securityAssociation         sa                 __attribute__((aligned (8)));
+    word32                      digest[PIC32_RESULT_SIZE / sizeof(word32)];
 } pic32mz_desc;
 
 static pic32mz_desc gLHDesc __attribute__((coherent));
@@ -373,12 +387,12 @@ static int reset_engine(int algo)
 
 #define ENGINE_MAX_CHECKS       0xffffff
 
-static int update_engine(const byte *input, word32 len, word32 *hash)
+static int update_engine(const byte *input, word32 len)
 {
     int total;
     int checks;
 
-    gLHDesc.bd[gLHDesc.currBd].UPDPTR = KVA_TO_PA(hash);
+    gLHDesc.bd[gLHDesc.currBd].UPDPTR = KVA_TO_PA(gLHDesc.digest);
 
     /* Add the data to the current buffer. If the buffer fills, start processing it
        and fill the next one. */
@@ -403,7 +417,7 @@ static int update_engine(const byte *input, word32 len, word32 *hash)
                    ++checks < ENGINE_MAX_CHECKS) ;
             if (checks == ENGINE_MAX_CHECKS)
                 return -1;
-            gLHDesc.bd[gLHDesc.currBd].UPDPTR = KVA_TO_PA(hash);
+            gLHDesc.bd[gLHDesc.currBd].UPDPTR = KVA_TO_PA(gLHDesc.digest);
             gLHDesc.dbPtr = 0;
         }
         if (!PIC32MZ_IF_RAM(input)) {
@@ -469,10 +483,10 @@ static int wait_engine(word32 *hash, word32 hash_sz)
     if (!engineRunning) {
     #if PIC32_NO_OUT_SWAP
         /* swap bytes */
-        ByteReverseWords(hash, KVA0_TO_KVA1(hash), hash_sz);
+        ByteReverseWords(hash, gLHDesc.digest, hash_sz);
     #else
         /* copy output - hardware already swapped */
-        XMEMCPY(hash, KVA0_TO_KVA1(hash), hash_sz);
+        XMEMCPY(hash, gLHDesc.digest, hash_sz);
     #endif
     }
 
@@ -540,7 +554,7 @@ static int wc_Pic32HashUpdate(hashUpdCache* cache, byte* stdBuf, int stdBufLen,
                 return ret;
             gLHDesc.msgSize = cache->finalLen;
         }
-        if (update_engine(data, len, digest) != 0) {
+        if (update_engine(data, len) != 0) {
             wolfSSL_CryptHwMutexUnLock();
             return ASYNC_OP_E;
         }

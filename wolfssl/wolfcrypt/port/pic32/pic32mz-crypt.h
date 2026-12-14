@@ -173,6 +173,13 @@ typedef struct hashUpdCache {
 
 #define PIC32_DIGEST_SIZE       32
 
+/* Space for what the engine writes at UPDPTR, which is more than the digest
+ * and is also written for ciphers */
+#define PIC32_RESULT_SIZE       64
+
+
+/* Data cache line size in bytes */
+#define PIC32MZ_CACHE_LINE      16
 
 /* Helper Macros */
 #define PIC32MZ_IF_RAM(addr) (KVA_TO_PA(addr) < 0x1D000000)
