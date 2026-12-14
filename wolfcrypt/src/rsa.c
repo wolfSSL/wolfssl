@@ -5725,6 +5725,9 @@ static int _CheckProbablePrime(mp_int* p, mp_int* q, mp_int* e, int nlen,
 #if RSA_MAX_SIZE > 4096
     if ((word32)nlen/16 > sizeof(lower_bound)) {
         ret = mp_read_unsigned_bin(tmp1, lower_bound, sizeof(lower_bound));
+        /* Round up so the scaled bound is not below the true bound. */
+        if (ret == MP_OKAY)
+            ret = mp_add_d(tmp1, 1, tmp1);
         if (ret == MP_OKAY)
             ret = mp_2expt(tmp2,
                 (int)(((word32)nlen/16 - sizeof(lower_bound)) * 8));
