@@ -15257,7 +15257,7 @@ int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type, word32 msgSz)
 
     if (ret != 0
 #ifdef WOLFSSL_DTLS
-            && ssl->options.dtls && ssl->options.dtlsStateful
+            && (!ssl->options.dtls || ssl->options.dtlsStateful)
 #endif
 #ifdef WOLFSSL_DTLS13
             /* The caller discards the record */
