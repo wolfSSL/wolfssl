@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_wc_ed25519_make_key(void);
+int test_wc_ed25519_cracen_heap(void);
 int test_wc_ed25519_init(void);
 int test_wc_ed25519_init_id(void);
 int test_wc_ed25519_sign_msg(void);
@@ -51,6 +52,7 @@ int test_wc_ed25519_separate_import_roundtrip(void);
 
 #define TEST_ED25519_DECLS                                          \
     TEST_DECL_GROUP("ed25519", test_wc_ed25519_make_key),           \
+    TEST_DECL_GROUP("ed25519", test_wc_ed25519_cracen_heap),        \
     TEST_DECL_GROUP("ed25519", test_wc_ed25519_init),               \
     TEST_DECL_GROUP("ed25519", test_wc_ed25519_init_id),            \
     TEST_DECL_GROUP("ed25519", test_wc_ed25519_sign_msg),           \
