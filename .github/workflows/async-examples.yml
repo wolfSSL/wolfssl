@@ -241,6 +241,10 @@ jobs:
             configure: --enable-dtls --enable-dtls13
             cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLFSSL_RW_THREADED
             expect: test_wc_CryptoCb_AsyncPollTlsSuspendedRecord
+          - name: dtls13-opensslextra
+            configure: --enable-dtls --enable-dtls13 --enable-opensslextra
+            cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL
+            expect: test_wc_CryptoCb_AsyncPollTlsSuspendedRecord
     steps:
       - uses: actions/checkout@v5
         name: Checkout wolfSSL
