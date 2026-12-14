@@ -2454,7 +2454,7 @@ static void wb_parse_crl(void)
         sz = wb_build_crl_params(der, paramsA, (word32)sizeof(paramsA),
                 paramsB, (word32)sizeof(paramsB), 1);
         ret = ParseCRL(rcertArr, &dcrl, der, sz, NO_VERIFY, NULL);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E),
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIGALG_PARAMS_MISMATCH_E),
                 ":37778 both operands true (PSS parameters differ)");
         FreeDecodedCRL(&dcrl);
     }

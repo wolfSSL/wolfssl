@@ -407,7 +407,7 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
             /* get issuer error if no CA found locally */
             return WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;
-        case WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E):
+        case WC_NO_ERR_TRACE(NOT_CA_ERROR):
             return WOLFSSL_X509_V_ERR_INVALID_CA;
         case WC_NO_ERR_TRACE(RPK_UNTRUSTED_E):
             /* RFC 7250 Raw Public Key not trusted out of band. Distinct from
@@ -420,13 +420,12 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(IPADDR_MISMATCH):
             return WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH;
         case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
-        case WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E):
             return WOLFSSL_X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT;
         case WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E):
         case WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E):
             return WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED;
         case WC_NO_ERR_TRACE(ASN_SIG_OID_E):
-        case WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E):
+        case WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E):
         case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
         case WC_NO_ERR_TRACE(ASN_SIG_HASH_E):
         case WC_NO_ERR_TRACE(ASN_SIG_KEY_E):
@@ -744,8 +743,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
          * the CertManager is kept and still reported. */
         if (ctx->setTrustedSk != NULL && !issuerChecked &&
                 ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) &&
-                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) &&
-                ret != WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
+                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
             int sigRet = X509StoreCheckIssuerSig(ctx->current_cert, issuer);
             if (sigRet != 0) {
                 ret = sigRet;
@@ -784,11 +782,12 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         ret = X509StoreVerifyCertDate(ctx, ret);
     #endif
         SetupStoreCtxError(ctx, ret);
+        /* A return of 1 leaves a signature algorithm that does not fit
+         * the issuer key in place, in every build. */
+        {
+        int acceptErr = (ret != WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E));
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        /* The return cannot accept a signature algorithm that does not
-         * fit the issuer key. The getter reports that. */
-        ctx->error_overridable =
-            (ret != WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E));
+        ctx->error_overridable = acceptErr;
 #endif
         if (verifyCb != NULL) {
             /* Snapshot the error so the rejection below can tell one the
@@ -800,10 +799,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
             int preCbError = ctx->error;
 
             if (X509StoreCallVerifyCb(ctx, verifyCb, ret >= 0 ? 1 : 0) == 1) {
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-                if (ctx->error_overridable)
-#endif
-                {
+                if (acceptErr) {
                     accepted = (ret >= 0);
                     ret = WOLFSSL_SUCCESS;
                 }
@@ -825,6 +821,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                 ret = WOLFSSL_FATAL_ERROR;
             }
         #endif
+        }
         }
     }
 #if !defined(NO_ASN_TIME) && defined(OPENSSL_ALL)

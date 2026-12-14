@@ -721,7 +721,7 @@ int test_wolfSSL_CertManagerGetCerts(void)
         WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E));
 #else
     ExpectIntEQ(ret = wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
-        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E));
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E));
 #endif
 
     ExpectIntEQ(WOLFSSL_SUCCESS, wolfSSL_CertManagerLoadCA(cm,
@@ -6441,7 +6441,7 @@ int test_wolfSSL_CertParseError(void)
 #ifndef NO_RSA
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/subject-malformed.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(SUBJECT_E));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/validity-extra.der",
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
@@ -6479,12 +6479,14 @@ static struct {
     int ok;
     int overridable;
     int accept;
+    int err;
 } verifyDetail;
 
 static int verifyDetailCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
 {
     verifyDetail.calls++;
     verifyDetail.ok = ok;
+    verifyDetail.err = wolfSSL_X509_STORE_CTX_get_error(ctx);
     verifyDetail.overridable =
         wolfSSL_X509_STORE_CTX_get_error_overridable(ctx);
     if (verifyDetail.accept)
@@ -6542,7 +6544,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/subject-malformed.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(SUBJECT_E));
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.overridable, 0);
@@ -6697,7 +6699,11 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
     } cases[] = {
         /* The peer sent the issuer. That certificate is not a CA. */
         { "./certs/test/cert-detail/chain-signer-not-ca.pem", 0, 0,
-          WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E), 1 },
+          WC_NO_ERR_TRACE(NOT_CA_ERROR), 1 },
+        /* Same issuer name, another key. The leaf names the other key,
+         * so this stays a missing signer. */
+        { "./certs/test/cert-detail/chain-same-name-other-key.pem", 0, 0,
+          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), 1 },
 #ifndef ALLOW_INVALID_CERTSIGN
         /* The issuer is a CA and its key usage omits keyCertSign.
          * ALLOW_INVALID_CERTSIGN accepts this certificate. The return
@@ -6709,7 +6715,7 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         /* The issuer name does not decode. The callback still runs.
          * The return does not accept the parse failure. */
         { "./certs/test/cert-detail/chain-subject-malformed.pem", 0, 0,
-          WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E), 0 },
+          WC_NO_ERR_TRACE(SUBJECT_E), 0 },
 #endif
         /* Every key is 2048 bits. Ask for more. The CA is checked first. */
         { "./certs/test/cert-detail/chain-good.pem", 4096, 0,
@@ -6753,6 +6759,16 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         if (test_ctx.c_ssl != NULL) {
             ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
                 cases[i].error);
+        }
+        if (cases[i].error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) {
+            /* The callback sees the missing signer. OpenSSL-compatible
+             * defaults store the matching X509 error instead. */
+#ifndef OPENSSL_COMPATIBLE_DEFAULTS
+            ExpectIntEQ(verifyDetail.err, cases[i].error);
+#else
+            ExpectIntEQ(verifyDetail.err,
+                WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+#endif
         }
         test_ssl_memio_cleanup(&test_ctx);
     }
@@ -6810,6 +6826,42 @@ static int crlDetailCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
 }
 
 #endif
+
+/* At use, a stored nextUpdate that does not parse is a parse error. A
+ * parsed date in the past is the expiration error. A deferred load leaves
+ * the CRL in this stored state. */
+int test_wolfSSL_CrlDeferredNextUpdate(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_ASN_TIME) && \
+    !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.der",
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        if ((cm->crl != NULL) && (cm->crl->crlList != NULL)) {
+            XMEMSET(cm->crl->crlList->nextDate, 'A', 13);
+            cm->crl->crlList->nextDateFormat = ASN_UTC_TIME;
+            ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+                (int)sizeof_server_cert_der_2048),
+                WC_NO_ERR_TRACE(ASN_PARSE_E));
+            XMEMCPY(cm->crl->crlList->nextDate, "010101000000Z", 13);
+            ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+                (int)sizeof_server_cert_der_2048),
+                WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+        }
+    }
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
 
 int test_wolfSSL_CrlVerifyDetail(void)
 {

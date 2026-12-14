@@ -155,10 +155,10 @@ static const char* wc_GetErrorStringIdx(int error)
         return "Setting Cert Date validity error";
 
     case SUBJECT_E :
-        return "Setting Cert Subject name error";
+        return "Subject name error";
 
     case ISSUER_E :
-        return "Setting Cert Issuer name error";
+        return "Issuer name error";
 
     case CA_TRUE_E :
         return "Setting basic constraint CA true error";
@@ -807,34 +807,17 @@ static const char* wc_GetErrorStringIdx(int error)
     case WC_SPAN2_TO_IDX(ASN_CERT_SERIAL_E):
         return "Certificate serial number is empty or zero";
 
-    case WC_SPAN2_TO_IDX(ASN_CERT_SUBJECT_E):
-        return "Certificate subject name does not parse";
-
-    case WC_SPAN2_TO_IDX(ASN_CERT_ISSUER_E):
-        return "Certificate issuer name does not parse";
-
     case WC_SPAN2_TO_IDX(ASN_CERT_VALIDITY_E):
         return "Certificate validity is not two times";
 
     case WC_SPAN2_TO_IDX(ASN_CERT_SIGALG_E):
         return "Certificate signature algorithm parameters are not allowed";
 
-    case WC_SPAN2_TO_IDX(ASN_CERT_UNTRUSTED_ROOT_E):
-#ifdef OPENSSL_EXTRA
-        /* OpenSSL applications match this phrase for a failed verify. */
-        return "certificate verify failed";
-#else
-        return "Self-issued certificate has no trusted issuer";
-#endif
+    case WC_SPAN2_TO_IDX(ASN_SIGALG_PARAMS_MISMATCH_E):
+        return "Signature algorithm parameters differ";
 
-    case WC_SPAN2_TO_IDX(ASN_CERT_SIGALG_MISMATCH_E):
-        return "Certificate signature algorithm parameters differ";
-
-    case WC_SPAN2_TO_IDX(ASN_CERT_SIGALG_KEY_E):
-        return "Certificate signature algorithm does not fit the issuer key";
-
-    case WC_SPAN2_TO_IDX(ASN_CERT_ISSUER_NOT_CA_E):
-        return "The issuer the peer sent is not a CA";
+    case WC_SPAN2_TO_IDX(ASN_SIGALG_KEY_MISMATCH_E):
+        return "Signature algorithm does not fit the issuer key";
 
     default:
         return wc_unknown_error_str;
@@ -1101,14 +1084,10 @@ static WC_MAYBE_UNUSED void wc_ErrorStringsCheck(int error)
     case ENTROPY_RT_PERMANENT_E:
     case ENTROPY_APT_PERMANENT_E:
     case ASN_CERT_SERIAL_E:
-    case ASN_CERT_SUBJECT_E:
-    case ASN_CERT_ISSUER_E:
     case ASN_CERT_VALIDITY_E:
     case ASN_CERT_SIGALG_E:
-    case ASN_CERT_UNTRUSTED_ROOT_E:
-    case ASN_CERT_SIGALG_MISMATCH_E:
-    case ASN_CERT_SIGALG_KEY_E:
-    case ASN_CERT_ISSUER_NOT_CA_E:
+    case ASN_SIGALG_PARAMS_MISMATCH_E:
+    case ASN_SIGALG_KEY_MISMATCH_E:
     case MAX_CODE_E:
     case WC_SPAN1_MIN_CODE_E:
     case MIN_CODE_E:

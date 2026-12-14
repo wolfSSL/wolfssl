@@ -591,6 +591,24 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 
             WOLFSSL_MSG("Found CRL Entry on list");
 
+        #if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+            /* A CRL stored with verification deferred still reports a
+             * nextUpdate that does not parse. A parsed date in the past
+             * stays the expiration error below. */
+            if ((crle->nextDateFormat == ASN_UTC_TIME) ||
+                    (crle->nextDateFormat == ASN_GENERALIZED_TIME)) {
+                struct tm parsedDate;
+                int dateIdx = 0;
+
+                if (!ExtractDate(crle->nextDate, crle->nextDateFormat,
+                        &parsedDate, &dateIdx, MAX_DATE_SIZE)) {
+                    WOLFSSL_MSG("CRL next date is malformed");
+                    ret = ASN_PARSE_E;
+                    break;
+                }
+            }
+        #endif
+
             if (cm != crl->cm) {
                 /* cm is not the owning cm of crl. The cached result is only
                  * valid for the owning cm. Verify again without caching. */
@@ -780,11 +798,13 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         /* A matching CRL that failed verification is reported as missing.
          * Memory, a bad argument, and a pending result keep their code. */
         if (!internalErr &&
-                (listRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))) {
+                (listRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) &&
+                (listRet != WC_NO_ERR_TRACE(ASN_PARSE_E))) {
             ret = CRL_MISSING;
         }
 #else
-        if (ret != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+        if ((ret != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) &&
+                (ret != WC_NO_ERR_TRACE(ASN_PARSE_E))) {
             ret = CRL_MISSING;
         }
 #endif

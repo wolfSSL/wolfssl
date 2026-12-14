@@ -392,10 +392,10 @@ static CB_INLINE int cert_manager_load(int preverify,
 
     /* It is the caller's responsibility to check conditions to add cert.
      * A self-issued certificate with no trusted issuer uses
-     * ASN_CERT_UNTRUSTED_ROOT_E. */
+     * ASN_SELF_SIGNED_E. */
     if ((preverify == 0) &&
             ((store->error == ASN_NO_SIGNER_E) ||
-             (store->error == ASN_CERT_UNTRUSTED_ROOT_E))) {
+             (store->error == ASN_SELF_SIGNED_E))) {
         ESP_LOGCBI(TAG, "Confirmed call for ASN_NO_SIGNER_E");
     }
     else {
@@ -1107,10 +1107,10 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb(int preverify,
 #endif
 
     /* No trusted issuer. Search the bundle for a matching CA.
-     * A self-issued certificate reports ASN_CERT_UNTRUSTED_ROOT_E. */
+     * A self-issued certificate reports ASN_SELF_SIGNED_E. */
     if ((preverify == 0) &&
             ((store->error == ASN_NO_SIGNER_E) ||
-             (store->error == ASN_CERT_UNTRUSTED_ROOT_E))) {
+             (store->error == ASN_SELF_SIGNED_E))) {
         ESP_LOGCBW(TAG, "Setting _need_bundle_cert!");
         _need_bundle_cert = 1;
 

@@ -4799,6 +4799,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t error_test(void)
         int last;
     } missing[] = {
         { WC_SPAN1_LAST_E - 1, WC_SPAN2_FIRST_E + 1 },
+        /* Subject, issuer, and the untrusted-root code were reused.
+         * These numbers were never released. */
+        { -1046, -1046 },
+        { -1047, -1047 },
+        { -1050, -1050 },
         { WC_SPAN2_LAST_E - 1, WC_SPAN2_MIN_CODE_E }
     };
 
@@ -40914,7 +40919,7 @@ static wc_test_ret_t cert_asn1_test(void)
     /* The template parser names the issuer. The original parser returns
      * ASN_PARSE_E. */
 #ifdef WOLFSSL_ASN_TEMPLATE
-    if (ret != WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E)) {
+    if (ret != WC_NO_ERR_TRACE(ISSUER_E)) {
 #else
     if (ret != WC_NO_ERR_TRACE(ASN_PARSE_E)) {
 #endif
@@ -40986,7 +40991,7 @@ static wc_test_ret_t cert_bad_asn1_test(void)
          * The template parser names the subject. The original parser
          * returns ASN_PARSE_E. */
 #ifdef WOLFSSL_ASN_TEMPLATE
-        ret = cert_load_bad(certBadOid, tmp, ASN_CERT_SUBJECT_E);
+        ret = cert_load_bad(certBadOid, tmp, SUBJECT_E);
 #else
         ret = cert_load_bad(certBadOid, tmp, ASN_PARSE_E);
 #endif
@@ -40995,7 +41000,7 @@ static wc_test_ret_t cert_bad_asn1_test(void)
     if (ret == 0) {
         /* Issuer name UTF8STRING: df 52 4e 44. Top bit of second byte not set.
          * The template parser names the issuer. */
-        ret = cert_load_bad(certBadUtf8, tmp, ASN_CERT_ISSUER_E);
+        ret = cert_load_bad(certBadUtf8, tmp, ISSUER_E);
     }
 #endif
 

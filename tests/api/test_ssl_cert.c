@@ -729,7 +729,7 @@ int test_wolfSSL_get_peer_chain(void)
 /* Connect to a server sending chainFile with a client trusting caFile, and
  * expect the client error expErr, or success when it is 0. */
 static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
-    const char* caFile, int expErr)
+    const char* caFile, int expErr, VerifyCallback vcb)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -745,7 +745,7 @@ static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caFile, NULL),
         WOLFSSL_SUCCESS);
-    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, vcb);
 
     if (expErr == 0) {
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -782,20 +782,43 @@ int test_wolfSSL_alt_chain_same_dn_root(void)
     int oidErr = 0;
 #else
     int sigErr = WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E);
-    int oidErr = WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E);
+    int oidErr = WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E);
 #endif
 
     ExpectIntEQ(test_alt_chain_connect(
         "./certs/intermediate/server-chain-alt-same-dn-ecc.pem",
-        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem", sigErr),
+        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem", sigErr, NULL),
         TEST_SUCCESS);
 #ifndef NO_RSA
     ExpectIntEQ(test_alt_chain_connect(
         "./certs/intermediate/server-chain-alt-same-dn-rsa.pem",
-        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem", oidErr),
+        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem", oidErr, NULL),
         TEST_SUCCESS);
 #endif
     (void)oidErr;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A verify callback that returns 1 still leaves a signature algorithm
+ * that does not fit the issuer key. */
+static int sigalgKeyAcceptCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
+{
+    (void)ok;
+    (void)ctx;
+    return 1;
+}
+
+int test_wolfSSL_sigalg_key_mismatch_closed(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_ALT_CHAIN_ECC) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_ALT_CERT_CHAINS)
+    ExpectIntEQ(test_alt_chain_connect(
+        "./certs/intermediate/server-chain-alt-same-dn-rsa.pem",
+        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem",
+        WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E), sigalgKeyAcceptCb),
+        TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }
@@ -822,14 +845,14 @@ int test_wolfSSL_alt_chain_bad_sig(void)
 
     for (i = 0; i < XELEM_CNT(chains); i++) {
         ExpectIntEQ(test_alt_chain_connect(chains[i], "./certs/ecc-key.pem",
-            "./certs/ca-ecc-cert.pem", WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)),
+            "./certs/ca-ecc-cert.pem", WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), NULL),
             TEST_SUCCESS);
     }
 #endif
 #ifndef NO_RSA
     ExpectIntEQ(test_alt_chain_connect(
         "./certs/test/server-cert-rsa-badsig.pem", "./certs/server-key.pem",
-        "./certs/ca-cert.pem", WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)),
+        "./certs/ca-cert.pem", WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), NULL),
         TEST_SUCCESS);
 #endif
 #endif

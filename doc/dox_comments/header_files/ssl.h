@@ -4091,16 +4091,15 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     The verify callback will be called only when a verification failure has
     occurred. With --enable-cert-verify-detail, a certificate that fails to
     parse is also reported. When that failure is ASN_PARSE_E,
-    ASN_CERT_SERIAL_E, ASN_CERT_SUBJECT_E, ASN_CERT_ISSUER_E,
-    ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, ASN_CERT_SIGALG_MISMATCH_E,
-    ASN_CERT_SIGALG_KEY_E, BUFFER_E, or
-    MEMORY_E, the callback return does not accept the certificate. A
-    self-issued certificate with no trusted issuer returns
-    ASN_CERT_UNTRUSTED_ROOT_E, except in an OPENSSL_ALL or WOLFSSL_QT build,
-    which returns ASN_SELF_SIGNED_E. An issuer the peer sent that is not a CA
-    returns ASN_CERT_ISSUER_NOT_CA_E. The callback return can
-    accept ASN_CERT_UNTRUSTED_ROOT_E and ASN_CERT_ISSUER_NOT_CA_E. The error
-    code is the failure. If no
+    ASN_CERT_SERIAL_E, SUBJECT_E, ISSUER_E,
+    ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, ASN_SIGALG_PARAMS_MISMATCH_E,
+    BUFFER_E, or MEMORY_E, the callback return does not accept the
+    certificate. ASN_SIGALG_KEY_MISMATCH_E stays a failure in every build.
+    The callback return leaves that error in place. A self-issued
+    certificate with no trusted issuer returns ASN_SELF_SIGNED_E. An issuer
+    the peer sent that is not a CA returns NOT_CA_ERROR. The callback
+    return can accept ASN_SELF_SIGNED_E and that peer-sent NOT_CA_ERROR.
+    The error code is the failure. If no
     verify callback is desired, the NULL
     pointer can be used
     for verify_callback. The verification mode of peer certificates is a

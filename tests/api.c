@@ -15709,7 +15709,7 @@ static int test_wc_CheckCertSigPubKey(void)
 
     /* Wrong key type for the certificate signature algorithm. */
     ExpectIntEQ(wc_CheckCertSigPubKey(cert_der, cert_dersz, NULL, keyDer,
-        keyDerSz, ECDSAk), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E));
+        keyDerSz, ECDSAk), WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E));
 
     wc_FreeDecodedCert(&decoded);
     if (cert_der != NULL)
@@ -38687,6 +38687,11 @@ static int error_test(void)
         { -384, -384 },
         { -466, -499 },
         { WOLFSSL_LAST_E - 1, WC_SPAN2_FIRST_E + 1 },
+        /* Subject, issuer, and the untrusted-root code were reused.
+         * These numbers were never released. */
+        { -1046, -1046 },
+        { -1047, -1047 },
+        { -1050, -1050 },
         { WC_SPAN2_LAST_E - 1, MIN_CODE_E }
     };
 
@@ -44171,7 +44176,7 @@ static int test_override_alt_cert_chain_cert_cb(int preverify,
 #ifndef WOLFSSL_ALT_CERT_CHAINS
     else if ((store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
               store->error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-              store->error == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)
+              store->error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
     defined(HAVE_WEBSERVER)
             || store->error == WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY

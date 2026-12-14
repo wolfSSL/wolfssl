@@ -18733,7 +18733,7 @@ int ConfirmSignature(SignatureCtx* sigCtx,
         {
             if (!SigOidMatchesKeyOid(sigOID, keyOID)) {
                 WOLFSSL_MSG("sigOID incompatible with issuer keyOID");
-                ERROR_OUT(ASN_CERT_SIGALG_KEY_E, exit_cs);
+                ERROR_OUT(ASN_SIGALG_KEY_MISMATCH_E, exit_cs);
             }
 
         #if !defined(NO_RSA) && defined(WC_RSA_PSS)
@@ -19497,9 +19497,19 @@ int ConfirmSignature(SignatureCtx* sigCtx,
         #endif
 
             if (ret < 0) {
-                /* treat all errors as ASN_SIG_CONFIRM_E */
-                ret = ASN_SIG_CONFIRM_E;
-                WOLFSSL_ERROR_VERBOSE(ret);
+                /* A compared signature becomes ASN_SIG_CONFIRM_E. An
+                 * operational error stays itself, so a CRL waiver cannot
+                 * accept a memory, buffer, or argument failure. */
+                if ((ret != WC_NO_ERR_TRACE(MEMORY_E)) &&
+                        (ret != WC_NO_ERR_TRACE(BUFFER_E)) &&
+                        (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) &&
+                        (ret != WC_NO_ERR_TRACE(BAD_STATE_E)) &&
+                        (ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN)) &&
+                        (ret != WC_NO_ERR_TRACE(ASN_PARSE_E)) &&
+                        (ret != WC_NO_ERR_TRACE(MP_MEM))) {
+                    ret = ASN_SIG_CONFIRM_E;
+                    WOLFSSL_ERROR_VERBOSE(ret);
+                }
                 goto exit_cs;
             }
 
@@ -24981,13 +24991,13 @@ static int CertFailTemplateField(const ASNGetData* dataASN)
         return ASN_CERT_SIGALG_E;
     if (i >= X509CERTASN_IDX_TBS_SUBJECT_SEQ &&
             i < X509CERTASN_IDX_TBS_SPUBKEYINFO_SEQ)
-        return ASN_CERT_SUBJECT_E;
+        return SUBJECT_E;
     if (i >= X509CERTASN_IDX_TBS_VALIDITY_SEQ &&
             i < X509CERTASN_IDX_TBS_SUBJECT_SEQ)
         return ASN_CERT_VALIDITY_E;
     if (i >= X509CERTASN_IDX_TBS_ISSUER_SEQ &&
             i < X509CERTASN_IDX_TBS_VALIDITY_SEQ)
-        return ASN_CERT_ISSUER_E;
+        return ISSUER_E;
     if (i >= X509CERTASN_IDX_TBS_ALGOID_SEQ &&
             i < X509CERTASN_IDX_TBS_ISSUER_SEQ)
         return ASN_CERT_SIGALG_E;
@@ -25278,8 +25288,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                 if ((tbsParamsSz != sigAlgParamsSz) ||
                         (XMEMCMP(tbsParams, sigAlgParams, tbsParamsSz) != 0)) {
                     /* The RSA-PSS OIDs match and the parameters differ. */
-                    WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_MISMATCH_E);
-                    ret = ASN_CERT_SIGALG_MISMATCH_E;
+                    WOLFSSL_ERROR_VERBOSE(ASN_SIGALG_PARAMS_MISMATCH_E);
+                    ret = ASN_SIGALG_PARAMS_MISMATCH_E;
                 }
             }
             if (ret == 0) {
@@ -25340,7 +25350,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             &idx, issuerSz);
         if (ret < 0) {
             if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
-                ret = ASN_CERT_ISSUER_E;
+                ret = ISSUER_E;
             }
         }
     }
@@ -25351,7 +25361,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             subject, &idx, subjectSz);
         if (ret < 0) {
             if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
-                ret = ASN_CERT_SUBJECT_E;
+                ret = SUBJECT_E;
             }
         }
     }
@@ -27651,18 +27661,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             WOLFSSL_MSG_CERT_LOG("No CA signer to verify with");
             /* If you end up here with error -188,
              * consider using WOLFSSL_ALT_CERT_CHAINS. */
-#if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
-            /* ret needs to be self-signer error for openssl compatibility */
+            /* One code in every build. A self-issued certificate with no
+             * trusted issuer is ASN_SELF_SIGNED_E. */
             if (cert->selfIssued) {
                 WOLFSSL_ERROR_VERBOSE(ASN_SELF_SIGNED_E);
-                return ASN_SELF_SIGNED_E;
-            }
-            else
-#endif
-            if (cert->selfIssued) {
-                WOLFSSL_ERROR_VERBOSE(ASN_CERT_UNTRUSTED_ROOT_E);
                 WOLFSSL_MSG_CERT("Consider using WOLFSSL_ALT_CERT_CHAINS.");
-                return ASN_CERT_UNTRUSTED_ROOT_E;
+                return ASN_SELF_SIGNED_E;
             }
             else {
                 WOLFSSL_ERROR_VERBOSE(ASN_NO_SIGNER_E);
@@ -41413,7 +41417,7 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         if (tbsParamsSz != sigParamsSz) {
             /* The RSA-PSS parameters differ in length. */
             WOLFSSL_MSG("CRL TBS and signature parameter sizes mismatch");
-            ret = ASN_CERT_SIGALG_MISMATCH_E;
+            ret = ASN_SIGALG_PARAMS_MISMATCH_E;
         }
         else if ((tbsParamsSz > 0) &&
           (dataASN[CRLASN_IDX_TBS_SIGALGO_OID].data.oid.sum != CTC_RSASSAPSS)) {
@@ -41424,7 +41428,7 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
                  (XMEMCMP(tbsParams, sigParams, (word32)tbsParamsSz) != 0)) {
             /* The parameter bytes differ. */
             WOLFSSL_MSG("CRL TBS and signature parameter mismatch");
-            ret = ASN_CERT_SIGALG_MISMATCH_E;
+            ret = ASN_SIGALG_PARAMS_MISMATCH_E;
         }
     #endif
 

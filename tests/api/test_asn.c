@@ -3495,7 +3495,7 @@ int test_ParseCert_pilot_name_attrs(void)
     wc_InitDecodedCert(&cert, der, (word32)sizeof(der), NULL);
 #ifdef WOLFSSL_ASN_TEMPLATE
     ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
-        WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+        WC_NO_ERR_TRACE(SUBJECT_E));
 #else
     ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
@@ -7976,7 +7976,7 @@ int test_ParseCert_multi_valued_rdn(void)
         bad[MV_RDN_SET_LEN_IDX] = 0x23;
         wc_InitDecodedCert(&cert, bad, (word32)sizeof(bad), NULL);
         ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
-            WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+            WC_NO_ERR_TRACE(SUBJECT_E));
         wc_FreeDecodedCert(&cert);
 
         /* Negative: first AttributeTypeAndValue SEQUENCE extended to hold
@@ -7988,7 +7988,7 @@ int test_ParseCert_multi_valued_rdn(void)
         bad[MV_RDN_AVA_LEN_IDX] = 0x09 + 2 + 0x16;
         wc_InitDecodedCert(&cert, bad, (word32)sizeof(bad), NULL);
         ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
-            WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+            WC_NO_ERR_TRACE(SUBJECT_E));
         wc_FreeDecodedCert(&cert);
     }
 #endif
