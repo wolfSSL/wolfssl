@@ -170,7 +170,6 @@ int test_dual_alg_alt_sig_pending_msg(void);
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_custom_oid_size),    \
     TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId),            \
     TEST_DECL_GROUP("asn", test_wc_ParseCert_CaSelfSigned),         \
-    TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId),           \
     TEST_DECL_GROUP("asn", test_dual_alg_verify_name),              \
     TEST_DECL_GROUP("asn", test_dual_alg_verify_name_pk_cb),        \
     TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending),          \

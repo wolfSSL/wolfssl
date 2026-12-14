@@ -26702,6 +26702,10 @@ static int ConfirmAltSignatureNoResume(DecodedCert* cert)
 #ifdef WOLFSSL_ASYNC_CRYPT
     int devId = cert->sigCtx.devId;
 #endif
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
+    word32 calls = 1;
+#endif
 #ifdef HAVE_PK_CALLBACKS
   #ifdef HAVE_ECC
     wc_CallbackEccVerify pkCbEcc = cert->sigCtx.pkCbEcc;
@@ -26727,9 +26731,11 @@ static int ConfirmAltSignatureNoResume(DecodedCert* cert)
 #if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
     !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
     /* A device found for INVALID_DEVID completes when called again. */
-    while (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+    while ((ret == WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+           (calls < WC_ALT_SIG_PENDING_MAX)) {
         ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
                 cert->ca->sapkiLen, cert->ca->sapkiOID);
+        calls++;
     }
 #endif
 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -26743,8 +26749,7 @@ static int ConfirmAltSignatureNoResume(DecodedCert* cert)
     cert->sigCtx.pkCbRsa = pkCbRsa;
   #endif
 #endif
-#if defined(WOLFSSL_ASYNC_CRYPT) && (defined(WOLFSSL_ASYNC_CRYPT_SW) || \
-    defined(HAVE_INTEL_QA) || defined(HAVE_CAVIUM))
+#ifdef WOLFSSL_ASYNC_CRYPT
     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
         FreeSignatureCtx(&cert->sigCtx);
         XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);

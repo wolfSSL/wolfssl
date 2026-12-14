@@ -9136,10 +9136,12 @@ int test_dual_alg_verify_name_pk_cb(void)
 
 typedef struct DualAlgPendCtx {
     byte resume;
+    byte stuck;
     int pended;
 } DualAlgPendCtx;
 
-/* Pends every ECDSA verify once, then leaves it to software. */
+/* Pends every ECDSA verify once, then leaves it to software. When stuck,
+ * never completes. */
 static int dual_alg_pend_cb(int devId, wc_CryptoInfo* info, void* ctx)
 {
     DualAlgPendCtx* c = (DualAlgPendCtx*)ctx;
@@ -9148,6 +9150,10 @@ static int dual_alg_pend_cb(int devId, wc_CryptoInfo* info, void* ctx)
     if (info->algo_type != WC_ALGO_TYPE_PK ||
             info->pk.type != WC_PK_TYPE_ECDSA_VERIFY) {
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (c->stuck) {
+        c->pended++;
+        return WC_PENDING_E;
     }
     if (!c->resume) {
         c->resume = 1;
@@ -9213,6 +9219,9 @@ int test_dual_alg_alt_sig_pending(void)
 
 #if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(WOLF_CRYPTO_CB_FIND)
 #define TEST_DUAL_ALG_PEND_FIND
+#ifdef WOLFSSL_SWDEV
+    #include <tests/swdev/swdev_loader.h>
+#endif
 static int dual_alg_pend_find_cb(int devId, int algoType)
 {
     (void)algoType;
@@ -9251,7 +9260,17 @@ int test_dual_alg_verify_name_find_pending(void)
         WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
     ExpectIntEQ(pend.pended, 2);
 
+    XMEMSET(&pend, 0, sizeof(pend));
+    pend.stuck = 1;
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(pend.pended, WC_ALT_SIG_PENDING_MAX);
+
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
     wc_CryptoCb_SetDeviceFindCb(NULL);
+#endif
     wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
     wolfSSL_CertManagerFree(cm);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);

@@ -24202,7 +24202,8 @@ int test_tls13_falcon_peer_min_key_size(void)
     EXPECT_DECLS;
 #ifdef TEST_TLS13_FALCON_MIN_KEY
     WC_RNG rng;
-    falcon_key key;
+    falcon_key* key = NULL;
+    byte keyInit = 0;
     byte* keyDer = NULL;
     size_t keyDerSz = 0;
     byte* cert = NULL;
@@ -24210,22 +24211,28 @@ int test_tls13_falcon_peer_min_key_size(void)
     word32 idx = 0;
 
     XMEMSET(&rng, 0, sizeof(rng));
-    XMEMSET(&key, 0, sizeof(key));
+    ExpectNotNull(key = (falcon_key*)XMALLOC(sizeof(falcon_key), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
     ExpectNotNull(cert = (byte*)XMALLOC(TEST_TLS13_FALCON_DER_SZ, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(load_file("./certs/falcon/bench_falcon_level1_key.der",
         &keyDer, &keyDerSz), 0);
-    ExpectIntEQ(wc_falcon_init(&key), 0);
-    ExpectIntEQ(wc_falcon_set_level(&key, 1), 0);
-    ExpectIntEQ(wc_Falcon_PrivateKeyDecode(keyDer, &idx, &key,
+    if (key != NULL) {
+        ExpectIntEQ(wc_falcon_init(key), 0);
+        keyInit = EXPECT_SUCCESS();
+    }
+    ExpectIntEQ(wc_falcon_set_level(key, 1), 0);
+    ExpectIntEQ(wc_Falcon_PrivateKeyDecode(keyDer, &idx, key,
         (word32)keyDerSz), 0);
-    ExpectIntGT(certSz = test_tls13_falcon_make_cert(&key, 1, cert, &rng), 0);
+    ExpectIntGT(certSz = test_tls13_falcon_make_cert(key, 1, cert, &rng), 0);
     ExpectIntEQ(test_tls13_pqc_min_key_rounds(cert, certSz, keyDer,
         (int)keyDerSz, 1, FALCON_LEVEL1_KEY_SIZE, falcon_level1_sa_algo,
         WC_NO_ERR_TRACE(FALCON_KEY_SIZE_E)), TEST_SUCCESS);
 
-    wc_falcon_free(&key);
+    if (keyInit)
+        wc_falcon_free(key);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     wc_FreeRng(&rng);
     XFREE(keyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(cert, NULL, DYNAMIC_TYPE_TMP_BUFFER);
