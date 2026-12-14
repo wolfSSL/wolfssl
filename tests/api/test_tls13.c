@@ -17484,8 +17484,8 @@ int test_tls_wrong_size_alert_record(void)
         wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     if (EXPECT_SUCCESS()) {
-        recSz = BuildMessage(ssl_c, rec, (int)sizeof(rec), warning, 0, alert,
-            0, 0, 0, CUR_ORDER);
+        recSz = wolfssl_local_BuildMessage(ssl_c, rec, (int)sizeof(rec),
+            warning, 0, alert, 0, 0, 0, CUR_ORDER);
     }
     ExpectIntGT(recSz, 0);
     ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
@@ -17988,7 +17988,7 @@ int test_tls13_key_change_record_boundary(void)
         ssl_s->curStartIdx = ssl_s->buffers.inputBuffer.idx;
         ssl_s->curSize = (word16)sizeof(dtlsKu);
     }
-    ExpectIntEQ(Dtls13HandshakeRecv(ssl_s, dtlsKu, &idx,
+    ExpectIntEQ(wolfssl_local_Dtls13HandshakeRecv(ssl_s, dtlsKu, &idx,
         (word32)sizeof(dtlsKu)), 0);
 
     wolfSSL_free(ssl_c);

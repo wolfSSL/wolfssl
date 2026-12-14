@@ -2857,9 +2857,9 @@ int test_tls12_bad_ccs_alert(void)
         }
         else if (i == 3) {
             if (EXPECT_SUCCESS()) {
-                recSz = BuildMessage(ssl_c, rec, (int)sizeof(rec),
-                    ccs + sizeof(ccs) - 1, 1, change_cipher_spec, 0, 0, 0,
-                    CUR_ORDER);
+                recSz = wolfssl_local_BuildMessage(ssl_c, rec,
+                    (int)sizeof(rec), ccs + sizeof(ccs) - 1, 1,
+                    change_cipher_spec, 0, 0, 0, CUR_ORDER);
             }
         }
         else {
