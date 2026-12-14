@@ -1015,12 +1015,20 @@ static int X509DerEquals(WOLFSSL_X509* cur, WOLFSSL_X509* x509)
                    x509->derCert->length) == 0;
 }
 
-/* Returns 1 if x509 is self-signed: its issuer name equals its subject name
- * and its own public key verifies its signature. A cert that only has
- * matching names (self-issued, signed by another key) returns 0. */
+/* Returns 1 if x509 is self-signed, 0 if it is not, or MEMORY_E.
+ *
+ * The issuer name must equal the subject name. When the cert's own public key
+ * can check its signature, the result decides. When the check cannot run (a
+ * hash not allowed for certificate signatures, such as MD5 or MD2, or an
+ * algorithm not compiled in), fall back to the test OpenSSL uses for
+ * EXFLAG_SS: the cert is self-signed unless it has an authority key
+ * identifier that differs from its own subject key identifier. That keeps
+ * such roots trust anchors, as the signature of a trust anchor is not relied
+ * on. */
 static int X509IsSelfSigned(WOLFSSL_X509* x509)
 {
     int keyOID;
+    int ret;
 
     if (x509 == NULL || x509->derCert == NULL ||
             x509->pubKey.buffer == NULL || x509->pubKey.length == 0) {
@@ -1035,9 +1043,27 @@ static int X509IsSelfSigned(WOLFSSL_X509* x509)
     if (x509->sigOID == CTC_SM3wSM2)
         keyOID = SM2k;
 #endif
-    return CheckCertSignaturePubKey(x509->derCert->buffer,
+    ret = CheckCertSignaturePubKey(x509->derCert->buffer,
         x509->derCert->length, x509->heap, x509->pubKey.buffer,
-        x509->pubKey.length, keyOID) == 0;
+        x509->pubKey.length, keyOID);
+    if (ret == 0)
+        return 1;
+    if (ret == WC_NO_ERR_TRACE(MEMORY_E))
+        return MEMORY_E;
+    /* The check ran: the signature does not verify with the cert's own key,
+     * or its algorithm does not fit that key. */
+    if (ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E) ||
+            ret == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
+        return 0;
+    }
+
+    /* The check could not run. */
+    if (x509->authKeyId == NULL || x509->authKeyIdSz == 0 ||
+            x509->subjKeyId == NULL || x509->subjKeyIdSz == 0) {
+        return 1;
+    }
+    return x509->authKeyIdSz == x509->subjKeyIdSz &&
+        XMEMCMP(x509->authKeyId, x509->subjKeyId, x509->subjKeyIdSz) == 0;
 }
 
 #ifdef WOLFSSL_SIGNER_DER_CERT
@@ -2425,6 +2451,47 @@ err_exit:
     return NULL;
 }
 
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
+/* Unlink store from cm before either is released: clear cm's back-pointer if
+ * it points at store, and detach store->nonCaCerts, both under cm->caLock.
+ * Something else holding a reference to cm may be in
+ * wolfSSL_CertManagerUnloadCAs(), which reads both under that lock; doing
+ * this unlocked could let it use the store as it is freed, or free
+ * nonCaCerts twice. Call before releasing the caller's reference to cm, which
+ * may free it. The detached certs are freed after the lock is released. */
+WOLFSSL_LOCAL void X509StoreUnlinkCm(WOLFSSL_X509_STORE* store,
+    WOLFSSL_CERT_MANAGER* cm)
+{
+#ifdef OPENSSL_EXTRA
+    WOLF_STACK_OF(WOLFSSL_X509)* nonCaCerts;
+#endif
+    int locked = 0;
+
+    if (store == NULL)
+        return;
+
+    if (cm != NULL) {
+        locked = (wc_LockMutex(&cm->caLock) == 0);
+        /* Unlink even if the lock failed, as the store is going away. */
+        if (cm->x509_store_p == store) {
+            cm->x509_store_p = NULL;
+        }
+    }
+#ifdef OPENSSL_EXTRA
+    /* Only set in OPENSSL_EXTRA builds. */
+    nonCaCerts = store->nonCaCerts;
+    store->nonCaCerts = NULL;
+#endif
+    if (locked) {
+        wc_UnLockMutex(&cm->caLock);
+    }
+
+#ifdef OPENSSL_EXTRA
+    wolfSSL_sk_X509_pop_free(nonCaCerts, NULL);
+#endif
+}
+#endif
+
 void wolfSSL_X509_STORE_free(WOLFSSL_X509_STORE* store)
 {
     int doFree = 0;
@@ -2443,17 +2510,16 @@ void wolfSSL_X509_STORE_free(WOLFSSL_X509_STORE* store)
 #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
             wolfSSL_CRYPTO_cleanup_ex_data(&store->ex_data);
 #endif
-            if (store->cm != NULL) {
-                /* The manager may point back at this store, and can outlive
-                 * it when something else holds a reference to it. Break the
-                 * link before the store goes away so nothing is left
-                 * pointing at freed memory. The back-pointer is only a field
-                 * of the manager in the builds that can set it. */
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
-                if (store->cm->x509_store_p == store) {
-                    store->cm->x509_store_p = NULL;
-                }
+            /* The manager may point back at this store, and can outlive it
+             * when something else holds a reference to it. Break the link,
+             * and drop nonCaCerts, under its lock before the store goes away
+             * so nothing is left pointing at freed memory. The back-pointer
+             * is only a field of the manager in the builds that can set
+             * it. */
+            X509StoreUnlinkCm(store, store->cm);
 #endif
+            if (store->cm != NULL) {
                 wolfSSL_CertManagerFree(store->cm);
                 store->cm = NULL;
             }
@@ -2469,10 +2535,6 @@ void wolfSSL_X509_STORE_free(WOLFSSL_X509_STORE* store)
             if (store->trusted != NULL) {
                 wolfSSL_sk_X509_pop_free(store->trusted, NULL);
                 store->trusted = NULL;
-            }
-            if (store->nonCaCerts != NULL) {
-                wolfSSL_sk_X509_pop_free(store->nonCaCerts, NULL);
-                store->nonCaCerts = NULL;
             }
 #endif
 #ifdef OPENSSL_ALL
@@ -2810,6 +2872,7 @@ WOLFSSL_LOCAL int X509StorePushCertsToCM(WOLFSSL_X509_STORE* store)
 int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
 {
     int result = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+    int selfSigned;
 
     WOLFSSL_ENTER("wolfSSL_X509_STORE_add_cert");
     if (store != NULL && store->cm != NULL && x509 != NULL
@@ -2820,7 +2883,11 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
          * store->certs until the store is attached to an SSL_CTX, then added
          * to the CM as user intermediates, for which AddCA() checks CA=TRUE
          * and keyCertSign. */
-        if (X509IsSelfSigned(x509)) {
+        selfSigned = X509IsSelfSigned(x509);
+        if (selfSigned < 0) {
+            result = selfSigned;
+        }
+        else if (selfSigned) {
             result = X509StoreAddCa(store, x509, WOLFSSL_USER_CA);
             if (result == WOLFSSL_SUCCESS && store->trusted != NULL) {
                 result = wolfSSL_X509_up_ref(x509);

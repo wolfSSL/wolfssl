@@ -3495,6 +3495,7 @@ static int gen_leaf_under_int(byte* out, int outMax, RsaKey* leafKey,
     const char* cn)
 {
     Cert cert;
+    int ret;
 
     if (wc_InitCert(&cert) != 0)
         return -1;
@@ -3505,7 +3506,10 @@ static int gen_leaf_under_int(byte* out, int outMax, RsaKey* leafKey,
     XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
     if (wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
         return -1;
-    if (wc_SetAuthKeyIdFromCert(&cert, issuerDer, issuerDerSz) != 0)
+    /* An issuer with no subject key identifier (a version 1 root) leaves the
+     * leaf without an authority key identifier. */
+    ret = wc_SetAuthKeyIdFromCert(&cert, issuerDer, issuerDerSz);
+    if (ret != 0 && ret != WC_NO_ERR_TRACE(ASN_NO_SKID))
         return -1;
     if (wc_SetKeyUsage(&cert, "digitalSignature") != 0)
         return -1;
@@ -6991,18 +6995,89 @@ static int store_lists_cert_once(X509_STORE* store, X509* cert)
 #if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     !defined(NO_SHA256) && defined(USE_CERT_BUFFERS_2048) && \
     !defined(NO_ASN_TIME) && !defined(ALLOW_INVALID_CERTSIGN)
-/* Build a CA:FALSE certificate for subjKey whose subject and issuer names are
- * both the 2048-bit test root's subject, signed by caKey (the root's key). It
- * is self-issued but not self-signed: its own key does not verify it. */
-static int gen_self_issued_non_ca(byte* out, int outMax, RsaKey* subjKey,
-    RsaKey* caKey, WC_RNG* rng)
+/* Add root to a store and check whether it anchors leaf: with
+ * X509_verify_cert() on a store not attached to an SSL_CTX, and with the
+ * CertManager of an SSL_CTX the store is attached to, adding root before and
+ * after the attach. anchors says whether each must succeed. */
+static int store_root_anchors_leaf(X509* root, X509* leaf, int anchors)
+{
+    EXPECT_DECLS;
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* sctx = NULL;
+    SSL_CTX* ctx = NULL;
+    const unsigned char* der = NULL;
+    int derSz = 0;
+    int addAfterAttach;
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, root), SSL_SUCCESS);
+    ExpectNotNull(sctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(sctx, store, leaf, NULL), SSL_SUCCESS);
+    if (anchors) {
+        ExpectIntEQ(X509_verify_cert(sctx), 1);
+        ExpectIntEQ(X509_STORE_CTX_get_error(sctx), X509_V_OK);
+    }
+    else {
+        ExpectIntNE(X509_verify_cert(sctx), 1);
+        ExpectIntNE(X509_STORE_CTX_get_error(sctx), X509_V_OK);
+    }
+    X509_STORE_CTX_free(sctx);
+    X509_STORE_free(store);
+    store = NULL;
+
+    ExpectNotNull(der = wolfSSL_X509_get_der(leaf, &derSz));
+    for (addAfterAttach = 0; addAfterAttach <= 1; addAfterAttach++) {
+        ExpectNotNull(ctx = SSL_CTX_new(TLS_client_method()));
+        ExpectNotNull(store = X509_STORE_new());
+        if (!addAfterAttach) {
+            ExpectIntEQ(X509_STORE_add_cert(store, root), SSL_SUCCESS);
+        }
+        if (ctx != NULL && store != NULL) {
+            SSL_CTX_set_cert_store(ctx, store);
+        }
+        else {
+            X509_STORE_free(store);
+        }
+        store = NULL;
+        if (addAfterAttach) {
+            ExpectIntEQ(X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx),
+                root), SSL_SUCCESS);
+        }
+        if (anchors) {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(
+                wolfSSL_CTX_GetCertManager(ctx), der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntNE(wolfSSL_CertManagerVerifyBuffer(
+                wolfSSL_CTX_GetCertManager(ctx), der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        SSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+    return EXPECT_RESULT();
+}
+
+/* Authority key identifier choices for gen_self_issued(). */
+#define GEN_AKID_NONE   0 /* No AKID extension. */
+#define GEN_AKID_OWN    1 /* AKID names the cert's own key, as in a root. */
+#define GEN_AKID_ROOT   2 /* AKID names the 2048-bit test root's key. */
+
+/* Build a self-issued certificate for subjKey: subject and issuer names are
+ * both the 2048-bit test root's subject. It carries a subject key identifier
+ * and the AKID chosen by akid, and is signed with sigType by rsaSigner, or by
+ * eccSigner when rsaSigner is NULL. It is self-signed only when rsaSigner is
+ * subjKey. */
+static int gen_self_issued(byte* out, int outMax, RsaKey* subjKey, int isCA,
+    int sigType, int akid, RsaKey* rsaSigner, ecc_key* eccSigner, WC_RNG* rng)
 {
     Cert cert;
 
     if (wc_InitCert(&cert) != 0)
         return -1;
-    cert.isCA    = 0;
-    cert.sigType = CTC_SHA256wRSA;
+    cert.isCA    = isCA;
+    cert.sigType = sigType;
     if (wc_SetSubjectBuffer(&cert, ca_cert_der_2048,
             (int)sizeof_ca_cert_der_2048) != 0)
         return -1;
@@ -7011,13 +7086,101 @@ static int gen_self_issued_non_ca(byte* out, int outMax, RsaKey* subjKey,
         return -1;
     if (wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
         return -1;
-    if (wc_SetAuthKeyIdFromCert(&cert, ca_cert_der_2048,
-            (int)sizeof_ca_cert_der_2048) != 0)
+    if (akid == GEN_AKID_OWN &&
+            wc_SetAuthKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
+        return -1;
+    if (akid == GEN_AKID_ROOT && wc_SetAuthKeyIdFromCert(&cert,
+            ca_cert_der_2048, (int)sizeof_ca_cert_der_2048) != 0)
         return -1;
     if (wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng) < 0)
         return -1;
-    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax, caKey,
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+        rsaSigner, eccSigner, rng);
+}
+
+/* Build a version 1 certificate (no extensions, so neither CA:TRUE nor key
+ * identifiers) for key, self-signed with sigType. Its names are the 2048-bit
+ * test root's subject. */
+static int gen_v1_root(byte* out, int outMax, RsaKey* key, int sigType,
+    WC_RNG* rng)
+{
+    Cert cert;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.version = 0;
+    cert.isCA    = 0;
+    cert.sigType = sigType;
+    if (wc_SetSubjectBuffer(&cert, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048) != 0)
+        return -1;
+    if (wc_SetIssuerBuffer(&cert, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048) != 0)
+        return -1;
+    if (wc_MakeCert(&cert, out, (word32)outMax, key, NULL, rng) < 0)
+        return -1;
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax, key,
         NULL, rng);
+}
+
+/* Build a leaf signed by rootKey, the key of the self-issued cert rootDer,
+ * then check with store_root_anchors_leaf() whether that cert, added to a
+ * store, anchors the leaf. */
+static int root_der_anchors_leaf(const byte* rootDer, int rootSz,
+    RsaKey* rootKey, RsaKey* leafKey, WC_RNG* rng, int anchors)
+{
+    EXPECT_DECLS;
+    byte* leafDer = NULL;
+    int leafSz = 0;
+    X509* root = NULL;
+    X509* leaf = NULL;
+    const byte* p;
+
+    ExpectIntGT(rootSz, 0);
+    ExpectNotNull(leafDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT((leafSz = gen_leaf_under_int(leafDer, FOURK_BUF, leafKey,
+            rootDer, rootSz, rootKey, rng, "Leaf under self-issued")), 0);
+    }
+    if (EXPECT_SUCCESS()) {
+        p = rootDer;
+        ExpectNotNull(root = d2i_X509(NULL, &p, rootSz));
+        p = leafDer;
+        ExpectNotNull(leaf = d2i_X509(NULL, &p, leafSz));
+    }
+    ExpectIntEQ(X509_NAME_cmp(X509_get_issuer_name(root),
+        X509_get_subject_name(root)), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(store_root_anchors_leaf(root, leaf, anchors),
+            TEST_SUCCESS);
+    }
+
+    X509_free(root);
+    X509_free(leaf);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+
+/* As root_der_anchors_leaf(), for a cert built with gen_self_issued(). */
+static int self_issued_anchors_leaf(RsaKey* subjKey, RsaKey* leafKey,
+    int isCA, int sigType, int akid, RsaKey* rsaSigner, ecc_key* eccSigner,
+    WC_RNG* rng, int anchors)
+{
+    EXPECT_DECLS;
+    byte* rootDer = NULL;
+    int rootSz = 0;
+
+    ExpectNotNull(rootDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        rootSz = gen_self_issued(rootDer, FOURK_BUF, subjKey, isCA, sigType,
+            akid, rsaSigner, eccSigner, rng);
+        ExpectIntEQ(root_der_anchors_leaf(rootDer, rootSz, subjKey, leafKey,
+            rng, anchors), TEST_SUCCESS);
+    }
+    XFREE(rootDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
 }
 #endif
 
@@ -7072,6 +7235,7 @@ static int ctx_store_verify_leaf(X509* root, X509* inter, X509* leaf,
     ExpectNotNull(sctx = X509_STORE_CTX_new());
     ExpectIntEQ(X509_STORE_CTX_init(sctx, store, leaf, NULL), SSL_SUCCESS);
     ExpectIntNE(X509_verify_cert(sctx), 1);
+    ExpectIntNE(X509_STORE_CTX_get_error(sctx), X509_V_OK);
     X509_STORE_CTX_free(sctx);
 
     if (store != NULL) {
@@ -7414,8 +7578,8 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
         /* A CA:FALSE cert whose subject name equals its issuer name, but
          * which is signed by another key, is not self-signed. It must not
          * become a trust anchor for a leaf signed by its key. */
-        ExpectIntGT((intSz = gen_self_issued_non_ca(intDer, FOURK_BUF,
-            &intKey, &caKey, &rng)), 0);
+        ExpectIntGT((intSz = gen_self_issued(intDer, FOURK_BUF, &intKey, 0,
+            CTC_SHA256wRSA, GEN_AKID_ROOT, &caKey, NULL, &rng)), 0);
         ExpectIntGT((leafSz = gen_leaf_under_int(leafDer, FOURK_BUF,
             &leafKey, intDer, intSz, &intKey, &rng,
             "Leaf under self-issued non-CA")), 0);
@@ -7442,9 +7606,60 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
             ExpectIntEQ(X509_STORE_CTX_init(sctx2, store2, leaf, NULL),
                 SSL_SUCCESS);
             ExpectIntNE(X509_verify_cert(sctx2), 1);
+            ExpectIntNE(X509_STORE_CTX_get_error(sctx2), X509_V_OK);
             X509_STORE_CTX_free(sctx2);
             X509_STORE_free(store2);
         }
+
+    #ifndef NO_MD5
+        /* A self-signed root whose own key cannot check its signature (MD5
+         * is not allowed for certificate signatures) is still a root, as
+         * OpenSSL decides from the key identifiers: none, or an AKID that
+         * names its own key. A version 1 root has no CA:TRUE, so it is only
+         * usable as a root. */
+        {
+            byte* v1Der = NULL;
+            int v1Sz = 0;
+
+            ExpectNotNull(v1Der = (byte*)XMALLOC(FOURK_BUF, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+            if (EXPECT_SUCCESS()) {
+                v1Sz = gen_v1_root(v1Der, FOURK_BUF, &intKey, CTC_MD5wRSA,
+                    &rng);
+                ExpectIntEQ(root_der_anchors_leaf(v1Der, v1Sz, &intKey,
+                    &leafKey, &rng, 1), TEST_SUCCESS);
+            }
+            XFREE(v1Der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        ExpectIntEQ(self_issued_anchors_leaf(&intKey, &leafKey, 1,
+            CTC_MD5wRSA, GEN_AKID_NONE, &intKey, NULL, &rng, 1),
+            TEST_SUCCESS);
+        ExpectIntEQ(self_issued_anchors_leaf(&intKey, &leafKey, 1,
+            CTC_MD5wRSA, GEN_AKID_OWN, &intKey, NULL, &rng, 1),
+            TEST_SUCCESS);
+        /* But a self-issued non-CA whose AKID names another key is not. */
+        ExpectIntEQ(self_issued_anchors_leaf(&intKey, &leafKey, 0,
+            CTC_MD5wRSA, GEN_AKID_ROOT, &caKey, NULL, &rng, 0),
+            TEST_SUCCESS);
+    #endif
+    #ifdef HAVE_ECC
+        {
+            /* A signature algorithm that does not fit the cert's own key
+             * shows it is not self-signed, even with no AKID. */
+            ecc_key eccKey;
+            int eccI = 0;
+
+            idx = 0;
+            ExpectIntEQ(wc_ecc_init(&eccKey), 0);
+            if (EXPECT_SUCCESS()) eccI = 1;
+            ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_key_der_256, &idx,
+                &eccKey, sizeof_ecc_key_der_256), 0);
+            ExpectIntEQ(self_issued_anchors_leaf(&intKey, &leafKey, 0,
+                CTC_SHA256wECDSA, GEN_AKID_NONE, NULL, &eccKey, &rng, 0),
+                TEST_SUCCESS);
+            if (eccI) wc_ecc_free(&eccKey);
+        }
+    #endif
 
         X509_free(root);
         X509_free(inter);

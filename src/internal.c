@@ -3612,10 +3612,10 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
          * counted, so wolfSSL_X509_STORE_free() cannot break the link the way
          * it does for an allocated one - do it here. A manager shared with
          * something else outlives the context, and the pointer is used with
-         * only a NULL check when looking up a certificate by issuer. */
-        if ((ctx->cm != NULL) && (ctx->cm->x509_store_p == &ctx->x509_store)) {
-            ctx->cm->x509_store_p = NULL;
-        }
+         * only a NULL check when looking up a certificate by issuer. The
+         * helper also drops the store's nonCaCerts, under the manager's lock
+         * as wolfSSL_CertManagerUnloadCAs() reads both. */
+        X509StoreUnlinkCm(&ctx->x509_store, ctx->cm);
     #endif
     wolfSSL_CertManagerFree(ctx->cm);
     ctx->cm = NULL;
@@ -3623,12 +3623,6 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
         if (ctx->x509_store.objs != NULL) {
             wolfSSL_sk_X509_OBJECT_pop_free(ctx->x509_store.objs, NULL);
             ctx->x509_store.objs = NULL;
-        }
-    #endif
-    #ifdef OPENSSL_EXTRA
-        if (ctx->x509_store.nonCaCerts != NULL) {
-            wolfSSL_sk_X509_pop_free(ctx->x509_store.nonCaCerts, NULL);
-            ctx->x509_store.nonCaCerts = NULL;
         }
     #endif
     #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
