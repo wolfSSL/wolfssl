@@ -4100,3 +4100,350 @@ int test_session_decision_coverage(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* The ticket modes rely on the default ticket encryption callback. */
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+#define TRVR_TICKETS
+#endif
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) && \
+    !defined(NO_SESSION_CACHE) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    (!defined(WOLFSSL_NO_TLS12) || \
+     (defined(WOLFSSL_TLS13) && defined(TRVR_TICKETS)))
+#define TEST_RESUME_VERIFY_RESULT
+
+#define TRVR_TLS12_ID       0
+#define TRVR_TLS12_TICKET   1
+#define TRVR_TLS13_TICKET   2
+
+/* Lets every chain through so the application decides from the result. */
+static int test_resume_verify_result_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    (void)preverify;
+    (void)store;
+    return 1;
+}
+
+/* Creates the contexts for one resumption mode. trusted selects whether the
+ * server trusts the self-signed client certificate. */
+static int test_resume_verify_result_ctx(int mode, int trusted,
+    WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s)
+{
+    EXPECT_DECLS;
+    method_provider method_c = NULL;
+    method_provider method_s = NULL;
+
+#ifndef WOLFSSL_NO_TLS12
+    if (mode != TRVR_TLS13_TICKET) {
+        method_c = wolfTLSv1_2_client_method;
+        method_s = wolfTLSv1_2_server_method;
+    }
+#endif
+#if defined(WOLFSSL_TLS13) && defined(TRVR_TICKETS)
+    if (mode == TRVR_TLS13_TICKET) {
+        method_c = wolfTLSv1_3_client_method;
+        method_s = wolfTLSv1_3_server_method;
+    }
+#endif
+    ExpectNotNull(method_c);
+    ExpectNotNull(method_s);
+
+    if (EXPECT_SUCCESS()) {
+        ExpectNotNull(*ctx_c = wolfSSL_CTX_new(method_c()));
+        ExpectNotNull(*ctx_s = wolfSSL_CTX_new(method_s()));
+    }
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(*ctx_c, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(*ctx_s, svrCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(*ctx_s, svrKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    if (trusted) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(*ctx_s, cliCertFile,
+            NULL), WOLFSSL_SUCCESS);
+    }
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_SetIORecv(*ctx_c, test_memio_read_cb);
+        wolfSSL_SetIOSend(*ctx_c, test_memio_write_cb);
+        wolfSSL_SetIORecv(*ctx_s, test_memio_read_cb);
+        wolfSSL_SetIOSend(*ctx_s, test_memio_write_cb);
+        /* No FAIL_IF_NO_PEER_CERT: the optional client auth idiom. */
+        wolfSSL_CTX_set_verify(*ctx_s, WOLFSSL_VERIFY_PEER,
+            test_resume_verify_result_cb);
+    }
+#ifdef WOLFSSL_SESSION_ID_CTX
+    ExpectIntEQ(wolfSSL_CTX_set_session_id_context(*ctx_s,
+        (const unsigned char*)"trvr", 4), WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_SESSION_TICKET
+    if (mode == TRVR_TLS12_ID) {
+        ExpectIntEQ(wolfSSL_CTX_NoTicketTLSv12(*ctx_s), WOLFSSL_SUCCESS);
+    }
+#endif
+
+    return EXPECT_RESULT();
+}
+
+/* Runs one connection, resuming *sess when set, and replaces *sess with the
+ * client's session. Reports the server's verify result and whether the
+ * server resumed. */
+static int test_resume_verify_result_conn(int mode, WOLFSSL_CTX* ctx_c,
+    WOLFSSL_CTX* ctx_s, WOLFSSL_SESSION** sess, int sendCert,
+    int fallback, long* verifyRet, int* reused)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    byte msg[1] = { 'x' };
+    byte got[1];
+
+    (void)mode;
+    (void)fallback;
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        NULL, NULL), 0);
+#ifdef HAVE_SESSION_TICKET
+    if (mode == TRVR_TLS12_TICKET) {
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    }
+#endif
+    if (sendCert) {
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+    }
+#ifdef HAVE_EXTENDED_MASTER
+    if (fallback) {
+        /* The server finds the session, then declines it for its EMS, after
+         * the cache lookup, and asks for no certificate. */
+        ExpectIntEQ(wolfSSL_DisableExtendedMasterSecret(ssl_s),
+            WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    }
+#endif
+    if (*sess != NULL) {
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, *sess), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* Carries a TLS 1.3 NewSessionTicket to the client. */
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_c, got, (int)sizeof(got)), (int)sizeof(got));
+
+    *verifyRet = wolfSSL_get_verify_result(ssl_s);
+    *reused = wolfSSL_session_reused(ssl_s);
+#if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA)
+    /* Building the chain writes the result back to the cached session. */
+    (void)wolfSSL_get_peer_cert_chain(ssl_s);
+#endif
+
+    wolfSSL_SESSION_free(*sess);
+    *sess = NULL;
+    ExpectNotNull(*sess = wolfSSL_get1_session(ssl_c));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#if defined(WOLFSSL_TLS13) && defined(TRVR_TICKETS)
+/* Declines every ticket so a second ClientHello cannot resume. */
+static int test_resume_verify_result_reject_cb(WOLFSSL* ssl,
+    unsigned char key_name[WOLFSSL_TICKET_NAME_SZ],
+    unsigned char iv[WOLFSSL_TICKET_IV_SZ],
+    unsigned char mac[WOLFSSL_TICKET_MAC_SZ],
+    int enc, unsigned char* ticket, int inLen, int* outLen, void* userCtx)
+{
+    (void)ssl;
+    (void)key_name;
+    (void)iv;
+    (void)mac;
+    (void)enc;
+    (void)ticket;
+    (void)inLen;
+    (void)outLen;
+    (void)userCtx;
+    return WOLFSSL_TICKET_RET_REJECT;
+}
+
+/* Resumes *sess with a first ClientHello that draws a HelloRetryRequest, then
+ * declines the ticket on the second, so a full handshake follows. */
+static int test_resume_verify_result_hrr(WOLFSSL_CTX* ctx_c,
+    WOLFSSL_CTX* ctx_s, WOLFSSL_SESSION* sess, long expRet,
+    long* verifyRet, int* reused)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    SessionTicketEncCb encCb = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        NULL, NULL), 0);
+    /* No key share, so the server answers with a HelloRetryRequest. */
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    /* Asks for no certificate, so nothing resets the result. */
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    }
+    /* The rejecting callback below cannot encrypt a new ticket. */
+    ExpectIntEQ(wolfSSL_no_ticket_TLSv13(ssl_s), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    /* Control: the first ClientHello restored the ticket's result. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_s->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+        ExpectIntEQ((long)ssl_s->peerVerifyRet, expRet);
+        encCb = ctx_s->ticketEncCb;
+        ctx_s->ticketEncCb = test_resume_verify_result_reject_cb;
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (encCb != NULL) {
+        ctx_s->ticketEncCb = encCb;
+    }
+
+    *verifyRet = wolfSSL_get_verify_result(ssl_s);
+    *reused = wolfSSL_session_reused(ssl_s);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#endif /* WOLFSSL_TLS13 && TRVR_TICKETS */
+#endif /* TEST_RESUME_VERIFY_RESULT */
+
+/* Test that a resumed server connection reports the verify result of the
+ * handshake that verified the client certificate.
+ *
+ * The server tolerates every chain in its verify callback and decides after
+ * the handshake from wolfSSL_get_verify_result(), the OpenSSL optional client
+ * auth idiom. The client presents a self-signed certificate the server does
+ * not trust, then resumes with no certificate. Before the fix the resumed
+ * connection started at X509_V_OK, so it read as verified while the session
+ * still held the rejected certificate.
+ *
+ * For each of TLS 1.2 session ID, TLS 1.2 ticket and TLS 1.3 ticket:
+ *  1. An untrusted certificate: both resumptions report the original error.
+ *     The second shows the cached session kept it.
+ *  2. A trusted certificate: every connection reports X509_V_OK.
+ * And:
+ *  3. A TLS 1.2 session the server finds but then declines: the full
+ *     handshake that follows reports no stale error.
+ *  4. A TLS 1.3 ticket taken on a first ClientHello and declined on the
+ *     second, after a HelloRetryRequest: likewise.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_resume_verify_result(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RESUME_VERIFY_RESULT
+    static const int modes[] = {
+    #ifndef WOLFSSL_NO_TLS12
+        TRVR_TLS12_ID,
+        #ifdef TRVR_TICKETS
+        TRVR_TLS12_TICKET,
+        #endif
+    #endif
+    #if defined(WOLFSSL_TLS13) && defined(TRVR_TICKETS)
+        TRVR_TLS13_TICKET,
+    #endif
+    };
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    long ret0 = 0;
+    long ret = 0;
+    int reused = 0;
+    int trusted;
+    int conn;
+    size_t i;
+
+    for (i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        for (trusted = 0; trusted <= 1; trusted++) {
+            ExpectIntEQ(test_resume_verify_result_ctx(modes[i], trusted,
+                &ctx_c, &ctx_s), TEST_SUCCESS);
+
+            ExpectIntEQ(test_resume_verify_result_conn(modes[i], ctx_c, ctx_s,
+                &sess, 1, 0, &ret0, &reused), TEST_SUCCESS);
+            ExpectIntEQ(reused, 0);
+            if (trusted) {
+                ExpectIntEQ(ret0, WOLFSSL_X509_V_OK);
+            }
+            else {
+                ExpectIntNE(ret0, WOLFSSL_X509_V_OK);
+            }
+
+            for (conn = 1; conn <= 2; conn++) {
+                ret = -1;
+                reused = 0;
+                ExpectIntEQ(test_resume_verify_result_conn(modes[i], ctx_c,
+                    ctx_s, &sess, 0, 0, &ret, &reused), TEST_SUCCESS);
+                ExpectIntEQ(reused, 1);
+                ExpectIntEQ(ret, ret0);
+            }
+
+            wolfSSL_SESSION_free(sess);
+            sess = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+            wolfSSL_CTX_free(ctx_s);
+            ctx_s = NULL;
+        }
+    }
+
+#if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER)
+    ExpectIntEQ(test_resume_verify_result_ctx(TRVR_TLS12_ID, 0, &ctx_c,
+        &ctx_s), TEST_SUCCESS);
+    ExpectIntEQ(test_resume_verify_result_conn(TRVR_TLS12_ID, ctx_c, ctx_s,
+        &sess, 1, 0, &ret0, &reused), TEST_SUCCESS);
+    ExpectIntNE(ret0, WOLFSSL_X509_V_OK);
+    ret = -1;
+    reused = 1;
+    ExpectIntEQ(test_resume_verify_result_conn(TRVR_TLS12_ID, ctx_c, ctx_s,
+        &sess, 0, 1, &ret, &reused), TEST_SUCCESS);
+    ExpectIntEQ(reused, 0);
+    ExpectIntEQ(ret, WOLFSSL_X509_V_OK);
+
+    wolfSSL_SESSION_free(sess);
+    sess = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+#endif
+
+#if defined(WOLFSSL_TLS13) && defined(TRVR_TICKETS)
+    ExpectIntEQ(test_resume_verify_result_ctx(TRVR_TLS13_TICKET, 0, &ctx_c,
+        &ctx_s), TEST_SUCCESS);
+    ExpectIntEQ(test_resume_verify_result_conn(TRVR_TLS13_TICKET, ctx_c,
+        ctx_s, &sess, 1, 0, &ret0, &reused), TEST_SUCCESS);
+    ExpectIntNE(ret0, WOLFSSL_X509_V_OK);
+    ret = -1;
+    reused = 1;
+    ExpectIntEQ(test_resume_verify_result_hrr(ctx_c, ctx_s, sess, ret0, &ret,
+        &reused), TEST_SUCCESS);
+    ExpectIntEQ(reused, 0);
+    ExpectIntEQ(ret, WOLFSSL_X509_V_OK);
+
+    wolfSSL_SESSION_free(sess);
+    sess = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+#endif
+#endif /* TEST_RESUME_VERIFY_RESULT */
+    return EXPECT_RESULT();
+}

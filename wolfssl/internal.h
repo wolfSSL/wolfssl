@@ -4231,6 +4231,9 @@ typedef struct InternalTicket {
     byte            scrPeerCertState;      /* enum ScrPeerCertState */
     byte            scrPeerCertHash[KEYID_SIZE]; /* peer cert hash */
 #endif
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    byte            peerVerifyRet;         /* client cert verify result */
+#endif
 #if defined(OPENSSL_ALL) && defined(KEEP_PEER_CERT) && \
     !defined(NO_CERT_IN_TICKET)
     byte            peerCertLen[OPAQUE16_LEN]; /* peer cert length */

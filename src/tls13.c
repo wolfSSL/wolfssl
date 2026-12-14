@@ -7288,6 +7288,11 @@ static int DoPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 inputSz,
                 goto cleanup;
             /* TLS 1.3 suites do not record it, so restore it from the ticket. */
             ssl->options.usingPSK_cipher = ssl->session->isPSK;
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+            /* A resumption verifies no certificate: report the original
+             * result. */
+            ssl->peerVerifyRet = (unsigned long)ssl->session->peerVerifyRet;
+        #endif
 
             /* Resumption PSK is resumption master secret. */
             ssl->arrays->psk_keySz = ssl->specs.hash_size;
@@ -8914,6 +8919,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             ssl->options.resuming = 0;
             ssl->arrays->psk_keySz = 0;
             XMEMSET(ssl->arrays->psk_key, 0, ssl->specs.hash_size);
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+            /* Drop the result restored from a ticket declined after HRR. */
+            ssl->peerVerifyRet = WOLFSSL_X509_V_OK;
+        #endif
         }
     #endif
 
