@@ -378,17 +378,17 @@ enum wolfCrypt_ErrorCodes {
                                       * failure (SP800-90B 4.3 req 2) */
 
     ASN_CERT_SERIAL_E   = -1045, /* Certificate serial number is empty or zero */
-    ASN_CERT_VALIDITY_E = -1048, /* Certificate validity is not two times */
-    ASN_CERT_SIGALG_E   = -1049, /* Certificate signature algorithm parameters
+    ASN_CERT_VALIDITY_E = -1046, /* Certificate validity is not two times */
+    ASN_CERT_SIGALG_E   = -1047, /* Certificate signature algorithm parameters
                                   * are not allowed */
     /* A signature-parameter mismatch is also reported for a CRL. */
-    ASN_SIGALG_PARAMS_MISMATCH_E = -1051, /* Signature algorithm parameters
+    ASN_SIGALG_PARAMS_MISMATCH_E = -1048, /* Signature algorithm parameters
                                            * differ */
-    ASN_SIGALG_KEY_MISMATCH_E = -1052, /* Signature algorithm does not fit
+    ASN_SIGALG_KEY_MISMATCH_E = -1049, /* Signature algorithm does not fit
                                         * the issuer key */
 
-    WC_SPAN2_LAST_E     = -1052, /* Update to indicate last used error code */
-    WC_LAST_E           = -1052, /* the last code used either here or in
+    WC_SPAN2_LAST_E     = -1049, /* Update to indicate last used error code */
+    WC_LAST_E           = -1049, /* the last code used either here or in
                                   * error-ssl.h */
 
     WC_SPAN2_MIN_CODE_E = -1999, /* Last usable code in span 2 */

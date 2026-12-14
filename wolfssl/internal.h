@@ -3063,8 +3063,7 @@ WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr,
-                                     WOLFSSL_X509_STORE_CTX* storeCtx);
+                                     int prev_err, int* crlErr);
 
 
 #ifndef NO_CERTS
@@ -6910,9 +6909,18 @@ typedef struct BuildMsgArgs {
 #endif
 
 #ifdef WOLFSSL_ASYNC_IO
-    /* 48 words holds ProcPeerCertArgs with a 48-byte key id when a
-     * pointer is 16 bytes. */
-    #define MAX_ASYNC_ARGS 48
+    /* Words in the resume buffer. Other handlers fit in 24 words.
+     * ProcPeerCertArgs sets the size when it is larger. */
+#if !defined(NO_CERTS) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    #define MAX_ASYNC_ARGS \
+        (((sizeof(ProcPeerCertArgs) + sizeof(word32) - 1) / sizeof(word32) \
+            > 24) \
+        ? ((sizeof(ProcPeerCertArgs) + sizeof(word32) - 1) / sizeof(word32)) \
+        : 24)
+#else
+    #define MAX_ASYNC_ARGS 24
+#endif
     typedef void (*FreeArgsCb)(struct WOLFSSL* ssl, void* pArgs);
 
     struct WOLFSSL_ASYNC {

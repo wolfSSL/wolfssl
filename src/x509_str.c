@@ -727,6 +727,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
     int crlRet = 0;
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
+    int acceptErr = 1;
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
     *cbRejected = 0;
@@ -735,7 +736,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet, ctx);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
@@ -784,8 +785,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         SetupStoreCtxError(ctx, ret);
         /* A return of 1 leaves a signature algorithm that does not fit
          * the issuer key in place, in every build. */
-        {
-        int acceptErr = (ret != WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E));
+        acceptErr = (ret != WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E));
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         ctx->error_overridable = acceptErr;
 #endif
@@ -821,7 +821,6 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                 ret = WOLFSSL_FATAL_ERROR;
             }
         #endif
-        }
         }
     }
 #if !defined(NO_ASN_TIME) && defined(OPENSSL_ALL)
@@ -882,8 +881,7 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     /* A success report for the issuer must not carry the previous
      * certificate's failure. */
     if (X509StoreCallVerifyCb(ctx, verifyCb, 1) != 1) {
-        /* The rejection belongs to the issuer. The previous certificate's
-         * detail stays cleared until that certificate is checked again. */
+        /* The rejection belongs to the issuer. */
         return WOLFSSL_FAILURE;
     }
     ctx->current_cert = cur;
@@ -1220,8 +1218,6 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     }
 
     verifyCb = X509StoreGetVerifyCb(ctx);
-    /* A trusted self-signed certificate can succeed without the per-cert
-     * helper that clears the detail. Drop a previous failure first. */
 
     /* Chain building mutates the working stack: caller-supplied intermediates
      * are appended and X509VerifyCertSetupRetry moves failed certs out of it.
@@ -1336,8 +1332,6 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 /* error depth is current depth + 1 */
                 SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_INVALID_CA,
                                 (ctx->chain) ? (int)(ctx->chain->num + 1) : 1);
-                /* The issuer the peer sent is not a CA. Name it before the
-                 * callback, so a rejection does not keep an earlier result. */
                 if (verifyCb != NULL) {
                     ret = X509StoreCallVerifyCb(ctx, verifyCb, 0);
                     if (ret != WOLFSSL_SUCCESS) {
@@ -1596,8 +1590,6 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 ctx->error = WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH;
                 ctx->error_depth = 0;
                 ctx->current_cert = orig;
-                /* A waived path length or date stays on the context until
-                 * this check. Clear it so the callback sees this mismatch. */
                 if (verifyCb == NULL ||
                         X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
                     ret = WOLFSSL_FAILURE;

@@ -894,15 +894,13 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
- * @param [out] storeCtx Store for the verify callback. May be NULL.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
-    WOLFSSL_X509_STORE_CTX* storeCtx)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
 {
     int ret = 0;
     int crlRet = 0;
@@ -1075,7 +1073,6 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     (void)crlRet;
 
     /* Dispose of allocated memory. */
-    (void)storeCtx;
     FreeDecodedCert(cert);
     FreeDer(&der);
     WC_FREE_VAR_EX(cert, cm->heap, DYNAMIC_TYPE_DCERT);
@@ -1118,7 +1115,7 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
     }
 
     return ret;

@@ -24575,16 +24575,6 @@ static int DecodeCertExtensions(DecodedCert* cert)
         /* Parse extension wrapper. */
         ret = GetASN_Items(certExtASN, dataASN, certExtASN_Length, 0, input,
                            &idx, (word32)sz);
-        if (ret < 0) {
-            /* The OID may already be decoded when a later item fails,
-             * for example a critical BOOLEAN that is not DER TRUE. */
-            if ((dataASN[CERTEXTASN_IDX_OID].data.oid.data != NULL) &&
-                    (dataASN[CERTEXTASN_IDX_OID].data.oid.length > 0)) {
-            }
-            else {
-                /* A wrong OID tag returns before the OID bytes are stored. */
-            }
-        }
         if (ret == 0) {
             word32 oid = dataASN[CERTEXTASN_IDX_OID].data.oid.sum;
             word32 length = dataASN[CERTEXTASN_IDX_VAL].length;
@@ -25431,9 +25421,6 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         }
     }
 #endif
-
-    if (ret < 0) {
-    }
 
     return ret;
 }
@@ -27752,9 +27739,6 @@ exit_pcr:
 
     if (cert->criticalExt != 0) {
         return cert->criticalExt;
-    }
-
-    if (ret < 0) {
     }
 
     return ret;
@@ -40672,7 +40656,7 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
 #endif
             if (!handled && critical) {
                 /* RFC 5280 Section 5.3: reject CRL with unknown critical
-                 * entry extension. Keep the OID for the CRL error callback. */
+                 * entry extension. */
                 WOLFSSL_MSG("Unknown critical CRL entry extension");
                 return ASN_CRIT_EXT_E;
             }

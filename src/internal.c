@@ -18546,6 +18546,7 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                                                         ProcPeerCertArgs* args)
 {
     int verify_ok = 0, use_cb = 0, ret = cert_err;
+    int acceptErr = 1;
     void *heap;
 
     if (cm == NULL) {
@@ -18603,9 +18604,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
         /* The alert stays bad_certificate. A return of 1 leaves a
          * signature algorithm that does not fit the issuer key in place,
          * in every build. */
-        {
-        int acceptErr = 1;
-
         if (cert_err == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
             acceptErr = 0;
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
@@ -18711,7 +18709,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                 }
             }
 #endif
-        }
         }
 
         if (verifyFail) {
@@ -21429,7 +21426,6 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
     !defined(NO_STDIO_FILESYSTEM)
                     if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                        ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
                         ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
                         int parseRet = ret;
                         WOLFSSL_MSG("try to load certificate if hash dir is set");
@@ -21727,7 +21723,6 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret != 0 && args->dCert->isCA) {
                         if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
                             ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                            ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
                             foreignRoot) {
                             if (!ssl->options.usingAltCertChain) {
                                 WOLFSSL_MSG_CERT_LOG(
@@ -21758,8 +21753,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                   "Consider enabling WOLFSSL_ALT_CERT_CHAINS"
                                   " to resolve ASN_NO_SIGNER_E");
                         }
-                        if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                            ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                        if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
                             WOLFSSL_MSG_CERT(
                                   "Consider enabling WOLFSSL_ALT_CERT_CHAINS"
                                   " to resolve a self-issued certificate");
@@ -21982,7 +21976,6 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
     !defined(NO_STDIO_FILESYSTEM)
                     if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                        ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
                         ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
                         int lastErr = ret; /* save error from last time */
                         WOLFSSL_MSG("try to load certificate if hash dir is set");
@@ -32523,8 +32516,7 @@ int SendCertificateStatus(WOLFSSL* ssl)
 
             /* Let's not error out the connection if we can't verify our cert */
             if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E))
+                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))
                 ret = 0;
 
             if (response.buffer) {
@@ -32679,8 +32671,7 @@ int SendCertificateStatus(WOLFSSL* ssl)
 
             /* Let's not error out the connection if we can't verify our cert */
             if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E))
+                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))
                 ret = 0;
 
             break;

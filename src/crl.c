@@ -1156,6 +1156,7 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
                   int verify)
 {
     int          ret = WOLFSSL_SUCCESS;
+    int          loadErr = 0;
     const byte*  myBuffer = buff;    /* if DER ok, otherwise switch */
     DerBuffer*   der = NULL;
     CRL_Entry*   currentEntry = NULL;
@@ -1216,39 +1217,37 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
 
     /* verified is 1 only when ParseCRL returned 0. A waived signature
      * stays unverified. */
-    {
-        int loadErr = ret;
+    loadErr = ret;
 
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        /* A non-zero return keeps a CRL whose signature, signer, or
-         * nextUpdate failed. A bad encoding, an algorithm mismatch, and
-         * an unknown critical extension stay failures. */
-        if (CrlLoadShouldReport(ret, verify) && (crl->cm != NULL) &&
-                (crl->cm->crlCb != NULL)) {
-            if (crl->cm->crlCb(ret, crl, crl->cm, crl->cm->crlCbCtx) &&
-                    CrlLoadCanWaive(loadErr, dcrl->crlSigChecked)) {
-                WOLFSSL_MSG("Overriding CRL load error");
-                ret = 0;
-            }
+    /* A non-zero return keeps a CRL whose signature, signer, or
+     * nextUpdate failed. A bad encoding, an algorithm mismatch, and
+     * an unknown critical extension stay failures. */
+    if (CrlLoadShouldReport(ret, verify) && (crl->cm != NULL) &&
+            (crl->cm->crlCb != NULL)) {
+        if (crl->cm->crlCb(ret, crl, crl->cm, crl->cm->crlCbCtx) &&
+                CrlLoadCanWaive(loadErr, dcrl->crlSigChecked)) {
+            WOLFSSL_MSG("Overriding CRL load error");
+            ret = 0;
         }
+    }
 #endif
 
-        if (ret != 0 && !(ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)
-                          && verify == NO_VERIFY)) {
-            WOLFSSL_MSG_CERT_LOG("ParseCRL error");
-            WOLFSSL_MSG_CERT_EX("ParseCRL verify = %d, ret = %d", verify, ret);
+    if (ret != 0 && !(ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)
+                      && verify == NO_VERIFY)) {
+        WOLFSSL_MSG_CERT_LOG("ParseCRL error");
+        WOLFSSL_MSG_CERT_EX("ParseCRL verify = %d, ret = %d", verify, ret);
+        CRL_Entry_free(currentEntry, crl->heap);
+    }
+    else {
+        /* verified is 1 only when ParseCRL returned 0. A waived
+         * signature stays unverified. */
+        ret = AddCRL(crl, dcrl, currentEntry, myBuffer, loadErr == 0);
+        if (ret != 0) {
+            WOLFSSL_MSG_CERT_LOG("AddCRL error");
             CRL_Entry_free(currentEntry, crl->heap);
         }
-        else {
-            /* verified is 1 only when ParseCRL returned 0. A waived
-             * signature stays unverified. */
-            ret = AddCRL(crl, dcrl, currentEntry, myBuffer, loadErr == 0);
-            if (ret != 0) {
-                WOLFSSL_MSG_CERT_LOG("AddCRL error");
-                CRL_Entry_free(currentEntry, crl->heap);
-            }
-            /* Entry now is in the list, or has been freed due to error */
-        }
+        /* Entry now is in the list, or has been freed due to error */
     }
 
     FreeDecodedCRL(dcrl);
