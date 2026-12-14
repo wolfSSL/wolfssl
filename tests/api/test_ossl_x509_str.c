@@ -6995,6 +6995,7 @@ static int store_lists_cert_once(X509_STORE* store, X509* cert)
 #if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     !defined(NO_SHA256) && defined(USE_CERT_BUFFERS_2048) && \
     !defined(NO_ASN_TIME) && !defined(ALLOW_INVALID_CERTSIGN)
+#if !defined(NO_MD5) || defined(HAVE_ECC)
 /* Add root to a store and check whether it anchors leaf: with
  * X509_verify_cert() on a store not attached to an SSL_CTX, and with the
  * CertManager of an SSL_CTX the store is attached to, adding root before and
@@ -7058,6 +7059,7 @@ static int store_root_anchors_leaf(X509* root, X509* leaf, int anchors)
     }
     return EXPECT_RESULT();
 }
+#endif /* !NO_MD5 || HAVE_ECC */
 
 /* Authority key identifier choices for gen_self_issued(). */
 #define GEN_AKID_NONE   0 /* No AKID extension. */
@@ -7098,6 +7100,7 @@ static int gen_self_issued(byte* out, int outMax, RsaKey* subjKey, int isCA,
         rsaSigner, eccSigner, rng);
 }
 
+#ifndef NO_MD5
 /* Build a version 1 certificate (no extensions, so neither CA:TRUE nor key
  * identifiers) for key, self-signed with sigType. Its names are the 2048-bit
  * test root's subject. */
@@ -7122,7 +7125,9 @@ static int gen_v1_root(byte* out, int outMax, RsaKey* key, int sigType,
     return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax, key,
         NULL, rng);
 }
+#endif /* !NO_MD5 */
 
+#if !defined(NO_MD5) || defined(HAVE_ECC)
 /* Build a leaf signed by rootKey, the key of the self-issued cert rootDer,
  * then check with store_root_anchors_leaf() whether that cert, added to a
  * store, anchors the leaf. */
@@ -7182,6 +7187,7 @@ static int self_issued_anchors_leaf(RsaKey* subjKey, RsaKey* leafKey,
     XFREE(rootDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return EXPECT_RESULT();
 }
+#endif /* !NO_MD5 || HAVE_ECC */
 #endif
 
 /* Attach a store holding root and inter to a fresh SSL_CTX - either adding
