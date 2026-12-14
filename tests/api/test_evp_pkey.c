@@ -3478,6 +3478,7 @@ static int test_evp_pkey_dsa_bad_lengths(void)
     byte*  sig = NULL;
     byte*  tmp = NULL;
     size_t siglen = 0;
+    size_t sigBufSz = 0;
 
     XMEMSET(digest, 0x5a, sizeof(digest));
 
@@ -3488,19 +3489,19 @@ static int test_evp_pkey_dsa_bad_lengths(void)
     ExpectNotNull(pkey = EVP_PKEY_new());
     ExpectIntEQ(EVP_PKEY_set1_DSA(pkey, dsa), WOLFSSL_SUCCESS);
 
-    /* The length query reports 2 * |q|. */
+    /* The length query reports the maximum DER signature size. */
     ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
     ExpectIntEQ(EVP_PKEY_sign_init(ctx), WOLFSSL_SUCCESS);
     ExpectIntEQ(EVP_PKEY_sign(ctx, NULL, &siglen, digest, sizeof(digest)),
         WOLFSSL_SUCCESS);
     ExpectIntGT((int)siglen, 0);
+    sigBufSz = siglen;
     ExpectNotNull(sig = (byte*)XMALLOC(siglen, HEAP_HINT,
         DYNAMIC_TYPE_TMP_BUFFER));
 
-    /* No digest at all is an error from wolfssl_dsa_do_sign(), which the EVP
-     * layer passes straight back, so this is negative rather than zero. */
-    ExpectIntLT(EVP_PKEY_sign(ctx, sig, &siglen, NULL, sizeof(digest)), 0);
-    ExpectIntLT(EVP_PKEY_sign(ctx, sig, &siglen, digest, 0), 0);
+    /* No digest at all fails. As in OpenSSL, failure is 0 or negative. */
+    ExpectIntLE(EVP_PKEY_sign(ctx, sig, &siglen, NULL, sizeof(digest)), 0);
+    ExpectIntLE(EVP_PKEY_sign(ctx, sig, &siglen, digest, 0), 0);
 
     /* Longer than the length can carry down as an int. */
     ExpectNotNull(tmp = (byte*)XMALLOC(WC_MAX_DIGEST_SIZE + 1, HEAP_HINT,
@@ -3528,13 +3529,20 @@ static int test_evp_pkey_dsa_bad_lengths(void)
     if (tmp != NULL) {
         XMEMCPY(tmp, digest, WC_SHA_DIGEST_SIZE - 1);
     }
-    ExpectIntEQ(EVP_PKEY_sign(ctx, sig, &siglen, tmp, WC_SHA_DIGEST_SIZE - 1),
-        ((WC_SHA_DIGEST_SIZE - 1) >= (int)WC_MIN_DIGEST_SIZE_FOR_SIGN) ?
-            (int)WOLFSSL_SUCCESS : (int)WOLFSSL_FATAL_ERROR);
+    if ((WC_SHA_DIGEST_SIZE - 1) >= (int)WC_MIN_DIGEST_SIZE_FOR_SIGN) {
+        ExpectIntEQ(EVP_PKEY_sign(ctx, sig, &siglen, tmp,
+            WC_SHA_DIGEST_SIZE - 1), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntLE(EVP_PKEY_sign(ctx, sig, &siglen, tmp,
+            WC_SHA_DIGEST_SIZE - 1), 0);
+    }
     XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     tmp = NULL;
 
-    /* Sign the full digest for the verify cases below. */
+    /* Sign the full digest for the verify cases below. A DER signature can
+     * be shorter than the buffer, so pass the buffer size again. */
+    siglen = sigBufSz;
     ExpectIntEQ(EVP_PKEY_sign(ctx, sig, &siglen, digest, sizeof(digest)),
         WOLFSSL_SUCCESS);
     EVP_PKEY_CTX_free(ctx);
@@ -3551,8 +3559,8 @@ static int test_evp_pkey_dsa_bad_lengths(void)
     ExpectIntEQ(EVP_PKEY_verify(ctx, sig, siglen, NULL, sizeof(digest)),
         WOLFSSL_FAILURE);
 
-    /* Verify reads WC_SHA_DIGEST_SIZE bytes, so a shorter digest is rejected
-     * rather than read past - in a buffer holding only what is claimed. */
+    /* A shorter digest is rejected, not read past - in a buffer holding only
+     * what is claimed. */
     ExpectNotNull(tmp = (byte*)XMALLOC(WC_SHA_DIGEST_SIZE - 1, HEAP_HINT,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (tmp != NULL) {
@@ -3574,8 +3582,8 @@ static int test_evp_pkey_dsa_bad_lengths(void)
     XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     tmp = NULL;
 
-    /* A signature buffer shorter than the 2 * |q| bytes read, again holding
-     * only what is claimed. */
+    /* A truncated DER signature, again in a buffer holding only what is
+     * claimed. */
     ExpectNotNull(tmp = (byte*)XMALLOC(siglen - 1, HEAP_HINT,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (tmp != NULL) {
@@ -3589,9 +3597,7 @@ static int test_evp_pkey_dsa_bad_lengths(void)
     ExpectIntEQ(EVP_PKEY_verify(ctx, sig, 0, digest, sizeof(digest)),
         WOLFSSL_FAILURE);
 
-    /* 2 * |q| is a minimum, not an exact length: trailing bytes beyond the
-     * signature are ignored. OpenSSL rejects them, because its DSA signatures
-     * are DER and the decode fails on trailing data. */
+    /* Trailing bytes after the DER signature are rejected, as in OpenSSL. */
     ExpectNotNull(tmp = (byte*)XMALLOC(siglen + 1, HEAP_HINT,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (tmp != NULL) {
@@ -3599,7 +3605,7 @@ static int test_evp_pkey_dsa_bad_lengths(void)
         tmp[siglen] = 0x00;
     }
     ExpectIntEQ(EVP_PKEY_verify(ctx, tmp, siglen + 1, digest, sizeof(digest)),
-        WOLFSSL_SUCCESS);
+        WOLFSSL_FAILURE);
     XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     tmp = NULL;
 
