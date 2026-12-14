@@ -915,6 +915,23 @@ static int wolfssl_pkcs7_read_bio(WOLFSSL_BIO* bio, void* heap, byte** data,
 }
 
 #ifndef IGNORE_KEY_EXTENSIONS
+/* Whether s may have issued cert: by name, or, where verification allows it,
+ * by the key identifier cert names. */
+static int wolfssl_pkcs7_may_issue(const Signer* s, const DecodedCert* cert)
+{
+    int ret = (XMEMCMP(s->subjectNameHash, cert->issuerHash,
+        SIGNER_DIGEST_SIZE) == 0);
+
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID)
+    if (!ret && cert->extAuthKeyIdSet &&
+            (cert->extAuthKeyIdSz == (word32)sizeof(s->subjectKeyIdHash))) {
+        ret = (XMEMCMP(cert->extAuthKeyId, s->subjectKeyIdHash,
+            cert->extAuthKeyIdSz) == 0);
+    }
+#endif
+    return ret;
+}
+
 /* Find the CA in the CertManager that issued cert, parsed from the self-issued
  * x: one whose key signed it. *ca is NULL when cert is an anchor itself, which
  * nothing else vouches for, or when no CA could have issued it. */
@@ -938,8 +955,7 @@ static int wolfssl_pkcs7_self_issued_ca(WOLFSSL_CERT_MANAGER* cm,
 
     for (row = 0; !isAnchor && (row < CA_TABLE_SIZE); row++) {
         for (s = cm->caTable[row]; !isAnchor && (s != NULL); s = s->next) {
-            if ((s->publicKey == NULL) || (XMEMCMP(s->subjectNameHash,
-                    cert->issuerHash, SIGNER_DIGEST_SIZE) != 0)) {
+            if ((s->publicKey == NULL) || !wolfssl_pkcs7_may_issue(s, cert)) {
                 continue;
             }
             if (s->selfOnly) {
