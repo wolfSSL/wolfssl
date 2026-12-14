@@ -193,7 +193,10 @@
         } while (0)
 #else
     #define LKCAPI_ABSORB_INDICATOR_SELFTEST(err) WC_DO_NOTHING
-    #define LKCAPI_ABSORB_INDICATOR_TFM(err, base_tfm) WC_DO_NOTHING
+    /* Consume base_tfm: some call sites (km_xmss_verify_common()) take it
+     * as a parameter solely for this macro. */
+    #define LKCAPI_ABSORB_INDICATOR_TFM(err, base_tfm) \
+        do { (void)(base_tfm); } while (0)
 #endif
 
 /* Map a wolfCrypt return to the errno an LKCAPI op callback reports,
