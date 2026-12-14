@@ -1192,6 +1192,102 @@ static int test_pkcs7_signer_is_twin = 0;
 static int test_pkcs7_signer_self_issued = 0;
 /* Give the signer an empty extendedKeyUsage. */
 static int test_pkcs7_signer_empty_eku = 0;
+#if defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY)
+#define TEST_P7_VERIFY_OOM
+/* Verify again failing each allocation in turn: 1 when any run accepts. */
+static int test_pkcs7_oom_sweep = 0;
+static int test_pkcs7_fail_alloc_at = -1;
+static int test_pkcs7_alloc_seen = 0;
+static wolfSSL_Malloc_cb  test_pkcs7_prev_malloc = NULL;
+static wolfSSL_Free_cb    test_pkcs7_prev_free = NULL;
+static wolfSSL_Realloc_cb test_pkcs7_prev_realloc = NULL;
+
+#ifdef WOLFSSL_DEBUG_MEMORY
+static void* test_pkcs7_oom_malloc(size_t size, const char* func,
+    unsigned int line)
+{
+    if (test_pkcs7_alloc_seen++ == test_pkcs7_fail_alloc_at)
+        return NULL;
+    return (test_pkcs7_prev_malloc != NULL) ?
+        test_pkcs7_prev_malloc(size, func, line) : malloc(size);
+}
+
+static void test_pkcs7_oom_free(void* ptr, const char* func, unsigned int line)
+{
+    if (test_pkcs7_prev_free != NULL)
+        test_pkcs7_prev_free(ptr, func, line);
+    else
+        free(ptr);
+}
+
+static void* test_pkcs7_oom_realloc(void* ptr, size_t size, const char* func,
+    unsigned int line)
+{
+    return (test_pkcs7_prev_realloc != NULL) ?
+        test_pkcs7_prev_realloc(ptr, size, func, line) : realloc(ptr, size);
+}
+#else
+static void* test_pkcs7_oom_malloc(size_t size)
+{
+    if (test_pkcs7_alloc_seen++ == test_pkcs7_fail_alloc_at)
+        return NULL;
+    return (test_pkcs7_prev_malloc != NULL) ? test_pkcs7_prev_malloc(size) :
+        malloc(size);
+}
+
+static void test_pkcs7_oom_free(void* ptr)
+{
+    if (test_pkcs7_prev_free != NULL)
+        test_pkcs7_prev_free(ptr);
+    else
+        free(ptr);
+}
+
+static void* test_pkcs7_oom_realloc(void* ptr, size_t size)
+{
+    return (test_pkcs7_prev_realloc != NULL) ?
+        test_pkcs7_prev_realloc(ptr, size) : realloc(ptr, size);
+}
+#endif
+
+/* Verify der with each allocation of PKCS7_verify() failing in turn, until
+ * one runs with none failed: 1 when any run accepts, else 0. */
+static int test_pkcs7_verify_oom(const byte* der, int derSz, X509_STORE* store,
+    int flags)
+{
+    const byte* p;
+    PKCS7* p7 = NULL;
+    int accepted = 0;
+    int failAt;
+    int ret;
+
+    if (wolfSSL_GetAllocators(&test_pkcs7_prev_malloc, &test_pkcs7_prev_free,
+            &test_pkcs7_prev_realloc) != 0) {
+        return -1;
+    }
+    for (failAt = 0; (failAt < 100000) && !accepted; failAt++) {
+        p = der;
+        p7 = d2i_PKCS7(NULL, &p, derSz);
+        if ((p7 == NULL) || (wolfSSL_SetAllocators(test_pkcs7_oom_malloc,
+                test_pkcs7_oom_free, test_pkcs7_oom_realloc) != 0)) {
+            PKCS7_free(p7);
+            return -1;
+        }
+        test_pkcs7_alloc_seen = 0;
+        test_pkcs7_fail_alloc_at = failAt;
+        ret = PKCS7_verify(p7, NULL, store, NULL, NULL, flags);
+        test_pkcs7_fail_alloc_at = -1;
+        (void)wolfSSL_SetAllocators(test_pkcs7_prev_malloc,
+            test_pkcs7_prev_free, test_pkcs7_prev_realloc);
+        PKCS7_free(p7);
+        accepted = (ret == 1);
+        if (test_pkcs7_alloc_seen <= failAt)
+            break;
+    }
+    return accepted;
+}
+#endif /* USE_WOLFSSL_MEMORY && !WOLFSSL_NO_MALLOC && !WOLFSSL_STATIC_MEMORY */
 
 /* An extendedKeyUsage of one OID of arcs below 128, which
  * test_pkcs7_empty_eku() can empty. */
@@ -1517,6 +1613,10 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
             X509_STORE_set_verify_cb(store, verifyCb);
         ret = PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags);
     }
+#ifdef TEST_P7_VERIFY_OOM
+    if ((ret != 1) && test_pkcs7_oom_sweep)
+        ret = test_pkcs7_verify_oom(der, derSz, store, flags);
+#endif
 
     PKCS7_free(p7Ver);
     PKCS7_free(p7);
@@ -1703,6 +1803,16 @@ int test_wolfSSL_PKCS7_verify_signer_usage(void)
     test_pkcs7_twin_ca = 0;
     test_pkcs7_cm_only = 0;
     test_pkcs7_signer_self_issued = 0;
+#endif
+
+#if defined(TEST_P7_VERIFY_OOM) && !defined(IGNORE_KEY_EXTENSIONS)
+    /* Failing to find who issued a self-issued signer does not skip it. */
+    test_pkcs7_signer_is_twin = 1;
+    test_pkcs7_oom_sweep = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, NULL), 0);
+    test_pkcs7_oom_sweep = 0;
+    test_pkcs7_signer_is_twin = 0;
 #endif
     test_pkcs7_ctx_store = 0;
 #endif
