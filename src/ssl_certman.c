@@ -3767,6 +3767,47 @@ int wolfssl_local_IsChainCAPathDate(WOLFSSL_CERT_MANAGER* cm,
     return 0;
 #endif
 }
+
+/* 1 when the cached signer for hash is cert, and that signer is now a
+ * user CA. 0 when hash names a different certificate. Negative on error.
+ * A trust-anchor load calls this before it decides to add cert. */
+static int cm_promote_matching_user_ca(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash, const DecodedCert* cert)
+{
+    Signer* signer;
+    byte keyHash[KEYID_SIZE];
+    word32 row;
+    int same;
+    int ret;
+
+    ret = CalcHashId(cert->publicKey, cert->pubKeySize, keyHash);
+    if (ret != 0)
+        return ret;
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+
+    row = HashSigner(hash);
+    signer = cm->caTable[row];
+    ret = 0;
+    while (signer != NULL) {
+    #ifndef NO_SKID
+        same = XMEMCMP(hash, signer->subjectKeyIdHash,
+            SIGNER_DIGEST_SIZE) == 0;
+    #else
+        same = XMEMCMP(hash, signer->subjectNameHash,
+            SIGNER_DIGEST_SIZE) == 0;
+    #endif
+        if (same && cm_signer_key_is(signer, keyHash) &&
+                cm_chain_ca_same_subject(signer, cert)) {
+            signer->type = WOLFSSL_USER_CA;
+            ret = WOLFSSL_SUCCESS;
+            break;
+        }
+        signer = signer->next;
+    }
+    wc_UnLockMutex(&cm->caLock);
+    return ret;
+}
 #endif /* WOLFSSL_CHAIN_CA_DATES */
 
 /* Copy the signer's certificate while the CA lock is held.
@@ -4338,14 +4379,26 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 #endif
     else if (ret == 0 && AlreadySigner(cm, subjectHash)) {
 #ifdef WOLFSSL_CHAIN_CA_DATES
-        /* Loading this certificate as a trust anchor promotes a cached
-         * chain CA. A later date walk then stops at the anchor. */
-        if (type == WOLFSSL_USER_CA &&
-                SetCAType(cm, subjectHash, WOLFSSL_USER_CA) != WOLFSSL_SUCCESS)
-            ret = ASN_NO_SIGNER_E;
-#endif
+        int promoted = WOLFSSL_SUCCESS;
+
+        /* A trust-anchor load replaces a cached CA only when the public
+         * key and the subject are the same. A different certificate is
+         * added, and the cached one keeps its type. */
+        if (type == WOLFSSL_USER_CA)
+            promoted = cm_promote_matching_user_ca(cm, subjectHash, cert);
+        if (promoted == WOLFSSL_SUCCESS) {
+            WOLFSSL_MSG("\tAlready have this CA, not adding again");
+        }
+        else if (promoted == 0) {
+            signer = wc_local_MakeSigner(cm->heap);
+            if (signer == NULL)
+                ret = MEMORY_ERROR;
+        }
+        else
+            ret = promoted;
+#else
         WOLFSSL_MSG("\tAlready have this CA, not adding again");
-        (void)ret;
+#endif
     }
     else if (ret == 0) {
         /* take over signer parts */
