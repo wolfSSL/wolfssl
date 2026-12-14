@@ -2988,6 +2988,7 @@ int test_ocsp_must_staple_acked_no_status(void)
 
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(WOLFSSL_TLS13) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_RSA) && !defined(NO_SHA)
 /* Regression pin for the TLS 1.3 must-staple arm (F-19293). The check that
  * fails a leaf carrying no stapled status is compiled under
@@ -4700,6 +4701,7 @@ int test_ocsp_leaf_staple_crl_would_block(void)
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
     !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_RSA) && !defined(NO_SHA)
 
 static int test_ocsp_pha_staple_crl_revoked_has_staple;
