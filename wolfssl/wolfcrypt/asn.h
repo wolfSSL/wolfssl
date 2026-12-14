@@ -2335,6 +2335,10 @@ struct DecodedCert {
     byte *altSigAlgDer;
     int altSigAlgLen;
     word32 altSigAlgOID;
+#ifdef WC_RSA_PSS
+    const byte *altSigParams;
+    word32 altSigParamsSz;
+#endif
     /* Alternative Signature Value */
     byte *altSigValDer;
     int altSigValLen;
