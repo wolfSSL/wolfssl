@@ -1044,7 +1044,8 @@ static int wolfssl_pkcs7_chain_purpose_ok(WOLFSSL_X509_STORE_CTX* ctx,
                 top = cert;
                 topDepth = depth;
             }
-            bad = (cert->extKeyUsageSz > 0) &&
+            /* An empty extendedKeyUsage allows no purpose at all. */
+            bad = (cert->extKeyUsageSet || (cert->extKeyUsageSz > 0)) &&
                 ((cert->extKeyUsage & EXTKEYUSE_EMAILPROT) == 0);
             if ((depth == 0) && cert->keyUsageSet && ((cert->keyUsage &
                     (KEYUSE_DIGITAL_SIG | KEYUSE_CONTENT_COMMIT)) == 0)) {
