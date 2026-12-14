@@ -16966,7 +16966,8 @@ int test_tls13_sh_no_key_exchange_alert(void)
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(OLD_HELLO_ALLOWED)
 /* Send the server the first fragSz bytes of the ClientHello as one record,
- * then rec, and check the server fails with err and unexpected_message. */
+ * then rec, and check the server fails with err and unexpected_message, or
+ * sends nothing when err is WOLFSSL_ERROR_WANT_READ. */
 static int test_tls13_after_hello_fragment(method_provider method_c,
     method_provider method_s, int fragSz, const byte* rec, int recSz, int err)
 {
@@ -16996,8 +16997,13 @@ static int test_tls13_after_hello_fragment(method_provider method_c,
     }
     ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), err);
-    ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, unexpected_message),
-        TEST_SUCCESS);
+    if (err == WOLFSSL_ERROR_WANT_READ) {
+        ExpectIntEQ(test_ctx.c_len, 0);
+    }
+    else {
+        ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, unexpected_message),
+            TEST_SUCCESS);
+    }
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -17021,10 +17027,17 @@ int test_tls13_interleaved_records(void)
         change_cipher_spec, SSLv3_MAJOR, TLSv1_2_MINOR, 0x00, 0x01, 0x01
     };
     static const byte closeNotify[ALERT_SIZE] = { alert_warning, close_notify };
+    static const byte canceled[2][ALERT_SIZE] = {
+        { alert_warning, user_canceled }, { alert_fatal, user_canceled }
+    };
     static const byte data[] = "between";
 #ifndef OLD_HELLO_ALLOWED
     static const byte emptyData[] = {
         application_data, SSLv3_MAJOR, TLSv1_2_MINOR, 0x00, 0x00
+    };
+    static const byte plainCanceled[] = {
+        alert, SSLv3_MAJOR, TLSv1_2_MINOR, 0x00, 0x02,
+        alert_warning, user_canceled
     };
 #endif
 #if !defined(WOLFSSL_NO_TLS12) && !defined(OLD_HELLO_ALLOWED)
@@ -17040,8 +17053,9 @@ int test_tls13_interleaved_records(void)
     int i;
 
     /* 0: empty application data to the server, 1: application data to the
-     * server, 2: application data to the client. */
-    for (i = 0; i < 3 && !EXPECT_FAIL(); i++) {
+     * server, 2: application data to the client, 3 and 4: user_canceled at
+     * warning and fatal level to the server. */
+    for (i = 0; i < 5 && !EXPECT_FAIL(); i++) {
         WOLFSSL *from = NULL, *to = NULL;
 
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
@@ -17053,8 +17067,15 @@ int test_tls13_interleaved_records(void)
 
         ExpectIntEQ(test_tls13_send_record(&test_ctx, from, handshake,
             keyUpdate, (int)sizeof(keyUpdate) - 1), TEST_SUCCESS);
-        ExpectIntEQ(test_tls13_send_record(&test_ctx, from, application_data,
-            data, (i == 0) ? 0 : (int)sizeof(data)), TEST_SUCCESS);
+        if (i < 3) {
+            ExpectIntEQ(test_tls13_send_record(&test_ctx, from,
+                application_data, data, (i == 0) ? 0 : (int)sizeof(data)),
+                TEST_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(test_tls13_send_record(&test_ctx, from, alert,
+                canceled[i - 3], ALERT_SIZE), TEST_SUCCESS);
+        }
         ExpectIntEQ(test_tls13_send_record(&test_ctx, from, handshake,
             keyUpdate + sizeof(keyUpdate) - 1, 1), TEST_SUCCESS);
 
@@ -17117,11 +17138,19 @@ int test_tls13_interleaved_records(void)
     ExpectIntEQ(test_tls13_after_hello_fragment(wolfTLSv1_3_client_method,
         wolfTLSv1_3_server_method, 16, emptyData, (int)sizeof(emptyData),
         WC_NO_ERR_TRACE(OUT_OF_ORDER_E)), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_after_hello_fragment(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, 16, plainCanceled,
+        (int)sizeof(plainCanceled), WC_NO_ERR_TRACE(OUT_OF_ORDER_E)),
+        TEST_SUCCESS);
 #ifndef WOLFSSL_NO_TLS12
     /* A TLS 1.2 handshake refuses application data in the same way. */
     ExpectIntEQ(test_tls13_after_hello_fragment(wolfTLSv1_2_client_method,
         wolfTLSv1_2_server_method, 16, plainData, (int)sizeof(plainData),
         WC_NO_ERR_TRACE(OUT_OF_ORDER_E)), TEST_SUCCESS);
+    /* The alert rule is only for TLS 1.3. */
+    ExpectIntEQ(test_tls13_after_hello_fragment(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, 16, plainCanceled,
+        (int)sizeof(plainCanceled), WOLFSSL_ERROR_WANT_READ), TEST_SUCCESS);
 #endif
 #endif
 #endif
