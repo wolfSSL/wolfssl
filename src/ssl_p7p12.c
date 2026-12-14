@@ -946,13 +946,16 @@ static int wolfssl_pkcs7_self_issued_ca(WOLFSSL_CERT_MANAGER* cm,
                     SIGNER_DIGEST_SIZE) == 0);
             }
             /* Its key alone does not make a CA the cert: another cert with
-             * that key may hold a different extendedKeyUsage. */
+             * that key may hold a different extendedKeyUsage, and one that
+             * key did not sign has an issuer of its own. */
             else if ((s->pubKeySize == cert->pubKeySize) &&
                     (XMEMCMP(s->publicKey, cert->publicKey,
                         cert->pubKeySize) == 0) &&
                     (s->extExtKeyUsageSet == cert->extExtKeyUsageSet) &&
                     (s->extKeyUsage == cert->extExtKeyUsage)) {
-                isAnchor = 1;
+                isAnchor = (wc_CheckCertSigPubKey(x->derCert->buffer,
+                    x->derCert->length, cm->heap, s->publicKey, s->pubKeySize,
+                    (int)s->keyOID) == 0);
             }
             else if ((*ca == NULL) && (wc_CheckCertSigPubKey(x->derCert->buffer,
                     x->derCert->length, cm->heap, s->publicKey, s->pubKeySize,
