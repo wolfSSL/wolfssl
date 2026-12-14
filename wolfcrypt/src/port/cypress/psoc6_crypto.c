@@ -44,6 +44,9 @@
 #include "cy_crypto_common.h"
 #include "cy_crypto_core_hw_v2.h"
 #include "cy_crypto_core_mem.h"
+#if defined(PSOC6_CRYPTO_TRNG)
+#include "cy_crypto_core_trng.h"
+#endif
 
 /* The engine's FIFOs reach memory over the system bus, so a code-bus alias
  * (such as XIP flash on PSOC Edge) is translated the way the PDL translates
@@ -117,6 +120,103 @@ int psoc6_crypto_port_init(void)
     Cy_Crypto_Core_Enable(crypto_base);
     return 0;
 }
+
+#if defined(PSOC6_CRYPTO_TRNG)
+
+/* Each output bit combines 16 samples of the oscillators. With the PDL default
+ * of one sample per bit, neighbouring bits are measurably correlated on some
+ * parts. */
+#define PSOC6_TRNG_REDUCED_DIV   15U
+/* SP 800-90B health test limits for at least 0.5 bits of entropy per bit and a
+ * false alarm rate of 2^-30. The PDL leaves both tests off. */
+#define PSOC6_TRNG_RC_CUTOFF     61U
+#define PSOC6_TRNG_AP_CUTOFF     810U
+#define PSOC6_TRNG_AP_WINDOW     1024U
+#define PSOC6_TRNG_STARTUP_WORDS (PSOC6_TRNG_AP_WINDOW / 32U)
+#define PSOC6_TRNG_INIT_TRIES    100000U
+
+static int psoc6_trng_read(uint32_t* val)
+{
+    cy_en_crypto_status_t res;
+
+    res = Cy_Crypto_Core_Trng_Start(crypto_base, 32U);
+    if (res == CY_CRYPTO_SUCCESS) {
+        res = Cy_Crypto_Core_Trng_ReadData(crypto_base, val);
+    }
+    return (res == CY_CRYPTO_SUCCESS) ? 0 : RNG_FAILURE_E;
+}
+
+/* Generate a seed with the TRNG.
+ *
+ * output    Buffer to hold the seed.
+ * sz        Number of bytes to generate.
+ * returns   0 on success, BAD_FUNC_ARG, or RNG_FAILURE_E when the TRNG or one
+ *           of its health tests fails.
+ */
+int wc_Psoc6_GenerateSeed(byte* output, word32 sz)
+{
+    cy_stc_crypto_trng_config_t cfg = cy_trngDefaultConfig;
+    uint32_t val = 0;
+    word32 i;
+    word32 n;
+    int ret;
+
+    if (output == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    ret = wolfSSL_CryptHwMutexLock();
+    if (ret != 0) {
+        return ret;
+    }
+
+    if (!Cy_Crypto_Core_IsEnabled(crypto_base)) {
+        Cy_Crypto_Core_Enable(crypto_base);
+    }
+
+    cfg.reducedClockDiv = PSOC6_TRNG_REDUCED_DIV;
+    cfg.monCutoffCount8 = PSOC6_TRNG_RC_CUTOFF;
+    cfg.monCutoffCount16 = PSOC6_TRNG_AP_CUTOFF;
+    cfg.monWindowSize = PSOC6_TRNG_AP_WINDOW - 1U;
+    /* Test the bits before the von Neumann corrector. If the oscillators stop
+     * toggling, the corrector emits nothing and only a health test failure
+     * ends the wait for data. */
+    cfg.monBitStreamSelect = CY_CRYPTO_TRMON_BS_RED;
+    Cy_Crypto_Core_Trng_Init(crypto_base, &cfg);
+    Cy_Crypto_Core_Trng_MonEnableRcTest(crypto_base);
+    Cy_Crypto_Core_Trng_MonEnableApTest(crypto_base);
+
+    /* Wait out the oscillators' start-up delay */
+    for (i = 0; !Cy_Crypto_Core_Trng_IsInitialized(crypto_base); i++) {
+        if (i >= PSOC6_TRNG_INIT_TRIES) {
+            ret = RNG_FAILURE_E;
+            break;
+        }
+    }
+
+    /* Test one full window before using any output */
+    for (i = 0; (i < PSOC6_TRNG_STARTUP_WORDS) && (ret == 0); i++) {
+        ret = psoc6_trng_read(&val);
+    }
+
+    for (i = 0; (i < sz) && (ret == 0); i += n) {
+        ret = psoc6_trng_read(&val);
+        n = min(sz - i, (word32)sizeof(val));
+        if (ret == 0) {
+            XMEMCPY(output + i, &val, n);
+        }
+    }
+
+    Cy_Crypto_Core_Trng_DeInit(crypto_base);
+    ForceZero(&val, sizeof(val));
+    if (ret != 0) {
+        ForceZero(output, sz);
+    }
+
+    wolfSSL_CryptHwMutexUnLock();
+    return ret;
+}
+#endif /* PSOC6_CRYPTO_TRNG */
 
 /* Initialize the PSoC6 hardware crypto engine for SHA-1, SHA-2, or SHA-512
  * operation.
@@ -791,6 +891,9 @@ int wc_Psoc6_Sha3_Init(void* sha3)
 int wc_Psoc6_Sha3_Update(void* sha3, const byte* data, word32 len, byte p)
 {
     wc_Sha3* sha3_ctx = (wc_Sha3*)sha3;
+    word32 idx;
+    word32 part;
+    int ret;
 
     /* If the initialization is not done, set it up */
     if (!sha3_ctx->init_done) {
@@ -829,6 +932,23 @@ int wc_Psoc6_Sha3_Update(void* sha3, const byte* data, word32 len, byte p)
 
         /* Update the init_done flag */
         sha3_ctx->init_done = true;
+    }
+
+    /* The PDL XORs the wrong length when an update starts part way into the
+     * lower register buffer partition and ends in the upper one without filling
+     * the block. Split the data at the partition boundary to avoid that. */
+    idx = sha3_ctx->hash_state.blockIdx;
+    if (idx > 0 && idx < PSOC6_CRYPTO_SHA3_RB_LOWER) {
+        part = PSOC6_CRYPTO_SHA3_RB_LOWER - idx;
+        if (len > part && len < sha3_ctx->hash_state.blockSize - idx) {
+            ret = (int)Cy_Crypto_Core_Sha_Update(crypto_base,
+                                                 &sha3_ctx->hash_state, data,
+                                                 part);
+            if (ret != 0)
+                return ret;
+            data += part;
+            len  -= part;
+        }
     }
 
     /* Perform the SHA calculation input data */
@@ -1173,7 +1293,9 @@ int wc_Psoc6_Aes_SetKey(Aes* aes, const byte* userKey, word32 len,
     aes->keylen = len;
     aes->rounds = len / 4 + 6;
 
-#if defined(WOLFSSL_AES_CFB)
+#if defined(WOLFSSL_AES_CFB) || defined(WOLFSSL_AES_COUNTER) || \
+    defined(WOLFSSL_AES_OFB) || defined(WOLFSSL_AES_XTS) || \
+    defined(WOLFSSL_AES_CTS)
     aes->left = 0;
 #endif
 
