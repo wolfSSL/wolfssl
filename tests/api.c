@@ -33702,13 +33702,20 @@ static int test_wc_MakeCRL_max_crlnum(void)
     return EXPECT_RESULT();
 }
 
+/* The ML-DSA CRL test decodes seed-only keys and verifies what it signs. */
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(TEST_MLDSA_HAVE_IMPL) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_ASN1)
+    #define TEST_SIGN_CRL_MLDSA
+#endif
+
 /* Guard on the union of the caller test-body guards so this helper is only
  * compiled when at least one caller references it (avoids -Wunused-function
  * under -Werror). */
 #if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && \
     !defined(NO_ASN) && \
-    ((defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_PEM_TO_DER) && \
-      !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_ASN1)) || \
+    (defined(TEST_SIGN_CRL_MLDSA) || \
      (defined(WOLFSSL_HAVE_SLHDSA) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)) || \
      (defined(HAVE_ED25519) && defined(HAVE_ED25519_SIGN)) || \
      (defined(HAVE_ED448) && defined(HAVE_ED448_SIGN)))
@@ -33866,10 +33873,7 @@ static int test_wc_SignCRL_mldsa(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_ASN) && defined(WOLFSSL_HAVE_MLDSA) && \
-    defined(TEST_MLDSA_HAVE_IMPL) && \
-    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
-    !defined(WOLFSSL_MLDSA_NO_ASN1)
+    !defined(NO_ASN) && defined(TEST_SIGN_CRL_MLDSA)
     static const struct {
         const char* certDer;
         const char* keyPem;
