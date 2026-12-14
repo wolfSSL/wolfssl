@@ -17369,11 +17369,13 @@ int test_tls13_cert_context_mismatch_alert(void)
       ((defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256) || \
        (defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448))))
 /* Send a ClientHello whose only key share, for group, has its last setSz bytes
- * replaced by val and is presented as one for asGroup. With preGen the server
- * has its key share before the ClientHello arrives. The server must fail with
- * err and send a fatal illegal_parameter alert in place of the ServerHello. */
-static int test_tls13_bad_client_share(int preGen, word16 group, word16 asGroup,
-    word16 shareSz, int setSz, byte val, int err)
+ * replaced by val, or by pt when not NULL, and is presented as one for asGroup.
+ * With preGen the server has its key share before the ClientHello arrives. The
+ * server must fail with err and send a fatal illegal_parameter alert in place
+ * of the ServerHello. */
+static int test_tls13_bad_client_share_ex(int preGen, word16 group,
+    word16 asGroup, word16 shareSz, int setSz, byte val, const byte* pt,
+    int err)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -17415,8 +17417,14 @@ static int test_tls13_bad_client_share(int preGen, word16 group, word16 asGroup,
     if (EXPECT_SUCCESS()) {
         c16toa(asGroup, test_ctx.s_buff + off);
         c16toa(asGroup, test_ctx.s_buff + listOff + 2 * OPAQUE16_LEN);
-        XMEMSET(test_ctx.s_buff + off + sizeof(hdr) + shareSz - setSz, val,
-            (size_t)setSz);
+        if (pt != NULL) {
+            XMEMCPY(test_ctx.s_buff + off + sizeof(hdr) + shareSz - setSz, pt,
+                (size_t)setSz);
+        }
+        else {
+            XMEMSET(test_ctx.s_buff + off + sizeof(hdr) + shareSz - setSz, val,
+                (size_t)setSz);
+        }
     }
 
     if (preGen) {
@@ -17442,6 +17450,13 @@ static int test_tls13_bad_client_share(int preGen, word16 group, word16 asGroup,
 
     return EXPECT_RESULT();
 }
+
+static int test_tls13_bad_client_share(int preGen, word16 group, word16 asGroup,
+    word16 shareSz, int setSz, byte val, int err)
+{
+    return test_tls13_bad_client_share_ex(preGen, group, asGroup, shareSz,
+        setSz, val, NULL, err);
+}
 #endif
 
 /* RFC 8446 Section 4.2.8: an invalid key_exchange value in the ClientHello must
@@ -17451,6 +17466,17 @@ int test_tls13_bad_client_key_share_alert(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_SUPPORTED_CURVES)
+#if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256 && !defined(HAVE_FIPS)
+    /* Points of order 8, which give an all zero shared secret. */
+    static const byte order8[2][32] = {
+        { 0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae, 0x16, 0x56, 0xe3,
+          0xfa, 0xf1, 0x9f, 0xc4, 0x6a, 0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32,
+          0xb1, 0xfd, 0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x00 },
+        { 0x5f, 0x9c, 0x95, 0xbc, 0xa3, 0x50, 0x8c, 0x24, 0xb1, 0xd0, 0xb1,
+          0x55, 0x9c, 0x83, 0xef, 0x5b, 0x04, 0x44, 0x5c, 0xc4, 0x58, 0x1c,
+          0x8e, 0x86, 0xd8, 0x22, 0x4e, 0xdd, 0xd0, 0x9f, 0x11, 0x57 }
+    };
+#endif
     int preGen;
 
     for (preGen = 0; preGen < 2 && !EXPECT_FAIL(); preGen++) {
@@ -17475,6 +17501,12 @@ int test_tls13_bad_client_key_share_alert(void)
 #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256 && !defined(HAVE_FIPS)
         ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_ECC_X25519,
             WOLFSSL_ECC_X25519, 32, 32, 0x00,
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_bad_client_share_ex(preGen, WOLFSSL_ECC_X25519,
+            WOLFSSL_ECC_X25519, 32, 32, 0x00, order8[0],
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_bad_client_share_ex(preGen, WOLFSSL_ECC_X25519,
+            WOLFSSL_ECC_X25519, 32, 32, 0x00, order8[1],
             WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
 #endif
 #if defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448 && !defined(HAVE_FIPS)

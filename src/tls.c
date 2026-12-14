@@ -12845,6 +12845,19 @@ static int TLSX_KeyShare_CheckPeerEcc(WOLFSSL* ssl,
 }
 #endif
 
+#ifdef HAVE_CURVE25519
+/* The points of order 8. wc_curve25519_check_public() lets them through, but
+ * any private key gives an all zero shared secret with them. */
+static const byte x25519Order8[2][CURVE25519_KEYSIZE] = {
+    { 0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae, 0x16, 0x56, 0xe3, 0xfa,
+      0xf1, 0x9f, 0xc4, 0x6a, 0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd,
+      0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x00 },
+    { 0x5f, 0x9c, 0x95, 0xbc, 0xa3, 0x50, 0x8c, 0x24, 0xb1, 0xd0, 0xb1, 0x55,
+      0x9c, 0x83, 0xef, 0x5b, 0x04, 0x44, 0x5c, 0xc4, 0x58, 0x1c, 0x8e, 0x86,
+      0xd8, 0x22, 0x4e, 0xdd, 0xd0, 0x9f, 0x11, 0x57 }
+};
+#endif
+
 /* Validate the client's key share before the ServerHello is sent. After it the
  * client takes protected alerts only and there are no keys to send one with.
  *
@@ -12880,7 +12893,9 @@ static int TLSX_KeyShare_CheckPeerKey(WOLFSSL* ssl,
         pub = MaskCurve25519PeerKey(pub, clientKSE->keLen, maskedPub);
 #endif
         if (wc_curve25519_check_public(pub, clientKSE->keLen,
-                                                  EC25519_LITTLE_ENDIAN) != 0) {
+                                                EC25519_LITTLE_ENDIAN) != 0 ||
+                XMEMCMP(pub, x25519Order8[0], CURVE25519_KEYSIZE) == 0 ||
+                XMEMCMP(pub, x25519Order8[1], CURVE25519_KEYSIZE) == 0) {
             ret = ECC_PEERKEY_ERROR;
         }
 #endif
