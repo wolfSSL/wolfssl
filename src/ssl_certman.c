@@ -1524,7 +1524,7 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             ret = BUFFER_E;
         }
         /* Make a new signer. */
-        if ((ret == 0) && ((signer = MakeSigner(cm->heap)) == NULL)) {
+        if ((ret == 0) && ((signer = wc_local_MakeSigner(cm->heap)) == NULL)) {
             ret = MEMORY_E;
         }
 
@@ -1606,7 +1606,7 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
 
         if ((ret != 0) && (signer != NULL)) {
             /* Dispose of allocated signer. */
-            FreeSigner(signer, cm->heap);
+            wc_local_FreeSigner(signer, cm->heap);
         }
     }
 
@@ -4126,7 +4126,7 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
 #endif
 
     if (AlreadySigner(cm, subjectHash)) {
-        FreeSigner(s, cm->heap);
+        wc_local_FreeSigner(s, cm->heap);
         return 0;
     }
 
@@ -4349,12 +4349,12 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     }
     else if (ret == 0) {
         /* take over signer parts */
-        signer = MakeSigner(cm->heap);
+        signer = wc_local_MakeSigner(cm->heap);
         if (!signer)
             ret = MEMORY_ERROR;
     }
     if (ret == 0 && signer != NULL) {
-        ret = FillSigner(signer, cert, type, der);
+        ret = wc_local_FillSigner(signer, cert, type, der);
 
         if (ret == 0){
         #ifndef NO_SKID
@@ -4404,7 +4404,7 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     WOLFSSL_MSG("\tFreeing Parsed CA");
     FreeDecodedCert(cert);
     if (ret != 0 && signer != NULL)
-        FreeSigner(signer, cm->heap);
+        wc_local_FreeSigner(signer, cm->heap);
     WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
     WOLFSSL_MSG("\tFreeing der CA");
     FreeDer(pDer);
@@ -4449,7 +4449,7 @@ int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
         if ((current->type == type) &&
             (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0)) {
             *prev = current->next;
-            FreeSigner(current, cm->heap);
+            wc_local_FreeSigner(current, cm->heap);
             ret = WOLFSSL_SUCCESS;
             break;
         }

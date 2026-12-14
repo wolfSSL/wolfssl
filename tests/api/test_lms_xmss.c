@@ -3522,3 +3522,219 @@ int test_wc_XmssKey_make_key_id_dev(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(TEST_XMSS_SW_AVAILABLE) && !defined(WOLFSSL_XMSS_VERIFY_ONLY) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    (defined(TEST_XMSS_H10_AVAILABLE) || (defined(WC_XMSS_SHA256) && \
+    (WOLFSSL_WC_XMSS_MIN_HASH_SIZE <= 256) && \
+    (WOLFSSL_WC_XMSS_MAX_HASH_SIZE >= 256) && \
+    (WOLFSSL_XMSS_MIN_HEIGHT <= 20) && (WOLFSSL_XMSS_MAX_HEIGHT >= 40)))
+typedef struct test_xmss_mem_key {
+    byte*  buf;
+    word32 sz;
+} test_xmss_mem_key;
+
+static enum wc_XmssRc test_xmss_mem_write_key(const byte* priv,
+    word32 privSz, void* context)
+{
+    test_xmss_mem_key* mem = (test_xmss_mem_key*)context;
+
+    if ((mem == NULL) || (mem->buf == NULL) || (privSz != mem->sz))
+        return WC_XMSS_RC_WRITE_FAIL;
+    XMEMCPY(mem->buf, priv, privSz);
+    return WC_XMSS_RC_SAVED_TO_NV_MEMORY;
+}
+
+static enum wc_XmssRc test_xmss_mem_read_key(byte* priv, word32 privSz,
+    void* context)
+{
+    test_xmss_mem_key* mem = (test_xmss_mem_key*)context;
+
+    if ((mem == NULL) || (mem->buf == NULL) || (privSz != mem->sz))
+        return WC_XMSS_RC_READ_FAIL;
+    XMEMCPY(priv, mem->buf, privSz);
+    return WC_XMSS_RC_READ_TO_MEMORY;
+}
+
+static int test_xmss_mem_make_key(XmssKey* key, const char* param,
+    test_xmss_mem_key* mem, WC_RNG* rng)
+{
+    int ret = wc_XmssKey_Init(key, NULL, INVALID_DEVID);
+    if (ret == 0)
+        ret = wc_XmssKey_SetParamStr(key, param);
+    if (ret == 0)
+        ret = wc_XmssKey_SetWriteCb(key, test_xmss_mem_write_key);
+    if (ret == 0)
+        ret = wc_XmssKey_SetReadCb(key, test_xmss_mem_read_key);
+    if (ret == 0)
+        ret = wc_XmssKey_SetContext(key, mem);
+    if (ret == 0)
+        ret = wc_XmssKey_GetPrivLen(key, &mem->sz);
+    if (ret == 0) {
+        mem->buf = (byte*)XMALLOC(mem->sz, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        if (mem->buf == NULL)
+            ret = MEMORY_E;
+    }
+    if (ret == 0)
+        ret = wc_XmssKey_MakeKey(key, rng);
+    return ret;
+}
+#endif
+
+/*
+ * RFC 8391 4.1: a tree of height h has 2^h one-time keys, numbered 0 to
+ * 2^h - 1. The last one must sign and verify; only then is the key
+ * exhausted.
+ */
+int test_wc_XmssKey_sign_last_leaf(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_XMSS_SW_AVAILABLE) && !defined(WOLFSSL_XMSS_VERIFY_ONLY) && \
+    defined(TEST_XMSS_H10_AVAILABLE) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    XmssKey key;
+    WC_RNG rng;
+    test_xmss_mem_key mem;
+    byte msg[4];
+    byte* sig = NULL;
+    word32 sigSz = 0;
+    word32 i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&mem, 0, sizeof(mem));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(test_xmss_mem_make_key(&key, "XMSS-SHA2_10_256", &mem, &rng),
+        0);
+    ExpectIntEQ(wc_XmssKey_GetSigLen(&key, &sigSz), 0);
+    ExpectNotNull(sig = (byte*)XMALLOC(sigSz, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+
+#ifdef WOLFSSL_WC_XMSS_SMALL
+    /* No BDS state to keep in step: start at the last leaf. */
+    i = (1U << 10) - 1U;
+    if (mem.buf != NULL)
+        c32toa(i, mem.buf);
+#else
+    i = 0;
+#endif
+    for (; EXPECT_SUCCESS() && (i < (1U << 10)); i++) {
+        c32toa(i, msg);
+        ExpectIntNE(wc_XmssKey_SigsLeft(&key), 0);
+        ExpectIntEQ(wc_XmssKey_Sign(&key, sig, &sigSz, msg, sizeof(msg)), 0);
+    }
+    /* The signature from the last leaf, index 1023. */
+    if (sig != NULL) {
+        ExpectIntEQ(sig[3], 0xff);
+        ExpectIntEQ(sig[2], 0x03);
+        ExpectIntEQ(wc_XmssKey_Verify(&key, sig, sigSz, msg, sizeof(msg)), 0);
+    }
+    ExpectIntEQ(wc_XmssKey_SigsLeft(&key), 0);
+    if (sig != NULL) {
+        ExpectIntEQ(wc_XmssKey_Sign(&key, sig, &sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(KEY_EXHAUSTED_E));
+    }
+
+    XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_XmssKey_Free(&key);
+    XFREE(mem.buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * XMSS^MT: index 2^h - 1 is the last valid one-time key. With h = 40 the
+ * 5-byte index field cannot hold 2^h, and 2^40 - 1 is the exhausted-key
+ * marker, so that last index stays unusable.
+ */
+int test_wc_XmssKey_mt_last_leaf(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_XMSS_SW_AVAILABLE) && !defined(WOLFSSL_XMSS_VERIFY_ONLY) && \
+    defined(WC_XMSS_SHA256) && (WOLFSSL_WC_XMSS_MIN_HASH_SIZE <= 256) && \
+    (WOLFSSL_WC_XMSS_MAX_HASH_SIZE >= 256) && \
+    (WOLFSSL_XMSS_MIN_HEIGHT <= 20) && (WOLFSSL_XMSS_MAX_HEIGHT >= 40) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    XmssKey key;
+    WC_RNG rng;
+    test_xmss_mem_key mem;
+    byte msg[] = "last leaf";
+    byte* sig = NULL;
+    word32 sigSz = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    /* h = 20, 3-byte index. */
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&mem, 0, sizeof(mem));
+    ExpectIntEQ(test_xmss_mem_make_key(&key, "XMSSMT-SHA2_20/4_256", &mem,
+        &rng), 0);
+    ExpectIntEQ(wc_XmssKey_GetSigLen(&key, &sigSz), 0);
+    ExpectNotNull(sig = (byte*)XMALLOC(sigSz, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    if (mem.buf != NULL) {
+        mem.buf[0] = 0x0f;
+        mem.buf[1] = 0xff;
+        mem.buf[2] = 0xff;
+    }
+    ExpectIntNE(wc_XmssKey_SigsLeft(&key), 0);
+    if (sig != NULL) {
+        ExpectIntEQ(wc_XmssKey_Sign(&key, sig, &sigSz, msg, sizeof(msg)), 0);
+    #ifdef WOLFSSL_WC_XMSS_SMALL
+        /* Only the small build has no BDS state to keep in step with the
+         * index written above. */
+        ExpectIntEQ(wc_XmssKey_Verify(&key, sig, sigSz, msg, sizeof(msg)), 0);
+    #endif
+    }
+    ExpectIntEQ(wc_XmssKey_SigsLeft(&key), 0);
+    if (sig != NULL) {
+        ExpectIntEQ(wc_XmssKey_Sign(&key, sig, &sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(KEY_EXHAUSTED_E));
+    }
+    XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    sig = NULL;
+    wc_XmssKey_Free(&key);
+    XFREE(mem.buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    /* h = 40, 5-byte index. */
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&mem, 0, sizeof(mem));
+    ExpectIntEQ(test_xmss_mem_make_key(&key, "XMSSMT-SHA2_40/8_256", &mem,
+        &rng), 0);
+    if (mem.buf != NULL) {
+        XMEMSET(mem.buf, 0xff, 5);
+        mem.buf[4] = 0xfe;
+    }
+    ExpectIntNE(wc_XmssKey_SigsLeft(&key), 0);
+    if (mem.buf != NULL) {
+        mem.buf[4] = 0xff;
+    }
+    ExpectIntEQ(wc_XmssKey_SigsLeft(&key), 0);
+    wc_XmssKey_Free(&key);
+    XFREE(mem.buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+#if WOLFSSL_XMSS_MAX_HEIGHT >= 60
+    /* h = 60, 8-byte index. */
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&mem, 0, sizeof(mem));
+    ExpectIntEQ(test_xmss_mem_make_key(&key, "XMSSMT-SHA2_60/12_256", &mem,
+        &rng), 0);
+    if (mem.buf != NULL) {
+        XMEMSET(mem.buf, 0xff, 8);
+        mem.buf[0] = 0x0f;
+    }
+    ExpectIntNE(wc_XmssKey_SigsLeft(&key), 0);
+    if (mem.buf != NULL) {
+        XMEMSET(mem.buf, 0, 8);
+        mem.buf[0] = 0x10;
+    }
+    ExpectIntEQ(wc_XmssKey_SigsLeft(&key), 0);
+    wc_XmssKey_Free(&key);
+    XFREE(mem.buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}

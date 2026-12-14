@@ -4461,12 +4461,17 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
                     if (copyLen > 0) {
                         for (j = 0; j < key->dataLen; j++) {
                             byte inRange = ctMaskGTE((int)j, start);
+                            /* Set when out[i] is kept: j < start or
+                             * j >= end.  Computed directly, not as the
+                             * complement of the copy condition, so that the
+                             * prior out[i] only enters the result when it is
+                             * the value kept. */
+                            byte keep = (byte)(ctMaskLT((int)j, start) |
+                                               ctMaskGTE((int)j, end));
 
                             /* out[i] = key->data[j] when start <= j < end,
                              * else unchanged. */
-                            out[i] = ctMaskSel(
-                                (byte)(inRange & ctMaskLT((int)j, end)),
-                                key->data[j], out[i]);
+                            out[i] = ctMaskSel(keep, out[i], key->data[j]);
                             /* Next output byte, stopping on the last one. */
                             i += (word32)(inRange &
                                           ctMaskLT((int)j, end - 1) & 1);

@@ -1029,7 +1029,7 @@ static void wb_make_signature_cb(void)
             CTC_SHAwRSA,
 #endif
             ED25519_TYPE /* neither RSA_TYPE nor ECC_TYPE */,
-            wb_stub_sign_cb, NULL, NULL, NULL);
+            wb_stub_sign_cb, NULL, NULL, NULL, INVALID_DEVID);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
             ":30781 both true (unsupported keyType)");
 
@@ -1043,7 +1043,7 @@ static void wb_make_signature_cb(void)
 #else
             CTC_SHAwRSA,
 #endif
-            RSA_TYPE, wb_stub_sign_cb, NULL, NULL, NULL);
+            RSA_TYPE, wb_stub_sign_cb, NULL, NULL, NULL, INVALID_DEVID);
     WB_CHECK(ret == 4, ":30781 1st operand false (RSA_TYPE, full flow via stub cb)");
 #endif
 
@@ -1052,7 +1052,8 @@ static void wb_make_signature_cb(void)
      * against the "both true" case (2nd operand flips). */
     XMEMSET(&certSignCtx, 0, sizeof(certSignCtx));
     ret = MakeSignatureCb(&certSignCtx, tbs, sizeof(tbs), sig, sizeof(sig),
-            CTC_SHA256wECDSA, ECC_TYPE, wb_stub_sign_cb, NULL, NULL, NULL);
+            CTC_SHA256wECDSA, ECC_TYPE, wb_stub_sign_cb, NULL, NULL, NULL,
+            INVALID_DEVID);
     WB_CHECK(ret == 4, ":30781 2nd operand false (ECC_TYPE, full flow via stub cb)");
 #endif
 }

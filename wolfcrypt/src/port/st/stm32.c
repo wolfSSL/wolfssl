@@ -4345,10 +4345,6 @@ int wc_Stm32_Aes_Init(Aes* aes, CRYP_HandleTypeDef* hcryp, int useSaes)
 {
     int ret;
     word32 keySize;
-#ifdef STM32_HW_CLOCK_AUTO
-    /* enable the peripheral clock */
-    __HAL_RCC_CRYP_CLK_ENABLE();
-#endif
 
     ret = wc_AesGetKeySize(aes, &keySize);
     if (ret != 0)
@@ -4410,6 +4406,16 @@ int wc_Stm32_Aes_Init(Aes* aes, CRYP_HandleTypeDef* hcryp, int useSaes)
 #endif
 
     return 0;
+}
+
+/* The CRYP clock is shared by every task: switch it only while holding the
+ * crypt HW mutex. */
+void wc_Stm32_Aes_ClockOn(void)
+{
+#ifdef STM32_HW_CLOCK_AUTO
+    /* enable the peripheral clock */
+    __HAL_RCC_CRYP_CLK_ENABLE();
+#endif
 }
 
 void wc_Stm32_Aes_Cleanup(void)
@@ -4476,6 +4482,10 @@ int wc_Stm32_Aes_Init(Aes* aes, CRYP_InitTypeDef* cryptInit,
     cryptInit->CRYP_DataType = CRYP_DataType_8b;
 
     return 0;
+}
+
+void wc_Stm32_Aes_ClockOn(void)
+{
 }
 
 void wc_Stm32_Aes_Cleanup(void)
@@ -4559,11 +4569,9 @@ static int Stm32Cube_AesEcb(struct Aes* aes, byte* out, const byte* in,
 
     ret = wolfSSL_CryptHwMutexLock();
     if (ret != 0) {
-        /* wc_Stm32_Aes_Init enabled the CRYP clock (STM32_HW_CLOCK_AUTO);
-         * release it before bailing out. */
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
+    wc_Stm32_Aes_ClockOn();
 
 #if defined(STM32_HAL_V2)
     hcryp.Init.Algorithm = CRYP_AES_ECB;
@@ -4574,8 +4582,8 @@ static int Stm32Cube_AesEcb(struct Aes* aes, byte* out, const byte* in,
     hcryp.Init.KeyWriteFlag  = CRYP_KEY_WRITE_ENABLE;
 #endif
     if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
         return WC_HW_E;
     }
 
@@ -4607,8 +4615,8 @@ static int Stm32Cube_AesEcb(struct Aes* aes, byte* out, const byte* in,
     }
 
     HAL_CRYP_DeInit(&hcryp);
-    wolfSSL_CryptHwMutexUnLock();
     wc_Stm32_Aes_Cleanup();
+    wolfSSL_CryptHwMutexUnLock();
     return ret;
 }
 #endif /* HAVE_AES_ECB || WOLFSSL_AES_DIRECT || WOLF_CRYPTO_CB_ONLY_AES */

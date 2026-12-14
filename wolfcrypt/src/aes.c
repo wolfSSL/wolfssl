@@ -591,6 +591,7 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         ret = wolfSSL_CryptHwMutexLock();
         if (ret != 0)
             return ret;
+        wc_Stm32_Aes_ClockOn();
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_ECB;
@@ -651,8 +652,8 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
     #endif /* WOLFSSL_STM32_CUBEMX */
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     #endif /* !WOLFSSL_STM32_BARE */
@@ -690,6 +691,7 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         ret = wolfSSL_CryptHwMutexLock();
         if (ret != 0)
             return ret;
+        wc_Stm32_Aes_ClockOn();
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_ECB;
@@ -755,8 +757,8 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
     #endif /* WOLFSSL_STM32_CUBEMX */
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     #endif /* !WOLFSSL_STM32_BARE */
@@ -4122,8 +4124,7 @@ WC_ALL_ARGS_NOT_NULL static WARN_UNUSED_RESULT int wc_AesEncrypt(
 
 #if defined(WOLFSSL_IMXRT_DCP)
     if (aes->keylen == 16) {
-        DCPAesEcbEncrypt(aes, outBlock, inBlock, WC_AES_BLOCK_SIZE);
-        return 0;
+        return DCPAesEcbEncrypt(aes, outBlock, inBlock, WC_AES_BLOCK_SIZE);
     }
 #endif
 
@@ -4980,8 +4981,7 @@ WC_ALL_ARGS_NOT_NULL static WARN_UNUSED_RESULT int wc_AesDecrypt(
 #endif
 #if defined(WOLFSSL_IMXRT_DCP)
     if (aes->keylen == 16) {
-        DCPAesEcbDecrypt(aes, outBlock, inBlock, WC_AES_BLOCK_SIZE);
-        return 0;
+        return DCPAesEcbDecrypt(aes, outBlock, inBlock, WC_AES_BLOCK_SIZE);
     }
 #endif
 #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)
@@ -7060,6 +7060,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         if (ret != 0) {
             return ret;
         }
+        wc_Stm32_Aes_ClockOn();
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_CBC;
@@ -7094,8 +7095,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         HAL_CRYP_DeInit(&hcryp);
 
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -7134,6 +7135,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         if (ret != 0) {
             return ret;
         }
+        wc_Stm32_Aes_ClockOn();
 
         /* if input and output same will overwrite input iv */
         XMEMCPY(aes->tmp, in + sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
@@ -7171,8 +7173,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         XMEMCPY(aes->reg, aes->tmp, WC_AES_BLOCK_SIZE);
 
         HAL_CRYP_DeInit(&hcryp);
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -7245,8 +7247,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -7329,8 +7331,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -8456,6 +8458,7 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
             if (ret != 0) {
                 return ret;
             }
+            wc_Stm32_Aes_ClockOn();
 
         #if defined(STM32_HAL_V2)
             hcryp.Init.Algorithm  = CRYP_AES_CTR;
@@ -8529,8 +8532,8 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
             CRYP_Cmd(DISABLE);
         #endif /* WOLFSSL_STM32_CUBEMX */
 
-            wolfSSL_CryptHwMutexUnLock();
             wc_Stm32_Aes_Cleanup();
+            wolfSSL_CryptHwMutexUnLock();
             return ret;
         #endif /* !WOLFSSL_STM32_BARE */
         }
@@ -12401,7 +12404,6 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
     ret = wc_AesGcmAuthPad_STM32(aes, authIn, authInSz, authPadSz,
         authhdr, (word32)sizeof(authhdr), &authInPadded, &wasAlloc);
     if (ret != 0) {
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
 
@@ -12428,9 +12430,9 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
         if (wasAlloc) {
             XFREE(authInPadded, aes->heap, DYNAMIC_TYPE_TMP_BUFFER);
         }
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
+    wc_Stm32_Aes_ClockOn();
 
 #ifdef WOLFSSL_STM32_CUBEMX
     hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)ctr;
@@ -12545,8 +12547,8 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
     if (status != SUCCESS)
         ret = AES_GCM_AUTH_E;
 #endif /* WOLFSSL_STM32_CUBEMX */
-    wolfSSL_CryptHwMutexUnLock();
     wc_Stm32_Aes_Cleanup();
+    wolfSSL_CryptHwMutexUnLock();
 
     if (ret == 0) {
         /* return authTag */
@@ -13298,7 +13300,6 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     ret = wc_AesGcmAuthPad_STM32(aes, authIn, authInSz, authPadSz,
         authhdr, (word32)sizeof(authhdr), &authInPadded, &wasAlloc);
     if (ret != 0) {
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
 
@@ -13310,9 +13311,9 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
         if (wasAlloc) {
             XFREE(authInPadded, aes->heap, DYNAMIC_TYPE_TMP_BUFFER);
         }
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
+    wc_Stm32_Aes_ClockOn();
 
 #ifdef WOLFSSL_STM32_CUBEMX
     hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)ctr;
@@ -13435,13 +13436,12 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     if (tagComputed == 0)
         XMEMCPY(tag, partialBlock, authTagSz);
 #endif /* WOLFSSL_STM32_CUBEMX */
-    wolfSSL_CryptHwMutexUnLock();
     wc_Stm32_Aes_Cleanup();
+    wolfSSL_CryptHwMutexUnLock();
 
     if (ret == 0 && tagComputed) {
-        /* E(K, J0) only after the HAL GCM run: the single-block AES call does
-         * its own init/cleanup, which gates the AES clock under
-         * STM32_HW_CLOCK_AUTO */
+        /* E(K, J0) only after the HAL GCM run: the single-block AES call
+         * takes the crypt HW mutex itself */
         ret = wc_AesEncrypt(aes, (byte*)ctrInit, (byte*)partialBlock);
         if (ret == 0) {
             xorbuf(tag, partialBlock, sizeof(tag));
@@ -13493,6 +13493,9 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
     ALIGN16 byte Tprime[WC_AES_BLOCK_SIZE];
     ALIGN16 byte EKY0[WC_AES_BLOCK_SIZE];
     volatile sword32 res;
+#ifdef WC_AES_HAVE_PREFETCH_ARG
+    int did_prefetches = 0;
+#endif
 #ifndef WC_AES_GCM_DEC_AUTH_EARLY
     byte mask;
     word32 i;
@@ -13525,7 +13528,7 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
 
     /* Calc the authTag again using received auth data and the cipher text */
     GHASH(&aes->gcm, authIn, authInSz, in, sz, Tprime, sizeof(Tprime));
-    ret = wc_AesEncrypt(aes, counter, EKY0);
+    ret = AesEncrypt_preFetchOpt(aes, counter, EKY0, &did_prefetches);
     if (ret != 0)
         goto error;
     xorbuf(Tprime, EKY0, sizeof(Tprime));
@@ -13584,7 +13587,8 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
         while (blocks--) {
             IncrementGcmCounter(counter);
         #if !defined(WOLFSSL_PIC32MZ_CRYPT)
-            ret = wc_AesEncrypt(aes, counter, scratch);
+            ret = AesEncrypt_preFetchOpt(aes, counter, scratch,
+                                            &did_prefetches);
             if (ret != 0)
                 goto error;
             xorbufout(p, scratch, c, WC_AES_BLOCK_SIZE);
@@ -13596,7 +13600,7 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
 
     if (partial != 0) {
         IncrementGcmCounter(counter);
-        ret = wc_AesEncrypt(aes, counter, scratch);
+        ret = AesEncrypt_preFetchOpt(aes, counter, scratch, &did_prefetches);
         if (ret != 0)
             goto error;
         xorbuf(scratch, c, partial);
@@ -14144,6 +14148,9 @@ static WARN_UNUSED_RESULT int AesGcmCryptUpdate_C(
     word32 blocks;
     word32 partial;
     int ret;
+#ifdef WC_AES_HAVE_PREFETCH_ARG
+    int did_prefetches = 0;
+#endif
 
     /* Check if previous encrypted block was not used up. */
     if (aes->over > 0) {
@@ -14198,7 +14205,8 @@ static WARN_UNUSED_RESULT int AesGcmCryptUpdate_C(
         while (blocks--) {
             IncrementGcmCounter(AES_COUNTER(aes));
             /* Encrypt counter into a buffer. */
-            ret = wc_AesEncrypt(aes, AES_COUNTER(aes), scratch);
+            ret = AesEncrypt_preFetchOpt(aes, AES_COUNTER(aes), scratch,
+                                            &did_prefetches);
             if (ret != 0) {
                 ForceZero(scratch, sizeof(scratch));
                 goto error;
@@ -14216,7 +14224,8 @@ static WARN_UNUSED_RESULT int AesGcmCryptUpdate_C(
         /* Generate an extra block and use up as much as needed. */
         IncrementGcmCounter(AES_COUNTER(aes));
         /* Encrypt counter into cache. */
-        ret = wc_AesEncrypt(aes, AES_COUNTER(aes), AES_LASTBLOCK(aes));
+        ret = AesEncrypt_preFetchOpt(aes, AES_COUNTER(aes), AES_LASTBLOCK(aes),
+                                        &did_prefetches);
         if (ret != 0)
             goto error;
         /* XOR plain text into encrypted counter into cipher text buffer. */
@@ -23277,6 +23286,9 @@ static WARN_UNUSED_RESULT int AesGcmSivCtr(Aes* enc, const byte* tag,
     byte ks[WC_AES_BLOCK_SIZE];
     word32 c;
     int ret = 0;
+#ifdef WC_AES_HAVE_PREFETCH_ARG
+    int did_prefetches = 0;
+#endif
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     /* ks holds the AES-CTR keystream block; register from the top (single
@@ -23314,7 +23326,7 @@ static WARN_UNUSED_RESULT int AesGcmSivCtr(Aes* enc, const byte* tag,
         word32 n = (sz < WC_AES_BLOCK_SIZE) ? sz : (word32)WC_AES_BLOCK_SIZE;
         word32 i;
 
-        ret = wc_AesEncrypt(enc, ctrBlock, ks);
+        ret = AesEncrypt_preFetchOpt(enc, ctrBlock, ks, &did_prefetches);
         if (ret != 0)
             break;
         for (i = 0; i < n; i++) {

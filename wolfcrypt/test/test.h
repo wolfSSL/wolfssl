@@ -108,8 +108,10 @@ int wolf_test_task(void);
 
 wc_static_assert(-(long)MIN_CODE_E < 0x7ffL);
 
+#define WC_TEST_RET_ENC_LINENUM_BITS 18L
+
 #define WC_TEST_RET_ENC(line, i, tag)                           \
-        ((wc_test_ret_t)(-((wc_test_ret_t)(line) + ((wc_test_ret_t)((word32)(i) & 0x7ffL) * 100000L) + ((wc_test_ret_t)(tag) << 29L))))
+        ((wc_test_ret_t)(-((wc_test_ret_t)(line) + ((wc_test_ret_t)((word32)(i) & 0x7ffL) << WC_TEST_RET_ENC_LINENUM_BITS) + ((wc_test_ret_t)(tag) << 29L))))
 
 #ifndef WC_TEST_RET_LN
 #define WC_TEST_RET_LN __LINE__
@@ -136,10 +138,10 @@ wc_static_assert(-(long)MIN_CODE_E < 0x7ffL);
 #define WC_TEST_RET_DEC_TAG(x) ((-(x)) >> 29L)
 
 /* decode line number */
-#define WC_TEST_RET_DEC_LN(x) ((int)(((-(x)) & ~(3L << 29L)) % 100000L))
+#define WC_TEST_RET_DEC_LN(x) ((int)(((-(x)) & ~(3L << 29L)) & ((1L << WC_TEST_RET_ENC_LINENUM_BITS) - 1L)))
 
 /* decode integer or errno */
-#define WC_TEST_RET_DEC_I(x) ((int)((((-(x)) & ~(3L << 29L)) / 100000L)))
+#define WC_TEST_RET_DEC_I(x) ((int)((((-(x)) & ~(3L << 29L)) >> WC_TEST_RET_ENC_LINENUM_BITS)))
 
 /* decode error code */
 #define WC_TEST_RET_DEC_EC(x) ((int)(-WC_TEST_RET_DEC_I(x)))
@@ -406,19 +408,14 @@ extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  falcon_test(void);
 #endif
 #if defined(WOLFSSL_HAVE_XMSS)
-    #if !defined(WOLFSSL_SMALL_STACK) && WOLFSSL_XMSS_MIN_HEIGHT <= 10
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  xmss_test_verify_only(void);
-    #endif
     #if !defined(WOLFSSL_XMSS_VERIFY_ONLY)
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  xmss_test(void);
     #endif
 #endif
 #if defined(WOLFSSL_HAVE_LMS)
-    #if !defined(WOLFSSL_SMALL_STACK)
-        #if (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_verify_only(void);
-        #endif
-    #endif
+    extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_kat(void);
     #if !defined(WOLFSSL_LMS_VERIFY_ONLY)
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test(void);
     #endif

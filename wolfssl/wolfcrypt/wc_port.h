@@ -1061,12 +1061,13 @@ WOLFSSL_LOCAL void wolfSSL_RefWithMutexDec_IfEquals(wolfSSL_RefWithMutex* ref,
 
 
 /* Enable crypt HW mutex for Freescale MMCAU, PIC32MZ, STM32, MAX3266X,
- * RTL8735B, NXP CASPER or NXP HashCrypt */
+ * RTL8735B, NXP CASPER, NXP HashCrypt or NXP CSEc */
 #if defined(FREESCALE_MMCAU) || defined(WOLFSSL_MICROCHIP_PIC32MZ) || \
     defined(STM32_CRYPTO) || defined(STM32_HASH) || defined(STM32_RNG) || \
     defined(WOLFSSL_MAX3266X) || defined(WOLFSSL_MAX3266X_OLD) || \
     defined(WOLFSSL_RTL8735B_HUK) || defined(WOLFSSL_SEC_QORIQ) || \
-    defined(WOLFSSL_NXP_CASPER) || defined(WOLFSSL_NXP_HASHCRYPT)
+    defined(WOLFSSL_NXP_CASPER) || defined(WOLFSSL_NXP_HASHCRYPT) || \
+    defined(WOLFSSL_NXP_CSEC)
     #ifndef WOLFSSL_CRYPT_HW_MUTEX
         #define WOLFSSL_CRYPT_HW_MUTEX  1
     #endif
@@ -1076,9 +1077,10 @@ WOLFSSL_LOCAL void wolfSSL_RefWithMutexDec_IfEquals(wolfSSL_RefWithMutex* ref,
     #define WOLFSSL_CRYPT_HW_MUTEX  0
 #endif
 
-#if (defined(WOLFSSL_NXP_CASPER) || defined(WOLFSSL_NXP_HASHCRYPT)) && \
+#if (defined(WOLFSSL_NXP_CASPER) || defined(WOLFSSL_NXP_HASHCRYPT) || \
+     defined(WOLFSSL_NXP_CSEC)) && \
     !defined(SINGLE_THREADED) && (WOLFSSL_CRYPT_HW_MUTEX == 0)
-    #error "NXP CASPER/HashCrypt require WOLFSSL_CRYPT_HW_MUTEX unless SINGLE_THREADED"
+    #error "NXP CASPER/HashCrypt/CSEc require WOLFSSL_CRYPT_HW_MUTEX unless SINGLE_THREADED"
 #endif
 
 #if WOLFSSL_CRYPT_HW_MUTEX
@@ -1658,6 +1660,9 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
 #ifndef XVSNPRINTF
     #define XVSNPRINTF vsnprintf
 #endif
+#ifndef XVSPRINTF
+    #define XVSPRINTF  vsprintf
+#endif
 #ifndef XFPUTS
     #define XFPUTS     fputs
 #endif
@@ -1688,14 +1693,24 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
 /* MIN/MAX MACRO SECTION */
 /* Windows API defines its own min() macro. */
 #if defined(USE_WINDOWS_API)
-    #if defined(min) || defined(WOLFSSL_MYSQL_COMPATIBLE)
-        #undef  WOLFSSL_HAVE_MIN
-        #define WOLFSSL_HAVE_MIN
-    #endif /* min */
-    #if defined(max) || defined(WOLFSSL_MYSQL_COMPATIBLE)
-        #undef  WOLFSSL_HAVE_MAX
-        #define WOLFSSL_HAVE_MAX
-    #endif /* max */
+    /* Windows min/max are not CT and reevaluate arguments -- mask them out for
+     * the library, unless explicitly requested to keep.
+     * WC_USE_WINDOWS_NATIVE_MINMAX also allows user-supplied min/max. */
+    #if defined(BUILDING_WOLFSSL) && !defined(WC_USE_WINDOWS_NATIVE_MINMAX)
+        #undef min
+        #undef WOLFSSL_HAVE_MIN
+        #undef max
+        #undef WOLFSSL_HAVE_MAX
+    #else
+        #if defined(min) || defined(WOLFSSL_MYSQL_COMPATIBLE)
+            #undef  WOLFSSL_HAVE_MIN
+            #define WOLFSSL_HAVE_MIN
+        #endif /* min */
+        #if defined(max) || defined(WOLFSSL_MYSQL_COMPATIBLE)
+            #undef  WOLFSSL_HAVE_MAX
+            #define WOLFSSL_HAVE_MAX
+        #endif /* max */
+    #endif
 #endif /* USE_WINDOWS_API */
 
 #ifdef __QNXNTO__

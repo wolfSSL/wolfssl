@@ -96,6 +96,13 @@ void wc_HmacFree(Hmac* hmac)
  * allowFlag (the TLS PRF, HKDF, PBKDF2) then use wc_HmacUpdate() and
  * wc_HmacFinal() from this file, so the key has to be set on the same
  * backend. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,0,0)
+  #define wc_HmacSetKey_ex_Software(hmac, type, key, length, allowFlag) \
+    wc_HmacSetKey_Software(hmac, type, key, length)
+  #if FIPS_VERSION3_LT(6,0,0)
+  static
+  #endif
+#endif
 int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
                      int allowFlag)
 {

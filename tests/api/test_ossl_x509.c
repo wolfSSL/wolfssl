@@ -2185,11 +2185,12 @@ int test_wolfssl_local_IsValidFQDN(void) {
     return EXPECT_RESULT();
 }
 
-/* Verify that MatchDomainName() refuses to expand wildcards across IDNA
- * A-labels (xn-- prefix) per RFC 6125 sec. 6.4.3 / RFC 9525 sec. 6.3.
+/* Verify that wolfssl_local_MatchDomainName() refuses to expand wildcards
+ * across IDNA A-labels (xn-- prefix) per RFC 6125 sec. 6.4.3 / RFC 9525 sec.
+ * 6.3.
  *
- * MatchDomainName() is exposed for testing via the visibility mechanism
- * declared in wolfssl/internal.h. */
+ * wolfssl_local_MatchDomainName() is exposed for testing via the visibility
+ * mechanism declared in wolfssl/internal.h. */
 int test_wolfSSL_MatchDomainName_idn(void)
 {
     EXPECT_DECLS;
@@ -2255,15 +2256,15 @@ int test_wolfSSL_MatchDomainName_idn(void)
     size_t i;
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        int got = MatchDomainName(
+        int got = wolfssl_local_MatchDomainName(
                     cases[i].pattern, (int)XSTRLEN(cases[i].pattern),
                     cases[i].host,    (word32)XSTRLEN(cases[i].host),
                     cases[i].flags);
         ExpectIntEQ(got, cases[i].expected);
         if (! EXPECT_SUCCESS()) {
             fprintf(stderr,
-                "MatchDomainName(\"%s\", \"%s\", flags=0x%x) = %d, "
-                "expected %d (%s)\n",
+                "wolfssl_local_MatchDomainName(\"%s\", \"%s\", flags=0x%x) = "
+                "%d, expected %d (%s)\n",
                 cases[i].pattern, cases[i].host, cases[i].flags,
                 got, cases[i].expected, cases[i].note);
             break;
@@ -2340,14 +2341,14 @@ int test_wolfSSL_X509_check_host_embedded_nul_san(void)
     return EXPECT_RESULT();
 }
 
-/* Verify that MatchDomainName() enforces RFC 6125 sec. 6.4.3 / RFC 9525
- * sec. 6.3 and CA/Browser Forum BR sec. 3.2.2.6 wildcard placement rules:
- * a wildcard is confined to the left-most label, and a bare wildcard label
- * ("*") requires at least two further labels.  Regression test for the
+/* Verify that wolfssl_local_MatchDomainName() enforces RFC 6125 sec. 6.4.3 /
+ * RFC 9525 sec. 6.3 and CA/Browser Forum BR sec. 3.2.2.6 wildcard placement
+ * rules: a wildcard is confined to the left-most label, and a bare wildcard
+ * label ("*") requires at least two further labels.  Regression test for the
  * x509-limbo findings that "*", "*.com" and "foo.*.example.com" were matched.
  *
- * MatchDomainName() is exposed for testing via the visibility mechanism
- * declared in wolfssl/internal.h. */
+ * wolfssl_local_MatchDomainName() is exposed for testing via the visibility
+ * mechanism declared in wolfssl/internal.h. */
 int test_wolfSSL_MatchDomainName_wildcard(void)
 {
     EXPECT_DECLS;
@@ -2454,15 +2455,15 @@ int test_wolfSSL_MatchDomainName_wildcard(void)
     size_t i;
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        int got = MatchDomainName(
+        int got = wolfssl_local_MatchDomainName(
                     cases[i].pattern, (int)XSTRLEN(cases[i].pattern),
                     cases[i].host,    (word32)XSTRLEN(cases[i].host),
                     cases[i].flags);
         ExpectIntEQ(got, cases[i].expected);
         if (! EXPECT_SUCCESS()) {
             fprintf(stderr,
-                "MatchDomainName(\"%s\", \"%s\", flags=0x%x) = %d, "
-                "expected %d (%s)\n",
+                "wolfssl_local_MatchDomainName(\"%s\", \"%s\", flags=0x%x) = "
+                "%d, expected %d (%s)\n",
                 cases[i].pattern, cases[i].host, cases[i].flags,
                 got, cases[i].expected, cases[i].note);
             break;

@@ -59,7 +59,7 @@
  *  17. DecodeCertPolicy() ............................... :21346-:21401
  *  18. DecodeSubjDirAttr() .............................. :21473-:21495
  *  19. DecodeSubjInfoAcc() ..................................... :21570
- *  20. DecodeExtensionType() dispatch .......... :21834,:21871,:21903
+ *  20. wc_local_DecodeExtensionType() dispatch .......... :21834,:21871,:21903
  *  21. DecodeCertExtensions() bad-args ......................... :22164
  *  22. CheckDate() ...................................... :22428-:22440
  *  23. DecodeCertInternal() ............................. :22578-:22812
@@ -1123,6 +1123,150 @@ static void wb_confirm_name_constraints(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS
 #endif
 
 /* ------------------------------------------------------------------------- *
+ * Section 8a: ConfirmSubjectEmails(), the walk over every subject RDN.
+ * ------------------------------------------------------------------------- */
+#ifndef IGNORE_NAME_CONSTRAINTS
+static const byte wbEmailOid[] = {
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x01
+};
+
+/* Write SET { SEQUENCE { OID oid, val } } to out, val being raw bytes. */
+static word32 wb_mk_rdn(byte* out, const byte* oid, byte oidSz,
+        const char* val, byte valSz)
+{
+    word32 i = 0;
+
+    out[i++] = ASN_SET | ASN_CONSTRUCTED;
+    out[i++] = (byte)(4 + oidSz + valSz);
+    out[i++] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+    out[i++] = (byte)(2 + oidSz + valSz);
+    out[i++] = ASN_OBJECT_ID;
+    out[i++] = oidSz;
+    XMEMCPY(out + i, oid, oidSz);
+    i += oidSz;
+    XMEMCPY(out + i, val, valSz);
+    return i + valSz;
+}
+
+static int wb_subject_emails(Signer* signer, const byte* raw, word32 rawSz)
+{
+    DecodedCert cert;
+
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectRaw = raw;
+    cert.subjectRawLen = (int)rawSz;
+    return ConfirmSubjectEmails(signer, &cert);
+}
+
+static void wb_confirm_subject_emails(void)
+{
+    /* pkcs9 contentType: the same length as emailAddress. */
+    static const byte ctOid[] = {
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x03
+    };
+    static const byte cnOid[] = { 0x55, 0x04, 0x03 };
+    static const byte notSet[] = { 0x04, 0x00 };
+    static const byte notSeq[] = { 0x31, 0x02, 0x04, 0x00 };
+    static const byte notOid[] = { 0x31, 0x04, 0x30, 0x02, 0x04, 0x00 };
+    const char* good = "\x16\x0a" "a@good.com";
+    const char* evil = "\x16\x0a" "a@evil.com";
+    const char* other = "\x16\x0b" "a@other.com";
+    Signer signer;
+    DecodedCert cert;
+    byte raw[64];
+    word32 sz;
+
+    XMEMSET(&signer, 0, sizeof(signer));
+    signer.permittedNames = wb_mk_base(NULL, "good.com", 8, ASN_RFC822_TYPE);
+    signer.excludedNames = wb_mk_base(NULL, "evil.com", 8, ASN_RFC822_TYPE);
+
+    WB_NOTE("ConfirmSubjectEmails(): emailAddress OID match");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "permitted emailAddress (both true)");
+    sz = wb_mk_rdn(raw, ctOid, sizeof(ctOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "other OID of the same length (2nd operand false)");
+    sz = wb_mk_rdn(raw, cnOid, sizeof(cnOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "shorter OID (1st operand false)");
+
+    WB_NOTE("ConfirmSubjectEmails(): excluded and permitted subtrees");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0, "excluded email");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), other, 13);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "email outside the permitted subtree");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    sz += wb_mk_rdn(raw + sz, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "excluded email before a permitted one");
+
+    WB_NOTE("ConfirmSubjectEmails(): value tag and length");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 0);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "no value tag (1st operand true)");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 1);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "no value length (2nd operand true)");
+
+    WB_NOTE("ConfirmSubjectEmails(): BIT STRING value");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid),
+            "\x03\x0b\x00" "a@good.com", 13);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "BIT STRING with content (both true)");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), "\x03\x00", 2);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "empty BIT STRING (2nd operand false)");
+
+    WB_NOTE("ConfirmSubjectEmails(): RDN without its SET header");
+    /* raw + 2 skips the SET header wb_mk_rdn() writes. */
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw + 2, sz - 2) == 1,
+            "bare SEQUENCE with a permitted email");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    sz += wb_mk_rdn(raw + sz, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw + 2, sz - 2) == 0,
+            "bare SEQUENCE then a SET with an excluded email");
+
+    WB_NOTE("ConfirmSubjectEmails(): malformed RDNs");
+    WB_CHECK(wb_subject_emails(&signer, notSet, sizeof(notSet)) == 0,
+            "RDN is neither a SET nor a SEQUENCE");
+    WB_CHECK(wb_subject_emails(&signer, notSeq, sizeof(notSeq)) == 0,
+            "attribute is not a SEQUENCE");
+    WB_CHECK(wb_subject_emails(&signer, notOid, sizeof(notOid)) == 0,
+            "attribute type is not an OID");
+
+    WB_NOTE("ConfirmNameConstraints(): subject emails checked");
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectRaw = raw;
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    cert.subjectRawLen = (int)sz;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 0,
+            "excluded rfc822Name subtree, excluded email (all true)");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    cert.subjectRawLen = (int)sz;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 1,
+            "subjectRaw with a permitted email (3rd operand false)");
+    XMEMSET(&signer, 0, sizeof(signer));
+    signer.permittedNames = wb_mk_base(NULL, "good.com", 8, ASN_RFC822_TYPE);
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), other, 13);
+    cert.subjectRawLen = (int)sz;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 0,
+            "permitted rfc822Name subtree only, email outside it");
+    /* No rfc822Name subtree: the subject is not walked at all. */
+    XMEMSET(&signer, 0, sizeof(signer));
+    signer.permittedNames = wb_mk_base(NULL, "good.com", 8, ASN_DNS_TYPE);
+    cert.subjectRaw = notSet;
+    cert.subjectRawLen = (int)sizeof(notSet);
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 1,
+            "no rfc822Name subtree, subject not walked (1st operand false)");
+}
+#else
+static void wb_confirm_subject_emails(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS; skipped"); }
+#endif
+
+/* ------------------------------------------------------------------------- *
  * Section 9: DecodeGeneralName() URI empty/malformed-hier-part check
  * [:19695]  if (i == 0 || i == len)
  * Gated the same as the source: strict URI validation only runs when
@@ -1673,7 +1817,8 @@ static void wb_decode_name_constraints(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS;
 
 /* ------------------------------------------------------------------------- *
  * Section 16: DecodePolicyOID() (global function).
- *   :21240  out==NULL || in==NULL || outSz<4 || inSz<2
+ *   :21240  in==NULL || (out!=NULL && outSz<4) || inSz<1; out==NULL only
+ *           asks for the length
  *   :21272  w<0 || (word32)w>outSz-outIdx     (output-buffer overflow guard)
  * ------------------------------------------------------------------------- */
 static void wb_decode_policy_oid(void)
@@ -1684,14 +1829,14 @@ static void wb_decode_policy_oid(void)
     static const byte oidBytes[] = { 0x55, 0x1D, 0x20, 0x00 };
 
     WB_NOTE("DecodePolicyOID(): bad-args OR [:21240]");
-    WB_CHECK(DecodePolicyOID(NULL, sizeof(out), oidBytes, sizeof(oidBytes))
-                == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "out==NULL");
+    WB_CHECK(DecodePolicyOID(NULL, 0, oidBytes, sizeof(oidBytes)) == 11,
+            "out==NULL (length only)");
     WB_CHECK(DecodePolicyOID(out, sizeof(out), NULL, sizeof(oidBytes))
                 == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "in==NULL");
     WB_CHECK(DecodePolicyOID(out, 3, oidBytes, sizeof(oidBytes))
                 == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "outSz<4");
-    WB_CHECK(DecodePolicyOID(out, sizeof(out), oidBytes, 1)
-                == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "inSz<2");
+    WB_CHECK(DecodePolicyOID(out, sizeof(out), oidBytes, 0)
+                == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "inSz<1");
     ret = DecodePolicyOID(out, sizeof(out), oidBytes, sizeof(oidBytes));
     WB_CHECK(ret > 0 && strcmp(out, "2.5.29.32.0") == 0,
             "all args valid (all 4 operands false)");
@@ -1704,7 +1849,8 @@ static void wb_decode_policy_oid(void)
          * the ".29" segment fits exactly (XSNPRINTF returns 3, remaining is
          * 3) and outIdx then equals outSz, so the loop exits on its own
          * condition and the overflow guard is never true -- that row only
-         * supplies the guard's FALSE side.
+         * supplies the guard's FALSE side. The text is then incomplete, so
+         * BUFFER_E is still returned.
          *
          * outSz == 5 is the size that trips it: "2.5" leaves 2 bytes, the
          * ".29" segment needs 3, XSNPRINTF returns 3 > 2 and the guard's
@@ -1718,7 +1864,8 @@ static void wb_decode_policy_oid(void)
 
         ret = DecodePolicyOID(tiny6, sizeof(tiny6), oidBytes,
                 sizeof(oidBytes));
-        WB_CHECK(ret > 0, ":21326 2nd operand false (segment fits exactly)");
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E),
+                ":21326 2nd operand false (segment fits exactly)");
 
         ret = DecodePolicyOID(tiny5, sizeof(tiny5), oidBytes,
                 sizeof(oidBytes));
@@ -2002,7 +2149,7 @@ static void wb_decode_subj_info_acc(void) { WB_NOTE("WOLFSSL_SUBJ_INFO_ACC off; 
 #endif
 
 /* ------------------------------------------------------------------------- *
- * Section 20: DecodeExtensionType() dispatch (WOLFSSL_TEST_VIS, called
+ * Section 20: wc_local_DecodeExtensionType() dispatch (WOLFSSL_TEST_VIS, called
  * directly with hand-picked OID sums so each sub-decoder's error path is
  * reached without needing the surrounding DecodeCertExtensions() wrapper).
  *   :21834  ret==0 && (DecodeAuthInfo(...) < 0)
@@ -2018,19 +2165,19 @@ static void wb_decode_extension_type_dispatch(void)
     static const byte badSkid[] = { 0xFF };
     static const byte okSkid[] = { 0x04,0x02, 0xAA,0xBB }; /* OCTET STRING */
 
-    WB_NOTE("DecodeExtensionType(): AUTH_INFO_OID failure propagation [:21834]");
+    WB_NOTE("wc_local_DecodeExtensionType(): AUTH_INFO_OID failure propagation [:21834]");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 0,
+    ret = wc_local_DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 0,
             &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
             "malformed AuthorityInfoAccess (ret==0 true, DecodeAuthInfo<0 true)");
 
-    WB_NOTE("DecodeExtensionType(): AUTH_KEY_OID failure propagation [:21871,:21872]");
+    WB_NOTE("wc_local_DecodeExtensionType(): AUTH_KEY_OID failure propagation [:21871,:21872]");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID, 0,
-            &cert, &isUnknown);
+    ret = wc_local_DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID,
+            0, &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
             "malformed AuthorityKeyIdentifier (both operands true)");
     /* critical==1 with the not-allowed-critical guard active makes ret!=0
@@ -2038,8 +2185,8 @@ static void wb_decode_extension_type_dispatch(void)
 #ifndef WOLFSSL_ALLOW_CRIT_AKID
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID, 1,
-            &cert, &isUnknown);
+    ret = wc_local_DecodeExtensionType(badAkid, sizeof(badAkid), AUTH_KEY_OID,
+            1, &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E),
             "critical AKID rejected before reaching :21871 (1st operand false)");
 #endif
@@ -2055,37 +2202,37 @@ static void wb_decode_extension_type_dispatch(void)
         };
         XMEMSET(&cert, 0, sizeof(cert));
         isUnknown = 0;
-        ret = DecodeExtensionType(okAia, sizeof(okAia), AUTH_INFO_OID, 0,
-                &cert, &isUnknown);
+        ret = wc_local_DecodeExtensionType(okAia, sizeof(okAia), AUTH_INFO_OID,
+                0, &cert, &isUnknown);
         WB_CHECK(ret == 0, "well-formed AuthorityInfoAccess (2nd operand false)");
     }
 #ifndef WOLFSSL_ALLOW_CRIT_AIA
     /* critical==1 sets ret before the DecodeAuthInfo() step is reached. */
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 1,
+    ret = wc_local_DecodeExtensionType(badAia, sizeof(badAia), AUTH_INFO_OID, 1,
             &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E),
             "critical AIA rejected before the decode step (1st operand false)");
 #endif
 
-    WB_NOTE("DecodeExtensionType(): SUBJ_KEY_OID failure propagation [:21903,:21904]");
+    WB_NOTE("wc_local_DecodeExtensionType(): SUBJ_KEY_OID failure propagation [:21903,:21904]");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(badSkid, sizeof(badSkid), SUBJ_KEY_OID, 0,
-            &cert, &isUnknown);
+    ret = wc_local_DecodeExtensionType(badSkid, sizeof(badSkid), SUBJ_KEY_OID,
+            0, &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
             "malformed SubjectKeyIdentifier (both operands true)");
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 0, &cert,
-            &isUnknown);
+    ret = wc_local_DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 0,
+            &cert, &isUnknown);
     WB_CHECK(ret == 0, "well-formed SubjectKeyIdentifier (2nd operand false)");
 #ifndef WOLFSSL_ALLOW_CRIT_SKID
     XMEMSET(&cert, 0, sizeof(cert));
     isUnknown = 0;
-    ret = DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 1, &cert,
-            &isUnknown);
+    ret = wc_local_DecodeExtensionType(okSkid, sizeof(okSkid), SUBJ_KEY_OID, 1,
+            &cert, &isUnknown);
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E),
             "critical SKID rejected before the decode step (1st operand false)");
 #endif
@@ -3307,6 +3454,31 @@ static void wb_set_dns_entry(void)
 }
 #endif
 
+#ifdef WOLFSSL_ASN_TEMPLATE
+/* A GeneralName otherName contains exactly one OID and its explicit value.
+ * Check every prefix, including a complete value at a nonzero offset. */
+static void wb_other_name_bounds(void)
+{
+    byte other[] = { 0xff, ASN_OBJECT_ID, 1, 0x2a, 0xa0, 3,
+                     ASN_UTF8STRING, 1, 'x', 0 };
+    word32 len;
+    int ret;
+
+    for (len = 0; len < sizeof(other); len++) {
+        ret = CheckOtherNameForm(other, 1, len);
+        WB_CHECK(ret == (len == 8 ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E)),
+                 "otherName must exactly fill the input range");
+    }
+    other[1] = ASN_OCTET_STRING;
+    WB_CHECK(CheckOtherNameForm(other, 1, 8) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+             "otherName requires an object identifier");
+    other[1] = ASN_OBJECT_ID;
+    other[2] = 0;
+    WB_CHECK(CheckOtherNameForm(other, 1, 8) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+             "otherName requires a nonempty object identifier");
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -3315,12 +3487,16 @@ int main(void)
 
     wb_match_base_name();
     wb_match_dir_attr();
+#ifdef WOLFSSL_ASN_TEMPLATE
+    wb_other_name_bounds();
+#endif
     wb_uri_host_helpers();
     wb_match_dns_wildcard();
     wb_match_ip_subnet();
     wb_match_other_name();
     wb_permitted_excluded_lists();
     wb_confirm_name_constraints();
+    wb_confirm_subject_emails();
     wb_decode_general_name_uri();
     wb_decode_basic_ca_constraint();
     wb_decode_auth_info();

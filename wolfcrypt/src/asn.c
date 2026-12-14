@@ -5794,12 +5794,14 @@ static const byte extExtKeyUsageOcspSignOid[]     = {43, 6, 1, 5, 5, 7, 3, 9};
 
 #if defined(WOLFSSL_CERT_REQ) || defined(WOLFSSL_CERT_GEN) || \
     defined(WOLFSSL_ASN_TEMPLATE) || defined(OPENSSL_EXTRA) || \
-    defined(OPENSSL_EXTRA_X509_SMALL)
+    defined(OPENSSL_EXTRA_X509_SMALL) || \
+    (!defined(NO_CERTS) && !defined(IGNORE_NAME_CONSTRAINTS))
 /* csrAttrType */
 #define CSR_ATTR_TYPE_OID_BASE(num) {42, 134, 72, 134, 247, 13, 1, 9, num}
 #if !defined(WOLFSSL_CERT_REQ) || defined(WOLFSSL_CERT_GEN) || \
     defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
-    defined(WOLFSSL_ASN_TEMPLATE)
+    defined(WOLFSSL_ASN_TEMPLATE) || \
+    (!defined(NO_CERTS) && !defined(IGNORE_NAME_CONSTRAINTS))
 static const byte attrEmailOid[] =             CSR_ATTR_TYPE_OID_BASE(1);
 #endif
 #ifdef WOLFSSL_CERT_REQ
@@ -7788,7 +7790,7 @@ int EncodeObjectId(const word16* in, word32 inSz, byte* out, word32* outSz)
 /* Decode DER encoded form of OID into word16 OID dot separated.
  *
  * Each arc is stored as a word16, so arc values larger than 65535 are
- * truncated. Use DecodeObjectId32() in new code.
+ * truncated. Use wc_local_DecodeObjectId32() in new code.
  *
  * @param [in]      in     Byte array containing OID.
  * @param [in]      inSz   Size of OID in bytes.
@@ -7801,7 +7803,8 @@ int EncodeObjectId(const word16* in, word32 inSz, byte* out, word32* outSz)
  *          are required to hold the two arcs encoded in the first byte.
  * @return  ASN_OBJECT_ID_E when an arc is encoded in more than 4 bytes.
  */
-int DecodeObjectId(const byte* in, word32 inSz, word16* out, word32* outSz)
+int wc_local_DecodeObjectId(const byte* in, word32 inSz, word16* out,
+    word32* outSz)
 {
     int x = 0, y = 0;
     word32 t = 0;
@@ -7853,7 +7856,7 @@ int DecodeObjectId(const byte* in, word32 inSz, word16* out, word32* outSz)
 
 /* Decode DER encoded form of OID into word32 OID dot separated.
  *
- * Same as DecodeObjectId() but outputs to a word32 array so that OID
+ * Same as wc_local_DecodeObjectId() but outputs to a word32 array so that OID
  * arc values larger than a word16 are not truncated.
  *
  * @param [in]      in     Byte array containing OID.
@@ -7867,7 +7870,8 @@ int DecodeObjectId(const byte* in, word32 inSz, word16* out, word32* outSz)
  *          are required to hold the two arcs encoded in the first byte.
  * @return  ASN_OBJECT_ID_E when an arc value does not fit in a word32.
  */
-int DecodeObjectId32(const byte* in, word32 inSz, word32* out, word32* outSz)
+int wc_local_DecodeObjectId32(const byte* in, word32 inSz, word32* out,
+    word32* outSz)
 {
     int x = 0, y = 0;
     word32 t = 0, cnt = 0;
@@ -8003,7 +8007,7 @@ static int DumpOID(const byte* oidData, word32 oidSz, word32 oid,
         word32 decOid[MAX_OID_SZ];
         word32 decOidSz = MAX_OID_SZ;
         /* Decode the OID into dotted form. */
-        ret = DecodeObjectId32(oidData, oidSz, decOid, &decOidSz);
+        ret = wc_local_DecodeObjectId32(oidData, oidSz, decOid, &decOidSz);
         if (ret == 0) {
             printf("  Decoded (Sz %u): ", decOidSz);
             for (i=0; i<decOidSz; i++) {
@@ -8012,7 +8016,7 @@ static int DumpOID(const byte* oidData, word32 oidSz, word32 oid,
             printf("\n");
         }
         else {
-            printf("DecodeObjectId32 failed: %d\n", ret);
+            printf("wc_local_DecodeObjectId32 failed: %d\n", ret);
         }
     }
     #endif /* HAVE_OID_DECODING */
@@ -9783,7 +9787,9 @@ int ToTraditionalInline(const byte* input, word32* inOutIdx, word32 sz)
 int ToTraditional_ex(byte* input, word32 sz, word32* algId)
 {
     word32 inOutIdx = 0;
+    word32 endIdx = 0;
     int    length;
+    int    seqLen;
 
     if (input == NULL)
         return BAD_FUNC_ARG;
@@ -9795,7 +9801,16 @@ int ToTraditional_ex(byte* input, word32 sz, word32* algId)
     if ((word32)length + inOutIdx > sz)
         return BUFFER_E;
 
+    if (GetSequence(input, &endIdx, &seqLen, sz) < 0)
+        return ASN_PARSE_E;
+    endIdx += (word32)seqLen;
+    if ((word32)length + inOutIdx > endIdx)
+        return ASN_PARSE_E;
+
     XMEMMOVE(input, input + inOutIdx, (size_t)length);
+    /* Wipe the rest of the PKCS #8 object, attributes after the key included,
+     * but not what follows it. */
+    ForceZero(input + length, endIdx - (word32)length);
 
     return length;
 }
@@ -11413,6 +11428,7 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
     int ret;
     int length;
     word32 inOutIdx = 0;
+    word32 usedSz = 0;
 
     if (input == NULL || password == NULL) {
         return BAD_FUNC_ARG;
@@ -11426,6 +11442,7 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
                 passwordSz);
         if (ret > 0) {
             XMEMMOVE(input, input + inOutIdx, (size_t)ret);
+            usedSz = inOutIdx + (word32)ret;
         }
     }
 
@@ -11440,6 +11457,10 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
         else {
             ret = (int)inOutIdx + length;
         }
+    }
+    if (ret > 0) {
+        /* Wipe the padding and what the move left behind. */
+        ForceZero(input + ret, usedSz - (word32)ret);
     }
 
     return ret;
@@ -11692,6 +11713,7 @@ int DecryptContent(byte* input, word32 sz, const char* password, int passwordSz)
     if (ret == 0) {
         /* Copy the decrypted key into the input (inline). */
         XMEMMOVE(input, key, keySz);
+        ForceZero(input + keySz, (word32)(key - input));
         ret = (int)keySz;
     }
 
@@ -15563,7 +15585,7 @@ static int GenerateDNSEntryRIDString(DNS_entry* entry, void* heap)
     #endif
         {
             /* Decode OBJECT_ID into dotted form array. */
-            ret = DecodeObjectId32((const byte*)(entry->name),
+            ret = wc_local_DecodeObjectId32((const byte*)(entry->name),
                     (word32)entry->len, tmpName, &tmpSize);
 
             if (ret == 0) {
@@ -16960,6 +16982,12 @@ int GetFormattedTime_ex(void* currTime, byte* buf, word32 len, byte format)
             WOLFSSL_MSG("buffer for GetFormattedTime is too short.");
             return BUFFER_E;
         }
+    #ifdef WC_XSNPRINTF_IS_C89_FALLBACK
+        /* XSNPRINTF can't truncate: check that the year, with its sign,
+         * leaves room for MMDDhhmmssZ and a NUL. */
+        if (wc_c89_int_fmt_len(year) >= len - 11)
+            return BUFFER_E;
+    #endif
         ret = XSNPRINTF((char*)buf, len,
                         "%02d%02d%02d%02d%02d%02dZ", year, mon, day,
                         hour, mini, sec);
@@ -16976,6 +17004,12 @@ int GetFormattedTime_ex(void* currTime, byte* buf, word32 len, byte format)
             WOLFSSL_MSG("buffer for GetFormattedTime is too short.");
             return BUFFER_E;
         }
+    #ifdef WC_XSNPRINTF_IS_C89_FALLBACK
+        /* XSNPRINTF can't truncate: check that the year, with its sign,
+         * leaves room for MMDDhhmmssZ and a NUL. */
+        if (wc_c89_int_fmt_len(year) >= len - 11)
+            return BUFFER_E;
+    #endif
         ret = XSNPRINTF((char*)buf, len,
                         "%4d%02d%02d%02d%02d%02dZ", year, mon, day,
                         hour, mini, sec);
@@ -20333,8 +20367,9 @@ int wolfssl_local_MatchBaseName(int type, const char* name, int nameSz,
     }
 
     if (type == ASN_DNS_TYPE) {
-        /* MatchDomainName treats one trailing dot as the absolute-FQDN marker.
-         * Apply the same normalization before enforcing DNS name constraints.
+        /* wolfssl_local_MatchDomainName treats one trailing dot as the
+         * absolute-FQDN marker. Apply the same normalization before enforcing
+         * DNS name constraints.
          */
         if (name[nameSz - 1] == '.') {
             nameSz--;
@@ -20822,10 +20857,10 @@ static void PrevDnsLabel(const char* s, int end, int* outStart,
 /* Match a wildcard DNS SAN against a DNS name-constraint subtree.
  *
  * A wildcard SAN denotes the set of names its '*'(s) can expand to. Because a
- * '*' never crosses a label boundary (see MatchDomainName), every expansion
- * has the same number of labels and only the content of '*'-bearing labels
- * varies. Matching is therefore done label-by-label from the right against the
- * constraint base.
+ * '*' never crosses a label boundary (see wolfssl_local_MatchDomainName), every
+ * expansion has the same number of labels and only the content of '*'-bearing
+ * labels varies. Matching is therefore done label-by-label from the right
+ * against the constraint base.
  *
  * permitted != 0: containment. Accept only if EVERY expansion stays inside the
  *   subtree, i.e. each of the right-most base-length labels of the name is
@@ -20852,8 +20887,9 @@ int wolfssl_local_MatchDnsConstraintWildcard(const char* name, int nameSz,
         return 0;
     }
 
-    /* MatchDomainName treats one trailing dot as the absolute-FQDN marker.
-     * Apply the same normalization before label-wise constraint matching.
+    /* wolfssl_local_MatchDomainName treats one trailing dot as the
+     * absolute-FQDN marker. Apply the same normalization before label-wise
+     * constraint matching.
      */
     if (name[nameSz - 1] == '.') {
         nameSz--;
@@ -21233,8 +21269,8 @@ static int NameConstraintListHasType(Base_entry* list, byte nameType)
  * must stay subject to DNS constraints. Any CN made only of letters, digits,
  * "-._*:" and bytes >= 0x80 qualifies: that covers single-label names such as
  * "localhost", wildcards, IP literals and UTF-8 U-labels, all of which
- * MatchDomainName can match byte for byte. A CN holding any other byte, such
- * as the space in "John Doe", is not a host name. */
+ * wolfssl_local_MatchDomainName can match byte for byte. A CN holding any other
+ * byte, such as the space in "John Doe", is not a host name. */
 static int CnMayBeHostName(const char* cn, int cnLen)
 {
     int i;
@@ -21256,6 +21292,81 @@ static int CnMayBeHostName(const char* cn, int cnLen)
     return 1;
 }
 
+/* Check every emailAddress attribute of the subject name against the
+ * rfc822Name subtrees: cert->subjectEmail only keeps the last one parsed.
+ * Returns 1 when all of them are allowed, 0 otherwise. */
+static int ConfirmSubjectEmails(Signer* signer, DecodedCert* cert)
+{
+    const byte* input = cert->subjectRaw;
+    word32 maxIdx = (word32)cert->subjectRawLen;
+    word32 idx = 0;
+    word32 seqIdx;
+    word32 rdnEnd;
+    word32 atvEnd;
+    DNS_entry email;
+    int len = 0;
+    int ret = 1;
+    byte tag = 0;
+
+    XMEMSET(&email, 0, sizeof(DNS_entry));
+    email.type = ASN_RFC822_TYPE;
+
+    while ((ret == 1) && (idx < maxIdx)) {
+        if (GetSet(input, &idx, &len, maxIdx) < 0) {
+            /* As the original parser does, take an attribute without its SET
+             * header as an RDN of its own. */
+            seqIdx = idx;
+            if (GetSequence(input, &seqIdx, &len, maxIdx) < 0) {
+                ret = 0;
+                break;
+            }
+            len += (int)(seqIdx - idx);
+        }
+        rdnEnd = idx + (word32)len;
+        while ((ret == 1) && (idx < rdnEnd)) {
+            if (GetSequence(input, &idx, &len, rdnEnd) < 0) {
+                ret = 0;
+                break;
+            }
+            atvEnd = idx + (word32)len;
+            if (GetASNObjectId(input, &idx, &len, atvEnd) < 0) {
+                ret = 0;
+                break;
+            }
+            if ((len == (int)sizeof(attrEmailOid)) &&
+                    (XMEMCMP(input + idx, attrEmailOid, (size_t)len) == 0)) {
+                idx += (word32)len;
+                if ((GetASNTag(input, &idx, &tag, atvEnd) < 0) ||
+                        (GetLength(input, &idx, &len, atvEnd) < 0)) {
+                    ret = 0;
+                    break;
+                }
+                email.name = (const char*)input + idx;
+                email.len = len;
+                /* Match the value SetSubject() stores for a BIT STRING. */
+                if ((tag == ASN_BIT_STRING) && (email.len > 0)) {
+                    email.name++;
+                    email.len--;
+                }
+                if (IsInExcludedList(&email, signer->excludedNames,
+                        ASN_RFC822_TYPE) != 0) {
+                    WOLFSSL_MSG("Subject email excluded or not comparable");
+                    ret = 0;
+                }
+                else if (PermittedListOk(&email, signer->permittedNames,
+                        ASN_RFC822_TYPE) != 1) {
+                    WOLFSSL_MSG("Subject email not permitted or not "
+                                "comparable");
+                    ret = 0;
+                }
+            }
+            idx = atvEnd;
+        }
+    }
+
+    return ret;
+}
+
 static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
 {
     const byte nameTypes[] = {ASN_RFC822_TYPE, ASN_DNS_TYPE, ASN_DIR_TYPE,
@@ -21263,6 +21374,7 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
                               ASN_RID_TYPE};
     int i;
     int uriConstraintsApply;
+    int emailConstraintsApply;
 
     if (signer == NULL || cert == NULL)
         return 0;
@@ -21274,6 +21386,9 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
     uriConstraintsApply =
         NameConstraintListHasType(signer->excludedNames, ASN_URI_TYPE) ||
         NameConstraintListHasType(signer->permittedNames, ASN_URI_TYPE);
+    emailConstraintsApply =
+        NameConstraintListHasType(signer->excludedNames, ASN_RFC822_TYPE) ||
+        NameConstraintListHasType(signer->permittedNames, ASN_RFC822_TYPE);
 
     for (i=0; i < (int)sizeof(nameTypes); i++) {
         byte nameType = nameTypes[i];
@@ -21312,22 +21427,30 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
                 name = cert->altNames;
                 break;
             case ASN_RFC822_TYPE:
-                /* Shouldn't it validate E= in subject as well? */
                 name = cert->altEmailNames;
 
-                /* Add subject email for checking. */
+                /* RFC 5280 section 4.2.1.10
+                 * "When constraints are imposed on the rfc822Name name
+                 * form, but the certificate does not include a subject
+                 * alternative name, the rfc822Name constraint MUST be
+                 * applied to the attribute of type emailAddress in the
+                 * subject distinguished name"
+                 * As before and as OpenSSL does, they are checked even with
+                 * a subjectAltName. */
+                if (emailConstraintsApply && (cert->subjectRaw != NULL) &&
+                        !ConfirmSubjectEmails(signer, cert)) {
+                    return 0;
+                }
+            #ifndef WOLFSSL_ASN_TEMPLATE
+                /* The original parser can store another 1.2.840 attribute as
+                 * subjectEmail and report it as an emailAddress. */
                 if (cert->subjectEmail != NULL) {
-                    /* RFC 5280 section 4.2.1.10
-                     * "When constraints are imposed on the rfc822Name name
-                     * form, but the certificate does not include a subject
-                     * alternative name, the rfc822Name constraint MUST be
-                     * applied to the attribute of type emailAddress in the
-                     * subject distinguished name" */
                     subjectDnsName.next = NULL;
                     subjectDnsName.type = ASN_RFC822_TYPE;
                     subjectDnsName.len  = cert->subjectEmailLen;
                     subjectDnsName.name = cert->subjectEmail;
                 }
+            #endif
                 break;
             case ASN_DIR_TYPE:
                 name = cert->altDirNames;
@@ -21723,9 +21846,9 @@ static int DecodeGeneralName(const byte* input, word32* inOutIdx, byte tag,
      * An embedded NUL makes a dNSName an invalid presented identifier
      * (RFC 6125 Sec. 6.3 / RFC 9525 Sec. 6.3), not a malformed certificate.
      * Store it so its presence still suppresses Subject CN fallback, but
-     * length-based matching in MatchDomainName never matches a NUL-free
-     * reference hostname. The result is DOMAIN_NAME_MISMATCH at verification
-     * time rather than ASN_PARSE_E at parse time. */
+     * length-based matching in wolfssl_local_MatchDomainName never matches a
+     * NUL-free reference hostname. The result is DOMAIN_NAME_MISMATCH at
+     * verification time rather than ASN_PARSE_E at parse time. */
     if (tag == (ASN_CONTEXT_SPECIFIC | ASN_DNS_TYPE)) {
         ret = SetDNSEntry(cert->heap, WC_DNS_POOL(cert),
                 (const char*)(input + idx), len, ASN_DNS_TYPE,
@@ -23383,61 +23506,80 @@ static int DecodeNameConstraints(const byte* input, word32 sz,
     defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
 
 /* Decode ITU-T X.690 OID format to a string representation
- * return string length */
+ * return string length. With out NULL, only the length is returned. */
 int DecodePolicyOID(char *out, word32 outSz, const byte *in, word32 inSz)
 {
     word32 val, inIdx = 0, outIdx = 0;
     int w = 0;
     int cnt = 0;
-    char arc[12];
+    int first = 1;
+    char arc[16];
 
-    if (out == NULL || in == NULL || outSz < 4 || inSz < 2)
+    if (in == NULL || (out != NULL && outSz < 4) || inSz < 1)
         return BAD_FUNC_ARG;
     if (inSz >= ASN_LONG_LENGTH)
         return BAD_FUNC_ARG;
 
-    /* The first byte expands into b/40 dot b%40. */
-    val = in[inIdx++];
-
-    w = XSNPRINTF(arc, sizeof(arc), "%u.%u", val / 40, val % 40);
-    if (w < 0 || (word32)w > outSz) {
-        w = BUFFER_E;
-        goto exit;
-    }
-    XMEMCPY(out, arc, (size_t)w);
-    outIdx += (word32)w;
     val = 0;
 
-    while ((inIdx < inSz) && (outIdx < outSz)) {
+    while ((inIdx < inSz) && (out == NULL || outIdx < outSz)) {
         /* extract the next OID digit from in to val */
         /* first bit is used to set if value is coded on 1 or multiple bytes */
         if (in[inIdx] & 0x80) {
-            if (cnt == 4) {
+            /* Leading 0x80 is not minimal (X.690 8.19.2). */
+            if ((cnt == 4) || ((cnt == 0) && (in[inIdx] == 0x80))) {
                 w = ASN_OBJECT_ID_E;
                 goto exit;
             }
             val += in[inIdx] & 0x7F;
+            if (val > (WOLFSSL_MAX_32BIT >> 7)) {
+                w = ASN_OBJECT_ID_E;
+                goto exit;
+            }
             val <<= 7;
             cnt++;
         }
         else {
             /* write val as text into out */
             val += in[inIdx];
-            w = XSNPRINTF(arc, sizeof(arc), ".%u", val);
-            if (w < 0 || (word32)w > outSz - outIdx) {
+            if (first) {
+                /* The first subidentifier holds the first two arcs, of which
+                 * the first is at most 2. */
+                word32 root = (val < 80) ? (val / 40) : 2;
+
+                w = XSNPRINTF(arc, sizeof(arc), "%u.%u", root,
+                    val - (root * 40));
+                first = 0;
+            }
+            else {
+                w = XSNPRINTF(arc, sizeof(arc), ".%u", val);
+            }
+            if (w < 0 || (out != NULL && (word32)w > outSz - outIdx)) {
                 w = BUFFER_E;
                 goto exit;
             }
-            XMEMCPY(out + outIdx, arc, (size_t)w);
+            if (out != NULL) {
+                XMEMCPY(out + outIdx, arc, (size_t)w);
+            }
             outIdx += (word32)w;
             val = 0;
             cnt = 0;
         }
         inIdx++;
     }
-    if (outIdx == outSz)
-        outIdx--;
-    out[outIdx] = 0;
+    /* Last arc not terminated. */
+    if (cnt != 0) {
+        w = ASN_OBJECT_ID_E;
+        goto exit;
+    }
+    /* Truncated text could name another OID. */
+    if ((inIdx < inSz) || (out != NULL && outIdx == outSz)) {
+        w = BUFFER_E;
+        goto exit;
+    }
+    if (out != NULL) {
+        out[outIdx] = 0;
+    }
 
     w = (int)outIdx;
 
@@ -23969,9 +24111,9 @@ static int DecodeAltSigVal(const byte* input, int sz, DecodedCert* cert)
  * @return  MEMORY_E on dynamic memory allocation failure.
  * @return  Other negative values on error.
  */
-WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
-                                         word32 oid, byte critical,
-                                         DecodedCert* cert, int *isUnknownExt)
+WOLFSSL_TEST_VIS int wc_local_DecodeExtensionType(const byte* input,
+    word32 length, word32 oid, byte critical, DecodedCert* cert,
+    int *isUnknownExt)
 {
     int ret = 0;
     word32 idx = 0;
@@ -24420,15 +24562,15 @@ static int DecodeCertExtensions(DecodedCert* cert)
             word32 length = dataASN[CERTEXTASN_IDX_VAL].length;
 
             /* Decode the extension by type. */
-            ret = DecodeExtensionType(input + idx, length, oid, critical, cert,
-                                      &isUnknownExt);
+            ret = wc_local_DecodeExtensionType(input + idx, length, oid,
+                                               critical, cert, &isUnknownExt);
 #ifdef WC_ASN_UNKNOWN_EXT_CB
             if (isUnknownExt) {
                 if (cert->unknownExtCallback32Ex != NULL ||
                         cert->unknownExtCallback32 != NULL) {
                     word32 decOid[MAX_OID_SZ];
                     word32 decOidSz = MAX_OID_SZ;
-                    ret = DecodeObjectId32(
+                    ret = wc_local_DecodeObjectId32(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -24436,7 +24578,8 @@ static int DecodeCertExtensions(DecodedCert* cert)
                         /* Should never get here as the extension was
                          * successfully decoded earlier.
                          * Something might be corrupted. */
-                        WOLFSSL_MSG("DecodeObjectId32() failed. Corruption?");
+                        WOLFSSL_MSG(
+                            "wc_local_DecodeObjectId32() failed. Corruption?");
                         WOLFSSL_ERROR(ret);
                     }
 
@@ -24469,7 +24612,7 @@ static int DecodeCertExtensions(DecodedCert* cert)
                         cert->unknownExtCallback != NULL) {
                     word16 decOid[MAX_OID_SZ];
                     word32 decOidSz = MAX_OID_SZ;
-                    ret = DecodeObjectId(
+                    ret = wc_local_DecodeObjectId(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -24477,7 +24620,8 @@ static int DecodeCertExtensions(DecodedCert* cert)
                         /* Should never get here as the extension was
                          * successfully decoded earlier.
                          * Something might be corrupted. */
-                        WOLFSSL_MSG("DecodeObjectId() failed. Corruption?");
+                        WOLFSSL_MSG(
+                            "wc_local_DecodeObjectId() failed. Corruption?");
                         WOLFSSL_ERROR(ret);
                     }
 
@@ -25320,6 +25464,14 @@ static int DecodeCertReqAttrValue(DecodedCert* cert, int* criticalExt,
          * PKCS#9: RFC 2985, 5.4.2 - Extension request
          */
         case EXTENSION_REQUEST_OID:
+            /* Single-valued attribute (RFC 2985, 5.4.2): a second one would
+             * be merged into the decoded fields while only it is referenced.
+             */
+            if (cert->extensions != NULL) {
+                WOLFSSL_MSG("Repeated extensionRequest attribute");
+                ret = ASN_PARSE_E;
+                break;
+            }
             /* Store references to all extensions. */
             cert->extensions    = input;
             cert->extensionsSz  = (int)maxIdx;
@@ -26904,6 +27056,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                         cert->srcIdx += (word32)len;
                         break;
                     case EXTENSION_REQUEST_OID:
+                        if (cert->extensions != NULL) {
+                            WOLFSSL_MSG("Repeated extensionRequest attribute");
+                            WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
+                            return ASN_PARSE_E;
+                        }
                         /* save extensions */
                         cert->extensions    = &cert->source[cert->srcIdx];
                         cert->extensionsSz  = len;
@@ -27672,7 +27829,8 @@ int wolfssl_local_SetSignerValidity(SignerValidity* validity,
 }
 #endif /* !NO_ASN_TIME_CHECK && !WOLFCRYPT_ONLY */
 
-int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
+int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
+    DerBuffer *der)
 {
     int ret = 0;
 
@@ -27795,7 +27953,7 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
 }
 
 /* Create and init an new signer */
-Signer* MakeSigner(void* heap)
+Signer* wc_local_MakeSigner(void* heap)
 {
     Signer* signer = (Signer*) XMALLOC(sizeof(Signer), heap,
                                        DYNAMIC_TYPE_SIGNER);
@@ -27816,19 +27974,21 @@ Signer* MakeSigner(void* heap)
  *                          On out, pointer is no longer valid.
  * @param [in]      heap    Dynamic memory hint.
  */
-void FreeSigner(Signer* signer, void* heap)
+void wc_local_FreeSigner(Signer* signer, void* heap)
 {
     (void)signer;
     (void)heap;
 
-    /* this cast is safe because signer->name is only set in FillSigner()
-     * from cert->subjectCN, and only if cert->subjectCNStored, in which case
-     * cert->subjectCN is set to NULL, imparting ownership to the Signer object.
+    /* this cast is safe because signer->name is only set in
+     * wc_local_FillSigner() from cert->subjectCN, and only if
+     * cert->subjectCNStored, in which case cert->subjectCN is set to NULL,
+     * imparting ownership to the Signer object.
      */
     XFREE((void *)(wc_ptr_t)signer->name, heap, DYNAMIC_TYPE_SUBJECT_CN);
-    /* this cast is safe because signer->publicKey is only set in FillSigner()
-     * from cert->publicKey, and only if cert->pubKeyStored, in which case
-     * cert->publicKey is set to NULL, imparting ownership to the Signer object.
+    /* this cast is safe because signer->publicKey is only set in
+     * wc_local_FillSigner() from cert->publicKey, and only if
+     * cert->pubKeyStored, in which case cert->publicKey is set to NULL,
+     * imparting ownership to the Signer object.
      */
     XFREE((void*)(wc_ptr_t)signer->publicKey, heap, DYNAMIC_TYPE_PUBLIC_KEY);
 #ifdef WOLFSSL_DUAL_ALG_CERTS
@@ -27867,7 +28027,7 @@ void FreeSignerTable(Signer** table, int rows, void* heap)
         Signer* signer = table[i];
         while (signer) {
             Signer* next = signer->next;
-            FreeSigner(signer, heap);
+            wc_local_FreeSigner(signer, heap);
             signer = next;
         }
         table[i] = NULL;
@@ -27885,7 +28045,7 @@ void FreeSignerTableType(Signer** table, int rows, byte type, void* heap)
         while (signer) {
             if (signer->type == type) {
                 *next = signer->next;
-                FreeSigner(signer, heap);
+                wc_local_FreeSigner(signer, heap);
                 signer = *next;
             }
             else {
@@ -28099,8 +28259,34 @@ int ShareDer(DerBuffer** pDer, DerBuffer* src)
     return ret;
 }
 
+/* Whether a DER buffer of this type only ever holds public data. */
+static int DerTypeIsPublic(int type)
+{
+    switch (type) {
+        case CERT_TYPE:
+        case CA_TYPE:
+        case CHAIN_CERT_TYPE:
+        case TRUSTED_PEER_TYPE:
+        case TRUSTED_CERT_TYPE:
+        case ACERT_TYPE:
+        case CERTREQ_TYPE:
+        case CRL_TYPE:
+        case PKCS7_TYPE:
+        case PUBLICKEY_TYPE:
+        case RSA_PUBLICKEY_TYPE:
+        case ECC_PUBLICKEY_TYPE:
+        case DH_PARAM_TYPE:
+        case DSA_PARAM_TYPE:
+        case X942_PARAM_TYPE:
+        case ECC_PARAM_TYPE:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* Gives up *pDer and sets it to NULL. The buffer is freed, and zeroed first if
- * "zero" is set or it is a private key, when this was its last holder. */
+ * "zero" is set or it may hold a private key, when this was its last holder. */
 static void FreeDerEx(DerBuffer** pDer, int zero)
 {
     if (pDer && *pDer) {
@@ -28119,9 +28305,8 @@ static void FreeDerEx(DerBuffer** pDer, int zero)
         wolfSSL_RefFree(&der->ref);
     #endif
 
-        /* ForceZero private keys */
-        if ((zero || (der->type == PRIVATEKEY_TYPE) ||
-             (der->type == ALT_PRIVATEKEY_TYPE)) && der->buffer != NULL) {
+        /* ForceZero anything that may hold a private key. */
+        if ((zero || !DerTypeIsPublic(der->type)) && der->buffer != NULL) {
             ForceZero(der->buffer, der->length);
         }
         der->buffer = NULL;
@@ -28926,6 +29111,202 @@ int wc_DerToPemEx(const byte* der, word32 derSz, byte* output, word32 outSz,
 
 #ifdef WOLFSSL_PEM_TO_DER
 
+#ifdef WOLFSSL_ASN_TEMPLATE
+/* ASN.1 template for OpenSSL X509_CERT_AUX. The contents of the lists are
+ * walked by the caller. */
+static const ASNItem trustAuxASN[] = {
+/* SEQ    */    { 0, ASN_SEQUENCE, 1, 1, 0 },
+                                     /* trust - SEQUENCE OF OID */
+/* TRUST  */        { 1, ASN_SEQUENCE, 1, 0, 1 },
+                                     /* reject - [0] SEQUENCE OF OID */
+/* REJECT */        { 1, ASN_CONTEXT_SPECIFIC | 0, 1, 0, 1 },
+/* ALIAS  */        { 1, ASN_UTF8STRING, 0, 0, 1 },
+/* KEYID  */        { 1, ASN_OCTET_STRING, 0, 0, 1 },
+                                     /* other - [1] SEQUENCE OF AlgoId */
+/* OTHER  */        { 1, ASN_CONTEXT_SPECIFIC | 1, 1, 0, 1 },
+};
+enum {
+    TRUSTAUXASN_IDX_SEQ = 0,
+    TRUSTAUXASN_IDX_TRUST,
+    TRUSTAUXASN_IDX_REJECT,
+    TRUSTAUXASN_IDX_ALIAS,
+    TRUSTAUXASN_IDX_KEYID,
+    TRUSTAUXASN_IDX_OTHER
+};
+
+/* Number of items in ASN.1 template for X509_CERT_AUX. */
+#define trustAuxASN_Length (sizeof(trustAuxASN) / sizeof(ASNItem))
+
+/* Whether an OID is serverAuth, clientAuth or anyExtendedKeyUsage. */
+static int TrustAuxOidIsTls(const byte* oid, word32 oidSz)
+{
+    static const byte ekuKpBase[] = {
+        0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03
+    };
+    static const byte ekuAny[] = { 0x55, 0x1d, 0x25, 0x00 };
+
+    if ((oidSz == sizeof(ekuKpBase) + 1) &&
+            (XMEMCMP(oid, ekuKpBase, sizeof(ekuKpBase)) == 0) &&
+            ((oid[sizeof(ekuKpBase)] == 1) || (oid[sizeof(ekuKpBase)] == 2))) {
+        return 1;
+    }
+    return (oidSz == sizeof(ekuAny)) && (XMEMCMP(oid, ekuAny, oidSz) == 0);
+}
+
+/* Whether every subidentifier of an OID is minimally encoded and the last one
+ * is terminated (X.690 8.19.2). */
+static int TrustAuxOidIsMinimal(const byte* oid, word32 oidSz)
+{
+    word32 i;
+
+    if ((oidSz == 0) || ((oid[oidSz - 1] & 0x80) != 0)) {
+        return 0;
+    }
+    for (i = 0; i < oidSz; i++) {
+        if ((oid[i] == 0x80) && ((i == 0) || ((oid[i - 1] & 0x80) == 0))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Look for a TLS purpose in the contents of a SEQUENCE OF OBJECT IDENTIFIER.
+ *
+ * @return  1 when the list names a TLS purpose and 0 when it does not.
+ * @return  ASN_PARSE_E when the list is malformed.
+ */
+static int TrustAuxListHasTls(const byte* list, word32 listSz)
+{
+    int ret = 0;
+    int len;
+    word32 idx = 0;
+
+    while (idx < listSz) {
+        if ((GetASNObjectId(list, &idx, &len, listSz) < 0) ||
+                !TrustAuxOidIsMinimal(list + idx, (word32)len)) {
+            return ASN_PARSE_E;
+        }
+        if (TrustAuxOidIsTls(list + idx, (word32)len)) {
+            ret = 1;
+        }
+        idx += (word32)len;
+    }
+    return ret;
+}
+
+/* Check the contents of a SEQUENCE OF AlgorithmIdentifier. */
+static int TrustAuxCheckAlgoList(const byte* list, word32 listSz)
+{
+    int len;
+    word32 idx = 0;
+    byte tag;
+
+    while (idx < listSz) {
+        word32 algoEnd;
+
+        if (GetSequence(list, &idx, &len, listSz) < 0) {
+            return ASN_PARSE_E;
+        }
+        algoEnd = idx + (word32)len;
+        if ((GetASNObjectId(list, &idx, &len, algoEnd) < 0) ||
+                !TrustAuxOidIsMinimal(list + idx, (word32)len)) {
+            return ASN_PARSE_E;
+        }
+        idx += (word32)len;
+        /* At most one parameters value, filling the rest of the item. */
+        if (idx < algoEnd) {
+            if ((GetASNTag(list, &idx, &tag, algoEnd) < 0) ||
+                    (GetLength(list, &idx, &len, algoEnd) < 0) ||
+                    (idx + (word32)len != algoEnd)) {
+                return ASN_PARSE_E;
+            }
+        }
+        idx = algoEnd;
+    }
+    return 0;
+}
+#endif /* WOLFSSL_ASN_TEMPLATE */
+
+/* Check the OpenSSL X509_CERT_AUX that follows the certificate in a TRUSTED
+ * CERTIFICATE block. Only the certificate is kept, so one whose trust list
+ * names no TLS purpose, or whose reject list names one, is refused rather
+ * than loaded without the restriction.
+ *
+ * @param [in] input   Decoded block.
+ * @param [in] idx     Index of the data after the certificate.
+ * @param [in] maxIdx  Length of the decoded block.
+ * @param [in] heap    Dynamic memory allocation hint.
+ * @return  0 when there is no auxiliary data or it allows TLS use.
+ * @return  EXTKEYUSAGE_E when the trust settings exclude TLS use.
+ * @return  ASN_PARSE_E when the auxiliary data is malformed.
+ * @return  MEMORY_E on dynamic memory allocation failure.
+ * @return  NOT_COMPILED_IN when there is auxiliary data and the build has no
+ *          ASN.1 template support to parse it.
+ */
+int wc_local_CheckTrustedCertAux(const byte* input, word32 idx, word32 maxIdx,
+    void* heap)
+{
+#ifdef WOLFSSL_ASN_TEMPLATE
+    DECL_ASNGETDATA(dataASN, trustAuxASN_Length);
+    int ret = 0;
+    int trustTls = 1;
+    int rejectTls = 0;
+    const byte* list;
+    word32 listSz;
+
+    if (idx == maxIdx) {
+        return 0;
+    }
+
+    CALLOC_ASNGETDATA(dataASN, trustAuxASN_Length, ret, heap);
+
+    if (ret == 0) {
+        /* Any failure, and anything after the sequence, is malformed data. */
+        if ((GetASN_Items(trustAuxASN, dataASN, trustAuxASN_Length, 1, input,
+                &idx, maxIdx) < 0) || (idx != maxIdx)) {
+            ret = ASN_PARSE_E;
+        }
+    }
+    /* An absent trust list allows every purpose. An empty one allows none. */
+    if ((ret == 0) && (dataASN[TRUSTAUXASN_IDX_TRUST].tag != 0)) {
+        GetASN_GetConstRef(&dataASN[TRUSTAUXASN_IDX_TRUST], &list, &listSz);
+        trustTls = TrustAuxListHasTls(list, listSz);
+        if (trustTls < 0) {
+            ret = trustTls;
+        }
+    }
+    if ((ret == 0) && (dataASN[TRUSTAUXASN_IDX_REJECT].tag != 0)) {
+        GetASN_GetConstRef(&dataASN[TRUSTAUXASN_IDX_REJECT], &list, &listSz);
+        rejectTls = TrustAuxListHasTls(list, listSz);
+        if (rejectTls < 0) {
+            ret = rejectTls;
+        }
+    }
+    if ((ret == 0) && (dataASN[TRUSTAUXASN_IDX_OTHER].tag != 0)) {
+        GetASN_GetConstRef(&dataASN[TRUSTAUXASN_IDX_OTHER], &list, &listSz);
+        ret = TrustAuxCheckAlgoList(list, listSz);
+    }
+    if ((ret == 0) && (rejectTls || !trustTls)) {
+        WOLFSSL_MSG("TRUSTED CERTIFICATE trust settings exclude TLS use");
+        WOLFSSL_ERROR_VERBOSE(EXTKEYUSAGE_E);
+        ret = EXTKEYUSAGE_E;
+    }
+
+    (void)heap;
+    FREE_ASNGETDATA(dataASN, heap);
+    return ret;
+#else
+    (void)input;
+    (void)heap;
+
+    if (idx == maxIdx) {
+        return 0;
+    }
+    WOLFSSL_MSG("TRUSTED CERTIFICATE trust settings need the ASN.1 template");
+    return NOT_COMPILED_IN;
+#endif
+}
+
 /* Remove PEM header/footer, convert to ASN1, store any encrypted data
    info->consumed tracks of PEM bytes consumed in case multiple parts */
 int PemToDer(const unsigned char* buff, long longSz, int type,
@@ -29259,10 +29640,16 @@ int PemToDer(const unsigned char* buff, long longSz, int type,
 
     /* A certificate found under the TRUSTED CERTIFICATE label carries
      * auxiliary trust data after it. Keep only the certificate, so it parses
-     * like one loaded from a CERTIFICATE block. */
+     * like one loaded from a CERTIFICATE block, once the trust data has been
+     * checked to allow TLS use. */
     if ((header == BEGIN_TRUSTED_CERT) && (type != TRUSTED_CERT_TYPE)) {
         idx = 0;
         if (GetSequence(der->buffer, &idx, &certLen, der->length) >= 0) {
+            ret = wc_local_CheckTrustedCertAux(der->buffer,
+                idx + (word32)certLen, der->length, heap);
+            if (ret != 0) {
+                return ret;
+            }
             der->length = idx + (word32)certLen;
         }
     }
@@ -29672,9 +30059,13 @@ int wc_PemCertToDer(const char* fileName, unsigned char* derBuf, int derSz)
 {
     int ret;
     DerBuffer* converted = NULL;
+
+    if (derBuf == NULL || derSz <= 0)
+        return BAD_FUNC_ARG;
+
     ret = wc_PemCertToDer_ex(fileName, &converted);
     if (ret == 0) {
-        if (converted->length < (word32)derSz) {
+        if (converted->length <= (word32)derSz) {
             XMEMCPY(derBuf, converted->buffer, converted->length);
             ret = (int)converted->length;
         }
@@ -29760,14 +30151,17 @@ int wc_PemPubKeyToDer_ex(const char* fileName, DerBuffer** der)
     return ret;
 }
 /* load pem public key from file into der buffer, return der size or error */
-int wc_PemPubKeyToDer(const char* fileName,
-                           unsigned char* derBuf, int derSz)
+int wc_PemPubKeyToDer(const char* fileName, unsigned char* derBuf, int derSz)
 {
     int ret;
     DerBuffer* converted = NULL;
+
+    if (derBuf == NULL || derSz <= 0)
+        return BAD_FUNC_ARG;
+
     ret = wc_PemPubKeyToDer_ex(fileName, &converted);
     if (ret == 0) {
-        if (converted->length < (word32)derSz) {
+        if (converted->length <= (word32)derSz) {
             XMEMCPY(derBuf, converted->buffer, converted->length);
             ret = (int)converted->length;
         }
@@ -32395,7 +32789,7 @@ static int SetValidity(byte* before, byte* after, int daysValid)
 /* Forward declaration for internal use */
 static int MakeSignatureCb(CertSignCtx* certSignCtx, const byte* buf,
     word32 sz, byte* sig, word32 sigSz, int sigAlgoType, int keyType,
-    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap);
+    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap, int devId);
 #endif /* (!NO_RSA && !WOLFSSL_RSA_PUBLIC_ONLY && !WOLFSSL_RSA_VERIFY_ONLY) ||
         * (HAVE_ECC && HAVE_ECC_SIGN) || WOLFSSL_CERT_SIGN_CB */
 
@@ -32793,6 +33187,7 @@ static int MakeSignature(CertSignCtx* certSignCtx, const byte* buf, word32 sz,
     (defined(HAVE_ECC) && defined(HAVE_ECC_SIGN))
     if (rsaKey || eccKey) {
         InternalSignCtx signCtx;
+        int devId = INVALID_DEVID;
 
         /* Setup internal signing context */
         XMEMSET(&signCtx, 0, sizeof(signCtx));
@@ -32802,16 +33197,22 @@ static int MakeSignature(CertSignCtx* certSignCtx, const byte* buf, word32 sz,
         if (rsaKey) {
             signCtx.key = rsaKey;
             signCtx.keyType = RSA_TYPE;
+#if defined(WOLF_CRYPTO_CB) && !defined(NO_RSA)
+            devId = rsaKey->devId;
+#endif
         }
         else {
             signCtx.key = eccKey;
             signCtx.keyType = ECC_TYPE;
+#if defined(WOLF_CRYPTO_CB) && defined(HAVE_ECC)
+            devId = eccKey->devId;
+#endif
         }
 
         /* Use unified callback path */
         ret = MakeSignatureCb(certSignCtx, buf, sz, sig, sigSz,
                              (int)sigAlgoType, signCtx.keyType,
-                             InternalSignCb, &signCtx, rng, heap);
+                             InternalSignCb, &signCtx, rng, heap, devId);
         goto exit_ms;
     }
 #endif
@@ -34008,7 +34409,7 @@ int wc_MakeCertReq(Cert* cert, byte* derBuffer, word32 derSz,
  */
 static int MakeSignatureCb(CertSignCtx* certSignCtx, const byte* buf,
     word32 sz, byte* sig, word32 sigSz, int sigAlgoType, int keyType,
-    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap)
+    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap, int devId)
 {
     int ret = 0;
     word32 outLen;
@@ -34052,7 +34453,7 @@ static int MakeSignatureCb(CertSignCtx* certSignCtx, const byte* buf,
 #endif
         ret = HashForSignature(buf, sz, (word32)sigAlgoType, certSignCtx->digest,
                                &certSignCtx->typeH, &certSignCtx->digestSz, 0,
-                               NULL, INVALID_DEVID);
+                               NULL, devId);
         certSignCtx->state = CERTSIGN_STATE_ENCODE;
         if (ret != 0) {
             goto exit_ms;
@@ -34620,7 +35021,7 @@ int wc_SignCert_cb(int requestSz, int sType, byte* buf, word32 buffSz,
 
     sigSz = MakeSignatureCb(certSignCtx, buf, (word32)requestSz,
         certSignCtx->sig, sigCap, sType, keyType,
-        signCb, signCtx, rng, NULL);
+        signCb, signCtx, rng, NULL, INVALID_DEVID);
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (sigSz == WC_NO_ERR_TRACE(WC_PENDING_E)) {
@@ -35825,7 +36226,7 @@ int wc_SetDatesBuffer(Cert* cert, const byte* der, int derSz)
 /* Encode OID string representation to ITU-T X.690 format */
 int EncodePolicyOID(byte *out, word32 *outSz, const char *in, void* heap)
 {
-    word32 idx = 0, nb_val;
+    word32 idx = 0, nb_val, root = 0;
     char *token, *str, *ptr;
     word32 len;
     /* NULL when str is the stack buffer, so XFREE below is then a no-op */
@@ -35867,26 +36268,22 @@ int EncodePolicyOID(byte *out, word32 *outSz, const char *in, void* heap)
                 return ASN_OBJECT_ID_E;
             }
 
-            out[idx] = (byte)(40 * val);
-        }
-        else if (nb_val == 1) {
-            if (val > 127) {
-                XFREE(strAlloc, heap, DYNAMIC_TYPE_TMP_BUFFER);
-                return ASN_OBJECT_ID_E;
-            }
-
-            if (idx > *outSz) {
-                XFREE(strAlloc, heap, DYNAMIC_TYPE_TMP_BUFFER);
-                return BUFFER_E;
-            }
-
-            out[idx] = (byte)(out[idx] + val);
-            ++idx;
+            root = val;
         }
         else {
             word32  tb = 0;
             int     i = 0;
             byte    oid[MAX_OID_SZ];
+
+            if (nb_val == 1) {
+                /* The first subidentifier holds the first two arcs. */
+                if ((root < 2 && val > 39) ||
+                        val > WOLFSSL_MAX_32BIT - (root * 40)) {
+                    XFREE(strAlloc, heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    return ASN_OBJECT_ID_E;
+                }
+                val += root * 40;
+            }
 
             while (val >= 128) {
                 word32 x = val % 128;
@@ -40290,9 +40687,9 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                 /* Validate the OID encoding before decoding it. GetLength()
                  * returns 0 (not an error) for a zero-length item, and an OID
                  * whose last content octet has bit 8 set encodes no complete
-                 * sub-identifier. In either case DecodeObjectId32() returns 0
-                 * with *outSz == 0, having written nothing to decOid, which
-                 * would hand the callback an uninitialized OID buffer. */
+                 * sub-identifier. In either case wc_local_DecodeObjectId32()
+                 * returns 0 with *outSz == 0, having written nothing to decOid,
+                 * which would hand the callback an uninitialized OID buffer. */
                 if (GetASN_ObjectId(buff, oidContent, oidLen) != 0) {
                     return ASN_PARSE_E;
                 }
@@ -40305,10 +40702,10 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                     /* Redundant given the check above, but it makes
                      * "the callback never sees uninitialized stack" true
                      * by construction rather than by reasoning about
-                     * DecodeObjectId32's internals. */
+                     * wc_local_DecodeObjectId32's internals. */
                     XMEMSET(decOid, 0, sizeof(decOid));
-                    cbRet = DecodeObjectId32(buff + oidContent, (word32)oidLen,
-                        decOid, &decOidSz);
+                    cbRet = wc_local_DecodeObjectId32(buff + oidContent,
+                        (word32)oidLen, decOid, &decOidSz);
                     if (cbRet == 0 && dcrl->unknownExtCallback32 != NULL) {
                         cbRet = dcrl->unknownExtCallback32(decOid, decOidSz,
                             critical, buff + valIdx, (word32)valLen);
@@ -40335,10 +40732,10 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                     /* Redundant given the check above, but it makes
                      * "the callback never sees uninitialized stack" true
                      * by construction rather than by reasoning about
-                     * DecodeObjectId's internals. */
+                     * wc_local_DecodeObjectId's internals. */
                     XMEMSET(decOid, 0, sizeof(decOid));
-                    cbRet = DecodeObjectId(buff + oidContent, (word32)oidLen,
-                        decOid, &decOidSz);
+                    cbRet = wc_local_DecodeObjectId(buff + oidContent,
+                        (word32)oidLen, decOid, &decOidSz);
                     if (cbRet == 0 && dcrl->unknownExtCallback != NULL) {
                         cbRet = dcrl->unknownExtCallback(decOid, decOidSz,
                             critical, buff + valIdx, (word32)valLen);
@@ -40819,7 +41216,7 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf, word32 idx,
                             dcrl->unknownExtCallback32 != NULL) {
                         word32 decOid[MAX_OID_SZ] = {0};
                         word32 decOidSz = MAX_OID_SZ;
-                        ret = DecodeObjectId32(
+                        ret = wc_local_DecodeObjectId32(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -40852,7 +41249,7 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf, word32 idx,
                              dcrl->unknownExtCallback != NULL) {
                         word16 decOid[MAX_OID_SZ] = {0};
                         word32 decOidSz = MAX_OID_SZ;
-                        ret = DecodeObjectId(
+                        ret = wc_local_DecodeObjectId(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -42332,7 +42729,7 @@ static void PrintObjectIdNum(XFILE file, unsigned char* oid, word32 len)
     word32 i;
 
     /* Decode OBJECT_ID into dotted form array. */
-    if (DecodeObjectId32(oid, len, dotted_nums, &num) == 0) {
+    if (wc_local_DecodeObjectId32(oid, len, dotted_nums, &num) == 0) {
         /* Print out each number of dotted form. */
         for (i = 0; i < num; i++) {
             XFPRINTF(file, "%lu", (unsigned long)dotted_nums[i]);

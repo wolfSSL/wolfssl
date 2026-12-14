@@ -43,6 +43,8 @@ int test_wc_ecc_shared_secret(void);
 int test_wc_ecc_shared_secret_custom_curve_match(void);
 int test_wc_ecc_order_wider_than_field(void);
 int test_wc_ecc_shared_secret_at_infinity(void);
+int test_wc_ecc_shared_secret_x_zero(void);
+int test_wc_ecc_shared_secret_p521_carry(void);
 int test_wc_ecc_shared_secret_ex_peer_point(void);
 int test_wc_ecc_shared_secret_size_bounds(void);
 int test_wc_ecc_export_x963(void);
@@ -51,6 +53,9 @@ int test_wc_ecc_import_x963(void);
 int test_wc_ecc_import_compressed_sqrt(void);
 int test_wc_ecc_import_x963_off_curve(void);
 int test_wc_ecc_import_x963_oversized(void);
+int test_ecc_check_privkey_gen_DecisionCoverage(void);
+int test_wc_ecc_import_point_der_ex_DecisionCoverage(void);
+int test_ecc_import_x963_custom_DecisionCoverage(void);
 int test_wc_ecc_import_x963_non_canonical(void);
 int test_wc_ecc_import_private_key(void);
 int test_wc_ecc_make_pub_order_minus_1(void);
@@ -122,6 +127,8 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_custom_curve_match), \
     TEST_DECL_GROUP("ecc", test_wc_ecc_order_wider_than_field),         \
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_at_infinity),      \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_x_zero),           \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_p521_carry),       \
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_ex_peer_point),    \
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_size_bounds),      \
     TEST_DECL_GROUP("ecc", test_wc_ecc_export_x963),                    \
@@ -130,6 +137,9 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_compressed_sqrt),         \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_x963_off_curve),          \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_x963_oversized),          \
+    TEST_DECL_GROUP("ecc", test_ecc_check_privkey_gen_DecisionCoverage), \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_import_point_der_ex_DecisionCoverage), \
+    TEST_DECL_GROUP("ecc", test_ecc_import_x963_custom_DecisionCoverage), \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_x963_non_canonical),      \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_private_key),             \
     TEST_DECL_GROUP("ecc", test_wc_ecc_make_pub_order_minus_1),         \

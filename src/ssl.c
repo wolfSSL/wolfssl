@@ -1342,9 +1342,9 @@ int wolfSSL_set_write_fd(WOLFSSL* ssl, int fd)
   */
 char* wolfSSL_get_cipher_list(int priority)
 {
-    const CipherSuiteInfo* ciphers = GetCipherNames();
+    const CipherSuiteInfo* ciphers = wolfssl_local_GetCipherNames();
 
-    if (priority >= GetCipherNamesSize() || priority < 0) {
+    if (priority >= wolfssl_local_GetCipherNamesSize() || priority < 0) {
         return 0;
     }
 
@@ -1381,8 +1381,8 @@ char* wolfSSL_get_cipher_list_ex(WOLFSSL* ssl, int priority)
 
 int wolfSSL_get_ciphers(char* buf, int len)
 {
-    const CipherSuiteInfo* ciphers = GetCipherNames();
-    int ciphersSz = GetCipherNamesSize();
+    const CipherSuiteInfo* ciphers = wolfssl_local_GetCipherNames();
+    int ciphersSz = wolfssl_local_GetCipherNamesSize();
     int i;
 
     if (buf == NULL || len <= 0)
@@ -1413,8 +1413,8 @@ int wolfSSL_get_ciphers(char* buf, int len)
  * return WOLFSSL_SUCCESS on success */
 int wolfSSL_get_ciphers_iana(char* buf, int len)
 {
-    const CipherSuiteInfo* ciphers = GetCipherNames();
-    int ciphersSz = GetCipherNamesSize();
+    const CipherSuiteInfo* ciphers = wolfssl_local_GetCipherNames();
+    int ciphersSz = wolfssl_local_GetCipherNamesSize();
     int i;
     int cipherNameSz;
 
@@ -4089,7 +4089,7 @@ int wolfSSL_Cleanup(void)
 #endif
 
 #ifdef OPENSSL_EXTRA
-    wolfssl_rand_cleanup();
+    wolfssl_local_rand_cleanup();
 #endif
 
     if (wolfCrypt_Cleanup() != 0) {
@@ -6775,6 +6775,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         #ifndef NO_ASN_TIME
         ssl->dtls_timer_len = 0;
         #endif
+        DtlsMsgRxListFree(ssl);
     #endif
     #ifdef WOLFSSL_ASYNC_CRYPT
         ssl->options.asyncState = TLS_ASYNC_BEGIN;
@@ -6859,6 +6860,14 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         XFREE(ssl->alpn_peer_requested, ssl->heap, DYNAMIC_TYPE_ALPN);
         ssl->alpn_peer_requested = NULL;
         ssl->alpn_peer_requested_length = 0;
+    #endif
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        /* The negotiated CKS value and the peer's list are per handshake. */
+        XFREE(ssl->peerSigSpec, ssl->heap, DYNAMIC_TYPE_TLSX);
+        ssl->peerSigSpec = NULL;
+        ssl->peerSigSpecSz = 0;
+        ssl->sigSpec = ssl->sigSpecCfg;
+        ssl->sigSpecSz = ssl->sigSpecCfgSz;
     #endif
 
     #if defined(HAVE_TLS_EXTENSIONS) && !defined(NO_TLS)
@@ -6958,6 +6967,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         Dtls13FreeFsmResources(ssl);
         ssl->dtls13Rtx.sendAcks = 0;
         ssl->dtls13Rtx.retransmit = 0;
+        ssl->options.dtls13ChVerified = 0;
     #endif
         /* The handshake arrays hold the master and pre-master secrets. Wipe
          * those in place rather than releasing the arrays, so that the
@@ -7293,7 +7303,7 @@ static WC_INLINE int SCSV_Check(byte suite0, byte suite)
 static void wolfssl_cipher_init_suite(WOLFSSL_CIPHER* cipher, byte suite0,
     byte suite)
 {
-    const CipherSuiteInfo* names = GetCipherNames();
+    const CipherSuiteInfo* names = wolfssl_local_GetCipherNames();
     int idx = GetCipherNamesIdx(suite0, suite);
     ProtocolVersion pv;
 
@@ -7565,6 +7575,10 @@ const char* wolfSSL_get_curve_name(WOLFSSL* ssl)
         #ifdef WOLFSSL_PQC_HYBRIDS
         case WOLFSSL_SECP384R1MLKEM1024:
             return "SecP384r1MLKEM1024";
+        #ifdef HAVE_CURVE448
+        case WOLFSSL_MLKEM1024X448:
+            return "MLKEM1024X448";
+        #endif
         #endif /* WOLFSSL_PQC_HYBRIDS */
         #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
         #ifdef WOLFSSL_ML_KEM_USE_OLD_IDS
@@ -9975,6 +9989,10 @@ int wolfSSL_CIPHER_get_bits(const WOLFSSL_CIPHER *c, int *alg_bits)
 WOLFSSL_CTX* wolfSSL_set_SSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     int ret;
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    int needCookieSecret = 0;
+#endif
     /* This method requires some explanation. Its sibling is
      *   int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
      * which re-inits the WOLFSSL* with all settings in the new CTX.
@@ -10015,6 +10033,26 @@ WOLFSSL_CTX* wolfSSL_set_SSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
      * a failure here returns without having changed anything. */
     if (InitCtxSuitesWithMutex(ctx) != 0)
         return NULL;
+
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* A server without a cookie secret of its own uses the new context's.
+     * Made before the move, so a failure leaves the object as it was. */
+    if (ssl->options.sendCookie && ssl->options.side != WOLFSSL_CLIENT_END) {
+    #ifdef WOLFSSL_SEND_HRR_COOKIE
+        if (ssl->buffers.tls13CookieSecret.buffer == NULL)
+            needCookieSecret = 1;
+    #endif
+    #ifdef WOLFSSL_DTLS
+        if (ssl->options.dtls && ssl->buffers.dtlsCookieSecret.buffer == NULL)
+            needCookieSecret = 1;
+    #endif
+    }
+    if (needCookieSecret && CookieSecretCtxDefault(ctx) != 0) {
+        WOLFSSL_MSG("Cannot make the cookie secret of the new CTX");
+        return NULL;
+    }
+#endif
 
     wolfSSL_RefWithMutexInc(&ctx->ref, &ret);
 #ifdef WOLFSSL_REFCNT_ERROR_RETURN
@@ -10351,7 +10389,7 @@ static WC_INLINE int TlsUpTo12Masked(byte minor, unsigned long mask)
 static WC_INLINE int CipherMinMaxCheck(byte minDowngrade, unsigned long mask,
         byte suite0, byte suite)
 {
-    const CipherSuiteInfo* cipher_names = GetCipherNames();
+    const CipherSuiteInfo* cipher_names = wolfssl_local_GetCipherNames();
     int i = GetCipherNamesIdx(suite0, suite);
 
     if (i < 0)
@@ -10763,34 +10801,46 @@ const WOLF_EC_NIST_NAME kNistCurves[] = {
     {CURVE_NAME("MLKEM512"), WOLFSSL_ML_KEM_512, WOLFSSL_ML_KEM_512},
     {CURVE_NAME("MLKEM768"), WOLFSSL_ML_KEM_768, WOLFSSL_ML_KEM_768},
     {CURVE_NAME("MLKEM1024"), WOLFSSL_ML_KEM_1024, WOLFSSL_ML_KEM_1024},
-#if defined(HAVE_ECC)
-    #ifdef WOLFSSL_PQC_HYBRIDS
+#ifdef WOLFSSL_PQC_HYBRIDS
+    #ifdef HAVE_ECC
     {CURVE_NAME("SecP256r1MLKEM768"), WOLFSSL_SECP256R1MLKEM768,
      WOLFSSL_SECP256R1MLKEM768},
     {CURVE_NAME("SecP384r1MLKEM1024"), WOLFSSL_SECP384R1MLKEM1024,
      WOLFSSL_SECP384R1MLKEM1024},
+    #endif
+    #ifdef HAVE_CURVE25519
     {CURVE_NAME("X25519MLKEM768"), WOLFSSL_X25519MLKEM768,
      WOLFSSL_X25519MLKEM768},
-    #endif /* WOLFSSL_PQC_HYBRIDS */
-    #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
+    #endif
+    #ifdef HAVE_CURVE448
+    {CURVE_NAME("MLKEM1024X448"), WOLFSSL_MLKEM1024X448,
+     WOLFSSL_MLKEM1024X448},
+    #endif
+#endif /* WOLFSSL_PQC_HYBRIDS */
+#ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
+    #ifdef HAVE_ECC
     {CURVE_NAME("SecP256r1MLKEM512"), WOLFSSL_SECP256R1MLKEM512,
      WOLFSSL_SECP256R1MLKEM512},
     {CURVE_NAME("SecP384r1MLKEM768"), WOLFSSL_SECP384R1MLKEM768,
      WOLFSSL_SECP384R1MLKEM768},
     {CURVE_NAME("SecP521r1MLKEM1024"), WOLFSSL_SECP521R1MLKEM1024,
      WOLFSSL_SECP521R1MLKEM1024},
+    #endif
+    #ifdef HAVE_CURVE25519
     {CURVE_NAME("X25519MLKEM512"), WOLFSSL_X25519MLKEM512,
      WOLFSSL_X25519MLKEM512},
+    #endif
+    #ifdef HAVE_CURVE448
     {CURVE_NAME("X448MLKEM768"), WOLFSSL_X448MLKEM768,
      WOLFSSL_X448MLKEM768},
-    #endif /* WOLFSSL_EXTRA_PQC_HYBRIDS */
-#endif
+    #endif
+#endif /* WOLFSSL_EXTRA_PQC_HYBRIDS */
 #endif /* !WOLFSSL_NO_ML_KEM */
 #ifdef WOLFSSL_MLKEM_KYBER
     {CURVE_NAME("KYBER_LEVEL1"), WOLFSSL_KYBER_LEVEL1, WOLFSSL_KYBER_LEVEL1},
     {CURVE_NAME("KYBER_LEVEL3"), WOLFSSL_KYBER_LEVEL3, WOLFSSL_KYBER_LEVEL3},
     {CURVE_NAME("KYBER_LEVEL5"), WOLFSSL_KYBER_LEVEL5, WOLFSSL_KYBER_LEVEL5},
-#if defined(HAVE_ECC)
+#ifdef HAVE_ECC
     {CURVE_NAME("P256_KYBER_LEVEL1"), WOLFSSL_P256_KYBER_LEVEL1,
      WOLFSSL_P256_KYBER_LEVEL1},
     {CURVE_NAME("P384_KYBER_LEVEL3"), WOLFSSL_P384_KYBER_LEVEL3,
@@ -10799,12 +10849,16 @@ const WOLF_EC_NIST_NAME kNistCurves[] = {
      WOLFSSL_P256_KYBER_LEVEL3},
     {CURVE_NAME("P521_KYBER_LEVEL5"), WOLFSSL_P521_KYBER_LEVEL5,
      WOLFSSL_P521_KYBER_LEVEL5},
+#endif
+#ifdef HAVE_CURVE25519
     {CURVE_NAME("X25519_KYBER_LEVEL1"), WOLFSSL_X25519_KYBER_LEVEL1,
      WOLFSSL_X25519_KYBER_LEVEL1},
-    {CURVE_NAME("X448_KYBER_LEVEL3"), WOLFSSL_X448_KYBER_LEVEL3,
-     WOLFSSL_X448_KYBER_LEVEL3},
     {CURVE_NAME("X25519_KYBER_LEVEL3"), WOLFSSL_X25519_KYBER_LEVEL3,
      WOLFSSL_X25519_KYBER_LEVEL3},
+#endif
+#ifdef HAVE_CURVE448
+    {CURVE_NAME("X448_KYBER_LEVEL3"), WOLFSSL_X448_KYBER_LEVEL3,
+     WOLFSSL_X448_KYBER_LEVEL3},
 #endif
 #endif /* WOLFSSL_MLKEM_KYBER */
 #endif /* WOLFSSL_HAVE_MLKEM */
@@ -11100,13 +11154,18 @@ static const struct {
     {WOLFSSL_ML_KEM_512,           "MLKEM512"},
     {WOLFSSL_ML_KEM_768,           "MLKEM768"},
     {WOLFSSL_ML_KEM_1024,          "MLKEM1024"},
-#if defined(HAVE_ECC) && defined(WOLFSSL_PQC_HYBRIDS)
+#ifdef WOLFSSL_PQC_HYBRIDS
+#ifdef HAVE_ECC
     {WOLFSSL_SECP256R1MLKEM768,    "SecP256r1MLKEM768"},
     {WOLFSSL_SECP384R1MLKEM1024,   "SecP384r1MLKEM1024"},
+#endif
 #ifdef HAVE_CURVE25519
     {WOLFSSL_X25519MLKEM768,       "X25519MLKEM768"},
 #endif
+#ifdef HAVE_CURVE448
+    {WOLFSSL_MLKEM1024X448,        "MLKEM1024X448"},
 #endif
+#endif /* WOLFSSL_PQC_HYBRIDS */
 #endif /* WOLFSSL_HAVE_MLKEM && !WOLFSSL_NO_ML_KEM */
     {0, NULL}
 };

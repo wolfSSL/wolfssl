@@ -777,15 +777,15 @@ static int X509StoreLocalIssuer(WOLFSSL_X509_STORE_CTX* ctx,
             heap);
     if (ret == 0) {
         XMEMCPY(der->buffer, issuer->derCert->buffer, issuer->derCert->length);
-        signer = MakeSigner(heap);
+        signer = wc_local_MakeSigner(heap);
         if (signer == NULL)
             ret = MEMORY_E;
     }
     if (ret == 0)
-        ret = FillSigner(signer, cert, WOLFSSL_TEMP_CA, der);
+        ret = wc_local_FillSigner(signer, cert, WOLFSSL_TEMP_CA, der);
     if (ret != 0) {
         if (signer != NULL)
-            FreeSigner(signer, heap);
+            wc_local_FreeSigner(signer, heap);
         signer = NULL;
     }
     FreeDer(&der);
@@ -964,7 +964,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
     (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL))
         if (localIssuer != NULL) {
             localIssuer->next = NULL;
-            FreeSigner(localIssuer, ctx->store->cm->heap);
+            wc_local_FreeSigner(localIssuer, ctx->store->cm->heap);
             localIssuer = NULL;
         }
 #endif

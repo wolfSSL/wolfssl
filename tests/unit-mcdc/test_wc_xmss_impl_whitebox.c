@@ -59,7 +59,7 @@
 
 /* wc_xmssmt_sign()'s
  *
- *     if ((ret == 0) && xmss_idx_invalid(idx, h))
+ *     if ((ret == 0) && xmss_idx_invalid(idx, idx_len, h))
  *
  * needs a vector with ret != 0 to pair against the retired-index TRUE row
  * below. The only assignment to ret before that guard is
@@ -199,7 +199,7 @@ static void wb_param_roundtrip(WC_RNG* rng, const char* paramStr)
  *     ((idx_len >  4) && IDX64_INVALID(idx.u64, idx_len, h)) ||
  *     ((idx_len <= 4) && IDX32_INVALID(idx.u32, idx_len, h))
  *
- * A key is "exhausted" only after 2^h - 1 signatures, so no test can reach the
+ * A key is "exhausted" only after 2^h signatures, so no test can reach the
  * TRUE side by signing: for h == 10 that is a thousand signatures and for
  * h == 40 it is a trillion. Without a TRUE row NONE of the operands pairs --
  * the decision is false in every vector, so flipping any single operand cannot
@@ -1042,9 +1042,9 @@ static void wb_full_cycle_d2(void)
         return;
     }
 
-    /* Sign through every valid index (0..2^h-2 == 14): exercises
+    /* Sign through every valid index (0..2^h-1 == 15): exercises
      * wc_xmssmt_sign_next_idx()'s internals across both subtrees. */
-    for (i = 0; i < 15; i++) {
+    for (i = 0; i < 16; i++) {
         XMEMSET(sig, 0, sizeof(sig));
         ret = wc_xmssmt_sign(&state, msg, (word32)sizeof(msg), sk, sig);
         if (ret != 0) {
@@ -1053,7 +1053,7 @@ static void wb_full_cycle_d2(void)
             break;
         }
 
-        if (i == 14) {
+        if (i == 15) {
             /* Last valid index: verify exercises the full d=2 loop at
              * line 4379 (i=1<2 true, then i=2<2 false), ret==0
              * throughout. */
@@ -1070,21 +1070,19 @@ static void wb_full_cycle_d2(void)
 }
 
 /********************************************
- * 4070: wc_xmssmt_sign()'s "if ((ret == 0) && xmss_idx_invalid(idx, h))".
+ * 4070: wc_xmssmt_sign()'s
+ *   "if ((ret == 0) && xmss_idx_invalid(idx, idx_len, h))".
  * 4087: same function's
- *   "if ((ret == 0) && (idx < (((XmssIdx)1 << h) - 1)))" - given the
- *   upstream invalid-index check at 4070 already rejects any idx that
- *   would make this false (the largest idx that can reach here is
- *   2^h - 2, and 2^h - 2 < 2^h - 1 always), condIndex1's false side is
- *   provably unreachable while ret==0; only condIndex0 is closed here
- *   (see SKIP note in the final report).
+ *   "if ((ret == 0) && (idx < (((XmssIdx)1 << h) - 1)))" - true on every
+ *   index but the last; signing the last valid index, 2^h - 1, gives its
+ *   false side with ret == 0.
  * 4121: wc_xmss_sigsleft()'s
  *   "if ((ret == 0) && (WC_IDX_INVALID(idx, params->idx_len, params->h)))".
  * 4391: wc_xmssmt_verify()'s "if ((ret == 0) && (XMEMCMP(node, pub_root, n)
  *   != 0))" - forced both ways directly (valid vs. corrupted public key).
  *
  * A small d=1 tree is signed through every valid index until natural
- * exhaustion (idx reaches 2^h - 1), which is exactly when line 4070's
+ * exhaustion (idx reaches 2^h), which is exactly when line 4070's
  * "xmss_idx_invalid" operand flips true (having been false on every prior,
  * successful sign) - masking line 4087's "ret == 0" operand to false on
  * that same call. A separate, cheap direct call to wc_xmss_sigsleft() with
@@ -1134,8 +1132,8 @@ static void wb_full_cycle_d1(void)
         wb_fail = 1;
     }
 
-    /* Sign through every valid index (0..2^h-2 == 14). */
-    for (i = 0; i < 15; i++) {
+    /* Sign through every valid index (0..2^h-1 == 15). */
+    for (i = 0; i < 16; i++) {
         XMEMSET(sig, 0, sizeof(sig));
         ret = wc_xmssmt_sign(&state, msg, (word32)sizeof(msg), sk, sig);
         if (ret != 0) {
@@ -1172,10 +1170,10 @@ static void wb_full_cycle_d1(void)
         }
     }
 
-    /* sk's index is now 2^h - 1 == 15. This sign attempt hits line 4070's
-     * "xmss_idx_invalid(idx,h)" true side (ret==0 up to that point),
-     * forcing ret = KEY_EXHAUSTED_E, which (masking) drives line 4087's
-     * "ret == 0" operand to false. */
+    /* sk's index is now 2^h == 16. This sign attempt hits line 4070's
+     * "xmss_idx_invalid(idx,idx_len,h)" true side (ret==0 up to that
+     * point), forcing ret = KEY_EXHAUSTED_E, which (masking) drives line
+     * 4087's "ret == 0" operand to false. */
     ret = wc_xmssmt_sign(&state, msg, (word32)sizeof(msg), sk, sig);
     if (ret == WC_NO_ERR_TRACE(KEY_EXHAUSTED_E)) {
         exhausted = 1;
@@ -1186,14 +1184,13 @@ static void wb_full_cycle_d1(void)
     }
 
     /* wc_xmss_sigsleft(): line 4121's WC_IDX_INVALID true side, ret == 0
-     * true. Craft an sk whose encoded idx is exactly 2^h - 1 == 15 (the
-     * smallest value for which (idx+1)>>h != 0) directly, rather than
-     * reusing the just-exhausted sk above, whose index field wc_xmssmt_sign()
-     * has XMEMSET to all-0xFF: 2^h - 1 is the smallest value the check must
-     * reject and is the one this test is after. (The all-0xFF marker used to
-     * read back as "valid" because IDX32_INVALID's "(idx+1)>>h" overflowed to
-     * 0 - a real defect, fixed in "wolfcrypt: xmss exhausted-key index marker
-     * wrapped and re-enabled signing".) */
+     * true. Craft an sk whose encoded idx is exactly 2^h == 16 directly,
+     * rather than reusing the just-exhausted sk above, whose index field
+     * wc_xmssmt_sign() has XMEMSET to all-0xFF: 2^h is the smallest value
+     * the check must reject and is the one this test is after. (The all-0xFF
+     * marker used to read back as "valid" because IDX32_INVALID's
+     * "(idx+1)>>h" overflowed to 0 - a real defect, fixed in "wolfcrypt: xmss
+     * exhausted-key index marker wrapped and re-enabled signing".) */
     if (exhausted) {
         byte idxSk[2048];
 
@@ -1201,10 +1198,10 @@ static void wb_full_cycle_d1(void)
         idxSk[0] = 0x00;
         idxSk[1] = 0x00;
         idxSk[2] = 0x00;
-        idxSk[3] = 0x0F; /* idx = 15 = 2^h - 1, h = 4 */
+        idxSk[3] = 0x10; /* idx = 16 = 2^h, h = 4 */
         ret = wc_xmss_sigsleft(&params, idxSk);
         if (ret != 0) {
-            WB_NOTE("d1 cycle: sigsleft with idx==2^h-1 unexpectedly "
+            WB_NOTE("d1 cycle: sigsleft with idx==2^h unexpectedly "
                 "reported sigs left");
             wb_fail = 1;
         }

@@ -34,10 +34,9 @@
  *
  *   2. A FILE DESCRIPTOR. EmbedReceiveFrom, wolfIO_SockIsDGram and the
  *      TcpBind family want an fd, not a peer. socketpair(AF_UNIX) gives a
- *      real, connected, hermetic pair: no ports, no DNS, no listener, nothing
- *      that can collide with another test or depend on the host's network.
- *      Datagram and stream pairs are both available, which is what
- *      wolfIO_SockIsDGram's getsockopt branch needs in order to have a pair.
+ *      a connected pair without ports or DNS. The TCP connect cases use a
+ *      kernel-assigned port bound only to the loopback interface. Datagram
+ *      and stream pairs also exercise both socket types in wolfIO_SockIsDGram.
  *
  * The memio harness cannot reach any of this: tests/utils.c installs its own
  * IO callbacks, so Embed* is entered by no TLS or DTLS group in the tree.
@@ -52,7 +51,18 @@
 
 #include <wolfssl/options.h>
 
+#if defined(WOLFSSL_DTLS) && !defined(NO_ASN_TIME)
+    #define LowResTimer wb_io_now
+#endif
 #include <src/wolfio.c>
+#if defined(WOLFSSL_DTLS) && !defined(NO_ASN_TIME)
+    #undef LowResTimer
+    static word32 wb_clock = 1000;
+    word32 wb_io_now(void)
+    {
+        return wb_clock;
+    }
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -201,6 +211,337 @@ static void wb_sockets(void)
 }
 
 
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(MSG_DONTWAIT)
+/* A connected datagram pair exercises the real socket calls without a port
+ * or a timer. MSG_DONTWAIT makes an empty queue return EAGAIN immediately,
+ * including when the DTLS caller requests blocking semantics. */
+static int wb_connected_dtls(WOLFSSL* ssl, int fd, int other)
+{
+    WOLFSSL_DTLS_CTX* io = &ssl->buffers.dtlsCtx;
+    char data;
+    int nonblock, ret;
+
+    io->connected = 1;
+    ssl->rflags = MSG_DONTWAIT;
+    if (EmbedSendTo(ssl, (char*)"s", 1, io) != 1 ||
+            recv(other, &data, 1, MSG_DONTWAIT) != 1 || data != 's')
+        return 1;
+    if (send(other, "", 0, 0) != 0 || send(other, "r", 1, 0) != 1 ||
+            EmbedReceiveFrom(ssl, &data, 1, io) != 1 || data != 'r')
+        return 1;
+    for (nonblock = 0; nonblock <= 1; nonblock++) {
+        wolfSSL_dtls_set_using_nonblock(ssl, nonblock);
+        ret = EmbedReceiveFrom(ssl, &data, 1, io);
+        if (ret != (nonblock ? WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ) :
+                               WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT)))
+            return 1;
+    }
+#ifdef WOLFSSL_DTLS13
+    {
+        Dtls13RtxRecord outstanding;
+        Dtls13RecordNumber seen;
+        unsigned int mask;
+        int failed = 0;
+        /* Observe the kernel receive timeout for every independent reason
+         * to arm it: handshake pending, outstanding record, or fast ACK. */
+        wolfSSL_dtls_set_using_nonblock(ssl, 0);
+        ssl->dtls_timeout = 4;
+        for (mask = 0; mask < 32; mask++) {
+            struct timeval tv;
+            socklen_t sz = sizeof(tv);
+            int tls13 = (mask & 1) != 0;
+            int handshaking = (mask & 2) != 0;
+            int retransmit = (mask & 4) != 0;
+            int fast = (mask & 8) != 0;
+            int received = (mask & 16) != 0;
+            int armed = handshaking || (tls13 && (retransmit ||
+                                                  (fast && received)));
+            int seconds = armed ? ((tls13 && fast) ? 1 : 4) : 0;
+            ssl->version.minor = tls13 ? DTLSv1_3_MINOR : DTLSv1_2_MINOR;
+            ssl->options.handShakeState = handshaking ? NULL_STATE :
+                                                        HANDSHAKE_DONE;
+            ssl->dtls13FastTimeout = (byte)fast;
+            ssl->dtls13Rtx.rtxRecords = retransmit ? &outstanding : NULL;
+            ssl->dtls13Rtx.seenRecords = received ? &seen : NULL;
+            if (send(other, "q", 1, 0) != 1 ||
+                    EmbedReceiveFrom(ssl, &data, 1, io) != 1 || data != 'q' ||
+                    getsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, &sz) != 0 ||
+                    tv.tv_sec != seconds || tv.tv_usec != 0) {
+                printf("DTLS timeout policy failed for mask %u\n", mask);
+                failed = 1;
+            }
+        }
+        ssl->dtls13Rtx.rtxRecords = NULL;
+        ssl->dtls13Rtx.seenRecords = NULL;
+        ssl->dtls13FastTimeout = 0;
+        if (failed)
+            return 1;
+    }
+#else
+    (void)fd;
+#endif
+    return 0;
+}
+
+static SOCKADDR_IN wb_source;
+static XSOCKLENT wb_source_sz;
+static int wb_packets;
+#ifndef NO_ASN_TIME
+static word32 wb_clock_step;
+#endif
+
+/* Supply one datagram with the chosen source, then an empty input queue.
+ * No receive path can block when it discards a nonmatching datagram. */
+static ssize_t wb_recvfrom(int fd, void* buf, size_t len, int flags,
+                           void* src, void* addrlen)
+{
+    XSOCKLENT* capacity = (XSOCKLENT*)addrlen;
+    (void)fd;
+    (void)flags;
+    if (wb_packets++ != 0 || src == NULL || capacity == NULL || len < 1) {
+        errno = EAGAIN;
+        return -1;
+    }
+#ifndef NO_ASN_TIME
+    wb_clock += wb_clock_step;
+#endif
+    XMEMCPY(src, &wb_source, MIN(*capacity, wb_source_sz));
+    *capacity = wb_source_sz;
+    *(char*)buf = 'p';
+    return 1;
+}
+
+static int wb_dtls_peer_selection(WOLFSSL* ssl)
+{
+    WOLFSSL_DTLS_CTX* io = &ssl->buffers.dtlsCtx;
+    SOCKADDR_IN saved;
+    unsigned int mask;
+    char data;
+
+    io->connected = 0;
+    wolfSSL_dtls_set_using_nonblock(ssl, 1);
+    wolfSSL_SetRecvFrom(ssl, wb_recvfrom);
+    XMEMSET(&saved, 0, sizeof(saved));
+    saved.sin_family = AF_INET;
+    saved.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    saved.sin_port = htons(10000);
+    /* A first inbound packet establishes the peer even in stateful mode. */
+    wb_source = saved;
+    wb_source_sz = sizeof(saved);
+    wb_packets = 0;
+    ssl->options.dtlsStateful = 1;
+    if (EmbedReceiveFrom(ssl, &data, 1, io) != 1 || io->userSet ||
+            io->peer.sz != sizeof(saved) ||
+            XMEMCMP(io->peer.sa, &saved, sizeof(saved)) != 0)
+        return 1;
+    for (mask = 0; mask < 32; mask++) {
+        int pinned = (mask & 1) != 0;
+        int stateful = (mask & 2) != 0;
+        int newPort = (mask & 4) != 0;
+        int newAddress = (mask & 8) != 0;
+        int shortAddress = (mask & 16) != 0;
+        int matched = !newPort && !newAddress && !shortAddress;
+        int accept = matched || (!pinned && !stateful);
+        int ret;
+#ifdef WOLFSSL_PEER_ADDRESS_CHANGES
+        accept |= !pinned;
+#endif
+        if (wolfSSL_dtls_set_peer(ssl, &saved, sizeof(saved)) != WOLFSSL_SUCCESS)
+            return 1;
+        io->userSet = (byte)pinned;
+        ssl->options.dtlsStateful = (byte)stateful;
+        wb_source = saved;
+        if (newPort)
+            wb_source.sin_port = htons(10001);
+        if (newAddress)
+            wb_source.sin_addr.s_addr = htonl(0x7f000002U);
+        wb_source_sz = sizeof(saved) - (unsigned int)shortAddress;
+        wb_packets = 0;
+        ret = EmbedReceiveFrom(ssl, &data, 1, io);
+        if (ret != (accept ? 1 : WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ))
+                || wb_packets != (accept ? 1 : 2)) {
+            printf("DTLS peer selection mask %u returned %d after %d calls\n",
+                   mask, ret, wb_packets);
+            return 1;
+        }
+    }
+#ifndef NO_ASN_TIME
+    {
+        static const struct {
+            int timeout;
+            word32 elapsed;
+            int expected;
+        } rows[] = {
+            { 2, 1, WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ) },
+            { 2, 2, WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT) },
+            { 2, 3, WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT) },
+            { DTLS_TIMEOUT_MAX + 1, 0, WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT) },
+            { 0, 0, WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ) }
+        };
+        unsigned int i;
+        /* Re-evaluate the remaining deadline after ignoring a different
+         * source. A deadline expiring exactly must not become unlimited. */
+        ssl->options.handShakeState = NULL_STATE;
+        io->userSet = 1;
+        wb_source = saved;
+        wb_source.sin_port = htons(10001);
+        wb_source_sz = sizeof(wb_source);
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            wb_packets = 0;
+            wb_clock_step = rows[i].elapsed;
+            ssl->dtls_timeout = rows[i].timeout;
+            if (EmbedReceiveFrom(ssl, &data, 1, io) != rows[i].expected)
+                return 1;
+        }
+        wb_clock_step = 0;
+    }
+#ifdef HAVE_SECURE_RENEGOTIATION
+    {
+        static const unsigned int startedAgo[] = { 0, 3, 4 };
+        unsigned int i;
+        ssl->version.minor = DTLSv1_2_MINOR;
+        ssl->options.handShakeDone = 1;
+        ssl->dtls_timeout = 3;
+        if (wolfSSL_UseSecureRenegotiation(ssl) != WOLFSSL_SUCCESS)
+            return 1;
+        ssl->secure_renegotiation->enabled = 1;
+        wb_source = saved;
+        for (i = 0; i < sizeof(startedAgo) / sizeof(startedAgo[0]); i++) {
+            int ret;
+            wb_packets = 0;
+            ssl->dtls_start_timeout = i == 0 ? 0 : wb_clock - startedAgo[i];
+            ret = EmbedReceiveFrom(ssl, &data, 1, io);
+            if (ret != (i == 2 ? WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT) : 1)
+                    || ssl->dtls_start_timeout != 0 ||
+                    wb_packets != (i == 2 ? 0 : 1))
+                return 1;
+        }
+    }
+#endif
+#endif
+    return 0;
+}
+
+static int wb_dtls_transport(void)
+{
+    WOLFSSL_CTX* ctx;
+    WOLFSSL* ssl = NULL;
+    int fds[2], failed = 1;
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) != 0)
+        return 1;
+    ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    if (ctx != NULL)
+        ssl = wolfSSL_new(ctx);
+    if (ssl != NULL && wolfSSL_set_fd(ssl, fds[0]) == WOLFSSL_SUCCESS &&
+            !wb_connected_dtls(ssl, fds[0], fds[1]) &&
+            !wb_dtls_peer_selection(ssl))
+        failed = 0;
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    close(fds[0]);
+    close(fds[1]);
+    return failed;
+}
+#endif
+
+#if defined(HAVE_HTTP_CLIENT) && defined(HAVE_SOCKADDR) && \
+    defined(HAVE_GETADDRINFO) && \
+    (defined(__unix__) || defined(__APPLE__))
+static int wb_local_tcp(void)
+{
+    struct sockaddr_in addr;
+    socklen_t len = sizeof(addr);
+    SOCKET_T client = SOCKET_INVALID;
+    int listener, accepted, timeout;
+    int failed = 1;
+    word16 port;
+
+    listener = socket(AF_INET, SOCK_STREAM, 0);
+    if (listener < 0)
+        return 1;
+    XMEMSET(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(listener, (struct sockaddr*)&addr, sizeof(addr)) != 0 ||
+            getsockname(listener, (struct sockaddr*)&addr, &len) != 0)
+        goto done;
+    port = ntohs(addr.sin_port);
+    if (wolfIO_TcpConnect(NULL, "127.0.0.1", port, 0) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+            wolfIO_TcpConnect(&client, NULL, port, 0) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        goto done;
+#ifndef WOLFSSL_IPV6
+    if (wolfIO_TcpBind(NULL, port) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+            wolfIO_TcpBind(&client, 0) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        goto done;
+#ifdef __linux__
+    /* Linux rejects a wildcard bind over this loopback reservation. */
+    if (wolfIO_TcpBind(&client, port) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        goto done;
+#endif
+#endif
+#ifdef HAVE_OCSP
+    {
+        byte request = 1;
+        byte* response = NULL;
+        /* A missing request or response destination fails before connecting. */
+        if (EmbedOcspLookup(NULL, NULL, 0, NULL, 1, &response) >= 0 ||
+                EmbedOcspLookup(NULL, NULL, 0, &request, 0, &response) >= 0 ||
+                EmbedOcspLookup(NULL, NULL, 0, &request, 1, NULL) >= 0 ||
+                response != NULL)
+            goto done;
+    }
+#endif
+    /* The reserved port refuses connections until listen succeeds. */
+    for (timeout = 0; timeout <= 1; timeout++) {
+        if (wolfIO_TcpConnect(&client, "127.0.0.1", port, timeout) !=
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) || client != SOCKET_INVALID)
+            goto done;
+    }
+    if (listen(listener, 1) != 0)
+        goto done;
+    for (timeout = 0; timeout <= 1; timeout++) {
+        if (wolfIO_TcpConnect(&client, "127.0.0.1", port, timeout) != 0)
+            goto done;
+        accepted = wolfIO_TcpAccept(listener, NULL, NULL);
+        if (accepted < 0)
+            goto done;
+#if defined(WOLFSSL_HTTP_SOCKET_TIMEOUT) && defined(F_DUPFD)
+        /* A high descriptor uses poll instead of FD_SET. Environments with
+         * a descriptor limit at FD_SETSIZE can only exercise select. */
+        if (timeout != 0) {
+            int high = fcntl(accepted, F_DUPFD, FD_SETSIZE);
+            if (high >= 0) {
+                int writable = wolfIO_SelectWait(high, 0);
+                close(high);
+                if (writable != 0 || wolfIO_SelectWait(high, 0) !=
+                        WC_NO_ERR_TRACE(SOCKET_ERROR_E)) {
+                    close(accepted);
+                    goto done;
+                }
+            }
+        }
+#endif
+        close(accepted);
+#if defined(HAVE_IO_TIMEOUT) || defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
+        if (accepted < FD_SETSIZE && wolfIO_SelectWait(accepted, 0) !=
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+            goto done;
+#endif
+        close(client);
+        client = SOCKET_INVALID;
+    }
+    failed = 0;
+done:
+    if (client != SOCKET_INVALID)
+        close(client);
+    close(listener);
+    return failed;
+}
+#endif
+
 /* --------------------------------------------------------- wolfIO_DecodeUrl */
 /* The URL splitter: scheme, host, port, path, with a bracketed IPv6 form and
  * hard caps on every field. It is reachable from tests/api, but only with the
@@ -289,15 +630,225 @@ static void wb_url_crlf(void)
     WB_NOTE(wolfIO_UrlHasCrlf("", (int)XSTRLEN("")));
 }
 
+/* Vary both the bytes already in the HTTP buffer and the maximum returned
+ * by a read. The callback must supply exactly the rest of the binary body. */
+static int wb_response_chunks(void)
+{
+    static const struct {
+        int prior, chunk, buffered, expected;
+    } errors[] = {
+        { 0, -1, 0, MEMORY_E }, { 0, 1, -1, MEMORY_E },
+        { -1, 1, 0, BUFFER_ERROR }, { WOLFIO_HTTP_MAX_BODY, 1, 0, BUFFER_ERROR },
+        { 0, 1, 2, WOLFSSL_FATAL_ERROR }, { 0, 0, 0, MEMORY_E }
+    };
+    char body[17];
+    int buffered, drip, ret, size;
+    size_t i;
+    byte* response;
+    MemSrc src;
+
+    for (i = 0; i < sizeof(body); i++)
+        body[i] = (char)i;
+    for (buffered = 0; buffered <= (int)sizeof(body); buffered++) {
+        for (drip = 1; drip <= (int)sizeof(body) - buffered + 1; drip++) {
+            XMEMSET(&src, 0, sizeof(src));
+            src.data = body;
+            src.pos = buffered;
+            src.len = (int)sizeof(body);
+            src.drip = drip;
+            response = NULL;
+            size = 0;
+            ret = wolfIO_HttpProcessResponseBuf(wb_mem_recv, &src, &response,
+                    &size, (int)sizeof(body), body, buffered,
+                    DYNAMIC_TYPE_TMP_BUFFER, NULL);
+            if (ret != 0 || size != (int)sizeof(body) || response == NULL ||
+                src.pos != src.len || XMEMCMP(response, body, sizeof(body))) {
+                printf("response body failed at prefix %d, read size %d\n",
+                       buffered, drip);
+                XFREE(response, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+                return 1;
+            }
+            XFREE(response, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+    }
+
+    for (i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {
+        size = errors[i].prior;
+        response = NULL;
+        ret = wolfIO_HttpProcessResponseBuf(wb_mem_recv, &src, &response,
+                &size, errors[i].chunk, body, errors[i].buffered,
+                DYNAMIC_TYPE_TMP_BUFFER, NULL);
+        if (ret != errors[i].expected || size != errors[i].prior ||
+            response != NULL) {
+            printf("response size guard failed for row %u\n", (unsigned)i);
+            XFREE(response, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Keep the backing storage fixed and move the parse limit across the host,
+ * port, and path. An embedded NUL terminates each component independently. */
+static int wb_url_boundaries(void)
+{
+    static const struct {
+        const char* url;
+        int length;
+        const char* host;
+        const char* path;
+        word16 port;
+    } rows[] = {
+        { "[::1]", 4, NULL, NULL, 0 },
+        { "[::1]", 5, "::1", "/", 80 },
+        { "[::1\0]", 6, NULL, NULL, 0 },
+        { "a\0b", 3, "a", "/", 80 },
+        { "a:12/xy", 3, "a", "/", 1 },
+        { "a:12/xy", 4, "a", "/", 12 },
+        { "a:12/xy", 5, "a", "/", 12 },
+        { "a:12/xy", 6, "a", "/x", 12 },
+        { "a:12/xy", 7, "a", "/xy", 12 },
+        { "a:12\0x", 6, "a", "/", 12 },
+        { "a:65535", 7, "a", "/", 65535 },
+        { "a:65535\0x", 9, "a", "/", 65535 },
+        { "a:65536", 7, NULL, NULL, 0 },
+        { "a:123456", 8, NULL, NULL, 0 },
+        { "a:-1", 4, NULL, NULL, 0 },
+        { "a/xy\0z", 6, "a", "/xy", 80 },
+        { "a/x\ry", 5, NULL, NULL, 0 },
+        { "a/x\ny", 5, NULL, NULL, 0 }
+    };
+    char host[MAX_URL_ITEM_SIZE], path[MAX_URL_ITEM_SIZE];
+    word16 port;
+    int ret;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        ret = wolfIO_DecodeUrl(rows[i].url, rows[i].length, host, path, &port);
+        if (rows[i].host == NULL) {
+            if (ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+                continue;
+        }
+        else if (ret == 0 && XSTRCMP(host, rows[i].host) == 0 &&
+                 XSTRCMP(path, rows[i].path) == 0 && port == rows[i].port)
+            continue;
+        printf("URL boundary row %u returned %d\n", (unsigned)i, ret);
+        return 1;
+    }
+    return 0;
+}
+
+static int wb_request_arguments(void)
+{
+    static const struct {
+        const char *method, *host, *path, *type;
+        int pathLen, capacity, valid;
+    } rows[] = {
+        { "GET", "host", "/", "text/plain", 1, 128, 1 },
+        { NULL, "host", "/", "text/plain", 1, 128, 0 },
+        { "GET", NULL, "/", "text/plain", 1, 128, 0 },
+        { "GET", "host", NULL, "text/plain", 1, 128, 0 },
+        { "GET", "host", "/", NULL, 1, 128, 0 },
+        { "GET", "host", "/", "text/plain", -1, 128, 0 },
+        { "GET", "host", "/", "text/plain", 1, 0, 0 },
+        { "GET", "host", "/\r", "text/plain", 2, 128, 0 },
+        { "GET", "ho\nst", "/", "text/plain", 1, 128, 0 }
+    };
+    byte buf[128];
+    size_t i;
+    int ret;
+
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        ret = wolfIO_HttpBuildRequest_ex(rows[i].method, rows[i].host,
+                rows[i].path, rows[i].pathLen, 0, rows[i].type, NULL,
+                buf, rows[i].capacity);
+        if (rows[i].valid ? ret <= 0 : ret != 0) {
+            printf("request argument row %u returned %d\n", (unsigned)i, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#if defined(WOLFSSL_HTTP_REVOCATION_FETCH) && defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
+static int wb_fetch_deadlines(void)
+{
+    WolfIoHttpFetchCtx fetch;
+    word32 now;
+    int sp[2], deadline, interrupted, failed = 0;
+    const int limit = WOLFSSL_HTTP_FETCH_MAX_SEC + 120;
+
+    XMEMSET(&fetch, 0, sizeof(fetch));
+    for (deadline = 0; deadline <= 1; deadline++) {
+        fetch.timeoutSec = deadline ? limit : 0;
+        for (interrupted = 0; interrupted <= 1; interrupted++) {
+            int error = interrupted ? WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR) :
+                                      WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
+            if (wolfIO_HttpFetchRetry(&fetch, error) !=
+                    (deadline && interrupted))
+                return 1;
+        }
+    }
+
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0)
+        return 1;
+    fetch.sfd = sp[0];
+    wolfIO_HttpFetchStart(&fetch);
+    now = fetch.startTime;
+    if (wolfIO_HttpFetchSetTimeout(&fetch, SO_RCVTIMEO) != 0)
+        failed = 1;
+    /* A fresh read cannot extend an expired total transfer deadline. */
+    fetch.startTime = now - (word32)limit;
+    if (wolfIO_HttpFetchSetTimeout(&fetch, SO_RCVTIMEO) !=
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT))
+        failed = 1;
+    /* The idle deadline can expire while the transfer is within its cap. */
+    fetch.timeoutSec = 1;
+    fetch.lastIoTime = fetch.startTime = now - 1;
+    if (wolfIO_HttpFetchSetTimeout(&fetch, SO_SNDTIMEO) !=
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT))
+        failed = 1;
+    close(sp[0]);
+    close(sp[1]);
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
 {
+    int failed = 0;
+
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("wolfio white-box: wolfSSL_Init failed\n");
-        goto done;
+        return 1;
     }
 
+    failed |= wb_response_chunks();
+    failed |= wb_request_arguments();
+    failed |= wb_url_boundaries();
+#if defined(WOLFSSL_HTTP_REVOCATION_FETCH) && defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
+    if (wb_fetch_deadlines()) {
+        puts("HTTP fetch deadlines: done (with failures)");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(MSG_DONTWAIT)
+    if (wb_dtls_transport()) {
+        puts("DTLS transport: done (with failures)");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_HTTP_CLIENT) && defined(HAVE_SOCKADDR) && \
+    defined(HAVE_GETADDRINFO) && \
+    (defined(__unix__) || defined(__APPLE__))
+    if (wb_local_tcp()) {
+        puts("loopback TCP: done (with failures)");
+        failed = 1;
+    }
+#endif
     wb_http_response();
     wb_http_request();
     wb_sockets();
@@ -306,9 +857,10 @@ int main(void)
 
     printf("wolfio white-box: %d vectors driven\n", g_checks);
 
-done:
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    if (failed)
+        puts("wolfio white-box: done (with failures)");
+    return failed != 0;
 }
 
 #else /* !USE_WOLFSSL_IO */

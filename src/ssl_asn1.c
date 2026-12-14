@@ -5981,8 +5981,8 @@ int wc_OBJ_sn2nid(const char *sn)
      * @param [out] buf     Buffer to hold string.
      * @param [in]  bufLen  Length of buffer in bytes.
      * @param [in]  a       ASN.1 OBJECT_ID object.
-     * @return  Length of string that would be written, excluding the NUL
-     *          terminator, on success.
+     * @return  Length of the whole string, excluding the NUL terminator, on
+     *          success. Larger than bufLen - 1 when truncated.
      * @return  0 when decoding the object fails.
      */
     static int wolfssl_obj2txt_numeric(char *buf, int bufLen,
@@ -5991,7 +5991,10 @@ int wc_OBJ_sn2nid(const char *sn)
         int    bufSz;
         int    length;
         word32 idx = 0;
+        word32 textSz;
         byte   tag;
+        char   oidStr[MAX_OID_STRING_SZ];
+        char*  out;
 
         if (GetASNTag(a->obj, &idx, &tag, a->objSz) != 0) {
             return WOLFSSL_FAILURE;
@@ -6007,28 +6010,48 @@ int wc_OBJ_sn2nid(const char *sn)
             return ASN_PARSE_E;
         }
 
-        /* save an extra byte for null term. */
-        if (bufLen < MAX_OID_STRING_SZ) {
-            bufSz = bufLen - 1;
-        }
-        else {
-            bufSz = MAX_OID_STRING_SZ - 1;
-        }
-
-        if ((bufSz = DecodePolicyOID(buf, (word32)bufSz, a->obj + idx,
-                    (word32)length)) <= 0) {
+        /* Decode in full so only the caller's copy is ever truncated. */
+        bufSz = DecodePolicyOID(NULL, 0, a->obj + idx, (word32)length);
+        if (bufSz <= 0) {
             WOLFSSL_MSG("Error decoding OID");
             return WOLFSSL_FAILURE;
         }
+        textSz = (word32)bufSz + 1;
+        if (textSz <= (word32)bufLen) {
+            out = buf;
+        }
+        else if (textSz <= (word32)sizeof(oidStr)) {
+            out = oidStr;
+        }
+        else {
+            out = (char*)XMALLOC(textSz, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            if (out == NULL) {
+                return WOLFSSL_FAILURE;
+            }
+        }
 
-        buf[bufSz] = '\0';
+        bufSz = DecodePolicyOID(out, textSz, a->obj + idx, (word32)length);
+        if ((bufSz > 0) && (out != buf)) {
+            length = (int)min((word32)bufSz, (word32)bufLen - 1);
+            XMEMCPY(buf, out, (size_t)length);
+            buf[length] = '\0';
+        }
+        if ((out != buf) && (out != oidStr)) {
+            XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        if (bufSz <= 0) {
+            WOLFSSL_MSG("Error decoding OID");
+            return WOLFSSL_FAILURE;
+        }
 
         return bufSz;
     }
 
     /* If no_name is one then use numerical form, otherwise short name.
      *
-     * Returns the buffer size on success, WOLFSSL_FAILURE on error
+     * Returns the buffer size on success, WOLFSSL_FAILURE on error. In
+     * numerical form the whole length is returned even when the text was
+     * truncated, as OpenSSL does.
      */
     int wolfSSL_OBJ_obj2txt(char *buf, int bufLen, const WOLFSSL_ASN1_OBJECT *a,
                             int no_name)
@@ -6072,7 +6095,11 @@ int wc_OBJ_sn2nid(const char *sn)
             XMEMCPY(buf, a->obj, (size_t)bufSz);
         }
         else if ((bufSz = wolfssl_obj2txt_numeric(buf, bufLen, a)) > 0) {
-            if ((desc = oid_translate_num_to_str(buf))) {
+            if (bufSz >= bufLen) {
+                /* Truncated: the prefix may be another OID, so no lookup. */
+                bufSz = bufLen - 1;
+            }
+            else if ((desc = oid_translate_num_to_str(buf))) {
                 bufSz = (int)XSTRLEN(desc);
                 bufSz = (int)min((word32)bufSz,(word32) bufLen - 1);
                 XMEMCPY(buf, desc, (size_t)bufSz);

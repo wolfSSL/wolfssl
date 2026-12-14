@@ -2548,11 +2548,6 @@ typedef enum MimeStatus
     #define SetAlgoID wc_SetAlgoID
     #define SetAsymKeyDer wc_SetAsymKeyDer
     #define CalcHashId wc_CalcHashId
-    #if defined(HAVE_OID_DECODING) || defined(WOLFSSL_ASN_PRINT) || \
-        defined(OPENSSL_ALL)
-        #define DecodeObjectId wc_DecodeObjectId
-        #define DecodeObjectId32 wc_DecodeObjectId32
-    #endif
     #if defined(WOLFSSL_AKID_NAME) && !defined(GetCAByAKID)
         /* GetCAByAKID() has two implementations, a full implementation in
          * src/ssl_certman.c, and a dummy implementation in
@@ -2560,12 +2555,8 @@ typedef enum MimeStatus
          */
         #define GetCAByAKID wolfSSL_GetCAByAKID
     #endif
-    #define FillSigner wc_FillSigner
-    #define MakeSigner wc_MakeSigner
-    #define FreeSigner wc_FreeSigner
     #define AllocDer wc_AllocDer
     #define FreeDer wc_FreeDer
-    #define DecodeExtensionType wc_DecodeExtensionType
 #endif /* WOLFSSL_API_PREFIX_MAP */
 
 WOLFSSL_LOCAL int HashIdAlg(word32 oidSum);
@@ -2627,9 +2618,9 @@ WOLFSSL_LOCAL int DecodePolicyOID(char *out, word32 outSz, const byte *in,
                                   word32 inSz);
 WOLFSSL_LOCAL int EncodePolicyOID(byte *out, word32 *outSz,
                                   const char *in, void* heap);
-WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
-                                         word32 oid, byte critical,
-                                         DecodedCert* cert, int *isUnknownExt);
+WOLFSSL_TEST_VIS int wc_local_DecodeExtensionType(const byte* input,
+    word32 length, word32 oid, byte critical, DecodedCert* cert,
+    int *isUnknownExt);
 WOLFSSL_LOCAL int CheckCertSignaturePubKey(const byte* cert, word32 certSz,
         void* heap, const byte* pubKey, word32 pubKeySz, int pubKeyOID);
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_SMALL_CERT_VERIFY)
@@ -2710,9 +2701,10 @@ WOLFSSL_LOCAL Signer* wolfssl_local_FindSignerByAkidOrName(
 WOLFSSL_LOCAL int wolfssl_local_SetSignerValidity(SignerValidity* validity,
     const DecodedCert* cert);
 #endif
-WOLFSSL_TEST_VIS int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der);
-WOLFSSL_TEST_VIS Signer* MakeSigner(void* heap);
-WOLFSSL_TEST_VIS void    FreeSigner(Signer* signer, void* heap);
+WOLFSSL_TEST_VIS int wc_local_FillSigner(Signer* signer, DecodedCert* cert,
+    int type, DerBuffer *der);
+WOLFSSL_TEST_VIS Signer* wc_local_MakeSigner(void* heap);
+WOLFSSL_TEST_VIS void    wc_local_FreeSigner(Signer* signer, void* heap);
 WOLFSSL_LOCAL void    FreeSignerTable(Signer** table, int rows, void* heap);
 WOLFSSL_LOCAL void    FreeSignerTableType(Signer** table, int rows, byte type,
                                           void* heap);
@@ -2837,9 +2829,13 @@ WOLFSSL_LOCAL word32 wc_oid_sum(const byte* input, int length);
 #if defined(HAVE_OID_DECODING) || defined(WOLFSSL_ASN_PRINT) || \
     defined(OPENSSL_ALL)
     /* Unchangeable due to being called from FIPS code expecting word16 out */
-    WOLFSSL_TEST_VIS int DecodeObjectId(const byte* in, word32 inSz,
+    WOLFSSL_TEST_VIS int wc_local_DecodeObjectId(const byte* in, word32 inSz,
         word16* out, word32* outSz);
-    WOLFSSL_TEST_VIS int DecodeObjectId32(const byte* in, word32 inSz,
+    #if defined(HAVE_FIPS) || defined(HAVE_SELFTEST)
+        /* FIPS and selftest ecc.c call it by its old name. */
+        #define DecodeObjectId wc_local_DecodeObjectId
+    #endif
+    WOLFSSL_TEST_VIS int wc_local_DecodeObjectId32(const byte* in, word32 inSz,
         word32* out, word32* outSz);
 #endif
 WOLFSSL_LOCAL int GetASNObjectId(const byte* input, word32* inOutIdx, int* len,
@@ -2968,6 +2964,8 @@ WOLFSSL_LOCAL int wc_EncryptedInfoParse(EncryptedInfo* info,
 WOLFSSL_LOCAL int PemToDer(const unsigned char* buff, long longSz, int type,
                           DerBuffer** pDer, void* heap, EncryptedInfo* info,
                           int* keyFormat);
+WOLFSSL_LOCAL int wc_local_CheckTrustedCertAux(const byte* input, word32 idx,
+                                              word32 maxIdx, void* heap);
 WOLFSSL_API int AllocDer(DerBuffer** der, word32 length, int type,
     void* heap);
 WOLFSSL_LOCAL int AllocCopyDer(DerBuffer** der, const unsigned char* buff,

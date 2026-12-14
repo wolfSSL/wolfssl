@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_wc_PKCS7_New(void);
+int test_wc_PKCS7_PadData(void);
 int test_wc_PKCS7_Init(void);
 int test_wc_PKCS7_InitWithCert(void);
 int test_wc_PKCS7_InitWithCert_guardrails(void);
@@ -45,10 +46,9 @@ int test_wc_PKCS7_EncodeSignedData_RSA_PSS(void);
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
 int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void);
 #endif
-#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
-    defined(WOLFSSL_AES_256) && !defined(NO_HMAC) && \
-    !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_AES_256) && !defined(WOLFSSL_NO_MALLOC) && \
     (defined(USE_CERT_BUFFERS_2048) || defined(USE_CERT_BUFFERS_1024) || \
      !defined(NO_FILESYSTEM))
 int test_wc_PKCS7_EnvelopedData_KTRI_BadRsaPad(void);
@@ -131,6 +131,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
 
 #define TEST_PKCS7_DECLS                                        \
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_New),                \
+    TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_PadData),            \
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_Init)
 
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
@@ -150,10 +151,9 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
 #define TEST_PKCS7_RSA_PSS_ED_DECL
 #endif
 
-#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
-    defined(WOLFSSL_AES_256) && !defined(NO_HMAC) && \
-    !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_AES_256) && !defined(WOLFSSL_NO_MALLOC) && \
     (defined(USE_CERT_BUFFERS_2048) || defined(USE_CERT_BUFFERS_1024) || \
      !defined(NO_FILESYSTEM))
 #define TEST_PKCS7_KTRI_BADRSAPAD_DECL \

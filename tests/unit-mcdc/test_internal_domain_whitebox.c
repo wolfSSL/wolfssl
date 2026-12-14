@@ -1,5 +1,5 @@
 /* test_internal_domain_whitebox.c -- MC/DC white-box driver for
- * MatchDomainName in src/internal.c
+ * wolfssl_local_MatchDomainName in src/internal.c
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -20,11 +20,11 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
-/* MatchDomainName is the wildcard-certificate name matcher: it decides whether
- * a presented certificate name matches the host being connected to. It is a
- * pure function -- two strings, two lengths and a flags word, no ssl, no
- * allocation, no ownership -- which makes it the cheapest dense cluster in
- * internal.c to close, and one of the most security-relevant.
+/* wolfssl_local_MatchDomainName is the wildcard-certificate name matcher: it
+ * decides whether a presented certificate name matches the host being connected
+ * to. It is a pure function -- two strings, two lengths and a flags word, no
+ * ssl, no allocation, no ownership -- which makes it the cheapest dense cluster
+ * in internal.c to close, and one of the most security-relevant.
  *
  * It is nonetheless nearly uncovered from tests/api, because the callers reach
  * it only through a completed certificate verification: the name comes from a
@@ -65,7 +65,8 @@ static void wb_match(const char* pattern, int patternLen,
 {
     g_checks++;
     (void)what;
-    (void)MatchDomainName(pattern, patternLen, str, strLen, flags);
+    (void)wolfssl_local_MatchDomainName(pattern, patternLen, str, strLen,
+        flags);
 }
 
 static int wb_domain_policy(void)
@@ -103,16 +104,82 @@ static int wb_domain_policy(void)
         failed = 1;
 
     /* A rejected single-label hostname falls back to a byte comparison. */
-    if (!MatchDomainName("localhost", 9, "localhost", 9, WB_LEFTMOST_FLAG))
+    if (!wolfssl_local_MatchDomainName("localhost", 9, "localhost", 9,
+            WB_LEFTMOST_FLAG))
         failed = 1;
     if (WB_LEFTMOST_FLAG != 0 &&
 #ifdef WOLFSSL_ALLOW_SINGLE_LABEL_HOSTNAME
-            !MatchDomainName("localhost", 9, "LOCALHOST", 9, WB_LEFTMOST_FLAG))
+            !wolfssl_local_MatchDomainName("localhost", 9, "LOCALHOST", 9,
+                WB_LEFTMOST_FLAG))
 #else
-            MatchDomainName("localhost", 9, "LOCALHOST", 9, WB_LEFTMOST_FLAG))
+            wolfssl_local_MatchDomainName("localhost", 9, "LOCALHOST", 9,
+                WB_LEFTMOST_FLAG))
 #endif
         failed = 1;
     return failed;
+}
+
+static int wb_alt_names(void)
+{
+    char host[] = "www.example.com";
+    char wildcard[] = "*.example.org";
+    char ip[] = "192.0.2.1";
+    char registeredId[] = {42, 3, 4};
+    DecodedCert cert;
+    DNS_entry entries[2];
+    int checkCN, mode, withFallback;
+    static const struct {
+        byte type, ipQuery;
+        int match, fallback;
+    } rows[] = {
+        { ASN_DNS_TYPE, 0, 1, 0 }, { ASN_DNS_TYPE, 1, 0, 0 },
+        { ASN_URI_TYPE, 0, 0, 0 }, { ASN_URI_TYPE, 1, 0, 0 },
+        { ASN_RID_TYPE, 0, 0, 1 }, { ASN_RID_TYPE, 1, 0, 1 },
+#ifdef WOLFSSL_IP_ALT_NAME
+        { ASN_IP_TYPE, 0, 0, 0 }, { ASN_IP_TYPE, 1, 1, 0 },
+#endif
+    };
+    size_t i;
+    XMEMSET(&cert, 0, sizeof(cert));
+    XMEMSET(entries, 0, sizeof(entries));
+    cert.altNames = entries;
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        char* name = rows[i].type == ASN_RID_TYPE ? registeredId : host;
+        const char* query = rows[i].ipQuery ? ip : host;
+        entries[0].type = rows[i].type;
+        entries[0].name = name;
+        entries[0].len = rows[i].type == ASN_RID_TYPE ?
+                         (int)sizeof(registeredId) : (int)XSTRLEN(name);
+#ifdef WOLFSSL_IP_ALT_NAME
+        entries[0].ipString = ip;
+#endif
+        for (withFallback = 0; withFallback <= 1; withFallback++) {
+            checkCN = -1;
+            if (CheckForAltNames(&cert, query, (word32)XSTRLEN(query),
+                    withFallback ? &checkCN : NULL, 0, rows[i].ipQuery) !=
+                    rows[i].match || (withFallback &&
+                    checkCN != rows[i].fallback))
+                return 1;
+        }
+    }
+
+    /* A failed wildcard is remembered, but a later exact match wins. */
+    entries[0].type = entries[1].type = ASN_DNS_TYPE;
+    entries[1].name = host;
+    entries[1].len = (int)XSTRLEN(host);
+    for (mode = 0; mode < 3; mode++) {
+        entries[0].name = mode == 0 ? NULL : wildcard;
+        entries[0].len = mode == 2 ? (int)XSTRLEN(wildcard) : 0;
+        entries[0].next = NULL;
+        if (CheckForAltNames(&cert, host, sizeof(host) - 1, &checkCN, 0, 0) !=
+                (mode == 2 ? -1 : 0))
+            return 1;
+        entries[0].next = &entries[1];
+        if (CheckForAltNames(&cert, host, sizeof(host) - 1, &checkCN, 0, 0) !=
+                1 || checkCN != 0)
+            return 1;
+    }
+    return 0;
 }
 
 int main(void)
@@ -193,7 +260,7 @@ int main(void)
         wb_match("*.example.com", 13, "no-dots-here", 12, fl, "no dots");
     }
 
-    failed = wb_domain_policy();
+    failed = wb_domain_policy() || wb_alt_names();
     if (failed)
         puts("internal domain white-box: unexpected domain policy result");
 

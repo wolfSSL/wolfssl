@@ -2073,6 +2073,38 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
 #endif
 /* End wc_ software implementation */
 
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK) && \
+    defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW) && \
+   !defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256) && \
+    defined(XTRANSFORM) && !defined(XTRANSFORM_LEN)
+    /* Hash whole blocks in HW under one lock, or in SW one block at a time. */
+    static int Transform_Sha256_Esp_Len(wc_Sha256* sha256, const byte* data,
+        word32 len)
+    {
+        int ret = 0;
+
+        if (sha256->ctx.mode == ESP32_SHA_INIT) {
+            esp_sha_try_hw_lock(&sha256->ctx);
+        }
+        if (sha256->ctx.mode != ESP32_SHA_SW) {
+            return esp_sha256_process_len(sha256, data, len);
+        }
+
+        while ((ret == 0) && (len >= WC_SHA256_BLOCK_SIZE)) {
+            XMEMCPY(sha256->buffer, data, WC_SHA256_BLOCK_SIZE);
+            if (SHA256_UPDATE_REV_BYTES(&sha256->ctx)) {
+                ByteReverseWords(sha256->buffer, sha256->buffer,
+                    WC_SHA256_BLOCK_SIZE);
+            }
+            ret = XTRANSFORM(sha256, (const byte*)sha256->buffer);
+            data += WC_SHA256_BLOCK_SIZE;
+            len  -= WC_SHA256_BLOCK_SIZE;
+        }
+        return ret;
+    }
+    #define XTRANSFORM_LEN(S, D, L) Transform_Sha256_Esp_Len(S, D, L)
+#endif
+
 #if defined(WOLFSSL_HAVE_SHA256_HASH_BLOCK) && !defined(XTRANSFORM)
     #error "WOLFSSL_HAVE_SHA256_HASH_BLOCK set without a SHA-256 transform"
 #endif
@@ -2156,7 +2188,7 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
                         ESP_LOGI(TAG, "Sha256Update process hardware");
                     }
                     #endif
-                    esp_sha256_process(sha256, (const byte*)local);
+                    ret = esp_sha256_process(sha256, (const byte*)local);
                 }
             #else
                 /* Always SW */
@@ -2250,7 +2282,7 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
                 }
                 else {
                     ESP_LOGV(TAG, "Sha256Update process hardware");
-                    esp_sha256_process(sha256, (const byte*)local32);
+                    ret = esp_sha256_process(sha256, (const byte*)local32);
                 }
             #else
                 ret = XTRANSFORM(sha256, (const byte*)local32);
@@ -3382,7 +3414,10 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
     #if defined(WOLFSSL_KCAPI_HASH)
         KcapiHashFree(&sha224->kcapi);
     #endif
-    #if defined(WOLFSSL_RENESAS_RX64_HASH)
+    #if defined(WOLFSSL_RENESAS_RX64_HASH) || defined(WOLFSSL_HASH_KEEP) || \
+        (defined(WOLFSSL_RENESAS_RSIP) && \
+        (WOLFSSL_RENESAS_RZFSP_VER >= 220) && \
+        !defined(NO_WOLFSSL_RENESAS_FSPSM_HASH))
         if (sha224->msg != NULL) {
             ForceZero(sha224->msg, sha224->len);
             XFREE(sha224->msg, sha224->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -3753,6 +3788,11 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
             #ifdef WOLFSSL_SMALL_STACK_CACHE
                 XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
             #endif
+            #if defined(WOLFSSL_ASYNC_CRYPT) && \
+                defined(WC_ASYNC_ENABLE_SHA224) && defined(HAVE_INTEL_QA)
+                wolfAsync_DevCtxFree(&dst->asyncDev,
+                    WOLFSSL_ASYNC_MARKER_SHA224);
+            #endif
                 ForceZero(dst, sizeof(wc_Sha224));
                 return MEMORY_E;
             }
@@ -3938,6 +3978,10 @@ int wc_Sha256Copy(wc_Sha256* src, wc_Sha256* dst)
     #ifdef WOLFSSL_SMALL_STACK_CACHE
         XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
     #endif
+    #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_SHA256) && \
+        defined(HAVE_INTEL_QA)
+        wolfAsync_DevCtxFree(&dst->asyncDev, WOLFSSL_ASYNC_MARKER_SHA256);
+    #endif
         ForceZero(dst, sizeof(wc_Sha256));
         return MEMORY_E;
     }
@@ -3979,6 +4023,10 @@ int wc_Sha256Copy(wc_Sha256* src, wc_Sha256* dst)
         #ifdef HAVE_ARIA
             if (dst->hSession != NULL)
                 MC_CloseSession(dst->hSession);
+        #endif
+        #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_SHA256) && \
+            defined(HAVE_INTEL_QA)
+            wolfAsync_DevCtxFree(&dst->asyncDev, WOLFSSL_ASYNC_MARKER_SHA256);
         #endif
             ForceZero(dst, sizeof(wc_Sha256));
             return MEMORY_E;

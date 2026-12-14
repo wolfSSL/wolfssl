@@ -872,7 +872,7 @@ static void wb_get_rdn_get_cert_name(void)
     /* dcOid with same size but differing last byte -> "unknown pilot
      * attribute type" arm [:15239] -> ASN_PARSE_E. The replacement byte
      * must stay below 0x80: a byte with the BER continuation bit set makes
-     * DecodeObjectId() reject the OBJECT_ID before GetRDN() is ever
+     * wc_local_DecodeObjectId() reject the OBJECT_ID before GetRDN() is ever
      * entered, which yields the same ASN_PARSE_E without reaching the arm. */
     XMEMCPY(dcOid_bad, dcOid, sizeof(dcOid));
     dcOid_bad[sizeof(dcOid_bad) - 1] = 0x63;
@@ -2473,7 +2473,7 @@ static void wb_parse_one(const WbFix* fix, int type, int verify,
 
 /* Turn a fixture into a standalone Signer, the shape ParseCertRelative()
  * accepts through its extraCAList argument (the certificate-status-request
- * v2 path). FillSigner() takes ownership of the decoded public key and
+ * v2 path). wc_local_FillSigner() takes ownership of the decoded public key and
  * subject CN, so the DecodedCert can be released immediately after. */
 static Signer* wb_make_signer(const WbFix* fix)
 {
@@ -2485,13 +2485,13 @@ static Signer* wb_make_signer(const WbFix* fix)
     if (fix == NULL || fix->sz <= 0) {
         return NULL;
     }
-    signer = MakeSigner(NULL);
+    signer = wc_local_MakeSigner(NULL);
     if (signer == NULL) {
         return NULL;
     }
     dc = (DecodedCert*)XMALLOC(sizeof(DecodedCert), NULL, DYNAMIC_TYPE_DCERT);
     if (dc == NULL) {
-        FreeSigner(signer, NULL);
+        wc_local_FreeSigner(signer, NULL);
         return NULL;
     }
     wc_InitDecodedCert(dc, fix->der, (word32)fix->sz, NULL);
@@ -2501,13 +2501,13 @@ static Signer* wb_make_signer(const WbFix* fix)
     }
     if (ret == 0) {
         XMEMCPY(der->buffer, fix->der, (size_t)fix->sz);
-        ret = FillSigner(signer, dc, CA_TYPE, der);
+        ret = wc_local_FillSigner(signer, dc, CA_TYPE, der);
     }
     FreeDer(&der);
     wc_FreeDecodedCert(dc);
     XFREE(dc, NULL, DYNAMIC_TYPE_DCERT);
     if (ret != 0) {
-        FreeSigner(signer, NULL);
+        wc_local_FreeSigner(signer, NULL);
         return NULL;
     }
     return signer;
@@ -3309,10 +3309,10 @@ static void wb_fixture_parse_matrix(void)
 #endif
 
     if (rootSigner != NULL) {
-        FreeSigner(rootSigner, NULL);
+        wc_local_FreeSigner(rootSigner, NULL);
     }
     if (interSigner != NULL) {
-        FreeSigner(interSigner, NULL);
+        wc_local_FreeSigner(interSigner, NULL);
     }
     wolfSSL_CertManagerFree(cm);
 
@@ -3367,10 +3367,10 @@ static void wb_fixture_parse_matrix(void)
         wb_parse_one(&wbLeafByInter, CERT_TYPE, VERIFY_NAME, cm, twinSigner);
 
         if (twinSigner != NULL) {
-            FreeSigner(twinSigner, NULL);
+            wc_local_FreeSigner(twinSigner, NULL);
         }
         if (interSigner != NULL) {
-            FreeSigner(interSigner, NULL);
+            wc_local_FreeSigner(interSigner, NULL);
         }
 
         /* ---- issuer known, but with no public key attached [:24610].
@@ -3397,7 +3397,7 @@ static void wb_fixture_parse_matrix(void)
             rootSigner->publicKey  = savedKey;
             rootSigner->pubKeySize = savedSz;
 
-            FreeSigner(rootSigner, NULL);
+            wc_local_FreeSigner(rootSigner, NULL);
         }
         rootSigner = NULL;
         interSigner = NULL;
@@ -3552,6 +3552,43 @@ static void wb_serial_and_der_helpers(void)
 #endif
 }
 
+static void wb_authority_key_identifier_lookup(void)
+{
+#if defined(WOLFSSL_ASN_TEMPLATE) && !defined(NO_CERTS) && !defined(NO_SKID) && \
+    (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))
+    static const byte extensions[] = {
+        /* A BasicConstraints extension followed by AuthorityKeyIdentifier. */
+        0x30, 0x09, 0x06, 0x03, 0x55, 0x1d, 0x13, 0x04, 0x02, 0x30, 0x00,
+        0x30, 0x0e, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x07, 0x30, 0x05,
+        0x80, 0x03, 0x01, 0x02, 0x03
+    };
+    /* Authority identified by issuer and serial, without a key identifier. */
+    static const byte issuerSerial[] = {
+        0x30, 0x11, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x0a, 0x30, 0x08,
+        0xa1, 0x03, 0x82, 0x01, 'a', 0x82, 0x01, 0x01
+    };
+    byte hash[KEYID_SIZE], expected[KEYID_SIZE];
+    int set = 0;
+
+    WB_CHECK(CalcHashId(extensions + sizeof(extensions) - 3, 3,
+             expected) == 0, "hash fixture key identifier");
+    WB_CHECK(GetAKIHash(extensions, sizeof(extensions), CTC_SHA256wRSA,
+             hash, &set, NULL) == 0 && set &&
+             XMEMCMP(hash, expected, sizeof(hash)) == 0,
+             "find key identifier after an unrelated extension");
+    set = 0;
+    WB_CHECK(GetAKIHash(issuerSerial, sizeof(issuerSerial), CTC_SHA256wRSA,
+             hash, &set, NULL) == 0 && !set,
+             "issuer and serial do not supply a key identifier");
+    WB_CHECK(GetAKIHash(extensions, extensions[1] + 2, CTC_SHA256wRSA,
+             hash, &set, NULL)
+             == 0 && !set, "no authority key identifier extension");
+    WB_CHECK(GetAKIHash(extensions, sizeof(extensions) - 1, CTC_SHA256wRSA,
+             hash, &set, NULL) < 0 && !set,
+             "reject incomplete extension without returning a key identifier");
+#endif
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -3582,6 +3619,7 @@ int main(void)
     wb_set_algo_id();
     wb_decode_dsa_asn1_sig();
     wb_parse_cert_relative_matrix();
+    wb_authority_key_identifier_lookup();
     wb_parse_cert_relative_bad_date();
     wb_parse_cert_relative_zero_serial();
     wb_fixture_parse_matrix();
