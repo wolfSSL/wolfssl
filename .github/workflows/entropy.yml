@@ -28,5 +28,7 @@ jobs:
           tests.weak_entropy_defaults
           tests.arduino_entropy_guard
           tests.cypress_trng_failure
+          tests.psoc6_trng_failure
+          tests.psoc6_sha3_split
           tests.copilot_entropy_review
           -v

@@ -157,6 +157,9 @@ This library contains implementation for the random number generator.
     #include <wolfssl/wolfcrypt/rng_bank.h>
 #endif
 #include <wolfssl/wolfcrypt/cpuid.h>
+#ifdef WOLFSSL_PSOC6_CRYPTO
+    #include <wolfssl/wolfcrypt/port/cypress/psoc6_crypto.h>
+#endif
 
 #ifndef WC_NO_RNG /* if not FIPS and RNG is disabled then do not compile */
 
@@ -233,6 +236,7 @@ This library contains implementation for the random number generator.
 #elif defined(WOLFSSL_IMXRT1170_CAAM)
 #elif defined(CY_USING_HAL) && defined(COMPONENT_WOLFSSL)
     #include "cyhal_trng.h" /* Infineon/Cypress HAL RNG implementation */
+#elif defined(PSOC6_CRYPTO_TRNG)
 #elif defined(WOLFSSL_MAX3266X) || defined(WOLFSSL_MAX3266X_OLD)
     #include "wolfssl/wolfcrypt/port/maxim/max3266x.h"
 #else
@@ -11743,6 +11747,15 @@ int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
         }
         cyhal_trng_free(&obj);
         return 0;
+    }
+
+#elif defined(PSOC6_CRYPTO_TRNG) && !defined(WOLFSSL_GENSEED_FORTEST)
+
+    /* PSoC 6 TRNG, through the PDL without the Infineon HAL */
+    int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
+    {
+        (void)os;
+        return wc_Psoc6_GenerateSeed(output, sz);
     }
 
 #elif defined(WOLFSSL_SAFERTOS) || defined(WOLFSSL_LEANPSK) || \
