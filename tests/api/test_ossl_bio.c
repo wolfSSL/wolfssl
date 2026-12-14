@@ -1255,8 +1255,7 @@ static int test_bio_dgram_cookie_peer(method_provider method_c,
 
     /* A record of the connection arriving from B is dropped and what the
      * server sends next still goes to A only. With
-     * WOLFSSL_PEER_ADDRESS_CHANGES it is accepted and the server follows, back
-     * to A with the next one. */
+     * WOLFSSL_PEER_ADDRESS_CHANGES it is accepted, but writes still go to A. */
     ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
 #ifndef WOLFSSL_PEER_ADDRESS_CHANGES
     ExpectIntEQ(test_bio_dgram_send_queued(&test_ctx, bioB), 0);
@@ -1268,15 +1267,6 @@ static int test_bio_dgram_cookie_peer(method_provider method_c,
     ExpectIntEQ(wolfSSL_read(ssl_s, buf, bufSz), (int)sizeof(msg));
     ExpectBufEQ(buf, msg, sizeof(msg));
     ExpectIntEQ(wolfSSL_read(ssl_s, buf, bufSz), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
-    ExpectIntLE(wolfSSL_BIO_read(bioA, buf, bufSz), 0);
-    ExpectIntEQ(test_bio_dgram_to_client(&test_ctx, bioB, buf, bufSz), 0);
-    ExpectIntEQ(wolfSSL_read(ssl_c, buf, bufSz), (int)sizeof(msg));
-    ExpectBufEQ(buf, msg, sizeof(msg));
-    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
-    ExpectIntEQ(test_bio_dgram_to_server(&test_ctx, bioA), 0);
-    ExpectIntEQ(wolfSSL_read(ssl_s, buf, bufSz), (int)sizeof(msg));
-    ExpectBufEQ(buf, msg, sizeof(msg));
 #endif
     ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
     ExpectIntLE(wolfSSL_BIO_read(bioB, buf, bufSz), 0);
@@ -1481,8 +1471,8 @@ static int test_bio_dgram_user_peer(method_provider method_c,
 
 #ifndef NO_SHA256
 /* A filter BIO in front of the server's datagram BIO changes none of that:
- * records from another sender get nowhere and writes still go to the peer, or
- * to that sender with WOLFSSL_PEER_ADDRESS_CHANGES. */
+ * records from another sender get nowhere, or are only read with
+ * WOLFSSL_PEER_ADDRESS_CHANGES, and writes still go to the peer. */
 static int test_bio_dgram_chain_peer(method_provider method_c,
     method_provider method_s)
 {
@@ -1494,7 +1484,6 @@ static int test_bio_dgram_chain_peer(method_provider method_c,
     SOCKET_T fdS = SOCKET_INVALID, fdA = SOCKET_INVALID, fdB = SOCKET_INVALID;
     WOLFSSL_BIO_ADDR sinS, sinA, sinB;
     WOLFSSL_BIO *bioA = NULL, *bioB = NULL, *md = NULL, *dgram = NULL;
-    WOLFSSL_BIO *to, *other;
     WOLFSSL_EVP_MD_CTX* mdCtx = NULL;
     char* buf = NULL;
     const int bufSz = 4096;
@@ -1512,8 +1501,6 @@ static int test_bio_dgram_chain_peer(method_provider method_c,
         0);
     ExpectIntEQ(test_bio_dgram_peer(&bioA, fdA, &sinS), 0);
     ExpectIntEQ(test_bio_dgram_peer(&bioB, fdB, &sinS), 0);
-    to = bioA;
-    other = bioB;
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(method_s()));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
@@ -1545,12 +1532,10 @@ static int test_bio_dgram_chain_peer(method_provider method_c,
 #else
     ExpectIntEQ(wolfSSL_read(ssl_s, buf, bufSz), (int)sizeof(msg));
     ExpectBufEQ(buf, msg, sizeof(msg));
-    to = bioB;
-    other = bioA;
 #endif
     ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
-    ExpectIntLE(wolfSSL_BIO_read(other, buf, bufSz), 0);
-    ExpectIntEQ(test_bio_dgram_to_client(&test_ctx, to, buf, bufSz), 0);
+    ExpectIntLE(wolfSSL_BIO_read(bioB, buf, bufSz), 0);
+    ExpectIntEQ(test_bio_dgram_to_client(&test_ctx, bioA, buf, bufSz), 0);
     ExpectIntEQ(wolfSSL_read(ssl_c, buf, bufSz), (int)sizeof(msg));
     ExpectBufEQ(buf, msg, sizeof(msg));
 

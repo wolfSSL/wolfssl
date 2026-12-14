@@ -523,12 +523,7 @@ static int SslBioDgramPeer(WOLFSSL* ssl, WOLFSSL_BIO* bio)
             ret = 1;
         }
     }
-#ifdef WOLFSSL_PEER_ADDRESS_CHANGES
-    /* Writes follow the last sender, as they do for the BIO on its own. */
-    else {
-#else
     else if ((dtlsCtx->peer.sa == NULL) || !ssl->options.dtlsStateful) {
-#endif
         /* Learned here, under the lock, so a peer set meanwhile wins. */
         if (wolfssl_local_SockAddrSet(&dtlsCtx->peer, from,
                 (unsigned int)fromSz, ssl->heap) != WOLFSSL_SUCCESS) {
