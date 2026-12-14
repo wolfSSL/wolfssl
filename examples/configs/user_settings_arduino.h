@@ -194,7 +194,7 @@
 
     /* ECC-256 certs alone no longer fit. Drop the error reason string
      * tables to reclaim flash; only wolfSSL_ERR_*_string() text is lost,
-     * TLS/crypto and DEBUG_WOLFSSL traces are unchanged. */
+     * TLS/crypto behavior is unchanged. */
     #define NO_ERROR_STRINGS
 #elif defined (__AVR__) || defined(__AVR_ARCH__) || defined(__MEGAAVR__)
     /* Do not enable TLS on platforms without networking */
@@ -463,7 +463,6 @@
     #define NO_WOLFSSL_ESP32_CRYPT_RSA_PRI
 #endif /* CONFIG_IDF_TARGET Check */
 
-#define DEBUG_WOLFSSL
 /* Debug options:
 
 #define ESP_VERIFY_MEMBLOCK
