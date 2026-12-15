@@ -3234,6 +3234,8 @@ static int PushCAx509Chain(WOLFSSL_CERT_MANAGER* cm,
  * A certificate that did not fit its slot holds an empty one. The peer's own
  * certificate, index 0, is taken from the copy kept on the SSL/TLS object
  * instead; any other is left out of the stack, as it was before it had a slot.
+ * A certificate after the leaf that fails to decode with ASN_UNKNOWN_OID_E is
+ * left out too.
  *
  * @param [in, out] ssl     SSL/TLS object. The kept peer certificate may be
  *                          built from its encoding.
@@ -3279,6 +3281,11 @@ static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk)
         else {
             ret = DecodeToX509(x509, ssl->session->chain.certs[idx].buffer,
                 ssl->session->chain.certs[idx].length, SSL_CM(ssl));
+            if ((idx > 0) && (ret == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E))) {
+                WOLFSSL_MSG("Leaving out chain cert with unknown OID");
+                wolfSSL_X509_free(x509);
+                return 0;
+            }
         }
     }
 
@@ -3307,7 +3314,8 @@ static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk)
  *                       from its encoding.
  * @return  Stack of the peer's certificates on success.
  * @return  NULL when ssl is NULL, the session holds no chain, or a certificate
- *          cannot be created, decoded or stored.
+ *          cannot be created, decoded or stored, except one that
+ *          PushPeerCertToChain() leaves out.
  */
 static WOLF_STACK_OF(WOLFSSL_X509)* CreatePeerCertChain(WOLFSSL* ssl)
 {

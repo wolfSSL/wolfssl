@@ -157,6 +157,11 @@ int test_buf_is_zero(const void* buf, size_t len);
 int test_bio_mem_to_str(WOLFSSL_BIO* bio, char* buf, int bufSz);
 #endif
 
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_PEM_TO_DER)
+int test_chain_unknown_key_root(byte* chain, int chainSz, int* leafSz);
+#endif
+
 /* Under 80 bytes as is, over 80 once control characters are escaped. */
 #define TEST_CTRL_LONG_RAW "0123456789\r\n0123456789\r\n0123456789\r\n" \
                            "0123456789\r\n0123456789\r\n0123456789"

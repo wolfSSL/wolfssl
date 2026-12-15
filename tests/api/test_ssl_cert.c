@@ -726,9 +726,11 @@ int test_wolfSSL_get_peer_chain(void)
 #if defined(TEST_ALT_CHAIN_ECC) || !defined(NO_RSA)
 #define TEST_ALT_CHAIN
 
-/* Connect to a server sending chainFile with a client trusting caFile, and
- * expect the client error expErr, or success when it is 0. */
-static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
+/* Connect to a server sending chainFile, or the DER chain in chainDer when
+ * chainFile is NULL, with a client trusting caFile. Expect the client error
+ * expErr, or success with buildable peer chains when it is 0. */
+static int test_alt_chain_connect_ex(const char* chainFile,
+    const byte* chainDer, int chainDerSz, const char* keyFile,
     const char* caFile, int expErr)
 {
     EXPECT_DECLS;
@@ -739,8 +741,14 @@ static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
-    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, chainFile),
-        WOLFSSL_SUCCESS);
+    if (chainFile != NULL) {
+        ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, chainFile),
+            WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_s,
+            chainDer, chainDerSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, keyFile,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caFile, NULL),
@@ -751,6 +759,12 @@ static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     #ifdef WOLFSSL_ALT_CERT_CHAINS
         ExpectIntEQ(wolfSSL_is_peer_alt_cert_chain(ssl_c), 1);
+    #endif
+    #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA)
+        ExpectNotNull(wolfSSL_get_peer_cert_chain(ssl_c));
+    #ifdef KEEP_PEER_CERT
+        ExpectNotNull(wolfSSL_get0_verified_chain(ssl_c));
+    #endif
     #endif
     }
     else {
@@ -764,6 +778,13 @@ static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
     wolfSSL_CTX_free(ctx_s);
     wolfSSL_CTX_free(ctx_c);
     return EXPECT_RESULT();
+}
+
+static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
+    const char* caFile, int expErr)
+{
+    return test_alt_chain_connect_ex(chainFile, NULL, 0, keyFile, caFile,
+        expErr);
 }
 #endif /* TEST_ALT_CHAIN_ECC || !NO_RSA */
 #endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && !NO_FILESYSTEM && ... */
@@ -832,6 +853,52 @@ int test_wolfSSL_alt_chain_bad_sig(void)
         "./certs/ca-cert.pem", WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)),
         TEST_SUCCESS);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A trusted ECC chain plus an extra root whose key type is not compiled in.
+ * Alternate chain mode skips the root, and without it the root is an error. A
+ * non-CA cert from an unknown issuer in place of the root is an error in both
+ * modes.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_alt_chain_unknown_key_root(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_ALT_CHAIN_ECC) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(NO_SHA)
+#ifdef WOLFSSL_ALT_CERT_CHAINS
+    int expErr = 0;
+#else
+    int expErr = WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E);
+#endif
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    byte chain[4096];
+    int chainSz = 0;
+    int leafSz = 0;
+    int certSz = 0;
+
+    ExpectIntGT(chainSz = test_chain_unknown_key_root(chain,
+        (int)sizeof(chain), &leafSz), 0);
+    ExpectIntEQ(test_alt_chain_connect_ex(NULL, chain, chainSz,
+        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem", expErr),
+        TEST_SUCCESS);
+
+    ExpectIntEQ(load_file("./certs/intermediate/client-int-ecc-cert.pem", &pem,
+        &pemSz), 0);
+    if (EXPECT_SUCCESS()) {
+        certSz = wc_CertPemToDer(pem, (int)pemSz, chain + leafSz,
+            (int)sizeof(chain) - leafSz, CERT_TYPE);
+    }
+    ExpectIntGT(certSz, 0);
+    ExpectIntEQ(test_alt_chain_connect_ex(NULL, chain, leafSz + certSz,
+        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem",
+        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)), TEST_SUCCESS);
+
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }
@@ -2097,6 +2164,12 @@ int test_wolfSSL_set_peer_cert_chain(void)
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
     WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+    byte chain[4096];
+    int chainSz = 0;
+    int leafSz = 0;
+    int cnt = 0;
+    const unsigned char* der = NULL;
+    int derSz = 0;
 #ifndef WOLFSSL_NO_CLIENT_AUTH
     WOLFSSL_X509* peer = NULL;
 #endif
@@ -2136,6 +2209,37 @@ int test_wolfSSL_set_peer_cert_chain(void)
     if (ssl_c != NULL) {
         ExpectPtrEq(ssl_c->peerCertChain, sk);
     }
+    ExpectIntGT(chainSz = test_chain_unknown_key_root(chain,
+        (int)sizeof(chain), &leafSz), 0);
+    ExpectIntLE(chainSz - leafSz,
+        (int)sizeof(ssl_c->session->chain.certs[0].buffer));
+    /* A certificate with an unknown key type after the leaf is left out. */
+    if (EXPECT_SUCCESS() && ssl_c != NULL) {
+        cnt = ssl_c->session->chain.count;
+    }
+    ExpectIntLT(cnt, MAX_CHAIN_DEPTH);
+    if (EXPECT_SUCCESS() && ssl_c != NULL) {
+        XMEMCPY(ssl_c->session->chain.certs[cnt].buffer, chain + leafSz,
+            (size_t)(chainSz - leafSz));
+        ssl_c->session->chain.certs[cnt].length = chainSz - leafSz;
+        ssl_c->session->chain.count = cnt + 1;
+    }
+    ExpectNotNull(sk = wolfSSL_set_peer_cert_chain(ssl_c));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), cnt);
+    ExpectNotNull(der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, 0),
+        &derSz));
+    if (EXPECT_SUCCESS() && ssl_c != NULL) {
+        ExpectIntEQ(derSz, ssl_c->session->chain.certs[0].length);
+        ExpectBufEQ(der, ssl_c->session->chain.certs[0].buffer, derSz);
+    }
+    /* A certificate with an unknown key type in the leaf slot gives no
+     * stack. */
+    if (EXPECT_SUCCESS() && ssl_c != NULL) {
+        XMEMCPY(ssl_c->session->chain.certs[0].buffer, chain + leafSz,
+            (size_t)(chainSz - leafSz));
+        ssl_c->session->chain.certs[0].length = chainSz - leafSz;
+    }
+    ExpectNull(wolfSSL_set_peer_cert_chain(ssl_c));
 
 #ifndef WOLFSSL_NO_CLIENT_AUTH
     /* Server side: the leaf is moved out of the stack into the session. */

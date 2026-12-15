@@ -16310,6 +16310,8 @@ unsigned long wolfSSL_ERR_peek_last_error(void);
     \ingroup CertsKeys
 
     \brief This function gets the peer’s certificate chain.
+    A certificate after the leaf that was too large to keep, or that fails
+    to decode because of an OID that is not compiled in, is left out.
 
     \return pointer returns a pointer to the peer’s Certificate stack.
     \return NULL returned if no peer certificate.

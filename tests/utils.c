@@ -979,6 +979,46 @@ int test_buf_is_zero(const void* buf, size_t len)
     return 1;
 }
 
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_PEM_TO_DER)
+/* Writes server-ecc.der and then the SHA-1 signed DigiCert root with its
+ * rsaEncryption key OID changed to an unassigned one. Returns the chain size,
+ * or 0 on failure. leafSz receives the size of the leaf. */
+int test_chain_unknown_key_root(byte* chain, int chainSz, int* leafSz)
+{
+    static const byte keyOid[] = {
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01
+    };
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    byte* leaf = NULL;
+    size_t sz = 0;
+    byte* oid;
+    int rootSz = 0;
+
+    if (load_file("./certs/server-ecc.der", &leaf, &sz) == 0 &&
+            sz < (size_t)chainSz &&
+            load_file("./certs/external/DigiCertGlobalRootCA.pem", &pem,
+                &pemSz) == 0) {
+        XMEMCPY(chain, leaf, sz);
+        rootSz = wc_CertPemToDer(pem, (int)pemSz, chain + sz,
+            chainSz - (int)sz, CERT_TYPE);
+    }
+    if (rootSz > 0) {
+        oid = (byte*)mymemmem(chain + sz, (size_t)rootSz, keyOid,
+            sizeof(keyOid));
+        if (oid != NULL)
+            oid[sizeof(keyOid) - 1] = 0x7f;
+        else
+            rootSz = 0;
+    }
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    *leafSz = (int)sz;
+    return (rootSz > 0) ? (int)sz + rootSz : 0;
+}
+#endif
+
 #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
 /* Copy a memory BIO into buf as a string. Returns length, or -1. */
 int test_bio_mem_to_str(WOLFSSL_BIO* bio, char* buf, int bufSz)
