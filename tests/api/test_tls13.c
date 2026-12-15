@@ -18439,10 +18439,12 @@ static int test_tls13_early_data_hrr_skip(const char* ciphers, int readEarly,
         ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &sz), -1);
         ExpectIntEQ(sz, 0);
     }
-    else {
+    else if (expErr == 0) {
         /* Without a HelloRetryRequest it returns once its Finished is sent. */
-        ExpectIntEQ(wolfSSL_accept(ssl_s), (expErr == 0) ? WOLFSSL_SUCCESS :
-            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
     }
     if (expErr != 0) {
         ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), expErr);
