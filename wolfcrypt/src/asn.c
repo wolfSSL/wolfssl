@@ -14558,37 +14558,16 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
                 enum wc_HashType hash = WC_HASH_TYPE_NONE;
                 int mgf = -1;
                 int saltLen = 0;
-                /* Defaults for sig algorithm parameters. */
-                enum wc_HashType sigHash = WC_HASH_TYPE_SHA;
-                int sigMgf = WC_MGF1SHA1;
-                int sigSaltLen = 20;
 
                 if (GetSequence(source, &srcIdx, &seqLen, maxIdx) < 0) {
                     return ASN_PARSE_E;
                 }
-                /* Get the pubic key parameters. */
+                /* Decode the subject public key parameters. These constrain
+                 * what this subject key may sign, not the issuer's signature
+                 * algorithm on this certificate (RFC 4055 / RFC 9846). */
                 ret = DecodeRsaPssParams(source + seqIdx,
                     (word32)seqLen + srcIdx - seqIdx, &hash, &mgf, &saltLen);
                 if (ret != 0) {
-                    return ASN_PARSE_E;
-                }
-                /* Get the signature parameters. */
-                ret = DecodeRsaPssParams(source + cert->sigParamsIndex,
-                    cert->sigParamsLength, &sigHash, &sigMgf, &sigSaltLen);
-                if (ret != 0) {
-                    return ASN_PARSE_E;
-                }
-                /* Validated signature params match public key params. */
-                if (hash != WC_HASH_TYPE_NONE && hash != sigHash) {
-                    WOLFSSL_MSG("RSA PSS: hash not matching signature hash");
-                    return ASN_PARSE_E;
-                }
-                if (mgf != -1 && mgf != sigMgf) {
-                    WOLFSSL_MSG("RSA PSS: MGF not matching signature MGF");
-                    return ASN_PARSE_E;
-                }
-                if (saltLen > sigSaltLen) {
-                    WOLFSSL_MSG("RSA PSS: sig salt length too small");
                     return ASN_PARSE_E;
                 }
                 /* Keep the key's parameters, binding per RFC 4055 1.2. */

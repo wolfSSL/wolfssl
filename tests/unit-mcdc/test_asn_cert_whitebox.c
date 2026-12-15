@@ -1690,40 +1690,27 @@ static void wb_get_cert_key_rsapss(void)
                 "parameters)");
     }
 
-    /* (d) Public-key digest SHA-384 against a SHA-256 signature:
-     * :13969 both operands true. */
+    /* (d) Subject public-key parameters differ from certificate signature
+     * parameters (including non-PSS issuer with sigParamsLength == 0):
+     * GetCertKey() must still accept and record the subject key's parameters
+     * because the certificate signature is produced by the issuer key. */
     {
         byte keyParams[128];
         word32 keySz = wb_pss_params(keyParams, wbOidSha384,
-                (word32)sizeof(wbOidSha384), wbOidSha256,
-                (word32)sizeof(wbOidSha256), 32);
+                (word32)sizeof(wbOidSha384), wbOidSha384,
+                (word32)sizeof(wbOidSha384), 48);
         spkiSz = wb_rsapss_spki(spki, keyParams, keySz, 1);
         XMEMCPY(src + sigSz, spki, spkiSz);
         XMEMSET(&cert, 0, sizeof(cert));
         cert.sigParamsIndex = 0;
-        cert.sigParamsLength = sigSz;
+        cert.sigParamsLength = 0;
         idx = sigSz;
         ret = GetCertKey(&cert, src, &idx, sigSz + spkiSz);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
-                ":13969 both operands true (digest mismatch)");
-    }
-
-    /* (e) Same digest, MGF1 digest SHA-384 against MGF1-SHA-256:
-     * :13969 2nd operand false, :13973 both operands true. */
-    {
-        byte keyParams[128];
-        word32 keySz = wb_pss_params(keyParams, wbOidSha256,
-                (word32)sizeof(wbOidSha256), wbOidSha384,
-                (word32)sizeof(wbOidSha384), 32);
-        spkiSz = wb_rsapss_spki(spki, keyParams, keySz, 1);
-        XMEMCPY(src + sigSz, spki, spkiSz);
-        XMEMSET(&cert, 0, sizeof(cert));
-        cert.sigParamsIndex = 0;
-        cert.sigParamsLength = sigSz;
-        idx = sigSz;
-        ret = GetCertKey(&cert, src, &idx, sigSz + spkiSz);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
-                ":13973 both operands true (MGF1 digest mismatch)");
+        WB_CHECK(ret != WC_NO_ERR_TRACE(ASN_PARSE_E) &&
+                cert.keyPssHash == (byte)WC_HASH_TYPE_SHA384 &&
+                cert.keyPssMgf == (byte)WC_MGF1SHA384 &&
+                cert.keyPssSaltLen == 48,
+                "subject RSA-PSS params recorded independently of issuer sig");
     }
 }
 #else
