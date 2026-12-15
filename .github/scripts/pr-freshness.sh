@@ -104,7 +104,7 @@ done <<< "$prs"
 
 echo "Checked $checked open PRs into $BASE ($base_sha): $stale at or over the limit, $posted statuses updated."
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    echo "Checked $checked open PRs: $stale are PR_BEHIND_LIMIT or more commits behind \`$BASE\`, $posted statuses updated." \
+    echo "Checked $checked open PRs: $stale are $LIMIT or more commits behind \`$BASE\`, $posted statuses updated." \
         >> "$GITHUB_STEP_SUMMARY"
 fi
 if [ "$failed" -gt 0 ]; then
