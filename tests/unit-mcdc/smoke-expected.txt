@@ -32,6 +32,7 @@ test_hpke_fault_whitebox
 test_hpke_whitebox
 test_integer_fault_whitebox
 test_integer_whitebox
+test_internal_async_whitebox
 test_internal_certerror_whitebox
 test_internal_clienthello_whitebox
 test_internal_cryptocb_whitebox
