@@ -446,6 +446,79 @@ int test_SetAsymKeyDer(void)
 
 }
 
+/* An ML-KEM-512 key in the RFC 9935 seed form is the seed under [0], and in
+ * the both form the seed and the expanded key in a SEQUENCE. */
+int test_SetAsymKeyDer_seed(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    !defined(WOLFSSL_NO_ML_KEM_512) && defined(WC_MLKEM_HAVE_EXPORT_SEED) && \
+    defined(WC_MLKEM_HAVE_NATIVE) && \
+    !defined(WOLFSSL_MLKEM_NO_ASN1) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    defined(WC_ENABLE_ASYM_KEY_EXPORT)
+    static const byte hdr[] = {
+        0x30, 0x54, 0x02, 0x01, 0x00, 0x30, 0x0b, 0x06,
+        0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04,
+        0x04, 0x01, 0x04, 0x42, 0x80, 0x40
+    };
+    static const byte bothHdr[] = {
+        0x30, 0x82, 0x06, 0xbe, 0x02, 0x01, 0x00, 0x30,
+        0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65,
+        0x03, 0x04, 0x04, 0x01, 0x04, 0x82, 0x06, 0xaa,
+        0x30, 0x82, 0x06, 0xa6, 0x04, 0x40
+    };
+    static const byte keyHdr[] = { 0x04, 0x82, 0x06, 0x60 };
+    const word32 bothSz = (word32)sizeof(bothHdr) + WC_ML_KEM_MAKEKEY_RAND_SZ +
+        (word32)sizeof(keyHdr) + WC_ML_KEM_512_PRIVATE_KEY_SIZE;
+    MlKemKey* key = NULL;
+    byte rand[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    byte der[sizeof(hdr) + WC_ML_KEM_MAKEKEY_RAND_SZ];
+    byte* both = NULL;
+    byte* priv = NULL;
+    word32 i;
+
+    for (i = 0; i < sizeof(rand); i++) {
+        rand[i] = (byte)i;
+    }
+    ExpectNotNull(key = (MlKemKey*)XMALLOC(sizeof(*key), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (key != NULL) {
+        XMEMSET(key, 0, sizeof(*key));
+    }
+    ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_512, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, rand, sizeof(rand)),
+        SEED_OK);
+    ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(key, der, sizeof(der),
+        WC_ML_KEM_PRIVKEY_SEED), sizeof(der));
+    ExpectBufEQ(der, hdr, sizeof(hdr));
+    ExpectBufEQ(der + sizeof(hdr), rand, sizeof(rand));
+
+    ExpectNotNull(both = (byte*)XMALLOC(bothSz, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(priv = (byte*)XMALLOC(WC_ML_KEM_512_PRIVATE_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    PRIVATE_KEY_UNLOCK();
+    ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(key, both, bothSz,
+        WC_ML_KEM_PRIVKEY_BOTH), bothSz);
+    ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, priv,
+        WC_ML_KEM_512_PRIVATE_KEY_SIZE), 0);
+    PRIVATE_KEY_LOCK();
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(both, bothHdr, sizeof(bothHdr));
+        ExpectBufEQ(both + sizeof(bothHdr), rand, sizeof(rand));
+        ExpectBufEQ(both + sizeof(bothHdr) + sizeof(rand), keyHdr,
+            sizeof(keyHdr));
+        ExpectBufEQ(both + sizeof(bothHdr) + sizeof(rand) + sizeof(keyHdr),
+            priv, WC_ML_KEM_512_PRIVATE_KEY_SIZE);
+    }
+
+    XFREE(priv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(both, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_MlKemKey_Free(key);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 5958 leniency: parser must accept all four variants:
  *   {v=0,v=1} x {publicKey absent, present}. */
 int test_DecodeAsymKey_lenient_versions(void)

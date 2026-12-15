@@ -3485,6 +3485,9 @@ WOLFSSL_LOCAL int DecodeAsymKey(const byte* input, word32* inOutIdx,
 WOLFSSL_TEST_VIS int SetAsymKeyDer(const byte* privKey, word32 privKeyLen,
     const byte* pubKey, word32 pubKeyLen, byte* output, word32 outLen,
     int keyType);
+WOLFSSL_LOCAL int SetAsymKeyDerSeed(const byte* seed, word32 seedLen,
+    const byte* privKey, word32 privKeyLen, byte* output, word32 outLen,
+    int keyType);
 #endif
 
 #ifdef WOLFSSL_HAVE_SLHDSA

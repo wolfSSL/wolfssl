@@ -130,6 +130,11 @@
     #define WC_MLDSA_HAVE_MAKE_PUBLIC_KEY
 #endif
 
+/* wc_MlDsaKey_ExportSeed() is available. */
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+    #define WC_MLDSA_HAVE_EXPORT_SEED
+#endif
+
 #ifdef __cplusplus
     extern "C" {
 #endif
@@ -591,6 +596,10 @@
 
 #endif
 
+/* The both form adds the seed plus OCTET STRING and SEQUENCE headers. */
+#define MLDSA_MAX_PRV_BOTH_KEY_DER_SIZE \
+    (MLDSA_MAX_PRV_KEY_DER_SIZE + MLDSA_SEED_SZ + 6)
+
 
 #ifdef WOLF_PRIVATE_KEY_ID
 #define MLDSA_MAX_ID_LEN    32
@@ -823,6 +832,10 @@ struct wc_MlDsaKey {
     byte h[MLDSA_VERIFY_BLOCK_SZ];
 #endif /* WOLFSSL_MLDSA_VERIFY_NO_MALLOC &&
         * WOLFSSL_MLDSA_VERIFY_SMALL_MEM */
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+    byte seed[MLDSA_SEED_SZ]; /* xi the private key was expanded from */
+    byte seedSet;
+#endif
 };
 
 #ifndef WC_MLDSAKEY_TYPE_DEFINED
@@ -1008,6 +1021,10 @@ WOLFSSL_API
 int wc_MlDsaKey_ExportKey(wc_MlDsaKey* key, byte* priv, word32 *privSz,
     byte* pub, word32 *pubSz);
 #endif
+#if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+WOLFSSL_API
+int wc_MlDsaKey_ExportSeed(wc_MlDsaKey* key, byte* seed, word32* seedLen);
+#endif
 
 WOLFSSL_LOCAL int mldsa_get_oid_sum(wc_MlDsaKey* key, int* keyFormat);
 #if defined(WOLFSSL_MLDSA_PRIVATE_KEY) || \
@@ -1037,8 +1054,15 @@ WOLFSSL_API int wc_MlDsaKey_KeyToDer(wc_MlDsaKey* key, byte* output,
     word32 inLen);
 #endif
 #ifdef WOLFSSL_MLDSA_PRIVATE_KEY
+/* privateKey forms of RFC 9881 for wc_MlDsaKey_PrivateKeyToDer_ex(). */
+#define WC_MLDSA_PRIVKEY_EXPANDED   0
+#define WC_MLDSA_PRIVKEY_SEED       1
+#define WC_MLDSA_PRIVKEY_BOTH       2
+
 WOLFSSL_API int wc_MlDsaKey_PrivateKeyToDer(wc_MlDsaKey* key, byte* output,
     word32 inLen);
+WOLFSSL_API int wc_MlDsaKey_PrivateKeyToDer_ex(wc_MlDsaKey* key, byte* output,
+    word32 inLen, int form);
 #endif
 #endif /* WOLFSSL_MLDSA_NO_ASN1 */
 

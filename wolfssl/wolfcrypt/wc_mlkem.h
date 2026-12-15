@@ -361,6 +361,8 @@ enum {
     MLKEM_FLAG_A_SET    = 0x0008,
     /* Set by wc_MlKemKey_Init when a parameter set was named. */
     MLKEM_FLAG_TYPE_SET = 0x0010,
+    /* Set when d is held, so d||z is the seed of the private key. */
+    MLKEM_FLAG_SEED_SET = 0x0020,
 
     /* 2 bits of random used to create noise value. */
     MLKEM_CBD_ETA2      = 2,
@@ -486,6 +488,10 @@ struct MlKemKey {
     sword16* a;
 #endif
 #endif
+#ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
+    /* Seed d the private key was generated from, with z. */
+    byte d[WC_ML_KEM_SYM_SZ];
+#endif
 };
 
 #ifndef WC_MLKEMKEY_TYPE_DEFINED
@@ -515,6 +521,8 @@ WOLFSSL_API int wc_MlKemKey_Init_Label(MlKemKey* key, int type,
 WOLFSSL_API int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng);
 WOLFSSL_API int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key,
     const unsigned char* rand, int len);
+WOLFSSL_API int wc_MlKemKey_ExportSeed(MlKemKey* key, unsigned char* seed,
+    word32* seedLen);
 #endif
 
 WOLFSSL_API int wc_MlKemKey_CipherTextSize(MlKemKey* key, word32* len);
@@ -547,14 +555,24 @@ WOLFSSL_API int wc_MlKemKey_DecodePublicKey(MlKemKey* key,
     (WC_ML_KEM_MAX_PUBLIC_KEY_SIZE + MLKEM_ASN1_PUB_OVERHEAD)
 #define MLKEM_MAX_PRV_KEY_DER_SIZE \
     (WC_ML_KEM_MAX_PRIVATE_KEY_SIZE + MLKEM_ASN1_PRV_OVERHEAD)
+/* The both form adds the seed plus OCTET STRING and SEQUENCE headers. */
+#define MLKEM_MAX_PRV_BOTH_KEY_DER_SIZE \
+    (MLKEM_MAX_PRV_KEY_DER_SIZE + WC_ML_KEM_MAKEKEY_RAND_SZ + 6)
 
 WOLFSSL_LOCAL
 int mlkem_type_from_oid_sum(int oidSum, int* type);
 #ifdef WC_ENABLE_ASYM_KEY_EXPORT
 WOLFSSL_API int wc_MlKemKey_PublicKeyToDer(MlKemKey* key, byte* output,
     word32 len, int withAlg);
+/* privateKey forms of RFC 9935 for wc_MlKemKey_PrivateKeyToDer_ex(). */
+#define WC_ML_KEM_PRIVKEY_EXPANDED  0
+#define WC_ML_KEM_PRIVKEY_SEED      1
+#define WC_ML_KEM_PRIVKEY_BOTH      2
+
 WOLFSSL_API int wc_MlKemKey_PrivateKeyToDer(MlKemKey* key, byte* output,
     word32 len);
+WOLFSSL_API int wc_MlKemKey_PrivateKeyToDer_ex(MlKemKey* key, byte* output,
+    word32 len, int form);
 #endif /* WC_ENABLE_ASYM_KEY_EXPORT */
 #ifdef WC_ENABLE_ASYM_KEY_IMPORT
 WOLFSSL_API int wc_MlKemKey_PublicKeyDecode(MlKemKey* key, const byte* input,
@@ -993,6 +1011,11 @@ WOLFSSL_LOCAL unsigned int mlkem_arm32_rej_uniform(sword16* p, unsigned int len,
 
 #ifdef __cplusplus
     } /* extern "C" */
+#endif
+
+#ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
+/* wc_MlKemKey_ExportSeed() is available. */
+#define WC_MLKEM_HAVE_EXPORT_SEED
 #endif
 
 /* Native implementation core (internal). The public wc_MlKemKey_* functions

@@ -1019,6 +1019,33 @@ int wc_MlDsaKey_ExportPrivRaw(wc_MlDsaKey* key, byte* out, word32* outLen);
 /*!
     \ingroup ML_DSA
 
+    \brief Exports the 32-byte seed (xi) the ML-DSA private key was generated
+    from. A key has a seed after wc_MlDsaKey_MakeKey(),
+    wc_MlDsaKey_MakeKeyFromSeed() or decoding a DER key in the seed or both
+    form. Importing an expanded private key, setting the parameters again
+    or storing it with wc_Pkcs11StoreKey() and clear set leaves it without
+    one, as does generating it on a crypto callback device that does not
+    set the seed.
+    Available when WC_MLDSA_HAVE_EXPORT_SEED is defined: that is, when
+    WOLFSSL_MLDSA_NO_MAKE_KEY is not defined.
+
+    \return 0 on success.
+    \return BAD_FUNC_ARG if any pointer is NULL.
+    \return MISSING_KEY if the key holds no seed.
+    \return BUFFER_E if *seedLen is less than MLDSA_SEED_SZ.
+
+    \param [in] key Pointer to a wc_MlDsaKey with a private key or its seed.
+    \param [out] seed Buffer that receives the seed.
+    \param [in,out] seedLen In: size of seed. Out: MLDSA_SEED_SZ.
+
+    \sa wc_MlDsaKey_MakeKeyFromSeed
+    \sa wc_MlDsaKey_PrivateKeyToDer_ex
+*/
+int wc_MlDsaKey_ExportSeed(wc_MlDsaKey* key, byte* seed, word32* seedLen);
+
+/*!
+    \ingroup ML_DSA
+
     \brief Exports both raw public and private ML-DSA key components
     in one call.
 
@@ -1186,3 +1213,39 @@ int wc_MlDsaKey_KeyToDer(wc_MlDsaKey* key, byte* output, word32 inLen);
 */
 int wc_MlDsaKey_PrivateKeyToDer(wc_MlDsaKey* key, byte* output,
     word32 inLen);
+
+/*!
+    \ingroup ML_DSA
+
+    \brief Encodes the ML-DSA private key to DER as a PKCS#8
+    OneAsymmetricKey, with the privateKey in one of the RFC 9881 forms:
+    WC_MLDSA_PRIVKEY_EXPANDED (as wc_MlDsaKey_PrivateKeyToDer()),
+    WC_MLDSA_PRIVKEY_SEED or WC_MLDSA_PRIVKEY_BOTH. The seed forms need a
+    key that holds its seed, see wc_MlDsaKey_ExportSeed(). Pass NULL as
+    output to query the required buffer size.
+
+    \return Size of the encoded DER in bytes on success.
+    \return BAD_FUNC_ARG if key is NULL, form is not valid, the private key
+    has not been set for the expanded form or for the both form of a key
+    with a seed, or inLen is too small for the expanded form.
+    \return BUFFER_E if output is non-NULL and inLen is too small for a
+    seed form, or is 0.
+    \return MISSING_KEY if a seed form is requested and the key holds no
+    seed.
+    \return NOT_COMPILED_IN if a seed form is requested in a build with
+    WOLFSSL_MLDSA_NO_MAKE_KEY or without WOLFSSL_ASN_TEMPLATE.
+    \return MEMORY_E if dynamic memory allocation fails.
+
+    \param [in] key Pointer to a wc_MlDsaKey with the private key or its
+    seed.
+    \param [out] output Buffer that receives the DER encoding, or
+    NULL to query size.
+    \param [in] inLen Size of output (ignored when output is NULL).
+    \param [in] form Form of the privateKey to encode.
+
+    \sa wc_MlDsaKey_PrivateKeyToDer
+    \sa wc_MlDsaKey_PrivateKeyDecode
+    \sa wc_MlDsaKey_ExportSeed
+*/
+int wc_MlDsaKey_PrivateKeyToDer_ex(wc_MlDsaKey* key, byte* output,
+    word32 inLen, int form);

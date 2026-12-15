@@ -2859,8 +2859,8 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                         session.func->C_DestroyObject(session.handle, privKey);
                     }
                 }
-                if (ret == 0 && clear &&
-                    ((mlkemKey->flags & MLKEM_FLAG_PRIV_SET) != 0)) {
+                if (ret == 0 && clear && ((mlkemKey->flags &
+                        (MLKEM_FLAG_PRIV_SET | MLKEM_FLAG_SEED_SET)) != 0)) {
                     mlkemkey_wipe_priv(mlkemKey);
                     Pkcs11BindUnnamedKey(&session, &mlkemKey->devCtx, privKey,
                         mlkemKey->idLen, mlkemKey->labelLen);

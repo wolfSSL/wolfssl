@@ -74181,6 +74181,8 @@ static wc_test_ret_t mlkem_nonblock_test_type(int type, WC_RNG* rng)
     byte             ssDec[WC_ML_KEM_SS_SZ];
     byte             seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
     byte             seed2[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    byte             seedOut[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    word32           seedSz = 0;
     byte             m[WC_ML_KEM_ENC_RAND_SZ];
     word32           ctSz = 0;
     word32           pubSz = 0;
@@ -74276,6 +74278,9 @@ static wc_test_ret_t mlkem_nonblock_test_type(int type, WC_RNG* rng)
     NB_RUN(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&key, pub, pubSz));
     NB_EXPECT(XMEMCMP(pub, pubRef, pubSz) == 0);
+    seedSz = (word32)sizeof(seedOut);
+    NB_STEP(wc_MlKemKey_ExportSeed(&key, seedOut, &seedSz));
+    NB_EXPECT(XMEMCMP(seedOut, seed2, sizeof(seed2)) == 0);
 
     /* An encapsulation of a caller's m left in flight, then one from the RNG
      * into the same buffer: it must not resume on that m. Likewise a key
@@ -80434,6 +80439,7 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
     int              refInited = 0;
     byte             seed[MLDSA_SEED_SZ];
     byte             seed2[MLDSA_SEED_SZ];
+    byte             seedOut[MLDSA_SEED_SZ];
     byte             rnd[MLDSA_RND_SZ];
     byte             msgBuf[32];
 #ifdef WOLFSSL_SHA512
@@ -80496,6 +80502,14 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
     /* The same seeds give the same key and signature as blocking. */
     NB_STEP(wc_MlDsaKey_MakeKeyFromSeed(&ref, seed));
     NB_RUN(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
+    len = (word32)sizeof(seedOut);
+    NB_STEP(wc_MlDsaKey_ExportSeed(&key, seedOut, &len));
+    NB_EXPECT(XMEMCMP(seedOut, seed, sizeof(seed)) == 0);
+    /* The key's own seed as input regenerates the same key. */
+    NB_RUN(wc_MlDsaKey_MakeKeyFromSeed(&key, key.seed));
+    len = (word32)sizeof(seedOut);
+    NB_STEP(wc_MlDsaKey_ExportSeed(&key, seedOut, &len));
+    NB_EXPECT(XMEMCMP(seedOut, seed, sizeof(seed)) == 0);
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
     len = (word32)pubSz;
     NB_STEP(wc_MlDsaKey_ExportPubRaw(&ref, pubRef, &len));

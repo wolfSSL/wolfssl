@@ -1107,6 +1107,17 @@ static int mldsa_alloc_pub_buf(wc_MlDsaKey* key)
 }
 #endif
 
+/* Forget the seed the private key was expanded from. */
+static void mldsa_wipe_seed(wc_MlDsaKey* key)
+{
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+    ForceZero(key->seed, sizeof(key->seed));
+    key->seedSet = 0;
+#else
+    (void)key;
+#endif
+}
+
 /* Private key import also runs in callback-only builds. */
 #if defined(WOLFSSL_MLDSA_PRIVATE_KEY) || \
     (!defined(WOLFSSL_MLDSA_VERIFY_ONLY) && \
@@ -1142,6 +1153,7 @@ void mldsa_wipe_priv(wc_MlDsaKey* key)
 #ifdef WC_MLDSA_CACHE_PRIV_VECTORS
     mldsa_wipe_priv_vecs(key);
 #endif
+    mldsa_wipe_seed(key);
     key->prvKeySet = 0;
 }
 #endif
@@ -16560,9 +16572,19 @@ static int mldsa_check_pub_tr(wc_MlDsaKey* key)
 #endif
 
 #ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+#ifdef WOLF_CRYPTO_CB
+/* A device that yields decides the seed on the call that completes. */
+#define MLDSA_DEV_YIELDED(ret)                          \
+    (((ret) == WC_NO_ERR_TRACE(MP_WOULDBLOCK)) ||       \
+     ((ret) == WC_NO_ERR_TRACE(WC_PENDING_E)))
+#endif
+
 int wc_MlDsaKey_MakeKey(wc_MlDsaKey* key, WC_RNG* rng)
 {
     int ret = 0;
+#ifdef WOLF_CRYPTO_CB
+    byte seedSet = 0;
+#endif
 #ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
     int idKey = 0;
     int idDevId = INVALID_DEVID;
@@ -16585,10 +16607,19 @@ int wc_MlDsaKey_MakeKey(wc_MlDsaKey* key, WC_RNG* rng)
         if (key->devId != INVALID_DEVID)
     #endif
         {
+            /* A device keeps the seed only if it sets one. */
+            seedSet = key->seedSet;
+            key->seedSet = 0;
             ret = wc_CryptoCb_MakePqcSignatureKey(rng,
                 WC_PQC_SIG_TYPE_MLDSA, key->level, key);
-            if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+            if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+                if ((!MLDSA_DEV_YIELDED(ret)) &&
+                        ((ret != 0) || (!key->seedSet))) {
+                    mldsa_wipe_seed(key);
+                }
                 return ret;
+            }
+            key->seedSet = seedSet;
             /* fall-through when unavailable */
             ret = 0;
         }
@@ -16666,6 +16697,7 @@ static int mldsa_key_from_seed_checked(wc_MlDsaKey* key, const byte* seed,
         ret = BAD_STATE_E;
     }
     else {
+        mldsa_wipe_seed(key);
         ret = mldsa_make_key_from_seed(key, seed);
     }
 
@@ -16676,6 +16708,10 @@ static int mldsa_key_from_seed_checked(wc_MlDsaKey* key, const byte* seed,
 #else
     (void)runPct;
 #endif
+    if (ret == 0) {
+        XMEMCPY(key->seed, seed, MLDSA_SEED_SZ);
+        key->seedSet = 1;
+    }
 
     return ret;
 }
@@ -16691,39 +16727,71 @@ static int mldsa_key_from_seed_checked(wc_MlDsaKey* key, const byte* seed,
 static int mldsa_key_from_seed_dev(wc_MlDsaKey* key, const byte* seed,
     int runPct)
 {
-    int ret = 0;
+    int ret;
+#ifdef WOLF_CRYPTO_CB
+    byte seedSet = 0;
+#endif
+    byte seedCopy[MLDSA_SEED_SZ];
 
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    XMEMSET(seedCopy, 0, sizeof(seedCopy));
+    wc_MemZero_Add("mldsa_key_from_seed_dev seedCopy", seedCopy,
+        sizeof(seedCopy));
+#endif
     /* Validate parameters. */
     if ((key == NULL) || (seed == NULL)) {
         ret = BAD_FUNC_ARG;
     }
+    else {
+        ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
 
 #ifdef WOLF_CRYPTO_CB
-    if (ret == 0) {
+    if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
     #ifndef WOLF_CRYPTO_CB_FIND
         if (key->devId != INVALID_DEVID)
     #endif
         {
+            seedSet = key->seedSet;
+            key->seedSet = 0;
             ret = wc_CryptoCb_MakePqcSignatureKeyEx(NULL,
                 WC_PQC_SIG_TYPE_MLDSA, key->level, seed, MLDSA_SEED_SZ, key);
-            if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
-                return ret;
-            /* fall-through when unavailable */
-            ret = 0;
+            if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+                key->seedSet = seedSet;
+            }
+            else if ((!MLDSA_DEV_YIELDED(ret)) &&
+                    ((ret != 0) || (!key->seedSet))) {
+                mldsa_wipe_seed(key);
+            }
         }
     }
 #endif
 
 #ifdef WOLF_CRYPTO_CB_ONLY_MLDSA
-    if (ret == 0) {
+    if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
         ret = NO_VALID_DEVID;
     }
     (void)runPct;
 #else
-    if (ret == 0) {
+    if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        if (seed == key->seed) {
+            /* Key generation wipes key->seed with the old key. */
+            XMEMCPY(seedCopy, seed, MLDSA_SEED_SZ);
+            seed = seedCopy;
+        }
         ret = mldsa_key_from_seed_checked(key, seed, runPct);
     }
+#ifdef WC_MLDSA_NONBLOCK
+    if ((ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK)) && (seed == seedCopy)) {
+        /* The resumed call passes key->seed again. */
+        XMEMCPY(key->seed, seed, MLDSA_SEED_SZ);
+    }
+#endif
 #endif /* WOLF_CRYPTO_CB_ONLY_MLDSA */
+    ForceZero(seedCopy, sizeof(seedCopy));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(seedCopy, sizeof(seedCopy));
+#endif
 
     return ret;
 }
@@ -18466,6 +18534,7 @@ int wc_MlDsaKey_SetParams(wc_MlDsaKey* key, byte level)
         key->level = level % WC_ML_DSA_DRAFT;
         key->pubKeySet = 0;
         key->prvKeySet = 0;
+        mldsa_wipe_seed(key);
     #ifdef WOLF_PRIVATE_KEY_ID
         /* The level is now the caller's choice. */
         key->devLevelOpen = 0;
@@ -19363,6 +19432,7 @@ static int mldsa_set_priv_key(const byte* priv, word32 privSz,
 #endif
         /* A failed rebuild below must not leave the old key usable. */
         key->prvKeySet = 0;
+        mldsa_wipe_seed(key);
     #ifdef WC_MLDSA_CACHE_PRIV_VECTORS
         key->privVecsSet = 0;
     #endif
@@ -19668,6 +19738,41 @@ int wc_MlDsaKey_ExportKey(wc_MlDsaKey* key, byte* priv, word32 *privSz,
     return ret;
 }
 #endif /* WOLFSSL_MLDSA_PUBLIC_KEY */
+
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+/* Export the seed (xi) the ML-DSA private key was generated from.
+ *
+ * @param [in]      key      ML-DSA key object.
+ * @param [out]     seed     Array to hold the seed.
+ * @param [in, out] seedLen  On in, the number of bytes in array.
+ *                           On out, MLDSA_SEED_SZ.
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when a parameter is NULL.
+ * @return  MISSING_KEY when the key holds no seed.
+ * @return  BUFFER_E when seedLen is less than MLDSA_SEED_SZ.
+ */
+int wc_MlDsaKey_ExportSeed(wc_MlDsaKey* key, byte* seed, word32* seedLen)
+{
+    int ret = 0;
+
+    if ((key == NULL) || (seed == NULL) || (seedLen == NULL)) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if (!key->seedSet) {
+        ret = MISSING_KEY;
+    }
+    else if (*seedLen < MLDSA_SEED_SZ) {
+        *seedLen = MLDSA_SEED_SZ;
+        ret = BUFFER_E;
+    }
+    else {
+        XMEMCPY(seed, key->seed, MLDSA_SEED_SZ);
+        *seedLen = MLDSA_SEED_SZ;
+    }
+
+    return ret;
+}
+#endif /* !WOLFSSL_MLDSA_NO_MAKE_KEY */
 
 #endif /* WOLFSSL_MLDSA_PRIVATE_KEY */
 
@@ -20566,6 +20671,88 @@ int wc_MlDsaKey_PrivateKeyToDer(wc_MlDsaKey* key, byte* output, word32 len)
                 len, ML_DSA_87k);
         }
     }
+
+    return ret;
+}
+
+/* Encode the private data of a ML-DSA key in DER, in one of the privateKey
+ * forms of RFC 9881.
+ *
+ * Pass NULL for output to get the size of the encoding.
+ *
+ * @param [in]  key     ML-DSA key object.
+ * @param [out] output  Buffer to put encoded data in.
+ * @param [in]  len     Size of buffer in bytes.
+ * @param [in]  form    WC_MLDSA_PRIVKEY_EXPANDED, WC_MLDSA_PRIVKEY_SEED or
+ *                      WC_MLDSA_PRIVKEY_BOTH.
+ * @return  Size of encoded data in bytes on success.
+ * @return  BAD_FUNC_ARG when key is NULL, form is not valid, the private key
+ *          is not set for the expanded or both form, or len is too small for
+ *          the expanded form.
+ * @return  BUFFER_E when len is too small for a seed form.
+ * @return  MISSING_KEY when a seed form is asked for and the key holds no
+ *          seed.
+ * @return  NOT_COMPILED_IN for a seed form when WOLFSSL_MLDSA_NO_MAKE_KEY or
+ *          not WOLFSSL_ASN_TEMPLATE.
+ * @return  MEMORY_E when dynamic memory allocation failed.
+ */
+int wc_MlDsaKey_PrivateKeyToDer_ex(wc_MlDsaKey* key, byte* output, word32 len,
+    int form)
+{
+    int ret = 0;
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+    int keyType = 0;
+    const byte* priv = NULL;
+    word32 privLen = 0;
+    int sz = 0;
+#endif
+
+    if (key == NULL) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if (form == WC_MLDSA_PRIVKEY_EXPANDED) {
+        ret = wc_MlDsaKey_PrivateKeyToDer(key, output, len);
+    }
+    else if ((form != WC_MLDSA_PRIVKEY_SEED) &&
+             (form != WC_MLDSA_PRIVKEY_BOTH)) {
+        ret = BAD_FUNC_ARG;
+    }
+#ifdef WOLFSSL_MLDSA_NO_MAKE_KEY
+    else {
+        ret = NOT_COMPILED_IN;
+    }
+#else
+    else if (!key->seedSet) {
+        ret = MISSING_KEY;
+    }
+    else if ((form == WC_MLDSA_PRIVKEY_BOTH) && !key->prvKeySet) {
+        ret = BAD_FUNC_ARG;
+    }
+    else {
+        ret = mldsa_get_oid_sum(key, &keyType);
+        if (form == WC_MLDSA_PRIVKEY_BOTH) {
+            priv = key->k;
+            privLen = (word32)wc_MlDsaKey_Size(key);
+        }
+        if (ret == 0) {
+            sz = SetAsymKeyDerSeed(key->seed, MLDSA_SEED_SZ, priv, privLen,
+                NULL, 0, keyType);
+            if (sz < 0) {
+                ret = sz;
+            }
+            else if (output == NULL) {
+                ret = sz;
+            }
+            else if (len < (word32)sz) {
+                ret = BUFFER_E;
+            }
+            else {
+                ret = SetAsymKeyDerSeed(key->seed, MLDSA_SEED_SZ, priv,
+                    privLen, output, len, keyType);
+            }
+        }
+    }
+#endif
 
     return ret;
 }

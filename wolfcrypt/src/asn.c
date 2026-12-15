@@ -37693,22 +37693,9 @@ int wc_Curve25519KeyDecode(const byte* input, word32* inOutIdx,
 
 #ifdef WC_ENABLE_ASYM_KEY_EXPORT
 
-/* Build ASN.1 formatted key based on RFC 5958 (Asymmetric Key Packages)
- *
- * Pass NULL for output to get the size of the encoding.
- *
- * @param [in]  privKey      private key buffer
- * @param [in]  privKeyLen   private key buffer length
- * @param [in]  pubKey       public key buffer (optional)
- * @param [in]  pubKeyLen    public key buffer length
- * @param [out] output       Buffer to put encoded data in (optional)
- * @param [in]  outLen       Size of buffer in bytes
- * @param [in]  keyType      is "enum Key_Sum" like ED25519k
- * @return  Size of encoded data in bytes on success
- * @return  BAD_FUNC_ARG when key is NULL.
- * @return  MEMORY_E when dynamic memory allocation failed.
- */
-int SetAsymKeyDer(const byte* privKey, word32 privKeyLen,
+/* Encoder behind SetAsymKeyDer() and SetAsymKeyDerSeed(). */
+static int EncodeAsymKey(const byte* seed, word32 seedLen,
+    const byte* privKey, word32 privKeyLen,
     const byte* pubKey, word32 pubKeyLen,
     byte* output, word32 outLen, int keyType)
 {
@@ -37718,17 +37705,22 @@ int SetAsymKeyDer(const byte* privKey, word32 privKeyLen,
 #else
     DECL_ASNSETDATA(dataASN, privateKeyASN_Length);
     word32 sz = 0;
+    int keyIdx = PRIVKEYASN_IDX_PKEY_CURVEPKEY;
+    int seedIdx = PRIVKEYASN_IDX_PKEY_SEED_ONLY;
 #endif
 
     /* validate parameters */
-    if (privKey == NULL) {
-        return BAD_FUNC_ARG;
-    }
     if (output != NULL && outLen == 0) {
         return BUFFER_E;
     }
 
 #ifndef WOLFSSL_ASN_TEMPLATE
+    /* Only the template decoder reads the seed forms. */
+    if (seed != NULL) {
+        return NOT_COMPILED_IN;
+    }
+    (void)seedLen;
+
     /* calculate size */
     if (pubKey) {
         pubSz = SetHeader(ASN_CONTEXT_SPECIFIC | ASN_ASYMKEY_PUBKEY, pubKeyLen,
@@ -37788,12 +37780,29 @@ int SetAsymKeyDer(const byte* privKey, word32 privKeyLen,
         /* Set OID. */
         SetASN_OID(&dataASN[PRIVKEYASN_IDX_PKEYALGO_OID], (word32)keyType,
                    oidKeyType);
-        /* Leave space for private key. */
-        SetASN_Buffer(&dataASN[PRIVKEYASN_IDX_PKEY_CURVEPKEY], NULL,
-                      privKeyLen);
-        /* Don't write ML-DSA specific things. */
-        SetASNItem_NoOut(dataASN, PRIVKEYASN_IDX_PKEY_SEED_ONLY,
-            PRIVKEYASN_IDX_ATTRS);
+        if (seed == NULL) {
+            /* Don't write the seed forms. */
+            SetASNItem_NoOut(dataASN, PRIVKEYASN_IDX_PKEY_SEED_ONLY,
+                PRIVKEYASN_IDX_PKEY_BOTH_KEY);
+        }
+        else if (privKey == NULL) {
+            dataASN[PRIVKEYASN_IDX_PKEY_CURVEPKEY].noOut = 1;
+            SetASNItem_NoOut(dataASN, PRIVKEYASN_IDX_PKEY_BOTH_SEQ,
+                PRIVKEYASN_IDX_PKEY_BOTH_KEY);
+        }
+        else {
+            SetASNItem_NoOut(dataASN, PRIVKEYASN_IDX_PKEY_CURVEPKEY,
+                PRIVKEYASN_IDX_PKEY_SEED_ONLY);
+            keyIdx = PRIVKEYASN_IDX_PKEY_BOTH_KEY;
+            seedIdx = PRIVKEYASN_IDX_PKEY_BOTH_SEED;
+        }
+        /* Leave space for seed and private key. */
+        if (seed != NULL) {
+            SetASN_Buffer(&dataASN[seedIdx], NULL, seedLen);
+        }
+        if (privKey != NULL) {
+            SetASN_Buffer(&dataASN[keyIdx], NULL, privKeyLen);
+        }
         /* Don't write out attributes. */
         dataASN[PRIVKEYASN_IDX_ATTRS].noOut = 1;
         if (pubKey) {
@@ -37818,16 +37827,18 @@ int SetAsymKeyDer(const byte* privKey, word32 privKeyLen,
         /* Encode private key. */
         SetASN_Items(privateKeyASN, dataASN, privateKeyASN_Length, output);
 
+        if (seed != NULL) {
+            XMEMCPY((byte*)(wc_ptr_t)dataASN[seedIdx].data.buffer.data, seed,
+                seedLen);
+        }
         /* Put private value into space provided. A caller that encoded the
          * key straight into its place in the output passes the two equal, and
          * has nothing to copy. */
         /* safe cast -- the pointer is actually inside output buffer. */
-        if ((const byte*)(wc_ptr_t)
-                dataASN[PRIVKEYASN_IDX_PKEY_CURVEPKEY].data.buffer.data
-                    != privKey) {
-            XMEMCPY(
-                (byte*)(wc_ptr_t)
-                    dataASN[PRIVKEYASN_IDX_PKEY_CURVEPKEY].data.buffer.data,
+        if ((privKey != NULL) &&
+                ((const byte*)(wc_ptr_t)dataASN[keyIdx].data.buffer.data
+                    != privKey)) {
+            XMEMCPY((byte*)(wc_ptr_t)dataASN[keyIdx].data.buffer.data,
                 privKey, privKeyLen);
         }
 
@@ -37848,6 +37859,61 @@ int SetAsymKeyDer(const byte* privKey, word32 privKeyLen,
     FREE_ASNSETDATA(dataASN, NULL);
 #endif
     return ret;
+}
+
+/* Build ASN.1 formatted key based on RFC 5958 (Asymmetric Key Packages)
+ *
+ * Pass NULL for output to get the size of the encoding.
+ *
+ * @param [in]  privKey      private key buffer
+ * @param [in]  privKeyLen   private key buffer length
+ * @param [in]  pubKey       public key buffer (optional)
+ * @param [in]  pubKeyLen    public key buffer length
+ * @param [out] output       Buffer to put encoded data in (optional)
+ * @param [in]  outLen       Size of buffer in bytes
+ * @param [in]  keyType      is "enum Key_Sum" like ED25519k
+ * @return  Size of encoded data in bytes on success
+ * @return  BAD_FUNC_ARG when key is NULL.
+ * @return  MEMORY_E when dynamic memory allocation failed.
+ */
+int SetAsymKeyDer(const byte* privKey, word32 privKeyLen,
+    const byte* pubKey, word32 pubKeyLen,
+    byte* output, word32 outLen, int keyType)
+{
+    if (privKey == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    return EncodeAsymKey(NULL, 0, privKey, privKeyLen, pubKey, pubKeyLen,
+        output, outLen, keyType);
+}
+
+/* Build an RFC 5958 private key in the seed form of RFC 9881 and RFC 9935,
+ * or in the both form when privKey is given.
+ *
+ * Pass NULL for output to get the size of the encoding.
+ *
+ * @param [in]  seed         seed buffer
+ * @param [in]  seedLen      seed buffer length
+ * @param [in]  privKey      expanded private key buffer (optional)
+ * @param [in]  privKeyLen   expanded private key buffer length
+ * @param [out] output       Buffer to put encoded data in (optional)
+ * @param [in]  outLen       Size of buffer in bytes
+ * @param [in]  keyType      is "enum Key_Sum" like ML_DSA_44k
+ * @return  Size of encoded data in bytes on success
+ * @return  BAD_FUNC_ARG when seed is NULL or outLen is too small.
+ * @return  BUFFER_E when output is given and outLen is 0.
+ * @return  NOT_COMPILED_IN without WOLFSSL_ASN_TEMPLATE.
+ * @return  MEMORY_E when dynamic memory allocation failed.
+ */
+int SetAsymKeyDerSeed(const byte* seed, word32 seedLen,
+    const byte* privKey, word32 privKeyLen,
+    byte* output, word32 outLen, int keyType)
+{
+    if (seed == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    return EncodeAsymKey(seed, seedLen, privKey, privKeyLen, NULL, 0,
+        output, outLen, keyType);
 }
 #endif /* WC_ENABLE_ASYM_KEY_EXPORT */
 

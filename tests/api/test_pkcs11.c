@@ -3406,6 +3406,7 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
     byte pub[WC_MLDSA_44_PUB_KEY_SIZE];
     word32 pubSz = (word32)sizeof(pub);
     word32 privOutSz = 0;
+    byte dsaSeed[MLDSA_SEED_SZ];
     wc_CryptoInfo info;
     byte msg[4] = { 0x01, 0x02, 0x03, 0x04 };
     byte sig[64];
@@ -3414,8 +3415,10 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
 #ifdef TEST_PKCS11_MLKEM_768
     MlKemKey kem;
     MlKemKey kemRef;
+    byte kemSeed[WC_ML_KEM_MAKEKEY_RAND_SZ];
 #endif
     byte privOut[1];
+    word32 seedSz = 0;
     CK_OBJECT_HANDLE decoy = 0;
     void* stored = NULL;
 
@@ -3509,14 +3512,19 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
     wc_MlDsaKey_Free(&ref);
 
-    /* Storing with clear leaves no private key in the software key. */
+    /* Storing with clear leaves no private key or seed in the software key. */
     privOutSz = (word32)sizeof(privOut);
     ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(&dsa, privOut, &privOutSz),
         WC_NO_ERR_TRACE(BUFFER_E));
+    seedSz = (word32)sizeof(dsaSeed);
+    ExpectIntEQ(wc_MlDsaKey_ExportSeed(&dsa, dsaSeed, &seedSz), 0);
     ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLDSA, 1, &dsa), 0);
     privOutSz = (word32)sizeof(privOut);
     ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(&dsa, privOut, &privOutSz),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    seedSz = (word32)sizeof(dsaSeed);
+    ExpectIntEQ(wc_MlDsaKey_ExportSeed(&dsa, dsaSeed, &seedSz),
+        WC_NO_ERR_TRACE(MISSING_KEY));
     ExpectNull(dsa.devCtx);
     wc_MlDsaKey_Free(&dsa);
 
@@ -3601,10 +3609,32 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
 
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(&kem, privOut, sizeof(privOut)),
         WC_NO_ERR_TRACE(BUFFER_E));
+    seedSz = (word32)sizeof(kemSeed);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(&kem, kemSeed, &seedSz), 0);
     ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLKEM, 1, &kem), 0);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(&kem, privOut, sizeof(privOut)),
         WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectNull(kem.devCtx);
+    seedSz = (word32)sizeof(kemSeed);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(&kem, kemSeed, &seedSz),
+        WC_NO_ERR_TRACE(MISSING_KEY));
+
+    /* A key holding a seed without its private key drops the seed too. */
+    ExpectIntEQ(wc_MlKemKey_MakeKey(&kem, &rng), 0);
+    kem.flags &= ~MLKEM_FLAG_PRIV_SET;
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLKEM, 1, &kem), 0);
+    seedSz = (word32)sizeof(kemSeed);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(&kem, kemSeed, &seedSz),
+        WC_NO_ERR_TRACE(MISSING_KEY));
+    /* A public key alone stores with clear, and a failed store keeps the
+     * private key. */
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLKEM, 1, &kem), 0);
+    ExpectIntEQ(wc_MlKemKey_MakeKey(&kem, &rng), 0);
+    test_pkcs11_fail_pub_create = 1;
+    ExpectIntNE(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLKEM, 1, &kem), 0);
+    test_pkcs11_fail_pub_create = 0;
+    seedSz = (word32)sizeof(kemSeed);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(&kem, kemSeed, &seedSz), 0);
     wc_MlKemKey_Free(&kem);
 
     /* A key with a label stays unbound, and one with neither id nor label is
