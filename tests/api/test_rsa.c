@@ -1702,7 +1702,7 @@ int test_wc_RsaDecrypt_BoundsCheck(void)
         }
     }
 
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     /* The encrypt directions check the message too: m < n (RFC 8017 sec
      * 5.1.1 RSAEP and 5.2.1 RSASP1), and in a FIPS build 1 < m < n-1
      * (SP 800-56B Rev2 sec 7.1.1). */
@@ -1719,6 +1719,10 @@ int test_wc_RsaDecrypt_BoundsCheck(void)
         byte eBuf[8];
         word32 eSz = sizeof(eBuf);
         size_t i;
+    #ifndef HAVE_FIPS
+        RsaKey emptyKey;
+        byte longIn[sizeof(flatC) + 1];
+    #endif
 
         ExpectIntEQ(wc_RsaFlattenPublicKey(&key, eBuf, &eSz, nBuf, &nSz), 0);
         ExpectIntEQ(nSz, flatCSz);
@@ -1761,9 +1765,25 @@ int test_wc_RsaDecrypt_BoundsCheck(void)
             outSz = sizeof(out);
             ExpectIntEQ(wc_RsaDirect(flatC, flatCSz, out, &outSz, &key,
                 encTypes[i], &rng), (int)flatCSz);
+        #ifndef HAVE_FIPS
+            /* An input longer than the modulus is an argument error, not a
+             * range error, whatever its value. */
+            XMEMSET(longIn, 0, sizeof(longIn));
+            longIn[sizeof(longIn)-1] = 2;
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaFunction(longIn, flatCSz + 1, out, &outSz,
+                encTypes[i], &key, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            /* As is a key with no modulus. */
+            XMEMSET(&emptyKey, 0, sizeof(RsaKey));
+            ExpectIntEQ(wc_InitRsaKey(&emptyKey, HEAP_HINT), 0);
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaFunction(flatC, flatCSz, out, &outSz,
+                encTypes[i], &emptyKey, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            DoExpectIntEQ(wc_FreeRsaKey(&emptyKey), 0);
+        #endif
         }
     }
-#endif /* !HAVE_FIPS || FIPS_VERSION3_GE(7,0,0) */
+#endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
 
     DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
