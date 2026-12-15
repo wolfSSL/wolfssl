@@ -22945,7 +22945,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
              * this walk already found. Copy the identity, and the
              * certificate when it is stored, before that callback. */
             {
-                struct EkuWaivedCa preSnap;
+                struct EkuWaivedCa preSnap = {0};
                 int havePre = 0;
             #ifdef WOLFSSL_SIGNER_DER_CERT
                 byte* preDer = NULL;
@@ -23003,7 +23003,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 Signer* ca = NULL;
                 int savedIdx = args->certIdx;
                 DecodedCert* savedCert = args->dCert;
-                int savedInit = args->dCertInit;
+                word16 savedInit = args->dCertInit;
                 int usePre = havePre;
             #ifdef WOLFSSL_SIGNER_DER_CERT
                 DecodedCert* issuer = NULL;

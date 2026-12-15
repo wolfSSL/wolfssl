@@ -5667,6 +5667,8 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
         { "codeSigning",  0, 1, 0, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
                                           NULL, 0 },
+#ifndef NO_SKID
+        /* Name-only lookup cannot tell the rollover CA from the anchor. */
         { "serverAuth",   0, 1, 0, 0, 0, 0, 0, 0, NULL, 0 },
         /* Key Usage, not Extended Key Usage: the same rollover certificate
          * cannot sign the leaf when its Key Usage omits keyCertSign. */
@@ -5675,6 +5677,7 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
                                           WC_NO_ERR_TRACE(NOT_CA_ERROR),
                                           "digitalSignature", 0 },
 #endif
+#endif /* !NO_SKID */
         /* Enforcement is not limited to the CA directly above the leaf: here
          * the CA under test issues "EKU Middle CA", which issues the leaf. */
         { "codeSigning",  0, 0, 0, 0, 1, 0, 0,
@@ -5742,7 +5745,9 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
         { "serverAuth",   0, 1, 1, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
                                           NULL, 0 },
+#ifndef NO_SKID
         { "clientAuth",   0, 1, 1, 0, 0, 0, 0, 0, NULL, 0 },
+#endif
 #endif
     };
     test_eku_fixture fixture;
@@ -6075,6 +6080,8 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     }
 #endif
 
+#ifndef NO_SKID
+    /* LoadCABufferType uses the subject key ID to set the CA type. */
     /* A self-signed CA loaded as a user intermediate is a trust anchor.
      * Its Extended Key Usage does not reject the leaf. */
     if (EXPECT_SUCCESS()) {
@@ -6100,7 +6107,6 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
         ExpectIntEQ(hsRet, 0);
     }
 
-#ifndef NO_SKID
     /* The leaf's authority key id names a key that is not loaded. The
      * leaf and the CA share a subject key id, which is the parser's
      * fallback. The CA is codeSigning, so the handshake fails. */
