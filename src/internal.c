@@ -22945,13 +22945,14 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
              * this walk already found. Copy the identity, and the
              * certificate when it is stored, before that callback. */
             {
-                struct EkuWaivedCa preSnap = {0};
+                struct EkuWaivedCa preSnap;
                 int havePre = 0;
             #ifdef WOLFSSL_SIGNER_DER_CERT
                 byte* preDer = NULL;
                 word32 preDerSz = 0;
             #endif
 
+                XMEMSET(&preSnap, 0, sizeof(preSnap));
                 if (ssl->ekuIssuerRet != 0 && ssl->ekuIssuerCa != NULL) {
                     int snapRet = EkuSnapshotSigner(ssl->ekuIssuerCa, &preSnap,
                         &havePre);
