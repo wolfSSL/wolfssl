@@ -10108,6 +10108,12 @@ static int wc_ecc_check_r_s_range(ecc_key* key, mp_int* r, mp_int* s)
         err = MP_VAL;
     }
 
+    /* Only the component checks above are signature failures. Preserve
+     * the original math errors for callers using the default flags. */
+    if (err != MP_OKAY && (key->flags & WC_ECC_FLAG_SIG_RANGE)) {
+        err = SIG_VERIFY_E;
+    }
+
     wc_ecc_curve_free(curve);
     FREE_CURVE_SPECS();
     return err;

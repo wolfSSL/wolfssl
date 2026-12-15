@@ -19323,6 +19323,9 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                 {
                     ret = wc_DsaVerify(sigCtx->digest, sigCtx->sigCpy,
                             sigCtx->key.dsa, &sigCtx->verify);
+                    /* DSA uses MP_ZERO_E for r or s outside [1, q-1]. */
+                    if (ret == WC_NO_ERR_TRACE(MP_ZERO_E))
+                        ret = SIG_VERIFY_E;
                     break;
                 }
             #endif /* !NO_DSA && !HAVE_SELFTEST */
@@ -19388,6 +19391,10 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                 #endif /* WOLFSSL_RENESAS_FSPSM_TLS */
                 #endif /* HAVE_PK_CALLBACKS */
                     {
+                    #ifdef WC_ECC_FLAG_SIG_RANGE
+                        /* Distinguish invalid r/s from operational MP errors. */
+                        sigCtx->key.ecc->flags |= WC_ECC_FLAG_SIG_RANGE;
+                    #endif
                         ret = wc_ecc_verify_hash(sig, sigSz, sigCtx->digest,
                             (word32)sigCtx->digestSz, &sigCtx->verify,
                             sigCtx->key.ecc);

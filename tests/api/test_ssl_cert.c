@@ -789,6 +789,15 @@ int test_wolfSSL_alt_chain_same_dn_root(void)
         "./certs/intermediate/server-chain-alt-same-dn-ecc.pem",
         "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem", sigErr, NULL),
         TEST_SUCCESS);
+#if defined(WC_ECC_FLAG_SIG_RANGE) && \
+    (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES))
+    /* The extra root signs with P-384. Its signature components exceed
+     * the order of the same-name trusted P-256 key. */
+    ExpectIntEQ(test_alt_chain_connect(
+        "./certs/intermediate/server-chain-alt-same-dn-ecc384.pem",
+        "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem", sigErr, NULL),
+        TEST_SUCCESS);
+#endif
 #ifndef NO_RSA
     ExpectIntEQ(test_alt_chain_connect(
         "./certs/intermediate/server-chain-alt-same-dn-rsa.pem",
