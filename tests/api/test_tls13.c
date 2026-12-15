@@ -24062,3 +24062,265 @@ int test_tls13_mlkem_encap_server(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(TEST_TLS13_BIND_CB_ONLY)
+#define TEST_TLS13_MLDSA_MIN_KEY
+#endif
+
+#if defined(TEST_TLS13_FALCON_BIND) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM)
+#define TEST_TLS13_FALCON_MIN_KEY
+#endif
+
+#if defined(TEST_TLS13_MLDSA_MIN_KEY) || defined(TEST_TLS13_FALCON_MIN_KEY)
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+static int test_tls13_pqc_min_key_chain_cb(WOLFSSL* ssl,
+    const WOLFSSL_BUFFER_INFO* certs, int certsSz, void* ctx)
+{
+    (void)ssl;
+    (void)certs;
+    (void)certsSz;
+    (void)ctx;
+    return 0;
+}
+#endif
+
+/* The server certificate is self-signed and is the client's CA. falcon picks
+ * the minimum that is set. verify: 0 peer, 1 none, 2 none with a chain verify
+ * callback. */
+static int test_tls13_pqc_min_key_round(const byte* cert, int certSz,
+    const byte* key, int keySz, byte falcon, short minKeySz, byte verify,
+    byte sa, int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, cert, certSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, (verify == 0) ? WOLFSSL_VERIFY_PEER :
+        WOLFSSL_VERIFY_NONE, NULL);
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+    if (verify == 2) {
+        ExpectIntEQ(wolfSSL_SetChainVerifyCb(ssl_c,
+            test_tls13_pqc_min_key_chain_cb), WOLFSSL_SUCCESS);
+    }
+#endif
+    ExpectIntEQ(wolfSSL_use_certificate_buffer(ssl_s, cert, certSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_buffer(ssl_s, key, keySz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL) {
+    #ifdef TEST_TLS13_FALCON_MIN_KEY
+        if (falcon)
+            ssl_c->options.minFalconKeySz = minKeySz;
+    #endif
+    #ifdef TEST_TLS13_MLDSA_MIN_KEY
+        if (!falcon)
+            ssl_c->options.minMlDsaKeySz = minKeySz;
+    #endif
+    }
+
+    if (expErr == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(ssl_c->options.peerAuthGood, 1);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), expErr);
+        ExpectIntEQ(ssl_c->options.peerAuthGood, 0);
+    }
+    ExpectIntEQ(ssl_c->options.peerSigAlgo, sa);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
+/* Runs the minimum key size cases for a key of keyMin bytes. */
+static int test_tls13_pqc_min_key_rounds(const byte* cert, int certSz,
+    const byte* key, int keySz, byte falcon, short keyMin, byte sa,
+    int sizeErr)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(test_tls13_pqc_min_key_round(cert, certSz, key, keySz, falcon,
+        keyMin, 0, sa, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_pqc_min_key_round(cert, certSz, key, keySz, falcon,
+        (short)(keyMin + 1), 0, 0, sizeErr), TEST_SUCCESS);
+    /* Not checked when the peer is not verified. */
+    ExpectIntEQ(test_tls13_pqc_min_key_round(cert, certSz, key, keySz, falcon,
+        (short)(keyMin + 1), 1, sa, 0), TEST_SUCCESS);
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+    ExpectIntEQ(test_tls13_pqc_min_key_round(cert, certSz, key, keySz, falcon,
+        (short)(keyMin + 1), 2, 0, sizeErr), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A peer ML-DSA leaf key must meet the minimum ML-DSA key size. */
+int test_tls13_mldsa_peer_min_key_size(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_MLDSA_MIN_KEY
+    byte* cert = NULL;
+    size_t certSz = 0;
+    byte* key = NULL;
+    size_t keySz = 0;
+
+    ExpectIntEQ(load_file("./certs/mldsa/mldsa44-cert.der", &cert, &certSz),
+        0);
+    ExpectIntEQ(load_file("./certs/mldsa/mldsa44-key.der", &key, &keySz), 0);
+    ExpectIntEQ(test_tls13_pqc_min_key_rounds(cert, (int)certSz, key,
+        (int)keySz, 0, WC_MLDSA_44_KEY_SIZE, mldsa_44_sa_algo,
+        WC_NO_ERR_TRACE(MLDSA_KEY_SIZE_E)), TEST_SUCCESS);
+
+    XFREE(cert, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A peer Falcon leaf key must meet the minimum Falcon key size. */
+int test_tls13_falcon_peer_min_key_size(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_FALCON_MIN_KEY
+    WC_RNG rng;
+    falcon_key* key = NULL;
+    byte keyInit = 0;
+    byte* keyDer = NULL;
+    size_t keyDerSz = 0;
+    byte* cert = NULL;
+    int certSz = 0;
+    word32 idx = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectNotNull(key = (falcon_key*)XMALLOC(sizeof(falcon_key), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(cert = (byte*)XMALLOC(TEST_TLS13_FALCON_DER_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(load_file("./certs/falcon/bench_falcon_level1_key.der",
+        &keyDer, &keyDerSz), 0);
+    if (key != NULL) {
+        ExpectIntEQ(wc_falcon_init(key), 0);
+        keyInit = EXPECT_SUCCESS();
+    }
+    ExpectIntEQ(wc_falcon_set_level(key, 1), 0);
+    ExpectIntEQ(wc_Falcon_PrivateKeyDecode(keyDer, &idx, key,
+        (word32)keyDerSz), 0);
+    ExpectIntGT(certSz = test_tls13_falcon_make_cert(key, 1, cert, &rng), 0);
+    ExpectIntEQ(test_tls13_pqc_min_key_rounds(cert, certSz, keyDer,
+        (int)keyDerSz, 1, FALCON_LEVEL1_KEY_SIZE, falcon_level1_sa_algo,
+        WC_NO_ERR_TRACE(FALCON_KEY_SIZE_E)), TEST_SUCCESS);
+
+    if (keyInit)
+        wc_falcon_free(key);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_FreeRng(&rng);
+    XFREE(keyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(cert, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_ASYNC_REINVOKE) && \
+    defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+    !defined(WOLFSSL_NO_ML_DSA_65) && !defined(WOLFSSL_NO_ML_DSA_87) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(TEST_TLS13_BIND_CB_ONLY)
+#define TEST_TLS13_MLDSA_PEND
+#define TEST_TLS13_MLDSA_PEND_DEVID 0x4D4C5044
+
+typedef struct Tls13MlDsaPendCtx {
+    byte resume;
+    int pended;
+} Tls13MlDsaPendCtx;
+
+/* Pends every ML-DSA verify once, then leaves it to software. */
+static int test_tls13_mldsa_pend_cb(int devId, wc_CryptoInfo* info,
+    void* ctx)
+{
+    Tls13MlDsaPendCtx* c = (Tls13MlDsaPendCtx*)ctx;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK ||
+            info->pk.type != WC_PK_TYPE_PQC_SIG_VERIFY) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (!c->resume) {
+        c->resume = 1;
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    c->resume = 0;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The ML-DSA signatures of the peer's certificate chain and
+ * CertificateVerify complete asynchronously. */
+int test_tls13_mldsa_peer_verify_pending(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_MLDSA_PEND
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    Tls13MlDsaPendCtx pend;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_MLDSA_PEND_DEVID,
+        test_tls13_mldsa_pend_cb, &pend), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+        "./certs/mldsa/mldsa87-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_TLS13_MLDSA_PEND_DEVID),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s,
+        "./certs/mldsa/mldsa65-leaf87ca-cert.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s,
+        "./certs/mldsa/mldsa65-leaf87ca-key.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(ssl_c->options.peerAuthGood, 1);
+#ifdef WOLFSSL_SMALL_CERT_VERIFY
+    /* The split certificate check does not offload its signature. */
+    ExpectIntEQ(pend.pended, 1);
+#else
+    ExpectIntEQ(pend.pended, 2);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_MLDSA_PEND_DEVID);
+#endif
+    return EXPECT_RESULT();
+}

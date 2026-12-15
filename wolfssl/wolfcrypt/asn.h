@@ -1924,6 +1924,14 @@ typedef int (*wc_UnknownExtCallback32Ex)(const word32* oid, word32 oidSz,
                                          word32 derSz, void *ctx);
 #endif
 
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
+/* Calls made to complete an alternative signature check that cannot be
+ * resumed by the caller. */
+#ifndef WC_ALT_SIG_PENDING_MAX
+    #define WC_ALT_SIG_PENDING_MAX 1000000
+#endif
+#endif
+
 struct DecodedCert {
     const byte* publicKey;
     word32  pubKeySize;
@@ -2338,6 +2346,10 @@ struct DecodedCert {
     /* Alternative Signature Value */
     byte *altSigValDer;
     int altSigValLen;
+#ifdef WOLFSSL_ASYNC_CRYPT
+    byte *altPreTbs; /* set while the alternative check is pending */
+    word32 altPreTbsSz;
+#endif
 
     WC_BITFIELD extSapkiSet:1;
     WC_BITFIELD extAltSigAlgSet:1;

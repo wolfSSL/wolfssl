@@ -23,7 +23,9 @@
 
 #include <tests/api/api.h>
 #include <tests/api/test_asn.h>
+#include <tests/utils.h>
 
+#include <wolfssl/internal.h>
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/asn_public.h>
 #include <wolfssl/wolfcrypt/random.h>
@@ -8957,6 +8959,409 @@ int test_wc_ParseCert_CaSelfSigned(void)
     wc_ecc_free(&kKey);
     wc_ecc_free(&rKey);
     wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && !defined(NO_FILESYSTEM)
+#define TEST_ASN_DUAL_ALG
+
+/* A dual-alg root and two server certificates it issues, one whose alternative
+ * signature verifies (good) and one whose does not (bad). */
+static int dual_alg_make_certs(byte** root, int* rootSz, byte** good,
+    int* goodSz, byte** bad, int* badSz)
+{
+    EXPECT_DECLS;
+    char keyFile[] = "./certs/ca-key.der";
+    char sapkiFile[] = "./certs/ecc-keyPub.der";
+    char altPrivFile[] = "./certs/ecc-key.der";
+    char wrongPrivFile[] = "./certs/ecc-client-key.der";
+
+    ExpectIntGT(*rootSz = do_dual_alg_root_certgen(root, keyFile, sapkiFile,
+        altPrivFile), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(*goodSz = do_dual_alg_server_certgen(good, keyFile,
+            sapkiFile, altPrivFile, keyFile, *root, *rootSz), 0);
+    }
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(*badSz = do_dual_alg_server_certgen(bad, keyFile,
+            sapkiFile, wrongPrivFile, keyFile, *root, *rootSz), 0);
+    }
+    return EXPECT_RESULT();
+}
+
+static int dual_alg_parse(byte* der, int derSz, int verify,
+                          WOLFSSL_CERT_MANAGER* cm)
+{
+    DecodedCert cert;
+    int ret;
+
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(&cert, CERT_TYPE, verify, cm);
+    wc_FreeDecodedCert(&cert);
+    return ret;
+}
+
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
+/* 2051, after the generated certificates expire. */
+static time_t dual_alg_expired_time_cb(time_t* t)
+{
+    time_t now = (time_t)W64LIT(2556144000);
+
+    if (t != NULL)
+        *t = now;
+    return now;
+}
+#endif
+
+#endif /* WOLFSSL_DUAL_ALG_CERTS && !NO_FILESYSTEM */
+
+/* VERIFY_NAME means the native signature was checked by the caller; the
+ * alternative signature must still be checked. */
+int test_dual_alg_verify_name(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ASN_DUAL_ALG
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY, cm), 0);
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm), 0);
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
+    /* After the certificates expire. */
+    if (sizeof(time_t) >= 8) {
+        ExpectIntEQ(wc_SetTimeCb(dual_alg_expired_time_cb), 0);
+        ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm),
+            WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+        ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+            WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+        wc_SetTimeCb(NULL);
+    }
+#endif
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_ASN_DUAL_ALG) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_ECC)
+#define TEST_ASN_DUAL_ALG_PK_CB
+static int dual_alg_pk_ecc_verify_cb(const unsigned char* sig,
+    unsigned int sigSz, const unsigned char* hash, unsigned int hashSz,
+    const unsigned char* keyDer, unsigned int keySz, int* result, void* ctx)
+{
+    (void)sig;
+    (void)sigSz;
+    (void)hash;
+    (void)hashSz;
+    (void)keyDer;
+    (void)keySz;
+    (void)result;
+    (*(int*)ctx)++;
+    return WC_PENDING_E;
+}
+
+static int dual_alg_parse_pk_cb(byte* der, int derSz,
+    WOLFSSL_CERT_MANAGER* cm, int* calls)
+{
+    DecodedCert cert;
+    int ret;
+
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    cert.sigCtx.pkCbEcc = dual_alg_pk_ecc_verify_cb;
+    cert.sigCtx.pkCtxEcc = calls;
+    ret = wc_ParseCert(&cert, CERT_TYPE, VERIFY_NAME, cm);
+    wc_FreeDecodedCert(&cert);
+    return ret;
+}
+#endif
+
+/* Under VERIFY_NAME the alternative signature does not use PK callbacks. */
+int test_dual_alg_verify_name_pk_cb(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ASN_DUAL_ALG_PK_CB
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+    int calls = 0;
+
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(dual_alg_parse_pk_cb(good, goodSz, cm, &calls), 0);
+    ExpectIntEQ(dual_alg_parse_pk_cb(bad, badSz, cm, &calls),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(calls, 0);
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_ASN_DUAL_ALG) && defined(WOLF_CRYPTO_CB) && \
+    defined(WOLFSSL_ASYNC_REINVOKE) && defined(HAVE_ECC)
+#define TEST_DUAL_ALG_PEND_DEVID 0x44414c47
+
+typedef struct DualAlgPendCtx {
+    byte resume;
+    byte stuck;
+    int pended;
+} DualAlgPendCtx;
+
+/* Pends every ECDSA verify once, then leaves it to software. When stuck,
+ * never completes. */
+static int dual_alg_pend_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    DualAlgPendCtx* c = (DualAlgPendCtx*)ctx;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK ||
+            info->pk.type != WC_PK_TYPE_ECDSA_VERIFY) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (c->stuck) {
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    if (!c->resume) {
+        c->resume = 1;
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    c->resume = 0;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The alternative signature of a peer certificate completes asynchronously. */
+int test_dual_alg_alt_sig_pending(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    DualAlgPendCtx pend;
+    byte *serverKey = NULL;
+    size_t serverKeySz = 0;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(load_file("./certs/ca-key.der", &serverKey, &serverKeySz), 0);
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
+        dual_alg_pend_cb, &pend), 0);
+
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, (word32)rootSz, good,
+        (word32)goodSz, serverKey, (word32)serverKeySz, 0, NULL, 0,
+        TEST_DUAL_ALG_PEND_DEVID), TEST_SUCCESS);
+#ifdef WOLFSSL_SMALL_CERT_VERIFY
+    /* The split certificate check does not offload its signatures. */
+    ExpectIntEQ(pend.pended, 0);
+#else
+    ExpectIntEQ(pend.pended, 1);
+#endif
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, (word32)rootSz, bad,
+        (word32)badSz, serverKey, (word32)serverKeySz,
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), NULL, 0,
+        TEST_DUAL_ALG_PEND_DEVID), TEST_SUCCESS);
+#ifdef WOLFSSL_SMALL_CERT_VERIFY
+    ExpectIntEQ(pend.pended, 0);
+#else
+    ExpectIntEQ(pend.pended, 1);
+#endif
+
+    wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(serverKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(WOLF_CRYPTO_CB_FIND)
+#define TEST_DUAL_ALG_PEND_FIND
+#ifdef WOLFSSL_SWDEV
+    #include <tests/swdev/swdev_loader.h>
+#endif
+static int dual_alg_pend_find_cb(int devId, int algoType)
+{
+    (void)algoType;
+    return (devId == INVALID_DEVID) ? TEST_DUAL_ALG_PEND_DEVID : devId;
+}
+#endif
+
+/* Under VERIFY_NAME a device found for the alternative signature may pend,
+ * and the check completes. */
+int test_dual_alg_verify_name_find_pending(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DUAL_ALG_PEND_FIND
+    DualAlgPendCtx pend;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
+        dual_alg_pend_cb, &pend), 0);
+    wc_CryptoCb_SetDeviceFindCb(dual_alg_pend_find_cb);
+
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm), 0);
+    ExpectIntEQ(pend.pended, 1);
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(pend.pended, 2);
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    pend.stuck = 1;
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(pend.pended, WC_ALT_SIG_PENDING_MAX);
+
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
+    wc_CryptoCb_SetDeviceFindCb(NULL);
+#endif
+    wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(OPENSSL_EXTRA) && \
+    defined(XSNPRINTF) && defined(WOLFSSL_HAVE_MLDSA) && \
+    !defined(WOLFSSL_MLDSA_NO_ASN1) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && defined(WC_ENABLE_ASYM_KEY_IMPORT) && \
+    !defined(NO_BIO)
+#define TEST_DUAL_ALG_PEND_MLDSA
+typedef struct DualAlgPendMsgCtx {
+    const byte* msg;
+    word32 msgSz;
+    byte* copy;
+    int pended;
+    int same;
+} DualAlgPendMsgCtx;
+
+/* Pends an ML-DSA verify once and, like a device, reads the message it was
+ * given when the operation completes. */
+static int dual_alg_pend_msg_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    DualAlgPendMsgCtx* c = (DualAlgPendMsgCtx*)ctx;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK ||
+            info->pk.type != WC_PK_TYPE_PQC_SIG_VERIFY) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (c->msg == NULL) {
+        c->copy = (byte*)XMALLOC(info->pk.pqc_verify.msglen, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER);
+        if (c->copy == NULL)
+            return MEMORY_E;
+        XMEMCPY(c->copy, info->pk.pqc_verify.msg, info->pk.pqc_verify.msglen);
+        c->msg = info->pk.pqc_verify.msg;
+        c->msgSz = info->pk.pqc_verify.msglen;
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    c->same = (XMEMCMP(c->msg, c->copy, c->msgSz) == 0);
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The message of a pending alternative signature check stays valid until the
+ * check completes. */
+int test_dual_alg_alt_sig_pending_msg(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DUAL_ALG_PEND_MLDSA
+    char keyFile[] = "./certs/ecc-key.der";
+    char sapkiFile[] = "./certs/mldsa/mldsa44_pub-spki.der";
+    char altPrivFile[] = "./certs/mldsa/mldsa44_priv-only.der";
+    DualAlgPendMsgCtx pend;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    DecodedCert cert;
+    byte* root = NULL;
+    int rootSz = 0;
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    rootSz = do_dual_alg_root_certgen_mldsa(&root, keyFile, sapkiFile,
+        altPrivFile, WC_ML_DSA_44, 0);
+    ExpectIntGT(rootSz, 0);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
+        dual_alg_pend_msg_cb, &pend), 0);
+
+    if (EXPECT_SUCCESS()) {
+        wc_InitDecodedCert(&cert, root, (word32)rootSz, NULL);
+        cert.sigCtx.devId = TEST_DUAL_ALG_PEND_DEVID;
+        ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, VERIFY, cm),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(pend.pended, 1);
+        ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, VERIFY, cm), 0);
+        ExpectIntEQ(pend.same, 1);
+        wc_FreeDecodedCert(&cert);
+    }
+
+    wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
+    wolfSSL_CertManagerFree(cm);
+    XFREE(pend.copy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }

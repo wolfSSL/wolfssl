@@ -1400,6 +1400,7 @@ int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
                 0);
     *out = outBuf;
 
+    wc_ecc_free(&altCaKey);
     wc_FreeRsaKey(&caKey);
     wc_FreeRng(&rng);
     wc_FreeDecodedCert(&preTBS);
@@ -1413,9 +1414,9 @@ int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
     !defined(NO_BIO)
 /* do_dual_alg_root_certgen() with ECC as the base algorithm and ML-DSA as the
  * alternative one, or the reverse when mldsaNative is set. */
-static int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
-                                          char *sapkiFile, char *altPrivFile,
-                                          int level, int mldsaNative)
+int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
+                                   char *sapkiFile, char *altPrivFile,
+                                   int level, int mldsaNative)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1593,6 +1594,12 @@ int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     RsaKey serverKey;
     ecc_key altCaKey;
     word32 idx = 0;
+    /* SubjectKeyIdentifier: OCTET STRING of 20 bytes */
+    static const byte skid[] = {
+        0x04, 0x14,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a,
+        0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14
+    };
 
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     XMEMSET(&caKey, 0, sizeof(RsaKey));
@@ -1664,6 +1671,8 @@ int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     newCert.sigType = CTC_SHA256wRSA;
     newCert.isCA    = 0;
     ExpectIntEQ(wc_SetIssuerBuffer(&newCert, caCertBuf, caCertSz), 0);
+    ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.14", skid,
+                sizeof(skid)), 0);
     ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.72", sapkiBuf,
                 sapkiSz), 0);
     ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.73", altSigAlgBuf,
@@ -1692,6 +1701,7 @@ int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     ExpectIntGT(outSz = wc_SignCert(newCert.bodySz, newCert.sigType, outBuf,
                 outSz, &caKey, NULL, &rng), 0);
     *out = outBuf;
+    wc_ecc_free(&altCaKey);
     wc_FreeRsaKey(&caKey);
     wc_FreeRsaKey(&serverKey);
     wc_FreeRng(&rng);
@@ -1699,11 +1709,13 @@ int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     return outSz;
 }
 
-static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
-                                        byte *serverCert, word32 serverCertSz,
-                                        byte *serverKey, word32 serverKeySz,
-                                        int negative_test,
-                                        const char *altKeyFile, int eccSignCb)
+/* expErr is the client's expected error, 0 for a completed handshake. devId
+ * is the client's device. */
+int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
+                                 byte *serverCert, word32 serverCertSz,
+                                 byte *serverKey, word32 serverKeySz,
+                                 int expErr, const char *altKeyFile,
+                                 int eccSignCb, int devId)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL;
@@ -1722,6 +1734,8 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
                 wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
                 caCert, caCertSz, serverCert, serverCertSz,
                 serverKey, serverKeySz), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, devId), WOLFSSL_SUCCESS);
     if (altKeyFile != NULL) {
         /* The server ignores the CKS list unless buffers.altKey is set, and
          * a client list of only ALTERNATIVE makes it sign with the
@@ -1741,11 +1755,13 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
 #else
     (void)eccSignCb;
 #endif
-    if (negative_test) {
-        ExpectTrue(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) != 0);
+    if (expErr != 0) {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), expErr);
     }
     else {
-        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
         if (altKeyFile != NULL)
             ExpectIntEQ(ssl_c->options.peerSigAlgo, ecc_dsa_sa_algo);
     }
@@ -2187,18 +2203,19 @@ static int test_dual_alg_support(void)
     ExpectNotNull(server);
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
+                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0,
+                INVALID_DEVID),
                 TEST_SUCCESS);
     /* Same certificates, but the server signs with the alternative key only. */
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPrivFile, 0), TEST_SUCCESS);
+                altPrivFile, 0, INVALID_DEVID), TEST_SUCCESS);
 #if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && \
     !defined(TEST_PK_PRIVKEY)
     /* As above, with an ECC sign callback signing with the key it is given. */
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPrivFile, 1), TEST_SUCCESS);
+                altPrivFile, 1, INVALID_DEVID), TEST_SUCCESS);
 #endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
@@ -2222,7 +2239,7 @@ static int test_dual_alg_support(void)
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPriv521File, 0), TEST_SUCCESS);
+                altPriv521File, 0, INVALID_DEVID), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -2230,11 +2247,9 @@ static int test_dual_alg_support(void)
 #endif
 
     /* Now we try a negative case. Note that we use wrongPrivFile to generate
-     * the alternative signature and then set negative_test to true for the
+     * the alternative signature and then pass the expected error to the
      * call to do_dual_alg_tls13_connection(). Its expecting a failed connection
-     * because the signature won't verify. The exception is if
-     * WOLFSSL_TRUST_PEER_CERT is defined. In that case, no verification happens
-     * and this is no longer a negative test. */
+     * because the signature won't verify. */
     if (EXPECT_SUCCESS()) {
         rootSz = do_dual_alg_root_certgen(&root, keyFile, sapkiFile,
             wrongPrivFile);
@@ -2247,15 +2262,10 @@ static int test_dual_alg_support(void)
     }
     ExpectNotNull(server);
     ExpectIntGT(serverSz, 0);
-#ifdef WOLFSSL_TRUST_PEER_CERT
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
+                server, serverSz, serverKey, (word32)serverKeySz,
+                WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), NULL, 0, INVALID_DEVID),
                 TEST_SUCCESS);
-#else
-    ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 1, NULL, 0),
-                TEST_SUCCESS);
-#endif
 
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
