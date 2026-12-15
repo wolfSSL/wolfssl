@@ -13020,7 +13020,8 @@ int wolfSSL_CertManagerDisableCRL(WOLFSSL_CERT_MANAGER* cm);
     \return BAD_PATH_ERROR if the path is NULL.
     \return MEMORY_E if LoadCRL fails to allocate heap memory.
     \return BAD_STATE_E if the CRL monitor runs and path is not the path it
-    watches for type.
+    watches for type. Nothing is loaded. Load every path to monitor before
+    WOLFSSL_CRL_START_MON.
 
     \param cm a pointer to a WOLFSSL_CERT_MANAGER structure, created using
     wolfSSL_CertManagerNew().
@@ -13498,7 +13499,8 @@ int wolfSSL_DisableCRL(WOLFSSL* ssl);
     \return BAD_FUNC_ARG if the WOLFSSL_CERT_MANAGER or the WOLFSSL
     structure are NULL.
     \return BAD_STATE_E if the CRL monitor runs and path is not the path it
-    watches for type.
+    watches for type. Nothing is loaded. Load every path to monitor before
+    WOLFSSL_CRL_START_MON.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param path a constant character pointer that holds the path to the
@@ -13760,7 +13762,8 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx);
     \return BAD_PATH_ERROR - returned if the path variable opens as NULL.
     \return MEMORY_E - returned if an allocation of memory failed.
     \return BAD_STATE_E - returned if the CRL monitor runs and path is not the
-    path it watches for type.
+    path it watches for type. Nothing is loaded. Load every path to monitor
+    before WOLFSSL_CRL_START_MON.
 
     \param ctx a pointer to a WOLFSSL_CTX structure, created using
     wolfSSL_CTX_new().

@@ -2469,6 +2469,7 @@ int LoadCRL(WOLFSSL_CRL* crl, const char* path, int type, int monitor)
         return BAD_FUNC_ARG;
 
 #ifdef HAVE_CRL_MONITOR
+    /* The watches are set at start. Refuse before loading anything. */
     if ((monitor & WOLFSSL_CRL_MONITOR) &&
             MonitorPathChanged(crl, path, type)) {
         WOLFSSL_MSG("CRL monitor running, path not watched");

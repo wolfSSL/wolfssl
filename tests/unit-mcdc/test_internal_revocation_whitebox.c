@@ -240,8 +240,8 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 #endif
 #include <wolfssl/certs_test.h>
 
-/* A request built from the CTX certificate is cached only if, under the lock,
- * the CTX still has that certificate and no request. */
+/* Under the lock, the cached request is used only if the CTX still has the
+ * certificate, and a new one is cached only if the CTX also has no request. */
 static int wb_request_cache(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     static const byte notCert[] = { 0x30, 0x00 };
@@ -262,24 +262,26 @@ static int wb_request_cache(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     XMEMSET(&first, 0, sizeof(first));
     XMEMSET(ssl, 0, sizeof(*ssl));
     ssl->ctx = ctx;
-    for (i = 0; i < 4; i++) {
-        /* Cached; the CTX swaps its certificate, or another connection
-         * caches first, between the lookup's lock and the caching one; the
-         * certificate does not parse. */
-        ctx->certificate = i == 3 ? &bad : &cert;
-        ctx->certOcspRequest = NULL;
+    for (i = 0; i < 5; i++) {
+        /* 0: cached. 1, 2: the CTX swaps its certificate, or another
+         * connection caches first, between the lookup's lock and the caching
+         * one. 3: the certificate does not parse. 4: as 3, as the CTX swaps
+         * its certificate at the lookup's lock, so its cached request is not
+         * used. */
+        ctx->certificate = i >= 3 ? &bad : &cert;
+        ctx->certOcspRequest = i == 4 ? &first : NULL;
         ssl->buffers.certificate = ctx->certificate;
-        wb_race_cert = i == 1 ? &other : NULL;
+        wb_race_cert = i == 1 || i == 4 ? &other : NULL;
         wb_race_request = i == 2 ? &first : NULL;
-        wb_race_lock = 2;
+        wb_race_lock = i == 4 ? 1 : 2;
         wb_race_ctx = ctx;
         wb_status_calls = wb_leaf_status = 0;
         ret = CreateOcspResponse(ssl, &response);
         wb_race_ctx = NULL;
         cached = ctx->certOcspRequest;
-        if ((ret != 0) != (i == 3) || wb_status_calls != (i != 3) ||
+        if ((ret != 0) != (i >= 3) || wb_status_calls != (i < 3) ||
                 (i == 0) != (cached != NULL && cached != &first) ||
-                (i == 2) != (cached == &first)) {
+                (i == 2 || i == 4) != (cached == &first)) {
             printf("request cache vector %d returned %d\n", i, ret);
             failed = 1;
         }

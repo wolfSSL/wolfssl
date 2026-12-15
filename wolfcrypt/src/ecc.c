@@ -9176,15 +9176,6 @@ int wc_ecc_free(ecc_key* key)
     }
 #endif
 
-#ifdef WC_ECC_NONBLOCK
-    /* An abandoned operation leaves key material in the nonblocking
-     * workspace. The caller still frees it. */
-    if (key->nb_ctx != NULL) {
-        ForceZero(key->nb_ctx, sizeof(ecc_nb_ctx_t));
-        key->nb_ctx = NULL;
-    }
-#endif
-
 #if defined(WOLFSSL_ECDSA_SET_K) || defined(WOLFSSL_ECDSA_SET_K_ONE_LOOP) || \
     defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
     defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)

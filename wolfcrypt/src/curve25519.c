@@ -1490,14 +1490,6 @@ void wc_curve25519_free(curve25519_key* key)
     se050_curve25519_free_key(key);
 #endif
 
-#ifdef WC_X25519_NONBLOCK
-    /* An abandoned operation leaves key material in the nonblocking
-     * workspace. The caller still frees it. */
-    if (key->nb_ctx != NULL) {
-        ForceZero(key->nb_ctx, sizeof(x25519_nb_ctx_t));
-    }
-#endif
-
     ForceZero(key, sizeof(*key));
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO

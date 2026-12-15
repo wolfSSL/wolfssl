@@ -31559,7 +31559,9 @@ static OcspRequest* GetCtxOcspRequest(WOLFSSL* ssl)
         WOLFSSL_MSG("Couldn't lock CTX OCSP mutex, skipping the request cache");
     }
     else {
-        if (ssl->ctx->certOcspRequest != NULL) {
+        /* The CTX may have replaced its certificate since the check above. */
+        if (ssl->ctx->certOcspRequest != NULL &&
+                ssl->buffers.certificate == ssl->ctx->certificate) {
             request = CopyCtxOcspRequest(ssl->ctx->certOcspRequest, ssl->heap);
         }
         wc_UnLockMutex(ocspLock);
