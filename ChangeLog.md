@@ -25,6 +25,21 @@
   `-DWOLFSSL_SCT=no`) to handle the extension in the application. by
   @SparkiDev (PR 12257)
 
+* **Behavioral change (raw RSA encrypt operations range check the
+  message)**: `wc_RsaFunction()` and `wc_RsaDirect()` with
+  `RSA_PUBLIC_ENCRYPT` or `RSA_PRIVATE_ENCRYPT`, and the OpenSSL-compat
+  `RSA_NO_PADDING` calls built on them, now return `RSA_OUT_OF_RANGE_E`
+  for a message m >= n, as RFC 8017 RSAEP and RSASP1 require. Before, a
+  non-FIPS build computed on m mod n and returned success. FIPS v7 builds
+  keep their stricter 1 < m < n-1. Padded operations always produce an
+  in-range m and are not affected. `NO_RSA_BOUNDS_CHECK` turns the check
+  off.
+* **Behavioral change (`wc_DsaImportParamsRawCheck()` without an RNG uses
+  random Miller-Rabin witnesses)**: with `trusted` 0 and a NULL `rng` the
+  primality test on p now draws its witnesses from a temporary RNG, as
+  `wc_DhSetKey_ex()` does, instead of using fixed bases that a crafted
+  composite can pass. Such a p now fails with `DH_CHECK_PUB_E`. Fixed bases
+  are used only if no RNG can be created or with `WC_NO_RNG`.
 * **Behavioral change (RSA key generation rejects sizes that are not a
   multiple of 16 and takes d modulo lcm(p-1, q-1))**: software RSA key
   generation (`wc_MakeRsaKey()` and the OpenSSL-compat and EVP wrappers that
