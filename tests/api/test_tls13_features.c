@@ -352,6 +352,7 @@ int test_tls13_feat_post_handshake_unexpected_msg(void)
      * handshake is a fatal unexpected_message alert. */
     ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+    TEST_RW_ALERT_PUMP(ssl_s);
     ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
     ExpectIntEQ(h.last_tx.code, unexpected_message);
     ExpectIntEQ(h.last_tx.level, alert_fatal);

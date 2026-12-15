@@ -9757,6 +9757,11 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
 #endif
 #endif /* WOLFSSL_DTLS */
 
+#ifdef WOLFSSL_RW_THREADED
+    if (wc_InitMutex(&ssl->alertMutex) != 0)
+        return BAD_MUTEX_E;
+#endif
+
 #ifdef HAVE_NETX
     ssl->IOCB_ReadCtx  = &ssl->nxCtx;  /* default NetX IO ctx, same for read */
     ssl->IOCB_WriteCtx = &ssl->nxCtx;  /* and write */
@@ -11305,6 +11310,9 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     wc_FreeMutex(&ssl->dtls13Rtx.mutex);
 #endif
 #endif /* WOLFSSL_DTLS13 */
+#ifdef WOLFSSL_RW_THREADED
+    wc_FreeMutex(&ssl->alertMutex);
+#endif
 #ifdef WOLFSSL_QUIC
     wolfSSL_quic_free(ssl);
 #endif
@@ -32948,6 +32956,91 @@ int SendAsyncData(WOLFSSL* ssl)
 }
 #endif
 
+/* pendingAlert is the read side's hand-off to the write side when
+ * WOLFSSL_RW_THREADED, so it is only touched through these helpers. */
+static int PendingAlertLock(WOLFSSL* ssl)
+{
+#ifdef WOLFSSL_RW_THREADED
+    return wc_LockMutex(&ssl->alertMutex);
+#else
+    (void)ssl;
+    return 0;
+#endif
+}
+
+static int PendingAlertUnLock(WOLFSSL* ssl)
+{
+#ifdef WOLFSSL_RW_THREADED
+    return wc_UnLockMutex(&ssl->alertMutex);
+#else
+    (void)ssl;
+    return 0;
+#endif
+}
+
+/* Keep the alert unless one that takes priority is already waiting. */
+static int MergePendingAlert(WOLFSSL* ssl, int severity, int type)
+{
+    int ret = PendingAlertLock(ssl);
+
+    if (ret == 0) {
+        if (ssl->pendingAlert.level == alert_none ||
+                (ssl->pendingAlert.level != alert_fatal &&
+                        severity == alert_fatal)) {
+            ssl->pendingAlert.code = type;
+            ssl->pendingAlert.level = severity;
+        }
+        ret = PendingAlertUnLock(ssl);
+    }
+
+    return ret;
+}
+
+/* Remove the waiting alert so that only one caller sends it. The outputs are
+ * left alone when the lock cannot be taken. */
+static int TakePendingAlert(WOLFSSL* ssl, int* severity, int* type)
+{
+    int ret = PendingAlertLock(ssl);
+
+    if (ret == 0) {
+        *type = ssl->pendingAlert.code;
+        *severity = ssl->pendingAlert.level;
+        ssl->pendingAlert.code = 0;
+        ssl->pendingAlert.level = alert_none;
+        ret = PendingAlertUnLock(ssl);
+    }
+
+    return ret;
+}
+
+/* Drop the alert that was just sent. */
+static int ClearPendingAlert(WOLFSSL* ssl, int severity, int type)
+{
+#ifdef WOLFSSL_RW_THREADED
+    int ret = PendingAlertLock(ssl);
+
+    if (ret == 0) {
+        /* The read side may have left a fatal alert in its place. */
+        if ((ssl->pendingAlert.level == severity) &&
+                (ssl->pendingAlert.code == type)) {
+            ssl->pendingAlert.code = 0;
+            ssl->pendingAlert.level = alert_none;
+        }
+        ret = PendingAlertUnLock(ssl);
+    }
+
+    return ret;
+#else
+    (void)severity;
+    (void)type;
+    ssl->pendingAlert.code = 0;
+    ssl->pendingAlert.level = alert_none;
+    return 0;
+#endif
+}
+
+static int RetrySendAlert_ex(WOLFSSL* ssl, int writeSide);
+
 #ifndef NO_TLS
 
 /**
@@ -33029,6 +33122,14 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             ssl->error = 0;
         }
         else {
+        #ifdef WOLFSSL_RW_THREADED
+            /* The read side left the alert for that record to us. */
+            ret = RetrySendAlert_ex(ssl, 1);
+            if (ret != 0) {
+                ssl->error = ret;
+                return WOLFSSL_FATAL_ERROR;
+            }
+        #endif
             WOLFSSL_MSG("Not allowing write after decrypt or mac error");
             return WOLFSSL_FATAL_ERROR;
         }
@@ -33128,7 +33229,7 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         }
     }
 
-    ret = RetrySendAlert(ssl);
+    ret = RetrySendAlert_ex(ssl, 1);
     if (ret != 0) {
         ssl->error = ret;
         return WOLFSSL_FATAL_ERROR;
@@ -33720,12 +33821,16 @@ startScr:
     return size;
 }
 
-static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
+/* writeSide is set when the caller is on the write side of the connection.
+ * With WOLFSSL_RW_THREADED only the write side transmits once the handshake is
+ * done. */
+static int SendAlert_ex(WOLFSSL* ssl, int severity, int type, int writeSide)
 {
     byte input[ALERT_SIZE];
     byte *output;
     int  sendSz;
     int  ret;
+    int  clearRet;
     int  outputSz;
     int  dtlsExtra = 0;
     const char* alert_str = NULL;
@@ -33767,8 +33872,24 @@ static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
     }
 #endif
 
-    ssl->pendingAlert.code = type;
-    ssl->pendingAlert.level = severity;
+    ret = MergePendingAlert(ssl, severity, type);
+    if (ret != 0)
+        return ret;
+
+#ifdef WOLFSSL_RW_THREADED
+    /* The write side may be using the output buffer and the sending keys,
+     * which have no lock. Leave the alert for it, but close now. */
+    if ((!writeSide) && ssl->options.handShakeDone) {
+        WOLFSSL_MSG("Alert left for the write side to send");
+        if (severity == alert_fatal) {
+            ssl->options.isClosed = 1;
+            ssl->options.fatalAlert = 1;
+        }
+        return 0;
+    }
+#else
+    (void)writeSide;
+#endif
 
    #ifdef OPENSSL_EXTRA
         if (ssl->CBIS != NULL) {
@@ -33898,8 +34019,9 @@ static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
 
     ret = SendBuffered(ssl);
 
-    ssl->pendingAlert.code = 0;
-    ssl->pendingAlert.level = alert_none;
+    clearRet = ClearPendingAlert(ssl, severity, type);
+    if (ret == 0)
+        ret = clearRet;
 
     WOLFSSL_LEAVE("SendAlert", ret);
 
@@ -33908,11 +34030,11 @@ static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
 
 #endif /* !NO_TLS */
 
-int RetrySendAlert(WOLFSSL* ssl)
+static int RetrySendAlert_ex(WOLFSSL* ssl, int writeSide)
 {
-    int ret = 0;
-    int type;
-    int severity;
+    int ret;
+    int type = 0;
+    int severity = alert_none;
     /* Called on every I/O and returns immediately when no alert is pending, so
      * this fires constantly and says nothing. */
     WOLFSSL_ENTER_VERBOSE("RetrySendAlert");
@@ -33921,25 +34043,35 @@ int RetrySendAlert(WOLFSSL* ssl)
         return BAD_FUNC_ARG;
     }
 
-    type = ssl->pendingAlert.code;
-    severity = ssl->pendingAlert.level;
-
-    if (severity == alert_none)
+#ifdef WOLFSSL_RW_THREADED
+    /* The read side leaves the alert for the write side. */
+    if ((!writeSide) && ssl->options.handShakeDone)
         return 0;
+#endif
 
-    ssl->pendingAlert.code = 0;
-    ssl->pendingAlert.level = alert_none;
-
+    ret = TakePendingAlert(ssl, &severity, &type);
 #ifndef NO_TLS
-    ret = SendAlert_ex(ssl, severity, type);
+    if (severity != alert_none)
+        ret = SendAlert_ex(ssl, severity, type, writeSide);
 #else
     (void)type;
+    (void)writeSide;
 #endif
     return ret;
 }
 
-/* send alert message */
-int SendAlert(WOLFSSL* ssl, int severity, int type)
+int RetrySendAlert(WOLFSSL* ssl)
+{
+    return RetrySendAlert_ex(ssl, 0);
+}
+
+/* Send an alert the read side left, from the write side. */
+int wolfssl_local_FlushPendingAlert(WOLFSSL* ssl)
+{
+    return RetrySendAlert_ex(ssl, 1);
+}
+
+static int SendAlertSide(WOLFSSL* ssl, int severity, int type, int writeSide)
 {
     int ret = 0;
     WOLFSSL_ENTER("SendAlert");
@@ -33959,24 +34091,31 @@ int SendAlert(WOLFSSL* ssl, int severity, int type)
         InvalidateSessionOnFatalAlert(ssl);
 #endif
 
-    if (ssl->pendingAlert.level != alert_none) {
-        ret = RetrySendAlert(ssl);
-        if (ret != 0) {
-            if (ssl->pendingAlert.level == alert_none ||
-                    (ssl->pendingAlert.level != alert_fatal &&
-                            severity == alert_fatal)) {
-                /* Store current alert if pendingAlert is empty or if current
-                 * is fatal and previous was not */
-                ssl->pendingAlert.code = type;
-                ssl->pendingAlert.level = severity;
-            }
-            return ret;
+    ret = RetrySendAlert_ex(ssl, writeSide);
+    if (ret != 0) {
+        /* Keep the current alert if none is waiting, or if it is fatal and
+         * the waiting one is not. */
+        if (MergePendingAlert(ssl, severity, type) != 0) {
+            WOLFSSL_MSG("Could not keep the alert to send later");
         }
+        return ret;
     }
 #ifndef NO_TLS
-    ret = SendAlert_ex(ssl, severity, type);
+    ret = SendAlert_ex(ssl, severity, type, writeSide);
 #endif /* !NO_TLS */
     return ret;
+}
+
+/* send alert message */
+int SendAlert(WOLFSSL* ssl, int severity, int type)
+{
+    return SendAlertSide(ssl, severity, type, 0);
+}
+
+/* Send an alert from the write side, such as close_notify on shutdown. */
+int wolfssl_local_SendAlertWriteSide(WOLFSSL* ssl, int severity, int type)
+{
+    return SendAlertSide(ssl, severity, type, 1);
 }
 
 

@@ -3187,6 +3187,14 @@ int wolfSSL_write_ex(WOLFSSL* ssl, const void* data, size_t sz, size_t* wr);
     buffer yet, a call to wolfSSL_read() will trigger processing of the next
     record.
 
+    With WOLFSSL_RW_THREADED the read path does not transmit once the
+    handshake is done, because that would race a write thread over the output
+    buffer and the sending keys. An alert raised while reading, for example
+    bad_record_mac for a record that fails authentication, closes the
+    connection at once but is only sent by the next wolfSSL_write() or
+    wolfSSL_shutdown(). An application that reads without writing should call
+    wolfSSL_shutdown() after a fatal error so that the peer is told.
+
     \return >0 the number of bytes read upon success.
     \return 0 will be returned upon failure.  This may be caused by a either a
     clean (close notify alert) shutdown or just that the peer closed the
@@ -3575,6 +3583,10 @@ void wolfSSL_free(WOLFSSL* ssl);
     tearing down an already-aborted connection finds an entry where it
     previously found none; call wolfSSL_ERR_clear_error() if leftover entries
     matter.
+
+    With WOLFSSL_RW_THREADED this function belongs to the write side: call it
+    from the thread that writes, or once no other thread is using ssl. It
+    first sends any alert a read left for the write side, see wolfSSL_read().
 
     \param ssl pointer to the SSL session created with wolfSSL_new().
 

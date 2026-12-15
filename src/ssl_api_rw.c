@@ -810,7 +810,8 @@ int wolfSSL_SendUserCanceled(WOLFSSL* ssl)
     WOLFSSL_ENTER("wolfSSL_SendUserCanceled");
 
     if (ssl != NULL) {
-        ssl->error = SendAlert(ssl, alert_warning, user_canceled);
+        ssl->error = wolfssl_local_SendAlertWriteSide(ssl, alert_warning,
+            user_canceled);
         if (ssl->error < 0) {
             WOLFSSL_ERROR(ssl->error);
         }
@@ -905,6 +906,35 @@ static int wolfssl_shutdown_flush_alert(WOLFSSL* ssl, int* ret)
     return done;
 }
 
+#ifdef WOLFSSL_RW_THREADED
+/* Send an alert the read side left for the write side, such as a fatal one
+ * for a bad record, which would otherwise wait for the next write.
+ *
+ * @param [in, out] ssl  SSL/TLS object.
+ * @param [in, out] ret  Result for wolfSSL_shutdown() to return, set only when
+ *                       1 is returned.
+ * @return  1 when no later step of the shutdown may run.
+ * @return  0 when the caller carries on with the rest of the shutdown.
+ */
+static int wolfssl_shutdown_flush_pending_alert(WOLFSSL* ssl, int* ret)
+{
+    int done = 0;
+    int rc = wolfssl_local_FlushPendingAlert(ssl);
+
+    if (rc != 0) {
+        ssl->error = rc;
+        /* for error tracing */
+        if (rc != WC_NO_ERR_TRACE(WANT_WRITE)) {
+            WOLFSSL_ERROR(rc);
+        }
+        *ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+        done = 1;
+    }
+
+    return done;
+}
+#endif
+
 /* Send the close_notify alert to the peer.
  *
  * Not being able to send it right away is not an error - the alert is left in
@@ -930,7 +960,8 @@ static int wolfssl_shutdown_send_close_notify(WOLFSSL* ssl, int* ret)
     /* try to send close notify, not an error if can't */
     if ((!ssl->options.isClosed) && (!ssl->options.connReset) &&
             (!ssl->options.sentNotify)) {
-        ssl->error = SendAlert(ssl, alert_warning, close_notify);
+        ssl->error = wolfssl_local_SendAlertWriteSide(ssl, alert_warning,
+            close_notify);
 
         /* the alert is now sent or sitting in the buffer,
          * where will be sent eventually */
@@ -1000,6 +1031,13 @@ static int wolfssl_shutdown_recv_close_notify(WOLFSSL* ssl)
             ssl->error = ret;
             WOLFSSL_ERROR(ret);
             ret = WOLFSSL_FATAL_ERROR;
+        #ifdef WOLFSSL_RW_THREADED
+            /* Shutdown is on the write side, so send the alert for that
+             * record now. The record's error is the one to report. */
+            if (wolfssl_local_FlushPendingAlert(ssl) != 0) {
+                WOLFSSL_MSG("Alert for the bad record not sent");
+            }
+        #endif
         }
         else if (ssl->error == WOLFSSL_ERROR_NONE) {
             ret = WOLFSSL_SHUTDOWN_NOT_DONE;
@@ -1124,6 +1162,11 @@ static int wolfssl_shutdown_internal(WOLFSSL* ssl, int allowInInit)
 
         /* Try to flush the buffer first, it might contain the alert */
         done = wolfssl_shutdown_flush_alert(ssl, &ret);
+    #ifdef WOLFSSL_RW_THREADED
+        if (!done) {
+            done = wolfssl_shutdown_flush_pending_alert(ssl, &ret);
+        }
+    #endif
         if (!done) {
             done = wolfssl_shutdown_send_close_notify(ssl, &ret);
         }

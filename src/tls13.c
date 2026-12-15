@@ -108,6 +108,9 @@
  * WOLFSSL_SSLKEYLOGFILE_OUTPUT: Set key log output file path      default: off
  * WOLFSSL_SSLKEYLOGFILE_USE_ENV: Use SSLKEYLOGFILE env var path   default: off
  * WOLFSSL_RW_THREADED:      Enable read/write threading support   default: off
+ *                            (after the handshake only the write side
+ *                            transmits; alerts raised while reading are sent
+ *                            by the next write or shutdown)
  * WOLFSSL_ASYNC_IO:         Enable async I/O operations           default: off
  * WOLFSSL_NONBLOCK_OCSP:    Non-blocking OCSP processing          default: off
  * WOLFSSL_TLS_OCSP_MULTI:   Multiple OCSP responses               default: off

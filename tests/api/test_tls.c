@@ -667,6 +667,7 @@ int test_tls_record_overflow_alert(void)
     ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, sizeof(readBuf)),
             WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR), LENGTH_ERROR);
+    TEST_RW_ALERT_PUMP(ssl_c);
 
     /* Server consumes the encrypted alert and records it. */
     ExpectIntLE(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)), 0);
@@ -1743,6 +1744,7 @@ int test_tls_unknown_record_type_alert(void)
             WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
             WC_NO_ERR_TRACE(UNKNOWN_RECORD_TYPE));
+    TEST_RW_ALERT_PUMP(ssl_c);
 
     /* Server consumes the encrypted alert and records it. */
     ExpectIntLE(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)), 0);

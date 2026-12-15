@@ -14066,6 +14066,7 @@ int test_tls13_zero_inner_content_type(void)
 
     ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(PARSE_ERROR));
+    TEST_RW_ALERT_PUMP(ssl_s);
     ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
     ExpectIntEQ(h.last_tx.code, unexpected_message);
     ExpectIntEQ(h.last_tx.level, alert_fatal);
@@ -14132,6 +14133,7 @@ int test_tls13_post_handshake_auth_no_ext(void)
         WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
 
     /* And the client must transmit a fatal unexpected_message alert. */
+    TEST_RW_ALERT_PUMP(ssl_c);
     ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
     ExpectIntEQ(h.last_tx.code, unexpected_message);
     ExpectIntEQ(h.last_tx.level, alert_fatal);
@@ -14181,6 +14183,7 @@ int test_tls13_post_handshake_auth_late_allow(void)
         WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
         WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+    TEST_RW_ALERT_PUMP(ssl_c);
     ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
     ExpectIntEQ(h.last_tx.code, unexpected_message);
     ExpectIntEQ(h.last_tx.level, alert_fatal);
@@ -16275,6 +16278,7 @@ int test_tls13_no_app_data_after_fatal_alert(void)
         WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
         WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+    TEST_RW_ALERT_PUMP(ssl_c);
     ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
     ExpectIntEQ(h.last_tx.code, unexpected_message);
     ExpectIntEQ(h.last_tx.level, alert_fatal);
@@ -19392,6 +19396,7 @@ int test_tls13_new_session_ticket_ext_framing(void)
         else {
             ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
                 cases[i].expectErr);
+            TEST_RW_ALERT_PUMP(ssl_c);
             ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
             ExpectIntEQ(h.last_tx.code, decode_error);
             ExpectIntEQ(h.last_tx.level, alert_fatal);

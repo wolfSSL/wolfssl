@@ -997,6 +997,7 @@ static int test_dtls13_post_hs_cid_msg_err(byte hsType, const byte* body,
 
     ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), expErr);
+    TEST_RW_ALERT_PUMP(ssl_s);
 
     /* the server must send a fatal alert */
     ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, sizeof(readBuf)), -1);
