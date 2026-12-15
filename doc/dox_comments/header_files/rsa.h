@@ -145,6 +145,9 @@ int  wc_FreeRsaKey(RsaKey* key);
     \return size On successfully encryption the size of the encrypted buffer
     is returned
     \return RSA_BUFFER_E RSA buffer error, output too small or input too large
+    \return RSA_OUT_OF_RANGE_E the input, read as an integer, is out of
+    range: the decrypt types need 1 < in < n-1, the encrypt types in < n
+    (1 < in < n-1 in a FIPS build). NO_RSA_BOUNDS_CHECK disables the check.
 
     \param in buffer to do operation on
     \param inLen length of input buffer

@@ -3640,9 +3640,13 @@ int wc_RsaDirect(const byte* in, word32 inLen, byte* out, word32* outSz,
 
 #if !defined(WOLF_CRYPTO_CB_ONLY_RSA) && !defined(WOLFSSL_NO_RSA_SW)
 #if !defined(NO_RSA_BOUNDS_CHECK)
-/* Check that 1 < in < n-1. (Requirement of 800-56B.) */
-int RsaFunctionCheckIn(const byte* in, word32 inLen, RsaKey* key,
-    int checkSmallCt)
+/* Check that in is in range for the RSA primitive.
+ *
+ * checkSmallCt  When set, in must be greater than 1.
+ * checkNm1      When set, in must be less than n-1, otherwise less than n.
+ */
+static int RsaCheckIn(const byte* in, word32 inLen, RsaKey* key,
+    int checkSmallCt, int checkNm1)
 {
     int ret = 0;
 
@@ -3670,13 +3674,13 @@ int RsaFunctionCheckIn(const byte* in, word32 inLen, RsaKey* key,
         if (checkSmallCt && (mp_cmp_d(c, 1) != MP_GT))
             ret = RSA_OUT_OF_RANGE_E;
     }
-    if (ret == 0) {
+    if (ret == 0 && checkNm1) {
         /* add c+1 */
         if (mp_add_d(c, 1, c) != MP_OKAY)
             ret = MP_ADD_E;
     }
     if (ret == 0) {
-        /* check c+1 < n */
+        /* check c+1 < n, or c < n */
         if (mp_cmp(c, &key->n) != MP_LT)
             ret = RSA_OUT_OF_RANGE_E;
     }
@@ -3685,6 +3689,13 @@ int RsaFunctionCheckIn(const byte* in, word32 inLen, RsaKey* key,
     FREE_MP_INT_SIZE(c, key->heap, DYNAMIC_TYPE_RSA);
 
     return ret;
+}
+
+/* Check that 1 < in < n-1. (Requirement of 800-56B.) */
+int RsaFunctionCheckIn(const byte* in, word32 inLen, RsaKey* key,
+    int checkSmallCt)
+{
+    return RsaCheckIn(in, inLen, key, checkSmallCt, 1);
 }
 #endif /* !NO_RSA_BOUNDS_CHECK */
 #endif /* !WOLF_CRYPTO_CB_ONLY_RSA && !WOLFSSL_NO_RSA_SW */
@@ -3763,12 +3774,19 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
     }
 #endif
 
-#if !defined(NO_RSA_BOUNDS_CHECK) && FIPS_VERSION3_GE(7,0,0)
-    /* Reject a message outside 1 < m < n-1 before exponentiating.
-     * SP 800-56B Rev2 sec 7.1.1 (RSAEP) step 1.  Passed 1 rather than the
-     * caller's checkSmallCt: the standard gives no opt-out on this path. */
+#if !defined(NO_RSA_BOUNDS_CHECK)
     if (type == RSA_PUBLIC_ENCRYPT || type == RSA_PRIVATE_ENCRYPT) {
+    #if FIPS_VERSION3_GE(7,0,0)
+        /* Reject a message outside 1 < m < n-1 before exponentiating.
+         * SP 800-56B Rev2 sec 7.1.1 (RSAEP) step 1.  Passed 1 rather than
+         * the caller's checkSmallCt: the standard gives no opt-out on this
+         * path. */
         ret = RsaFunctionCheckIn(in, inLen, key, 1);
+    #else
+        /* Reject a message that is not less than n before exponentiating.
+         * RFC 8017 sec 5.1.1 (RSAEP) and 5.2.1 (RSASP1) step 1. */
+        ret = RsaCheckIn(in, inLen, key, 0, 0);
+    #endif
     }
 #endif
 
