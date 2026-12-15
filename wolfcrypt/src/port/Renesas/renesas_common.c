@@ -877,7 +877,8 @@ WOLFSSL_LOCAL int Renesas_cmn_generateSessionKey(WOLFSSL* ssl, void* ctx)
     (void)ctx;
 
     WOLFSSL_ENTER("Renesas_cmn_generateSessionKey");
-    if (Renesas_cmn_usable(ssl, 0)) {
+    /* ctx is NULL when this connection has no HW master secret */
+    if (ctx != NULL && Renesas_cmn_usable(ssl, 0)) {
 #if defined(WOLFSSL_RENESAS_TSIP_TLS)
         ret = wc_tsip_generateSessionKey(ssl, cbInfo,
                                                 cbInfo->devId);
@@ -966,7 +967,8 @@ WOLFSSL_LOCAL int Renesas_cmn_genMasterSecret(struct WOLFSSL* ssl, void* ctx)
 
  #if defined(WOLFSSL_RENESAS_TSIP_TLS)
 
-    if (Renesas_cmn_usable(ssl, 0)) {
+    /* ctx is NULL when this connection has no HW premaster secret */
+    if (ctx != NULL && Renesas_cmn_usable(ssl, 0)) {
     #if (WOLFSSL_RENESAS_TSIP_VER >= 109)
         ret = wc_tsip_generateMasterSecretEx(
                             ssl->options.cipherSuite0,
@@ -999,7 +1001,7 @@ WOLFSSL_LOCAL int Renesas_cmn_genMasterSecret(struct WOLFSSL* ssl, void* ctx)
         ret = PROTOCOLCB_UNAVAILABLE;
 
  #elif defined(WOLFSSL_RENESAS_FSPSM_TLS)
-    if (Renesas_cmn_usable(ssl, 0)) {
+    if (ctx != NULL && Renesas_cmn_usable(ssl, 0)) {
         ret = wc_fspsm_generateMasterSecret(
                             ssl->options.cipherSuite0,
                             ssl->options.cipherSuite,
