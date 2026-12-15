@@ -19072,11 +19072,6 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
         goto exit_mcs;
     }
 #endif
-    /* The Extended Key Usage purpose check is deliberately not repeated here.
-     * ProcessPeerCerts() applies it to this same certificate before offering it
-     * to a signer, and AddCA() does not apply it either, so repeating it would
-     * only take effect after a verify callback had already overridden the
-     * rejection, silently undoing that decision. */
 
     ret = AllocDer(&derBuffer, cert->length, CA_TYPE, ssl->heap);
     if (ret != 0 || derBuffer == NULL)
@@ -20039,43 +20034,6 @@ static int DoCertReqCtx(WOLFSSL* ssl, ProcPeerCertArgs* args,
     return 0;
 }
 #endif /* WOLFSSL_TLS13 */
-
-/* Enforced by default (RFC 5280 4.2.1.12: when an Extended Key Usage extension
- * is present the certificate may only be used for one of the indicated
- * purposes). IGNORE_KEY_EXTENSIONS is a deliberate, RFC-non-conformant opt-out;
- * see the macro list at the top of wolfcrypt/src/asn.c. */
-#ifndef IGNORE_KEY_EXTENSIONS
-/* Check that a chain-supplied CA is authorized for the TLS purpose currently
- * being validated: serverAuth when this side is authenticating a server,
- * clientAuth when authenticating a client. An absent extension leaves every
- * purpose valid, and anyExtendedKeyUsage removes the restriction. A self-signed
- * trust anchor is exempt. Returns 0 when the CA may be used, EXTKEYUSE_AUTH_E
- * when it may not. */
-static int CheckChainCAExtKeyUsage(const WOLFSSL* ssl, const DecodedCert* cert)
-{
-    byte purpose;
-
-    if (!cert->extExtKeyUsageSet)
-        return 0;
-
-    /* RFC 5280 6.1 keeps the trust anchor outside the certification path. A
-     * self-issued key rollover is not self-signed and stays subject to this. */
-    if (cert->selfSigned)
-        return 0;
-
-    if (ssl->options.side == WOLFSSL_CLIENT_END)
-        purpose = EXTKEYUSE_SERVER_AUTH;
-    else
-        purpose = EXTKEYUSE_CLIENT_AUTH;
-
-    if ((cert->extExtKeyUsage & (EXTKEYUSE_ANY | purpose)) == 0) {
-        WOLFSSL_MSG("Chain CA ExtKeyUse doesn't allow TLS peer authentication");
-        return EXTKEYUSE_AUTH_E;
-    }
-
-    return 0;
-}
-#endif /* IGNORE_KEY_EXTENSIONS */
 
 #ifdef WOLFSSL_ALT_CERT_CHAINS
 /* Self-issued CA without an AKID whose found issuer has another key. */
@@ -21814,29 +21772,6 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         WOLFSSL_ERROR_VERBOSE(ret);
                     }
             #endif
-                #ifndef IGNORE_KEY_EXTENSIONS
-                    /* A CA restricted to some other purpose by its Extended
-                     * Key Usage must not authenticate this peer, whether or
-                     * not the certificate manager already holds it. Run last
-                     * of the chain CA checks so that a verify callback waiving
-                     * this error does not also waive a revocation or chain
-                     * length rejection that has not been reported yet. */
-                    if (ret == 0 && args->dCert->isCA &&
-                            !ssl->options.verifyNone) {
-                        ret = CheckChainCAExtKeyUsage(ssl, args->dCert);
-                        if (ret != 0) {
-                            WOLFSSL_ERROR_VERBOSE(ret);
-                        #if defined(OPENSSL_EXTRA) || \
-                            defined(OPENSSL_EXTRA_X509_SMALL)
-                            /* Return first cert error here */
-                            if (ssl->peerVerifyRet == 0) {
-                                ssl->peerVerifyRet =
-                                    WOLFSSL_X509_V_ERR_INVALID_PURPOSE;
-                            }
-                        #endif
-                        }
-                    }
-                #endif /* IGNORE_KEY_EXTENSIONS */
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
                     /* Alternate chain mode only needs the peer cert to verify
                      * to a trusted CA, so skip a chain CA that cannot. */
@@ -22471,6 +22406,13 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                 }
 
+                /* EKU is checked only on the leaf certificate, not on any
+                 * intermediate CA, whether the peer sent it or it was loaded
+                 * into the CertManager. RFC 5280 4.2.1.12 limits the
+                 * certified key's own use, and path validation (RFC 5280
+                 * 6.1) does not pass a CA's EKU down to the certificates it
+                 * issues. Issuer EKU rules need an explicit application
+                 * policy or certificate profile. */
                 #if defined(OPENSSL_EXTRA)
                     /* when compatibility layer is turned on and no verify is
                      * set then ignore the certificate key extension */

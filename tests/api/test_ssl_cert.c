@@ -4776,26 +4776,30 @@ typedef struct test_eku_fixture {
     byte*   chainDer;
 } test_eku_fixture;
 
+/* Where the CA under test comes from on the verifying side. */
+#define TEST_EKU_CA_SENT    0  /* peer sends it, verifier has only the root */
+#define TEST_EKU_CA_LOADED  1  /* peer does not send it, verifier loaded it */
+#define TEST_EKU_CA_BOTH    2  /* peer sends it and verifier loaded it too */
+
 /* One chain Extended Key Usage scenario. */
 typedef struct test_eku_case {
     const char* extKeyUsage;   /* Extended Key Usage on the CA under test,
                                 * NULL omits the extension */
+    const char* leafEku;       /* Extended Key Usage on the leaf, NULL uses
+                                * serverAuth,clientAuth */
+    int caSource;              /* TEST_EKU_CA_* */
     int selfSignedCa;          /* CA under test is self-signed and is itself
                                 * the trust anchor */
     int selfIssuedCa;          /* CA under test takes its issuer's subject
                                 * name, as a key rollover certificate does,
                                 * but keeps its own key */
     int clientPresents;        /* client sends the chain, server verifies it */
-    int pinCa;                 /* CA under test is also loaded as a trusted
-                                * CA before the handshake */
     int extraLevel;            /* insert a CA between the CA under test and
                                 * the leaf, putting the CA under test at
-                                * depth 2 */
+                                * depth 2. The peer always sends it. */
     int overrideCb;            /* verify callback installed on the verifying
                                 * side: 0 none, 1 accepts every error,
                                 * 2 waives only the purpose error */
-    int verifyDepth;           /* verify depth pinned on the verifying side,
-                                * 0 leaves the default in place */
     int expectRet;             /* expected handshake result */
     const char* keyUsage;      /* Key Usage on the CA under test, NULL uses
                                 * keyCertSign,cRLSign */
@@ -4809,9 +4813,8 @@ static int test_eku_override_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
     return 1;
 }
 
-/* Stand in for an application that knowingly accepts a repurposed CA and
- * nothing else. Every other rejection is left to stand, so a chain the library
- * turns away for another reason must still fail. */
+/* Stand in for an application that knowingly accepts a leaf with the wrong
+ * purpose and nothing else. */
 static int test_eku_purpose_only_cb(int preverify,
     WOLFSSL_X509_STORE_CTX* store)
 {
@@ -4887,7 +4890,8 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
 }
 
 /* Build a TLS leaf signed by the given CA with the given Key Usage and
- * Extended Key Usage. */
+ * Extended Key Usage. A NULL extKeyUsage gives the leaf both serverAuth and
+ * clientAuth. */
 static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
     const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
     const char* keyUsage, const char* extKeyUsage)
@@ -4908,7 +4912,8 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
         ret = -1;
     if (ret == 0 && wc_SetKeyUsage(&cert, keyUsage) != 0)
         ret = -1;
-    if (ret == 0 && wc_SetExtKeyUsage(&cert, extKeyUsage) != 0)
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, (extKeyUsage != NULL) ?
+            extKeyUsage : "serverAuth,clientAuth") != 0)
         ret = -1;
     if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
         ret = -1;
@@ -4926,12 +4931,11 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
 /* Run a memio handshake in which one side presents the given chain and the
  * peer verifies it against rootDer. When clientPresents is set the client sends
  * the chain and the server verifies it, which is the client authentication
- * direction. A non-NULL pinnedDer is loaded as an additional trusted CA on the
- * verifying side, so the chain CA is already a known signer when it arrives.
- * The handshake result and the compatibility-layer verify result are returned
- * through hsRet and verifyRet. */
+ * direction. A non-NULL loadedDer is loaded as an additional trusted CA on the
+ * verifying side. The handshake result and the compatibility-layer verify
+ * result are returned through hsRet and verifyRet. */
 static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
-    const byte* rootDer, int rootSz, const byte* pinnedDer, int pinnedSz,
+    const byte* rootDer, int rootSz, const byte* loadedDer, int loadedSz,
     const test_eku_case* tc, int* hsRet, long* verifyRet)
 {
     EXPECT_DECLS;
@@ -4950,12 +4954,21 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
         verifyCb = test_eku_purpose_only_cb;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    /* The server always presents the generated chain so a single set of
-     * credentials covers both directions. */
-    ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-        wolfSSLv23_client_method, wolfSSLv23_server_method,
-        (byte*)rootDer, rootSz, (byte*)chainDer, chainSz,
-        (byte*)client_key_der_2048, (int)sizeof_client_key_der_2048), 0);
+    /* When the client presents the chain, the server uses the stock test
+     * certificate, as the leaf under test may not allow serverAuth. */
+    if (tc->clientPresents) {
+        ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfSSLv23_client_method, wolfSSLv23_server_method,
+            (byte*)rootDer, rootSz, (byte*)server_cert_der_2048,
+            (int)sizeof_server_cert_der_2048, (byte*)server_key_der_2048,
+            (int)sizeof_server_key_der_2048), 0);
+    }
+    else {
+        ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfSSLv23_client_method, wolfSSLv23_server_method,
+            (byte*)rootDer, rootSz, (byte*)chainDer, chainSz,
+            (byte*)client_key_der_2048, (int)sizeof_client_key_der_2048), 0);
+    }
 
     if (tc->clientPresents) {
         /* Leave the server chain unverified so only the server's view of the
@@ -4979,14 +4992,9 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
         verifySsl = ssl_c;
     }
 
-#ifdef OPENSSL_EXTRA
-    if (tc->verifyDepth > 0)
-        wolfSSL_set_verify_depth(verifySsl, tc->verifyDepth);
-#endif
-
-    if (pinnedDer != NULL) {
-        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, pinnedDer,
-            (long)pinnedSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    if (loadedDer != NULL) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, loadedDer,
+            (long)loadedSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
     }
 
     /* The harness only reports pass or fail, so read the reason from the side
@@ -5051,10 +5059,9 @@ static int test_eku_chain_case(const test_eku_fixture* f,
         leafIssuerKey = f->midKey;
     }
 
-    /* The leaf carries both TLS purposes so only the CA's purpose is tested. */
     ExpectIntGT((leafSz = test_eku_gen_leaf(f->chainDer, TEST_EKU_CERT_BUF_SZ,
         f->leafKey, leafIssuerDer, leafIssuerSz, leafIssuerKey, f->rng,
-        "digitalSignature,keyEncipherment", "serverAuth,clientAuth")), 0);
+        "digitalSignature,keyEncipherment", tc->leafEku)), 0);
     /* The chain buffer holds the leaf first, then its issuers in order. */
     ExpectIntLE(leafSz + caSz + midSz, TEST_EKU_CERT_BUF_SZ);
 
@@ -5064,25 +5071,31 @@ static int test_eku_chain_case(const test_eku_fixture* f,
             XMEMCPY(f->chainDer + chainSz, f->midDer, (size_t)midSz);
             chainSz += midSz;
         }
-        XMEMCPY(f->chainDer + chainSz, f->interDer, (size_t)caSz);
-        chainSz += caSz;
+        if (tc->caSource != TEST_EKU_CA_LOADED) {
+            XMEMCPY(f->chainDer + chainSz, f->interDer, (size_t)caSz);
+            chainSz += caSz;
+        }
         if (tc->selfSignedCa) {
             rootDer = f->interDer;
             rootSz = caSz;
         }
         ExpectIntEQ(test_eku_chain_handshake(f->chainDer, chainSz,
-            rootDer, rootSz, tc->pinCa ? f->interDer : NULL, caSz, tc,
+            rootDer, rootSz,
+            (tc->caSource != TEST_EKU_CA_SENT) ? f->interDer : NULL, caSz, tc,
             &hsRet, &verifyRet), TEST_SUCCESS);
     }
 
     ExpectIntEQ(hsRet, tc->expectRet);
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     /* An override leaves the rejection already recorded in place, so only the
-     * cases the library decided on its own have a predictable verify result. */
-    if (tc->overrideCb == 0) {
-        ExpectIntEQ(verifyRet, (tc->expectRet == 0) ? WOLFSSL_X509_V_OK :
-            (tc->expectRet == WC_NO_ERR_TRACE(NOT_CA_ERROR)) ?
-            WOLFSSL_X509_V_ERR_INVALID_CA : WOLFSSL_X509_V_ERR_INVALID_PURPOSE);
+     * cases the library decided on its own have a predictable verify result.
+     * A leaf purpose failure is not recorded there without a callback. */
+    if (tc->overrideCb == 0 && tc->expectRet == 0) {
+        ExpectIntEQ(verifyRet, WOLFSSL_X509_V_OK);
+    }
+    else if (tc->overrideCb == 0 &&
+            tc->expectRet == WC_NO_ERR_TRACE(NOT_CA_ERROR)) {
+        ExpectIntEQ(verifyRet, WOLFSSL_X509_V_ERR_INVALID_CA);
     }
 #endif
 
@@ -5090,16 +5103,17 @@ static int test_eku_chain_case(const test_eku_fixture* f,
 }
 #endif /* chain EKU test dependencies */
 
-/* Test that the Extended Key Usage of a chain-supplied intermediate CA is
- * enforced against the TLS purpose being validated, per RFC 5280 4.2.1.12.
+/* Test the Extended Key Usage and Key Usage rules for a TLS peer's chain.
  *
- * A CA restricted to some other purpose, code signing here, must not be able to
- * authenticate a TLS peer even though the leaf below it asks for serverAuth.
- * An absent extension and anyExtendedKeyUsage both leave every purpose valid
- * and must still complete the handshake, and a self-signed trust anchor is
- * exempt whatever its Extended Key Usage says. The anchor exemption is keyed on
- * the anchor's public key, so a self-issued CA key rollover certificate, which
- * shares the anchor's names but not its key, stays subject to the check.
+ * RFC 5280 4.2.1.12 defines Extended Key Usage for the certified key's own
+ * use, and path validation (RFC 5280 6.1) does not pass a CA's Extended Key
+ * Usage down to the certificates it issues. So the leaf must carry the TLS
+ * purpose being validated, but the Extended Key Usage of an intermediate CA
+ * does not decide the handshake. This holds whether the peer sends the
+ * intermediate or the verifier has it loaded. An intermediate the peer sends
+ * still needs keyCertSign when it has a Key Usage extension (RFC 5280
+ * 6.1.4 (n)). A loaded CA is not checked for keyCertSign, even when the peer
+ * also sends it.
  *
  * @return  TEST_SUCCESS on success.
  */
@@ -5111,85 +5125,91 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS)
     static const test_eku_case cases[] = {
-        /* eku, selfSigned, selfIssued, clientPresents, pinCa, extraLevel,
-         * overrideCb, verifyDepth, expected handshake result, keyUsage. */
+        /* CA eku, leaf eku, CA source, selfSigned, selfIssued,
+         * clientPresents, extraLevel, overrideCb, expected handshake result,
+         * CA keyUsage. */
 
-        /* Server authentication: a CA restricted to code signing, or to
-         * client authentication, must be refused. */
-        { "codeSigning",  0, 0, 0, 0, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "clientAuth",   0, 0, 0, 0, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        /* A CA that carries the purpose, or leaves it unrestricted, must not
-         * be over-rejected. */
-        { "serverAuth",   0, 0, 0, 0, 0, 0, 0, 0, NULL },
-        { NULL,           0, 0, 0, 0, 0, 0, 0, 0, NULL },
-        { "any",          0, 0, 0, 0, 0, 0, 0, 0, NULL },
-        /* The rule applies to a CA the certificate manager already holds, not
-         * only to one seen for the first time. */
-        { "codeSigning",  0, 0, 0, 1, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "serverAuth",   0, 0, 0, 1, 0, 0, 0, 0, NULL },
-        /* A self-signed trust anchor is exempt: here it is the anchor test,
-         * not the Extended Key Usage, that decides. */
-        { "codeSigning",  1, 0, 0, 0, 0, 0, 0, 0, NULL },
-        /* A self-issued CA key rollover certificate is not an anchor. It
-         * carries the anchor's issuer and subject names, so DecodedCert's
-         * selfIssued flag is set, but it holds a different key and is signed
-         * by the anchor. The Extended Key Usage must still be enforced. */
-        { "codeSigning",  0, 1, 0, 0, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "serverAuth",   0, 1, 0, 0, 0, 0, 0, 0, NULL },
-        /* Key Usage, not Extended Key Usage: the same rollover certificate
-         * cannot sign the leaf when its Key Usage omits keyCertSign. */
+        /* Server authentication: the CA's Extended Key Usage does not limit
+         * the leaf, whether the CA is sent, loaded or both. */
+        { "codeSigning", NULL, TEST_EKU_CA_SENT,   0, 0, 0, 0, 0, 0, NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0, 0, NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_BOTH,   0, 0, 0, 0, 0, 0, NULL },
+        { "clientAuth",  NULL, TEST_EKU_CA_SENT,   0, 0, 0, 0, 0, 0, NULL },
+        { "clientAuth",  NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0, 0, NULL },
+        { "serverAuth",  NULL, TEST_EKU_CA_SENT,   0, 0, 0, 0, 0, 0, NULL },
+        { "serverAuth",  NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0, 0, NULL },
+        { NULL,          NULL, TEST_EKU_CA_SENT,   0, 0, 0, 0, 0, 0, NULL },
+        { NULL,          NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0, 0, NULL },
+        { "any",         NULL, TEST_EKU_CA_SENT,   0, 0, 0, 0, 0, 0, NULL },
+        /* Same at depth 2, under a middle CA the peer sends. */
+        { "codeSigning", NULL, TEST_EKU_CA_SENT,   0, 0, 0, 1, 0, 0, NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 1, 0, 0, NULL },
+        /* A self-signed root CA and a self-issued key rollover CA. */
+        { "codeSigning", NULL, TEST_EKU_CA_SENT,   1, 0, 0, 0, 0, 0, NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_SENT,   0, 1, 0, 0, 0, 0, NULL },
+
+        /* The leaf must still carry serverAuth, whatever its CA carries. */
+        { "serverAuth", "codeSigning", TEST_EKU_CA_SENT, 0, 0, 0, 0, 0,
+                                    WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), NULL },
+        { "serverAuth", "codeSigning", TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0,
+                                    WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), NULL },
+        { NULL, "clientAuth", TEST_EKU_CA_SENT, 0, 0, 0, 0, 0,
+                                    WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), NULL },
+        { NULL, "clientAuth", TEST_EKU_CA_LOADED, 0, 0, 0, 1, 0,
+                                    WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), NULL },
+        { "codeSigning", "serverAuth", TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0, 0,
+                                    NULL },
+        { "codeSigning", "any",        TEST_EKU_CA_SENT,   0, 0, 0, 0, 0, 0,
+                                    NULL },
+        /* A verify callback can still accept a leaf with the wrong purpose,
+         * and is told the error is the purpose. */
+        { NULL, "codeSigning", TEST_EKU_CA_SENT,   0, 0, 0, 0, 1, 0, NULL },
+        { NULL, "codeSigning", TEST_EKU_CA_SENT,   0, 0, 0, 0, 2, 0, NULL },
+        { NULL, "codeSigning", TEST_EKU_CA_LOADED, 0, 0, 0, 0, 2, 0, NULL },
+
+        /* Key Usage, not Extended Key Usage: a sent CA whose Key Usage omits
+         * keyCertSign cannot sign the next certificate. */
 #ifndef ALLOW_INVALID_CERTSIGN
-        { "serverAuth",   0, 1, 0, 0, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(NOT_CA_ERROR),
-                                          "digitalSignature" },
+        { "serverAuth", NULL, TEST_EKU_CA_SENT, 0, 0, 0, 0, 0,
+                        WC_NO_ERR_TRACE(NOT_CA_ERROR), "digitalSignature" },
+        { NULL,         NULL, TEST_EKU_CA_SENT, 0, 0, 0, 1, 0,
+                        WC_NO_ERR_TRACE(NOT_CA_ERROR), "digitalSignature" },
+        { "serverAuth", NULL, TEST_EKU_CA_SENT, 0, 1, 0, 0, 0,
+                        WC_NO_ERR_TRACE(NOT_CA_ERROR), "digitalSignature" },
 #endif
-        /* Enforcement is not limited to the CA directly above the leaf: here
-         * the CA under test issues "EKU Middle CA", which issues the leaf. */
-        { "codeSigning",  0, 0, 0, 0, 1, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "serverAuth",   0, 0, 0, 0, 1, 0, 0, 0, NULL },
-        /* An application that installs a verify callback keeps the last word,
-         * as it does for every other chain error. */
-        { "codeSigning",  0, 0, 0, 0, 0, 1, 0, 0, NULL },
-#ifdef OPENSSL_EXTRA
-        /* The purpose check must not stand in for the checks that run before
-         * it. With the depth limit pinned below the chain, a callback that
-         * waives only the purpose error still has to see the chain length
-         * rejection, whether or not the CA under test carries the purpose. */
-        { "serverAuth",   0, 0, 0, 0, 1, 2, 1,
-                                          WC_NO_ERR_TRACE(MAX_CHAIN_ERROR),
-                                          NULL },
-        { "codeSigning",  0, 0, 0, 0, 1, 2, 1,
-                                          WC_NO_ERR_TRACE(MAX_CHAIN_ERROR),
-                                          NULL },
-#endif
+        /* A loaded CA is not checked for keyCertSign, even when the peer
+         * also sends it. */
+        { "serverAuth", NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0, 0,
+                                    "digitalSignature" },
+        { "serverAuth", NULL, TEST_EKU_CA_BOTH,   0, 0, 0, 0, 0, 0,
+                                    "digitalSignature" },
+        { NULL,         NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 1, 0, 0,
+                                    "digitalSignature" },
 #ifndef WOLFSSL_NO_CLIENT_AUTH
-        /* Client authentication: the server applies the same rule with the
+        /* Client authentication: the server applies the same rules with the
          * clientAuth purpose. */
-        { "codeSigning",  0, 0, 1, 0, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "serverAuth",   0, 0, 1, 0, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "clientAuth",   0, 0, 1, 0, 0, 0, 0, 0, NULL },
-        { NULL,           0, 0, 1, 0, 0, 0, 0, 0, NULL },
-        { "any",          0, 0, 1, 0, 0, 0, 0, 0, NULL },
-        /* The rollover shape is rejected in the client authentication
-         * direction too. */
-        { "serverAuth",   0, 1, 1, 0, 0, 0, 0,
-                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "clientAuth",   0, 1, 1, 0, 0, 0, 0, 0, NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_SENT,   0, 0, 1, 0, 0, 0, NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_LOADED, 0, 0, 1, 0, 0, 0, NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_BOTH,   0, 0, 1, 0, 0, 0, NULL },
+        { "serverAuth",  NULL, TEST_EKU_CA_SENT,   0, 0, 1, 0, 0, 0, NULL },
+        { "serverAuth",  NULL, TEST_EKU_CA_LOADED, 0, 0, 1, 1, 0, 0, NULL },
+        { "clientAuth",  NULL, TEST_EKU_CA_SENT,   0, 0, 1, 0, 0, 0, NULL },
+        { NULL,          NULL, TEST_EKU_CA_LOADED, 0, 0, 1, 0, 0, 0, NULL },
+        { "serverAuth",  NULL, TEST_EKU_CA_SENT,   0, 1, 1, 0, 0, 0, NULL },
+        { "clientAuth", "serverAuth", TEST_EKU_CA_SENT, 0, 0, 1, 0, 0,
+                                    WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), NULL },
+        { "clientAuth", "serverAuth", TEST_EKU_CA_LOADED, 0, 0, 1, 0, 0,
+                                    WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), NULL },
+        { "serverAuth", "clientAuth", TEST_EKU_CA_LOADED, 0, 0, 1, 0, 0, 0,
+                                    NULL },
+    #ifndef ALLOW_INVALID_CERTSIGN
+        { "clientAuth", NULL, TEST_EKU_CA_SENT, 0, 0, 1, 0, 0,
+                        WC_NO_ERR_TRACE(NOT_CA_ERROR), "digitalSignature" },
+    #endif
+        { "clientAuth", NULL, TEST_EKU_CA_LOADED, 0, 0, 1, 0, 0, 0,
+                                    "digitalSignature" },
+        { "clientAuth", NULL, TEST_EKU_CA_BOTH,   0, 0, 1, 0, 0, 0,
+                                    "digitalSignature" },
 #endif
     };
     test_eku_fixture fixture;

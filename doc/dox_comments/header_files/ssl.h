@@ -2060,7 +2060,9 @@ int wolfSSL_CTX_use_PrivateKey_file(WOLFSSL_CTX* ctx, const char* file, int form
     defined when building the library, wolfSSL will load all CA certificates
     located in the given directory. This function will attempt to load all
     files in the directory. This function expects PEM formatted CERT_TYPE
-    file with header “-----BEGIN CERTIFICATE-----”.
+    file with header “-----BEGIN CERTIFICATE-----”. Extended Key Usage is
+    checked only on the peer's leaf certificate, never on a loaded CA. See
+    wolfSSL_CTX_set_verify().
 
     \return SSL_SUCCESS up success.
     \return SSL_FAILURE will be returned if ctx is NULL, or if both file and
@@ -4152,6 +4154,20 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     act on it, does not store it, and wolfSSL_get_verify_mode() /
     wolfSSL_CTX_get_verify_mode() will not report it back. Including it in
     mode has no effect on any of the other flags.
+
+    Extended Key Usage is checked only on the peer's leaf certificate. If
+    the leaf has the extension, it must allow serverAuth (when verifying a
+    server) or clientAuth (when verifying a client), or the handshake fails
+    with EXTKEYUSE_AUTH_E. The Extended Key Usage of an intermediate CA is
+    not checked, whether the peer sent it or it was loaded with
+    wolfSSL_CTX_load_verify_buffer() or a similar call. RFC 5280 4.2.1.12
+    defines Extended Key Usage for the certified key's own use, and path
+    validation (RFC 5280 6.1) does not pass a CA's Extended Key Usage down
+    to the certificates it issues. An application whose policy or
+    certificate profile needs issuer Extended Key Usage rules must check
+    them itself. An intermediate CA that the peer sends and that is not
+    loaded must assert keyCertSign if it has a Key Usage extension (RFC 5280
+    6.1.4 (n)).
 
     \return none No return.
 
@@ -10588,7 +10604,9 @@ int wolfSSL_CTX_trust_peer_buffer(WOLFSSL_CTX* ctx, const unsigned char* in,
     The buffer is provided by the in argument of size sz. format specifies
     the format type of the buffer; SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.
     More than one CA certificate may be loaded per buffer as long as the
-    format is in PEM.  Please see the examples for proper usage.
+    format is in PEM.  Please see the examples for proper usage. Extended
+    Key Usage is checked only on the peer's leaf certificate, never on a
+    loaded CA. See wolfSSL_CTX_set_verify().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10701,7 +10719,9 @@ int wolfSSL_CTX_load_verify_buffer_ex(WOLFSSL_CTX* ctx,
     The buffer is provided by the in argument of size sz. format specifies
     the format type of the buffer; SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.
     More than one CA certificate may be loaded per buffer as long as the
-    format is in PEM.  Please see the examples for proper usage.
+    format is in PEM.  Please see the examples for proper usage. Extended
+    Key Usage is checked only on the peer's leaf certificate, never on a
+    loaded CA. See wolfSSL_CTX_set_verify().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
