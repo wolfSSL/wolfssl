@@ -205,6 +205,7 @@ static int test_tls13b_sh_legacy_version(byte major, byte minor, int expErr)
     wolfSSL_CTX_free(ctx_s);
     return EXPECT_RESULT();
 }
+#ifndef NO_RSA
 /* --- WANT_WRITE resumption harness -----------------------------------------
  *
  * SendTls13Certificate() only fragments (and only takes its ssl->fragOffset
@@ -338,6 +339,7 @@ static int test_tls13b_client_frag_round(int at)
     wolfSSL_CTX_free(ctx_s);
     return EXPECT_RESULT();
 }
+#endif
 /* Rewrite a ServerHello record so it carries a present-but-EMPTY extensions
  * block. That is the only shape that reaches DoTls13ServerHello()'s
  * post-negotiation code with args->totalExtSz == 0: a ServerHello with no
@@ -597,7 +599,7 @@ int test_tls13_server_cert_fragment_want_write(void)
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA)
     EXPECT_DECLS;
     int at;
 
@@ -619,7 +621,7 @@ int test_tls13_client_cert_fragment_want_write(void)
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA)
     EXPECT_DECLS;
     int at;
 

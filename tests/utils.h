@@ -41,14 +41,37 @@ extern const char* currentTestName;
 #define HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES_BUILD
 #endif
 
+/* The P-256 test certificates and keys are usable. */
+#if defined(HAVE_ECC) && !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256 && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES))
+#define TEST_HAVE_ECC_CERTS
+#endif
+#if !defined(NO_RSA) || defined(TEST_HAVE_ECC_CERTS)
+#define TEST_HAVE_DEFAULT_CERTS
+#endif
+
 /* Full dependencies: the base harness plus certificate support. Most memio
  * tests set up a certificate-based handshake and must use this macro. */
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
     (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13)) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
-    (!defined(NO_RSA) || defined(HAVE_RPK))
+    (defined(TEST_HAVE_DEFAULT_CERTS) || defined(HAVE_RPK))
 #define HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES
 #define HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES_BUILD
+#endif
+
+#ifndef NO_RSA
+    #define TEST_CA_CERT  caCertFile
+    #define TEST_SVR_CERT svrCertFile
+    #define TEST_SVR_KEY  svrKeyFile
+    #define TEST_CLI_CERT cliCertFile
+    #define TEST_CLI_KEY  cliKeyFile
+#else
+    #define TEST_CA_CERT  caEccCertFile
+    #define TEST_SVR_CERT eccCertFile
+    #define TEST_SVR_KEY  eccKeyFile
+    #define TEST_CLI_CERT cliEccCertFile
+    #define TEST_CLI_KEY  cliEccKeyFile
 #endif
 
 /* With WOLFSSL_RW_THREADED the read path never transmits, so anything a read

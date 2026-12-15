@@ -2409,7 +2409,7 @@ int test_dtls13_frag_ch2_planted_fragment(void)
 /* A stale fragment of the second ClientHello, then the whole message: the
  * entry stays in the pool, out of the way of the server that verified. */
 #if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_DTLS_MTU) && \
-    !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
 static int test_dtls13_frag_ch2_stale_fragment_ex(int peerId)
 {
     EXPECT_DECLS;
@@ -2471,7 +2471,7 @@ int test_dtls13_frag_ch2_stale_fragment(void)
 {
     EXPECT_DECLS;
 #if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_DTLS_MTU) && \
-    !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
     ExpectIntEQ(test_dtls13_frag_ch2_stale_fragment_ex(0), TEST_SUCCESS);
     ExpectIntEQ(test_dtls13_frag_ch2_stale_fragment_ex(7), TEST_SUCCESS);
 #endif
@@ -3987,9 +3987,9 @@ static int test_dtls13_frag_ch_ctx_static_memory_ex(int lateLoad, byte* mem,
             wolfDTLSv1_3_server_method_ex, mem, memSz, 0, 0),
             WOLFSSL_SUCCESS);
     }
-    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
     if (ctx_s != NULL) {
         wolfSSL_SetIORecv(ctx_s, test_memio_read_cb);

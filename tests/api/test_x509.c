@@ -135,12 +135,13 @@ int test_x509_rfc2818_verification_callback(void)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLS_client_method, wolfTLS_server_method), 0);
 
-    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, TEST_CLI_CERT,
             WOLFSSL_FILETYPE_PEM), 1);
-    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, TEST_CLI_KEY,
             WOLFSSL_FILETYPE_PEM), 1);
 
-    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL), 1);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, TEST_CLI_CERT, NULL),
+            1);
     wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER,
             rfc2818_verification_callback);
 

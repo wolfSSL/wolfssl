@@ -29114,7 +29114,7 @@ static int test_wolfIO_OcspDestAllowed_fallback(void)
 #if defined(OPENSSL_ALL) && defined(HAVE_OCSP) && \
     defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_FILESYSTEM) && \
     !defined(NO_ASN_TIME) && \
-    !defined(WOLFSSL_SM2) && !defined(WOLFSSL_SM3)
+    !defined(WOLFSSL_SM2) && !defined(WOLFSSL_SM3) && !defined(NO_RSA)
 static time_t test_wolfSSL_OCSP_REQ_CTX_time_cb(time_t* t)
 {
     if (t != NULL) {
@@ -29129,7 +29129,7 @@ static time_t test_wolfSSL_OCSP_REQ_CTX_time_cb(time_t* t)
     defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_FILESYSTEM) && \
     !defined(WOLFSSL_SM2) && !defined(WOLFSSL_SM3) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
-    !defined(WOLFSSL_STATIC_MEMORY)
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(NO_RSA)
 
 #define TEST_OCSP_OOM
 static int ocsp_fail_next_alloc = 0;
@@ -29207,7 +29207,7 @@ static int test_wolfSSL_OCSP_REQ_CTX(void)
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && defined(HAVE_OCSP) && \
     defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_FILESYSTEM) && \
-    !defined(WOLFSSL_SM2) && !defined(WOLFSSL_SM3)
+    !defined(WOLFSSL_SM2) && !defined(WOLFSSL_SM3) && !defined(NO_RSA)
     /* This buffer was taken from the ocsp-stapling.test test case 1. The ocsp
      * response was captured in wireshark. It contains both the http and binary
      * parts. The time test_wolfSSL_OCSP_REQ_CTX_time_cb is set exactly so that
@@ -45799,17 +45799,17 @@ static int test_write_dup(void)
                     methods[i].client_meth, methods[i].server_meth), 0);
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
             if (methods[i].version == WOLFSSL_TLSV1_3) {
-                ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+                ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c,
+                        TEST_CLI_CERT, WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, TEST_CLI_KEY,
                         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-                ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+                ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, TEST_CLI_CERT,
                         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-                ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
-                        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-                ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+                ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, TEST_CLI_KEY,
                         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
                 ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
-                ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile,
-                        NULL), WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s,
+                        TEST_CA_CERT, NULL), WOLFSSL_SUCCESS);
             }
 #endif
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -45956,16 +45956,16 @@ static int test_write_dup_want_write(void)
                 methods[i].client_meth, methods[i].server_meth), 0);
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
         if (methods[i].version == WOLFSSL_TLSV1_3) {
-            ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+            ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, TEST_CLI_CERT,
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-            ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+            ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, TEST_CLI_KEY,
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-            ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, TEST_CLI_CERT,
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-            ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, TEST_CLI_KEY,
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
             ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
-            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile,
+            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, TEST_CA_CERT,
                     NULL), WOLFSSL_SUCCESS);
         }
 #endif
@@ -46090,16 +46090,16 @@ static int test_write_dup_want_write_simul(void)
 
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                 methods[i].client_meth, methods[i].server_meth), 0);
-        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, TEST_CLI_CERT,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, TEST_CLI_KEY,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, TEST_CLI_CERT,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, TEST_CLI_KEY,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
-        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile,
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, TEST_CA_CERT,
                 NULL), WOLFSSL_SUCCESS);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
@@ -46189,16 +46189,16 @@ static int test_write_dup_negotiate_pha(void)
 
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                 methods[i].client_meth, methods[i].server_meth), 0);
-        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, TEST_CLI_CERT,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, TEST_CLI_KEY,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, TEST_CLI_CERT,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, TEST_CLI_KEY,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
-        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile,
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, TEST_CA_CERT,
                 NULL), WOLFSSL_SUCCESS);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
@@ -47220,7 +47220,7 @@ static int test_wolfSSL_SendUserCanceled(void)
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_OCSP) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA)
 static int test_ocsp_callback_fails_cb(void* ctx, const char* url, int urlSz,
                         byte* ocspReqBuf, int ocspReqSz, byte** ocspRespBuf)
 {

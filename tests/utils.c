@@ -310,7 +310,7 @@ int test_memio_setup_ex(struct test_memio_ctx *ctx,
             return -1;
 #ifndef NO_CERTS
         if (caCert == NULL) {
-            ret = wolfSSL_CTX_load_verify_locations(*ctx_c, caCertFile, 0);
+            ret = wolfSSL_CTX_load_verify_locations(*ctx_c, TEST_CA_CERT, 0);
         }
         else {
             ret = wolfSSL_CTX_load_verify_buffer(*ctx_c, caCert, (long)caCertSz,
@@ -345,7 +345,7 @@ int test_memio_setup_ex(struct test_memio_ctx *ctx,
         }
 #ifndef NO_CERTS
         if (serverKey == NULL) {
-            ret = wolfSSL_CTX_use_PrivateKey_file(*ctx_s, svrKeyFile,
+            ret = wolfSSL_CTX_use_PrivateKey_file(*ctx_s, TEST_SVR_KEY,
                 CERT_FILETYPE);
         }
         else {
@@ -365,7 +365,7 @@ int test_memio_setup_ex(struct test_memio_ctx *ctx,
         }
 
         if (serverCert == NULL) {
-            ret = wolfSSL_CTX_use_certificate_file(*ctx_s, svrCertFile,
+            ret = wolfSSL_CTX_use_certificate_file(*ctx_s, TEST_SVR_CERT,
                                                    CERT_FILETYPE);
         }
         else {

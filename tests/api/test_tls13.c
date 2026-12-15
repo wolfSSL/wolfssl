@@ -3424,8 +3424,13 @@ int test_tls13_psk_age_no_identity_oracle(void)
 #if defined(HAVE_RPK) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
     !defined(NO_WOLFSSL_SERVER)
 
-#define svrRpkCertFile     "./certs/rpk/server-cert-rpk.der"
-#define clntRpkCertFile    "./certs/rpk/client-cert-rpk.der"
+#ifndef NO_RSA
+    #define svrRpkCertFile  "./certs/rpk/server-cert-rpk.der"
+    #define clntRpkCertFile "./certs/rpk/client-cert-rpk.der"
+#else
+    #define svrRpkCertFile  "./certs/rpk/server-ecc-cert-rpk.der"
+    #define clntRpkCertFile "./certs/rpk/client-ecc-cert-rpk.der"
+#endif
 
 #if defined(WOLFSSL_ALWAYS_VERIFY_CB) && defined(WOLFSSL_TLS13)
 static int MyRpkVerifyCb(int mode, WOLFSSL_X509_STORE_CTX* strctx)
@@ -3484,7 +3489,7 @@ static WC_INLINE int test_rpk_memio_setup(
         }
         wolfSSL_CTX_set_verify(*ctx_c, WOLFSSL_VERIFY_PEER, NULL);
 
-        ret = wolfSSL_CTX_load_verify_locations(*ctx_c, caCertFile, 0);
+        ret = wolfSSL_CTX_load_verify_locations(*ctx_c, TEST_CA_CERT, 0);
         if (ret != WOLFSSL_SUCCESS) {
             return -1;
         }
@@ -3519,7 +3524,7 @@ static WC_INLINE int test_rpk_memio_setup(
         }
         wolfSSL_CTX_set_verify(*ctx_s, WOLFSSL_VERIFY_PEER, NULL);
 
-        ret = wolfSSL_CTX_load_verify_locations(*ctx_s, cliCertFile, 0);
+        ret = wolfSSL_CTX_load_verify_locations(*ctx_s, TEST_CLI_CERT, 0);
         if (ret != WOLFSSL_SUCCESS) {
             return -1;
         }
@@ -3614,8 +3619,8 @@ int test_tls13_chain_verify_cb_rpk(void)
                 wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
                 clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
                 svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-                cliKeyFile,      CERT_FILETYPE,
-                svrKeyFile,      CERT_FILETYPE )
+                TEST_CLI_KEY,    CERT_FILETYPE,
+                TEST_SVR_KEY,    CERT_FILETYPE )
             , 0);
 
         if (i == 1) {
@@ -3699,10 +3704,10 @@ int test_tls13_rpk_handshake(void)
         test_rpk_memio_setup(
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
-            cliCertFile,     CERT_FILETYPE,
-            svrCertFile,     CERT_FILETYPE,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE)
+            TEST_CLI_CERT,   CERT_FILETYPE,
+            TEST_SVR_CERT,   CERT_FILETYPE,
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE)
         , 0);
 
 
@@ -3757,10 +3762,10 @@ int test_tls13_rpk_handshake(void)
         test_rpk_memio_setup(
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-            cliCertFile,     CERT_FILETYPE,
-            svrCertFile,     CERT_FILETYPE,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_CERT,   CERT_FILETYPE,
+            TEST_SVR_CERT,   CERT_FILETYPE,
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* set client certificate type in client end */
@@ -3825,8 +3830,8 @@ int test_tls13_rpk_handshake(void)
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* set client certificate type in client end */
@@ -3902,8 +3907,8 @@ int test_tls13_rpk_handshake(void)
             wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* set client certificate type in client end */
@@ -3977,10 +3982,10 @@ int test_tls13_rpk_handshake(void)
         test_rpk_memio_setup(
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-            cliCertFile,     CERT_FILETYPE,
-            svrCertFile,     CERT_FILETYPE,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_CERT,   CERT_FILETYPE,
+            TEST_SVR_CERT,   CERT_FILETYPE,
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* set client certificate type in client end
@@ -4059,9 +4064,9 @@ int test_tls13_rpk_handshake(void)
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
-            svrCertFile,     CERT_FILETYPE,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_SVR_CERT,   CERT_FILETYPE,
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* have client tell to use RPK cert */
@@ -4133,8 +4138,8 @@ int test_tls13_rpk_handshake(void)
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1, /* server sends RPK cert */
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* have client tell to use RPK cert */
@@ -4214,10 +4219,10 @@ int test_tls13_rpk_handshake(void)
         test_rpk_memio_setup(
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-            cliCertFile,     CERT_FILETYPE,
+            TEST_CLI_CERT,   CERT_FILETYPE,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* have client tell to use RPK cert intentionally */
@@ -4300,8 +4305,8 @@ int test_tls13_rpk_handshake(void)
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     /* set client certificate type in client end */
@@ -4405,10 +4410,10 @@ int test_tls13_rpk_unnegotiated_not_overridable(void)
         test_rpk_memio_setup(
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-            cliCertFile,     CERT_FILETYPE,
+            TEST_CLI_CERT,   CERT_FILETYPE,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE )
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE )
         , 0);
 
     certType_s[0] = WOLFSSL_CERT_TYPE_X509;
@@ -4450,10 +4455,10 @@ int test_tls13_rpk_handshake_no_negotiation(void)
         test_rpk_memio_setup(
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-            cliCertFile,     CERT_FILETYPE,
+            TEST_CLI_CERT,   CERT_FILETYPE,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE)
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE)
         , 0);
 
     /* Handshake must fail and the client must not record RPK as negotiated. */
@@ -4478,9 +4483,9 @@ int test_tls13_rpk_handshake_no_negotiation(void)
             &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
-            svrCertFile,     CERT_FILETYPE,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE)
+            TEST_SVR_CERT,   CERT_FILETYPE,
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE)
         , 0);
 
     /* Handshake must fail and the server must not record RPK as negotiated. */
@@ -5322,7 +5327,8 @@ static int test_rpk_x509_issuer_accept_cb(int preverify,
 
 #if defined(HAVE_RPK) && \
     (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12)) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
 /* Build a client/server pair (protocol chosen by the caller) that both present
  * a Raw Public Key but pin NOTHING (unlike test_rpk_memio_setup, which pins the
  * peer key). Verify mode is left at the CTX default; the caller sets it on the
@@ -5339,22 +5345,22 @@ static int test_rpk_nopin_setup(struct test_memio_ctx* tctx,
     if ((*ctx_c == NULL) || (*ctx_s == NULL))
         return -1;
 
-    if (wolfSSL_CTX_load_verify_locations(*ctx_c, caCertFile, 0)
+    if (wolfSSL_CTX_load_verify_locations(*ctx_c, TEST_CA_CERT, 0)
             != WOLFSSL_SUCCESS)
         return -1;
     if (wolfSSL_CTX_use_certificate_file(*ctx_c, clntRpkCertFile,
             WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS)
         return -1;
-    if (wolfSSL_CTX_use_PrivateKey_file(*ctx_c, cliKeyFile, CERT_FILETYPE)
+    if (wolfSSL_CTX_use_PrivateKey_file(*ctx_c, TEST_CLI_KEY, CERT_FILETYPE)
             != WOLFSSL_SUCCESS)
         return -1;
     wolfSSL_SetIORecv(*ctx_c, test_memio_read_cb);
     wolfSSL_SetIOSend(*ctx_c, test_memio_write_cb);
 
-    if (wolfSSL_CTX_load_verify_locations(*ctx_s, cliCertFile, 0)
+    if (wolfSSL_CTX_load_verify_locations(*ctx_s, TEST_CLI_CERT, 0)
             != WOLFSSL_SUCCESS)
         return -1;
-    if (wolfSSL_CTX_use_PrivateKey_file(*ctx_s, svrKeyFile, CERT_FILETYPE)
+    if (wolfSSL_CTX_use_PrivateKey_file(*ctx_s, TEST_SVR_KEY, CERT_FILETYPE)
             != WOLFSSL_SUCCESS)
         return -1;
     if (wolfSSL_CTX_use_certificate_file(*ctx_s, svrRpkCertFile,
@@ -5401,7 +5407,8 @@ int test_tls13_rpk_untrusted(void)
     EXPECT_DECLS;
 #if defined(HAVE_RPK) && \
     (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12)) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
@@ -5486,7 +5493,7 @@ int test_tls13_rpk_trust(void)
     EXPECT_DECLS;
 #if defined(HAVE_RPK) && defined(WOLFSSL_TLS13) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
-    !defined(NO_SHA256)
+    !defined(NO_SHA256) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
@@ -5676,7 +5683,8 @@ int test_tls13_rpk_unoffered_cert_type(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_RPK) && defined(WOLFSSL_TLS13) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
     int isServerType;
 
     /* round 0: server_cert_type. round 1: the client_cert_type twin. */
@@ -5758,8 +5766,8 @@ int test_tls13_rpk_multiple_certs(void)
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE)
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE)
         , 0);
 
     ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_c, certType,
@@ -5813,8 +5821,8 @@ int test_tls13_rpk_multiple_certs(void)
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
             clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
             svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
-            cliKeyFile,      CERT_FILETYPE,
-            svrKeyFile,      CERT_FILETYPE)
+            TEST_CLI_KEY,    CERT_FILETYPE,
+            TEST_SVR_KEY,    CERT_FILETYPE)
         , 0);
 
     ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_c, certType,
@@ -8361,7 +8369,7 @@ int test_tls13_ch2_different_cs(void)
     defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
     defined(BUILD_TLS_AES_256_GCM_SHA384) && \
     defined(BUILD_TLS_AES_128_GCM_SHA256) && \
-    defined(HAVE_ECC) && defined(HAVE_ECC384)
+    defined(HAVE_ECC) && defined(HAVE_ECC384) && !defined(NO_RSA)
     /*
      * First ClientHello: cipher suite TLS_AES_256_GCM_SHA384 (0x1302),
      * empty key_share, secp384r1 in supported_groups. This triggers the
@@ -9349,7 +9357,7 @@ int test_key_share_mismatch(void)
     defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
     defined(BUILD_TLS_AES_128_GCM_SHA256) && (!defined(WOLFSSL_SP_MATH) || \
     (defined(WOLFSSL_SP_521) && !defined(WOLFSSL_SP_NO_256) && \
-     defined(WOLFSSL_SP_384)))
+     defined(WOLFSSL_SP_384))) && !defined(NO_RSA)
     /* Taken from payload in https://github.com/wolfSSL/wolfssl/issues/9362 */
     const byte ch1_bin[] = {
         0x16, 0x03, 0x03, 0x00, 0x96, 0x01, 0x00, 0x00, 0x92, 0x03, 0x03, 0x01,
@@ -23281,11 +23289,11 @@ static int test_tls13_pq_nonblock_once(int devId, int group, int stopAfter)
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
         "./certs/mldsa/mldsa44-cert.pem", NULL), WOLFSSL_SUCCESS);
 #else
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caCertFile, NULL),
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, TEST_CA_CERT, NULL),
         WOLFSSL_SUCCESS);
 #endif
 
@@ -23444,11 +23452,11 @@ static int test_tls13_pq_nonblock_new(int devId,
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(*ctx_c,
         "./certs/mldsa/mldsa44-cert.pem", NULL), WOLFSSL_SUCCESS);
 #else
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(*ctx_s, svrCertFile,
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(*ctx_s, TEST_SVR_CERT,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(*ctx_s, svrKeyFile,
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(*ctx_s, TEST_SVR_KEY,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(*ctx_c, caCertFile, NULL),
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(*ctx_c, TEST_CA_CERT, NULL),
         WOLFSSL_SUCCESS);
 #endif
     ExpectNotNull(*ssl_c = wolfSSL_new(*ctx_c));

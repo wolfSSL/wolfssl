@@ -76,27 +76,43 @@ int test_dtls12_basic_connection_id(void)
 #endif
 #endif /* WOLFSSL_AES_128 */
 #endif /* NO_SHA256 */
+#else
+#ifdef BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256
+        "ECDHE-ECDSA-AES128-SHA256",
+#endif
+#ifdef BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        "ECDHE-ECDSA-AES128-GCM-SHA256",
+#endif
 #endif /* NO_RSA */
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305) && !defined(HAVE_FIPS)
+#ifndef NO_RSA
 #ifndef NO_DH
         "DHE-RSA-CHACHA20-POLY1305",
         "DHE-RSA-CHACHA20-POLY1305-OLD",
 #endif
         "ECDHE-RSA-CHACHA20-POLY1305",
         "ECDHE-RSA-CHACHA20-POLY1305-OLD",
+#else
+#ifdef BUILD_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+        "ECDHE-ECDSA-CHACHA20-POLY1305",
 #endif
-#ifndef NO_DH
-#ifndef NO_PSK
+#ifdef BUILD_TLS_ECDHE_ECDSA_WITH_CHACHA20_OLD_POLY1305_SHA256
+        "ECDHE-ECDSA-CHACHA20-POLY1305-OLD",
+#endif
+#endif
+#endif
+#ifdef BUILD_TLS_DHE_PSK_WITH_AES_128_CBC_SHA256
         "DHE-PSK-AES128-CBC-SHA256",
-    #ifdef WOLFSSL_AES_256
+#endif
+#ifdef BUILD_TLS_DHE_PSK_WITH_AES_256_GCM_SHA384
         "DHE-PSK-AES256-GCM-SHA384",
-    #endif
-#ifdef HAVE_NULL_CIPHER
+#endif
+#ifdef BUILD_TLS_DHE_PSK_WITH_NULL_SHA256
         "DHE-PSK-NULL-SHA256",
 #endif
+#ifdef BUILD_TLS_DHE_PSK_WITH_AES_128_CCM
         "DHE-PSK-AES128-CCM",
 #endif
-#endif /* !NO_DH */
     };
     size_t i;
     struct {
@@ -2756,6 +2772,22 @@ int test_records_span_network_boundaries(void)
 #endif /* defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&                     \
           !defined(WOLFSSL_NO_TLS12) */
 
+#ifndef NO_RSA
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        #define TEST_DTLS_ECDHE_GCM "ECDHE-RSA-AES128-GCM-SHA256"
+    #endif
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
+        #define TEST_DTLS_ECDHE_CBC "ECDHE-RSA-AES128-SHA"
+    #endif
+#else
+    #ifdef BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        #define TEST_DTLS_ECDHE_GCM "ECDHE-ECDSA-AES128-GCM-SHA256"
+    #endif
+    #ifdef BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA
+        #define TEST_DTLS_ECDHE_CBC "ECDHE-ECDSA-AES128-SHA"
+    #endif
+#endif
+
 int test_dtls_mtu_fragment_headroom(void)
 {
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&                           \
@@ -2777,18 +2809,20 @@ int test_dtls_mtu_fragment_headroom(void)
 #endif
 #endif
 #if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+#ifdef TEST_DTLS_ECDHE_GCM
         { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
-          "ECDHE-RSA-AES128-GCM-SHA256", 0 },
+          TEST_DTLS_ECDHE_GCM, 0 },
 #ifdef WOLFSSL_DTLS_CID
         { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
-          "ECDHE-RSA-AES128-GCM-SHA256", 1 },
+          TEST_DTLS_ECDHE_GCM, 1 },
 #endif
-#if !defined(WOLFSSL_AEAD_ONLY) && !defined(NO_AES) && !defined(NO_SHA)
+#endif
+#ifdef TEST_DTLS_ECDHE_CBC
         { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
-          "ECDHE-RSA-AES128-SHA", 0 },
+          TEST_DTLS_ECDHE_CBC, 0 },
 #ifdef WOLFSSL_DTLS_CID
         { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
-          "ECDHE-RSA-AES128-SHA", 1 },
+          TEST_DTLS_ECDHE_CBC, 1 },
 #endif
 #endif
 #endif
@@ -4067,12 +4101,14 @@ int test_dtls_mtu_split_messages(void)
           "TLS13-AES128-GCM-SHA256" },
 #endif
 #if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+#ifdef TEST_DTLS_ECDHE_GCM
         { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
-          "ECDHE-RSA-AES128-GCM-SHA256" },
-#if !defined(WOLFSSL_AEAD_ONLY) && !defined(NO_AES) && !defined(NO_SHA)
+          TEST_DTLS_ECDHE_GCM },
+#endif
+#ifdef TEST_DTLS_ECDHE_CBC
         /* Block cipher test */
         { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
-          "ECDHE-RSA-AES128-SHA" },
+          TEST_DTLS_ECDHE_CBC },
 #endif
 #endif
     };
@@ -7897,7 +7933,8 @@ static int test_dtls_rx_store_auth(method_provider method_c,
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
     defined(WOLFSSL_DTLS_MTU) && (defined(WOLFSSL_DTLS13) || \
-    (!defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION)))
+    (!defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION))) && \
+    !defined(NO_RSA)
 /* The client holds the first fragment of a protected message of the server's
  * flight, and the server resends the flight: the fragment arrives again.
  * kind 0: nothing else, the duplicate is harmless.
@@ -8073,7 +8110,7 @@ int test_wolfSSL_DTLS_rx_auth_contradiction(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
-#if defined(WOLFSSL_DTLS_MTU)
+#if defined(WOLFSSL_DTLS_MTU) && !defined(NO_RSA)
     int kind;
 #endif
 
@@ -8085,7 +8122,8 @@ int test_wolfSSL_DTLS_rx_auth_contradiction(void)
     EXPECT_TEST(test_dtls_rx_store_auth(wolfDTLSv1_3_client_method,
         wolfDTLSv1_3_server_method));
 #endif
-#if defined(WOLFSSL_DTLS_MTU)
+#if defined(WOLFSSL_DTLS_MTU) && !defined(NO_RSA)
+    /* The flight needs the RSA server certificate to span several records. */
     for (kind = 0; kind <= 3; kind++) {
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION)
         EXPECT_TEST(test_dtls_rx_auth_resend(wolfDTLSv1_2_client_method,
@@ -17323,7 +17361,7 @@ static int test_DTLSv1_timer_max(method_provider method_c,
     return EXPECT_RESULT();
 }
 
-#ifndef WOLFSSL_NO_TLS12
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA)
 /* Part of the peer's flight resets the timeout but keeps the deadline. */
 static int test_DTLSv1_timer_reset(int backoff)
 {
@@ -17701,8 +17739,11 @@ int test_wolfSSL_DTLSv1_timer(void)
         wolfDTLSv1_2_server_method), TEST_SUCCESS);
     ExpectIntEQ(test_DTLSv1_timer_max(wolfDTLSv1_2_client_method,
         wolfDTLSv1_2_server_method), TEST_SUCCESS);
+#ifndef NO_RSA
+    /* The flights it splits are sized for the RSA server certificate. */
     ExpectIntEQ(test_DTLSv1_timer_reset(0), TEST_SUCCESS);
     ExpectIntEQ(test_DTLSv1_timer_reset(1), TEST_SUCCESS);
+#endif
     ExpectIntEQ(test_DTLSv1_timer_closed(), TEST_SUCCESS);
     ExpectIntEQ(test_DTLSv1_timer_write_blocked(wolfDTLSv1_2_client_method,
         wolfDTLSv1_2_server_method), TEST_SUCCESS);

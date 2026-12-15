@@ -20,6 +20,7 @@
  */
 
 #include <tests/unit.h>
+#include <tests/utils.h>
 #include <tests/api/test_tls13.h>
 
 #ifdef WOLFSSL_QUIC
@@ -163,9 +164,9 @@ static int test_set_quic_method(void) {
             break;
         }
         if (valids[i].is_server) {
-            ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, svrCertFile,
+            ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, TEST_SVR_CERT,
                                                         WOLFSSL_FILETYPE_PEM));
-            ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, svrKeyFile,
+            ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, TEST_SVR_KEY,
                                                        WOLFSSL_FILETYPE_PEM));
         }
         /* ctx does not have quic enabled, so will SSL* derived from it */
@@ -234,9 +235,9 @@ static int test_set_quic_method(void) {
         if (ctx == NULL) {
             break;
         }
-        ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, svrCertFile,
+        ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, TEST_SVR_CERT,
                                                     WOLFSSL_FILETYPE_PEM));
-        ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, svrKeyFile,
+        ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, TEST_SVR_KEY,
                                                    WOLFSSL_FILETYPE_PEM));
         ExpectFalse(wolfSSL_CTX_set_quic_method(ctx, &dummy_method) == WOLFSSL_SUCCESS);
         ExpectNotNull(ssl = wolfSSL_new(ctx));
@@ -1686,9 +1687,9 @@ static int test_quic_server_hello(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                                                 WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                                                WOLFSSL_FILETYPE_PEM));
 
     /* setup ssls */
@@ -1776,9 +1777,9 @@ static int test_quic_clear_reuse(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                                                 WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                                                WOLFSSL_FILETYPE_PEM));
 
     QuicTestContext_init(&tclient, ctx_c, "client", verbose);
@@ -1911,9 +1912,9 @@ static int test_quic_big_client_hello(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                                                 WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                                                WOLFSSL_FILETYPE_PEM));
 
     /* the size of a ClientHello varies a lot with the enabled key shares,
@@ -1999,9 +2000,9 @@ static int test_quic_server_hello_fail(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                                                 WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                                                WOLFSSL_FILETYPE_PEM));
 
     /* setup ssls */
@@ -2050,9 +2051,9 @@ static int test_quic_key_update_rejected(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                                                 WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                                                WOLFSSL_FILETYPE_PEM));
 
     /* complete a normal QUIC handshake */
@@ -2112,9 +2113,9 @@ static int test_quic_cert_req_rejected(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                                                 WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                                                WOLFSSL_FILETYPE_PEM));
     ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx_c), 0);
 
@@ -2205,9 +2206,9 @@ static int test_quic_alpn(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                WOLFSSL_FILETYPE_PEM));
 
     stripe.stripe[0] = '\0';
@@ -2259,9 +2260,9 @@ static int test_quic_key_share(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                WOLFSSL_FILETYPE_PEM));
 
     /* setup & handshake defaults */
@@ -2378,9 +2379,9 @@ static int test_quic_resumption(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                WOLFSSL_FILETYPE_PEM));
 
     /* setup ssls */
@@ -2502,9 +2503,9 @@ static int test_quic_ticket_max_early_data(int verbose) {
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                WOLFSSL_FILETYPE_PEM));
 
     QuicTestContext_init(&tclient, ctx_c, "client", verbose);
@@ -2569,9 +2570,9 @@ static int test_quic_early_data(int verbose) {
     wolfSSL_CTX_UseSessionTicket(ctx_c);
 
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                WOLFSSL_FILETYPE_PEM));
 
     /* setup ssls */
@@ -2691,9 +2692,9 @@ static int test_quic_big_early_data(int verbose) {
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     wolfSSL_CTX_UseSessionTicket(ctx_c);
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                WOLFSSL_FILETYPE_PEM));
 
     /* a first handshake, only to obtain a session ticket */
@@ -2784,9 +2785,9 @@ static int test_quic_session_export(int verbose)
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
                WOLFSSL_FILETYPE_PEM));
-    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
                WOLFSSL_FILETYPE_PEM));
 
     /* Uses CTX session callback for new sessions */
@@ -2861,9 +2862,9 @@ int test_tls13_quic_hrr_transport_params(void)
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, TEST_SVR_CERT,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, TEST_SVR_KEY,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     for (i = 0; i < XELEM_CNT(version) && EXPECT_SUCCESS(); i++) {
         QuicTestContext client, server;
