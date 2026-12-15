@@ -4126,9 +4126,12 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     validation (RFC 5280 6.1) does not pass a CA's Extended Key Usage down
     to the certificates it issues. An application whose policy or
     certificate profile needs issuer Extended Key Usage rules must check
-    them itself. An intermediate CA that the peer sends and that is not
-    loaded must assert keyCertSign if it has a Key Usage extension (RFC 5280
-    6.1.4 (n)).
+    them itself. With OPENSSL_EXTRA or WOLFSSL_VERIFY_CB_ALL_CERTS the
+    verify callback is called for every certificate the peer sends,
+    including ones that verified, so it can reject an intermediate by its
+    Extended Key Usage. Check CAs before loading them. An intermediate CA
+    that the peer sends and that is not loaded must assert keyCertSign if it
+    has a Key Usage extension (RFC 5280 6.1.4 (n)).
 
     \return none No return.
 

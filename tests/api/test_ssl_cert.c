@@ -37,6 +37,9 @@
 #include <tests/utils.h>
 #include <tests/api/api.h>
 #include <tests/api/test_ssl_cert.h>
+#ifdef OPENSSL_EXTRA
+    #include <wolfssl/openssl/x509v3.h>
+#endif
 
 #if defined(__unix__) && !defined(NO_FILESYSTEM)
     #include <sys/types.h>
@@ -4784,7 +4787,8 @@ typedef struct test_eku_fixture {
 /* One chain Extended Key Usage scenario. */
 typedef struct test_eku_case {
     const char* extKeyUsage;   /* Extended Key Usage on the CA under test,
-                                * NULL omits the extension */
+                                * NULL omits the extension. A "critical,"
+                                * prefix marks it critical. */
     const char* leafEku;       /* Extended Key Usage on the leaf, NULL uses
                                 * serverAuth,clientAuth */
     int caSource;              /* TEST_EKU_CA_* */
@@ -4799,7 +4803,8 @@ typedef struct test_eku_case {
                                 * depth 2. The peer always sends it. */
     int overrideCb;            /* verify callback installed on the verifying
                                 * side: 0 none, 1 accepts every error,
-                                * 2 waives only the purpose error */
+                                * 2 waives only the purpose error,
+                                * 3 application issuer EKU policy */
     int expectRet;             /* expected handshake result */
     const char* keyUsage;      /* Key Usage on the CA under test, NULL uses
                                 * keyCertSign,cRLSign */
@@ -4828,6 +4833,108 @@ static int test_eku_purpose_only_cb(int preverify,
     return preverify;
 }
 
+#ifdef OPENSSL_EXTRA
+/* Stand in for an application whose policy also limits the issuers of a
+ * server certificate: reject an intermediate CA whose Extended Key Usage does
+ * not allow serverAuth. OPENSSL_EXTRA calls the verify callback for every
+ * certificate the peer sends, including ones that verified. */
+static int test_eku_issuer_policy_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    WOLFSSL_X509* x509 = wolfSSL_X509_STORE_CTX_get_current_cert(store);
+
+    if (preverify && wolfSSL_X509_STORE_CTX_get_error_depth(store) > 0 &&
+            x509 != NULL &&
+            wolfSSL_X509_get_ext_by_NID(x509, NID_ext_key_usage, -1) >= 0 &&
+            (wolfSSL_X509_get_extended_key_usage(x509) &
+             (WOLFSSL_XKU_SSL_SERVER | WOLFSSL_XKU_ANYEKU)) == 0) {
+        return 0;
+    }
+    return preverify;
+}
+#endif
+
+/* Copy DER from in to out, adding critical TRUE to the Extended Key Usage
+ * extension. Descends into SEQUENCE and [3] and re-encodes their lengths.
+ * Returns the bytes written, or 0 on error. */
+static word32 test_eku_crit_copy(const byte* in, word32 inSz, byte* out,
+    word32 outMax)
+{
+    static const byte ekuOid[] = { 0x06, 0x03, 0x55, 0x1d, 0x25 };
+    static const byte critTrue[] = { 0x01, 0x01, 0xff };
+    word32 i = 0;
+    word32 o = 0;
+
+    while (i < inSz) {
+        const byte* c;
+        byte*  dst;
+        byte   tag = in[i];
+        word32 len;
+        word32 hdr = 2;
+        word32 cSz;
+        word32 lenSz;
+
+        if (i + 2 > inSz)
+            return 0;
+        len = in[i + 1];
+        if (len & 0x80) {
+            word32 n = len & 0x7f;
+            word32 k;
+            if (n == 0 || n > 2 || i + 2 + n > inSz)
+                return 0;
+            for (len = 0, k = 0; k < n; k++)
+                len = (len << 8) | in[i + 2 + k];
+            hdr += n;
+        }
+        if (i + hdr + len > inSz || o + 4 + len + sizeof(critTrue) > outMax)
+            return 0;
+        c = in + i + hdr;
+        /* Write the content after room for the longest header, then move it
+         * down once its length is known. */
+        dst = out + o + 4;
+
+        if (tag == 0x30 && len > sizeof(ekuOid) &&
+                XMEMCMP(c, ekuOid, sizeof(ekuOid)) == 0) {
+            /* extnID, critical TRUE, then the rest of the extension. */
+            XMEMCPY(dst, ekuOid, sizeof(ekuOid));
+            XMEMCPY(dst + sizeof(ekuOid), critTrue, sizeof(critTrue));
+            XMEMCPY(dst + sizeof(ekuOid) + sizeof(critTrue),
+                c + sizeof(ekuOid), len - sizeof(ekuOid));
+            cSz = len + (word32)sizeof(critTrue);
+        }
+        else if (tag == 0x30 || tag == 0xa3) {
+            cSz = test_eku_crit_copy(c, len, dst, outMax - o - 4);
+            if (cSz == 0 && len != 0)
+                return 0;
+        }
+        else {
+            XMEMCPY(dst, c, len);
+            cSz = len;
+        }
+
+        out[o] = tag;
+        if (cSz < 0x80) {
+            out[o + 1] = (byte)cSz;
+            lenSz = 1;
+        }
+        else if (cSz < 0x100) {
+            out[o + 1] = 0x81;
+            out[o + 2] = (byte)cSz;
+            lenSz = 2;
+        }
+        else {
+            out[o + 1] = 0x82;
+            out[o + 2] = (byte)(cSz >> 8);
+            out[o + 3] = (byte)cSz;
+            lenSz = 3;
+        }
+        XMEMMOVE(out + o + 1 + lenSz, dst, cSz);
+        o += 1 + lenSz + cSz;
+        i += hdr + len;
+    }
+    return o;
+}
+
 /* Build a CA:TRUE certificate for subjKey. A NULL issuerDer makes it
  * self-signed, otherwise it is signed by issuerKey in the name of issuerDer. A
  * NULL extKeyUsage omits the Extended Key Usage extension entirely. When
@@ -4842,7 +4949,12 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
 {
     Cert cert;
     int  ret = 0;
+    int  ekuCrit = 0;
 
+    if (extKeyUsage != NULL && XSTRNCMP(extKeyUsage, "critical,", 9) == 0) {
+        ekuCrit = 1;
+        extKeyUsage += 9;
+    }
     if (selfIssued && issuerDer == NULL)
         return -1;
     if (wc_InitCert(&cert) != 0)
@@ -4880,8 +4992,24 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
     }
     if (ret == 0)
         ret = wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng);
+    /* wc_SetExtKeyUsage() has no criticality flag: patch the unsigned body. */
+    if (ret > 0 && ekuCrit) {
+        byte* body = (byte*)XMALLOC((size_t)ret, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER);
+        if (body == NULL) {
+            ret = -1;
+        }
+        else {
+            XMEMCPY(body, out, (size_t)ret);
+            ret = (int)test_eku_crit_copy(body, (word32)ret, out,
+                (word32)outMax);
+            XFREE(body, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            if (ret == 0)
+                ret = -1;
+        }
+    }
     if (ret >= 0)
-        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+        ret = wc_SignCert(ret, cert.sigType, out, (word32)outMax,
             (issuerDer == NULL) ? subjKey : issuerKey, NULL, rng);
 #ifdef WOLFSSL_CERT_GEN_CACHE
     wc_SetCert_Free(&cert);
@@ -4952,6 +5080,10 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
         verifyCb = test_eku_override_cb;
     else if (tc->overrideCb == 2)
         verifyCb = test_eku_purpose_only_cb;
+#ifdef OPENSSL_EXTRA
+    else if (tc->overrideCb == 3)
+        verifyCb = test_eku_issuer_policy_cb;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     /* When the client presents the chain, the server uses the stock test
@@ -5042,6 +5174,18 @@ static int test_eku_chain_case(const test_eku_fixture* f,
         (int)sizeof_ca_cert_der_2048, f->caKey, f->rng, tc->extKeyUsage,
         tc->selfSignedCa ? "EKU Self Signed CA" : "EKU Intermediate",
         tc->selfIssuedCa, tc->keyUsage)), 0);
+
+    /* Check the EKU really was encoded critical. */
+    if (tc->extKeyUsage != NULL &&
+            XSTRNCMP(tc->extKeyUsage, "critical,", 9) == 0) {
+        DecodedCert dc;
+
+        wc_InitDecodedCert(&dc, f->interDer, (word32)caSz, NULL);
+        ExpectIntEQ(wc_ParseCert(&dc, CERT_TYPE, NO_VERIFY, NULL), 0);
+        ExpectIntEQ(dc.extExtKeyUsageSet, 1);
+        ExpectIntEQ(dc.extExtKeyUsageCrit, 1);
+        wc_FreeDecodedCert(&dc);
+    }
 
     leafIssuerDer = f->interDer;
     leafIssuerSz  = caSz;
@@ -5144,6 +5288,27 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
         /* Same at depth 2, under a middle CA the peer sends. */
         { "codeSigning", NULL, TEST_EKU_CA_SENT,   0, 0, 0, 1, 0, 0, NULL },
         { "codeSigning", NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 1, 0, 0, NULL },
+        /* Same when the CA's EKU is critical. */
+        { "critical,codeSigning", NULL, TEST_EKU_CA_SENT,   0, 0, 0, 0, 0, 0,
+                                    NULL },
+        { "critical,codeSigning", NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 0, 0, 0,
+                                    NULL },
+        { "critical,codeSigning", NULL, TEST_EKU_CA_BOTH,   0, 0, 0, 0, 0, 0,
+                                    NULL },
+        { "critical,codeSigning", NULL, TEST_EKU_CA_SENT,   0, 0, 0, 1, 0, 0,
+                                    NULL },
+        { "critical,codeSigning", NULL, TEST_EKU_CA_LOADED, 0, 0, 0, 1, 0, 0,
+                                    NULL },
+#ifdef OPENSSL_EXTRA
+        /* An application that wants issuer EKU rules can apply them in its
+         * verify callback, which sees every certificate the peer sends. */
+        { "critical,codeSigning", NULL, TEST_EKU_CA_SENT, 0, 0, 0, 0, 3,
+                                    WC_NO_ERR_TRACE(VERIFY_CERT_ERROR), NULL },
+        { "codeSigning", NULL, TEST_EKU_CA_SENT, 0, 0, 0, 1, 3,
+                                    WC_NO_ERR_TRACE(VERIFY_CERT_ERROR), NULL },
+        { "serverAuth",  NULL, TEST_EKU_CA_SENT, 0, 0, 0, 0, 3, 0, NULL },
+        { NULL,          NULL, TEST_EKU_CA_SENT, 0, 0, 0, 0, 3, 0, NULL },
+#endif
         /* A self-signed root CA and a self-issued key rollover CA. */
         { "codeSigning", NULL, TEST_EKU_CA_SENT,   1, 0, 0, 0, 0, 0, NULL },
         { "codeSigning", NULL, TEST_EKU_CA_SENT,   0, 1, 0, 0, 0, 0, NULL },
@@ -5191,6 +5356,10 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
         { "codeSigning", NULL, TEST_EKU_CA_SENT,   0, 0, 1, 0, 0, 0, NULL },
         { "codeSigning", NULL, TEST_EKU_CA_LOADED, 0, 0, 1, 0, 0, 0, NULL },
         { "codeSigning", NULL, TEST_EKU_CA_BOTH,   0, 0, 1, 0, 0, 0, NULL },
+        { "critical,serverAuth", NULL, TEST_EKU_CA_SENT,   0, 0, 1, 0, 0, 0,
+                                    NULL },
+        { "critical,serverAuth", NULL, TEST_EKU_CA_LOADED, 0, 0, 1, 0, 0, 0,
+                                    NULL },
         { "serverAuth",  NULL, TEST_EKU_CA_SENT,   0, 0, 1, 0, 0, 0, NULL },
         { "serverAuth",  NULL, TEST_EKU_CA_LOADED, 0, 0, 1, 1, 0, 0, NULL },
         { "clientAuth",  NULL, TEST_EKU_CA_SENT,   0, 0, 1, 0, 0, 0, NULL },
