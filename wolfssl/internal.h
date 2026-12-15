@@ -7604,7 +7604,7 @@ struct WOLFSSL {
          * fallback that runs for an entry no staple and no OCSP answered. */
         int  deferredChainCrlRet[1 + MAX_CHAIN_DEPTH];
     #ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
-        /* Entries whose CRL check was skipped for want of a CDP. */
+        /* Entries with no CDP whose CRL check gave 0. */
         byte deferredChainCrlSkipped[1 + MAX_CHAIN_DEPTH];
     #endif
     #endif

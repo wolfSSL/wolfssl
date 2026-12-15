@@ -20249,8 +20249,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
         else if (ssl->options.side == WOLFSSL_CLIENT_END
                 && !ssl->options.tls1_3
         #ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
-                /* Skipped here, so the verdict is a success no CRL gave. */
-                && args->dCert->extCrlInfo != NULL
+                && (args->dCert->extCrlInfo != NULL || crlRet != 0)
         #endif
                 ) {
             ssl->deferredCrlRet = crlRet;
@@ -21852,9 +21851,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             args->certIdx < 1 + MAX_CHAIN_DEPTH) {
                         ssl->deferredChainCrlRet[args->certIdx] = heldCrlRet;
                     #ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
-                        /* Skipped, so its 0 is a success no CRL gave. */
                         ssl->deferredChainCrlSkipped[args->certIdx] =
-                            (args->dCert->extCrlInfo == NULL);
+                            (args->dCert->extCrlInfo == NULL) &&
+                            (heldCrlRet == 0);
                     #endif
                     }
                 #endif

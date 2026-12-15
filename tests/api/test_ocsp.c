@@ -3500,7 +3500,7 @@ int test_ocsp_checkall_staple_crl_ca_above(void)
        /* !WOLFSSL_CRL_ALLOW_MISSING_CDP && !NO_RSA && !NO_SHA */
 
 /* The test certificates name no CRL distribution point, so these cases cannot
- * run where a missing one skips the check. */
+ * run where a missing CRL is waived for want of one. */
 #if defined(HAVE_OCSP) && defined(HAVE_CRL) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
@@ -6176,10 +6176,83 @@ static int test_ocsp_no_cdp_ctx_ready(WOLFSSL_CTX* ctx)
 
     return EXPECT_RESULT();
 }
+
+#if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+/* 2037-12-31, after the test certs and CRLs expire. */
+#define TEST_OCSP_NO_CDP_STALE_TIME 2145830400L
+
+/* 0 loads a stale CRL for the leaf, 1 for the intermediate ca-int2. */
+static int test_ocsp_no_cdp_stale_case;
+
+static time_t test_ocsp_no_cdp_stale_time_cb(time_t* t)
+{
+    if (t != NULL)
+        *t = (time_t)TEST_OCSP_NO_CDP_STALE_TIME;
+    return (time_t)TEST_OCSP_NO_CDP_STALE_TIME;
+}
+
+/* Accept the expired certs, so only the stale CRLs fail the handshake. */
+static int test_ocsp_no_cdp_stale_verify_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    if (store->error == WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED)
+#else
+    if (store->error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))
+#endif
+        return 1;
+
+    return preverify;
+}
+
+static int test_ocsp_no_cdp_stale_srv_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    /* The client cert has expired too. */
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+/* The chain names no OCSP responder, so OCSP gives the no-URL 0. */
+static int test_ocsp_no_cdp_stale_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER,
+        test_ocsp_no_cdp_stale_verify_cb);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, WOLFSSL_OCSP_CHECKALL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    /* The signers of ca-int.pem and ca-int2.pem. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/intermediate/ca-int2-cert.pem", NULL), WOLFSSL_SUCCESS);
+    if (test_ocsp_no_cdp_stale_case == 0) {
+        ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx, "./certs/crl/ca-int2.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    }
+    else {
+        /* Every other cert's check is a waived missing CRL. */
+        ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECKALL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx, "./certs/crl/ca-int.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    }
+
+    return EXPECT_RESULT();
+}
+#endif /* !NO_ASN_TIME && !WOLFSSL_NO_CRL_DATE_CHECK */
 #endif
 
-/* With no CDP the CRL check is skipped, which must not settle an intermediate
- * the responder does not know, as it does not for the leaf. */
+/* A missing CRL waived for want of a CDP must not settle an intermediate the
+ * responder does not know, as it does not for the leaf; a stale CRL still
+ * fails the leaf and the intermediate. */
 int test_ocsp_multi_fallback_no_cdp(void)
 {
     EXPECT_DECLS;
@@ -6189,6 +6262,9 @@ int test_ocsp_multi_fallback_no_cdp(void)
     !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_RSA) && !defined(NO_SHA)
     struct test_ssl_memio_ctx test_ctx;
+#if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+    int i;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     test_ctx.s_cb.method = wolfTLSv1_2_server_method;
@@ -6208,6 +6284,33 @@ int test_ocsp_multi_fallback_no_cdp(void)
         WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN));
     test_ssl_memio_cleanup(&test_ctx);
     test_ocsp_srv_status_cb = NULL;
+
+#if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+    for (i = 0; i < 2 && !EXPECT_FAIL(); i++) {
+        test_ocsp_no_cdp_stale_case = i;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ctx.s_cb.method = wolfTLSv1_2_server_method;
+        test_ctx.s_cb.certPemFile = "./certs/intermediate/server-chain.pem";
+        test_ctx.s_cb.keyPemFile = "./certs/server-key.pem";
+        test_ctx.s_cb.ctx_ready = test_ocsp_no_cdp_stale_srv_ctx_ready;
+        test_ctx.c_cb.method = wolfTLSv1_2_client_method;
+        test_ctx.c_cb.caPemFile = "./certs/ca-cert.pem";
+        test_ctx.c_cb.ctx_ready = test_ocsp_no_cdp_stale_ctx_ready;
+        ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(test_ctx.c_ssl,
+            WOLFSSL_CSR2_OCSP_MULTI, 0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wc_SetTimeCb(test_ocsp_no_cdp_stale_time_cb), 0);
+        ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+            TEST_SUCCESS);
+        wc_SetTimeCb(NULL);
+        ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
+            WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "stale CRL case %d\n", i);
+        }
+        test_ssl_memio_cleanup(&test_ctx);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 }
