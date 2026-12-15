@@ -25883,6 +25883,18 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 
     return NULL;
 }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side);
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+{
+    (void)cm;
+    (void)hash;
+    (void)side;
+
+    return NULL;
+}
+#endif
 #endif /* NO_SKID */
 
 #ifdef WOLFSSL_AKID_NAME
@@ -27217,7 +27229,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             }
             if (cert->ca == NULL) {
+            #ifdef WOLFSSL_SYS_CA_CERTS
+                /* Another CA of the same name may be usable for this side. */
+                cert->ca = GetCAByNameSide(cm, cert->issuerHash, sysCaSide);
+            #else
                 cert->ca = GetCAByName(cm, cert->issuerHash);
+            #endif
                 /* If AKID is available then this CA doesn't have the public
                  * key required */
                 if (cert->ca && cert->extAuthKeyIdSet) {

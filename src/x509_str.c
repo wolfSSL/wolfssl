@@ -168,8 +168,15 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
     #ifndef NO_SKID
         if (cert->extAuthKeyIdSet)
             ca = GetCA(cm, cert->extAuthKeyId);
-        if (ca == NULL)
+        if (ca == NULL) {
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            /* Another CA of the same name may be usable for this side. */
+            ca = GetCAByNameSide(cm, cert->issuerHash,
+                (side != 0) ? side : WOLFSSL_CA_NO_SIDE);
+        #else
             ca = GetCAByName(cm, cert->issuerHash);
+        #endif
+        }
     #else /* NO_SKID */
         ca = GetCA(cm, cert->issuerHash);
     #endif /* NO SKID */

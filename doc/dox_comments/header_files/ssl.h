@@ -2223,6 +2223,10 @@ const char** wolfSSL_get_system_CA_dirs(word32* num);
     store context, takes the side of the context that loaded the roots. A
     context for the other side should therefore not share its certificate
     store, for example through wolfSSL_CTX_set_cert_store().
+    wolfSSL_CertManagerGetCerts(), wolfSSL_X509_STORE_get0_objects() and
+    wolfSSL_X509_STORE_get1_certs() return the roots this context trusts as
+    plain X509 copies without that limit, so do not load them into a store
+    for the other side when the limit must hold.
 
     \return WOLFSSL_SUCCESS on success.
     \return WOLFSSL_BAD_PATH if no system CA certs were loaded.
