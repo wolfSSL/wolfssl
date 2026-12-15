@@ -18538,7 +18538,7 @@ int test_wolfSSL_mcast_ccs_peer_entry(void)
  * test_memio, credentials from certs/, no socket and no second process.
  * ------------------------------------------------------------------------- */
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES_BUILD) && \
-    defined(WOLFSSL_DTLS) &&                               \
+    defined(WOLFSSL_DTLS) && !defined(NO_RSA) &&           \
     !defined(NO_WOLFSSL_WIRE_MANGLE_TESTS)
 
 /* Offsets into a DTLS record, by field rather than by guess. */

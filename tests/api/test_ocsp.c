@@ -7365,7 +7365,7 @@ int test_ocsp_chain_stapling_timeout(void)
 #endif
 
 #if defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE) && \
-    !defined(NO_SHA) && !defined(NO_RSA)
+    !defined(NO_SHA) && (!defined(NO_RSA) || defined(HAVE_ECC))
 /* Structure to hold test configuration */
 typedef struct {
     const char* caCertPath;
@@ -7535,6 +7535,7 @@ int test_ocsp_responder(void)
     EXPECT_DECLS;
     time_t now = wc_Time(NULL);
     OcspResponderTestConfig configs[] = {
+#ifndef NO_RSA
         {
             "./certs/ca-cert.der",
             "./certs/ca-cert.der",
@@ -7601,6 +7602,7 @@ int test_ocsp_responder(void)
             OCSP_CERT_UNKNOWN,
             "RSA int1 cert with responder - UNKNOWN status"
         },
+#endif
 #ifdef HAVE_ECC
         {
             "./certs/ca-ecc-cert.der",
@@ -7653,7 +7655,7 @@ int test_ocsp_responder(void)
 {
     return TEST_SKIPPED;
 }
-#endif /* HAVE_OCSP_RESPONDER && !NO_SHA && !NO_RSA */
+#endif /* HAVE_OCSP_RESPONDER && !NO_SHA && (!NO_RSA || HAVE_ECC) */
 
 #if defined(HAVE_HTTP_CLIENT)
 /* A peer-supplied AIA/CRL URL must not be able to smuggle CR/LF into the

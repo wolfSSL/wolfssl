@@ -3620,7 +3620,7 @@ static int test_wolfSSL_set_cipher_list_exclusions(void)
     #define TEST_CIPHER_LIST_ANON
 #endif
 
-#ifdef TEST_CIPHER_LIST_ANON
+#if defined(TEST_CIPHER_LIST_ANON) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
 static int test_cipher_list_anon_ctx_ready(WOLFSSL_CTX* ctx)
 {
     EXPECT_DECLS;
@@ -3643,8 +3643,10 @@ static int test_wolfSSL_set_cipher_list_anon(void)
 #ifdef TEST_CIPHER_LIST_ANON
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
+#ifdef HAVE_SSL_MEMIO_TESTS_DEPENDENCIES
     test_ssl_cbf client_cbf;
     test_ssl_cbf server_cbf;
+#endif
 
     /* OPENSSL_COMPATIBLE_DEFAULTS already allows anon on every CTX, so clear
      * the flag first: the checks below must see the cipher list set it. */
@@ -3724,6 +3726,7 @@ static int test_wolfSSL_set_cipher_list_anon(void)
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 
+#ifdef HAVE_SSL_MEMIO_TESTS_DEPENDENCIES
     /* Handshake with no certificates on either side. */
     XMEMSET(&client_cbf, 0, sizeof(client_cbf));
     XMEMSET(&server_cbf, 0, sizeof(server_cbf));
@@ -3741,6 +3744,7 @@ static int test_wolfSSL_set_cipher_list_anon(void)
     server_cbf.on_result = test_cipher_list_anon_on_result;
     ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cbf,
         &server_cbf, NULL), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 }
@@ -12678,6 +12682,7 @@ static int test_wolfSSL_ticket_keycb_bad_hmac(void)
         defined(OPENSSL_EXTRA) && defined(HAVE_AES_CBC) && \
         defined(WOLFSSL_AES_256) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+        defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
         !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL;
@@ -45483,7 +45488,7 @@ static int test_revoked_loaded_int_cert(void)
  * status_request_v2 is a TLS v1.2-only extension, and TLS v1.3 can only be
  * exercised through status_request v1, so a build that has just one of the two
  * with the matching version compiled out has nothing left to run. */
-#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     ((defined(WOLFSSL_TLS13) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)) || \
      (!defined(WOLFSSL_NO_TLS12) && \
       (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \

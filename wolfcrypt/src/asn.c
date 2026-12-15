@@ -39249,11 +39249,16 @@ WC_MAYBE_UNUSED static int EncodeBasicOcspResponse(OcspResponse* resp,
         ret = EncodeResponseData(resp, NULL, &respDataSz);
     }
     if (ret == 0) {
+    #ifndef NO_RSA
         if (resp->sigOID == CTC_SHA256wRSA)
             ret = wc_RsaEncryptSize(rsaKey);
-        else if (resp->sigOID == CTC_SHA256wECDSA)
+        else
+    #endif
+    #ifdef HAVE_ECC
+        if (resp->sigOID == CTC_SHA256wECDSA)
             ret = wc_ecc_sig_size(eccKey);
         else
+    #endif
             ret = BAD_FUNC_ARG;
         if (ret > 0) {
             sigSz = (word32)ret;
