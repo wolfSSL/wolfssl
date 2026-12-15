@@ -1536,6 +1536,85 @@ int test_tls_alert_info_cb(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_PK_CALLBACKS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_AEAD_ONLY) && !defined(NO_CERTS) && \
+    defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
+    !defined(NO_SHA256) && !defined(NO_RSA) && defined(HAVE_ECC) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+#define TEST_TLS12_VERIFY_MAC_CB
+/* return value of test_verify_mac_cb() */
+static int test_verify_mac_cb_ret;
+static int test_verify_mac_cb_calls;
+
+static int test_verify_mac_cb(WOLFSSL* ssl, const byte* message,
+    word32 messageSz, word32 macSz, word32 content, void* ctx)
+{
+    (void)ssl;
+    (void)message;
+    (void)messageSz;
+    (void)macSz;
+    (void)content;
+    (void)ctx;
+    test_verify_mac_cb_calls++;
+    return test_verify_mac_cb_ret;
+}
+#endif
+
+/* A positive VerifyMacCb error (as from Renesas drivers) must fail the read */
+int test_tls12_verify_mac_cb_positive_error(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS12_VERIFY_MAC_CB
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char msg[] = "hello";
+    char buf[16];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_verify_mac_cb_ret = PROTOCOLCB_UNAVAILABLE;
+    test_verify_mac_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, "ECDHE-RSA-AES128-SHA256"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, "ECDHE-RSA-AES128-SHA256"),
+                WOLFSSL_SUCCESS);
+#ifdef HAVE_ENCRYPT_THEN_MAC
+    /* callback is only used for MAC-then-encrypt */
+    ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_s, 0), WOLFSSL_SUCCESS);
+#endif
+    if (ctx_c != NULL)
+        wolfSSL_CTX_SetVerifyMacCb(ctx_c, test_verify_mac_cb);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* The server's Finished went through the callback. */
+    ExpectIntGT(test_verify_mac_cb_calls, 0);
+
+    /* callback success: record is delivered */
+    test_verify_mac_cb_ret = 0;
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), (int)sizeof(msg));
+    ExpectBufEQ(buf, msg, sizeof(msg));
+
+    /* positive driver error: record is rejected */
+    test_verify_mac_cb_ret = 5; /* TSIP_ERR_AUTHENTICATION */
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(DECRYPT_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Shutting down a handshake that never completed has to fail and send nothing,
  * the way OpenSSL fails with SSL_R_SHUTDOWN_WHILE_IN_INIT. */
 int test_tls_shutdown_in_init(void)

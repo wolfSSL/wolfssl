@@ -29439,7 +29439,8 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
                         return ret;
                 #endif
-                    if (ret < 0) {
+                    /* any non-zero, incl. positive VerifyMacCb value, fails */
+                    if (ret != 0) {
                     #ifdef WOLFSSL_DTLS
                         /* If in DTLS mode, if the decrypt fails for any
                          * reason, pretend the datagram never happened. */

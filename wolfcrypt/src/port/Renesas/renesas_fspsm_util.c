@@ -234,7 +234,7 @@ static int fspsm_ServerKeyExVerify(uint32_t type, WOLFSSL* ssl,
     /* sanity check */
     if (ssl == NULL || sig == NULL || cbInfo == NULL ||
             cbInfo->internal == NULL)
-        return ret;
+        return BAD_FUNC_ARG;
 
     /* export public peer public key */
     ret = wc_ecc_export_public_raw(ssl->peerEccKey, qx, &qxLen, qy, &qyLen);
@@ -249,7 +249,7 @@ static int fspsm_ServerKeyExVerify(uint32_t type, WOLFSSL* ssl,
                                                     DYNAMIC_TYPE_TMP_BUFFER);
     if (peerkey == NULL) {
         WOLFSSL_MSG("failed to malloc ecc key");
-        return WOLFSSL_FAILURE;
+        return MEMORY_E;
     }
 
     XMEMSET(peerkey, 0, (3 + 1 + qxLen + qyLen));
@@ -271,6 +271,8 @@ static int fspsm_ServerKeyExVerify(uint32_t type, WOLFSSL* ssl,
         if (ret != FSP_SUCCESS) {
             WOLFSSL_MSG("failed R_fspsm_TLS_ServerKeyExchangeVerify");
             cbInfo->internal->keyflgs_tls.bits.pk_key_set = 0;
+            /* FSP errors are positive; callers need a negative value */
+            ret = VERIFY_SIGN_ERROR;
         }
         else {
             ret = WOLFSSL_SUCCESS;
@@ -684,6 +686,8 @@ int wc_fspsm_Sha256VerifyHmac(const WOLFSSL *ssl,
 
     if (ret != FSP_SUCCESS) {
         WOLFSSL_MSG("FSP SM Mac verification failed");
+        /* FSP errors are positive; callers need a negative value */
+        ret = VERIFY_MAC_ERROR;
     }
 
     /* unlock hw */
