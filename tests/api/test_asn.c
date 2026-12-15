@@ -8101,6 +8101,7 @@ int test_wc_AsnDecisionCoverage(void)
         DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     }
 
+#ifdef HAVE_PKCS8
     /* ---- wc_GetPkcs8TraditionalOffset: argument-check branches ---- */
     {
         byte buf[8] = { 0x30, 0x82, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00 };
@@ -8168,6 +8169,7 @@ int test_wc_AsnDecisionCoverage(void)
         ExpectIntGT(wc_CreatePKCS8Key(pkcs8, &pkcs8Sz, (byte*)rsaDer,
             rsaDerSz, RSAk, NULL, 0), 0);
     }
+#endif /* HAVE_PKCS8 */
 #endif /* !NO_ASN && !NO_RSA && cert-buffers && !HAVE_FIPS */
 
     return EXPECT_RESULT();
@@ -8246,6 +8248,7 @@ int test_wc_AsnFeatureCoverage(void)
         ExpectIntGT(spkiSz, 0);
     }
 
+#ifdef HAVE_PKCS8
     /* ---- PKCS#8: round trip wrap then offset extract ---- */
     {
         byte pkcs8[2048];
@@ -8271,6 +8274,7 @@ int test_wc_AsnFeatureCoverage(void)
             ExpectIntGT(idx, 0);
         }
     }
+#endif /* HAVE_PKCS8 */
 
     /* ---- CA cert parse: exercises CA-specific decision branches ---- */
     {
