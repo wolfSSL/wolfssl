@@ -44,11 +44,22 @@ AES_set_key_RISCV64:
 	beq	a1, t0, L_AES_set_key_RISCV64_256
 	# AES-128 key schedule.
 	bnez	a3, L_AES_set_key_RISCV64_128_dec
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_set_key_RISCV64_128e_vstart
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v0, (t0)
 	.word	0x0282e007
+#else
+	# vl1re8.v v0, (t0)
+	.word	0x02828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a2
 	# vaeskf1.vi v1, v0, 1
 	.word	0x8a00a0f7
@@ -72,19 +83,114 @@ AES_set_key_RISCV64:
 	.word	0x8a952577
 	# vs8r.v v0, (t0)
 	.word	0xe2828027
-	add	t0, t0, 128
+	addi	t0, t0, 128
 	# vs2r.v v8, (t0)
 	.word	0x22828427
-	add	t0, t0, 96
+	addi	t0, t0, 96
 	# vs1r.v v10, (t0)
 	.word	0x02828527
-	j	L_AES_set_key_RISCV64_done
-L_AES_set_key_RISCV64_128_dec:
+	j	L_AES_set_key_RISCV64_128e_vdone
+L_AES_set_key_RISCV64_128e_vstart:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	mv	t0, a2
+	# vaeskf1.vi v1, v0, 1
+	.word	0x8a00a0f7
+	# vaeskf1.vi v2, v1, 2
+	.word	0x8a112177
+	# vaeskf1.vi v3, v2, 3
+	.word	0x8a21a1f7
+	# vaeskf1.vi v4, v3, 4
+	.word	0x8a322277
+	# vaeskf1.vi v5, v4, 5
+	.word	0x8a42a2f7
+	# vaeskf1.vi v6, v5, 6
+	.word	0x8a532377
+	# vaeskf1.vi v7, v6, 7
+	.word	0x8a63a3f7
+	# vaeskf1.vi v8, v7, 8
+	.word	0x8a742477
+	# vaeskf1.vi v9, v8, 9
+	.word	0x8a84a4f7
+	# vaeskf1.vi v10, v9, 10
+	.word	0x8a952577
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	addi	t0, t0, 16
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	addi	t0, t0, 16
+	# vse8.v v2, (t0)
+	.word	0x02028127
+	addi	t0, t0, 16
+	# vse8.v v3, (t0)
+	.word	0x020281a7
+	addi	t0, t0, 16
+	# vse8.v v4, (t0)
+	.word	0x02028227
+	addi	t0, t0, 16
+	# vse8.v v5, (t0)
+	.word	0x020282a7
+	addi	t0, t0, 16
+	# vse8.v v6, (t0)
+	.word	0x02028327
+	addi	t0, t0, 16
+	# vse8.v v7, (t0)
+	.word	0x020283a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v8, (t0)
+	.word	0x02028427
+	addi	t0, t0, 16
+	# vse8.v v9, (t0)
+	.word	0x020284a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 80
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v10, (t0)
+	.word	0x02028527
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_set_key_RISCV64_128e_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	j	L_AES_set_key_RISCV64_done
+L_AES_set_key_RISCV64_128_dec:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_set_key_RISCV64_128d_vstart
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v10, (t0)
 	.word	0x0282e507
+#else
+	# vl1re8.v v10, (t0)
+	.word	0x02828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a2
 	# vaeskf1.vi v9, v10, 1
 	.word	0x8aa0a4f7
@@ -108,12 +214,96 @@ L_AES_set_key_RISCV64_128_dec:
 	.word	0x8a152077
 	# vs8r.v v0, (t0)
 	.word	0xe2828027
-	add	t0, t0, 128
+	addi	t0, t0, 128
 	# vs2r.v v8, (t0)
 	.word	0x22828427
-	add	t0, t0, 96
+	addi	t0, t0, 96
 	# vs1r.v v10, (t0)
 	.word	0x02828527
+	j	L_AES_set_key_RISCV64_128d_vdone
+L_AES_set_key_RISCV64_128d_vstart:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	mv	t0, a2
+	# vaeskf1.vi v9, v10, 1
+	.word	0x8aa0a4f7
+	# vaeskf1.vi v8, v9, 2
+	.word	0x8a912477
+	# vaeskf1.vi v7, v8, 3
+	.word	0x8a81a3f7
+	# vaeskf1.vi v6, v7, 4
+	.word	0x8a722377
+	# vaeskf1.vi v5, v6, 5
+	.word	0x8a62a2f7
+	# vaeskf1.vi v4, v5, 6
+	.word	0x8a532277
+	# vaeskf1.vi v3, v4, 7
+	.word	0x8a43a1f7
+	# vaeskf1.vi v2, v3, 8
+	.word	0x8a342177
+	# vaeskf1.vi v1, v2, 9
+	.word	0x8a24a0f7
+	# vaeskf1.vi v0, v1, 10
+	.word	0x8a152077
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	addi	t0, t0, 16
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	addi	t0, t0, 16
+	# vse8.v v2, (t0)
+	.word	0x02028127
+	addi	t0, t0, 16
+	# vse8.v v3, (t0)
+	.word	0x020281a7
+	addi	t0, t0, 16
+	# vse8.v v4, (t0)
+	.word	0x02028227
+	addi	t0, t0, 16
+	# vse8.v v5, (t0)
+	.word	0x020282a7
+	addi	t0, t0, 16
+	# vse8.v v6, (t0)
+	.word	0x02028327
+	addi	t0, t0, 16
+	# vse8.v v7, (t0)
+	.word	0x020283a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v8, (t0)
+	.word	0x02028427
+	addi	t0, t0, 16
+	# vse8.v v9, (t0)
+	.word	0x020284a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 80
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v10, (t0)
+	.word	0x02028527
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_set_key_RISCV64_128d_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	j	L_AES_set_key_RISCV64_done
 	# AES-192 key schedule.
 L_AES_set_key_RISCV64_192:
@@ -121,30 +311,66 @@ L_AES_set_key_RISCV64_192:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
-	# vl1re32.v v0, (t0)
-	.word	0x0282e007
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 1, e32, m1, ta, ma
 	.word	0xcd00f057
 	addi	t0, t0, 16
-	# vl1re32.v v13, (t0)
-	.word	0x0282e687
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 4, e8, m1, ta, ma
+	.word	0xcc027057
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 1, e32, m1, ta, ma
+	.word	0xcd00f057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 4
-	# vl1re32.v v14, (t0)
-	.word	0x0282e707
-	# vxor.vv v16, v16, v16
-	.word	0x2f080857
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 4, e8, m1, ta, ma
+	.word	0xcc027057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 1, e32, m1, ta, ma
+	.word	0xcd00f057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# v16 lanes 0-2 must be zero for aes192_round: clear at vl=4
+	# vxor.vv v16, v16, v16
+	.word	0x2f080857
 	mv	t0, a2
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -156,27 +382,35 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 1
 	.word	0x8a00a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -188,27 +422,35 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 2
 	.word	0x8a112077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -220,27 +462,35 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 3
 	.word	0x8a01a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -252,27 +502,35 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 4
 	.word	0x8a122077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -284,27 +542,35 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 5
 	.word	0x8a02a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -316,27 +582,35 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 6
 	.word	0x8a132077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -348,27 +622,35 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 7
 	.word	0x8a03a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -380,53 +662,96 @@ L_AES_set_key_RISCV64_192:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 8
 	.word	0x8a142077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
 	addi	t0, t0, 32
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	j	L_AES_set_key_RISCV64_done
 L_AES_set_key_RISCV64_192_dec:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
-	# vl1re32.v v0, (t0)
-	.word	0x0282e007
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 1, e32, m1, ta, ma
 	.word	0xcd00f057
 	addi	t0, t0, 16
-	# vl1re32.v v13, (t0)
-	.word	0x0282e687
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 4, e8, m1, ta, ma
+	.word	0xcc027057
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 1, e32, m1, ta, ma
+	.word	0xcd00f057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 4
-	# vl1re32.v v14, (t0)
-	.word	0x0282e707
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 4, e8, m1, ta, ma
+	.word	0xcc027057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 1, e32, m1, ta, ma
+	.word	0xcd00f057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vxor.vv v16, v16, v16
 	.word	0x2f080857
 	addi	t0, a2, 224
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t0, a2
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -438,27 +763,35 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 1
 	.word	0x8a00a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -470,27 +803,35 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 2
 	.word	0x8a112077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -502,27 +843,35 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 3
 	.word	0x8a01a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -534,27 +883,35 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 4
 	.word	0x8a122077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -566,27 +923,35 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 5
 	.word	0x8a02a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -598,27 +963,35 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 6
 	.word	0x8a132077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -630,27 +1003,35 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b057
 	# vaeskf1.vi v1, v0, 7
 	.word	0x8a03a0f7
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v1, v1, v16
+	# vxor.vv v1, v16, v1
 	.word	0x2f0080d7
 	# vslidedown.vi v15, v1, 3
 	.word	0x3e11b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v1, (t0)
-	.word	0x028280a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, t0, 16
 	# vslideup.vi v13, v14, 1
 	.word	0x3ae0b6d7
 	# vsetivli zero, 2, e32, m1, ta, ma
 	.word	0xcd017057
-	# vs1r.v v13, (t0)
-	.word	0x028286a7
+	# vsetivli zero, 8, e8, m1, ta, ma
+	.word	0xcc047057
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 2, e32, m1, ta, ma
+	.word	0xcd017057
 	addi	t0, t0, 8
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
@@ -662,32 +1043,120 @@ L_AES_set_key_RISCV64_192_dec:
 	.word	0x3ae1b0d7
 	# vaeskf1.vi v0, v1, 8
 	.word	0x8a142077
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslideup.vi v16, v14, 3
 	.word	0x3ae1b857
-	# vxor.vv v0, v0, v16
+	# vxor.vv v0, v16, v0
 	.word	0x2f000057
 	# vslidedown.vi v15, v0, 3
 	.word	0x3e01b7d7
-	# vxor.vv v13, v13, v15
+	# vxor.vv v13, v15, v13
 	.word	0x2ef686d7
-	# vxor.vv v14, v14, v13
+	# vxor.vv v14, v13, v14
 	.word	0x2ed70757
-	# vs1r.v v0, (t0)
-	.word	0x02828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t0, a2
-	# vl4re32.v v0, (t0)
-	.word	0x6282e007
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, a2, 64
-	# vl2re32.v v4, (t0)
-	.word	0x2282e207
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t1, a2, 112
-	# vl4re32.v v8, (t1)
-	.word	0x62836407
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t1)
+	.word	0x02036407
+	addi	t1, t1, 16
+	# vle32.v v9, (t1)
+	.word	0x02036487
+	addi	t1, t1, 16
+	# vle32.v v10, (t1)
+	.word	0x02036507
+	addi	t1, t1, 16
+	# vle32.v v11, (t1)
+	.word	0x02036587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t1)
+	.word	0x02030407
+	addi	t1, t1, 16
+	# vle8.v v9, (t1)
+	.word	0x02030487
+	addi	t1, t1, 16
+	# vle8.v v10, (t1)
+	.word	0x02030507
+	addi	t1, t1, 16
+	# vle8.v v11, (t1)
+	.word	0x02030587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t1, a2, 176
-	# vl2re32.v v12, (t1)
-	.word	0x22836607
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t1)
+	.word	0x02036607
+	addi	t1, t1, 16
+	# vle32.v v13, (t1)
+	.word	0x02036687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t1)
+	.word	0x02030607
+	addi	t1, t1, 16
+	# vle8.v v13, (t1)
+	.word	0x02030687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vmv.v.v v21, v0
 	.word	0x5e000ad7
 	# vmv.v.v v20, v1
@@ -713,26 +1182,77 @@ L_AES_set_key_RISCV64_192_dec:
 	# vmv.v.v v0, v13
 	.word	0x5e068057
 	mv	t0, a2
-	# vs4r.v v0, (t0)
-	.word	0x62828027
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	addi	t0, t0, 16
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	addi	t0, t0, 16
+	# vse8.v v2, (t0)
+	.word	0x02028127
+	addi	t0, t0, 16
+	# vse8.v v3, (t0)
+	.word	0x020281a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t0, a2, 64
-	# vs2r.v v4, (t0)
-	.word	0x22828227
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v4, (t0)
+	.word	0x02028227
+	addi	t0, t0, 16
+	# vse8.v v5, (t0)
+	.word	0x020282a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t1, a2, 112
-	# vs4r.v v16, (t1)
-	.word	0x62830827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t1)
+	.word	0x02030827
+	addi	t1, t1, 16
+	# vse8.v v17, (t1)
+	.word	0x020308a7
+	addi	t1, t1, 16
+	# vse8.v v18, (t1)
+	.word	0x02030927
+	addi	t1, t1, 16
+	# vse8.v v19, (t1)
+	.word	0x020309a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t1, a2, 176
-	# vs2r.v v20, (t1)
-	.word	0x22830a27
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v20, (t1)
+	.word	0x02030a27
+	addi	t1, t1, 16
+	# vse8.v v21, (t1)
+	.word	0x02030aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	j	L_AES_set_key_RISCV64_done
 	# AES-256 key schedule.
 L_AES_set_key_RISCV64_256:
 	bnez	a3, L_AES_set_key_RISCV64_256_dec
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_set_key_RISCV64_256e_vstart
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v0, (t0)
 	.word	0x2282e007
+#else
+	# vl2re8.v v0, (t0)
+	.word	0x22828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a2
 	# vmv.v.v v14, v0
 	.word	0x5e000757
@@ -788,22 +1308,171 @@ L_AES_set_key_RISCV64_256:
 	.word	0xaad72777
 	# vs8r.v v0, (t0)
 	.word	0xe2828027
-	add	t0, t0, 128
+	addi	t0, t0, 128
 	# vs4r.v v8, (t0)
 	.word	0x62828427
-	add	t0, t0, 64
+	addi	t0, t0, 64
 	# vs2r.v v12, (t0)
 	.word	0x22828627
-	add	t0, t0, 32
+	addi	t0, t0, 32
 	# vs1r.v v14, (t0)
 	.word	0x02828727
-	j	L_AES_set_key_RISCV64_done
-L_AES_set_key_RISCV64_256_dec:
+	j	L_AES_set_key_RISCV64_256e_vdone
+L_AES_set_key_RISCV64_256e_vstart:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	mv	t0, a2
+	# vmv.v.v v14, v0
+	.word	0x5e000757
+	# vmv.v.v v13, v1
+	.word	0x5e0086d7
+	# vaeskf2.vi v14, v13, 2
+	.word	0xaad12777
+	# vmv.v.v v2, v14
+	.word	0x5e070157
+	# vaeskf2.vi v13, v14, 3
+	.word	0xaae1a6f7
+	# vmv.v.v v3, v13
+	.word	0x5e0681d7
+	# vaeskf2.vi v14, v13, 4
+	.word	0xaad22777
+	# vmv.v.v v4, v14
+	.word	0x5e070257
+	# vaeskf2.vi v13, v14, 5
+	.word	0xaae2a6f7
+	# vmv.v.v v5, v13
+	.word	0x5e0682d7
+	# vaeskf2.vi v14, v13, 6
+	.word	0xaad32777
+	# vmv.v.v v6, v14
+	.word	0x5e070357
+	# vaeskf2.vi v13, v14, 7
+	.word	0xaae3a6f7
+	# vmv.v.v v7, v13
+	.word	0x5e0683d7
+	# vaeskf2.vi v14, v13, 8
+	.word	0xaad42777
+	# vmv.v.v v8, v14
+	.word	0x5e070457
+	# vaeskf2.vi v13, v14, 9
+	.word	0xaae4a6f7
+	# vmv.v.v v9, v13
+	.word	0x5e0684d7
+	# vaeskf2.vi v14, v13, 10
+	.word	0xaad52777
+	# vmv.v.v v10, v14
+	.word	0x5e070557
+	# vaeskf2.vi v13, v14, 11
+	.word	0xaae5a6f7
+	# vmv.v.v v11, v13
+	.word	0x5e0685d7
+	# vaeskf2.vi v14, v13, 12
+	.word	0xaad62777
+	# vmv.v.v v12, v14
+	.word	0x5e070657
+	# vaeskf2.vi v13, v14, 13
+	.word	0xaae6a6f7
+	# vaeskf2.vi v14, v13, 14
+	.word	0xaad72777
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	addi	t0, t0, 16
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	addi	t0, t0, 16
+	# vse8.v v2, (t0)
+	.word	0x02028127
+	addi	t0, t0, 16
+	# vse8.v v3, (t0)
+	.word	0x020281a7
+	addi	t0, t0, 16
+	# vse8.v v4, (t0)
+	.word	0x02028227
+	addi	t0, t0, 16
+	# vse8.v v5, (t0)
+	.word	0x020282a7
+	addi	t0, t0, 16
+	# vse8.v v6, (t0)
+	.word	0x02028327
+	addi	t0, t0, 16
+	# vse8.v v7, (t0)
+	.word	0x020283a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v8, (t0)
+	.word	0x02028427
+	addi	t0, t0, 16
+	# vse8.v v9, (t0)
+	.word	0x020284a7
+	addi	t0, t0, 16
+	# vse8.v v10, (t0)
+	.word	0x02028527
+	addi	t0, t0, 16
+	# vse8.v v11, (t0)
+	.word	0x020285a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v12, (t0)
+	.word	0x02028627
+	addi	t0, t0, 16
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v14, (t0)
+	.word	0x02028727
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_set_key_RISCV64_256e_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	j	L_AES_set_key_RISCV64_done
+L_AES_set_key_RISCV64_256_dec:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_set_key_RISCV64_256d_vstart
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v0, (t0)
 	.word	0x2282e007
+#else
+	# vl2re8.v v0, (t0)
+	.word	0x22828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vmv.v.v v13, v1
 	.word	0x5e0086d7
 	# vmv.v.v v14, v0
@@ -859,15 +1528,153 @@ L_AES_set_key_RISCV64_256_dec:
 	.word	0xaa172077
 	# vs8r.v v0, (t0)
 	.word	0xe2828027
-	add	t0, t0, 128
+	addi	t0, t0, 128
 	# vs4r.v v8, (t0)
 	.word	0x62828427
-	add	t0, t0, 64
+	addi	t0, t0, 64
 	# vs2r.v v12, (t0)
 	.word	0x22828627
-	add	t0, t0, 32
+	addi	t0, t0, 32
 	# vs1r.v v14, (t0)
 	.word	0x02828727
+	j	L_AES_set_key_RISCV64_256d_vdone
+L_AES_set_key_RISCV64_256d_vstart:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vmv.v.v v13, v1
+	.word	0x5e0086d7
+	# vmv.v.v v14, v0
+	.word	0x5e000757
+	mv	t0, a2
+	# vaeskf2.vi v0, v1, 2
+	.word	0xaa112077
+	# vmv.v.v v12, v0
+	.word	0x5e000657
+	# vaeskf2.vi v1, v0, 3
+	.word	0xaa01a0f7
+	# vmv.v.v v11, v1
+	.word	0x5e0085d7
+	# vaeskf2.vi v0, v1, 4
+	.word	0xaa122077
+	# vmv.v.v v10, v0
+	.word	0x5e000557
+	# vaeskf2.vi v1, v0, 5
+	.word	0xaa02a0f7
+	# vmv.v.v v9, v1
+	.word	0x5e0084d7
+	# vaeskf2.vi v0, v1, 6
+	.word	0xaa132077
+	# vmv.v.v v8, v0
+	.word	0x5e000457
+	# vaeskf2.vi v1, v0, 7
+	.word	0xaa03a0f7
+	# vmv.v.v v7, v1
+	.word	0x5e0083d7
+	# vaeskf2.vi v0, v1, 8
+	.word	0xaa142077
+	# vmv.v.v v6, v0
+	.word	0x5e000357
+	# vaeskf2.vi v1, v0, 9
+	.word	0xaa04a0f7
+	# vmv.v.v v5, v1
+	.word	0x5e0082d7
+	# vaeskf2.vi v0, v1, 10
+	.word	0xaa152077
+	# vmv.v.v v4, v0
+	.word	0x5e000257
+	# vaeskf2.vi v1, v0, 11
+	.word	0xaa05a0f7
+	# vmv.v.v v3, v1
+	.word	0x5e0081d7
+	# vaeskf2.vi v0, v1, 12
+	.word	0xaa162077
+	# vmv.v.v v2, v0
+	.word	0x5e000157
+	# vaeskf2.vi v1, v0, 13
+	.word	0xaa06a0f7
+	# vaeskf2.vi v0, v1, 14
+	.word	0xaa172077
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v0, (t0)
+	.word	0x02028027
+	addi	t0, t0, 16
+	# vse8.v v1, (t0)
+	.word	0x020280a7
+	addi	t0, t0, 16
+	# vse8.v v2, (t0)
+	.word	0x02028127
+	addi	t0, t0, 16
+	# vse8.v v3, (t0)
+	.word	0x020281a7
+	addi	t0, t0, 16
+	# vse8.v v4, (t0)
+	.word	0x02028227
+	addi	t0, t0, 16
+	# vse8.v v5, (t0)
+	.word	0x020282a7
+	addi	t0, t0, 16
+	# vse8.v v6, (t0)
+	.word	0x02028327
+	addi	t0, t0, 16
+	# vse8.v v7, (t0)
+	.word	0x020283a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v8, (t0)
+	.word	0x02028427
+	addi	t0, t0, 16
+	# vse8.v v9, (t0)
+	.word	0x020284a7
+	addi	t0, t0, 16
+	# vse8.v v10, (t0)
+	.word	0x02028527
+	addi	t0, t0, 16
+	# vse8.v v11, (t0)
+	.word	0x020285a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v12, (t0)
+	.word	0x02028627
+	addi	t0, t0, 16
+	# vse8.v v13, (t0)
+	.word	0x020286a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t0, t0, 16
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v14, (t0)
+	.word	0x02028727
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_set_key_RISCV64_256d_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_set_key_RISCV64_done:
 	ret
 	.size	AES_set_key_RISCV64,.-AES_set_key_RISCV64
@@ -897,44 +1704,182 @@ AES_GCM_encrypt_RISCV64:
 	# vxor.vv v18, v18, v18
 	.word	0x2f290957
 	mv	t0, s3
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t0, 12
 	bne	a4, t0, L_AES_GCM_encrypt_RISCV64_j0_ghash
 	mv	t0, s4
 	sd	zero, 0(t0)
 	sd	zero, 8(t0)
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 0(a3)
+#else
+	andi	t2, a3, 7
+	bnez	t2, L_ualn_ld1_w
+	ld	t1, 0(a3)
+	j	L_ualn_ld1_e
+L_ualn_ld1_w:
+	andi	t2, t2, 3
+	bnez	t2, L_ualn_ld1_h
+	lwu	t1, 0(a3)
+	lwu	t2, 4(a3)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	j	L_ualn_ld1_e
+L_ualn_ld1_h:
+	andi	t2, t2, 1
+	bnez	t2, L_ualn_ld1_b
+	lhu	t1, 0(a3)
+	lhu	t2, 2(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lhu	t2, 4(a3)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	lhu	t2, 6(a3)
+	slli	t2, t2, 48
+	or	t1, t1, t2
+	j	L_ualn_ld1_e
+L_ualn_ld1_b:
+	lbu	t1, 0(a3)
+	lbu	t2, 1(a3)
+	slli	t2, t2, 8
+	or	t1, t1, t2
+	lbu	t2, 2(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lbu	t2, 3(a3)
+	slli	t2, t2, 24
+	or	t1, t1, t2
+	lbu	t2, 4(a3)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	lbu	t2, 5(a3)
+	slli	t2, t2, 40
+	or	t1, t1, t2
+	lbu	t2, 6(a3)
+	slli	t2, t2, 48
+	or	t1, t1, t2
+	lbu	t2, 7(a3)
+	slli	t2, t2, 56
+	or	t1, t1, t2
+L_ualn_ld1_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t1, 0(t0)
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 8(a3)
+#else
+	andi	t2, a3, 3
+	bnez	t2, L_ualn_lw2_h
+	lw	t1, 8(a3)
+	j	L_ualn_lw2_e
+L_ualn_lw2_h:
+	andi	t2, t2, 1
+	bnez	t2, L_ualn_lw2_b
+	lhu	t1, 8(a3)
+	lhu	t2, 10(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	addiw	t1, t1, 0
+	j	L_ualn_lw2_e
+L_ualn_lw2_b:
+	lbu	t1, 8(a3)
+	lbu	t2, 9(a3)
+	slli	t2, t2, 8
+	or	t1, t1, t2
+	lbu	t2, 10(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lbu	t2, 11(a3)
+	slli	t2, t2, 24
+	or	t1, t1, t2
+	addiw	t1, t1, 0
+L_ualn_lw2_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t1, 8(t0)
 	li	t1, 1
 	sb	t1, 15(t0)
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	j	L_AES_GCM_encrypt_RISCV64_j0_done
 L_AES_GCM_encrypt_RISCV64_j0_ghash:
 	# vxor.vv v16, v16, v16
 	.word	0x2f080857
 	srliw	t6, a4, 4
 	beqz	t6, L_AES_GCM_encrypt_RISCV64_j0_nblk_done
-L_AES_GCM_encrypt_RISCV64_j0_nloop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_RISCV64_j0_blk_vstart
+L_AES_GCM_encrypt_RISCV64_j0_blk_v128_loop:
 	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 	addi	a3, a3, 16
 	addi	t6, t6, -1
-	bnez	t6, L_AES_GCM_encrypt_RISCV64_j0_nloop
+	bnez	t6, L_AES_GCM_encrypt_RISCV64_j0_blk_v128_loop
+	j	L_AES_GCM_encrypt_RISCV64_j0_blk_vdone
+L_AES_GCM_encrypt_RISCV64_j0_blk_vstart:
+L_AES_GCM_encrypt_RISCV64_j0_blk_vany_loop:
+	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
+	.word	0xb338a877
+	addi	a3, a3, 16
+	addi	t6, t6, -1
+	bnez	t6, L_AES_GCM_encrypt_RISCV64_j0_blk_vany_loop
+L_AES_GCM_encrypt_RISCV64_j0_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_encrypt_RISCV64_j0_nblk_done:
 	andi	t1, a4, 15
 	beqz	t1, L_AES_GCM_encrypt_RISCV64_j0_npad_done
 	# vxor.vv v17, v17, v17
 	.word	0x2f1888d7
 	mv	t0, s4
-	# vs1r.v v17, (t0)
-	.word	0x028288a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 	mv	t0, s4
 L_AES_GCM_encrypt_RISCV64_j0_n_load_byte:
@@ -945,9 +1890,18 @@ L_AES_GCM_encrypt_RISCV64_j0_n_load_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_encrypt_RISCV64_j0_n_load_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 L_AES_GCM_encrypt_RISCV64_j0_npad_done:
 	# Length block: 0^64 || nonceSz*8 (big-endian)
@@ -966,32 +1920,79 @@ L_AES_GCM_encrypt_RISCV64_j0_npad_done:
 	sb	t4, 13(t0)
 	sb	t5, 14(t0)
 	sb	t1, 15(t0)
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 L_AES_GCM_encrypt_RISCV64_j0_done:
 	# GHASH the AAD
 	beqz	s1, L_AES_GCM_encrypt_RISCV64_aad_done
 	srliw	t1, s1, 4
 	beqz	t1, L_AES_GCM_encrypt_RISCV64_aad_blocks_done
-L_AES_GCM_encrypt_RISCV64_aad_loop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_RISCV64_aad_blk_vstart
+L_AES_GCM_encrypt_RISCV64_aad_blk_v128_loop:
 	mv	t0, a7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	addi	a7, a7, 16
 	addi	t1, t1, -1
-	bnez	t1, L_AES_GCM_encrypt_RISCV64_aad_loop
+	bnez	t1, L_AES_GCM_encrypt_RISCV64_aad_blk_v128_loop
+	j	L_AES_GCM_encrypt_RISCV64_aad_blk_vdone
+L_AES_GCM_encrypt_RISCV64_aad_blk_vstart:
+L_AES_GCM_encrypt_RISCV64_aad_blk_vany_loop:
+	mv	t0, a7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
+	.word	0xb338a977
+	addi	a7, a7, 16
+	addi	t1, t1, -1
+	bnez	t1, L_AES_GCM_encrypt_RISCV64_aad_blk_vany_loop
+L_AES_GCM_encrypt_RISCV64_aad_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_encrypt_RISCV64_aad_blocks_done:
 	andi	t1, s1, 15
 	beqz	t1, L_AES_GCM_encrypt_RISCV64_aad_done
 	# vxor.vv v17, v17, v17
 	.word	0x2f1888d7
 	mv	t0, s4
-	# vs1r.v v17, (t0)
-	.word	0x028288a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 	mv	t0, s4
 L_AES_GCM_encrypt_RISCV64_aad_load_byte:
@@ -1002,31 +2003,201 @@ L_AES_GCM_encrypt_RISCV64_aad_load_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_encrypt_RISCV64_aad_load_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 L_AES_GCM_encrypt_RISCV64_aad_done:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_RISCV64_keys_vstart
 	mv	t0, s2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_loaded
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_loaded
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_GCM_encrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_RISCV64_keys_v128_loaded:
 	addi	t0, s2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_GCM_encrypt_RISCV64_keys_vdone
+L_AES_GCM_encrypt_RISCV64_keys_vstart:
+	mv	t0, s2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_RISCV64_keys_vany_loaded:
+	addi	t0, s2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Host counter (lane 0) from J0
 	# vslidedown.vi v20, v16, 3
 	.word	0x3f01ba57
@@ -1034,7 +2205,13 @@ L_AES_GCM_encrypt_RISCV64_loaded:
 	.word	0x4b44aa57
 	# 4-block fast path (64-byte groups), then <64-byte tail below
 	srliw	t6, a2, 6
-	beqz	t6, L_AES_GCM_encrypt_RISCV64_x4_done
+	beqz	t6, L_AES_GCM_encrypt_RISCV64_x4_skip
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_RISCV64_x4_vstart
 	# Precompute H^2, H^3, H^4 (v21/v22/v23)
 	# vmv.v.v v21, v19
 	.word	0x5e098ad7
@@ -1048,7 +2225,7 @@ L_AES_GCM_encrypt_RISCV64_loaded:
 	.word	0xa358ab77
 	# vgmul.vv v23, v21
 	.word	0xa358abf7
-L_AES_GCM_encrypt_RISCV64_x4_loop:
+L_AES_GCM_encrypt_RISCV64_x4_v128_x4_loop:
 	# Next 4 counters from host counter v20 (lane 0), big-endian into lane 3
 	# vmv.v.v v24, v16
 	.word	0x5e080c57
@@ -1106,38 +2283,43 @@ L_AES_GCM_encrypt_RISCV64_x4_loop:
 	# vaesem.vs v24, v9
 	.word	0xa6912c77
 	li	t4, 11
-	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_x4aes_last
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_x4_v128_x4aes_last
 	# vaesem.vs v24, v10
 	.word	0xa6a12c77
 	# vaesem.vs v24, v11
 	.word	0xa6b12c77
 	li	t4, 13
-	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_x4aes_last
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_x4_v128_x4aes_last
 	# vaesem.vs v24, v12
 	.word	0xa6c12c77
 	# vaesem.vs v24, v13
 	.word	0xa6d12c77
-L_AES_GCM_encrypt_RISCV64_x4aes_last:
+L_AES_GCM_encrypt_RISCV64_x4_v128_x4aes_last:
 	# vaesef.vs v24, v14
 	.word	0xa6e1ac77
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v28, (t0)
 	.word	0x6282ee07
-	# vxor.vv v28, v24, v28
+#else
+	# vl4re8.v v28, (t0)
+	.word	0x62828e07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v28, v28, v24
 	.word	0x2fcc0e57
-	# vxor.vv v29, v25, v29
+	# vxor.vv v29, v29, v25
 	.word	0x2fdc8ed7
-	# vxor.vv v30, v26, v30
+	# vxor.vv v30, v30, v26
 	.word	0x2fed0f57
-	# vxor.vv v31, v27, v31
+	# vxor.vv v31, v31, v27
 	.word	0x2ffd8fd7
 	mv	t0, a1
 	# vs4r.v v28, (t0)
 	.word	0x62828e27
 	# Aggregated GHASH: X = (X^ct0)*H^4 ^ ct1*H^3 ^ ct2*H^2 ^ ct3*H
-	# vxor.vv v28, v28, v18
+	# vxor.vv v28, v18, v28
 	.word	0x2f2e0e57
 	# vgmul.vv v28, v23
 	.word	0xa378ae77
@@ -1147,22 +2329,281 @@ L_AES_GCM_encrypt_RISCV64_x4aes_last:
 	.word	0xa358af77
 	# vgmul.vv v31, v19
 	.word	0xa338aff7
-	# vxor.vv v18, v28, v29
+	# vxor.vv v18, v29, v28
 	.word	0x2fde0957
-	# vxor.vv v18, v18, v30
+	# vxor.vv v18, v30, v18
 	.word	0x2fe90957
-	# vxor.vv v18, v18, v31
+	# vxor.vv v18, v31, v18
 	.word	0x2ff90957
 	addi	a0, a0, 64
 	addi	a1, a1, 64
 	addi	t6, t6, -1
-	bnez	t6, L_AES_GCM_encrypt_RISCV64_x4_loop
-L_AES_GCM_encrypt_RISCV64_x4_done:
+	bnez	t6, L_AES_GCM_encrypt_RISCV64_x4_v128_x4_loop
+	j	L_AES_GCM_encrypt_RISCV64_x4_vdone
+L_AES_GCM_encrypt_RISCV64_x4_vstart:
+	# Precompute H^2, H^3, H^4 (v21/v22/v23)
+	# vmv.v.v v21, v19
+	.word	0x5e098ad7
+	# vmv.v.v v22, v19
+	.word	0x5e098b57
+	# vgmul.vv v21, v19
+	.word	0xa338aaf7
+	# vmv.v.v v23, v21
+	.word	0x5e0a8bd7
+	# vgmul.vv v22, v21
+	.word	0xa358ab77
+	# vgmul.vv v23, v21
+	.word	0xa358abf7
+L_AES_GCM_encrypt_RISCV64_x4_vany_x4_loop:
+	# Next 4 counters from host counter v20 (lane 0), big-endian into lane 3
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vmv.v.v v25, v16
+	.word	0x5e080cd7
+	# vmv.v.v v26, v16
+	.word	0x5e080d57
+	# vmv.v.v v27, v16
+	.word	0x5e080dd7
+	# vadd.vi v28, v20, 1
+	.word	0x0340be57
+	# vadd.vi v29, v20, 2
+	.word	0x03413ed7
+	# vadd.vi v30, v20, 3
+	.word	0x0341bf57
+	# vadd.vi v20, v20, 4
+	.word	0x03423a57
+	# vrev8.v v28, v28
+	.word	0x4bc4ae57
+	# vrev8.v v29, v29
+	.word	0x4bd4aed7
+	# vrev8.v v30, v30
+	.word	0x4be4af57
+	# vrev8.v v31, v20
+	.word	0x4b44afd7
+	# vslideup.vi v24, v28, 3
+	.word	0x3bc1bc57
+	# vslideup.vi v25, v29, 3
+	.word	0x3bd1bcd7
+	# vslideup.vi v26, v30, 3
+	.word	0x3be1bd57
+	# vslideup.vi v27, v31, 3
+	.word	0x3bf1bdd7
+	# Encrypt the 4 counter blocks (v24-v27) one register at a time
+	# vaesz.vs v24, v0
+	.word	0xa603ac77
+	# vaesz.vs v25, v0
+	.word	0xa603acf7
+	# vaesz.vs v26, v0
+	.word	0xa603ad77
+	# vaesz.vs v27, v0
+	.word	0xa603adf7
+	# vaesem.vs v24, v1
+	.word	0xa6112c77
+	# vaesem.vs v25, v1
+	.word	0xa6112cf7
+	# vaesem.vs v26, v1
+	.word	0xa6112d77
+	# vaesem.vs v27, v1
+	.word	0xa6112df7
+	# vaesem.vs v24, v2
+	.word	0xa6212c77
+	# vaesem.vs v25, v2
+	.word	0xa6212cf7
+	# vaesem.vs v26, v2
+	.word	0xa6212d77
+	# vaesem.vs v27, v2
+	.word	0xa6212df7
+	# vaesem.vs v24, v3
+	.word	0xa6312c77
+	# vaesem.vs v25, v3
+	.word	0xa6312cf7
+	# vaesem.vs v26, v3
+	.word	0xa6312d77
+	# vaesem.vs v27, v3
+	.word	0xa6312df7
+	# vaesem.vs v24, v4
+	.word	0xa6412c77
+	# vaesem.vs v25, v4
+	.word	0xa6412cf7
+	# vaesem.vs v26, v4
+	.word	0xa6412d77
+	# vaesem.vs v27, v4
+	.word	0xa6412df7
+	# vaesem.vs v24, v5
+	.word	0xa6512c77
+	# vaesem.vs v25, v5
+	.word	0xa6512cf7
+	# vaesem.vs v26, v5
+	.word	0xa6512d77
+	# vaesem.vs v27, v5
+	.word	0xa6512df7
+	# vaesem.vs v24, v6
+	.word	0xa6612c77
+	# vaesem.vs v25, v6
+	.word	0xa6612cf7
+	# vaesem.vs v26, v6
+	.word	0xa6612d77
+	# vaesem.vs v27, v6
+	.word	0xa6612df7
+	# vaesem.vs v24, v7
+	.word	0xa6712c77
+	# vaesem.vs v25, v7
+	.word	0xa6712cf7
+	# vaesem.vs v26, v7
+	.word	0xa6712d77
+	# vaesem.vs v27, v7
+	.word	0xa6712df7
+	# vaesem.vs v24, v8
+	.word	0xa6812c77
+	# vaesem.vs v25, v8
+	.word	0xa6812cf7
+	# vaesem.vs v26, v8
+	.word	0xa6812d77
+	# vaesem.vs v27, v8
+	.word	0xa6812df7
+	# vaesem.vs v24, v9
+	.word	0xa6912c77
+	# vaesem.vs v25, v9
+	.word	0xa6912cf7
+	# vaesem.vs v26, v9
+	.word	0xa6912d77
+	# vaesem.vs v27, v9
+	.word	0xa6912df7
+	li	t4, 11
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_x4_vany_x4aes_per_reg_last
+	# vaesem.vs v24, v10
+	.word	0xa6a12c77
+	# vaesem.vs v25, v10
+	.word	0xa6a12cf7
+	# vaesem.vs v26, v10
+	.word	0xa6a12d77
+	# vaesem.vs v27, v10
+	.word	0xa6a12df7
+	# vaesem.vs v24, v11
+	.word	0xa6b12c77
+	# vaesem.vs v25, v11
+	.word	0xa6b12cf7
+	# vaesem.vs v26, v11
+	.word	0xa6b12d77
+	# vaesem.vs v27, v11
+	.word	0xa6b12df7
+	li	t4, 13
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_x4_vany_x4aes_per_reg_last
+	# vaesem.vs v24, v12
+	.word	0xa6c12c77
+	# vaesem.vs v25, v12
+	.word	0xa6c12cf7
+	# vaesem.vs v26, v12
+	.word	0xa6c12d77
+	# vaesem.vs v27, v12
+	.word	0xa6c12df7
+	# vaesem.vs v24, v13
+	.word	0xa6d12c77
+	# vaesem.vs v25, v13
+	.word	0xa6d12cf7
+	# vaesem.vs v26, v13
+	.word	0xa6d12d77
+	# vaesem.vs v27, v13
+	.word	0xa6d12df7
+L_AES_GCM_encrypt_RISCV64_x4_vany_x4aes_per_reg_last:
+	# vaesef.vs v24, v14
+	.word	0xa6e1ac77
+	# vaesef.vs v25, v14
+	.word	0xa6e1acf7
+	# vaesef.vs v26, v14
+	.word	0xa6e1ad77
+	# vaesef.vs v27, v14
+	.word	0xa6e1adf7
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v28, (t0)
+	.word	0x0202ee07
+	addi	t0, t0, 16
+	# vle32.v v29, (t0)
+	.word	0x0202ee87
+	addi	t0, t0, 16
+	# vle32.v v30, (t0)
+	.word	0x0202ef07
+	addi	t0, t0, 16
+	# vle32.v v31, (t0)
+	.word	0x0202ef87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v28, (t0)
+	.word	0x02028e07
+	addi	t0, t0, 16
+	# vle8.v v29, (t0)
+	.word	0x02028e87
+	addi	t0, t0, 16
+	# vle8.v v30, (t0)
+	.word	0x02028f07
+	addi	t0, t0, 16
+	# vle8.v v31, (t0)
+	.word	0x02028f87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v28, v28, v24
+	.word	0x2fcc0e57
+	# vxor.vv v29, v29, v25
+	.word	0x2fdc8ed7
+	# vxor.vv v30, v30, v26
+	.word	0x2fed0f57
+	# vxor.vv v31, v31, v27
+	.word	0x2ffd8fd7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v28, (t0)
+	.word	0x02028e27
+	addi	t0, t0, 16
+	# vse8.v v29, (t0)
+	.word	0x02028ea7
+	addi	t0, t0, 16
+	# vse8.v v30, (t0)
+	.word	0x02028f27
+	addi	t0, t0, 16
+	# vse8.v v31, (t0)
+	.word	0x02028fa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# Aggregated GHASH: X = (X^ct0)*H^4 ^ ct1*H^3 ^ ct2*H^2 ^ ct3*H
+	# vxor.vv v28, v18, v28
+	.word	0x2f2e0e57
+	# vgmul.vv v28, v23
+	.word	0xa378ae77
+	# vgmul.vv v29, v22
+	.word	0xa368aef7
+	# vgmul.vv v30, v21
+	.word	0xa358af77
+	# vgmul.vv v31, v19
+	.word	0xa338aff7
+	# vxor.vv v18, v29, v28
+	.word	0x2fde0957
+	# vxor.vv v18, v30, v18
+	.word	0x2fe90957
+	# vxor.vv v18, v31, v18
+	.word	0x2ff90957
+	addi	a0, a0, 64
+	addi	a1, a1, 64
+	addi	t6, t6, -1
+	bnez	t6, L_AES_GCM_encrypt_RISCV64_x4_vany_x4_loop
+L_AES_GCM_encrypt_RISCV64_x4_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_GCM_encrypt_RISCV64_x4_skip:
 	# m2 rung then single-block loop for the <64-byte remainder
 	andi	t6, a2, 63
 	srli	t6, t6, 4
 	andi	t5, t6, 2
 	beqz	t5, L_AES_GCM_encrypt_RISCV64_after_m2
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_RISCV64_m2_vstart
 	# 2-block group: counters v24/v25, m2 AES, 2-way GHASH
 	# vmv.v.v v24, v16
 	.word	0x5e080c57
@@ -1203,28 +2644,33 @@ L_AES_GCM_encrypt_RISCV64_x4_done:
 	# vaesem.vs v24, v9
 	.word	0xa6912c77
 	li	t4, 11
-	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_m2aes_last
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_m2_v128_m2aes_last
 	# vaesem.vs v24, v10
 	.word	0xa6a12c77
 	# vaesem.vs v24, v11
 	.word	0xa6b12c77
 	li	t4, 13
-	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_m2aes_last
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_m2_v128_m2aes_last
 	# vaesem.vs v24, v12
 	.word	0xa6c12c77
 	# vaesem.vs v24, v13
 	.word	0xa6d12c77
-L_AES_GCM_encrypt_RISCV64_m2aes_last:
+L_AES_GCM_encrypt_RISCV64_m2_v128_m2aes_last:
 	# vaesef.vs v24, v14
 	.word	0xa6e1ac77
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v26, (t0)
 	.word	0x2282ed07
-	# vxor.vv v26, v24, v26
+#else
+	# vl2re8.v v26, (t0)
+	.word	0x22828d07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v26, v26, v24
 	.word	0x2fac0d57
-	# vxor.vv v27, v25, v27
+	# vxor.vv v27, v27, v25
 	.word	0x2fbc8dd7
 	mv	t0, a1
 	# vs2r.v v26, (t0)
@@ -1233,14 +2679,145 @@ L_AES_GCM_encrypt_RISCV64_m2aes_last:
 	.word	0x5e098e57
 	# vgmul.vv v28, v19
 	.word	0xa338ae77
-	# vghsh.vv v26, v18, v28
+	# vghsh.vv v26, v28, v18
 	.word	0xb3c92d77
 	# vgmul.vv v27, v19
 	.word	0xa338adf7
-	# vxor.vv v18, v26, v27
+	# vxor.vv v18, v27, v26
 	.word	0x2fbd0957
 	addi	a0, a0, 32
 	addi	a1, a1, 32
+	j	L_AES_GCM_encrypt_RISCV64_m2_vdone
+L_AES_GCM_encrypt_RISCV64_m2_vstart:
+	# 2-block group: counters v24/v25, m2 AES, 2-way GHASH
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vmv.v.v v25, v16
+	.word	0x5e080cd7
+	# vadd.vi v26, v20, 1
+	.word	0x0340bd57
+	# vadd.vi v20, v20, 2
+	.word	0x03413a57
+	# vrev8.v v26, v26
+	.word	0x4ba4ad57
+	# vrev8.v v27, v20
+	.word	0x4b44add7
+	# vslideup.vi v24, v26, 3
+	.word	0x3ba1bc57
+	# vslideup.vi v25, v27, 3
+	.word	0x3bb1bcd7
+	# vaesz.vs v24, v0
+	.word	0xa603ac77
+	# vaesz.vs v25, v0
+	.word	0xa603acf7
+	# vaesem.vs v24, v1
+	.word	0xa6112c77
+	# vaesem.vs v25, v1
+	.word	0xa6112cf7
+	# vaesem.vs v24, v2
+	.word	0xa6212c77
+	# vaesem.vs v25, v2
+	.word	0xa6212cf7
+	# vaesem.vs v24, v3
+	.word	0xa6312c77
+	# vaesem.vs v25, v3
+	.word	0xa6312cf7
+	# vaesem.vs v24, v4
+	.word	0xa6412c77
+	# vaesem.vs v25, v4
+	.word	0xa6412cf7
+	# vaesem.vs v24, v5
+	.word	0xa6512c77
+	# vaesem.vs v25, v5
+	.word	0xa6512cf7
+	# vaesem.vs v24, v6
+	.word	0xa6612c77
+	# vaesem.vs v25, v6
+	.word	0xa6612cf7
+	# vaesem.vs v24, v7
+	.word	0xa6712c77
+	# vaesem.vs v25, v7
+	.word	0xa6712cf7
+	# vaesem.vs v24, v8
+	.word	0xa6812c77
+	# vaesem.vs v25, v8
+	.word	0xa6812cf7
+	# vaesem.vs v24, v9
+	.word	0xa6912c77
+	# vaesem.vs v25, v9
+	.word	0xa6912cf7
+	li	t4, 11
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_m2_vany_m2aes_per_reg_last
+	# vaesem.vs v24, v10
+	.word	0xa6a12c77
+	# vaesem.vs v25, v10
+	.word	0xa6a12cf7
+	# vaesem.vs v24, v11
+	.word	0xa6b12c77
+	# vaesem.vs v25, v11
+	.word	0xa6b12cf7
+	li	t4, 13
+	ble	s6, t4, L_AES_GCM_encrypt_RISCV64_m2_vany_m2aes_per_reg_last
+	# vaesem.vs v24, v12
+	.word	0xa6c12c77
+	# vaesem.vs v25, v12
+	.word	0xa6c12cf7
+	# vaesem.vs v24, v13
+	.word	0xa6d12c77
+	# vaesem.vs v25, v13
+	.word	0xa6d12cf7
+L_AES_GCM_encrypt_RISCV64_m2_vany_m2aes_per_reg_last:
+	# vaesef.vs v24, v14
+	.word	0xa6e1ac77
+	# vaesef.vs v25, v14
+	.word	0xa6e1acf7
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v26, (t0)
+	.word	0x0202ed07
+	addi	t0, t0, 16
+	# vle32.v v27, (t0)
+	.word	0x0202ed87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v26, (t0)
+	.word	0x02028d07
+	addi	t0, t0, 16
+	# vle8.v v27, (t0)
+	.word	0x02028d87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v26, v26, v24
+	.word	0x2fac0d57
+	# vxor.vv v27, v27, v25
+	.word	0x2fbc8dd7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v26, (t0)
+	.word	0x02028d27
+	addi	t0, t0, 16
+	# vse8.v v27, (t0)
+	.word	0x02028da7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v28, v19
+	.word	0x5e098e57
+	# vgmul.vv v28, v19
+	.word	0xa338ae77
+	# vghsh.vv v26, v28, v18
+	.word	0xb3c92d77
+	# vgmul.vv v27, v19
+	.word	0xa338adf7
+	# vxor.vv v18, v27, v26
+	.word	0x2fbd0957
+	addi	a0, a0, 32
+	addi	a1, a1, 32
+L_AES_GCM_encrypt_RISCV64_m2_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t6, t6, -2
 L_AES_GCM_encrypt_RISCV64_after_m2:
 	beqz	t6, L_AES_GCM_encrypt_RISCV64_blocks_done
@@ -1289,14 +2866,27 @@ L_AES_GCM_encrypt_RISCV64_aes_last:
 	# vaesef.vs v21, v14
 	.word	0xa6e1aaf7
 	mv	t0, a0
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vxor.vv v21, v21, v17
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v21, v17, v21
 	.word	0x2f1a8ad7
 	mv	t0, a1
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
-	# vghsh.vv v18, v21, v19
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vghsh.vv v18, v19, v21
 	.word	0xb33aa977
 	addi	a0, a0, 16
 	addi	a1, a1, 16
@@ -1352,8 +2942,12 @@ L_AES_GCM_encrypt_RISCV64_p_aes_last:
 	# vxor.vv v17, v17, v17
 	.word	0x2f1888d7
 	mv	t0, s4
-	# vs1r.v v17, (t0)
-	.word	0x028288a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 	mv	t0, s4
 L_AES_GCM_encrypt_RISCV64_p_load_byte:
@@ -1364,13 +2958,26 @@ L_AES_GCM_encrypt_RISCV64_p_load_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_encrypt_RISCV64_p_load_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vxor.vv v21, v21, v17
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v21, v17, v21
 	.word	0x2f1a8ad7
 	mv	t0, s4
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 L_AES_GCM_encrypt_RISCV64_p_store_byte:
 	lb	t4, 0(t0)
@@ -1387,9 +2994,18 @@ L_AES_GCM_encrypt_RISCV64_p_zero_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_encrypt_RISCV64_p_zero_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 L_AES_GCM_encrypt_RISCV64_partial_done:
 	# Hash in the lengths of AAD and ciphertext in bits (big-endian)
@@ -1420,9 +3036,18 @@ L_AES_GCM_encrypt_RISCV64_partial_done:
 	sb	t4, 13(t0)
 	sb	t5, 14(t0)
 	sb	a2, 15(t0)
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	# tag = GHASH ^ E_K(J0)
 	# vaesz.vs v16, v0
@@ -1460,11 +3085,15 @@ L_AES_GCM_encrypt_RISCV64_partial_done:
 L_AES_GCM_encrypt_RISCV64_tag_aes_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
-	# vxor.vv v18, v18, v16
+	# vxor.vv v18, v16, v18
 	.word	0x2f090957
 	mv	t0, s4
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Store tagSz bytes of the tag
 	mv	t0, s4
 	mv	t3, a6
@@ -1510,44 +3139,182 @@ AES_GCM_decrypt_RISCV64:
 	# vxor.vv v18, v18, v18
 	.word	0x2f290957
 	mv	t0, s3
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t0, 12
 	bne	a4, t0, L_AES_GCM_decrypt_RISCV64_j0_ghash
 	mv	t0, s4
 	sd	zero, 0(t0)
 	sd	zero, 8(t0)
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 0(a3)
+#else
+	andi	t2, a3, 7
+	bnez	t2, L_ualn_ld3_w
+	ld	t1, 0(a3)
+	j	L_ualn_ld3_e
+L_ualn_ld3_w:
+	andi	t2, t2, 3
+	bnez	t2, L_ualn_ld3_h
+	lwu	t1, 0(a3)
+	lwu	t2, 4(a3)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	j	L_ualn_ld3_e
+L_ualn_ld3_h:
+	andi	t2, t2, 1
+	bnez	t2, L_ualn_ld3_b
+	lhu	t1, 0(a3)
+	lhu	t2, 2(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lhu	t2, 4(a3)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	lhu	t2, 6(a3)
+	slli	t2, t2, 48
+	or	t1, t1, t2
+	j	L_ualn_ld3_e
+L_ualn_ld3_b:
+	lbu	t1, 0(a3)
+	lbu	t2, 1(a3)
+	slli	t2, t2, 8
+	or	t1, t1, t2
+	lbu	t2, 2(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lbu	t2, 3(a3)
+	slli	t2, t2, 24
+	or	t1, t1, t2
+	lbu	t2, 4(a3)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	lbu	t2, 5(a3)
+	slli	t2, t2, 40
+	or	t1, t1, t2
+	lbu	t2, 6(a3)
+	slli	t2, t2, 48
+	or	t1, t1, t2
+	lbu	t2, 7(a3)
+	slli	t2, t2, 56
+	or	t1, t1, t2
+L_ualn_ld3_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t1, 0(t0)
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 8(a3)
+#else
+	andi	t2, a3, 3
+	bnez	t2, L_ualn_lw4_h
+	lw	t1, 8(a3)
+	j	L_ualn_lw4_e
+L_ualn_lw4_h:
+	andi	t2, t2, 1
+	bnez	t2, L_ualn_lw4_b
+	lhu	t1, 8(a3)
+	lhu	t2, 10(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	addiw	t1, t1, 0
+	j	L_ualn_lw4_e
+L_ualn_lw4_b:
+	lbu	t1, 8(a3)
+	lbu	t2, 9(a3)
+	slli	t2, t2, 8
+	or	t1, t1, t2
+	lbu	t2, 10(a3)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lbu	t2, 11(a3)
+	slli	t2, t2, 24
+	or	t1, t1, t2
+	addiw	t1, t1, 0
+L_ualn_lw4_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t1, 8(t0)
 	li	t1, 1
 	sb	t1, 15(t0)
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	j	L_AES_GCM_decrypt_RISCV64_j0_done
 L_AES_GCM_decrypt_RISCV64_j0_ghash:
 	# vxor.vv v16, v16, v16
 	.word	0x2f080857
 	srliw	t6, a4, 4
 	beqz	t6, L_AES_GCM_decrypt_RISCV64_j0_nblk_done
-L_AES_GCM_decrypt_RISCV64_j0_nloop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_decrypt_RISCV64_j0_blk_vstart
+L_AES_GCM_decrypt_RISCV64_j0_blk_v128_loop:
 	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 	addi	a3, a3, 16
 	addi	t6, t6, -1
-	bnez	t6, L_AES_GCM_decrypt_RISCV64_j0_nloop
+	bnez	t6, L_AES_GCM_decrypt_RISCV64_j0_blk_v128_loop
+	j	L_AES_GCM_decrypt_RISCV64_j0_blk_vdone
+L_AES_GCM_decrypt_RISCV64_j0_blk_vstart:
+L_AES_GCM_decrypt_RISCV64_j0_blk_vany_loop:
+	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
+	.word	0xb338a877
+	addi	a3, a3, 16
+	addi	t6, t6, -1
+	bnez	t6, L_AES_GCM_decrypt_RISCV64_j0_blk_vany_loop
+L_AES_GCM_decrypt_RISCV64_j0_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_decrypt_RISCV64_j0_nblk_done:
 	andi	t1, a4, 15
 	beqz	t1, L_AES_GCM_decrypt_RISCV64_j0_npad_done
 	# vxor.vv v17, v17, v17
 	.word	0x2f1888d7
 	mv	t0, s4
-	# vs1r.v v17, (t0)
-	.word	0x028288a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 	mv	t0, s4
 L_AES_GCM_decrypt_RISCV64_j0_n_load_byte:
@@ -1558,9 +3325,18 @@ L_AES_GCM_decrypt_RISCV64_j0_n_load_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_decrypt_RISCV64_j0_n_load_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 L_AES_GCM_decrypt_RISCV64_j0_npad_done:
 	# Length block: 0^64 || nonceSz*8 (big-endian)
@@ -1579,32 +3355,79 @@ L_AES_GCM_decrypt_RISCV64_j0_npad_done:
 	sb	t4, 13(t0)
 	sb	t5, 14(t0)
 	sb	t1, 15(t0)
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 L_AES_GCM_decrypt_RISCV64_j0_done:
 	# GHASH the AAD
 	beqz	s1, L_AES_GCM_decrypt_RISCV64_aad_done
 	srliw	t1, s1, 4
 	beqz	t1, L_AES_GCM_decrypt_RISCV64_aad_blocks_done
-L_AES_GCM_decrypt_RISCV64_aad_loop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_decrypt_RISCV64_aad_blk_vstart
+L_AES_GCM_decrypt_RISCV64_aad_blk_v128_loop:
 	mv	t0, a7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	addi	a7, a7, 16
 	addi	t1, t1, -1
-	bnez	t1, L_AES_GCM_decrypt_RISCV64_aad_loop
+	bnez	t1, L_AES_GCM_decrypt_RISCV64_aad_blk_v128_loop
+	j	L_AES_GCM_decrypt_RISCV64_aad_blk_vdone
+L_AES_GCM_decrypt_RISCV64_aad_blk_vstart:
+L_AES_GCM_decrypt_RISCV64_aad_blk_vany_loop:
+	mv	t0, a7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
+	.word	0xb338a977
+	addi	a7, a7, 16
+	addi	t1, t1, -1
+	bnez	t1, L_AES_GCM_decrypt_RISCV64_aad_blk_vany_loop
+L_AES_GCM_decrypt_RISCV64_aad_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_decrypt_RISCV64_aad_blocks_done:
 	andi	t1, s1, 15
 	beqz	t1, L_AES_GCM_decrypt_RISCV64_aad_done
 	# vxor.vv v17, v17, v17
 	.word	0x2f1888d7
 	mv	t0, s4
-	# vs1r.v v17, (t0)
-	.word	0x028288a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 	mv	t0, s4
 L_AES_GCM_decrypt_RISCV64_aad_load_byte:
@@ -1615,31 +3438,201 @@ L_AES_GCM_decrypt_RISCV64_aad_load_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_decrypt_RISCV64_aad_load_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 L_AES_GCM_decrypt_RISCV64_aad_done:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_decrypt_RISCV64_keys_vstart
 	mv	t0, s2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_loaded
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_loaded
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_GCM_decrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_decrypt_RISCV64_keys_v128_loaded:
 	addi	t0, s2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_GCM_decrypt_RISCV64_keys_vdone
+L_AES_GCM_decrypt_RISCV64_keys_vstart:
+	mv	t0, s2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_decrypt_RISCV64_keys_vany_loaded:
+	addi	t0, s2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_decrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Host counter (lane 0) from J0
 	# vslidedown.vi v20, v16, 3
 	.word	0x3f01ba57
@@ -1647,7 +3640,13 @@ L_AES_GCM_decrypt_RISCV64_loaded:
 	.word	0x4b44aa57
 	# 4-block fast path (64-byte groups), then <64-byte tail below
 	srliw	t6, a2, 6
-	beqz	t6, L_AES_GCM_decrypt_RISCV64_x4_done
+	beqz	t6, L_AES_GCM_decrypt_RISCV64_x4_skip
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_decrypt_RISCV64_x4_vstart
 	# Precompute H^2, H^3, H^4 (v21/v22/v23)
 	# vmv.v.v v21, v19
 	.word	0x5e098ad7
@@ -1661,7 +3660,7 @@ L_AES_GCM_decrypt_RISCV64_loaded:
 	.word	0xa358ab77
 	# vgmul.vv v23, v21
 	.word	0xa358abf7
-L_AES_GCM_decrypt_RISCV64_x4_loop:
+L_AES_GCM_decrypt_RISCV64_x4_v128_x4_loop:
 	# Next 4 counters from host counter v20 (lane 0), big-endian into lane 3
 	# vmv.v.v v24, v16
 	.word	0x5e080c57
@@ -1719,38 +3718,43 @@ L_AES_GCM_decrypt_RISCV64_x4_loop:
 	# vaesem.vs v24, v9
 	.word	0xa6912c77
 	li	t4, 11
-	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_x4aes_last
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_x4_v128_x4aes_last
 	# vaesem.vs v24, v10
 	.word	0xa6a12c77
 	# vaesem.vs v24, v11
 	.word	0xa6b12c77
 	li	t4, 13
-	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_x4aes_last
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_x4_v128_x4aes_last
 	# vaesem.vs v24, v12
 	.word	0xa6c12c77
 	# vaesem.vs v24, v13
 	.word	0xa6d12c77
-L_AES_GCM_decrypt_RISCV64_x4aes_last:
+L_AES_GCM_decrypt_RISCV64_x4_v128_x4aes_last:
 	# vaesef.vs v24, v14
 	.word	0xa6e1ac77
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v28, (t0)
 	.word	0x6282ee07
-	# vxor.vv v24, v24, v28
+#else
+	# vl4re8.v v28, (t0)
+	.word	0x62828e07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v24, v28, v24
 	.word	0x2fcc0c57
-	# vxor.vv v25, v25, v29
+	# vxor.vv v25, v29, v25
 	.word	0x2fdc8cd7
-	# vxor.vv v26, v26, v30
+	# vxor.vv v26, v30, v26
 	.word	0x2fed0d57
-	# vxor.vv v27, v27, v31
+	# vxor.vv v27, v31, v27
 	.word	0x2ffd8dd7
 	mv	t0, a1
 	# vs4r.v v24, (t0)
 	.word	0x62828c27
 	# Aggregated GHASH: X = (X^ct0)*H^4 ^ ct1*H^3 ^ ct2*H^2 ^ ct3*H
-	# vxor.vv v28, v28, v18
+	# vxor.vv v28, v18, v28
 	.word	0x2f2e0e57
 	# vgmul.vv v28, v23
 	.word	0xa378ae77
@@ -1760,22 +3764,281 @@ L_AES_GCM_decrypt_RISCV64_x4aes_last:
 	.word	0xa358af77
 	# vgmul.vv v31, v19
 	.word	0xa338aff7
-	# vxor.vv v18, v28, v29
+	# vxor.vv v18, v29, v28
 	.word	0x2fde0957
-	# vxor.vv v18, v18, v30
+	# vxor.vv v18, v30, v18
 	.word	0x2fe90957
-	# vxor.vv v18, v18, v31
+	# vxor.vv v18, v31, v18
 	.word	0x2ff90957
 	addi	a0, a0, 64
 	addi	a1, a1, 64
 	addi	t6, t6, -1
-	bnez	t6, L_AES_GCM_decrypt_RISCV64_x4_loop
-L_AES_GCM_decrypt_RISCV64_x4_done:
+	bnez	t6, L_AES_GCM_decrypt_RISCV64_x4_v128_x4_loop
+	j	L_AES_GCM_decrypt_RISCV64_x4_vdone
+L_AES_GCM_decrypt_RISCV64_x4_vstart:
+	# Precompute H^2, H^3, H^4 (v21/v22/v23)
+	# vmv.v.v v21, v19
+	.word	0x5e098ad7
+	# vmv.v.v v22, v19
+	.word	0x5e098b57
+	# vgmul.vv v21, v19
+	.word	0xa338aaf7
+	# vmv.v.v v23, v21
+	.word	0x5e0a8bd7
+	# vgmul.vv v22, v21
+	.word	0xa358ab77
+	# vgmul.vv v23, v21
+	.word	0xa358abf7
+L_AES_GCM_decrypt_RISCV64_x4_vany_x4_loop:
+	# Next 4 counters from host counter v20 (lane 0), big-endian into lane 3
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vmv.v.v v25, v16
+	.word	0x5e080cd7
+	# vmv.v.v v26, v16
+	.word	0x5e080d57
+	# vmv.v.v v27, v16
+	.word	0x5e080dd7
+	# vadd.vi v28, v20, 1
+	.word	0x0340be57
+	# vadd.vi v29, v20, 2
+	.word	0x03413ed7
+	# vadd.vi v30, v20, 3
+	.word	0x0341bf57
+	# vadd.vi v20, v20, 4
+	.word	0x03423a57
+	# vrev8.v v28, v28
+	.word	0x4bc4ae57
+	# vrev8.v v29, v29
+	.word	0x4bd4aed7
+	# vrev8.v v30, v30
+	.word	0x4be4af57
+	# vrev8.v v31, v20
+	.word	0x4b44afd7
+	# vslideup.vi v24, v28, 3
+	.word	0x3bc1bc57
+	# vslideup.vi v25, v29, 3
+	.word	0x3bd1bcd7
+	# vslideup.vi v26, v30, 3
+	.word	0x3be1bd57
+	# vslideup.vi v27, v31, 3
+	.word	0x3bf1bdd7
+	# Encrypt the 4 counter blocks (v24-v27) one register at a time
+	# vaesz.vs v24, v0
+	.word	0xa603ac77
+	# vaesz.vs v25, v0
+	.word	0xa603acf7
+	# vaesz.vs v26, v0
+	.word	0xa603ad77
+	# vaesz.vs v27, v0
+	.word	0xa603adf7
+	# vaesem.vs v24, v1
+	.word	0xa6112c77
+	# vaesem.vs v25, v1
+	.word	0xa6112cf7
+	# vaesem.vs v26, v1
+	.word	0xa6112d77
+	# vaesem.vs v27, v1
+	.word	0xa6112df7
+	# vaesem.vs v24, v2
+	.word	0xa6212c77
+	# vaesem.vs v25, v2
+	.word	0xa6212cf7
+	# vaesem.vs v26, v2
+	.word	0xa6212d77
+	# vaesem.vs v27, v2
+	.word	0xa6212df7
+	# vaesem.vs v24, v3
+	.word	0xa6312c77
+	# vaesem.vs v25, v3
+	.word	0xa6312cf7
+	# vaesem.vs v26, v3
+	.word	0xa6312d77
+	# vaesem.vs v27, v3
+	.word	0xa6312df7
+	# vaesem.vs v24, v4
+	.word	0xa6412c77
+	# vaesem.vs v25, v4
+	.word	0xa6412cf7
+	# vaesem.vs v26, v4
+	.word	0xa6412d77
+	# vaesem.vs v27, v4
+	.word	0xa6412df7
+	# vaesem.vs v24, v5
+	.word	0xa6512c77
+	# vaesem.vs v25, v5
+	.word	0xa6512cf7
+	# vaesem.vs v26, v5
+	.word	0xa6512d77
+	# vaesem.vs v27, v5
+	.word	0xa6512df7
+	# vaesem.vs v24, v6
+	.word	0xa6612c77
+	# vaesem.vs v25, v6
+	.word	0xa6612cf7
+	# vaesem.vs v26, v6
+	.word	0xa6612d77
+	# vaesem.vs v27, v6
+	.word	0xa6612df7
+	# vaesem.vs v24, v7
+	.word	0xa6712c77
+	# vaesem.vs v25, v7
+	.word	0xa6712cf7
+	# vaesem.vs v26, v7
+	.word	0xa6712d77
+	# vaesem.vs v27, v7
+	.word	0xa6712df7
+	# vaesem.vs v24, v8
+	.word	0xa6812c77
+	# vaesem.vs v25, v8
+	.word	0xa6812cf7
+	# vaesem.vs v26, v8
+	.word	0xa6812d77
+	# vaesem.vs v27, v8
+	.word	0xa6812df7
+	# vaesem.vs v24, v9
+	.word	0xa6912c77
+	# vaesem.vs v25, v9
+	.word	0xa6912cf7
+	# vaesem.vs v26, v9
+	.word	0xa6912d77
+	# vaesem.vs v27, v9
+	.word	0xa6912df7
+	li	t4, 11
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_x4_vany_x4aes_per_reg_last
+	# vaesem.vs v24, v10
+	.word	0xa6a12c77
+	# vaesem.vs v25, v10
+	.word	0xa6a12cf7
+	# vaesem.vs v26, v10
+	.word	0xa6a12d77
+	# vaesem.vs v27, v10
+	.word	0xa6a12df7
+	# vaesem.vs v24, v11
+	.word	0xa6b12c77
+	# vaesem.vs v25, v11
+	.word	0xa6b12cf7
+	# vaesem.vs v26, v11
+	.word	0xa6b12d77
+	# vaesem.vs v27, v11
+	.word	0xa6b12df7
+	li	t4, 13
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_x4_vany_x4aes_per_reg_last
+	# vaesem.vs v24, v12
+	.word	0xa6c12c77
+	# vaesem.vs v25, v12
+	.word	0xa6c12cf7
+	# vaesem.vs v26, v12
+	.word	0xa6c12d77
+	# vaesem.vs v27, v12
+	.word	0xa6c12df7
+	# vaesem.vs v24, v13
+	.word	0xa6d12c77
+	# vaesem.vs v25, v13
+	.word	0xa6d12cf7
+	# vaesem.vs v26, v13
+	.word	0xa6d12d77
+	# vaesem.vs v27, v13
+	.word	0xa6d12df7
+L_AES_GCM_decrypt_RISCV64_x4_vany_x4aes_per_reg_last:
+	# vaesef.vs v24, v14
+	.word	0xa6e1ac77
+	# vaesef.vs v25, v14
+	.word	0xa6e1acf7
+	# vaesef.vs v26, v14
+	.word	0xa6e1ad77
+	# vaesef.vs v27, v14
+	.word	0xa6e1adf7
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v28, (t0)
+	.word	0x0202ee07
+	addi	t0, t0, 16
+	# vle32.v v29, (t0)
+	.word	0x0202ee87
+	addi	t0, t0, 16
+	# vle32.v v30, (t0)
+	.word	0x0202ef07
+	addi	t0, t0, 16
+	# vle32.v v31, (t0)
+	.word	0x0202ef87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v28, (t0)
+	.word	0x02028e07
+	addi	t0, t0, 16
+	# vle8.v v29, (t0)
+	.word	0x02028e87
+	addi	t0, t0, 16
+	# vle8.v v30, (t0)
+	.word	0x02028f07
+	addi	t0, t0, 16
+	# vle8.v v31, (t0)
+	.word	0x02028f87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v24, v28, v24
+	.word	0x2fcc0c57
+	# vxor.vv v25, v29, v25
+	.word	0x2fdc8cd7
+	# vxor.vv v26, v30, v26
+	.word	0x2fed0d57
+	# vxor.vv v27, v31, v27
+	.word	0x2ffd8dd7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v24, (t0)
+	.word	0x02028c27
+	addi	t0, t0, 16
+	# vse8.v v25, (t0)
+	.word	0x02028ca7
+	addi	t0, t0, 16
+	# vse8.v v26, (t0)
+	.word	0x02028d27
+	addi	t0, t0, 16
+	# vse8.v v27, (t0)
+	.word	0x02028da7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# Aggregated GHASH: X = (X^ct0)*H^4 ^ ct1*H^3 ^ ct2*H^2 ^ ct3*H
+	# vxor.vv v28, v18, v28
+	.word	0x2f2e0e57
+	# vgmul.vv v28, v23
+	.word	0xa378ae77
+	# vgmul.vv v29, v22
+	.word	0xa368aef7
+	# vgmul.vv v30, v21
+	.word	0xa358af77
+	# vgmul.vv v31, v19
+	.word	0xa338aff7
+	# vxor.vv v18, v29, v28
+	.word	0x2fde0957
+	# vxor.vv v18, v30, v18
+	.word	0x2fe90957
+	# vxor.vv v18, v31, v18
+	.word	0x2ff90957
+	addi	a0, a0, 64
+	addi	a1, a1, 64
+	addi	t6, t6, -1
+	bnez	t6, L_AES_GCM_decrypt_RISCV64_x4_vany_x4_loop
+L_AES_GCM_decrypt_RISCV64_x4_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_GCM_decrypt_RISCV64_x4_skip:
 	# m2 rung then single-block loop for the <64-byte remainder
 	andi	t6, a2, 63
 	srli	t6, t6, 4
 	andi	t5, t6, 2
 	beqz	t5, L_AES_GCM_decrypt_RISCV64_after_m2
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_decrypt_RISCV64_m2_vstart
 	# 2-block group: counters v24/v25, m2 AES, 2-way GHASH
 	# vmv.v.v v24, v16
 	.word	0x5e080c57
@@ -1816,28 +4079,33 @@ L_AES_GCM_decrypt_RISCV64_x4_done:
 	# vaesem.vs v24, v9
 	.word	0xa6912c77
 	li	t4, 11
-	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_m2aes_last
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_m2_v128_m2aes_last
 	# vaesem.vs v24, v10
 	.word	0xa6a12c77
 	# vaesem.vs v24, v11
 	.word	0xa6b12c77
 	li	t4, 13
-	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_m2aes_last
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_m2_v128_m2aes_last
 	# vaesem.vs v24, v12
 	.word	0xa6c12c77
 	# vaesem.vs v24, v13
 	.word	0xa6d12c77
-L_AES_GCM_decrypt_RISCV64_m2aes_last:
+L_AES_GCM_decrypt_RISCV64_m2_v128_m2aes_last:
 	# vaesef.vs v24, v14
 	.word	0xa6e1ac77
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v26, (t0)
 	.word	0x2282ed07
-	# vxor.vv v24, v24, v26
+#else
+	# vl2re8.v v26, (t0)
+	.word	0x22828d07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v24, v26, v24
 	.word	0x2fac0c57
-	# vxor.vv v25, v25, v27
+	# vxor.vv v25, v27, v25
 	.word	0x2fbc8cd7
 	mv	t0, a1
 	# vs2r.v v24, (t0)
@@ -1846,14 +4114,145 @@ L_AES_GCM_decrypt_RISCV64_m2aes_last:
 	.word	0x5e098e57
 	# vgmul.vv v28, v19
 	.word	0xa338ae77
-	# vghsh.vv v26, v18, v28
+	# vghsh.vv v26, v28, v18
 	.word	0xb3c92d77
 	# vgmul.vv v27, v19
 	.word	0xa338adf7
-	# vxor.vv v18, v26, v27
+	# vxor.vv v18, v27, v26
 	.word	0x2fbd0957
 	addi	a0, a0, 32
 	addi	a1, a1, 32
+	j	L_AES_GCM_decrypt_RISCV64_m2_vdone
+L_AES_GCM_decrypt_RISCV64_m2_vstart:
+	# 2-block group: counters v24/v25, m2 AES, 2-way GHASH
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vmv.v.v v25, v16
+	.word	0x5e080cd7
+	# vadd.vi v26, v20, 1
+	.word	0x0340bd57
+	# vadd.vi v20, v20, 2
+	.word	0x03413a57
+	# vrev8.v v26, v26
+	.word	0x4ba4ad57
+	# vrev8.v v27, v20
+	.word	0x4b44add7
+	# vslideup.vi v24, v26, 3
+	.word	0x3ba1bc57
+	# vslideup.vi v25, v27, 3
+	.word	0x3bb1bcd7
+	# vaesz.vs v24, v0
+	.word	0xa603ac77
+	# vaesz.vs v25, v0
+	.word	0xa603acf7
+	# vaesem.vs v24, v1
+	.word	0xa6112c77
+	# vaesem.vs v25, v1
+	.word	0xa6112cf7
+	# vaesem.vs v24, v2
+	.word	0xa6212c77
+	# vaesem.vs v25, v2
+	.word	0xa6212cf7
+	# vaesem.vs v24, v3
+	.word	0xa6312c77
+	# vaesem.vs v25, v3
+	.word	0xa6312cf7
+	# vaesem.vs v24, v4
+	.word	0xa6412c77
+	# vaesem.vs v25, v4
+	.word	0xa6412cf7
+	# vaesem.vs v24, v5
+	.word	0xa6512c77
+	# vaesem.vs v25, v5
+	.word	0xa6512cf7
+	# vaesem.vs v24, v6
+	.word	0xa6612c77
+	# vaesem.vs v25, v6
+	.word	0xa6612cf7
+	# vaesem.vs v24, v7
+	.word	0xa6712c77
+	# vaesem.vs v25, v7
+	.word	0xa6712cf7
+	# vaesem.vs v24, v8
+	.word	0xa6812c77
+	# vaesem.vs v25, v8
+	.word	0xa6812cf7
+	# vaesem.vs v24, v9
+	.word	0xa6912c77
+	# vaesem.vs v25, v9
+	.word	0xa6912cf7
+	li	t4, 11
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_m2_vany_m2aes_per_reg_last
+	# vaesem.vs v24, v10
+	.word	0xa6a12c77
+	# vaesem.vs v25, v10
+	.word	0xa6a12cf7
+	# vaesem.vs v24, v11
+	.word	0xa6b12c77
+	# vaesem.vs v25, v11
+	.word	0xa6b12cf7
+	li	t4, 13
+	ble	s6, t4, L_AES_GCM_decrypt_RISCV64_m2_vany_m2aes_per_reg_last
+	# vaesem.vs v24, v12
+	.word	0xa6c12c77
+	# vaesem.vs v25, v12
+	.word	0xa6c12cf7
+	# vaesem.vs v24, v13
+	.word	0xa6d12c77
+	# vaesem.vs v25, v13
+	.word	0xa6d12cf7
+L_AES_GCM_decrypt_RISCV64_m2_vany_m2aes_per_reg_last:
+	# vaesef.vs v24, v14
+	.word	0xa6e1ac77
+	# vaesef.vs v25, v14
+	.word	0xa6e1acf7
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v26, (t0)
+	.word	0x0202ed07
+	addi	t0, t0, 16
+	# vle32.v v27, (t0)
+	.word	0x0202ed87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v26, (t0)
+	.word	0x02028d07
+	addi	t0, t0, 16
+	# vle8.v v27, (t0)
+	.word	0x02028d87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v24, v26, v24
+	.word	0x2fac0c57
+	# vxor.vv v25, v27, v25
+	.word	0x2fbc8cd7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v24, (t0)
+	.word	0x02028c27
+	addi	t0, t0, 16
+	# vse8.v v25, (t0)
+	.word	0x02028ca7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v28, v19
+	.word	0x5e098e57
+	# vgmul.vv v28, v19
+	.word	0xa338ae77
+	# vghsh.vv v26, v28, v18
+	.word	0xb3c92d77
+	# vgmul.vv v27, v19
+	.word	0xa338adf7
+	# vxor.vv v18, v27, v26
+	.word	0x2fbd0957
+	addi	a0, a0, 32
+	addi	a1, a1, 32
+L_AES_GCM_decrypt_RISCV64_m2_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t6, t6, -2
 L_AES_GCM_decrypt_RISCV64_after_m2:
 	beqz	t6, L_AES_GCM_decrypt_RISCV64_blocks_done
@@ -1902,15 +4301,28 @@ L_AES_GCM_decrypt_RISCV64_aes_last:
 	# vaesef.vs v21, v14
 	.word	0xa6e1aaf7
 	mv	t0, a0
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
-	# vxor.vv v21, v21, v17
+	# vxor.vv v21, v17, v21
 	.word	0x2f1a8ad7
 	mv	t0, a1
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	a0, a0, 16
 	addi	a1, a1, 16
 	addi	t6, t6, -1
@@ -1965,8 +4377,12 @@ L_AES_GCM_decrypt_RISCV64_p_aes_last:
 	# vxor.vv v17, v17, v17
 	.word	0x2f1888d7
 	mv	t0, s4
-	# vs1r.v v17, (t0)
-	.word	0x028288a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 	mv	t0, s4
 L_AES_GCM_decrypt_RISCV64_p_load_byte:
@@ -1977,15 +4393,28 @@ L_AES_GCM_decrypt_RISCV64_p_load_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_decrypt_RISCV64_p_load_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
-	# vxor.vv v21, v21, v17
+	# vxor.vv v21, v17, v21
 	.word	0x2f1a8ad7
 	mv	t0, s4
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 L_AES_GCM_decrypt_RISCV64_p_store_byte:
 	lb	t4, 0(t0)
@@ -2002,8 +4431,17 @@ L_AES_GCM_decrypt_RISCV64_p_zero_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_decrypt_RISCV64_p_zero_byte
 	mv	t0, s4
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 L_AES_GCM_decrypt_RISCV64_partial_done:
 	# Hash in the lengths of AAD and ciphertext in bits (big-endian)
 	mv	t0, s4
@@ -2033,9 +4471,18 @@ L_AES_GCM_decrypt_RISCV64_partial_done:
 	sb	t4, 13(t0)
 	sb	t5, 14(t0)
 	sb	a2, 15(t0)
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	# tag = GHASH ^ E_K(J0)
 	# vaesz.vs v16, v0
@@ -2073,11 +4520,15 @@ L_AES_GCM_decrypt_RISCV64_partial_done:
 L_AES_GCM_decrypt_RISCV64_tag_aes_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
-	# vxor.vv v18, v18, v16
+	# vxor.vv v18, v16, v18
 	.word	0x2f090957
 	mv	t0, s4
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Compare tagSz bytes; accumulate differences into t2
 	mv	t0, s4
 	mv	t3, a6
@@ -2115,64 +4566,363 @@ AES_GCM_init_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a4
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_init_RISCV64_keys_vstart
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a1, t4, L_AES_GCM_init_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_init_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a1, t4, L_AES_GCM_init_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_init_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_GCM_init_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_init_RISCV64_keys_v128_loaded:
 	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_GCM_init_RISCV64_keys_vdone
+L_AES_GCM_init_RISCV64_keys_vstart:
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a1, t4, L_AES_GCM_init_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a1, t4, L_AES_GCM_init_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_init_RISCV64_keys_vany_loaded:
+	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_init_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	li	t0, 12
 	bne	a3, t0, L_AES_GCM_init_RISCV64_j0_ghash
 	mv	t0, a5
 	sd	zero, 0(t0)
 	sd	zero, 8(t0)
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 0(a2)
+#else
+	andi	t2, a2, 7
+	bnez	t2, L_ualn_ld5_w
+	ld	t1, 0(a2)
+	j	L_ualn_ld5_e
+L_ualn_ld5_w:
+	andi	t2, t2, 3
+	bnez	t2, L_ualn_ld5_h
+	lwu	t1, 0(a2)
+	lwu	t2, 4(a2)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	j	L_ualn_ld5_e
+L_ualn_ld5_h:
+	andi	t2, t2, 1
+	bnez	t2, L_ualn_ld5_b
+	lhu	t1, 0(a2)
+	lhu	t2, 2(a2)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lhu	t2, 4(a2)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	lhu	t2, 6(a2)
+	slli	t2, t2, 48
+	or	t1, t1, t2
+	j	L_ualn_ld5_e
+L_ualn_ld5_b:
+	lbu	t1, 0(a2)
+	lbu	t2, 1(a2)
+	slli	t2, t2, 8
+	or	t1, t1, t2
+	lbu	t2, 2(a2)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lbu	t2, 3(a2)
+	slli	t2, t2, 24
+	or	t1, t1, t2
+	lbu	t2, 4(a2)
+	slli	t2, t2, 32
+	or	t1, t1, t2
+	lbu	t2, 5(a2)
+	slli	t2, t2, 40
+	or	t1, t1, t2
+	lbu	t2, 6(a2)
+	slli	t2, t2, 48
+	or	t1, t1, t2
+	lbu	t2, 7(a2)
+	slli	t2, t2, 56
+	or	t1, t1, t2
+L_ualn_ld5_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t1, 0(t0)
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 8(a2)
+#else
+	andi	t2, a2, 3
+	bnez	t2, L_ualn_lw6_h
+	lw	t1, 8(a2)
+	j	L_ualn_lw6_e
+L_ualn_lw6_h:
+	andi	t2, t2, 1
+	bnez	t2, L_ualn_lw6_b
+	lhu	t1, 8(a2)
+	lhu	t2, 10(a2)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	addiw	t1, t1, 0
+	j	L_ualn_lw6_e
+L_ualn_lw6_b:
+	lbu	t1, 8(a2)
+	lbu	t2, 9(a2)
+	slli	t2, t2, 8
+	or	t1, t1, t2
+	lbu	t2, 10(a2)
+	slli	t2, t2, 16
+	or	t1, t1, t2
+	lbu	t2, 11(a2)
+	slli	t2, t2, 24
+	or	t1, t1, t2
+	addiw	t1, t1, 0
+L_ualn_lw6_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t1, 8(t0)
 	li	t1, 1
 	sb	t1, 15(t0)
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	j	L_AES_GCM_init_RISCV64_j0_done
 L_AES_GCM_init_RISCV64_j0_ghash:
 	# vxor.vv v16, v16, v16
 	.word	0x2f080857
 	srliw	t6, a3, 4
 	beqz	t6, L_AES_GCM_init_RISCV64_j0_nblk_done
-L_AES_GCM_init_RISCV64_j0_nloop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_init_RISCV64_j0_blk_vstart
+L_AES_GCM_init_RISCV64_j0_blk_v128_loop:
 	mv	t0, a2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 	addi	a2, a2, 16
 	addi	t6, t6, -1
-	bnez	t6, L_AES_GCM_init_RISCV64_j0_nloop
+	bnez	t6, L_AES_GCM_init_RISCV64_j0_blk_v128_loop
+	j	L_AES_GCM_init_RISCV64_j0_blk_vdone
+L_AES_GCM_init_RISCV64_j0_blk_vstart:
+L_AES_GCM_init_RISCV64_j0_blk_vany_loop:
+	mv	t0, a2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
+	.word	0xb338a877
+	addi	a2, a2, 16
+	addi	t6, t6, -1
+	bnez	t6, L_AES_GCM_init_RISCV64_j0_blk_vany_loop
+L_AES_GCM_init_RISCV64_j0_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_init_RISCV64_j0_nblk_done:
 	andi	t1, a3, 15
 	beqz	t1, L_AES_GCM_init_RISCV64_j0_npad_done
 	# vxor.vv v17, v17, v17
 	.word	0x2f1888d7
 	mv	t0, a5
-	# vs1r.v v17, (t0)
-	.word	0x028288a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t3, t1
 	mv	t0, a5
 L_AES_GCM_init_RISCV64_j0_n_load_byte:
@@ -2183,9 +4933,18 @@ L_AES_GCM_init_RISCV64_j0_n_load_byte:
 	addi	t3, t3, -1
 	bnez	t3, L_AES_GCM_init_RISCV64_j0_n_load_byte
 	mv	t0, a5
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 L_AES_GCM_init_RISCV64_j0_npad_done:
 	# Length block: 0^64 || nonceSz*8 (big-endian)
@@ -2204,14 +4963,27 @@ L_AES_GCM_init_RISCV64_j0_npad_done:
 	sb	t4, 13(t0)
 	sb	t5, 14(t0)
 	sb	t1, 15(t0)
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v16, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v16, v19, v17
 	.word	0xb338a877
 L_AES_GCM_init_RISCV64_j0_done:
 	mv	t0, a5
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesem.vs v16, v1
@@ -2248,8 +5020,12 @@ L_AES_GCM_init_RISCV64_aes_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
 	mv	t0, a6
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_GCM_init_RISCV64,.-AES_GCM_init_RISCV64
 	.text
@@ -2260,20 +5036,40 @@ L_AES_GCM_init_RISCV64_aes_last:
 AES_GCM_ghash_block_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	mv	t0, a1
-	# vl1re32.v v18, (t0)
-	.word	0x0282e907
+	# vle32.v v18, (t0)
+	.word	0x0202e907
 	mv	t0, a2
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+	# vle32.v v19, (t0)
+	.word	0x0202e987
 	mv	t0, a0
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	mv	t0, a1
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	mv	t0, a2
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	mv	t0, a0
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	mv	t0, a1
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_GCM_ghash_block_RISCV64,.-AES_GCM_ghash_block_RISCV64
 	.text
@@ -2284,27 +5080,78 @@ AES_GCM_ghash_block_RISCV64:
 AES_GCM_aad_update_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	mv	t0, a2
-	# vl1re32.v v18, (t0)
-	.word	0x0282e907
+	# vle32.v v18, (t0)
+	.word	0x0202e907
 	mv	t0, a3
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	mv	t0, a2
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	mv	t0, a3
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	srliw	t1, a1, 4
 	beqz	t1, L_AES_GCM_aad_update_RISCV64_done
-L_AES_GCM_aad_update_RISCV64_loop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_aad_update_RISCV64_blk_vstart
+L_AES_GCM_aad_update_RISCV64_blk_v128_loop:
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	addi	a0, a0, 16
 	addi	t1, t1, -1
-	bnez	t1, L_AES_GCM_aad_update_RISCV64_loop
+	bnez	t1, L_AES_GCM_aad_update_RISCV64_blk_v128_loop
+	j	L_AES_GCM_aad_update_RISCV64_blk_vdone
+L_AES_GCM_aad_update_RISCV64_blk_vstart:
+L_AES_GCM_aad_update_RISCV64_blk_vany_loop:
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
+	.word	0xb338a977
+	addi	a0, a0, 16
+	addi	t1, t1, -1
+	bnez	t1, L_AES_GCM_aad_update_RISCV64_blk_vany_loop
+L_AES_GCM_aad_update_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_aad_update_RISCV64_done:
 	mv	t0, a2
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_GCM_aad_update_RISCV64,.-AES_GCM_aad_update_RISCV64
 	.text
@@ -2315,29 +5162,199 @@ L_AES_GCM_aad_update_RISCV64_done:
 AES_GCM_encrypt_block_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_block_RISCV64_keys_vstart
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a1, t4, L_AES_GCM_encrypt_block_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_encrypt_block_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a1, t4, L_AES_GCM_encrypt_block_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_encrypt_block_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_GCM_encrypt_block_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_block_RISCV64_keys_v128_loaded:
 	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_GCM_encrypt_block_RISCV64_keys_vdone
+L_AES_GCM_encrypt_block_RISCV64_keys_vstart:
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a1, t4, L_AES_GCM_encrypt_block_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a1, t4, L_AES_GCM_encrypt_block_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_block_RISCV64_keys_vany_loaded:
+	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_block_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t0, a4
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vslidedown.vi v20, v16, 3
 	.word	0x3f01ba57
 	# vrev8.v v20, v20
@@ -2351,8 +5368,12 @@ L_AES_GCM_encrypt_block_RISCV64_loaded:
 	# vslideup.vi v21, v17, 3
 	.word	0x3b11bad7
 	mv	t0, a4
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# vaesz.vs v21, v0
 	.word	0xa603aaf7
 	# vaesem.vs v21, v1
@@ -2389,13 +5410,26 @@ L_AES_GCM_encrypt_block_RISCV64_aes_last:
 	# vaesef.vs v21, v14
 	.word	0xa6e1aaf7
 	mv	t0, a3
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vxor.vv v21, v21, v17
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v21, v17, v21
 	.word	0x2f1a8ad7
 	mv	t0, a2
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_GCM_encrypt_block_RISCV64,.-AES_GCM_encrypt_block_RISCV64
 	.text
@@ -2406,42 +5440,225 @@ L_AES_GCM_encrypt_block_RISCV64_aes_last:
 AES_GCM_encrypt_update_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_update_RISCV64_keys_vstart
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_GCM_encrypt_update_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_update_RISCV64_keys_v128_loaded:
 	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_GCM_encrypt_update_RISCV64_keys_vdone
+L_AES_GCM_encrypt_update_RISCV64_keys_vstart:
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_update_RISCV64_keys_vany_loaded:
+	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_encrypt_update_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	mv	t0, a5
-	# vl1re32.v v18, (t0)
-	.word	0x0282e907
+	# vle32.v v18, (t0)
+	.word	0x0202e907
 	mv	t0, a6
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+	# vle32.v v19, (t0)
+	.word	0x0202e987
 	mv	t0, a7
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	mv	t0, a5
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	mv	t0, a6
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	mv	t0, a7
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vslidedown.vi v20, v16, 3
 	.word	0x3f01ba57
 	# vrev8.v v20, v20
 	.word	0x4b44aa57
 	srliw	t1, a4, 4
 	beqz	t1, L_AES_GCM_encrypt_update_RISCV64_done
-L_AES_GCM_encrypt_update_RISCV64_loop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_encrypt_update_RISCV64_blk_vstart
+L_AES_GCM_encrypt_update_RISCV64_blk_v128_loop:
 	# vadd.vi v20, v20, 1
 	.word	0x0340ba57
 	# vrev8.v v17, v20
@@ -2471,38 +5688,123 @@ L_AES_GCM_encrypt_update_RISCV64_loop:
 	# vaesem.vs v21, v9
 	.word	0xa6912af7
 	li	t4, 11
-	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_aes_last
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_blk_v128_aes_last
 	# vaesem.vs v21, v10
 	.word	0xa6a12af7
 	# vaesem.vs v21, v11
 	.word	0xa6b12af7
 	li	t4, 13
-	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_aes_last
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_blk_v128_aes_last
 	# vaesem.vs v21, v12
 	.word	0xa6c12af7
 	# vaesem.vs v21, v13
 	.word	0xa6d12af7
-L_AES_GCM_encrypt_update_RISCV64_aes_last:
+L_AES_GCM_encrypt_update_RISCV64_blk_v128_aes_last:
 	# vaesef.vs v21, v14
 	.word	0xa6e1aaf7
 	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vxor.vv v21, v21, v17
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v21, v17, v21
 	.word	0x2f1a8ad7
 	mv	t0, a2
 	# vs1r.v v21, (t0)
 	.word	0x02828aa7
-	# vghsh.vv v18, v21, v19
+	# vghsh.vv v18, v19, v21
 	.word	0xb33aa977
 	addi	a3, a3, 16
 	addi	a2, a2, 16
 	addi	t1, t1, -1
-	bnez	t1, L_AES_GCM_encrypt_update_RISCV64_loop
+	bnez	t1, L_AES_GCM_encrypt_update_RISCV64_blk_v128_loop
+	j	L_AES_GCM_encrypt_update_RISCV64_blk_vdone
+L_AES_GCM_encrypt_update_RISCV64_blk_vstart:
+L_AES_GCM_encrypt_update_RISCV64_blk_vany_loop:
+	# vadd.vi v20, v20, 1
+	.word	0x0340ba57
+	# vrev8.v v17, v20
+	.word	0x4b44a8d7
+	# vmv.v.v v21, v16
+	.word	0x5e080ad7
+	# vslideup.vi v21, v17, 3
+	.word	0x3b11bad7
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesem.vs v21, v1
+	.word	0xa6112af7
+	# vaesem.vs v21, v2
+	.word	0xa6212af7
+	# vaesem.vs v21, v3
+	.word	0xa6312af7
+	# vaesem.vs v21, v4
+	.word	0xa6412af7
+	# vaesem.vs v21, v5
+	.word	0xa6512af7
+	# vaesem.vs v21, v6
+	.word	0xa6612af7
+	# vaesem.vs v21, v7
+	.word	0xa6712af7
+	# vaesem.vs v21, v8
+	.word	0xa6812af7
+	# vaesem.vs v21, v9
+	.word	0xa6912af7
+	li	t4, 11
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_blk_vany_aes_last
+	# vaesem.vs v21, v10
+	.word	0xa6a12af7
+	# vaesem.vs v21, v11
+	.word	0xa6b12af7
+	li	t4, 13
+	ble	a1, t4, L_AES_GCM_encrypt_update_RISCV64_blk_vany_aes_last
+	# vaesem.vs v21, v12
+	.word	0xa6c12af7
+	# vaesem.vs v21, v13
+	.word	0xa6d12af7
+L_AES_GCM_encrypt_update_RISCV64_blk_vany_aes_last:
+	# vaesef.vs v21, v14
+	.word	0xa6e1aaf7
+	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v21, v17, v21
+	.word	0x2f1a8ad7
+	mv	t0, a2
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vghsh.vv v18, v19, v21
+	.word	0xb33aa977
+	addi	a3, a3, 16
+	addi	a2, a2, 16
+	addi	t1, t1, -1
+	bnez	t1, L_AES_GCM_encrypt_update_RISCV64_blk_vany_loop
+L_AES_GCM_encrypt_update_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_encrypt_update_RISCV64_done:
 	mv	t0, a5
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# vrev8.v v17, v20
 	.word	0x4b44a8d7
 	# vmv.v.v v21, v16
@@ -2510,8 +5812,12 @@ L_AES_GCM_encrypt_update_RISCV64_done:
 	# vslideup.vi v21, v17, 3
 	.word	0x3b11bad7
 	mv	t0, a7
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_GCM_encrypt_update_RISCV64,.-AES_GCM_encrypt_update_RISCV64
 	.text
@@ -2522,12 +5828,25 @@ L_AES_GCM_encrypt_update_RISCV64_done:
 AES_GCM_encrypt_final_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	mv	t0, a0
-	# vl1re32.v v18, (t0)
-	.word	0x0282e907
+	# vle32.v v18, (t0)
+	.word	0x0202e907
 	mv	t0, a5
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	mv	t0, a0
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	mv	t0, a5
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a0
 	slli	a4, a4, 3
 	srli	t2, a4, 32
@@ -2555,18 +5874,40 @@ AES_GCM_encrypt_final_RISCV64:
 	sb	t4, 13(t0)
 	sb	t5, 14(t0)
 	sb	a3, 15(t0)
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	mv	t0, a6
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
-	# vxor.vv v18, v18, v16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v18, v16, v18
 	.word	0x2f090957
 	mv	t0, a0
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t0, a0
 	mv	t3, a2
 L_AES_GCM_encrypt_final_RISCV64_store:
@@ -2587,42 +5928,225 @@ L_AES_GCM_encrypt_final_RISCV64_store:
 AES_GCM_decrypt_update_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_decrypt_update_RISCV64_keys_vstart
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_loaded
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_GCM_decrypt_update_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_decrypt_update_RISCV64_keys_v128_loaded:
 	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_GCM_decrypt_update_RISCV64_keys_vdone
+L_AES_GCM_decrypt_update_RISCV64_keys_vstart:
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_decrypt_update_RISCV64_keys_vany_loaded:
+	addi	t0, a0, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_GCM_decrypt_update_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	mv	t0, a5
-	# vl1re32.v v18, (t0)
-	.word	0x0282e907
+	# vle32.v v18, (t0)
+	.word	0x0202e907
 	mv	t0, a6
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+	# vle32.v v19, (t0)
+	.word	0x0202e987
 	mv	t0, a7
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	mv	t0, a5
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	mv	t0, a6
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	mv	t0, a7
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vslidedown.vi v20, v16, 3
 	.word	0x3f01ba57
 	# vrev8.v v20, v20
 	.word	0x4b44aa57
 	srliw	t1, a4, 4
 	beqz	t1, L_AES_GCM_decrypt_update_RISCV64_done
-L_AES_GCM_decrypt_update_RISCV64_loop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_GCM_decrypt_update_RISCV64_blk_vstart
+L_AES_GCM_decrypt_update_RISCV64_blk_v128_loop:
 	# vadd.vi v20, v20, 1
 	.word	0x0340ba57
 	# vrev8.v v17, v20
@@ -2652,26 +6176,31 @@ L_AES_GCM_decrypt_update_RISCV64_loop:
 	# vaesem.vs v21, v9
 	.word	0xa6912af7
 	li	t4, 11
-	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_aes_last
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_blk_v128_aes_last
 	# vaesem.vs v21, v10
 	.word	0xa6a12af7
 	# vaesem.vs v21, v11
 	.word	0xa6b12af7
 	li	t4, 13
-	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_aes_last
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_blk_v128_aes_last
 	# vaesem.vs v21, v12
 	.word	0xa6c12af7
 	# vaesem.vs v21, v13
 	.word	0xa6d12af7
-L_AES_GCM_decrypt_update_RISCV64_aes_last:
+L_AES_GCM_decrypt_update_RISCV64_blk_v128_aes_last:
 	# vaesef.vs v21, v14
 	.word	0xa6e1aaf7
 	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v17, (t0)
 	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#else
+	# vl1re8.v v17, (t0)
+	.word	0x02828887
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
-	# vxor.vv v21, v21, v17
+	# vxor.vv v21, v17, v21
 	.word	0x2f1a8ad7
 	mv	t0, a2
 	# vs1r.v v21, (t0)
@@ -2679,11 +6208,91 @@ L_AES_GCM_decrypt_update_RISCV64_aes_last:
 	addi	a3, a3, 16
 	addi	a2, a2, 16
 	addi	t1, t1, -1
-	bnez	t1, L_AES_GCM_decrypt_update_RISCV64_loop
+	bnez	t1, L_AES_GCM_decrypt_update_RISCV64_blk_v128_loop
+	j	L_AES_GCM_decrypt_update_RISCV64_blk_vdone
+L_AES_GCM_decrypt_update_RISCV64_blk_vstart:
+L_AES_GCM_decrypt_update_RISCV64_blk_vany_loop:
+	# vadd.vi v20, v20, 1
+	.word	0x0340ba57
+	# vrev8.v v17, v20
+	.word	0x4b44a8d7
+	# vmv.v.v v21, v16
+	.word	0x5e080ad7
+	# vslideup.vi v21, v17, 3
+	.word	0x3b11bad7
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesem.vs v21, v1
+	.word	0xa6112af7
+	# vaesem.vs v21, v2
+	.word	0xa6212af7
+	# vaesem.vs v21, v3
+	.word	0xa6312af7
+	# vaesem.vs v21, v4
+	.word	0xa6412af7
+	# vaesem.vs v21, v5
+	.word	0xa6512af7
+	# vaesem.vs v21, v6
+	.word	0xa6612af7
+	# vaesem.vs v21, v7
+	.word	0xa6712af7
+	# vaesem.vs v21, v8
+	.word	0xa6812af7
+	# vaesem.vs v21, v9
+	.word	0xa6912af7
+	li	t4, 11
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_blk_vany_aes_last
+	# vaesem.vs v21, v10
+	.word	0xa6a12af7
+	# vaesem.vs v21, v11
+	.word	0xa6b12af7
+	li	t4, 13
+	ble	a1, t4, L_AES_GCM_decrypt_update_RISCV64_blk_vany_aes_last
+	# vaesem.vs v21, v12
+	.word	0xa6c12af7
+	# vaesem.vs v21, v13
+	.word	0xa6d12af7
+L_AES_GCM_decrypt_update_RISCV64_blk_vany_aes_last:
+	# vaesef.vs v21, v14
+	.word	0xa6e1aaf7
+	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
+	.word	0xb338a977
+	# vxor.vv v21, v17, v21
+	.word	0x2f1a8ad7
+	mv	t0, a2
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a3, a3, 16
+	addi	a2, a2, 16
+	addi	t1, t1, -1
+	bnez	t1, L_AES_GCM_decrypt_update_RISCV64_blk_vany_loop
+L_AES_GCM_decrypt_update_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_GCM_decrypt_update_RISCV64_done:
 	mv	t0, a5
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# vrev8.v v17, v20
 	.word	0x4b44a8d7
 	# vmv.v.v v21, v16
@@ -2691,8 +6300,12 @@ L_AES_GCM_decrypt_update_RISCV64_done:
 	# vslideup.vi v21, v17, 3
 	.word	0x3b11bad7
 	mv	t0, a7
-	# vs1r.v v21, (t0)
-	.word	0x02828aa7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_GCM_decrypt_update_RISCV64,.-AES_GCM_decrypt_update_RISCV64
 	.text
@@ -2703,12 +6316,25 @@ L_AES_GCM_decrypt_update_RISCV64_done:
 AES_GCM_decrypt_final_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	mv	t0, a0
-	# vl1re32.v v18, (t0)
-	.word	0x0282e907
+	# vle32.v v18, (t0)
+	.word	0x0202e907
 	mv	t0, a5
-	# vl1re32.v v19, (t0)
-	.word	0x0282e987
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	mv	t0, a0
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	mv	t0, a5
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a0
 	slli	a4, a4, 3
 	srli	t2, a4, 32
@@ -2736,18 +6362,40 @@ AES_GCM_decrypt_final_RISCV64:
 	sb	t4, 13(t0)
 	sb	t5, 14(t0)
 	sb	a3, 15(t0)
-	# vl1re32.v v17, (t0)
-	.word	0x0282e887
-	# vghsh.vv v18, v17, v19
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vghsh.vv v18, v19, v17
 	.word	0xb338a977
 	mv	t0, a6
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
-	# vxor.vv v18, v18, v16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v18, v16, v18
 	.word	0x2f090957
 	mv	t0, a0
-	# vs1r.v v18, (t0)
-	.word	0x02828927
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Compare tagSz bytes; *res = (match) ? 1 : 0
 	mv	t0, a0
 	mv	t3, a2
@@ -2778,29 +6426,199 @@ AES_XTS_encrypt_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# tweak = AES_key2(i)
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_XTS_encrypt_RISCV64_k2_keys_vstart
 	mv	t0, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_k2_loaded
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_k2_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_k2_loaded
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_k2_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_XTS_encrypt_RISCV64_k2_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_encrypt_RISCV64_k2_keys_v128_loaded:
 	addi	t0, a5, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_XTS_encrypt_RISCV64_k2_keys_vdone
+L_AES_XTS_encrypt_RISCV64_k2_keys_vstart:
+	mv	t0, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_k2_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_k2_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_encrypt_RISCV64_k2_keys_vany_loaded:
+	addi	t0, a5, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_encrypt_RISCV64_k2_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t0, a3
-	# vl1re32.v v15, (t0)
-	.word	0x0282e787
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v15, (t0)
+	.word	0x0202e787
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v15, (t0)
+	.word	0x02028787
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v15, v0
 	.word	0xa603a7f7
 	# vaesem.vs v15, v1
@@ -2837,34 +6655,201 @@ L_AES_XTS_encrypt_RISCV64_tw_aes_last:
 	# vaesef.vs v15, v14
 	.word	0xa6e1a7f7
 	# Load data round keys
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_XTS_encrypt_RISCV64_keys_vstart
 	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_loaded
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_loaded
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_XTS_encrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_encrypt_RISCV64_keys_v128_loaded:
 	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_XTS_encrypt_RISCV64_keys_vdone
+L_AES_XTS_encrypt_RISCV64_keys_vstart:
+	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_encrypt_RISCV64_keys_vany_loaded:
+	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_encrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	srliw	t3, a2, 4
 	andi	a2, a2, 15
 	# Binary batch ladder m8->m4->m2->m1 (t5/t6 set before the loop as
 	# xts_gf_mul clobbers t1-t4).
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_XTS_encrypt_RISCV64_blk_vstart
 	srli	t5, t3, 3
 	andi	t6, t3, 7
-	beqz	t5, L_AES_XTS_encrypt_RISCV64_after8
-L_AES_XTS_encrypt_RISCV64_g8:
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_v128_after8
+L_AES_XTS_encrypt_RISCV64_blk_v128_g8:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -3086,12 +7071,17 @@ L_AES_XTS_encrypt_RISCV64_g8:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v16, (t0)
 	.word	0xe282e807
+#else
+	# vl8re8.v v16, (t0)
+	.word	0xe2828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 32
 	# vsetvli zero, t4, e32, m8, ta, ma
 	.word	0x0d3ef057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -3114,21 +7104,21 @@ L_AES_XTS_encrypt_RISCV64_g8:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g8_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g8_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g8_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g8_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_XTS_encrypt_RISCV64_g8_last:
+L_AES_XTS_encrypt_RISCV64_blk_v128_g8_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs8r.v v16, (t0)
@@ -3136,10 +7126,10 @@ L_AES_XTS_encrypt_RISCV64_g8_last:
 	addi	a0, a0, 128
 	addi	a1, a1, 128
 	addi	t5, t5, -1
-	bnez	t5, L_AES_XTS_encrypt_RISCV64_g8
-L_AES_XTS_encrypt_RISCV64_after8:
+	bnez	t5, L_AES_XTS_encrypt_RISCV64_blk_v128_g8
+L_AES_XTS_encrypt_RISCV64_blk_v128_after8:
 	andi	t5, t6, 4
-	beqz	t5, L_AES_XTS_encrypt_RISCV64_after4
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_v128_after4
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -3253,11 +7243,16 @@ L_AES_XTS_encrypt_RISCV64_after8:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v16, (t0)
 	.word	0x6282e807
+#else
+	# vl4re8.v v16, (t0)
+	.word	0x62828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 16, e32, m4, ta, ma
 	.word	0xcd287057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -3280,30 +7275,30 @@ L_AES_XTS_encrypt_RISCV64_after8:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g4_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g4_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g4_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g4_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_XTS_encrypt_RISCV64_g4_last:
+L_AES_XTS_encrypt_RISCV64_blk_v128_g4_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs4r.v v16, (t0)
 	.word	0x62828827
 	addi	a0, a0, 64
 	addi	a1, a1, 64
-L_AES_XTS_encrypt_RISCV64_after4:
+L_AES_XTS_encrypt_RISCV64_blk_v128_after4:
 	andi	t5, t6, 2
-	beqz	t5, L_AES_XTS_encrypt_RISCV64_after2
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_v128_after2
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -3363,11 +7358,16 @@ L_AES_XTS_encrypt_RISCV64_after4:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v16, (t0)
 	.word	0x2282e807
+#else
+	# vl2re8.v v16, (t0)
+	.word	0x22828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 8, e32, m2, ta, ma
 	.word	0xcd147057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -3390,30 +7390,30 @@ L_AES_XTS_encrypt_RISCV64_after4:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g2_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g2_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g2_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g2_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_XTS_encrypt_RISCV64_g2_last:
+L_AES_XTS_encrypt_RISCV64_blk_v128_g2_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs2r.v v16, (t0)
 	.word	0x22828827
 	addi	a0, a0, 32
 	addi	a1, a1, 32
-L_AES_XTS_encrypt_RISCV64_after2:
+L_AES_XTS_encrypt_RISCV64_blk_v128_after2:
 	andi	t5, t6, 1
-	beqz	t5, L_AES_XTS_encrypt_RISCV64_blocks_done
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_v128_lend
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -3446,11 +7446,16 @@ L_AES_XTS_encrypt_RISCV64_after2:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v16, (t0)
 	.word	0x0282e807
+#else
+	# vl1re8.v v16, (t0)
+	.word	0x02828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -3473,38 +7478,1207 @@ L_AES_XTS_encrypt_RISCV64_after2:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g1_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g1_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_g1_last
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_v128_g1_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_XTS_encrypt_RISCV64_g1_last:
+L_AES_XTS_encrypt_RISCV64_blk_v128_g1_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs1r.v v16, (t0)
 	.word	0x02828827
 	addi	a0, a0, 16
 	addi	a1, a1, 16
+L_AES_XTS_encrypt_RISCV64_blk_v128_lend:
+	j	L_AES_XTS_encrypt_RISCV64_blk_vdone
+L_AES_XTS_encrypt_RISCV64_blk_vstart:
+	srli	t5, t3, 3
+	andi	t6, t3, 7
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_vany_after8
+L_AES_XTS_encrypt_RISCV64_blk_vany_g8:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v25, v24
+	.word	0x5e0c0cd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v25
+	.word	0x43902357
+	# vslidedown.vi v16, v25, 1
+	.word	0x3f90b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v25, t1
+	.word	0x42036cd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v25, v16, 1
+	.word	0x3b00bcd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v26, v25
+	.word	0x5e0c8d57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v26
+	.word	0x43a02357
+	# vslidedown.vi v16, v26, 1
+	.word	0x3fa0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v26, t1
+	.word	0x42036d57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v26, v16, 1
+	.word	0x3b00bd57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v27, v26
+	.word	0x5e0d0dd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v27
+	.word	0x43b02357
+	# vslidedown.vi v16, v27, 1
+	.word	0x3fb0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v27, t1
+	.word	0x42036dd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v27, v16, 1
+	.word	0x3b00bdd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v28, v27
+	.word	0x5e0d8e57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v28
+	.word	0x43c02357
+	# vslidedown.vi v16, v28, 1
+	.word	0x3fc0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v28, t1
+	.word	0x42036e57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v28, v16, 1
+	.word	0x3b00be57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v29, v28
+	.word	0x5e0e0ed7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v29
+	.word	0x43d02357
+	# vslidedown.vi v16, v29, 1
+	.word	0x3fd0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v29, t1
+	.word	0x42036ed7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v29, v16, 1
+	.word	0x3b00bed7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v30, v29
+	.word	0x5e0e8f57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v30
+	.word	0x43e02357
+	# vslidedown.vi v16, v30, 1
+	.word	0x3fe0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v30, t1
+	.word	0x42036f57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v30, v16, 1
+	.word	0x3b00bf57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v31, v30
+	.word	0x5e0f0fd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v31
+	.word	0x43f02357
+	# vslidedown.vi v16, v31, 1
+	.word	0x3ff0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v31, t1
+	.word	0x42036fd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v31, v16, 1
+	.word	0x3b00bfd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v15, v31
+	.word	0x5e0f87d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+	addi	t0, t0, 16
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+	addi	t0, t0, 16
+	# vle32.v v18, (t0)
+	.word	0x0202e907
+	addi	t0, t0, 16
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+	addi	t0, t0, 16
+	# vle32.v v20, (t0)
+	.word	0x0202ea07
+	addi	t0, t0, 16
+	# vle32.v v21, (t0)
+	.word	0x0202ea87
+	addi	t0, t0, 16
+	# vle32.v v22, (t0)
+	.word	0x0202eb07
+	addi	t0, t0, 16
+	# vle32.v v23, (t0)
+	.word	0x0202eb87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	addi	t0, t0, 16
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	addi	t0, t0, 16
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	addi	t0, t0, 16
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	addi	t0, t0, 16
+	# vle8.v v20, (t0)
+	.word	0x02028a07
+	addi	t0, t0, 16
+	# vle8.v v21, (t0)
+	.word	0x02028a87
+	addi	t0, t0, 16
+	# vle8.v v22, (t0)
+	.word	0x02028b07
+	addi	t0, t0, 16
+	# vle8.v v23, (t0)
+	.word	0x02028b87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vxor.vv v20, v28, v20
+	.word	0x2fca0a57
+	# vxor.vv v21, v29, v21
+	.word	0x2fda8ad7
+	# vxor.vv v22, v30, v22
+	.word	0x2feb0b57
+	# vxor.vv v23, v31, v23
+	.word	0x2ffb8bd7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesz.vs v20, v0
+	.word	0xa603aa77
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesz.vs v22, v0
+	.word	0xa603ab77
+	# vaesz.vs v23, v0
+	.word	0xa603abf7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v18, v1
+	.word	0xa6112977
+	# vaesem.vs v19, v1
+	.word	0xa61129f7
+	# vaesem.vs v20, v1
+	.word	0xa6112a77
+	# vaesem.vs v21, v1
+	.word	0xa6112af7
+	# vaesem.vs v22, v1
+	.word	0xa6112b77
+	# vaesem.vs v23, v1
+	.word	0xa6112bf7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v18, v2
+	.word	0xa6212977
+	# vaesem.vs v19, v2
+	.word	0xa62129f7
+	# vaesem.vs v20, v2
+	.word	0xa6212a77
+	# vaesem.vs v21, v2
+	.word	0xa6212af7
+	# vaesem.vs v22, v2
+	.word	0xa6212b77
+	# vaesem.vs v23, v2
+	.word	0xa6212bf7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v18, v3
+	.word	0xa6312977
+	# vaesem.vs v19, v3
+	.word	0xa63129f7
+	# vaesem.vs v20, v3
+	.word	0xa6312a77
+	# vaesem.vs v21, v3
+	.word	0xa6312af7
+	# vaesem.vs v22, v3
+	.word	0xa6312b77
+	# vaesem.vs v23, v3
+	.word	0xa6312bf7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v18, v4
+	.word	0xa6412977
+	# vaesem.vs v19, v4
+	.word	0xa64129f7
+	# vaesem.vs v20, v4
+	.word	0xa6412a77
+	# vaesem.vs v21, v4
+	.word	0xa6412af7
+	# vaesem.vs v22, v4
+	.word	0xa6412b77
+	# vaesem.vs v23, v4
+	.word	0xa6412bf7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v18, v5
+	.word	0xa6512977
+	# vaesem.vs v19, v5
+	.word	0xa65129f7
+	# vaesem.vs v20, v5
+	.word	0xa6512a77
+	# vaesem.vs v21, v5
+	.word	0xa6512af7
+	# vaesem.vs v22, v5
+	.word	0xa6512b77
+	# vaesem.vs v23, v5
+	.word	0xa6512bf7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v18, v6
+	.word	0xa6612977
+	# vaesem.vs v19, v6
+	.word	0xa66129f7
+	# vaesem.vs v20, v6
+	.word	0xa6612a77
+	# vaesem.vs v21, v6
+	.word	0xa6612af7
+	# vaesem.vs v22, v6
+	.word	0xa6612b77
+	# vaesem.vs v23, v6
+	.word	0xa6612bf7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v18, v7
+	.word	0xa6712977
+	# vaesem.vs v19, v7
+	.word	0xa67129f7
+	# vaesem.vs v20, v7
+	.word	0xa6712a77
+	# vaesem.vs v21, v7
+	.word	0xa6712af7
+	# vaesem.vs v22, v7
+	.word	0xa6712b77
+	# vaesem.vs v23, v7
+	.word	0xa6712bf7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v18, v8
+	.word	0xa6812977
+	# vaesem.vs v19, v8
+	.word	0xa68129f7
+	# vaesem.vs v20, v8
+	.word	0xa6812a77
+	# vaesem.vs v21, v8
+	.word	0xa6812af7
+	# vaesem.vs v22, v8
+	.word	0xa6812b77
+	# vaesem.vs v23, v8
+	.word	0xa6812bf7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	# vaesem.vs v18, v9
+	.word	0xa6912977
+	# vaesem.vs v19, v9
+	.word	0xa69129f7
+	# vaesem.vs v20, v9
+	.word	0xa6912a77
+	# vaesem.vs v21, v9
+	.word	0xa6912af7
+	# vaesem.vs v22, v9
+	.word	0xa6912b77
+	# vaesem.vs v23, v9
+	.word	0xa6912bf7
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v18, v10
+	.word	0xa6a12977
+	# vaesem.vs v19, v10
+	.word	0xa6a129f7
+	# vaesem.vs v20, v10
+	.word	0xa6a12a77
+	# vaesem.vs v21, v10
+	.word	0xa6a12af7
+	# vaesem.vs v22, v10
+	.word	0xa6a12b77
+	# vaesem.vs v23, v10
+	.word	0xa6a12bf7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	# vaesem.vs v18, v11
+	.word	0xa6b12977
+	# vaesem.vs v19, v11
+	.word	0xa6b129f7
+	# vaesem.vs v20, v11
+	.word	0xa6b12a77
+	# vaesem.vs v21, v11
+	.word	0xa6b12af7
+	# vaesem.vs v22, v11
+	.word	0xa6b12b77
+	# vaesem.vs v23, v11
+	.word	0xa6b12bf7
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v18, v12
+	.word	0xa6c12977
+	# vaesem.vs v19, v12
+	.word	0xa6c129f7
+	# vaesem.vs v20, v12
+	.word	0xa6c12a77
+	# vaesem.vs v21, v12
+	.word	0xa6c12af7
+	# vaesem.vs v22, v12
+	.word	0xa6c12b77
+	# vaesem.vs v23, v12
+	.word	0xa6c12bf7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+	# vaesem.vs v18, v13
+	.word	0xa6d12977
+	# vaesem.vs v19, v13
+	.word	0xa6d129f7
+	# vaesem.vs v20, v13
+	.word	0xa6d12a77
+	# vaesem.vs v21, v13
+	.word	0xa6d12af7
+	# vaesem.vs v22, v13
+	.word	0xa6d12b77
+	# vaesem.vs v23, v13
+	.word	0xa6d12bf7
+L_AES_XTS_encrypt_RISCV64_blk_vany_g8_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vaesef.vs v18, v14
+	.word	0xa6e1a977
+	# vaesef.vs v19, v14
+	.word	0xa6e1a9f7
+	# vaesef.vs v20, v14
+	.word	0xa6e1aa77
+	# vaesef.vs v21, v14
+	.word	0xa6e1aaf7
+	# vaesef.vs v22, v14
+	.word	0xa6e1ab77
+	# vaesef.vs v23, v14
+	.word	0xa6e1abf7
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vxor.vv v20, v28, v20
+	.word	0x2fca0a57
+	# vxor.vv v21, v29, v21
+	.word	0x2fda8ad7
+	# vxor.vv v22, v30, v22
+	.word	0x2feb0b57
+	# vxor.vv v23, v31, v23
+	.word	0x2ffb8bd7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	addi	t0, t0, 16
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	addi	t0, t0, 16
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	addi	t0, t0, 16
+	# vse8.v v19, (t0)
+	.word	0x020289a7
+	addi	t0, t0, 16
+	# vse8.v v20, (t0)
+	.word	0x02028a27
+	addi	t0, t0, 16
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	addi	t0, t0, 16
+	# vse8.v v22, (t0)
+	.word	0x02028b27
+	addi	t0, t0, 16
+	# vse8.v v23, (t0)
+	.word	0x02028ba7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 128
+	addi	a1, a1, 128
+	addi	t5, t5, -1
+	bnez	t5, L_AES_XTS_encrypt_RISCV64_blk_vany_g8
+L_AES_XTS_encrypt_RISCV64_blk_vany_after8:
+	andi	t5, t6, 4
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_vany_after4
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v25, v24
+	.word	0x5e0c0cd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v25
+	.word	0x43902357
+	# vslidedown.vi v16, v25, 1
+	.word	0x3f90b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v25, t1
+	.word	0x42036cd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v25, v16, 1
+	.word	0x3b00bcd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v26, v25
+	.word	0x5e0c8d57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v26
+	.word	0x43a02357
+	# vslidedown.vi v16, v26, 1
+	.word	0x3fa0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v26, t1
+	.word	0x42036d57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v26, v16, 1
+	.word	0x3b00bd57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v27, v26
+	.word	0x5e0d0dd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v27
+	.word	0x43b02357
+	# vslidedown.vi v16, v27, 1
+	.word	0x3fb0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v27, t1
+	.word	0x42036dd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v27, v16, 1
+	.word	0x3b00bdd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v15, v27
+	.word	0x5e0d87d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+	addi	t0, t0, 16
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+	addi	t0, t0, 16
+	# vle32.v v18, (t0)
+	.word	0x0202e907
+	addi	t0, t0, 16
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	addi	t0, t0, 16
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	addi	t0, t0, 16
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	addi	t0, t0, 16
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v18, v1
+	.word	0xa6112977
+	# vaesem.vs v19, v1
+	.word	0xa61129f7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v18, v2
+	.word	0xa6212977
+	# vaesem.vs v19, v2
+	.word	0xa62129f7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v18, v3
+	.word	0xa6312977
+	# vaesem.vs v19, v3
+	.word	0xa63129f7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v18, v4
+	.word	0xa6412977
+	# vaesem.vs v19, v4
+	.word	0xa64129f7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v18, v5
+	.word	0xa6512977
+	# vaesem.vs v19, v5
+	.word	0xa65129f7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v18, v6
+	.word	0xa6612977
+	# vaesem.vs v19, v6
+	.word	0xa66129f7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v18, v7
+	.word	0xa6712977
+	# vaesem.vs v19, v7
+	.word	0xa67129f7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v18, v8
+	.word	0xa6812977
+	# vaesem.vs v19, v8
+	.word	0xa68129f7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	# vaesem.vs v18, v9
+	.word	0xa6912977
+	# vaesem.vs v19, v9
+	.word	0xa69129f7
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v18, v10
+	.word	0xa6a12977
+	# vaesem.vs v19, v10
+	.word	0xa6a129f7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	# vaesem.vs v18, v11
+	.word	0xa6b12977
+	# vaesem.vs v19, v11
+	.word	0xa6b129f7
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v18, v12
+	.word	0xa6c12977
+	# vaesem.vs v19, v12
+	.word	0xa6c129f7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+	# vaesem.vs v18, v13
+	.word	0xa6d12977
+	# vaesem.vs v19, v13
+	.word	0xa6d129f7
+L_AES_XTS_encrypt_RISCV64_blk_vany_g4_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vaesef.vs v18, v14
+	.word	0xa6e1a977
+	# vaesef.vs v19, v14
+	.word	0xa6e1a9f7
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	addi	t0, t0, 16
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	addi	t0, t0, 16
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	addi	t0, t0, 16
+	# vse8.v v19, (t0)
+	.word	0x020289a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 64
+	addi	a1, a1, 64
+L_AES_XTS_encrypt_RISCV64_blk_vany_after4:
+	andi	t5, t6, 2
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_vany_after2
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v25, v24
+	.word	0x5e0c0cd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v25
+	.word	0x43902357
+	# vslidedown.vi v16, v25, 1
+	.word	0x3f90b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v25, t1
+	.word	0x42036cd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v25, v16, 1
+	.word	0x3b00bcd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v15, v25
+	.word	0x5e0c87d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+	addi	t0, t0, 16
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	addi	t0, t0, 16
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+L_AES_XTS_encrypt_RISCV64_blk_vany_g2_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	addi	t0, t0, 16
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 32
+	addi	a1, a1, 32
+L_AES_XTS_encrypt_RISCV64_blk_vany_after2:
+	andi	t5, t6, 1
+	beqz	t5, L_AES_XTS_encrypt_RISCV64_blk_vany_lend
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v15, v24
+	.word	0x5e0c07d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g1_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_encrypt_RISCV64_blk_vany_g1_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+L_AES_XTS_encrypt_RISCV64_blk_vany_g1_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 16
+	addi	a1, a1, 16
+L_AES_XTS_encrypt_RISCV64_blk_vany_lend:
+L_AES_XTS_encrypt_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_XTS_encrypt_RISCV64_blocks_done:
 	# Ciphertext stealing for the final partial block
 	beqz	a2, L_AES_XTS_encrypt_RISCV64_done
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	addi	t0, a1, -16
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a6
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t1, a2
 L_AES_XTS_encrypt_RISCV64_byte:
 	lbu	t2, 0(a6)
@@ -3520,9 +8694,18 @@ L_AES_XTS_encrypt_RISCV64_byte:
 	addi	a1, a1, -16
 	sub	a6, a6, a2
 	mv	t0, a6
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
-	# vxor.vv v16, v16, v15
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -3559,11 +8742,15 @@ L_AES_XTS_encrypt_RISCV64_byte:
 L_AES_XTS_encrypt_RISCV64_cts_aes_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
-	# vxor.vv v16, v16, v15
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
 	mv	t0, a1
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_XTS_encrypt_RISCV64_done:
 	ret
 	.size	AES_XTS_encrypt_RISCV64,.-AES_XTS_encrypt_RISCV64
@@ -3577,29 +8764,199 @@ AES_XTS_decrypt_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# tweak = AES_key2(i)
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_XTS_decrypt_RISCV64_k2_keys_vstart
 	mv	t0, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_k2_loaded
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_k2_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_k2_loaded
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_k2_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_XTS_decrypt_RISCV64_k2_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_decrypt_RISCV64_k2_keys_v128_loaded:
 	addi	t0, a5, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_XTS_decrypt_RISCV64_k2_keys_vdone
+L_AES_XTS_decrypt_RISCV64_k2_keys_vstart:
+	mv	t0, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_k2_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_k2_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_decrypt_RISCV64_k2_keys_vany_loaded:
+	addi	t0, a5, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_decrypt_RISCV64_k2_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	mv	t0, a3
-	# vl1re32.v v15, (t0)
-	.word	0x0282e787
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v15, (t0)
+	.word	0x0202e787
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v15, (t0)
+	.word	0x02028787
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v15, v0
 	.word	0xa603a7f7
 	# vaesem.vs v15, v1
@@ -3636,26 +8993,187 @@ L_AES_XTS_decrypt_RISCV64_tw_aes_last:
 	# vaesef.vs v15, v14
 	.word	0xa6e1a7f7
 	# Load data (inverse) round keys
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_XTS_decrypt_RISCV64_keys_vstart
 	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_loaded
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_loaded
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_XTS_decrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_decrypt_RISCV64_keys_v128_loaded:
 	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_XTS_decrypt_RISCV64_keys_vdone
+L_AES_XTS_decrypt_RISCV64_keys_vstart:
+	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_decrypt_RISCV64_keys_vany_loaded:
+	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_XTS_decrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	srliw	t3, a2, 4
 	andi	a2, a2, 15
 	# With a partial block, leave the last full block for stealing
@@ -3663,10 +9181,16 @@ L_AES_XTS_decrypt_RISCV64_loaded:
 	addi	t3, t3, -1
 L_AES_XTS_decrypt_RISCV64_no_steal:
 	# Binary batch ladder m8->m4->m2->m1 (t5/t6 before loop).
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_XTS_decrypt_RISCV64_blk_vstart
 	srli	t5, t3, 3
 	andi	t6, t3, 7
-	beqz	t5, L_AES_XTS_decrypt_RISCV64_after8
-L_AES_XTS_decrypt_RISCV64_g8:
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_v128_after8
+L_AES_XTS_decrypt_RISCV64_blk_v128_g8:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -3888,12 +9412,17 @@ L_AES_XTS_decrypt_RISCV64_g8:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v16, (t0)
 	.word	0xe282e807
+#else
+	# vl8re8.v v16, (t0)
+	.word	0xe2828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 32
 	# vsetvli zero, t4, e32, m8, ta, ma
 	.word	0x0d3ef057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -3916,21 +9445,21 @@ L_AES_XTS_decrypt_RISCV64_g8:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g8_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g8_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g8_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g8_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_XTS_decrypt_RISCV64_g8_last:
+L_AES_XTS_decrypt_RISCV64_blk_v128_g8_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs8r.v v16, (t0)
@@ -3938,10 +9467,10 @@ L_AES_XTS_decrypt_RISCV64_g8_last:
 	addi	a0, a0, 128
 	addi	a1, a1, 128
 	addi	t5, t5, -1
-	bnez	t5, L_AES_XTS_decrypt_RISCV64_g8
-L_AES_XTS_decrypt_RISCV64_after8:
+	bnez	t5, L_AES_XTS_decrypt_RISCV64_blk_v128_g8
+L_AES_XTS_decrypt_RISCV64_blk_v128_after8:
 	andi	t5, t6, 4
-	beqz	t5, L_AES_XTS_decrypt_RISCV64_after4
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_v128_after4
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -4055,11 +9584,16 @@ L_AES_XTS_decrypt_RISCV64_after8:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v16, (t0)
 	.word	0x6282e807
+#else
+	# vl4re8.v v16, (t0)
+	.word	0x62828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 16, e32, m4, ta, ma
 	.word	0xcd287057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -4082,30 +9616,30 @@ L_AES_XTS_decrypt_RISCV64_after8:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g4_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g4_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g4_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g4_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_XTS_decrypt_RISCV64_g4_last:
+L_AES_XTS_decrypt_RISCV64_blk_v128_g4_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs4r.v v16, (t0)
 	.word	0x62828827
 	addi	a0, a0, 64
 	addi	a1, a1, 64
-L_AES_XTS_decrypt_RISCV64_after4:
+L_AES_XTS_decrypt_RISCV64_blk_v128_after4:
 	andi	t5, t6, 2
-	beqz	t5, L_AES_XTS_decrypt_RISCV64_after2
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_v128_after2
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -4165,11 +9699,16 @@ L_AES_XTS_decrypt_RISCV64_after4:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v16, (t0)
 	.word	0x2282e807
+#else
+	# vl2re8.v v16, (t0)
+	.word	0x22828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 8, e32, m2, ta, ma
 	.word	0xcd147057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -4192,30 +9731,30 @@ L_AES_XTS_decrypt_RISCV64_after4:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g2_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g2_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g2_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g2_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_XTS_decrypt_RISCV64_g2_last:
+L_AES_XTS_decrypt_RISCV64_blk_v128_g2_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs2r.v v16, (t0)
 	.word	0x22828827
 	addi	a0, a0, 32
 	addi	a1, a1, 32
-L_AES_XTS_decrypt_RISCV64_after2:
+L_AES_XTS_decrypt_RISCV64_blk_v128_after2:
 	andi	t5, t6, 1
-	beqz	t5, L_AES_XTS_decrypt_RISCV64_blocks_done
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_v128_lend
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v15
@@ -4248,11 +9787,16 @@ L_AES_XTS_decrypt_RISCV64_after2:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v16, (t0)
 	.word	0x0282e807
+#else
+	# vl1re8.v v16, (t0)
+	.word	0x02828807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -4275,27 +9819,1183 @@ L_AES_XTS_decrypt_RISCV64_after2:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g1_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g1_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_g1_last
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_v128_g1_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_XTS_decrypt_RISCV64_g1_last:
+L_AES_XTS_decrypt_RISCV64_blk_v128_g1_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
-	# vxor.vv v16, v16, v24
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	mv	t0, a1
 	# vs1r.v v16, (t0)
 	.word	0x02828827
 	addi	a0, a0, 16
 	addi	a1, a1, 16
+L_AES_XTS_decrypt_RISCV64_blk_v128_lend:
+	j	L_AES_XTS_decrypt_RISCV64_blk_vdone
+L_AES_XTS_decrypt_RISCV64_blk_vstart:
+	srli	t5, t3, 3
+	andi	t6, t3, 7
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_vany_after8
+L_AES_XTS_decrypt_RISCV64_blk_vany_g8:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v25, v24
+	.word	0x5e0c0cd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v25
+	.word	0x43902357
+	# vslidedown.vi v16, v25, 1
+	.word	0x3f90b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v25, t1
+	.word	0x42036cd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v25, v16, 1
+	.word	0x3b00bcd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v26, v25
+	.word	0x5e0c8d57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v26
+	.word	0x43a02357
+	# vslidedown.vi v16, v26, 1
+	.word	0x3fa0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v26, t1
+	.word	0x42036d57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v26, v16, 1
+	.word	0x3b00bd57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v27, v26
+	.word	0x5e0d0dd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v27
+	.word	0x43b02357
+	# vslidedown.vi v16, v27, 1
+	.word	0x3fb0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v27, t1
+	.word	0x42036dd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v27, v16, 1
+	.word	0x3b00bdd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v28, v27
+	.word	0x5e0d8e57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v28
+	.word	0x43c02357
+	# vslidedown.vi v16, v28, 1
+	.word	0x3fc0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v28, t1
+	.word	0x42036e57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v28, v16, 1
+	.word	0x3b00be57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v29, v28
+	.word	0x5e0e0ed7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v29
+	.word	0x43d02357
+	# vslidedown.vi v16, v29, 1
+	.word	0x3fd0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v29, t1
+	.word	0x42036ed7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v29, v16, 1
+	.word	0x3b00bed7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v30, v29
+	.word	0x5e0e8f57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v30
+	.word	0x43e02357
+	# vslidedown.vi v16, v30, 1
+	.word	0x3fe0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v30, t1
+	.word	0x42036f57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v30, v16, 1
+	.word	0x3b00bf57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v31, v30
+	.word	0x5e0f0fd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v31
+	.word	0x43f02357
+	# vslidedown.vi v16, v31, 1
+	.word	0x3ff0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v31, t1
+	.word	0x42036fd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v31, v16, 1
+	.word	0x3b00bfd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v15, v31
+	.word	0x5e0f87d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+	addi	t0, t0, 16
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+	addi	t0, t0, 16
+	# vle32.v v18, (t0)
+	.word	0x0202e907
+	addi	t0, t0, 16
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+	addi	t0, t0, 16
+	# vle32.v v20, (t0)
+	.word	0x0202ea07
+	addi	t0, t0, 16
+	# vle32.v v21, (t0)
+	.word	0x0202ea87
+	addi	t0, t0, 16
+	# vle32.v v22, (t0)
+	.word	0x0202eb07
+	addi	t0, t0, 16
+	# vle32.v v23, (t0)
+	.word	0x0202eb87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	addi	t0, t0, 16
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	addi	t0, t0, 16
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	addi	t0, t0, 16
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	addi	t0, t0, 16
+	# vle8.v v20, (t0)
+	.word	0x02028a07
+	addi	t0, t0, 16
+	# vle8.v v21, (t0)
+	.word	0x02028a87
+	addi	t0, t0, 16
+	# vle8.v v22, (t0)
+	.word	0x02028b07
+	addi	t0, t0, 16
+	# vle8.v v23, (t0)
+	.word	0x02028b87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vxor.vv v20, v28, v20
+	.word	0x2fca0a57
+	# vxor.vv v21, v29, v21
+	.word	0x2fda8ad7
+	# vxor.vv v22, v30, v22
+	.word	0x2feb0b57
+	# vxor.vv v23, v31, v23
+	.word	0x2ffb8bd7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesz.vs v20, v0
+	.word	0xa603aa77
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesz.vs v22, v0
+	.word	0xa603ab77
+	# vaesz.vs v23, v0
+	.word	0xa603abf7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v18, v1
+	.word	0xa6102977
+	# vaesdm.vs v19, v1
+	.word	0xa61029f7
+	# vaesdm.vs v20, v1
+	.word	0xa6102a77
+	# vaesdm.vs v21, v1
+	.word	0xa6102af7
+	# vaesdm.vs v22, v1
+	.word	0xa6102b77
+	# vaesdm.vs v23, v1
+	.word	0xa6102bf7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v18, v2
+	.word	0xa6202977
+	# vaesdm.vs v19, v2
+	.word	0xa62029f7
+	# vaesdm.vs v20, v2
+	.word	0xa6202a77
+	# vaesdm.vs v21, v2
+	.word	0xa6202af7
+	# vaesdm.vs v22, v2
+	.word	0xa6202b77
+	# vaesdm.vs v23, v2
+	.word	0xa6202bf7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v18, v3
+	.word	0xa6302977
+	# vaesdm.vs v19, v3
+	.word	0xa63029f7
+	# vaesdm.vs v20, v3
+	.word	0xa6302a77
+	# vaesdm.vs v21, v3
+	.word	0xa6302af7
+	# vaesdm.vs v22, v3
+	.word	0xa6302b77
+	# vaesdm.vs v23, v3
+	.word	0xa6302bf7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v18, v4
+	.word	0xa6402977
+	# vaesdm.vs v19, v4
+	.word	0xa64029f7
+	# vaesdm.vs v20, v4
+	.word	0xa6402a77
+	# vaesdm.vs v21, v4
+	.word	0xa6402af7
+	# vaesdm.vs v22, v4
+	.word	0xa6402b77
+	# vaesdm.vs v23, v4
+	.word	0xa6402bf7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v18, v5
+	.word	0xa6502977
+	# vaesdm.vs v19, v5
+	.word	0xa65029f7
+	# vaesdm.vs v20, v5
+	.word	0xa6502a77
+	# vaesdm.vs v21, v5
+	.word	0xa6502af7
+	# vaesdm.vs v22, v5
+	.word	0xa6502b77
+	# vaesdm.vs v23, v5
+	.word	0xa6502bf7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v18, v6
+	.word	0xa6602977
+	# vaesdm.vs v19, v6
+	.word	0xa66029f7
+	# vaesdm.vs v20, v6
+	.word	0xa6602a77
+	# vaesdm.vs v21, v6
+	.word	0xa6602af7
+	# vaesdm.vs v22, v6
+	.word	0xa6602b77
+	# vaesdm.vs v23, v6
+	.word	0xa6602bf7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v18, v7
+	.word	0xa6702977
+	# vaesdm.vs v19, v7
+	.word	0xa67029f7
+	# vaesdm.vs v20, v7
+	.word	0xa6702a77
+	# vaesdm.vs v21, v7
+	.word	0xa6702af7
+	# vaesdm.vs v22, v7
+	.word	0xa6702b77
+	# vaesdm.vs v23, v7
+	.word	0xa6702bf7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v18, v8
+	.word	0xa6802977
+	# vaesdm.vs v19, v8
+	.word	0xa68029f7
+	# vaesdm.vs v20, v8
+	.word	0xa6802a77
+	# vaesdm.vs v21, v8
+	.word	0xa6802af7
+	# vaesdm.vs v22, v8
+	.word	0xa6802b77
+	# vaesdm.vs v23, v8
+	.word	0xa6802bf7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	# vaesdm.vs v18, v9
+	.word	0xa6902977
+	# vaesdm.vs v19, v9
+	.word	0xa69029f7
+	# vaesdm.vs v20, v9
+	.word	0xa6902a77
+	# vaesdm.vs v21, v9
+	.word	0xa6902af7
+	# vaesdm.vs v22, v9
+	.word	0xa6902b77
+	# vaesdm.vs v23, v9
+	.word	0xa6902bf7
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v18, v10
+	.word	0xa6a02977
+	# vaesdm.vs v19, v10
+	.word	0xa6a029f7
+	# vaesdm.vs v20, v10
+	.word	0xa6a02a77
+	# vaesdm.vs v21, v10
+	.word	0xa6a02af7
+	# vaesdm.vs v22, v10
+	.word	0xa6a02b77
+	# vaesdm.vs v23, v10
+	.word	0xa6a02bf7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	# vaesdm.vs v18, v11
+	.word	0xa6b02977
+	# vaesdm.vs v19, v11
+	.word	0xa6b029f7
+	# vaesdm.vs v20, v11
+	.word	0xa6b02a77
+	# vaesdm.vs v21, v11
+	.word	0xa6b02af7
+	# vaesdm.vs v22, v11
+	.word	0xa6b02b77
+	# vaesdm.vs v23, v11
+	.word	0xa6b02bf7
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v18, v12
+	.word	0xa6c02977
+	# vaesdm.vs v19, v12
+	.word	0xa6c029f7
+	# vaesdm.vs v20, v12
+	.word	0xa6c02a77
+	# vaesdm.vs v21, v12
+	.word	0xa6c02af7
+	# vaesdm.vs v22, v12
+	.word	0xa6c02b77
+	# vaesdm.vs v23, v12
+	.word	0xa6c02bf7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+	# vaesdm.vs v18, v13
+	.word	0xa6d02977
+	# vaesdm.vs v19, v13
+	.word	0xa6d029f7
+	# vaesdm.vs v20, v13
+	.word	0xa6d02a77
+	# vaesdm.vs v21, v13
+	.word	0xa6d02af7
+	# vaesdm.vs v22, v13
+	.word	0xa6d02b77
+	# vaesdm.vs v23, v13
+	.word	0xa6d02bf7
+L_AES_XTS_decrypt_RISCV64_blk_vany_g8_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vaesdf.vs v18, v14
+	.word	0xa6e0a977
+	# vaesdf.vs v19, v14
+	.word	0xa6e0a9f7
+	# vaesdf.vs v20, v14
+	.word	0xa6e0aa77
+	# vaesdf.vs v21, v14
+	.word	0xa6e0aaf7
+	# vaesdf.vs v22, v14
+	.word	0xa6e0ab77
+	# vaesdf.vs v23, v14
+	.word	0xa6e0abf7
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vxor.vv v20, v28, v20
+	.word	0x2fca0a57
+	# vxor.vv v21, v29, v21
+	.word	0x2fda8ad7
+	# vxor.vv v22, v30, v22
+	.word	0x2feb0b57
+	# vxor.vv v23, v31, v23
+	.word	0x2ffb8bd7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	addi	t0, t0, 16
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	addi	t0, t0, 16
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	addi	t0, t0, 16
+	# vse8.v v19, (t0)
+	.word	0x020289a7
+	addi	t0, t0, 16
+	# vse8.v v20, (t0)
+	.word	0x02028a27
+	addi	t0, t0, 16
+	# vse8.v v21, (t0)
+	.word	0x02028aa7
+	addi	t0, t0, 16
+	# vse8.v v22, (t0)
+	.word	0x02028b27
+	addi	t0, t0, 16
+	# vse8.v v23, (t0)
+	.word	0x02028ba7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 128
+	addi	a1, a1, 128
+	addi	t5, t5, -1
+	bnez	t5, L_AES_XTS_decrypt_RISCV64_blk_vany_g8
+L_AES_XTS_decrypt_RISCV64_blk_vany_after8:
+	andi	t5, t6, 4
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_vany_after4
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v25, v24
+	.word	0x5e0c0cd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v25
+	.word	0x43902357
+	# vslidedown.vi v16, v25, 1
+	.word	0x3f90b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v25, t1
+	.word	0x42036cd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v25, v16, 1
+	.word	0x3b00bcd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v26, v25
+	.word	0x5e0c8d57
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v26
+	.word	0x43a02357
+	# vslidedown.vi v16, v26, 1
+	.word	0x3fa0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v26, t1
+	.word	0x42036d57
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v26, v16, 1
+	.word	0x3b00bd57
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v27, v26
+	.word	0x5e0d0dd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v27
+	.word	0x43b02357
+	# vslidedown.vi v16, v27, 1
+	.word	0x3fb0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v27, t1
+	.word	0x42036dd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v27, v16, 1
+	.word	0x3b00bdd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v15, v27
+	.word	0x5e0d87d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+	addi	t0, t0, 16
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+	addi	t0, t0, 16
+	# vle32.v v18, (t0)
+	.word	0x0202e907
+	addi	t0, t0, 16
+	# vle32.v v19, (t0)
+	.word	0x0202e987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	addi	t0, t0, 16
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	addi	t0, t0, 16
+	# vle8.v v18, (t0)
+	.word	0x02028907
+	addi	t0, t0, 16
+	# vle8.v v19, (t0)
+	.word	0x02028987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v18, v1
+	.word	0xa6102977
+	# vaesdm.vs v19, v1
+	.word	0xa61029f7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v18, v2
+	.word	0xa6202977
+	# vaesdm.vs v19, v2
+	.word	0xa62029f7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v18, v3
+	.word	0xa6302977
+	# vaesdm.vs v19, v3
+	.word	0xa63029f7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v18, v4
+	.word	0xa6402977
+	# vaesdm.vs v19, v4
+	.word	0xa64029f7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v18, v5
+	.word	0xa6502977
+	# vaesdm.vs v19, v5
+	.word	0xa65029f7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v18, v6
+	.word	0xa6602977
+	# vaesdm.vs v19, v6
+	.word	0xa66029f7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v18, v7
+	.word	0xa6702977
+	# vaesdm.vs v19, v7
+	.word	0xa67029f7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v18, v8
+	.word	0xa6802977
+	# vaesdm.vs v19, v8
+	.word	0xa68029f7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	# vaesdm.vs v18, v9
+	.word	0xa6902977
+	# vaesdm.vs v19, v9
+	.word	0xa69029f7
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v18, v10
+	.word	0xa6a02977
+	# vaesdm.vs v19, v10
+	.word	0xa6a029f7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	# vaesdm.vs v18, v11
+	.word	0xa6b02977
+	# vaesdm.vs v19, v11
+	.word	0xa6b029f7
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v18, v12
+	.word	0xa6c02977
+	# vaesdm.vs v19, v12
+	.word	0xa6c029f7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+	# vaesdm.vs v18, v13
+	.word	0xa6d02977
+	# vaesdm.vs v19, v13
+	.word	0xa6d029f7
+L_AES_XTS_decrypt_RISCV64_blk_vany_g4_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vaesdf.vs v18, v14
+	.word	0xa6e0a977
+	# vaesdf.vs v19, v14
+	.word	0xa6e0a9f7
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	addi	t0, t0, 16
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	addi	t0, t0, 16
+	# vse8.v v18, (t0)
+	.word	0x02028927
+	addi	t0, t0, 16
+	# vse8.v v19, (t0)
+	.word	0x020289a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 64
+	addi	a1, a1, 64
+L_AES_XTS_decrypt_RISCV64_blk_vany_after4:
+	andi	t5, t6, 2
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_vany_after2
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v25, v24
+	.word	0x5e0c0cd7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v25
+	.word	0x43902357
+	# vslidedown.vi v16, v25, 1
+	.word	0x3f90b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v25, t1
+	.word	0x42036cd7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v25, v16, 1
+	.word	0x3b00bcd7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v15, v25
+	.word	0x5e0c87d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+	addi	t0, t0, 16
+	# vle32.v v17, (t0)
+	.word	0x0202e887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	addi	t0, t0, 16
+	# vle8.v v17, (t0)
+	.word	0x02028887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+L_AES_XTS_decrypt_RISCV64_blk_vany_g2_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	addi	t0, t0, 16
+	# vse8.v v17, (t0)
+	.word	0x020288a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 32
+	addi	a1, a1, 32
+L_AES_XTS_decrypt_RISCV64_blk_vany_after2:
+	andi	t5, t6, 1
+	beqz	t5, L_AES_XTS_decrypt_RISCV64_blk_vany_lend
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v24, v15
+	.word	0x5e078c57
+	# vmv.v.v v15, v24
+	.word	0x5e0c07d7
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.x.s t1, v15
+	.word	0x42f02357
+	# vslidedown.vi v16, v15, 1
+	.word	0x3ef0b857
+	# vmv.x.s t2, v16
+	.word	0x430023d7
+	srli	t3, t2, 63
+	slli	t2, t2, 1
+	srli	t4, t1, 63
+	or	t2, t2, t4
+	slli	t1, t1, 1
+	li	t4, 135
+	neg	t3, t3
+	and	t4, t4, t3
+	xor	t1, t1, t4
+	# vmv.s.x v15, t1
+	.word	0x420367d7
+	# vmv.s.x v16, t2
+	.word	0x4203e857
+	# vslideup.vi v15, v16, 1
+	.word	0x3b00b7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	li	t4, 11
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g1_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	li	t4, 13
+	ble	a7, t4, L_AES_XTS_decrypt_RISCV64_blk_vany_g1_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+L_AES_XTS_decrypt_RISCV64_blk_vany_g1_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	a0, a0, 16
+	addi	a1, a1, 16
+L_AES_XTS_decrypt_RISCV64_blk_vany_lend:
+L_AES_XTS_decrypt_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_XTS_decrypt_RISCV64_blocks_done:
 	beqz	a2, L_AES_XTS_decrypt_RISCV64_done
 	# vsetivli zero, 4, e32, m1, ta, ma
@@ -4329,10 +11029,19 @@ L_AES_XTS_decrypt_RISCV64_blocks_done:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	mv	t0, a0
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	a0, a0, 16
-	# vxor.vv v16, v16, v15
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -4369,11 +11078,15 @@ L_AES_XTS_decrypt_RISCV64_blocks_done:
 L_AES_XTS_decrypt_RISCV64_cts1_aes_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
-	# vxor.vv v16, v16, v15
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
 	mv	t0, a6
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	a1, a1, 16
 	mv	t1, a2
 L_AES_XTS_decrypt_RISCV64_byte:
@@ -4390,9 +11103,18 @@ L_AES_XTS_decrypt_RISCV64_byte:
 	addi	a1, a1, -16
 	sub	a6, a6, a2
 	mv	t0, a6
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
-	# vxor.vv v16, v16, v18
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v18, v16
 	.word	0x2f280857
 	# vaesz.vs v16, v0
 	.word	0xa603a877
@@ -4429,11 +11151,15 @@ L_AES_XTS_decrypt_RISCV64_byte:
 L_AES_XTS_decrypt_RISCV64_cts2_aes_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
-	# vxor.vv v16, v16, v18
+	# vxor.vv v16, v18, v16
 	.word	0x2f280857
 	mv	t0, a1
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_XTS_decrypt_RISCV64_done:
 	ret
 	.size	AES_XTS_decrypt_RISCV64,.-AES_XTS_decrypt_RISCV64
@@ -4448,29 +11174,65 @@ L_AES_XTS_decrypt_RISCV64_done:
 AES_encrypt_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_encrypt_RISCV64_keys_vstart
 	mv	t0, a2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a3, t4, L_AES_encrypt_RISCV64_loaded
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a3, t4, L_AES_encrypt_RISCV64_loaded
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_encrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_encrypt_RISCV64_keys_v128_loaded:
 	addi	t0, a2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v15, (t0)
 	.word	0x0282e787
+#else
+	# vl1re8.v v15, (t0)
+	.word	0x02828787
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v15, v0
 	.word	0xa603a7f7
 	# vaesem.vs v15, v1
@@ -4492,23 +11254,207 @@ L_AES_encrypt_RISCV64_loaded:
 	# vaesem.vs v15, v9
 	.word	0xa69127f7
 	li	t4, 11
-	ble	a3, t4, L_AES_encrypt_RISCV64_last
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_v128_last
 	# vaesem.vs v15, v10
 	.word	0xa6a127f7
 	# vaesem.vs v15, v11
 	.word	0xa6b127f7
 	li	t4, 13
-	ble	a3, t4, L_AES_encrypt_RISCV64_last
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_v128_last
 	# vaesem.vs v15, v12
 	.word	0xa6c127f7
 	# vaesem.vs v15, v13
 	.word	0xa6d127f7
-L_AES_encrypt_RISCV64_last:
+L_AES_encrypt_RISCV64_keys_v128_last:
 	# vaesef.vs v15, v14
 	.word	0xa6e1a7f7
 	mv	t0, a1
 	# vs1r.v v15, (t0)
 	.word	0x028287a7
+	j	L_AES_encrypt_RISCV64_keys_vdone
+L_AES_encrypt_RISCV64_keys_vstart:
+	mv	t0, a2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_encrypt_RISCV64_keys_vany_loaded:
+	addi	t0, a2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v15, (t0)
+	.word	0x0202e787
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v15, (t0)
+	.word	0x02028787
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v15, v0
+	.word	0xa603a7f7
+	# vaesem.vs v15, v1
+	.word	0xa61127f7
+	# vaesem.vs v15, v2
+	.word	0xa62127f7
+	# vaesem.vs v15, v3
+	.word	0xa63127f7
+	# vaesem.vs v15, v4
+	.word	0xa64127f7
+	# vaesem.vs v15, v5
+	.word	0xa65127f7
+	# vaesem.vs v15, v6
+	.word	0xa66127f7
+	# vaesem.vs v15, v7
+	.word	0xa67127f7
+	# vaesem.vs v15, v8
+	.word	0xa68127f7
+	# vaesem.vs v15, v9
+	.word	0xa69127f7
+	li	t4, 11
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_vany_last
+	# vaesem.vs v15, v10
+	.word	0xa6a127f7
+	# vaesem.vs v15, v11
+	.word	0xa6b127f7
+	li	t4, 13
+	ble	a3, t4, L_AES_encrypt_RISCV64_keys_vany_last
+	# vaesem.vs v15, v12
+	.word	0xa6c127f7
+	# vaesem.vs v15, v13
+	.word	0xa6d127f7
+L_AES_encrypt_RISCV64_keys_vany_last:
+	# vaesef.vs v15, v14
+	.word	0xa6e1a7f7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v15, (t0)
+	.word	0x020287a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_encrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_encrypt_RISCV64,.-AES_encrypt_RISCV64
 #ifdef HAVE_AES_DECRYPT
@@ -4520,29 +11466,65 @@ L_AES_encrypt_RISCV64_last:
 AES_decrypt_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_decrypt_RISCV64_keys_vstart
 	mv	t0, a2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a3, t4, L_AES_decrypt_RISCV64_loaded
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a3, t4, L_AES_decrypt_RISCV64_loaded
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_decrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_decrypt_RISCV64_keys_v128_loaded:
 	addi	t0, a2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v15, (t0)
 	.word	0x0282e787
+#else
+	# vl1re8.v v15, (t0)
+	.word	0x02828787
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v15, v0
 	.word	0xa603a7f7
 	# vaesdm.vs v15, v1
@@ -4564,23 +11546,207 @@ L_AES_decrypt_RISCV64_loaded:
 	# vaesdm.vs v15, v9
 	.word	0xa69027f7
 	li	t4, 11
-	ble	a3, t4, L_AES_decrypt_RISCV64_last
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_v128_last
 	# vaesdm.vs v15, v10
 	.word	0xa6a027f7
 	# vaesdm.vs v15, v11
 	.word	0xa6b027f7
 	li	t4, 13
-	ble	a3, t4, L_AES_decrypt_RISCV64_last
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_v128_last
 	# vaesdm.vs v15, v12
 	.word	0xa6c027f7
 	# vaesdm.vs v15, v13
 	.word	0xa6d027f7
-L_AES_decrypt_RISCV64_last:
+L_AES_decrypt_RISCV64_keys_v128_last:
 	# vaesdf.vs v15, v14
 	.word	0xa6e0a7f7
 	mv	t0, a1
 	# vs1r.v v15, (t0)
 	.word	0x028287a7
+	j	L_AES_decrypt_RISCV64_keys_vdone
+L_AES_decrypt_RISCV64_keys_vstart:
+	mv	t0, a2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_decrypt_RISCV64_keys_vany_loaded:
+	addi	t0, a2, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	mv	t0, a0
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v15, (t0)
+	.word	0x0202e787
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v15, (t0)
+	.word	0x02028787
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v15, v0
+	.word	0xa603a7f7
+	# vaesdm.vs v15, v1
+	.word	0xa61027f7
+	# vaesdm.vs v15, v2
+	.word	0xa62027f7
+	# vaesdm.vs v15, v3
+	.word	0xa63027f7
+	# vaesdm.vs v15, v4
+	.word	0xa64027f7
+	# vaesdm.vs v15, v5
+	.word	0xa65027f7
+	# vaesdm.vs v15, v6
+	.word	0xa66027f7
+	# vaesdm.vs v15, v7
+	.word	0xa67027f7
+	# vaesdm.vs v15, v8
+	.word	0xa68027f7
+	# vaesdm.vs v15, v9
+	.word	0xa69027f7
+	li	t4, 11
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_vany_last
+	# vaesdm.vs v15, v10
+	.word	0xa6a027f7
+	# vaesdm.vs v15, v11
+	.word	0xa6b027f7
+	li	t4, 13
+	ble	a3, t4, L_AES_decrypt_RISCV64_keys_vany_last
+	# vaesdm.vs v15, v12
+	.word	0xa6c027f7
+	# vaesdm.vs v15, v13
+	.word	0xa6d027f7
+L_AES_decrypt_RISCV64_keys_vany_last:
+	# vaesdf.vs v15, v14
+	.word	0xa6e0a7f7
+	mv	t0, a1
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v15, (t0)
+	.word	0x020287a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_decrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_decrypt_RISCV64,.-AES_decrypt_RISCV64
 #endif /* HAVE_AES_DECRYPT */
@@ -4594,38 +11760,210 @@ L_AES_decrypt_RISCV64_last:
 AES_encrypt_blocks_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_encrypt_blocks_RISCV64_keys_vstart
 	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_loaded
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_loaded
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_encrypt_blocks_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_encrypt_blocks_RISCV64_keys_v128_loaded:
 	addi	t0, a3, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_encrypt_blocks_RISCV64_keys_vdone
+L_AES_encrypt_blocks_RISCV64_keys_vstart:
+	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_encrypt_blocks_RISCV64_keys_vany_loaded:
+	addi	t0, a3, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_encrypt_blocks_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	srliw	t3, a2, 4
 	mv	t1, a0
 	mv	t2, a1
-	# m8 main loop: 8 blocks per pass via an LMUL=8 register group.
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_encrypt_blocks_RISCV64_vstart
+	# 8 blocks per pass.
 	srli	t5, t3, 3
-	beqz	t5, L_AES_encrypt_blocks_RISCV64_after8
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_v128_after8
 	li	t4, 32
 	# vsetvli zero, t4, e32, m8, ta, ma
 	.word	0x0d3ef057
-L_AES_encrypt_blocks_RISCV64_g8:
+L_AES_encrypt_blocks_RISCV64_v128_g8:
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v16, (t1)
 	.word	0xe2836807
+#else
+	# vl8re8.v v16, (t1)
+	.word	0xe2830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesem.vs v16, v1
@@ -4647,18 +11985,18 @@ L_AES_encrypt_blocks_RISCV64_g8:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g8_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g8_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g8_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g8_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_encrypt_blocks_RISCV64_g8_last:
+L_AES_encrypt_blocks_RISCV64_v128_g8_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
 	# vs8r.v v16, (t2)
@@ -4666,16 +12004,21 @@ L_AES_encrypt_blocks_RISCV64_g8_last:
 	addi	t1, t1, 128
 	addi	t2, t2, 128
 	addi	t5, t5, -1
-	bnez	t5, L_AES_encrypt_blocks_RISCV64_g8
-L_AES_encrypt_blocks_RISCV64_after8:
+	bnez	t5, L_AES_encrypt_blocks_RISCV64_v128_g8
+L_AES_encrypt_blocks_RISCV64_v128_after8:
 	andi	t6, t3, 7
-	# Binary remainder: one m4, then m2, then m1 as the bits require.
+	# Binary remainder: one 4, then 2, then 1 block as the bits require.
 	andi	t5, t6, 4
-	beqz	t5, L_AES_encrypt_blocks_RISCV64_after4
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_v128_after4
 	# vsetivli zero, 16, e32, m4, ta, ma
 	.word	0xcd287057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v16, (t1)
 	.word	0x62836807
+#else
+	# vl4re8.v v16, (t1)
+	.word	0x62830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesem.vs v16, v1
@@ -4697,31 +12040,36 @@ L_AES_encrypt_blocks_RISCV64_after8:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g4_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g4_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g4_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g4_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_encrypt_blocks_RISCV64_g4_last:
+L_AES_encrypt_blocks_RISCV64_v128_g4_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
 	# vs4r.v v16, (t2)
 	.word	0x62838827
 	addi	t1, t1, 64
 	addi	t2, t2, 64
-L_AES_encrypt_blocks_RISCV64_after4:
+L_AES_encrypt_blocks_RISCV64_v128_after4:
 	andi	t5, t6, 2
-	beqz	t5, L_AES_encrypt_blocks_RISCV64_after2
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_v128_after2
 	# vsetivli zero, 8, e32, m2, ta, ma
 	.word	0xcd147057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v16, (t1)
 	.word	0x22836807
+#else
+	# vl2re8.v v16, (t1)
+	.word	0x22830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesem.vs v16, v1
@@ -4743,31 +12091,36 @@ L_AES_encrypt_blocks_RISCV64_after4:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g2_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g2_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g2_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g2_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_encrypt_blocks_RISCV64_g2_last:
+L_AES_encrypt_blocks_RISCV64_v128_g2_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
 	# vs2r.v v16, (t2)
 	.word	0x22838827
 	addi	t1, t1, 32
 	addi	t2, t2, 32
-L_AES_encrypt_blocks_RISCV64_after2:
+L_AES_encrypt_blocks_RISCV64_v128_after2:
 	andi	t5, t6, 1
-	beqz	t5, L_AES_encrypt_blocks_RISCV64_done
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_v128_after1
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v16, (t1)
 	.word	0x02836807
+#else
+	# vl1re8.v v16, (t1)
+	.word	0x02830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesem.vs v16, v1
@@ -4789,23 +12142,689 @@ L_AES_encrypt_blocks_RISCV64_after2:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g1_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g1_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_g1_last
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_v128_g1_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_encrypt_blocks_RISCV64_g1_last:
+L_AES_encrypt_blocks_RISCV64_v128_g1_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
 	# vs1r.v v16, (t2)
 	.word	0x02838827
-L_AES_encrypt_blocks_RISCV64_done:
+L_AES_encrypt_blocks_RISCV64_v128_after1:
+	j	L_AES_encrypt_blocks_RISCV64_vdone
+L_AES_encrypt_blocks_RISCV64_vstart:
+	# 8 blocks per pass.
+	srli	t5, t3, 3
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_vany_after8
+L_AES_encrypt_blocks_RISCV64_vany_g8:
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+	addi	t1, t1, 16
+	# vle32.v v18, (t1)
+	.word	0x02036907
+	addi	t1, t1, 16
+	# vle32.v v19, (t1)
+	.word	0x02036987
+	addi	t1, t1, 16
+	# vle32.v v20, (t1)
+	.word	0x02036a07
+	addi	t1, t1, 16
+	# vle32.v v21, (t1)
+	.word	0x02036a87
+	addi	t1, t1, 16
+	# vle32.v v22, (t1)
+	.word	0x02036b07
+	addi	t1, t1, 16
+	# vle32.v v23, (t1)
+	.word	0x02036b87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	addi	t1, t1, 16
+	# vle8.v v18, (t1)
+	.word	0x02030907
+	addi	t1, t1, 16
+	# vle8.v v19, (t1)
+	.word	0x02030987
+	addi	t1, t1, 16
+	# vle8.v v20, (t1)
+	.word	0x02030a07
+	addi	t1, t1, 16
+	# vle8.v v21, (t1)
+	.word	0x02030a87
+	addi	t1, t1, 16
+	# vle8.v v22, (t1)
+	.word	0x02030b07
+	addi	t1, t1, 16
+	# vle8.v v23, (t1)
+	.word	0x02030b87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesz.vs v20, v0
+	.word	0xa603aa77
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesz.vs v22, v0
+	.word	0xa603ab77
+	# vaesz.vs v23, v0
+	.word	0xa603abf7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v18, v1
+	.word	0xa6112977
+	# vaesem.vs v19, v1
+	.word	0xa61129f7
+	# vaesem.vs v20, v1
+	.word	0xa6112a77
+	# vaesem.vs v21, v1
+	.word	0xa6112af7
+	# vaesem.vs v22, v1
+	.word	0xa6112b77
+	# vaesem.vs v23, v1
+	.word	0xa6112bf7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v18, v2
+	.word	0xa6212977
+	# vaesem.vs v19, v2
+	.word	0xa62129f7
+	# vaesem.vs v20, v2
+	.word	0xa6212a77
+	# vaesem.vs v21, v2
+	.word	0xa6212af7
+	# vaesem.vs v22, v2
+	.word	0xa6212b77
+	# vaesem.vs v23, v2
+	.word	0xa6212bf7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v18, v3
+	.word	0xa6312977
+	# vaesem.vs v19, v3
+	.word	0xa63129f7
+	# vaesem.vs v20, v3
+	.word	0xa6312a77
+	# vaesem.vs v21, v3
+	.word	0xa6312af7
+	# vaesem.vs v22, v3
+	.word	0xa6312b77
+	# vaesem.vs v23, v3
+	.word	0xa6312bf7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v18, v4
+	.word	0xa6412977
+	# vaesem.vs v19, v4
+	.word	0xa64129f7
+	# vaesem.vs v20, v4
+	.word	0xa6412a77
+	# vaesem.vs v21, v4
+	.word	0xa6412af7
+	# vaesem.vs v22, v4
+	.word	0xa6412b77
+	# vaesem.vs v23, v4
+	.word	0xa6412bf7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v18, v5
+	.word	0xa6512977
+	# vaesem.vs v19, v5
+	.word	0xa65129f7
+	# vaesem.vs v20, v5
+	.word	0xa6512a77
+	# vaesem.vs v21, v5
+	.word	0xa6512af7
+	# vaesem.vs v22, v5
+	.word	0xa6512b77
+	# vaesem.vs v23, v5
+	.word	0xa6512bf7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v18, v6
+	.word	0xa6612977
+	# vaesem.vs v19, v6
+	.word	0xa66129f7
+	# vaesem.vs v20, v6
+	.word	0xa6612a77
+	# vaesem.vs v21, v6
+	.word	0xa6612af7
+	# vaesem.vs v22, v6
+	.word	0xa6612b77
+	# vaesem.vs v23, v6
+	.word	0xa6612bf7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v18, v7
+	.word	0xa6712977
+	# vaesem.vs v19, v7
+	.word	0xa67129f7
+	# vaesem.vs v20, v7
+	.word	0xa6712a77
+	# vaesem.vs v21, v7
+	.word	0xa6712af7
+	# vaesem.vs v22, v7
+	.word	0xa6712b77
+	# vaesem.vs v23, v7
+	.word	0xa6712bf7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v18, v8
+	.word	0xa6812977
+	# vaesem.vs v19, v8
+	.word	0xa68129f7
+	# vaesem.vs v20, v8
+	.word	0xa6812a77
+	# vaesem.vs v21, v8
+	.word	0xa6812af7
+	# vaesem.vs v22, v8
+	.word	0xa6812b77
+	# vaesem.vs v23, v8
+	.word	0xa6812bf7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	# vaesem.vs v18, v9
+	.word	0xa6912977
+	# vaesem.vs v19, v9
+	.word	0xa69129f7
+	# vaesem.vs v20, v9
+	.word	0xa6912a77
+	# vaesem.vs v21, v9
+	.word	0xa6912af7
+	# vaesem.vs v22, v9
+	.word	0xa6912b77
+	# vaesem.vs v23, v9
+	.word	0xa6912bf7
+	li	t4, 11
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g8_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v18, v10
+	.word	0xa6a12977
+	# vaesem.vs v19, v10
+	.word	0xa6a129f7
+	# vaesem.vs v20, v10
+	.word	0xa6a12a77
+	# vaesem.vs v21, v10
+	.word	0xa6a12af7
+	# vaesem.vs v22, v10
+	.word	0xa6a12b77
+	# vaesem.vs v23, v10
+	.word	0xa6a12bf7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	# vaesem.vs v18, v11
+	.word	0xa6b12977
+	# vaesem.vs v19, v11
+	.word	0xa6b129f7
+	# vaesem.vs v20, v11
+	.word	0xa6b12a77
+	# vaesem.vs v21, v11
+	.word	0xa6b12af7
+	# vaesem.vs v22, v11
+	.word	0xa6b12b77
+	# vaesem.vs v23, v11
+	.word	0xa6b12bf7
+	li	t4, 13
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g8_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v18, v12
+	.word	0xa6c12977
+	# vaesem.vs v19, v12
+	.word	0xa6c129f7
+	# vaesem.vs v20, v12
+	.word	0xa6c12a77
+	# vaesem.vs v21, v12
+	.word	0xa6c12af7
+	# vaesem.vs v22, v12
+	.word	0xa6c12b77
+	# vaesem.vs v23, v12
+	.word	0xa6c12bf7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+	# vaesem.vs v18, v13
+	.word	0xa6d12977
+	# vaesem.vs v19, v13
+	.word	0xa6d129f7
+	# vaesem.vs v20, v13
+	.word	0xa6d12a77
+	# vaesem.vs v21, v13
+	.word	0xa6d12af7
+	# vaesem.vs v22, v13
+	.word	0xa6d12b77
+	# vaesem.vs v23, v13
+	.word	0xa6d12bf7
+L_AES_encrypt_blocks_RISCV64_vany_g8_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vaesef.vs v18, v14
+	.word	0xa6e1a977
+	# vaesef.vs v19, v14
+	.word	0xa6e1a9f7
+	# vaesef.vs v20, v14
+	.word	0xa6e1aa77
+	# vaesef.vs v21, v14
+	.word	0xa6e1aaf7
+	# vaesef.vs v22, v14
+	.word	0xa6e1ab77
+	# vaesef.vs v23, v14
+	.word	0xa6e1abf7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	addi	t2, t2, 16
+	# vse8.v v20, (t2)
+	.word	0x02038a27
+	addi	t2, t2, 16
+	# vse8.v v21, (t2)
+	.word	0x02038aa7
+	addi	t2, t2, 16
+	# vse8.v v22, (t2)
+	.word	0x02038b27
+	addi	t2, t2, 16
+	# vse8.v v23, (t2)
+	.word	0x02038ba7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+	addi	t5, t5, -1
+	bnez	t5, L_AES_encrypt_blocks_RISCV64_vany_g8
+L_AES_encrypt_blocks_RISCV64_vany_after8:
+	andi	t6, t3, 7
+	# Binary remainder: one 4, then 2, then 1 block as the bits require.
+	andi	t5, t6, 4
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_vany_after4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+	addi	t1, t1, 16
+	# vle32.v v18, (t1)
+	.word	0x02036907
+	addi	t1, t1, 16
+	# vle32.v v19, (t1)
+	.word	0x02036987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	addi	t1, t1, 16
+	# vle8.v v18, (t1)
+	.word	0x02030907
+	addi	t1, t1, 16
+	# vle8.v v19, (t1)
+	.word	0x02030987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v18, v1
+	.word	0xa6112977
+	# vaesem.vs v19, v1
+	.word	0xa61129f7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v18, v2
+	.word	0xa6212977
+	# vaesem.vs v19, v2
+	.word	0xa62129f7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v18, v3
+	.word	0xa6312977
+	# vaesem.vs v19, v3
+	.word	0xa63129f7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v18, v4
+	.word	0xa6412977
+	# vaesem.vs v19, v4
+	.word	0xa64129f7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v18, v5
+	.word	0xa6512977
+	# vaesem.vs v19, v5
+	.word	0xa65129f7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v18, v6
+	.word	0xa6612977
+	# vaesem.vs v19, v6
+	.word	0xa66129f7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v18, v7
+	.word	0xa6712977
+	# vaesem.vs v19, v7
+	.word	0xa67129f7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v18, v8
+	.word	0xa6812977
+	# vaesem.vs v19, v8
+	.word	0xa68129f7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	# vaesem.vs v18, v9
+	.word	0xa6912977
+	# vaesem.vs v19, v9
+	.word	0xa69129f7
+	li	t4, 11
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g4_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v18, v10
+	.word	0xa6a12977
+	# vaesem.vs v19, v10
+	.word	0xa6a129f7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	# vaesem.vs v18, v11
+	.word	0xa6b12977
+	# vaesem.vs v19, v11
+	.word	0xa6b129f7
+	li	t4, 13
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g4_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v18, v12
+	.word	0xa6c12977
+	# vaesem.vs v19, v12
+	.word	0xa6c129f7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+	# vaesem.vs v18, v13
+	.word	0xa6d12977
+	# vaesem.vs v19, v13
+	.word	0xa6d129f7
+L_AES_encrypt_blocks_RISCV64_vany_g4_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vaesef.vs v18, v14
+	.word	0xa6e1a977
+	# vaesef.vs v19, v14
+	.word	0xa6e1a9f7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_encrypt_blocks_RISCV64_vany_after4:
+	andi	t5, t6, 2
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_vany_after2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	li	t4, 11
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g2_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	li	t4, 13
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g2_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+L_AES_encrypt_blocks_RISCV64_vany_g2_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_encrypt_blocks_RISCV64_vany_after2:
+	andi	t5, t6, 1
+	beqz	t5, L_AES_encrypt_blocks_RISCV64_vany_after1
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	li	t4, 11
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g1_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	li	t4, 13
+	ble	a4, t4, L_AES_encrypt_blocks_RISCV64_vany_g1_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+L_AES_encrypt_blocks_RISCV64_vany_g1_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_encrypt_blocks_RISCV64_vany_after1:
+L_AES_encrypt_blocks_RISCV64_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_encrypt_blocks_RISCV64,.-AES_encrypt_blocks_RISCV64
 #ifdef HAVE_AES_DECRYPT
@@ -4817,38 +12836,210 @@ L_AES_encrypt_blocks_RISCV64_done:
 AES_decrypt_blocks_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_decrypt_blocks_RISCV64_keys_vstart
 	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_loaded
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_loaded
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_decrypt_blocks_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_decrypt_blocks_RISCV64_keys_v128_loaded:
 	addi	t0, a3, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_decrypt_blocks_RISCV64_keys_vdone
+L_AES_decrypt_blocks_RISCV64_keys_vstart:
+	mv	t0, a3
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_decrypt_blocks_RISCV64_keys_vany_loaded:
+	addi	t0, a3, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_decrypt_blocks_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	srliw	t3, a2, 4
 	mv	t1, a0
 	mv	t2, a1
-	# m8 main loop: 8 blocks per pass via an LMUL=8 register group.
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_decrypt_blocks_RISCV64_vstart
+	# 8 blocks per pass.
 	srli	t5, t3, 3
-	beqz	t5, L_AES_decrypt_blocks_RISCV64_after8
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_v128_after8
 	li	t4, 32
 	# vsetvli zero, t4, e32, m8, ta, ma
 	.word	0x0d3ef057
-L_AES_decrypt_blocks_RISCV64_g8:
+L_AES_decrypt_blocks_RISCV64_v128_g8:
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v16, (t1)
 	.word	0xe2836807
+#else
+	# vl8re8.v v16, (t1)
+	.word	0xe2830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesdm.vs v16, v1
@@ -4870,18 +13061,18 @@ L_AES_decrypt_blocks_RISCV64_g8:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g8_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g8_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g8_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g8_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_decrypt_blocks_RISCV64_g8_last:
+L_AES_decrypt_blocks_RISCV64_v128_g8_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vs8r.v v16, (t2)
@@ -4889,16 +13080,21 @@ L_AES_decrypt_blocks_RISCV64_g8_last:
 	addi	t1, t1, 128
 	addi	t2, t2, 128
 	addi	t5, t5, -1
-	bnez	t5, L_AES_decrypt_blocks_RISCV64_g8
-L_AES_decrypt_blocks_RISCV64_after8:
+	bnez	t5, L_AES_decrypt_blocks_RISCV64_v128_g8
+L_AES_decrypt_blocks_RISCV64_v128_after8:
 	andi	t6, t3, 7
-	# Binary remainder: one m4, then m2, then m1 as the bits require.
+	# Binary remainder: one 4, then 2, then 1 block as the bits require.
 	andi	t5, t6, 4
-	beqz	t5, L_AES_decrypt_blocks_RISCV64_after4
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_v128_after4
 	# vsetivli zero, 16, e32, m4, ta, ma
 	.word	0xcd287057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v16, (t1)
 	.word	0x62836807
+#else
+	# vl4re8.v v16, (t1)
+	.word	0x62830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesdm.vs v16, v1
@@ -4920,31 +13116,36 @@ L_AES_decrypt_blocks_RISCV64_after8:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g4_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g4_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g4_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g4_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_decrypt_blocks_RISCV64_g4_last:
+L_AES_decrypt_blocks_RISCV64_v128_g4_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vs4r.v v16, (t2)
 	.word	0x62838827
 	addi	t1, t1, 64
 	addi	t2, t2, 64
-L_AES_decrypt_blocks_RISCV64_after4:
+L_AES_decrypt_blocks_RISCV64_v128_after4:
 	andi	t5, t6, 2
-	beqz	t5, L_AES_decrypt_blocks_RISCV64_after2
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_v128_after2
 	# vsetivli zero, 8, e32, m2, ta, ma
 	.word	0xcd147057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v16, (t1)
 	.word	0x22836807
+#else
+	# vl2re8.v v16, (t1)
+	.word	0x22830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesdm.vs v16, v1
@@ -4966,31 +13167,36 @@ L_AES_decrypt_blocks_RISCV64_after4:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g2_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g2_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g2_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g2_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_decrypt_blocks_RISCV64_g2_last:
+L_AES_decrypt_blocks_RISCV64_v128_g2_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vs2r.v v16, (t2)
 	.word	0x22838827
 	addi	t1, t1, 32
 	addi	t2, t2, 32
-L_AES_decrypt_blocks_RISCV64_after2:
+L_AES_decrypt_blocks_RISCV64_v128_after2:
 	andi	t5, t6, 1
-	beqz	t5, L_AES_decrypt_blocks_RISCV64_done
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_v128_after1
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v16, (t1)
 	.word	0x02836807
+#else
+	# vl1re8.v v16, (t1)
+	.word	0x02830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vaesz.vs v16, v0
 	.word	0xa603a877
 	# vaesdm.vs v16, v1
@@ -5012,23 +13218,689 @@ L_AES_decrypt_blocks_RISCV64_after2:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g1_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g1_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_g1_last
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_v128_g1_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_decrypt_blocks_RISCV64_g1_last:
+L_AES_decrypt_blocks_RISCV64_v128_g1_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vs1r.v v16, (t2)
 	.word	0x02838827
-L_AES_decrypt_blocks_RISCV64_done:
+L_AES_decrypt_blocks_RISCV64_v128_after1:
+	j	L_AES_decrypt_blocks_RISCV64_vdone
+L_AES_decrypt_blocks_RISCV64_vstart:
+	# 8 blocks per pass.
+	srli	t5, t3, 3
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_vany_after8
+L_AES_decrypt_blocks_RISCV64_vany_g8:
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+	addi	t1, t1, 16
+	# vle32.v v18, (t1)
+	.word	0x02036907
+	addi	t1, t1, 16
+	# vle32.v v19, (t1)
+	.word	0x02036987
+	addi	t1, t1, 16
+	# vle32.v v20, (t1)
+	.word	0x02036a07
+	addi	t1, t1, 16
+	# vle32.v v21, (t1)
+	.word	0x02036a87
+	addi	t1, t1, 16
+	# vle32.v v22, (t1)
+	.word	0x02036b07
+	addi	t1, t1, 16
+	# vle32.v v23, (t1)
+	.word	0x02036b87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	addi	t1, t1, 16
+	# vle8.v v18, (t1)
+	.word	0x02030907
+	addi	t1, t1, 16
+	# vle8.v v19, (t1)
+	.word	0x02030987
+	addi	t1, t1, 16
+	# vle8.v v20, (t1)
+	.word	0x02030a07
+	addi	t1, t1, 16
+	# vle8.v v21, (t1)
+	.word	0x02030a87
+	addi	t1, t1, 16
+	# vle8.v v22, (t1)
+	.word	0x02030b07
+	addi	t1, t1, 16
+	# vle8.v v23, (t1)
+	.word	0x02030b87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesz.vs v20, v0
+	.word	0xa603aa77
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesz.vs v22, v0
+	.word	0xa603ab77
+	# vaesz.vs v23, v0
+	.word	0xa603abf7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v18, v1
+	.word	0xa6102977
+	# vaesdm.vs v19, v1
+	.word	0xa61029f7
+	# vaesdm.vs v20, v1
+	.word	0xa6102a77
+	# vaesdm.vs v21, v1
+	.word	0xa6102af7
+	# vaesdm.vs v22, v1
+	.word	0xa6102b77
+	# vaesdm.vs v23, v1
+	.word	0xa6102bf7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v18, v2
+	.word	0xa6202977
+	# vaesdm.vs v19, v2
+	.word	0xa62029f7
+	# vaesdm.vs v20, v2
+	.word	0xa6202a77
+	# vaesdm.vs v21, v2
+	.word	0xa6202af7
+	# vaesdm.vs v22, v2
+	.word	0xa6202b77
+	# vaesdm.vs v23, v2
+	.word	0xa6202bf7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v18, v3
+	.word	0xa6302977
+	# vaesdm.vs v19, v3
+	.word	0xa63029f7
+	# vaesdm.vs v20, v3
+	.word	0xa6302a77
+	# vaesdm.vs v21, v3
+	.word	0xa6302af7
+	# vaesdm.vs v22, v3
+	.word	0xa6302b77
+	# vaesdm.vs v23, v3
+	.word	0xa6302bf7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v18, v4
+	.word	0xa6402977
+	# vaesdm.vs v19, v4
+	.word	0xa64029f7
+	# vaesdm.vs v20, v4
+	.word	0xa6402a77
+	# vaesdm.vs v21, v4
+	.word	0xa6402af7
+	# vaesdm.vs v22, v4
+	.word	0xa6402b77
+	# vaesdm.vs v23, v4
+	.word	0xa6402bf7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v18, v5
+	.word	0xa6502977
+	# vaesdm.vs v19, v5
+	.word	0xa65029f7
+	# vaesdm.vs v20, v5
+	.word	0xa6502a77
+	# vaesdm.vs v21, v5
+	.word	0xa6502af7
+	# vaesdm.vs v22, v5
+	.word	0xa6502b77
+	# vaesdm.vs v23, v5
+	.word	0xa6502bf7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v18, v6
+	.word	0xa6602977
+	# vaesdm.vs v19, v6
+	.word	0xa66029f7
+	# vaesdm.vs v20, v6
+	.word	0xa6602a77
+	# vaesdm.vs v21, v6
+	.word	0xa6602af7
+	# vaesdm.vs v22, v6
+	.word	0xa6602b77
+	# vaesdm.vs v23, v6
+	.word	0xa6602bf7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v18, v7
+	.word	0xa6702977
+	# vaesdm.vs v19, v7
+	.word	0xa67029f7
+	# vaesdm.vs v20, v7
+	.word	0xa6702a77
+	# vaesdm.vs v21, v7
+	.word	0xa6702af7
+	# vaesdm.vs v22, v7
+	.word	0xa6702b77
+	# vaesdm.vs v23, v7
+	.word	0xa6702bf7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v18, v8
+	.word	0xa6802977
+	# vaesdm.vs v19, v8
+	.word	0xa68029f7
+	# vaesdm.vs v20, v8
+	.word	0xa6802a77
+	# vaesdm.vs v21, v8
+	.word	0xa6802af7
+	# vaesdm.vs v22, v8
+	.word	0xa6802b77
+	# vaesdm.vs v23, v8
+	.word	0xa6802bf7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	# vaesdm.vs v18, v9
+	.word	0xa6902977
+	# vaesdm.vs v19, v9
+	.word	0xa69029f7
+	# vaesdm.vs v20, v9
+	.word	0xa6902a77
+	# vaesdm.vs v21, v9
+	.word	0xa6902af7
+	# vaesdm.vs v22, v9
+	.word	0xa6902b77
+	# vaesdm.vs v23, v9
+	.word	0xa6902bf7
+	li	t4, 11
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g8_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v18, v10
+	.word	0xa6a02977
+	# vaesdm.vs v19, v10
+	.word	0xa6a029f7
+	# vaesdm.vs v20, v10
+	.word	0xa6a02a77
+	# vaesdm.vs v21, v10
+	.word	0xa6a02af7
+	# vaesdm.vs v22, v10
+	.word	0xa6a02b77
+	# vaesdm.vs v23, v10
+	.word	0xa6a02bf7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	# vaesdm.vs v18, v11
+	.word	0xa6b02977
+	# vaesdm.vs v19, v11
+	.word	0xa6b029f7
+	# vaesdm.vs v20, v11
+	.word	0xa6b02a77
+	# vaesdm.vs v21, v11
+	.word	0xa6b02af7
+	# vaesdm.vs v22, v11
+	.word	0xa6b02b77
+	# vaesdm.vs v23, v11
+	.word	0xa6b02bf7
+	li	t4, 13
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g8_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v18, v12
+	.word	0xa6c02977
+	# vaesdm.vs v19, v12
+	.word	0xa6c029f7
+	# vaesdm.vs v20, v12
+	.word	0xa6c02a77
+	# vaesdm.vs v21, v12
+	.word	0xa6c02af7
+	# vaesdm.vs v22, v12
+	.word	0xa6c02b77
+	# vaesdm.vs v23, v12
+	.word	0xa6c02bf7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+	# vaesdm.vs v18, v13
+	.word	0xa6d02977
+	# vaesdm.vs v19, v13
+	.word	0xa6d029f7
+	# vaesdm.vs v20, v13
+	.word	0xa6d02a77
+	# vaesdm.vs v21, v13
+	.word	0xa6d02af7
+	# vaesdm.vs v22, v13
+	.word	0xa6d02b77
+	# vaesdm.vs v23, v13
+	.word	0xa6d02bf7
+L_AES_decrypt_blocks_RISCV64_vany_g8_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vaesdf.vs v18, v14
+	.word	0xa6e0a977
+	# vaesdf.vs v19, v14
+	.word	0xa6e0a9f7
+	# vaesdf.vs v20, v14
+	.word	0xa6e0aa77
+	# vaesdf.vs v21, v14
+	.word	0xa6e0aaf7
+	# vaesdf.vs v22, v14
+	.word	0xa6e0ab77
+	# vaesdf.vs v23, v14
+	.word	0xa6e0abf7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	addi	t2, t2, 16
+	# vse8.v v20, (t2)
+	.word	0x02038a27
+	addi	t2, t2, 16
+	# vse8.v v21, (t2)
+	.word	0x02038aa7
+	addi	t2, t2, 16
+	# vse8.v v22, (t2)
+	.word	0x02038b27
+	addi	t2, t2, 16
+	# vse8.v v23, (t2)
+	.word	0x02038ba7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+	addi	t5, t5, -1
+	bnez	t5, L_AES_decrypt_blocks_RISCV64_vany_g8
+L_AES_decrypt_blocks_RISCV64_vany_after8:
+	andi	t6, t3, 7
+	# Binary remainder: one 4, then 2, then 1 block as the bits require.
+	andi	t5, t6, 4
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_vany_after4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+	addi	t1, t1, 16
+	# vle32.v v18, (t1)
+	.word	0x02036907
+	addi	t1, t1, 16
+	# vle32.v v19, (t1)
+	.word	0x02036987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	addi	t1, t1, 16
+	# vle8.v v18, (t1)
+	.word	0x02030907
+	addi	t1, t1, 16
+	# vle8.v v19, (t1)
+	.word	0x02030987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v18, v1
+	.word	0xa6102977
+	# vaesdm.vs v19, v1
+	.word	0xa61029f7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v18, v2
+	.word	0xa6202977
+	# vaesdm.vs v19, v2
+	.word	0xa62029f7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v18, v3
+	.word	0xa6302977
+	# vaesdm.vs v19, v3
+	.word	0xa63029f7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v18, v4
+	.word	0xa6402977
+	# vaesdm.vs v19, v4
+	.word	0xa64029f7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v18, v5
+	.word	0xa6502977
+	# vaesdm.vs v19, v5
+	.word	0xa65029f7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v18, v6
+	.word	0xa6602977
+	# vaesdm.vs v19, v6
+	.word	0xa66029f7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v18, v7
+	.word	0xa6702977
+	# vaesdm.vs v19, v7
+	.word	0xa67029f7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v18, v8
+	.word	0xa6802977
+	# vaesdm.vs v19, v8
+	.word	0xa68029f7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	# vaesdm.vs v18, v9
+	.word	0xa6902977
+	# vaesdm.vs v19, v9
+	.word	0xa69029f7
+	li	t4, 11
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g4_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v18, v10
+	.word	0xa6a02977
+	# vaesdm.vs v19, v10
+	.word	0xa6a029f7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	# vaesdm.vs v18, v11
+	.word	0xa6b02977
+	# vaesdm.vs v19, v11
+	.word	0xa6b029f7
+	li	t4, 13
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g4_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v18, v12
+	.word	0xa6c02977
+	# vaesdm.vs v19, v12
+	.word	0xa6c029f7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+	# vaesdm.vs v18, v13
+	.word	0xa6d02977
+	# vaesdm.vs v19, v13
+	.word	0xa6d029f7
+L_AES_decrypt_blocks_RISCV64_vany_g4_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vaesdf.vs v18, v14
+	.word	0xa6e0a977
+	# vaesdf.vs v19, v14
+	.word	0xa6e0a9f7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_decrypt_blocks_RISCV64_vany_after4:
+	andi	t5, t6, 2
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_vany_after2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	li	t4, 11
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g2_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	li	t4, 13
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g2_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+L_AES_decrypt_blocks_RISCV64_vany_g2_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_decrypt_blocks_RISCV64_vany_after2:
+	andi	t5, t6, 1
+	beqz	t5, L_AES_decrypt_blocks_RISCV64_vany_after1
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	li	t4, 11
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g1_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	li	t4, 13
+	ble	a4, t4, L_AES_decrypt_blocks_RISCV64_vany_g1_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+L_AES_decrypt_blocks_RISCV64_vany_g1_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_decrypt_blocks_RISCV64_vany_after1:
+L_AES_decrypt_blocks_RISCV64_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_decrypt_blocks_RISCV64,.-AES_decrypt_blocks_RISCV64
 #endif /* HAVE_AES_DECRYPT */
@@ -5042,39 +13914,220 @@ L_AES_decrypt_blocks_RISCV64_done:
 AES_CBC_encrypt_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_CBC_encrypt_RISCV64_keys_vstart
 	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_loaded
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_loaded
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_CBC_encrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CBC_encrypt_RISCV64_keys_v128_loaded:
 	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_CBC_encrypt_RISCV64_keys_vdone
+L_AES_CBC_encrypt_RISCV64_keys_vstart:
+	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CBC_encrypt_RISCV64_keys_vany_loaded:
+	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CBC_encrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Load the IV.
 	mv	t0, a3
-	# vl1re32.v v16, (t0)
-	.word	0x0282e807
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t0)
+	.word	0x0202e807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t0)
+	.word	0x02028807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	srliw	t3, a2, 4
 	mv	t1, a0
 	mv	t2, a1
 	beqz	t3, L_AES_CBC_encrypt_RISCV64_done
-L_AES_CBC_encrypt_RISCV64_loop:
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_CBC_encrypt_RISCV64_blk_vstart
+L_AES_CBC_encrypt_RISCV64_blk_v128_loop:
 	# Load input and chain with previous block.
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v15, (t1)
 	.word	0x02836787
-	# vxor.vv v15, v15, v16
+#else
+	# vl1re8.v v15, (t1)
+	.word	0x02830787
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v15, v16, v15
 	.word	0x2f0787d7
 	# vaesz.vs v15, v0
 	.word	0xa603a7f7
@@ -5097,18 +14150,18 @@ L_AES_CBC_encrypt_RISCV64_loop:
 	# vaesem.vs v15, v9
 	.word	0xa69127f7
 	li	t4, 11
-	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_last
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_blk_v128_last
 	# vaesem.vs v15, v10
 	.word	0xa6a127f7
 	# vaesem.vs v15, v11
 	.word	0xa6b127f7
 	li	t4, 13
-	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_last
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_blk_v128_last
 	# vaesem.vs v15, v12
 	.word	0xa6c127f7
 	# vaesem.vs v15, v13
 	.word	0xa6d127f7
-L_AES_CBC_encrypt_RISCV64_last:
+L_AES_CBC_encrypt_RISCV64_blk_v128_last:
 	# vaesef.vs v15, v14
 	.word	0xa6e1a7f7
 	# vs1r.v v15, (t2)
@@ -5118,11 +14171,82 @@ L_AES_CBC_encrypt_RISCV64_last:
 	addi	t1, t1, 16
 	addi	t2, t2, 16
 	addi	t3, t3, -1
-	bnez	t3, L_AES_CBC_encrypt_RISCV64_loop
+	bnez	t3, L_AES_CBC_encrypt_RISCV64_blk_v128_loop
+	j	L_AES_CBC_encrypt_RISCV64_blk_vdone
+L_AES_CBC_encrypt_RISCV64_blk_vstart:
+L_AES_CBC_encrypt_RISCV64_blk_vany_loop:
+	# Load input and chain with previous block.
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v15, (t1)
+	.word	0x02036787
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v15, (t1)
+	.word	0x02030787
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v15, v16, v15
+	.word	0x2f0787d7
+	# vaesz.vs v15, v0
+	.word	0xa603a7f7
+	# vaesem.vs v15, v1
+	.word	0xa61127f7
+	# vaesem.vs v15, v2
+	.word	0xa62127f7
+	# vaesem.vs v15, v3
+	.word	0xa63127f7
+	# vaesem.vs v15, v4
+	.word	0xa64127f7
+	# vaesem.vs v15, v5
+	.word	0xa65127f7
+	# vaesem.vs v15, v6
+	.word	0xa66127f7
+	# vaesem.vs v15, v7
+	.word	0xa67127f7
+	# vaesem.vs v15, v8
+	.word	0xa68127f7
+	# vaesem.vs v15, v9
+	.word	0xa69127f7
+	li	t4, 11
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_blk_vany_last
+	# vaesem.vs v15, v10
+	.word	0xa6a127f7
+	# vaesem.vs v15, v11
+	.word	0xa6b127f7
+	li	t4, 13
+	ble	a5, t4, L_AES_CBC_encrypt_RISCV64_blk_vany_last
+	# vaesem.vs v15, v12
+	.word	0xa6c127f7
+	# vaesem.vs v15, v13
+	.word	0xa6d127f7
+L_AES_CBC_encrypt_RISCV64_blk_vany_last:
+	# vaesef.vs v15, v14
+	.word	0xa6e1a7f7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v15, (t2)
+	.word	0x020387a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vmv.v.v v16, v15
+	.word	0x5e078857
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+	addi	t3, t3, -1
+	bnez	t3, L_AES_CBC_encrypt_RISCV64_blk_vany_loop
+L_AES_CBC_encrypt_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Store the IV.
 	mv	t0, a3
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_CBC_encrypt_RISCV64_done:
 	ret
 	.size	AES_CBC_encrypt_RISCV64,.-AES_CBC_encrypt_RISCV64
@@ -5135,39 +14259,220 @@ L_AES_CBC_encrypt_RISCV64_done:
 AES_CBC_decrypt_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_CBC_decrypt_RISCV64_keys_vstart
 	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_loaded
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_loaded
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_CBC_decrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CBC_decrypt_RISCV64_keys_v128_loaded:
 	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_CBC_decrypt_RISCV64_keys_vdone
+L_AES_CBC_decrypt_RISCV64_keys_vstart:
+	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CBC_decrypt_RISCV64_keys_vany_loaded:
+	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CBC_decrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Load the IV (running chaining value) into v15.
 	mv	t0, a3
-	# vl1re32.v v15, (t0)
-	.word	0x0282e787
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v15, (t0)
+	.word	0x0202e787
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v15, (t0)
+	.word	0x02028787
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	srliw	t3, a2, 4
 	mv	t1, a0
 	mv	t2, a1
 	# Binary batch ladder m8->m4->m2->m1.
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_CBC_decrypt_RISCV64_blk_vstart
 	srli	t5, t3, 3
-	beqz	t5, L_AES_CBC_decrypt_RISCV64_after8
-L_AES_CBC_decrypt_RISCV64_g8:
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_v128_after8
+L_AES_CBC_decrypt_RISCV64_blk_v128_g8:
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v16, (t1)
 	.word	0xe2836807
+#else
+	# vl8re8.v v16, (t1)
+	.word	0xe2830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 32
 	# vsetvli zero, t4, e32, m8, ta, ma
 	.word	0x0d3ef057
@@ -5194,37 +14499,37 @@ L_AES_CBC_decrypt_RISCV64_g8:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g8_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g8_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g8_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g8_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_CBC_decrypt_RISCV64_g8_last:
+L_AES_CBC_decrypt_RISCV64_blk_v128_g8_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
-	# vxor.vv v16, v16, v15
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
-	# vxor.vv v17, v17, v24
+	# vxor.vv v17, v24, v17
 	.word	0x2f8888d7
-	# vxor.vv v18, v18, v25
+	# vxor.vv v18, v25, v18
 	.word	0x2f990957
-	# vxor.vv v19, v19, v26
+	# vxor.vv v19, v26, v19
 	.word	0x2fa989d7
-	# vxor.vv v20, v20, v27
+	# vxor.vv v20, v27, v20
 	.word	0x2fba0a57
-	# vxor.vv v21, v21, v28
+	# vxor.vv v21, v28, v21
 	.word	0x2fca8ad7
-	# vxor.vv v22, v22, v29
+	# vxor.vv v22, v29, v22
 	.word	0x2fdb0b57
-	# vxor.vv v23, v23, v30
+	# vxor.vv v23, v30, v23
 	.word	0x2feb8bd7
 	# vmv.v.v v15, v31
 	.word	0x5e0f87d7
@@ -5233,13 +14538,18 @@ L_AES_CBC_decrypt_RISCV64_g8_last:
 	addi	t1, t1, 128
 	addi	t2, t2, 128
 	addi	t5, t5, -1
-	bnez	t5, L_AES_CBC_decrypt_RISCV64_g8
-L_AES_CBC_decrypt_RISCV64_after8:
+	bnez	t5, L_AES_CBC_decrypt_RISCV64_blk_v128_g8
+L_AES_CBC_decrypt_RISCV64_blk_v128_after8:
 	andi	t6, t3, 7
 	andi	t5, t6, 4
-	beqz	t5, L_AES_CBC_decrypt_RISCV64_after4
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_v128_after4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v16, (t1)
 	.word	0x62836807
+#else
+	# vl4re8.v v16, (t1)
+	.word	0x62830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 16, e32, m4, ta, ma
 	.word	0xcd287057
 	# vmv.v.v v24, v16
@@ -5265,29 +14575,29 @@ L_AES_CBC_decrypt_RISCV64_after8:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g4_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g4_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g4_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g4_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_CBC_decrypt_RISCV64_g4_last:
+L_AES_CBC_decrypt_RISCV64_blk_v128_g4_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
-	# vxor.vv v16, v16, v15
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
-	# vxor.vv v17, v17, v24
+	# vxor.vv v17, v24, v17
 	.word	0x2f8888d7
-	# vxor.vv v18, v18, v25
+	# vxor.vv v18, v25, v18
 	.word	0x2f990957
-	# vxor.vv v19, v19, v26
+	# vxor.vv v19, v26, v19
 	.word	0x2fa989d7
 	# vmv.v.v v15, v27
 	.word	0x5e0d87d7
@@ -5295,11 +14605,16 @@ L_AES_CBC_decrypt_RISCV64_g4_last:
 	.word	0x62838827
 	addi	t1, t1, 64
 	addi	t2, t2, 64
-L_AES_CBC_decrypt_RISCV64_after4:
+L_AES_CBC_decrypt_RISCV64_blk_v128_after4:
 	andi	t5, t6, 2
-	beqz	t5, L_AES_CBC_decrypt_RISCV64_after2
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_v128_after2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v16, (t1)
 	.word	0x22836807
+#else
+	# vl2re8.v v16, (t1)
+	.word	0x22830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 8, e32, m2, ta, ma
 	.word	0xcd147057
 	# vmv.v.v v24, v16
@@ -5325,25 +14640,25 @@ L_AES_CBC_decrypt_RISCV64_after4:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g2_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g2_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g2_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g2_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_CBC_decrypt_RISCV64_g2_last:
+L_AES_CBC_decrypt_RISCV64_blk_v128_g2_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
-	# vxor.vv v16, v16, v15
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
-	# vxor.vv v17, v17, v24
+	# vxor.vv v17, v24, v17
 	.word	0x2f8888d7
 	# vmv.v.v v15, v25
 	.word	0x5e0c87d7
@@ -5351,11 +14666,16 @@ L_AES_CBC_decrypt_RISCV64_g2_last:
 	.word	0x22838827
 	addi	t1, t1, 32
 	addi	t2, t2, 32
-L_AES_CBC_decrypt_RISCV64_after2:
+L_AES_CBC_decrypt_RISCV64_blk_v128_after2:
 	andi	t5, t6, 1
-	beqz	t5, L_AES_CBC_decrypt_RISCV64_done
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_v128_lend
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v16, (t1)
 	.word	0x02836807
+#else
+	# vl1re8.v v16, (t1)
+	.word	0x02830807
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
 	# vmv.v.v v24, v16
@@ -5381,35 +14701,769 @@ L_AES_CBC_decrypt_RISCV64_after2:
 	# vaesdm.vs v16, v9
 	.word	0xa6902877
 	li	t4, 11
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g1_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g1_last
 	# vaesdm.vs v16, v10
 	.word	0xa6a02877
 	# vaesdm.vs v16, v11
 	.word	0xa6b02877
 	li	t4, 13
-	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_g1_last
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_v128_g1_last
 	# vaesdm.vs v16, v12
 	.word	0xa6c02877
 	# vaesdm.vs v16, v13
 	.word	0xa6d02877
-L_AES_CBC_decrypt_RISCV64_g1_last:
+L_AES_CBC_decrypt_RISCV64_blk_v128_g1_last:
 	# vaesdf.vs v16, v14
 	.word	0xa6e0a877
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
-	# vxor.vv v16, v16, v15
+	# vxor.vv v16, v15, v16
 	.word	0x2ef80857
 	# vmv.v.v v15, v24
 	.word	0x5e0c07d7
 	# vs1r.v v16, (t2)
 	.word	0x02838827
+L_AES_CBC_decrypt_RISCV64_blk_v128_lend:
+	j	L_AES_CBC_decrypt_RISCV64_blk_vdone
+L_AES_CBC_decrypt_RISCV64_blk_vstart:
+	srli	t5, t3, 3
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_vany_after8
+L_AES_CBC_decrypt_RISCV64_blk_vany_g8:
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+	addi	t1, t1, 16
+	# vle32.v v18, (t1)
+	.word	0x02036907
+	addi	t1, t1, 16
+	# vle32.v v19, (t1)
+	.word	0x02036987
+	addi	t1, t1, 16
+	# vle32.v v20, (t1)
+	.word	0x02036a07
+	addi	t1, t1, 16
+	# vle32.v v21, (t1)
+	.word	0x02036a87
+	addi	t1, t1, 16
+	# vle32.v v22, (t1)
+	.word	0x02036b07
+	addi	t1, t1, 16
+	# vle32.v v23, (t1)
+	.word	0x02036b87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	addi	t1, t1, 16
+	# vle8.v v18, (t1)
+	.word	0x02030907
+	addi	t1, t1, 16
+	# vle8.v v19, (t1)
+	.word	0x02030987
+	addi	t1, t1, 16
+	# vle8.v v20, (t1)
+	.word	0x02030a07
+	addi	t1, t1, 16
+	# vle8.v v21, (t1)
+	.word	0x02030a87
+	addi	t1, t1, 16
+	# vle8.v v22, (t1)
+	.word	0x02030b07
+	addi	t1, t1, 16
+	# vle8.v v23, (t1)
+	.word	0x02030b87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vmv.v.v v25, v17
+	.word	0x5e088cd7
+	# vmv.v.v v26, v18
+	.word	0x5e090d57
+	# vmv.v.v v27, v19
+	.word	0x5e098dd7
+	# vmv.v.v v28, v20
+	.word	0x5e0a0e57
+	# vmv.v.v v29, v21
+	.word	0x5e0a8ed7
+	# vmv.v.v v30, v22
+	.word	0x5e0b0f57
+	# vmv.v.v v31, v23
+	.word	0x5e0b8fd7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesz.vs v20, v0
+	.word	0xa603aa77
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesz.vs v22, v0
+	.word	0xa603ab77
+	# vaesz.vs v23, v0
+	.word	0xa603abf7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v18, v1
+	.word	0xa6102977
+	# vaesdm.vs v19, v1
+	.word	0xa61029f7
+	# vaesdm.vs v20, v1
+	.word	0xa6102a77
+	# vaesdm.vs v21, v1
+	.word	0xa6102af7
+	# vaesdm.vs v22, v1
+	.word	0xa6102b77
+	# vaesdm.vs v23, v1
+	.word	0xa6102bf7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v18, v2
+	.word	0xa6202977
+	# vaesdm.vs v19, v2
+	.word	0xa62029f7
+	# vaesdm.vs v20, v2
+	.word	0xa6202a77
+	# vaesdm.vs v21, v2
+	.word	0xa6202af7
+	# vaesdm.vs v22, v2
+	.word	0xa6202b77
+	# vaesdm.vs v23, v2
+	.word	0xa6202bf7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v18, v3
+	.word	0xa6302977
+	# vaesdm.vs v19, v3
+	.word	0xa63029f7
+	# vaesdm.vs v20, v3
+	.word	0xa6302a77
+	# vaesdm.vs v21, v3
+	.word	0xa6302af7
+	# vaesdm.vs v22, v3
+	.word	0xa6302b77
+	# vaesdm.vs v23, v3
+	.word	0xa6302bf7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v18, v4
+	.word	0xa6402977
+	# vaesdm.vs v19, v4
+	.word	0xa64029f7
+	# vaesdm.vs v20, v4
+	.word	0xa6402a77
+	# vaesdm.vs v21, v4
+	.word	0xa6402af7
+	# vaesdm.vs v22, v4
+	.word	0xa6402b77
+	# vaesdm.vs v23, v4
+	.word	0xa6402bf7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v18, v5
+	.word	0xa6502977
+	# vaesdm.vs v19, v5
+	.word	0xa65029f7
+	# vaesdm.vs v20, v5
+	.word	0xa6502a77
+	# vaesdm.vs v21, v5
+	.word	0xa6502af7
+	# vaesdm.vs v22, v5
+	.word	0xa6502b77
+	# vaesdm.vs v23, v5
+	.word	0xa6502bf7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v18, v6
+	.word	0xa6602977
+	# vaesdm.vs v19, v6
+	.word	0xa66029f7
+	# vaesdm.vs v20, v6
+	.word	0xa6602a77
+	# vaesdm.vs v21, v6
+	.word	0xa6602af7
+	# vaesdm.vs v22, v6
+	.word	0xa6602b77
+	# vaesdm.vs v23, v6
+	.word	0xa6602bf7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v18, v7
+	.word	0xa6702977
+	# vaesdm.vs v19, v7
+	.word	0xa67029f7
+	# vaesdm.vs v20, v7
+	.word	0xa6702a77
+	# vaesdm.vs v21, v7
+	.word	0xa6702af7
+	# vaesdm.vs v22, v7
+	.word	0xa6702b77
+	# vaesdm.vs v23, v7
+	.word	0xa6702bf7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v18, v8
+	.word	0xa6802977
+	# vaesdm.vs v19, v8
+	.word	0xa68029f7
+	# vaesdm.vs v20, v8
+	.word	0xa6802a77
+	# vaesdm.vs v21, v8
+	.word	0xa6802af7
+	# vaesdm.vs v22, v8
+	.word	0xa6802b77
+	# vaesdm.vs v23, v8
+	.word	0xa6802bf7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	# vaesdm.vs v18, v9
+	.word	0xa6902977
+	# vaesdm.vs v19, v9
+	.word	0xa69029f7
+	# vaesdm.vs v20, v9
+	.word	0xa6902a77
+	# vaesdm.vs v21, v9
+	.word	0xa6902af7
+	# vaesdm.vs v22, v9
+	.word	0xa6902b77
+	# vaesdm.vs v23, v9
+	.word	0xa6902bf7
+	li	t4, 11
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v18, v10
+	.word	0xa6a02977
+	# vaesdm.vs v19, v10
+	.word	0xa6a029f7
+	# vaesdm.vs v20, v10
+	.word	0xa6a02a77
+	# vaesdm.vs v21, v10
+	.word	0xa6a02af7
+	# vaesdm.vs v22, v10
+	.word	0xa6a02b77
+	# vaesdm.vs v23, v10
+	.word	0xa6a02bf7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	# vaesdm.vs v18, v11
+	.word	0xa6b02977
+	# vaesdm.vs v19, v11
+	.word	0xa6b029f7
+	# vaesdm.vs v20, v11
+	.word	0xa6b02a77
+	# vaesdm.vs v21, v11
+	.word	0xa6b02af7
+	# vaesdm.vs v22, v11
+	.word	0xa6b02b77
+	# vaesdm.vs v23, v11
+	.word	0xa6b02bf7
+	li	t4, 13
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v18, v12
+	.word	0xa6c02977
+	# vaesdm.vs v19, v12
+	.word	0xa6c029f7
+	# vaesdm.vs v20, v12
+	.word	0xa6c02a77
+	# vaesdm.vs v21, v12
+	.word	0xa6c02af7
+	# vaesdm.vs v22, v12
+	.word	0xa6c02b77
+	# vaesdm.vs v23, v12
+	.word	0xa6c02bf7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+	# vaesdm.vs v18, v13
+	.word	0xa6d02977
+	# vaesdm.vs v19, v13
+	.word	0xa6d029f7
+	# vaesdm.vs v20, v13
+	.word	0xa6d02a77
+	# vaesdm.vs v21, v13
+	.word	0xa6d02af7
+	# vaesdm.vs v22, v13
+	.word	0xa6d02b77
+	# vaesdm.vs v23, v13
+	.word	0xa6d02bf7
+L_AES_CBC_decrypt_RISCV64_blk_vany_g8_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vaesdf.vs v18, v14
+	.word	0xa6e0a977
+	# vaesdf.vs v19, v14
+	.word	0xa6e0a9f7
+	# vaesdf.vs v20, v14
+	.word	0xa6e0aa77
+	# vaesdf.vs v21, v14
+	.word	0xa6e0aaf7
+	# vaesdf.vs v22, v14
+	.word	0xa6e0ab77
+	# vaesdf.vs v23, v14
+	.word	0xa6e0abf7
+	# vxor.vv v16, v15, v16
+	.word	0x2ef80857
+	# vxor.vv v17, v24, v17
+	.word	0x2f8888d7
+	# vxor.vv v18, v25, v18
+	.word	0x2f990957
+	# vxor.vv v19, v26, v19
+	.word	0x2fa989d7
+	# vxor.vv v20, v27, v20
+	.word	0x2fba0a57
+	# vxor.vv v21, v28, v21
+	.word	0x2fca8ad7
+	# vxor.vv v22, v29, v22
+	.word	0x2fdb0b57
+	# vxor.vv v23, v30, v23
+	.word	0x2feb8bd7
+	# vmv.v.v v15, v31
+	.word	0x5e0f87d7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	addi	t2, t2, 16
+	# vse8.v v20, (t2)
+	.word	0x02038a27
+	addi	t2, t2, 16
+	# vse8.v v21, (t2)
+	.word	0x02038aa7
+	addi	t2, t2, 16
+	# vse8.v v22, (t2)
+	.word	0x02038b27
+	addi	t2, t2, 16
+	# vse8.v v23, (t2)
+	.word	0x02038ba7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	addi	t1, t1, 16
 	addi	t2, t2, 16
-L_AES_CBC_decrypt_RISCV64_done:
+	addi	t5, t5, -1
+	bnez	t5, L_AES_CBC_decrypt_RISCV64_blk_vany_g8
+L_AES_CBC_decrypt_RISCV64_blk_vany_after8:
+	andi	t6, t3, 7
+	andi	t5, t6, 4
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_vany_after4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+	addi	t1, t1, 16
+	# vle32.v v18, (t1)
+	.word	0x02036907
+	addi	t1, t1, 16
+	# vle32.v v19, (t1)
+	.word	0x02036987
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	addi	t1, t1, 16
+	# vle8.v v18, (t1)
+	.word	0x02030907
+	addi	t1, t1, 16
+	# vle8.v v19, (t1)
+	.word	0x02030987
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vmv.v.v v25, v17
+	.word	0x5e088cd7
+	# vmv.v.v v26, v18
+	.word	0x5e090d57
+	# vmv.v.v v27, v19
+	.word	0x5e098dd7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v18, v1
+	.word	0xa6102977
+	# vaesdm.vs v19, v1
+	.word	0xa61029f7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v18, v2
+	.word	0xa6202977
+	# vaesdm.vs v19, v2
+	.word	0xa62029f7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v18, v3
+	.word	0xa6302977
+	# vaesdm.vs v19, v3
+	.word	0xa63029f7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v18, v4
+	.word	0xa6402977
+	# vaesdm.vs v19, v4
+	.word	0xa64029f7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v18, v5
+	.word	0xa6502977
+	# vaesdm.vs v19, v5
+	.word	0xa65029f7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v18, v6
+	.word	0xa6602977
+	# vaesdm.vs v19, v6
+	.word	0xa66029f7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v18, v7
+	.word	0xa6702977
+	# vaesdm.vs v19, v7
+	.word	0xa67029f7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v18, v8
+	.word	0xa6802977
+	# vaesdm.vs v19, v8
+	.word	0xa68029f7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	# vaesdm.vs v18, v9
+	.word	0xa6902977
+	# vaesdm.vs v19, v9
+	.word	0xa69029f7
+	li	t4, 11
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v18, v10
+	.word	0xa6a02977
+	# vaesdm.vs v19, v10
+	.word	0xa6a029f7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	# vaesdm.vs v18, v11
+	.word	0xa6b02977
+	# vaesdm.vs v19, v11
+	.word	0xa6b029f7
+	li	t4, 13
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v18, v12
+	.word	0xa6c02977
+	# vaesdm.vs v19, v12
+	.word	0xa6c029f7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+	# vaesdm.vs v18, v13
+	.word	0xa6d02977
+	# vaesdm.vs v19, v13
+	.word	0xa6d029f7
+L_AES_CBC_decrypt_RISCV64_blk_vany_g4_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vaesdf.vs v18, v14
+	.word	0xa6e0a977
+	# vaesdf.vs v19, v14
+	.word	0xa6e0a9f7
+	# vxor.vv v16, v15, v16
+	.word	0x2ef80857
+	# vxor.vv v17, v24, v17
+	.word	0x2f8888d7
+	# vxor.vv v18, v25, v18
+	.word	0x2f990957
+	# vxor.vv v19, v26, v19
+	.word	0x2fa989d7
+	# vmv.v.v v15, v27
+	.word	0x5e0d87d7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_CBC_decrypt_RISCV64_blk_vany_after4:
+	andi	t5, t6, 2
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_vany_after2
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+	addi	t1, t1, 16
+	# vle32.v v17, (t1)
+	.word	0x02036887
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	addi	t1, t1, 16
+	# vle8.v v17, (t1)
+	.word	0x02030887
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vmv.v.v v25, v17
+	.word	0x5e088cd7
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v17, v1
+	.word	0xa61028f7
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v17, v2
+	.word	0xa62028f7
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v17, v3
+	.word	0xa63028f7
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v17, v4
+	.word	0xa64028f7
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v17, v5
+	.word	0xa65028f7
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v17, v6
+	.word	0xa66028f7
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v17, v7
+	.word	0xa67028f7
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v17, v8
+	.word	0xa68028f7
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	# vaesdm.vs v17, v9
+	.word	0xa69028f7
+	li	t4, 11
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v17, v10
+	.word	0xa6a028f7
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	# vaesdm.vs v17, v11
+	.word	0xa6b028f7
+	li	t4, 13
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v17, v12
+	.word	0xa6c028f7
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+	# vaesdm.vs v17, v13
+	.word	0xa6d028f7
+L_AES_CBC_decrypt_RISCV64_blk_vany_g2_per_reg_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vaesdf.vs v17, v14
+	.word	0xa6e0a8f7
+	# vxor.vv v16, v15, v16
+	.word	0x2ef80857
+	# vxor.vv v17, v24, v17
+	.word	0x2f8888d7
+	# vmv.v.v v15, v25
+	.word	0x5e0c87d7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_CBC_decrypt_RISCV64_blk_vany_after2:
+	andi	t5, t6, 1
+	beqz	t5, L_AES_CBC_decrypt_RISCV64_blk_vany_lend
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v16, (t1)
+	.word	0x02036807
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v16, (t1)
+	.word	0x02030807
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vmv.v.v v24, v16
+	.word	0x5e080c57
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesdm.vs v16, v1
+	.word	0xa6102877
+	# vaesdm.vs v16, v2
+	.word	0xa6202877
+	# vaesdm.vs v16, v3
+	.word	0xa6302877
+	# vaesdm.vs v16, v4
+	.word	0xa6402877
+	# vaesdm.vs v16, v5
+	.word	0xa6502877
+	# vaesdm.vs v16, v6
+	.word	0xa6602877
+	# vaesdm.vs v16, v7
+	.word	0xa6702877
+	# vaesdm.vs v16, v8
+	.word	0xa6802877
+	# vaesdm.vs v16, v9
+	.word	0xa6902877
+	li	t4, 11
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g1_last
+	# vaesdm.vs v16, v10
+	.word	0xa6a02877
+	# vaesdm.vs v16, v11
+	.word	0xa6b02877
+	li	t4, 13
+	ble	a5, t4, L_AES_CBC_decrypt_RISCV64_blk_vany_g1_last
+	# vaesdm.vs v16, v12
+	.word	0xa6c02877
+	# vaesdm.vs v16, v13
+	.word	0xa6d02877
+L_AES_CBC_decrypt_RISCV64_blk_vany_g1_last:
+	# vaesdf.vs v16, v14
+	.word	0xa6e0a877
+	# vxor.vv v16, v15, v16
+	.word	0x2ef80857
+	# vmv.v.v v15, v24
+	.word	0x5e0c07d7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+L_AES_CBC_decrypt_RISCV64_blk_vany_lend:
+L_AES_CBC_decrypt_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Store the IV (v15).
 	mv	t0, a3
-	# vs1r.v v15, (t0)
-	.word	0x028287a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v15, (t0)
+	.word	0x020287a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_CBC_decrypt_RISCV64,.-AES_CBC_decrypt_RISCV64
 #endif /* HAVE_AES_DECRYPT */
@@ -5423,30 +15477,200 @@ L_AES_CBC_decrypt_RISCV64_done:
 AES_CTR_encrypt_RISCV64:
 	# vsetivli zero, 4, e32, m1, ta, ma
 	.word	0xcd027057
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_CTR_encrypt_RISCV64_keys_vstart
 	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v0, (t0)
 	.word	0xe282e007
+#else
+	# vl8re8.v v0, (t0)
+	.word	0xe2828007
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	t0, t0, 128
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v8, (t0)
 	.word	0x2282e407
+#else
+	# vl2re8.v v8, (t0)
+	.word	0x22828407
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 11
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_loaded
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v10, (t0)
 	.word	0x2282e507
+#else
+	# vl2re8.v v10, (t0)
+	.word	0x22828507
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t4, 13
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_loaded
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_keys_v128_loaded
 	addi	t0, t0, 32
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v12, (t0)
 	.word	0x2282e607
-L_AES_CTR_encrypt_RISCV64_loaded:
+#else
+	# vl2re8.v v12, (t0)
+	.word	0x22828607
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CTR_encrypt_RISCV64_keys_v128_loaded:
 	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v14, (t0)
 	.word	0x0282e707
+#else
+	# vl1re8.v v14, (t0)
+	.word	0x02828707
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	j	L_AES_CTR_encrypt_RISCV64_keys_vdone
+L_AES_CTR_encrypt_RISCV64_keys_vstart:
+	mv	t0, a4
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v0, (t0)
+	.word	0x0202e007
+	addi	t0, t0, 16
+	# vle32.v v1, (t0)
+	.word	0x0202e087
+	addi	t0, t0, 16
+	# vle32.v v2, (t0)
+	.word	0x0202e107
+	addi	t0, t0, 16
+	# vle32.v v3, (t0)
+	.word	0x0202e187
+	addi	t0, t0, 16
+	# vle32.v v4, (t0)
+	.word	0x0202e207
+	addi	t0, t0, 16
+	# vle32.v v5, (t0)
+	.word	0x0202e287
+	addi	t0, t0, 16
+	# vle32.v v6, (t0)
+	.word	0x0202e307
+	addi	t0, t0, 16
+	# vle32.v v7, (t0)
+	.word	0x0202e387
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v0, (t0)
+	.word	0x02028007
+	addi	t0, t0, 16
+	# vle8.v v1, (t0)
+	.word	0x02028087
+	addi	t0, t0, 16
+	# vle8.v v2, (t0)
+	.word	0x02028107
+	addi	t0, t0, 16
+	# vle8.v v3, (t0)
+	.word	0x02028187
+	addi	t0, t0, 16
+	# vle8.v v4, (t0)
+	.word	0x02028207
+	addi	t0, t0, 16
+	# vle8.v v5, (t0)
+	.word	0x02028287
+	addi	t0, t0, 16
+	# vle8.v v6, (t0)
+	.word	0x02028307
+	addi	t0, t0, 16
+	# vle8.v v7, (t0)
+	.word	0x02028387
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v8, (t0)
+	.word	0x0202e407
+	addi	t0, t0, 16
+	# vle32.v v9, (t0)
+	.word	0x0202e487
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v8, (t0)
+	.word	0x02028407
+	addi	t0, t0, 16
+	# vle8.v v9, (t0)
+	.word	0x02028487
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 11
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v10, (t0)
+	.word	0x0202e507
+	addi	t0, t0, 16
+	# vle32.v v11, (t0)
+	.word	0x0202e587
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v10, (t0)
+	.word	0x02028507
+	addi	t0, t0, 16
+	# vle8.v v11, (t0)
+	.word	0x02028587
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	li	t4, 13
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_keys_vany_loaded
+	addi	t0, t0, 16
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v12, (t0)
+	.word	0x0202e607
+	addi	t0, t0, 16
+	# vle32.v v13, (t0)
+	.word	0x0202e687
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v12, (t0)
+	.word	0x02028607
+	addi	t0, t0, 16
+	# vle8.v v13, (t0)
+	.word	0x02028687
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CTR_encrypt_RISCV64_keys_vany_loaded:
+	addi	t0, a4, 224
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v14, (t0)
+	.word	0x0202e707
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v14, (t0)
+	.word	0x02028707
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+L_AES_CTR_encrypt_RISCV64_keys_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	# Load the counter into v15 (master); v16-v23/v24-v31 stay free.
 	mv	t0, a3
-	# vl1re32.v v15, (t0)
-	.word	0x0282e787
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v15, (t0)
+	.word	0x0202e787
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v15, (t0)
+	.word	0x02028787
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t1, a0
 	mv	t2, a1
 	# Use up any leftover keystream bytes from tmp.
@@ -5470,197 +15694,184 @@ L_AES_CTR_encrypt_RISCV64_left_done:
 	sw	t5, 0(a6)
 	# Encrypt whole blocks; binary batch ladder m8->m4->m2->m1.
 	srliw	t3, a2, 4
+	# VLEN == 128: whole-register loads/stores and LMUL group rounds;
+	# any other VLEN: one register (block) at a time.
+	# csrr t4, vlenb
+	.word	0xc2202ef3
+	addi	t4, t4, -16
+	bnez	t4, L_AES_CTR_encrypt_RISCV64_blk_vstart
 	srli	t5, t3, 3
-	beqz	t5, L_AES_CTR_encrypt_RISCV64_after8
-L_AES_CTR_encrypt_RISCV64_g8:
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_v128_after8
+L_AES_CTR_encrypt_RISCV64_blk_v128_g8:
+	# Build 8 counter block(s) at e64 (one vtype switch per rung)
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
 	# vmv.v.v v16, v15
 	.word	0x5e078857
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v17, v15
 	.word	0x5e0788d7
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v18, v15
 	.word	0x5e078957
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v19, v15
 	.word	0x5e0789d7
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v20, v15
 	.word	0x5e078a57
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v21, v15
 	.word	0x5e078ad7
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v22, v15
 	.word	0x5e078b57
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v23, v15
 	.word	0x5e078bd7
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vsetivli zero, 4, e32, m1, ta, ma
@@ -5689,126 +15900,124 @@ L_AES_CTR_encrypt_RISCV64_g8:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g8_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g8_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g8_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g8_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_CTR_encrypt_RISCV64_g8_last:
+L_AES_CTR_encrypt_RISCV64_blk_v128_g8_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl8re32.v v24, (t1)
 	.word	0xe2836c07
-	# vxor.vv v16, v16, v24
+#else
+	# vl8re8.v v24, (t1)
+	.word	0xe2830c07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vs8r.v v16, (t2)
 	.word	0xe2838827
 	addi	t1, t1, 128
 	addi	t2, t2, 128
 	addi	t5, t5, -1
-	bnez	t5, L_AES_CTR_encrypt_RISCV64_g8
-L_AES_CTR_encrypt_RISCV64_after8:
+	bnez	t5, L_AES_CTR_encrypt_RISCV64_blk_v128_g8
+L_AES_CTR_encrypt_RISCV64_blk_v128_after8:
 	andi	t6, t3, 7
 	andi	t5, t6, 4
-	beqz	t5, L_AES_CTR_encrypt_RISCV64_after4
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_v128_after4
+	# Build 4 counter block(s) at e64 (one vtype switch per rung)
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
 	# vmv.v.v v16, v15
 	.word	0x5e078857
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v17, v15
 	.word	0x5e0788d7
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v18, v15
 	.word	0x5e078957
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v19, v15
 	.word	0x5e0789d7
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vsetivli zero, 4, e32, m1, ta, ma
@@ -5836,75 +16045,79 @@ L_AES_CTR_encrypt_RISCV64_after8:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g4_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g4_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g4_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g4_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_CTR_encrypt_RISCV64_g4_last:
+L_AES_CTR_encrypt_RISCV64_blk_v128_g4_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl4re32.v v24, (t1)
 	.word	0x62836c07
-	# vxor.vv v16, v16, v24
+#else
+	# vl4re8.v v24, (t1)
+	.word	0x62830c07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vs4r.v v16, (t2)
 	.word	0x62838827
 	addi	t1, t1, 64
 	addi	t2, t2, 64
-L_AES_CTR_encrypt_RISCV64_after4:
+L_AES_CTR_encrypt_RISCV64_blk_v128_after4:
 	andi	t5, t6, 2
-	beqz	t5, L_AES_CTR_encrypt_RISCV64_after2
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_v128_after2
+	# Build 2 counter block(s) at e64 (one vtype switch per rung)
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
 	# vmv.v.v v16, v15
 	.word	0x5e078857
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
 	# vmv.v.v v17, v15
 	.word	0x5e0788d7
-	# vsetivli zero, 2, e64, m1, ta, ma
-	.word	0xcd817057
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vsetivli zero, 4, e32, m1, ta, ma
@@ -5932,51 +16145,58 @@ L_AES_CTR_encrypt_RISCV64_after4:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g2_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g2_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g2_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g2_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_CTR_encrypt_RISCV64_g2_last:
+L_AES_CTR_encrypt_RISCV64_blk_v128_g2_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl2re32.v v24, (t1)
 	.word	0x22836c07
-	# vxor.vv v16, v16, v24
+#else
+	# vl2re8.v v24, (t1)
+	.word	0x22830c07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vs2r.v v16, (t2)
 	.word	0x22838827
 	addi	t1, t1, 32
 	addi	t2, t2, 32
-L_AES_CTR_encrypt_RISCV64_after2:
+L_AES_CTR_encrypt_RISCV64_blk_v128_after2:
 	andi	t5, t6, 1
-	beqz	t5, L_AES_CTR_encrypt_RISCV64_tail
-	# vsetivli zero, 4, e32, m1, ta, ma
-	.word	0xcd027057
-	# vmv.v.v v16, v15
-	.word	0x5e078857
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_v128_lend
+	# Build 1 counter block(s) at e64 (one vtype switch per rung)
 	# vsetivli zero, 2, e64, m1, ta, ma
 	.word	0xcd817057
+	# vmv.v.v v16, v15
+	.word	0x5e078857
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vsetivli zero, 4, e32, m1, ta, ma
@@ -6004,28 +16224,1065 @@ L_AES_CTR_encrypt_RISCV64_after2:
 	# vaesem.vs v16, v9
 	.word	0xa6912877
 	li	t4, 11
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g1_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g1_last
 	# vaesem.vs v16, v10
 	.word	0xa6a12877
 	# vaesem.vs v16, v11
 	.word	0xa6b12877
 	li	t4, 13
-	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_g1_last
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_v128_g1_last
 	# vaesem.vs v16, v12
 	.word	0xa6c12877
 	# vaesem.vs v16, v13
 	.word	0xa6d12877
-L_AES_CTR_encrypt_RISCV64_g1_last:
+L_AES_CTR_encrypt_RISCV64_blk_v128_g1_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	# vl1re32.v v24, (t1)
 	.word	0x02836c07
-	# vxor.vv v16, v16, v24
+#else
+	# vl1re8.v v24, (t1)
+	.word	0x02830c07
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
 	.word	0x2f880857
 	# vs1r.v v16, (t2)
 	.word	0x02838827
 	addi	t1, t1, 16
 	addi	t2, t2, 16
+L_AES_CTR_encrypt_RISCV64_blk_v128_lend:
+	j	L_AES_CTR_encrypt_RISCV64_blk_vdone
+L_AES_CTR_encrypt_RISCV64_blk_vstart:
+	srli	t5, t3, 3
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_vany_after8
+L_AES_CTR_encrypt_RISCV64_blk_vany_g8:
+	# Build 8 counter block(s) at e64 (one vtype switch per rung)
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.v.v v16, v15
+	.word	0x5e078857
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v17, v15
+	.word	0x5e0788d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v18, v15
+	.word	0x5e078957
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v19, v15
+	.word	0x5e0789d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v20, v15
+	.word	0x5e078a57
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v21, v15
+	.word	0x5e078ad7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v22, v15
+	.word	0x5e078b57
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v23, v15
+	.word	0x5e078bd7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesz.vs v20, v0
+	.word	0xa603aa77
+	# vaesz.vs v21, v0
+	.word	0xa603aaf7
+	# vaesz.vs v22, v0
+	.word	0xa603ab77
+	# vaesz.vs v23, v0
+	.word	0xa603abf7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v18, v1
+	.word	0xa6112977
+	# vaesem.vs v19, v1
+	.word	0xa61129f7
+	# vaesem.vs v20, v1
+	.word	0xa6112a77
+	# vaesem.vs v21, v1
+	.word	0xa6112af7
+	# vaesem.vs v22, v1
+	.word	0xa6112b77
+	# vaesem.vs v23, v1
+	.word	0xa6112bf7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v18, v2
+	.word	0xa6212977
+	# vaesem.vs v19, v2
+	.word	0xa62129f7
+	# vaesem.vs v20, v2
+	.word	0xa6212a77
+	# vaesem.vs v21, v2
+	.word	0xa6212af7
+	# vaesem.vs v22, v2
+	.word	0xa6212b77
+	# vaesem.vs v23, v2
+	.word	0xa6212bf7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v18, v3
+	.word	0xa6312977
+	# vaesem.vs v19, v3
+	.word	0xa63129f7
+	# vaesem.vs v20, v3
+	.word	0xa6312a77
+	# vaesem.vs v21, v3
+	.word	0xa6312af7
+	# vaesem.vs v22, v3
+	.word	0xa6312b77
+	# vaesem.vs v23, v3
+	.word	0xa6312bf7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v18, v4
+	.word	0xa6412977
+	# vaesem.vs v19, v4
+	.word	0xa64129f7
+	# vaesem.vs v20, v4
+	.word	0xa6412a77
+	# vaesem.vs v21, v4
+	.word	0xa6412af7
+	# vaesem.vs v22, v4
+	.word	0xa6412b77
+	# vaesem.vs v23, v4
+	.word	0xa6412bf7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v18, v5
+	.word	0xa6512977
+	# vaesem.vs v19, v5
+	.word	0xa65129f7
+	# vaesem.vs v20, v5
+	.word	0xa6512a77
+	# vaesem.vs v21, v5
+	.word	0xa6512af7
+	# vaesem.vs v22, v5
+	.word	0xa6512b77
+	# vaesem.vs v23, v5
+	.word	0xa6512bf7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v18, v6
+	.word	0xa6612977
+	# vaesem.vs v19, v6
+	.word	0xa66129f7
+	# vaesem.vs v20, v6
+	.word	0xa6612a77
+	# vaesem.vs v21, v6
+	.word	0xa6612af7
+	# vaesem.vs v22, v6
+	.word	0xa6612b77
+	# vaesem.vs v23, v6
+	.word	0xa6612bf7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v18, v7
+	.word	0xa6712977
+	# vaesem.vs v19, v7
+	.word	0xa67129f7
+	# vaesem.vs v20, v7
+	.word	0xa6712a77
+	# vaesem.vs v21, v7
+	.word	0xa6712af7
+	# vaesem.vs v22, v7
+	.word	0xa6712b77
+	# vaesem.vs v23, v7
+	.word	0xa6712bf7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v18, v8
+	.word	0xa6812977
+	# vaesem.vs v19, v8
+	.word	0xa68129f7
+	# vaesem.vs v20, v8
+	.word	0xa6812a77
+	# vaesem.vs v21, v8
+	.word	0xa6812af7
+	# vaesem.vs v22, v8
+	.word	0xa6812b77
+	# vaesem.vs v23, v8
+	.word	0xa6812bf7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	# vaesem.vs v18, v9
+	.word	0xa6912977
+	# vaesem.vs v19, v9
+	.word	0xa69129f7
+	# vaesem.vs v20, v9
+	.word	0xa6912a77
+	# vaesem.vs v21, v9
+	.word	0xa6912af7
+	# vaesem.vs v22, v9
+	.word	0xa6912b77
+	# vaesem.vs v23, v9
+	.word	0xa6912bf7
+	li	t4, 11
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v18, v10
+	.word	0xa6a12977
+	# vaesem.vs v19, v10
+	.word	0xa6a129f7
+	# vaesem.vs v20, v10
+	.word	0xa6a12a77
+	# vaesem.vs v21, v10
+	.word	0xa6a12af7
+	# vaesem.vs v22, v10
+	.word	0xa6a12b77
+	# vaesem.vs v23, v10
+	.word	0xa6a12bf7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	# vaesem.vs v18, v11
+	.word	0xa6b12977
+	# vaesem.vs v19, v11
+	.word	0xa6b129f7
+	# vaesem.vs v20, v11
+	.word	0xa6b12a77
+	# vaesem.vs v21, v11
+	.word	0xa6b12af7
+	# vaesem.vs v22, v11
+	.word	0xa6b12b77
+	# vaesem.vs v23, v11
+	.word	0xa6b12bf7
+	li	t4, 13
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g8_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v18, v12
+	.word	0xa6c12977
+	# vaesem.vs v19, v12
+	.word	0xa6c129f7
+	# vaesem.vs v20, v12
+	.word	0xa6c12a77
+	# vaesem.vs v21, v12
+	.word	0xa6c12af7
+	# vaesem.vs v22, v12
+	.word	0xa6c12b77
+	# vaesem.vs v23, v12
+	.word	0xa6c12bf7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+	# vaesem.vs v18, v13
+	.word	0xa6d12977
+	# vaesem.vs v19, v13
+	.word	0xa6d129f7
+	# vaesem.vs v20, v13
+	.word	0xa6d12a77
+	# vaesem.vs v21, v13
+	.word	0xa6d12af7
+	# vaesem.vs v22, v13
+	.word	0xa6d12b77
+	# vaesem.vs v23, v13
+	.word	0xa6d12bf7
+L_AES_CTR_encrypt_RISCV64_blk_vany_g8_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vaesef.vs v18, v14
+	.word	0xa6e1a977
+	# vaesef.vs v19, v14
+	.word	0xa6e1a9f7
+	# vaesef.vs v20, v14
+	.word	0xa6e1aa77
+	# vaesef.vs v21, v14
+	.word	0xa6e1aaf7
+	# vaesef.vs v22, v14
+	.word	0xa6e1ab77
+	# vaesef.vs v23, v14
+	.word	0xa6e1abf7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v24, (t1)
+	.word	0x02036c07
+	addi	t1, t1, 16
+	# vle32.v v25, (t1)
+	.word	0x02036c87
+	addi	t1, t1, 16
+	# vle32.v v26, (t1)
+	.word	0x02036d07
+	addi	t1, t1, 16
+	# vle32.v v27, (t1)
+	.word	0x02036d87
+	addi	t1, t1, 16
+	# vle32.v v28, (t1)
+	.word	0x02036e07
+	addi	t1, t1, 16
+	# vle32.v v29, (t1)
+	.word	0x02036e87
+	addi	t1, t1, 16
+	# vle32.v v30, (t1)
+	.word	0x02036f07
+	addi	t1, t1, 16
+	# vle32.v v31, (t1)
+	.word	0x02036f87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v24, (t1)
+	.word	0x02030c07
+	addi	t1, t1, 16
+	# vle8.v v25, (t1)
+	.word	0x02030c87
+	addi	t1, t1, 16
+	# vle8.v v26, (t1)
+	.word	0x02030d07
+	addi	t1, t1, 16
+	# vle8.v v27, (t1)
+	.word	0x02030d87
+	addi	t1, t1, 16
+	# vle8.v v28, (t1)
+	.word	0x02030e07
+	addi	t1, t1, 16
+	# vle8.v v29, (t1)
+	.word	0x02030e87
+	addi	t1, t1, 16
+	# vle8.v v30, (t1)
+	.word	0x02030f07
+	addi	t1, t1, 16
+	# vle8.v v31, (t1)
+	.word	0x02030f87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vxor.vv v20, v28, v20
+	.word	0x2fca0a57
+	# vxor.vv v21, v29, v21
+	.word	0x2fda8ad7
+	# vxor.vv v22, v30, v22
+	.word	0x2feb0b57
+	# vxor.vv v23, v31, v23
+	.word	0x2ffb8bd7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	addi	t2, t2, 16
+	# vse8.v v20, (t2)
+	.word	0x02038a27
+	addi	t2, t2, 16
+	# vse8.v v21, (t2)
+	.word	0x02038aa7
+	addi	t2, t2, 16
+	# vse8.v v22, (t2)
+	.word	0x02038b27
+	addi	t2, t2, 16
+	# vse8.v v23, (t2)
+	.word	0x02038ba7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+	addi	t5, t5, -1
+	bnez	t5, L_AES_CTR_encrypt_RISCV64_blk_vany_g8
+L_AES_CTR_encrypt_RISCV64_blk_vany_after8:
+	andi	t6, t3, 7
+	andi	t5, t6, 4
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_vany_after4
+	# Build 4 counter block(s) at e64 (one vtype switch per rung)
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.v.v v16, v15
+	.word	0x5e078857
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v17, v15
+	.word	0x5e0788d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v18, v15
+	.word	0x5e078957
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v19, v15
+	.word	0x5e0789d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesz.vs v18, v0
+	.word	0xa603a977
+	# vaesz.vs v19, v0
+	.word	0xa603a9f7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v18, v1
+	.word	0xa6112977
+	# vaesem.vs v19, v1
+	.word	0xa61129f7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v18, v2
+	.word	0xa6212977
+	# vaesem.vs v19, v2
+	.word	0xa62129f7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v18, v3
+	.word	0xa6312977
+	# vaesem.vs v19, v3
+	.word	0xa63129f7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v18, v4
+	.word	0xa6412977
+	# vaesem.vs v19, v4
+	.word	0xa64129f7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v18, v5
+	.word	0xa6512977
+	# vaesem.vs v19, v5
+	.word	0xa65129f7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v18, v6
+	.word	0xa6612977
+	# vaesem.vs v19, v6
+	.word	0xa66129f7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v18, v7
+	.word	0xa6712977
+	# vaesem.vs v19, v7
+	.word	0xa67129f7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v18, v8
+	.word	0xa6812977
+	# vaesem.vs v19, v8
+	.word	0xa68129f7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	# vaesem.vs v18, v9
+	.word	0xa6912977
+	# vaesem.vs v19, v9
+	.word	0xa69129f7
+	li	t4, 11
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v18, v10
+	.word	0xa6a12977
+	# vaesem.vs v19, v10
+	.word	0xa6a129f7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	# vaesem.vs v18, v11
+	.word	0xa6b12977
+	# vaesem.vs v19, v11
+	.word	0xa6b129f7
+	li	t4, 13
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g4_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v18, v12
+	.word	0xa6c12977
+	# vaesem.vs v19, v12
+	.word	0xa6c129f7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+	# vaesem.vs v18, v13
+	.word	0xa6d12977
+	# vaesem.vs v19, v13
+	.word	0xa6d129f7
+L_AES_CTR_encrypt_RISCV64_blk_vany_g4_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+	# vaesef.vs v18, v14
+	.word	0xa6e1a977
+	# vaesef.vs v19, v14
+	.word	0xa6e1a9f7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v24, (t1)
+	.word	0x02036c07
+	addi	t1, t1, 16
+	# vle32.v v25, (t1)
+	.word	0x02036c87
+	addi	t1, t1, 16
+	# vle32.v v26, (t1)
+	.word	0x02036d07
+	addi	t1, t1, 16
+	# vle32.v v27, (t1)
+	.word	0x02036d87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v24, (t1)
+	.word	0x02030c07
+	addi	t1, t1, 16
+	# vle8.v v25, (t1)
+	.word	0x02030c87
+	addi	t1, t1, 16
+	# vle8.v v26, (t1)
+	.word	0x02030d07
+	addi	t1, t1, 16
+	# vle8.v v27, (t1)
+	.word	0x02030d87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vxor.vv v18, v26, v18
+	.word	0x2fa90957
+	# vxor.vv v19, v27, v19
+	.word	0x2fb989d7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	addi	t2, t2, 16
+	# vse8.v v18, (t2)
+	.word	0x02038927
+	addi	t2, t2, 16
+	# vse8.v v19, (t2)
+	.word	0x020389a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_CTR_encrypt_RISCV64_blk_vany_after4:
+	andi	t5, t6, 2
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_vany_after2
+	# Build 2 counter block(s) at e64 (one vtype switch per rung)
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.v.v v16, v15
+	.word	0x5e078857
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vmv.v.v v17, v15
+	.word	0x5e0788d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesz.vs v17, v0
+	.word	0xa603a8f7
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v17, v1
+	.word	0xa61128f7
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v17, v2
+	.word	0xa62128f7
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v17, v3
+	.word	0xa63128f7
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v17, v4
+	.word	0xa64128f7
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v17, v5
+	.word	0xa65128f7
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v17, v6
+	.word	0xa66128f7
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v17, v7
+	.word	0xa67128f7
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v17, v8
+	.word	0xa68128f7
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	# vaesem.vs v17, v9
+	.word	0xa69128f7
+	li	t4, 11
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v17, v10
+	.word	0xa6a128f7
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	# vaesem.vs v17, v11
+	.word	0xa6b128f7
+	li	t4, 13
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g2_per_reg_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v17, v12
+	.word	0xa6c128f7
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+	# vaesem.vs v17, v13
+	.word	0xa6d128f7
+L_AES_CTR_encrypt_RISCV64_blk_vany_g2_per_reg_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+	# vaesef.vs v17, v14
+	.word	0xa6e1a8f7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v24, (t1)
+	.word	0x02036c07
+	addi	t1, t1, 16
+	# vle32.v v25, (t1)
+	.word	0x02036c87
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v24, (t1)
+	.word	0x02030c07
+	addi	t1, t1, 16
+	# vle8.v v25, (t1)
+	.word	0x02030c87
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vxor.vv v17, v25, v17
+	.word	0x2f9888d7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	addi	t2, t2, 16
+	# vse8.v v17, (t2)
+	.word	0x020388a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_CTR_encrypt_RISCV64_blk_vany_after2:
+	andi	t5, t6, 1
+	beqz	t5, L_AES_CTR_encrypt_RISCV64_blk_vany_lend
+	# Build 1 counter block(s) at e64 (one vtype switch per rung)
+	# vsetivli zero, 2, e64, m1, ta, ma
+	.word	0xcd817057
+	# vmv.v.v v16, v15
+	.word	0x5e078857
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vslidedown.vi v24, v15, 1
+	.word	0x3ef0bc57
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
+	# vslideup.vi v15, v24, 1
+	.word	0x3b80b7d7
+	# vrev8.v v15, v15
+	.word	0x4af4a7d7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	# vaesz.vs v16, v0
+	.word	0xa603a877
+	# vaesem.vs v16, v1
+	.word	0xa6112877
+	# vaesem.vs v16, v2
+	.word	0xa6212877
+	# vaesem.vs v16, v3
+	.word	0xa6312877
+	# vaesem.vs v16, v4
+	.word	0xa6412877
+	# vaesem.vs v16, v5
+	.word	0xa6512877
+	# vaesem.vs v16, v6
+	.word	0xa6612877
+	# vaesem.vs v16, v7
+	.word	0xa6712877
+	# vaesem.vs v16, v8
+	.word	0xa6812877
+	# vaesem.vs v16, v9
+	.word	0xa6912877
+	li	t4, 11
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g1_last
+	# vaesem.vs v16, v10
+	.word	0xa6a12877
+	# vaesem.vs v16, v11
+	.word	0xa6b12877
+	li	t4, 13
+	ble	a7, t4, L_AES_CTR_encrypt_RISCV64_blk_vany_g1_last
+	# vaesem.vs v16, v12
+	.word	0xa6c12877
+	# vaesem.vs v16, v13
+	.word	0xa6d12877
+L_AES_CTR_encrypt_RISCV64_blk_vany_g1_last:
+	# vaesef.vs v16, v14
+	.word	0xa6e1a877
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	# vle32.v v24, (t1)
+	.word	0x02036c07
+#else
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vle8.v v24, (t1)
+	.word	0x02030c07
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# vxor.vv v16, v24, v16
+	.word	0x2f880857
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t2)
+	.word	0x02038827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
+	addi	t1, t1, 16
+	addi	t2, t2, 16
+L_AES_CTR_encrypt_RISCV64_blk_vany_lend:
+L_AES_CTR_encrypt_RISCV64_blk_vdone:
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 L_AES_CTR_encrypt_RISCV64_tail:
 	andi	a2, a2, 15
 	beqz	a2, L_AES_CTR_encrypt_RISCV64_store
@@ -6040,16 +17297,19 @@ L_AES_CTR_encrypt_RISCV64_tail:
 	.word	0x4af4a7d7
 	# vslidedown.vi v24, v15, 1
 	.word	0x3ef0bc57
-	# vxor.vv v25, v25, v25
-	.word	0x2f9c8cd7
-	# vadd.vi v24, v24, 1
-	.word	0x0380bc57
-	# vmseq.vv v25, v25, v24
-	.word	0x638c8cd7
+	# vmv.x.s t0, v24
+	.word	0x438022d7
+	addi	t0, t0, 1
+	seqz	t4, t0
+	# vmv.s.x v24, t0
+	.word	0x4202ec57
+	# vmv.x.s t0, v15
+	.word	0x42f022d7
+	add	t0, t0, t4
+	# vmv.s.x v15, t0
+	.word	0x4202e7d7
 	# vslideup.vi v15, v24, 1
 	.word	0x3b80b7d7
-	# vadd.vv v15, v15, v25
-	.word	0x039787d7
 	# vrev8.v v15, v15
 	.word	0x4af4a7d7
 	# vsetivli zero, 4, e32, m1, ta, ma
@@ -6090,8 +17350,12 @@ L_AES_CTR_encrypt_RISCV64_tblk_last:
 	# vaesef.vs v16, v14
 	.word	0xa6e1a877
 	mv	t0, a5
-	# vs1r.v v16, (t0)
-	.word	0x02828827
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v16, (t0)
+	.word	0x02028827
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	li	t6, 16
 	sub	t6, t6, a2
 	sw	t6, 0(a6)
@@ -6109,8 +17373,12 @@ L_AES_CTR_encrypt_RISCV64_tail_loop:
 L_AES_CTR_encrypt_RISCV64_store:
 	# Store the counter (master v15).
 	mv	t0, a3
-	# vs1r.v v15, (t0)
-	.word	0x028287a7
+	# vsetivli zero, 16, e8, m1, ta, ma
+	.word	0xcc087057
+	# vse8.v v15, (t0)
+	.word	0x020287a7
+	# vsetivli zero, 4, e32, m1, ta, ma
+	.word	0xcd027057
 	ret
 	.size	AES_CTR_encrypt_RISCV64,.-AES_CTR_encrypt_RISCV64
 #endif /* WOLFSSL_AES_COUNTER */
@@ -6132,20 +17400,20 @@ AES_set_key_RISCV64:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld1_w
+	bnez	t4, L_ualn_ld7_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld1_e
-L_ualn_ld1_w:
+	j	L_ualn_ld7_e
+L_ualn_ld7_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld1_h
+	bnez	t4, L_ualn_ld7_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld1_e
-L_ualn_ld1_h:
+	j	L_ualn_ld7_e
+L_ualn_ld7_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld1_b
+	bnez	t4, L_ualn_ld7_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -6156,8 +17424,8 @@ L_ualn_ld1_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld1_e
-L_ualn_ld1_b:
+	j	L_ualn_ld7_e
+L_ualn_ld7_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -6180,26 +17448,26 @@ L_ualn_ld1_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld1_e:
+L_ualn_ld7_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld2_w
+	bnez	t4, L_ualn_ld8_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld2_e
-L_ualn_ld2_w:
+	j	L_ualn_ld8_e
+L_ualn_ld8_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld2_h
+	bnez	t4, L_ualn_ld8_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld2_e
-L_ualn_ld2_h:
+	j	L_ualn_ld8_e
+L_ualn_ld8_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld2_b
+	bnez	t4, L_ualn_ld8_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -6210,8 +17478,8 @@ L_ualn_ld2_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld2_e
-L_ualn_ld2_b:
+	j	L_ualn_ld8_e
+L_ualn_ld8_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -6234,7 +17502,7 @@ L_ualn_ld2_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld2_e:
+L_ualn_ld8_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t0, 0(a2)
 	sd	t1, 8(a2)
@@ -6326,20 +17594,20 @@ L_AES_set_key_RISCV64_128_dec:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld3_w
+	bnez	t4, L_ualn_ld9_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld3_e
-L_ualn_ld3_w:
+	j	L_ualn_ld9_e
+L_ualn_ld9_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld3_h
+	bnez	t4, L_ualn_ld9_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld3_e
-L_ualn_ld3_h:
+	j	L_ualn_ld9_e
+L_ualn_ld9_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld3_b
+	bnez	t4, L_ualn_ld9_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -6350,8 +17618,8 @@ L_ualn_ld3_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld3_e
-L_ualn_ld3_b:
+	j	L_ualn_ld9_e
+L_ualn_ld9_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -6374,26 +17642,26 @@ L_ualn_ld3_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld3_e:
+L_ualn_ld9_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld4_w
+	bnez	t4, L_ualn_ld10_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld4_e
-L_ualn_ld4_w:
+	j	L_ualn_ld10_e
+L_ualn_ld10_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld4_h
+	bnez	t4, L_ualn_ld10_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld4_e
-L_ualn_ld4_h:
+	j	L_ualn_ld10_e
+L_ualn_ld10_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld4_b
+	bnez	t4, L_ualn_ld10_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -6404,8 +17672,8 @@ L_ualn_ld4_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld4_e
-L_ualn_ld4_b:
+	j	L_ualn_ld10_e
+L_ualn_ld10_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -6428,7 +17696,7 @@ L_ualn_ld4_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld4_e:
+L_ualn_ld10_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t0, 160(a2)
 	sd	t1, 168(a2)
@@ -6554,560 +17822,6 @@ L_ualn_ld4_e:
 	# AES-192 key schedule.
 L_AES_set_key_RISCV64_192:
 	bnez	a3, L_AES_set_key_RISCV64_192_dec
-#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
-	ld	t0, 0(a0)
-#else
-	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld5_w
-	ld	t0, 0(a0)
-	j	L_ualn_ld5_e
-L_ualn_ld5_w:
-	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld5_h
-	lwu	t0, 0(a0)
-	lwu	t4, 4(a0)
-	slli	t4, t4, 32
-	or	t0, t0, t4
-	j	L_ualn_ld5_e
-L_ualn_ld5_h:
-	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld5_b
-	lhu	t0, 0(a0)
-	lhu	t4, 2(a0)
-	slli	t4, t4, 16
-	or	t0, t0, t4
-	lhu	t4, 4(a0)
-	slli	t4, t4, 32
-	or	t0, t0, t4
-	lhu	t4, 6(a0)
-	slli	t4, t4, 48
-	or	t0, t0, t4
-	j	L_ualn_ld5_e
-L_ualn_ld5_b:
-	lbu	t0, 0(a0)
-	lbu	t4, 1(a0)
-	slli	t4, t4, 8
-	or	t0, t0, t4
-	lbu	t4, 2(a0)
-	slli	t4, t4, 16
-	or	t0, t0, t4
-	lbu	t4, 3(a0)
-	slli	t4, t4, 24
-	or	t0, t0, t4
-	lbu	t4, 4(a0)
-	slli	t4, t4, 32
-	or	t0, t0, t4
-	lbu	t4, 5(a0)
-	slli	t4, t4, 40
-	or	t0, t0, t4
-	lbu	t4, 6(a0)
-	slli	t4, t4, 48
-	or	t0, t0, t4
-	lbu	t4, 7(a0)
-	slli	t4, t4, 56
-	or	t0, t0, t4
-L_ualn_ld5_e:
-#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
-#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
-	ld	t1, 8(a0)
-#else
-	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld6_w
-	ld	t1, 8(a0)
-	j	L_ualn_ld6_e
-L_ualn_ld6_w:
-	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld6_h
-	lwu	t1, 8(a0)
-	lwu	t4, 12(a0)
-	slli	t4, t4, 32
-	or	t1, t1, t4
-	j	L_ualn_ld6_e
-L_ualn_ld6_h:
-	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld6_b
-	lhu	t1, 8(a0)
-	lhu	t4, 10(a0)
-	slli	t4, t4, 16
-	or	t1, t1, t4
-	lhu	t4, 12(a0)
-	slli	t4, t4, 32
-	or	t1, t1, t4
-	lhu	t4, 14(a0)
-	slli	t4, t4, 48
-	or	t1, t1, t4
-	j	L_ualn_ld6_e
-L_ualn_ld6_b:
-	lbu	t1, 8(a0)
-	lbu	t4, 9(a0)
-	slli	t4, t4, 8
-	or	t1, t1, t4
-	lbu	t4, 10(a0)
-	slli	t4, t4, 16
-	or	t1, t1, t4
-	lbu	t4, 11(a0)
-	slli	t4, t4, 24
-	or	t1, t1, t4
-	lbu	t4, 12(a0)
-	slli	t4, t4, 32
-	or	t1, t1, t4
-	lbu	t4, 13(a0)
-	slli	t4, t4, 40
-	or	t1, t1, t4
-	lbu	t4, 14(a0)
-	slli	t4, t4, 48
-	or	t1, t1, t4
-	lbu	t4, 15(a0)
-	slli	t4, t4, 56
-	or	t1, t1, t4
-L_ualn_ld6_e:
-#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
-#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
-	ld	t2, 16(a0)
-#else
-	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld7_w
-	ld	t2, 16(a0)
-	j	L_ualn_ld7_e
-L_ualn_ld7_w:
-	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld7_h
-	lwu	t2, 16(a0)
-	lwu	t4, 20(a0)
-	slli	t4, t4, 32
-	or	t2, t2, t4
-	j	L_ualn_ld7_e
-L_ualn_ld7_h:
-	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld7_b
-	lhu	t2, 16(a0)
-	lhu	t4, 18(a0)
-	slli	t4, t4, 16
-	or	t2, t2, t4
-	lhu	t4, 20(a0)
-	slli	t4, t4, 32
-	or	t2, t2, t4
-	lhu	t4, 22(a0)
-	slli	t4, t4, 48
-	or	t2, t2, t4
-	j	L_ualn_ld7_e
-L_ualn_ld7_b:
-	lbu	t2, 16(a0)
-	lbu	t4, 17(a0)
-	slli	t4, t4, 8
-	or	t2, t2, t4
-	lbu	t4, 18(a0)
-	slli	t4, t4, 16
-	or	t2, t2, t4
-	lbu	t4, 19(a0)
-	slli	t4, t4, 24
-	or	t2, t2, t4
-	lbu	t4, 20(a0)
-	slli	t4, t4, 32
-	or	t2, t2, t4
-	lbu	t4, 21(a0)
-	slli	t4, t4, 40
-	or	t2, t2, t4
-	lbu	t4, 22(a0)
-	slli	t4, t4, 48
-	or	t2, t2, t4
-	lbu	t4, 23(a0)
-	slli	t4, t4, 56
-	or	t2, t2, t4
-L_ualn_ld7_e:
-#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
-	sd	t0, 0(a2)
-	sd	t1, 8(a2)
-	sd	t2, 16(a2)
-	# aes64ks1i x28, x7, 0
-	.word	0x31039e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	sd	t0, 24(a2)
-	sd	t1, 32(a2)
-	sd	t2, 40(a2)
-	# aes64ks1i x28, x7, 1
-	.word	0x31139e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	sd	t0, 48(a2)
-	sd	t1, 56(a2)
-	sd	t2, 64(a2)
-	# aes64ks1i x28, x7, 2
-	.word	0x31239e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	sd	t0, 72(a2)
-	sd	t1, 80(a2)
-	sd	t2, 88(a2)
-	# aes64ks1i x28, x7, 3
-	.word	0x31339e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	sd	t0, 96(a2)
-	sd	t1, 104(a2)
-	sd	t2, 112(a2)
-	# aes64ks1i x28, x7, 4
-	.word	0x31439e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	sd	t0, 120(a2)
-	sd	t1, 128(a2)
-	sd	t2, 136(a2)
-	# aes64ks1i x28, x7, 5
-	.word	0x31539e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	sd	t0, 144(a2)
-	sd	t1, 152(a2)
-	sd	t2, 160(a2)
-	# aes64ks1i x28, x7, 6
-	.word	0x31639e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	sd	t0, 168(a2)
-	sd	t1, 176(a2)
-	sd	t2, 184(a2)
-	# aes64ks1i x28, x7, 7
-	.word	0x31739e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	sd	t0, 192(a2)
-	sd	t1, 200(a2)
-	sd	t0, 224(a2)
-	sd	t1, 232(a2)
-	j	L_AES_set_key_RISCV64_done
-L_AES_set_key_RISCV64_192_dec:
-#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
-	ld	t0, 0(a0)
-#else
-	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld8_w
-	ld	t0, 0(a0)
-	j	L_ualn_ld8_e
-L_ualn_ld8_w:
-	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld8_h
-	lwu	t0, 0(a0)
-	lwu	t4, 4(a0)
-	slli	t4, t4, 32
-	or	t0, t0, t4
-	j	L_ualn_ld8_e
-L_ualn_ld8_h:
-	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld8_b
-	lhu	t0, 0(a0)
-	lhu	t4, 2(a0)
-	slli	t4, t4, 16
-	or	t0, t0, t4
-	lhu	t4, 4(a0)
-	slli	t4, t4, 32
-	or	t0, t0, t4
-	lhu	t4, 6(a0)
-	slli	t4, t4, 48
-	or	t0, t0, t4
-	j	L_ualn_ld8_e
-L_ualn_ld8_b:
-	lbu	t0, 0(a0)
-	lbu	t4, 1(a0)
-	slli	t4, t4, 8
-	or	t0, t0, t4
-	lbu	t4, 2(a0)
-	slli	t4, t4, 16
-	or	t0, t0, t4
-	lbu	t4, 3(a0)
-	slli	t4, t4, 24
-	or	t0, t0, t4
-	lbu	t4, 4(a0)
-	slli	t4, t4, 32
-	or	t0, t0, t4
-	lbu	t4, 5(a0)
-	slli	t4, t4, 40
-	or	t0, t0, t4
-	lbu	t4, 6(a0)
-	slli	t4, t4, 48
-	or	t0, t0, t4
-	lbu	t4, 7(a0)
-	slli	t4, t4, 56
-	or	t0, t0, t4
-L_ualn_ld8_e:
-#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
-#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
-	ld	t1, 8(a0)
-#else
-	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld9_w
-	ld	t1, 8(a0)
-	j	L_ualn_ld9_e
-L_ualn_ld9_w:
-	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld9_h
-	lwu	t1, 8(a0)
-	lwu	t4, 12(a0)
-	slli	t4, t4, 32
-	or	t1, t1, t4
-	j	L_ualn_ld9_e
-L_ualn_ld9_h:
-	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld9_b
-	lhu	t1, 8(a0)
-	lhu	t4, 10(a0)
-	slli	t4, t4, 16
-	or	t1, t1, t4
-	lhu	t4, 12(a0)
-	slli	t4, t4, 32
-	or	t1, t1, t4
-	lhu	t4, 14(a0)
-	slli	t4, t4, 48
-	or	t1, t1, t4
-	j	L_ualn_ld9_e
-L_ualn_ld9_b:
-	lbu	t1, 8(a0)
-	lbu	t4, 9(a0)
-	slli	t4, t4, 8
-	or	t1, t1, t4
-	lbu	t4, 10(a0)
-	slli	t4, t4, 16
-	or	t1, t1, t4
-	lbu	t4, 11(a0)
-	slli	t4, t4, 24
-	or	t1, t1, t4
-	lbu	t4, 12(a0)
-	slli	t4, t4, 32
-	or	t1, t1, t4
-	lbu	t4, 13(a0)
-	slli	t4, t4, 40
-	or	t1, t1, t4
-	lbu	t4, 14(a0)
-	slli	t4, t4, 48
-	or	t1, t1, t4
-	lbu	t4, 15(a0)
-	slli	t4, t4, 56
-	or	t1, t1, t4
-L_ualn_ld9_e:
-#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
-#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
-	ld	t2, 16(a0)
-#else
-	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld10_w
-	ld	t2, 16(a0)
-	j	L_ualn_ld10_e
-L_ualn_ld10_w:
-	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld10_h
-	lwu	t2, 16(a0)
-	lwu	t4, 20(a0)
-	slli	t4, t4, 32
-	or	t2, t2, t4
-	j	L_ualn_ld10_e
-L_ualn_ld10_h:
-	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld10_b
-	lhu	t2, 16(a0)
-	lhu	t4, 18(a0)
-	slli	t4, t4, 16
-	or	t2, t2, t4
-	lhu	t4, 20(a0)
-	slli	t4, t4, 32
-	or	t2, t2, t4
-	lhu	t4, 22(a0)
-	slli	t4, t4, 48
-	or	t2, t2, t4
-	j	L_ualn_ld10_e
-L_ualn_ld10_b:
-	lbu	t2, 16(a0)
-	lbu	t4, 17(a0)
-	slli	t4, t4, 8
-	or	t2, t2, t4
-	lbu	t4, 18(a0)
-	slli	t4, t4, 16
-	or	t2, t2, t4
-	lbu	t4, 19(a0)
-	slli	t4, t4, 24
-	or	t2, t2, t4
-	lbu	t4, 20(a0)
-	slli	t4, t4, 32
-	or	t2, t2, t4
-	lbu	t4, 21(a0)
-	slli	t4, t4, 40
-	or	t2, t2, t4
-	lbu	t4, 22(a0)
-	slli	t4, t4, 48
-	or	t2, t2, t4
-	lbu	t4, 23(a0)
-	slli	t4, t4, 56
-	or	t2, t2, t4
-L_ualn_ld10_e:
-#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
-	# aes64im x28, x7
-	.word	0x30039e13
-	sd	t0, 192(a2)
-	sd	t1, 200(a2)
-	sd	t3, 176(a2)
-	# aes64ks1i x28, x7, 0
-	.word	0x31039e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	# aes64im x28, x5
-	.word	0x30029e13
-	# aes64im x29, x6
-	.word	0x30031e93
-	# aes64im x30, x7
-	.word	0x30039f13
-	sd	t3, 184(a2)
-	sd	t4, 160(a2)
-	sd	t5, 168(a2)
-	# aes64ks1i x28, x7, 1
-	.word	0x31139e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	# aes64im x28, x5
-	.word	0x30029e13
-	# aes64im x29, x6
-	.word	0x30031e93
-	# aes64im x30, x7
-	.word	0x30039f13
-	sd	t3, 144(a2)
-	sd	t4, 152(a2)
-	sd	t5, 128(a2)
-	# aes64ks1i x28, x7, 2
-	.word	0x31239e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	# aes64im x28, x5
-	.word	0x30029e13
-	# aes64im x29, x6
-	.word	0x30031e93
-	# aes64im x30, x7
-	.word	0x30039f13
-	sd	t3, 136(a2)
-	sd	t4, 112(a2)
-	sd	t5, 120(a2)
-	# aes64ks1i x28, x7, 3
-	.word	0x31339e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	# aes64im x28, x5
-	.word	0x30029e13
-	# aes64im x29, x6
-	.word	0x30031e93
-	# aes64im x30, x7
-	.word	0x30039f13
-	sd	t3, 96(a2)
-	sd	t4, 104(a2)
-	sd	t5, 80(a2)
-	# aes64ks1i x28, x7, 4
-	.word	0x31439e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	# aes64im x28, x5
-	.word	0x30029e13
-	# aes64im x29, x6
-	.word	0x30031e93
-	# aes64im x30, x7
-	.word	0x30039f13
-	sd	t3, 88(a2)
-	sd	t4, 64(a2)
-	sd	t5, 72(a2)
-	# aes64ks1i x28, x7, 5
-	.word	0x31539e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	# aes64im x28, x5
-	.word	0x30029e13
-	# aes64im x29, x6
-	.word	0x30031e93
-	# aes64im x30, x7
-	.word	0x30039f13
-	sd	t3, 48(a2)
-	sd	t4, 56(a2)
-	sd	t5, 32(a2)
-	# aes64ks1i x28, x7, 6
-	.word	0x31639e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	# aes64ks2 x7, x6, x7
-	.word	0x7e7303b3
-	# aes64im x28, x5
-	.word	0x30029e13
-	# aes64im x29, x6
-	.word	0x30031e93
-	# aes64im x30, x7
-	.word	0x30039f13
-	sd	t3, 40(a2)
-	sd	t4, 16(a2)
-	sd	t5, 24(a2)
-	# aes64ks1i x28, x7, 7
-	.word	0x31739e13
-	# aes64ks2 x5, x28, x5
-	.word	0x7e5e02b3
-	# aes64ks2 x6, x5, x6
-	.word	0x7e628333
-	sd	t0, 0(a2)
-	sd	t1, 8(a2)
-	sd	t4, 224(a2)
-	sd	t5, 232(a2)
-	j	L_AES_set_key_RISCV64_done
-	# AES-256 key schedule.
-L_AES_set_key_RISCV64_256:
-	bnez	a3, L_AES_set_key_RISCV64_256_dec
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t0, 0(a0)
 #else
@@ -7270,24 +17984,578 @@ L_ualn_ld13_b:
 	or	t2, t2, t4
 L_ualn_ld13_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	sd	t0, 0(a2)
+	sd	t1, 8(a2)
+	sd	t2, 16(a2)
+	# aes64ks1i x28, x7, 0
+	.word	0x31039e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	sd	t0, 24(a2)
+	sd	t1, 32(a2)
+	sd	t2, 40(a2)
+	# aes64ks1i x28, x7, 1
+	.word	0x31139e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	sd	t0, 48(a2)
+	sd	t1, 56(a2)
+	sd	t2, 64(a2)
+	# aes64ks1i x28, x7, 2
+	.word	0x31239e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	sd	t0, 72(a2)
+	sd	t1, 80(a2)
+	sd	t2, 88(a2)
+	# aes64ks1i x28, x7, 3
+	.word	0x31339e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	sd	t0, 96(a2)
+	sd	t1, 104(a2)
+	sd	t2, 112(a2)
+	# aes64ks1i x28, x7, 4
+	.word	0x31439e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	sd	t0, 120(a2)
+	sd	t1, 128(a2)
+	sd	t2, 136(a2)
+	# aes64ks1i x28, x7, 5
+	.word	0x31539e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	sd	t0, 144(a2)
+	sd	t1, 152(a2)
+	sd	t2, 160(a2)
+	# aes64ks1i x28, x7, 6
+	.word	0x31639e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	sd	t0, 168(a2)
+	sd	t1, 176(a2)
+	sd	t2, 184(a2)
+	# aes64ks1i x28, x7, 7
+	.word	0x31739e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	sd	t0, 192(a2)
+	sd	t1, 200(a2)
+	sd	t0, 224(a2)
+	sd	t1, 232(a2)
+	j	L_AES_set_key_RISCV64_done
+L_AES_set_key_RISCV64_192_dec:
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
-	ld	t3, 24(a0)
+	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
 	bnez	t4, L_ualn_ld14_w
-	ld	t3, 24(a0)
+	ld	t0, 0(a0)
 	j	L_ualn_ld14_e
 L_ualn_ld14_w:
 	andi	t4, t4, 3
 	bnez	t4, L_ualn_ld14_h
-	lwu	t3, 24(a0)
-	lwu	t4, 28(a0)
+	lwu	t0, 0(a0)
+	lwu	t4, 4(a0)
 	slli	t4, t4, 32
-	or	t3, t3, t4
+	or	t0, t0, t4
 	j	L_ualn_ld14_e
 L_ualn_ld14_h:
 	andi	t4, t4, 1
 	bnez	t4, L_ualn_ld14_b
+	lhu	t0, 0(a0)
+	lhu	t4, 2(a0)
+	slli	t4, t4, 16
+	or	t0, t0, t4
+	lhu	t4, 4(a0)
+	slli	t4, t4, 32
+	or	t0, t0, t4
+	lhu	t4, 6(a0)
+	slli	t4, t4, 48
+	or	t0, t0, t4
+	j	L_ualn_ld14_e
+L_ualn_ld14_b:
+	lbu	t0, 0(a0)
+	lbu	t4, 1(a0)
+	slli	t4, t4, 8
+	or	t0, t0, t4
+	lbu	t4, 2(a0)
+	slli	t4, t4, 16
+	or	t0, t0, t4
+	lbu	t4, 3(a0)
+	slli	t4, t4, 24
+	or	t0, t0, t4
+	lbu	t4, 4(a0)
+	slli	t4, t4, 32
+	or	t0, t0, t4
+	lbu	t4, 5(a0)
+	slli	t4, t4, 40
+	or	t0, t0, t4
+	lbu	t4, 6(a0)
+	slli	t4, t4, 48
+	or	t0, t0, t4
+	lbu	t4, 7(a0)
+	slli	t4, t4, 56
+	or	t0, t0, t4
+L_ualn_ld14_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	t1, 8(a0)
+#else
+	andi	t4, a0, 7
+	bnez	t4, L_ualn_ld15_w
+	ld	t1, 8(a0)
+	j	L_ualn_ld15_e
+L_ualn_ld15_w:
+	andi	t4, t4, 3
+	bnez	t4, L_ualn_ld15_h
+	lwu	t1, 8(a0)
+	lwu	t4, 12(a0)
+	slli	t4, t4, 32
+	or	t1, t1, t4
+	j	L_ualn_ld15_e
+L_ualn_ld15_h:
+	andi	t4, t4, 1
+	bnez	t4, L_ualn_ld15_b
+	lhu	t1, 8(a0)
+	lhu	t4, 10(a0)
+	slli	t4, t4, 16
+	or	t1, t1, t4
+	lhu	t4, 12(a0)
+	slli	t4, t4, 32
+	or	t1, t1, t4
+	lhu	t4, 14(a0)
+	slli	t4, t4, 48
+	or	t1, t1, t4
+	j	L_ualn_ld15_e
+L_ualn_ld15_b:
+	lbu	t1, 8(a0)
+	lbu	t4, 9(a0)
+	slli	t4, t4, 8
+	or	t1, t1, t4
+	lbu	t4, 10(a0)
+	slli	t4, t4, 16
+	or	t1, t1, t4
+	lbu	t4, 11(a0)
+	slli	t4, t4, 24
+	or	t1, t1, t4
+	lbu	t4, 12(a0)
+	slli	t4, t4, 32
+	or	t1, t1, t4
+	lbu	t4, 13(a0)
+	slli	t4, t4, 40
+	or	t1, t1, t4
+	lbu	t4, 14(a0)
+	slli	t4, t4, 48
+	or	t1, t1, t4
+	lbu	t4, 15(a0)
+	slli	t4, t4, 56
+	or	t1, t1, t4
+L_ualn_ld15_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	t2, 16(a0)
+#else
+	andi	t4, a0, 7
+	bnez	t4, L_ualn_ld16_w
+	ld	t2, 16(a0)
+	j	L_ualn_ld16_e
+L_ualn_ld16_w:
+	andi	t4, t4, 3
+	bnez	t4, L_ualn_ld16_h
+	lwu	t2, 16(a0)
+	lwu	t4, 20(a0)
+	slli	t4, t4, 32
+	or	t2, t2, t4
+	j	L_ualn_ld16_e
+L_ualn_ld16_h:
+	andi	t4, t4, 1
+	bnez	t4, L_ualn_ld16_b
+	lhu	t2, 16(a0)
+	lhu	t4, 18(a0)
+	slli	t4, t4, 16
+	or	t2, t2, t4
+	lhu	t4, 20(a0)
+	slli	t4, t4, 32
+	or	t2, t2, t4
+	lhu	t4, 22(a0)
+	slli	t4, t4, 48
+	or	t2, t2, t4
+	j	L_ualn_ld16_e
+L_ualn_ld16_b:
+	lbu	t2, 16(a0)
+	lbu	t4, 17(a0)
+	slli	t4, t4, 8
+	or	t2, t2, t4
+	lbu	t4, 18(a0)
+	slli	t4, t4, 16
+	or	t2, t2, t4
+	lbu	t4, 19(a0)
+	slli	t4, t4, 24
+	or	t2, t2, t4
+	lbu	t4, 20(a0)
+	slli	t4, t4, 32
+	or	t2, t2, t4
+	lbu	t4, 21(a0)
+	slli	t4, t4, 40
+	or	t2, t2, t4
+	lbu	t4, 22(a0)
+	slli	t4, t4, 48
+	or	t2, t2, t4
+	lbu	t4, 23(a0)
+	slli	t4, t4, 56
+	or	t2, t2, t4
+L_ualn_ld16_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	# aes64im x28, x7
+	.word	0x30039e13
+	sd	t0, 192(a2)
+	sd	t1, 200(a2)
+	sd	t3, 176(a2)
+	# aes64ks1i x28, x7, 0
+	.word	0x31039e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	# aes64im x28, x5
+	.word	0x30029e13
+	# aes64im x29, x6
+	.word	0x30031e93
+	# aes64im x30, x7
+	.word	0x30039f13
+	sd	t3, 184(a2)
+	sd	t4, 160(a2)
+	sd	t5, 168(a2)
+	# aes64ks1i x28, x7, 1
+	.word	0x31139e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	# aes64im x28, x5
+	.word	0x30029e13
+	# aes64im x29, x6
+	.word	0x30031e93
+	# aes64im x30, x7
+	.word	0x30039f13
+	sd	t3, 144(a2)
+	sd	t4, 152(a2)
+	sd	t5, 128(a2)
+	# aes64ks1i x28, x7, 2
+	.word	0x31239e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	# aes64im x28, x5
+	.word	0x30029e13
+	# aes64im x29, x6
+	.word	0x30031e93
+	# aes64im x30, x7
+	.word	0x30039f13
+	sd	t3, 136(a2)
+	sd	t4, 112(a2)
+	sd	t5, 120(a2)
+	# aes64ks1i x28, x7, 3
+	.word	0x31339e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	# aes64im x28, x5
+	.word	0x30029e13
+	# aes64im x29, x6
+	.word	0x30031e93
+	# aes64im x30, x7
+	.word	0x30039f13
+	sd	t3, 96(a2)
+	sd	t4, 104(a2)
+	sd	t5, 80(a2)
+	# aes64ks1i x28, x7, 4
+	.word	0x31439e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	# aes64im x28, x5
+	.word	0x30029e13
+	# aes64im x29, x6
+	.word	0x30031e93
+	# aes64im x30, x7
+	.word	0x30039f13
+	sd	t3, 88(a2)
+	sd	t4, 64(a2)
+	sd	t5, 72(a2)
+	# aes64ks1i x28, x7, 5
+	.word	0x31539e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	# aes64im x28, x5
+	.word	0x30029e13
+	# aes64im x29, x6
+	.word	0x30031e93
+	# aes64im x30, x7
+	.word	0x30039f13
+	sd	t3, 48(a2)
+	sd	t4, 56(a2)
+	sd	t5, 32(a2)
+	# aes64ks1i x28, x7, 6
+	.word	0x31639e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	# aes64ks2 x7, x6, x7
+	.word	0x7e7303b3
+	# aes64im x28, x5
+	.word	0x30029e13
+	# aes64im x29, x6
+	.word	0x30031e93
+	# aes64im x30, x7
+	.word	0x30039f13
+	sd	t3, 40(a2)
+	sd	t4, 16(a2)
+	sd	t5, 24(a2)
+	# aes64ks1i x28, x7, 7
+	.word	0x31739e13
+	# aes64ks2 x5, x28, x5
+	.word	0x7e5e02b3
+	# aes64ks2 x6, x5, x6
+	.word	0x7e628333
+	sd	t0, 0(a2)
+	sd	t1, 8(a2)
+	sd	t4, 224(a2)
+	sd	t5, 232(a2)
+	j	L_AES_set_key_RISCV64_done
+	# AES-256 key schedule.
+L_AES_set_key_RISCV64_256:
+	bnez	a3, L_AES_set_key_RISCV64_256_dec
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	t0, 0(a0)
+#else
+	andi	t4, a0, 7
+	bnez	t4, L_ualn_ld17_w
+	ld	t0, 0(a0)
+	j	L_ualn_ld17_e
+L_ualn_ld17_w:
+	andi	t4, t4, 3
+	bnez	t4, L_ualn_ld17_h
+	lwu	t0, 0(a0)
+	lwu	t4, 4(a0)
+	slli	t4, t4, 32
+	or	t0, t0, t4
+	j	L_ualn_ld17_e
+L_ualn_ld17_h:
+	andi	t4, t4, 1
+	bnez	t4, L_ualn_ld17_b
+	lhu	t0, 0(a0)
+	lhu	t4, 2(a0)
+	slli	t4, t4, 16
+	or	t0, t0, t4
+	lhu	t4, 4(a0)
+	slli	t4, t4, 32
+	or	t0, t0, t4
+	lhu	t4, 6(a0)
+	slli	t4, t4, 48
+	or	t0, t0, t4
+	j	L_ualn_ld17_e
+L_ualn_ld17_b:
+	lbu	t0, 0(a0)
+	lbu	t4, 1(a0)
+	slli	t4, t4, 8
+	or	t0, t0, t4
+	lbu	t4, 2(a0)
+	slli	t4, t4, 16
+	or	t0, t0, t4
+	lbu	t4, 3(a0)
+	slli	t4, t4, 24
+	or	t0, t0, t4
+	lbu	t4, 4(a0)
+	slli	t4, t4, 32
+	or	t0, t0, t4
+	lbu	t4, 5(a0)
+	slli	t4, t4, 40
+	or	t0, t0, t4
+	lbu	t4, 6(a0)
+	slli	t4, t4, 48
+	or	t0, t0, t4
+	lbu	t4, 7(a0)
+	slli	t4, t4, 56
+	or	t0, t0, t4
+L_ualn_ld17_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	t1, 8(a0)
+#else
+	andi	t4, a0, 7
+	bnez	t4, L_ualn_ld18_w
+	ld	t1, 8(a0)
+	j	L_ualn_ld18_e
+L_ualn_ld18_w:
+	andi	t4, t4, 3
+	bnez	t4, L_ualn_ld18_h
+	lwu	t1, 8(a0)
+	lwu	t4, 12(a0)
+	slli	t4, t4, 32
+	or	t1, t1, t4
+	j	L_ualn_ld18_e
+L_ualn_ld18_h:
+	andi	t4, t4, 1
+	bnez	t4, L_ualn_ld18_b
+	lhu	t1, 8(a0)
+	lhu	t4, 10(a0)
+	slli	t4, t4, 16
+	or	t1, t1, t4
+	lhu	t4, 12(a0)
+	slli	t4, t4, 32
+	or	t1, t1, t4
+	lhu	t4, 14(a0)
+	slli	t4, t4, 48
+	or	t1, t1, t4
+	j	L_ualn_ld18_e
+L_ualn_ld18_b:
+	lbu	t1, 8(a0)
+	lbu	t4, 9(a0)
+	slli	t4, t4, 8
+	or	t1, t1, t4
+	lbu	t4, 10(a0)
+	slli	t4, t4, 16
+	or	t1, t1, t4
+	lbu	t4, 11(a0)
+	slli	t4, t4, 24
+	or	t1, t1, t4
+	lbu	t4, 12(a0)
+	slli	t4, t4, 32
+	or	t1, t1, t4
+	lbu	t4, 13(a0)
+	slli	t4, t4, 40
+	or	t1, t1, t4
+	lbu	t4, 14(a0)
+	slli	t4, t4, 48
+	or	t1, t1, t4
+	lbu	t4, 15(a0)
+	slli	t4, t4, 56
+	or	t1, t1, t4
+L_ualn_ld18_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	t2, 16(a0)
+#else
+	andi	t4, a0, 7
+	bnez	t4, L_ualn_ld19_w
+	ld	t2, 16(a0)
+	j	L_ualn_ld19_e
+L_ualn_ld19_w:
+	andi	t4, t4, 3
+	bnez	t4, L_ualn_ld19_h
+	lwu	t2, 16(a0)
+	lwu	t4, 20(a0)
+	slli	t4, t4, 32
+	or	t2, t2, t4
+	j	L_ualn_ld19_e
+L_ualn_ld19_h:
+	andi	t4, t4, 1
+	bnez	t4, L_ualn_ld19_b
+	lhu	t2, 16(a0)
+	lhu	t4, 18(a0)
+	slli	t4, t4, 16
+	or	t2, t2, t4
+	lhu	t4, 20(a0)
+	slli	t4, t4, 32
+	or	t2, t2, t4
+	lhu	t4, 22(a0)
+	slli	t4, t4, 48
+	or	t2, t2, t4
+	j	L_ualn_ld19_e
+L_ualn_ld19_b:
+	lbu	t2, 16(a0)
+	lbu	t4, 17(a0)
+	slli	t4, t4, 8
+	or	t2, t2, t4
+	lbu	t4, 18(a0)
+	slli	t4, t4, 16
+	or	t2, t2, t4
+	lbu	t4, 19(a0)
+	slli	t4, t4, 24
+	or	t2, t2, t4
+	lbu	t4, 20(a0)
+	slli	t4, t4, 32
+	or	t2, t2, t4
+	lbu	t4, 21(a0)
+	slli	t4, t4, 40
+	or	t2, t2, t4
+	lbu	t4, 22(a0)
+	slli	t4, t4, 48
+	or	t2, t2, t4
+	lbu	t4, 23(a0)
+	slli	t4, t4, 56
+	or	t2, t2, t4
+L_ualn_ld19_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	t3, 24(a0)
+#else
+	andi	t4, a0, 7
+	bnez	t4, L_ualn_ld20_w
+	ld	t3, 24(a0)
+	j	L_ualn_ld20_e
+L_ualn_ld20_w:
+	andi	t4, t4, 3
+	bnez	t4, L_ualn_ld20_h
+	lwu	t3, 24(a0)
+	lwu	t4, 28(a0)
+	slli	t4, t4, 32
+	or	t3, t3, t4
+	j	L_ualn_ld20_e
+L_ualn_ld20_h:
+	andi	t4, t4, 1
+	bnez	t4, L_ualn_ld20_b
 	lhu	t3, 24(a0)
 	lhu	t4, 26(a0)
 	slli	t4, t4, 16
@@ -7298,8 +18566,8 @@ L_ualn_ld14_h:
 	lhu	t4, 30(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld14_e
-L_ualn_ld14_b:
+	j	L_ualn_ld20_e
+L_ualn_ld20_b:
 	lbu	t3, 24(a0)
 	lbu	t4, 25(a0)
 	slli	t4, t4, 8
@@ -7322,7 +18590,7 @@ L_ualn_ld14_b:
 	lbu	t4, 31(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld14_e:
+L_ualn_ld20_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t0, 0(a2)
 	sd	t1, 8(a2)
@@ -7438,20 +18706,20 @@ L_AES_set_key_RISCV64_256_dec:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld15_w
+	bnez	t4, L_ualn_ld21_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld15_e
-L_ualn_ld15_w:
+	j	L_ualn_ld21_e
+L_ualn_ld21_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld15_h
+	bnez	t4, L_ualn_ld21_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld15_e
-L_ualn_ld15_h:
+	j	L_ualn_ld21_e
+L_ualn_ld21_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld15_b
+	bnez	t4, L_ualn_ld21_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -7462,8 +18730,8 @@ L_ualn_ld15_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld15_e
-L_ualn_ld15_b:
+	j	L_ualn_ld21_e
+L_ualn_ld21_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -7486,26 +18754,26 @@ L_ualn_ld15_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld15_e:
+L_ualn_ld21_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld16_w
+	bnez	t4, L_ualn_ld22_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld16_e
-L_ualn_ld16_w:
+	j	L_ualn_ld22_e
+L_ualn_ld22_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld16_h
+	bnez	t4, L_ualn_ld22_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld16_e
-L_ualn_ld16_h:
+	j	L_ualn_ld22_e
+L_ualn_ld22_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld16_b
+	bnez	t4, L_ualn_ld22_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -7516,8 +18784,8 @@ L_ualn_ld16_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld16_e
-L_ualn_ld16_b:
+	j	L_ualn_ld22_e
+L_ualn_ld22_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -7540,26 +18808,26 @@ L_ualn_ld16_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld16_e:
+L_ualn_ld22_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t2, 16(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld17_w
+	bnez	t4, L_ualn_ld23_w
 	ld	t2, 16(a0)
-	j	L_ualn_ld17_e
-L_ualn_ld17_w:
+	j	L_ualn_ld23_e
+L_ualn_ld23_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld17_h
+	bnez	t4, L_ualn_ld23_h
 	lwu	t2, 16(a0)
 	lwu	t4, 20(a0)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld17_e
-L_ualn_ld17_h:
+	j	L_ualn_ld23_e
+L_ualn_ld23_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld17_b
+	bnez	t4, L_ualn_ld23_b
 	lhu	t2, 16(a0)
 	lhu	t4, 18(a0)
 	slli	t4, t4, 16
@@ -7570,8 +18838,8 @@ L_ualn_ld17_h:
 	lhu	t4, 22(a0)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld17_e
-L_ualn_ld17_b:
+	j	L_ualn_ld23_e
+L_ualn_ld23_b:
 	lbu	t2, 16(a0)
 	lbu	t4, 17(a0)
 	slli	t4, t4, 8
@@ -7594,26 +18862,26 @@ L_ualn_ld17_b:
 	lbu	t4, 23(a0)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld17_e:
+L_ualn_ld23_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 24(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld18_w
+	bnez	t4, L_ualn_ld24_w
 	ld	t3, 24(a0)
-	j	L_ualn_ld18_e
-L_ualn_ld18_w:
+	j	L_ualn_ld24_e
+L_ualn_ld24_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld18_h
+	bnez	t4, L_ualn_ld24_h
 	lwu	t3, 24(a0)
 	lwu	t4, 28(a0)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld18_e
-L_ualn_ld18_h:
+	j	L_ualn_ld24_e
+L_ualn_ld24_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld18_b
+	bnez	t4, L_ualn_ld24_b
 	lhu	t3, 24(a0)
 	lhu	t4, 26(a0)
 	slli	t4, t4, 16
@@ -7624,8 +18892,8 @@ L_ualn_ld18_h:
 	lhu	t4, 30(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld18_e
-L_ualn_ld18_b:
+	j	L_ualn_ld24_e
+L_ualn_ld24_b:
 	lbu	t3, 24(a0)
 	lbu	t4, 25(a0)
 	slli	t4, t4, 8
@@ -7648,7 +18916,7 @@ L_ualn_ld18_b:
 	lbu	t4, 31(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld18_e:
+L_ualn_ld24_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t0, 224(a2)
 	sd	t1, 232(a2)
@@ -7826,20 +19094,20 @@ AES_encrypt_RISCV64:
 	ld	t2, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld19_w
+	bnez	t4, L_ualn_ld25_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld19_e
-L_ualn_ld19_w:
+	j	L_ualn_ld25_e
+L_ualn_ld25_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld19_h
+	bnez	t4, L_ualn_ld25_h
 	lwu	t2, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld19_e
-L_ualn_ld19_h:
+	j	L_ualn_ld25_e
+L_ualn_ld25_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld19_b
+	bnez	t4, L_ualn_ld25_b
 	lhu	t2, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -7850,8 +19118,8 @@ L_ualn_ld19_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld19_e
-L_ualn_ld19_b:
+	j	L_ualn_ld25_e
+L_ualn_ld25_b:
 	lbu	t2, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -7874,26 +19142,26 @@ L_ualn_ld19_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld19_e:
+L_ualn_ld25_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld20_w
+	bnez	t4, L_ualn_ld26_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld20_e
-L_ualn_ld20_w:
+	j	L_ualn_ld26_e
+L_ualn_ld26_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld20_h
+	bnez	t4, L_ualn_ld26_h
 	lwu	t3, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld20_e
-L_ualn_ld20_h:
+	j	L_ualn_ld26_e
+L_ualn_ld26_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld20_b
+	bnez	t4, L_ualn_ld26_b
 	lhu	t3, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -7904,8 +19172,8 @@ L_ualn_ld20_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld20_e
-L_ualn_ld20_b:
+	j	L_ualn_ld26_e
+L_ualn_ld26_b:
 	lbu	t3, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -7928,7 +19196,7 @@ L_ualn_ld20_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld20_e:
+L_ualn_ld26_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	a3, 0(a2)
 	ld	a4, 8(a2)
@@ -8056,19 +19324,19 @@ L_AES_encrypt_RISCV64_done:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd21_w
+	bnez	t4, L_ualn_sd27_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd21_e
-L_ualn_sd21_w:
+	j	L_ualn_sd27_e
+L_ualn_sd27_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd21_h
+	bnez	t4, L_ualn_sd27_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd21_e
-L_ualn_sd21_h:
+	j	L_ualn_sd27_e
+L_ualn_sd27_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd21_b
+	bnez	t4, L_ualn_sd27_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -8076,8 +19344,8 @@ L_ualn_sd21_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd21_e
-L_ualn_sd21_b:
+	j	L_ualn_sd27_e
+L_ualn_sd27_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -8093,25 +19361,25 @@ L_ualn_sd21_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd21_e:
+L_ualn_sd27_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd22_w
+	bnez	t4, L_ualn_sd28_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd22_e
-L_ualn_sd22_w:
+	j	L_ualn_sd28_e
+L_ualn_sd28_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd22_h
+	bnez	t4, L_ualn_sd28_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd22_e
-L_ualn_sd22_h:
+	j	L_ualn_sd28_e
+L_ualn_sd28_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd22_b
+	bnez	t4, L_ualn_sd28_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -8119,8 +19387,8 @@ L_ualn_sd22_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd22_e
-L_ualn_sd22_b:
+	j	L_ualn_sd28_e
+L_ualn_sd28_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -8136,7 +19404,7 @@ L_ualn_sd22_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd22_e:
+L_ualn_sd28_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ret
 	.size	AES_encrypt_RISCV64,.-AES_encrypt_RISCV64
@@ -8153,20 +19421,20 @@ AES_decrypt_RISCV64:
 	ld	t2, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld23_w
+	bnez	t4, L_ualn_ld29_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld23_e
-L_ualn_ld23_w:
+	j	L_ualn_ld29_e
+L_ualn_ld29_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld23_h
+	bnez	t4, L_ualn_ld29_h
 	lwu	t2, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld23_e
-L_ualn_ld23_h:
+	j	L_ualn_ld29_e
+L_ualn_ld29_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld23_b
+	bnez	t4, L_ualn_ld29_b
 	lhu	t2, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -8177,8 +19445,8 @@ L_ualn_ld23_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld23_e
-L_ualn_ld23_b:
+	j	L_ualn_ld29_e
+L_ualn_ld29_b:
 	lbu	t2, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -8201,26 +19469,26 @@ L_ualn_ld23_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld23_e:
+L_ualn_ld29_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld24_w
+	bnez	t4, L_ualn_ld30_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld24_e
-L_ualn_ld24_w:
+	j	L_ualn_ld30_e
+L_ualn_ld30_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld24_h
+	bnez	t4, L_ualn_ld30_h
 	lwu	t3, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld24_e
-L_ualn_ld24_h:
+	j	L_ualn_ld30_e
+L_ualn_ld30_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld24_b
+	bnez	t4, L_ualn_ld30_b
 	lhu	t3, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -8231,8 +19499,8 @@ L_ualn_ld24_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld24_e
-L_ualn_ld24_b:
+	j	L_ualn_ld30_e
+L_ualn_ld30_b:
 	lbu	t3, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -8255,7 +19523,7 @@ L_ualn_ld24_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld24_e:
+L_ualn_ld30_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	a3, 0(a2)
 	ld	a4, 8(a2)
@@ -8383,19 +19651,19 @@ L_AES_decrypt_RISCV64_done:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd25_w
+	bnez	t4, L_ualn_sd31_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd25_e
-L_ualn_sd25_w:
+	j	L_ualn_sd31_e
+L_ualn_sd31_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd25_h
+	bnez	t4, L_ualn_sd31_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd25_e
-L_ualn_sd25_h:
+	j	L_ualn_sd31_e
+L_ualn_sd31_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd25_b
+	bnez	t4, L_ualn_sd31_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -8403,8 +19671,8 @@ L_ualn_sd25_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd25_e
-L_ualn_sd25_b:
+	j	L_ualn_sd31_e
+L_ualn_sd31_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -8420,25 +19688,25 @@ L_ualn_sd25_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd25_e:
+L_ualn_sd31_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd26_w
+	bnez	t4, L_ualn_sd32_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd26_e
-L_ualn_sd26_w:
+	j	L_ualn_sd32_e
+L_ualn_sd32_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd26_h
+	bnez	t4, L_ualn_sd32_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd26_e
-L_ualn_sd26_h:
+	j	L_ualn_sd32_e
+L_ualn_sd32_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd26_b
+	bnez	t4, L_ualn_sd32_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -8446,8 +19714,8 @@ L_ualn_sd26_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd26_e
-L_ualn_sd26_b:
+	j	L_ualn_sd32_e
+L_ualn_sd32_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -8463,7 +19731,7 @@ L_ualn_sd26_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd26_e:
+L_ualn_sd32_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ret
 	.size	AES_decrypt_RISCV64,.-AES_decrypt_RISCV64
@@ -8485,20 +19753,20 @@ L_AES_encrypt_blocks_RISCV64_loop:
 	ld	t2, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld27_w
+	bnez	t4, L_ualn_ld33_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld27_e
-L_ualn_ld27_w:
+	j	L_ualn_ld33_e
+L_ualn_ld33_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld27_h
+	bnez	t4, L_ualn_ld33_h
 	lwu	t2, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld27_e
-L_ualn_ld27_h:
+	j	L_ualn_ld33_e
+L_ualn_ld33_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld27_b
+	bnez	t4, L_ualn_ld33_b
 	lhu	t2, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -8509,8 +19777,8 @@ L_ualn_ld27_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld27_e
-L_ualn_ld27_b:
+	j	L_ualn_ld33_e
+L_ualn_ld33_b:
 	lbu	t2, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -8533,26 +19801,26 @@ L_ualn_ld27_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld27_e:
+L_ualn_ld33_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld28_w
+	bnez	t4, L_ualn_ld34_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld28_e
-L_ualn_ld28_w:
+	j	L_ualn_ld34_e
+L_ualn_ld34_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld28_h
+	bnez	t4, L_ualn_ld34_h
 	lwu	t3, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld28_e
-L_ualn_ld28_h:
+	j	L_ualn_ld34_e
+L_ualn_ld34_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld28_b
+	bnez	t4, L_ualn_ld34_b
 	lhu	t3, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -8563,8 +19831,8 @@ L_ualn_ld28_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld28_e
-L_ualn_ld28_b:
+	j	L_ualn_ld34_e
+L_ualn_ld34_b:
 	lbu	t3, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -8587,7 +19855,7 @@ L_ualn_ld28_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld28_e:
+L_ualn_ld34_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	a3, 0(t5)
 	ld	a4, 8(t5)
@@ -8714,19 +19982,19 @@ L_AES_encrypt_blocks_RISCV64_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd29_w
+	bnez	t4, L_ualn_sd35_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd29_e
-L_ualn_sd29_w:
+	j	L_ualn_sd35_e
+L_ualn_sd35_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd29_h
+	bnez	t4, L_ualn_sd35_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd29_e
-L_ualn_sd29_h:
+	j	L_ualn_sd35_e
+L_ualn_sd35_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd29_b
+	bnez	t4, L_ualn_sd35_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -8734,8 +20002,8 @@ L_ualn_sd29_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd29_e
-L_ualn_sd29_b:
+	j	L_ualn_sd35_e
+L_ualn_sd35_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -8751,25 +20019,25 @@ L_ualn_sd29_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd29_e:
+L_ualn_sd35_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd30_w
+	bnez	t4, L_ualn_sd36_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd30_e
-L_ualn_sd30_w:
+	j	L_ualn_sd36_e
+L_ualn_sd36_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd30_h
+	bnez	t4, L_ualn_sd36_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd30_e
-L_ualn_sd30_h:
+	j	L_ualn_sd36_e
+L_ualn_sd36_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd30_b
+	bnez	t4, L_ualn_sd36_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -8777,8 +20045,8 @@ L_ualn_sd30_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd30_e
-L_ualn_sd30_b:
+	j	L_ualn_sd36_e
+L_ualn_sd36_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -8794,7 +20062,7 @@ L_ualn_sd30_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd30_e:
+L_ualn_sd36_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	a0, a0, 16
 	addi	a1, a1, 16
@@ -8819,20 +20087,20 @@ L_AES_decrypt_blocks_RISCV64_loop:
 	ld	t2, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld31_w
+	bnez	t4, L_ualn_ld37_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld31_e
-L_ualn_ld31_w:
+	j	L_ualn_ld37_e
+L_ualn_ld37_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld31_h
+	bnez	t4, L_ualn_ld37_h
 	lwu	t2, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld31_e
-L_ualn_ld31_h:
+	j	L_ualn_ld37_e
+L_ualn_ld37_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld31_b
+	bnez	t4, L_ualn_ld37_b
 	lhu	t2, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -8843,8 +20111,8 @@ L_ualn_ld31_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld31_e
-L_ualn_ld31_b:
+	j	L_ualn_ld37_e
+L_ualn_ld37_b:
 	lbu	t2, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -8867,26 +20135,26 @@ L_ualn_ld31_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld31_e:
+L_ualn_ld37_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld32_w
+	bnez	t4, L_ualn_ld38_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld32_e
-L_ualn_ld32_w:
+	j	L_ualn_ld38_e
+L_ualn_ld38_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld32_h
+	bnez	t4, L_ualn_ld38_h
 	lwu	t3, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld32_e
-L_ualn_ld32_h:
+	j	L_ualn_ld38_e
+L_ualn_ld38_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld32_b
+	bnez	t4, L_ualn_ld38_b
 	lhu	t3, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -8897,8 +20165,8 @@ L_ualn_ld32_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld32_e
-L_ualn_ld32_b:
+	j	L_ualn_ld38_e
+L_ualn_ld38_b:
 	lbu	t3, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -8921,7 +20189,7 @@ L_ualn_ld32_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld32_e:
+L_ualn_ld38_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	a3, 0(t5)
 	ld	a4, 8(t5)
@@ -9048,19 +20316,19 @@ L_AES_decrypt_blocks_RISCV64_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd33_w
+	bnez	t4, L_ualn_sd39_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd33_e
-L_ualn_sd33_w:
+	j	L_ualn_sd39_e
+L_ualn_sd39_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd33_h
+	bnez	t4, L_ualn_sd39_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd33_e
-L_ualn_sd33_h:
+	j	L_ualn_sd39_e
+L_ualn_sd39_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd33_b
+	bnez	t4, L_ualn_sd39_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -9068,8 +20336,8 @@ L_ualn_sd33_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd33_e
-L_ualn_sd33_b:
+	j	L_ualn_sd39_e
+L_ualn_sd39_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -9085,25 +20353,25 @@ L_ualn_sd33_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd33_e:
+L_ualn_sd39_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd34_w
+	bnez	t4, L_ualn_sd40_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd34_e
-L_ualn_sd34_w:
+	j	L_ualn_sd40_e
+L_ualn_sd40_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd34_h
+	bnez	t4, L_ualn_sd40_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd34_e
-L_ualn_sd34_h:
+	j	L_ualn_sd40_e
+L_ualn_sd40_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd34_b
+	bnez	t4, L_ualn_sd40_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -9111,8 +20379,8 @@ L_ualn_sd34_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd34_e
-L_ualn_sd34_b:
+	j	L_ualn_sd40_e
+L_ualn_sd40_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -9128,7 +20396,7 @@ L_ualn_sd34_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd34_e:
+L_ualn_sd40_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	a0, a0, 16
 	addi	a1, a1, 16
@@ -9161,20 +20429,20 @@ L_AES_CBC_encrypt_RISCV64_loop:
 	ld	a3, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld35_w
+	bnez	t4, L_ualn_ld41_w
 	ld	a3, 0(a0)
-	j	L_ualn_ld35_e
-L_ualn_ld35_w:
+	j	L_ualn_ld41_e
+L_ualn_ld41_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld35_h
+	bnez	t4, L_ualn_ld41_h
 	lwu	a3, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	a3, a3, t4
-	j	L_ualn_ld35_e
-L_ualn_ld35_h:
+	j	L_ualn_ld41_e
+L_ualn_ld41_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld35_b
+	bnez	t4, L_ualn_ld41_b
 	lhu	a3, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -9185,8 +20453,8 @@ L_ualn_ld35_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	a3, a3, t4
-	j	L_ualn_ld35_e
-L_ualn_ld35_b:
+	j	L_ualn_ld41_e
+L_ualn_ld41_b:
 	lbu	a3, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -9209,26 +20477,26 @@ L_ualn_ld35_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	a3, a3, t4
-L_ualn_ld35_e:
+L_ualn_ld41_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a4, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld36_w
+	bnez	t4, L_ualn_ld42_w
 	ld	a4, 8(a0)
-	j	L_ualn_ld36_e
-L_ualn_ld36_w:
+	j	L_ualn_ld42_e
+L_ualn_ld42_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld36_h
+	bnez	t4, L_ualn_ld42_h
 	lwu	a4, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a4, a4, t4
-	j	L_ualn_ld36_e
-L_ualn_ld36_h:
+	j	L_ualn_ld42_e
+L_ualn_ld42_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld36_b
+	bnez	t4, L_ualn_ld42_b
 	lhu	a4, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -9239,8 +20507,8 @@ L_ualn_ld36_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a4, a4, t4
-	j	L_ualn_ld36_e
-L_ualn_ld36_b:
+	j	L_ualn_ld42_e
+L_ualn_ld42_b:
 	lbu	a4, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -9263,7 +20531,7 @@ L_ualn_ld36_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a4, a4, t4
-L_ualn_ld36_e:
+L_ualn_ld42_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, a3, s1
 	xor	t3, a4, s2
@@ -9392,19 +20660,19 @@ L_AES_CBC_encrypt_RISCV64_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd37_w
+	bnez	t4, L_ualn_sd43_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd37_e
-L_ualn_sd37_w:
+	j	L_ualn_sd43_e
+L_ualn_sd43_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd37_h
+	bnez	t4, L_ualn_sd43_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd37_e
-L_ualn_sd37_h:
+	j	L_ualn_sd43_e
+L_ualn_sd43_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd37_b
+	bnez	t4, L_ualn_sd43_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -9412,8 +20680,8 @@ L_ualn_sd37_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd37_e
-L_ualn_sd37_b:
+	j	L_ualn_sd43_e
+L_ualn_sd43_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -9429,25 +20697,25 @@ L_ualn_sd37_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd37_e:
+L_ualn_sd43_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd38_w
+	bnez	t4, L_ualn_sd44_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd38_e
-L_ualn_sd38_w:
+	j	L_ualn_sd44_e
+L_ualn_sd44_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd38_h
+	bnez	t4, L_ualn_sd44_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd38_e
-L_ualn_sd38_h:
+	j	L_ualn_sd44_e
+L_ualn_sd44_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd38_b
+	bnez	t4, L_ualn_sd44_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -9455,8 +20723,8 @@ L_ualn_sd38_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd38_e
-L_ualn_sd38_b:
+	j	L_ualn_sd44_e
+L_ualn_sd44_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -9472,7 +20740,7 @@ L_ualn_sd38_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd38_e:
+L_ualn_sd44_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	s1, t2
 	mv	s2, t3
@@ -9512,20 +20780,20 @@ L_AES_CBC_decrypt_RISCV64_loop:
 	ld	t2, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld39_w
+	bnez	t4, L_ualn_ld45_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld39_e
-L_ualn_ld39_w:
+	j	L_ualn_ld45_e
+L_ualn_ld45_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld39_h
+	bnez	t4, L_ualn_ld45_h
 	lwu	t2, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld39_e
-L_ualn_ld39_h:
+	j	L_ualn_ld45_e
+L_ualn_ld45_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld39_b
+	bnez	t4, L_ualn_ld45_b
 	lhu	t2, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -9536,8 +20804,8 @@ L_ualn_ld39_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld39_e
-L_ualn_ld39_b:
+	j	L_ualn_ld45_e
+L_ualn_ld45_b:
 	lbu	t2, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -9560,26 +20828,26 @@ L_ualn_ld39_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld39_e:
+L_ualn_ld45_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld40_w
+	bnez	t4, L_ualn_ld46_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld40_e
-L_ualn_ld40_w:
+	j	L_ualn_ld46_e
+L_ualn_ld46_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld40_h
+	bnez	t4, L_ualn_ld46_h
 	lwu	t3, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld40_e
-L_ualn_ld40_h:
+	j	L_ualn_ld46_e
+L_ualn_ld46_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld40_b
+	bnez	t4, L_ualn_ld46_b
 	lhu	t3, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -9590,8 +20858,8 @@ L_ualn_ld40_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld40_e
-L_ualn_ld40_b:
+	j	L_ualn_ld46_e
+L_ualn_ld46_b:
 	lbu	t3, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -9614,7 +20882,7 @@ L_ualn_ld40_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld40_e:
+L_ualn_ld46_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	s3, t2
 	mv	s4, t3
@@ -9745,19 +21013,19 @@ L_AES_CBC_decrypt_RISCV64_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd41_w
+	bnez	t4, L_ualn_sd47_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd41_e
-L_ualn_sd41_w:
+	j	L_ualn_sd47_e
+L_ualn_sd47_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd41_h
+	bnez	t4, L_ualn_sd47_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd41_e
-L_ualn_sd41_h:
+	j	L_ualn_sd47_e
+L_ualn_sd47_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd41_b
+	bnez	t4, L_ualn_sd47_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -9765,8 +21033,8 @@ L_ualn_sd41_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd41_e
-L_ualn_sd41_b:
+	j	L_ualn_sd47_e
+L_ualn_sd47_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -9782,25 +21050,25 @@ L_ualn_sd41_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd41_e:
+L_ualn_sd47_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd42_w
+	bnez	t4, L_ualn_sd48_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd42_e
-L_ualn_sd42_w:
+	j	L_ualn_sd48_e
+L_ualn_sd48_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd42_h
+	bnez	t4, L_ualn_sd48_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd42_e
-L_ualn_sd42_h:
+	j	L_ualn_sd48_e
+L_ualn_sd48_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd42_b
+	bnez	t4, L_ualn_sd48_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -9808,8 +21076,8 @@ L_ualn_sd42_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd42_e
-L_ualn_sd42_b:
+	j	L_ualn_sd48_e
+L_ualn_sd48_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -9825,7 +21093,7 @@ L_ualn_sd42_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd42_e:
+L_ualn_sd48_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	s1, s3
 	mv	s2, s4
@@ -10012,20 +21280,20 @@ L_AES_CTR_encrypt_RISCV64_blk_last:
 	ld	a3, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld43_w
+	bnez	t4, L_ualn_ld49_w
 	ld	a3, 0(a0)
-	j	L_ualn_ld43_e
-L_ualn_ld43_w:
+	j	L_ualn_ld49_e
+L_ualn_ld49_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld43_h
+	bnez	t4, L_ualn_ld49_h
 	lwu	a3, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	a3, a3, t4
-	j	L_ualn_ld43_e
-L_ualn_ld43_h:
+	j	L_ualn_ld49_e
+L_ualn_ld49_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld43_b
+	bnez	t4, L_ualn_ld49_b
 	lhu	a3, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -10036,8 +21304,8 @@ L_ualn_ld43_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	a3, a3, t4
-	j	L_ualn_ld43_e
-L_ualn_ld43_b:
+	j	L_ualn_ld49_e
+L_ualn_ld49_b:
 	lbu	a3, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -10060,26 +21328,26 @@ L_ualn_ld43_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	a3, a3, t4
-L_ualn_ld43_e:
+L_ualn_ld49_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a4, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld44_w
+	bnez	t4, L_ualn_ld50_w
 	ld	a4, 8(a0)
-	j	L_ualn_ld44_e
-L_ualn_ld44_w:
+	j	L_ualn_ld50_e
+L_ualn_ld50_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld44_h
+	bnez	t4, L_ualn_ld50_h
 	lwu	a4, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a4, a4, t4
-	j	L_ualn_ld44_e
-L_ualn_ld44_h:
+	j	L_ualn_ld50_e
+L_ualn_ld50_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld44_b
+	bnez	t4, L_ualn_ld50_b
 	lhu	a4, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -10090,8 +21358,8 @@ L_ualn_ld44_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a4, a4, t4
-	j	L_ualn_ld44_e
-L_ualn_ld44_b:
+	j	L_ualn_ld50_e
+L_ualn_ld50_b:
 	lbu	a4, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -10114,7 +21382,7 @@ L_ualn_ld44_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a4, a4, t4
-L_ualn_ld44_e:
+L_ualn_ld50_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, t2, a3
 	xor	t3, t3, a4
@@ -10122,19 +21390,19 @@ L_ualn_ld44_e:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd45_w
+	bnez	t4, L_ualn_sd51_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd45_e
-L_ualn_sd45_w:
+	j	L_ualn_sd51_e
+L_ualn_sd51_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd45_h
+	bnez	t4, L_ualn_sd51_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd45_e
-L_ualn_sd45_h:
+	j	L_ualn_sd51_e
+L_ualn_sd51_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd45_b
+	bnez	t4, L_ualn_sd51_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -10142,8 +21410,8 @@ L_ualn_sd45_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd45_e
-L_ualn_sd45_b:
+	j	L_ualn_sd51_e
+L_ualn_sd51_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -10159,25 +21427,25 @@ L_ualn_sd45_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd45_e:
+L_ualn_sd51_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd46_w
+	bnez	t4, L_ualn_sd52_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd46_e
-L_ualn_sd46_w:
+	j	L_ualn_sd52_e
+L_ualn_sd52_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd46_h
+	bnez	t4, L_ualn_sd52_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd46_e
-L_ualn_sd46_h:
+	j	L_ualn_sd52_e
+L_ualn_sd52_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd46_b
+	bnez	t4, L_ualn_sd52_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -10185,8 +21453,8 @@ L_ualn_sd46_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd46_e
-L_ualn_sd46_b:
+	j	L_ualn_sd52_e
+L_ualn_sd52_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -10202,7 +21470,7 @@ L_ualn_sd46_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd46_e:
+L_ualn_sd52_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t0, 8(t5)
 #if defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
@@ -10606,20 +21874,20 @@ AES_XTS_encrypt_RISCV64:
 	ld	t2, 0(t5)
 #else
 	andi	t4, t5, 7
-	bnez	t4, L_ualn_ld47_w
+	bnez	t4, L_ualn_ld53_w
 	ld	t2, 0(t5)
-	j	L_ualn_ld47_e
-L_ualn_ld47_w:
+	j	L_ualn_ld53_e
+L_ualn_ld53_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld47_h
+	bnez	t4, L_ualn_ld53_h
 	lwu	t2, 0(t5)
 	lwu	t4, 4(t5)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld47_e
-L_ualn_ld47_h:
+	j	L_ualn_ld53_e
+L_ualn_ld53_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld47_b
+	bnez	t4, L_ualn_ld53_b
 	lhu	t2, 0(t5)
 	lhu	t4, 2(t5)
 	slli	t4, t4, 16
@@ -10630,8 +21898,8 @@ L_ualn_ld47_h:
 	lhu	t4, 6(t5)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld47_e
-L_ualn_ld47_b:
+	j	L_ualn_ld53_e
+L_ualn_ld53_b:
 	lbu	t2, 0(t5)
 	lbu	t4, 1(t5)
 	slli	t4, t4, 8
@@ -10654,26 +21922,26 @@ L_ualn_ld47_b:
 	lbu	t4, 7(t5)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld47_e:
+L_ualn_ld53_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(t5)
 #else
 	andi	t4, t5, 7
-	bnez	t4, L_ualn_ld48_w
+	bnez	t4, L_ualn_ld54_w
 	ld	t3, 8(t5)
-	j	L_ualn_ld48_e
-L_ualn_ld48_w:
+	j	L_ualn_ld54_e
+L_ualn_ld54_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld48_h
+	bnez	t4, L_ualn_ld54_h
 	lwu	t3, 8(t5)
 	lwu	t4, 12(t5)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld48_e
-L_ualn_ld48_h:
+	j	L_ualn_ld54_e
+L_ualn_ld54_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld48_b
+	bnez	t4, L_ualn_ld54_b
 	lhu	t3, 8(t5)
 	lhu	t4, 10(t5)
 	slli	t4, t4, 16
@@ -10684,8 +21952,8 @@ L_ualn_ld48_h:
 	lhu	t4, 14(t5)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld48_e
-L_ualn_ld48_b:
+	j	L_ualn_ld54_e
+L_ualn_ld54_b:
 	lbu	t3, 8(t5)
 	lbu	t4, 9(t5)
 	slli	t4, t4, 8
@@ -10708,7 +21976,7 @@ L_ualn_ld48_b:
 	lbu	t4, 15(t5)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld48_e:
+L_ualn_ld54_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	a3, 0(s1)
 	ld	a4, 8(s1)
@@ -10841,20 +22109,20 @@ L_AES_XTS_encrypt_RISCV64_loop:
 	ld	a3, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld49_w
+	bnez	t4, L_ualn_ld55_w
 	ld	a3, 0(a0)
-	j	L_ualn_ld49_e
-L_ualn_ld49_w:
+	j	L_ualn_ld55_e
+L_ualn_ld55_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld49_h
+	bnez	t4, L_ualn_ld55_h
 	lwu	a3, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	a3, a3, t4
-	j	L_ualn_ld49_e
-L_ualn_ld49_h:
+	j	L_ualn_ld55_e
+L_ualn_ld55_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld49_b
+	bnez	t4, L_ualn_ld55_b
 	lhu	a3, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -10865,8 +22133,8 @@ L_ualn_ld49_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	a3, a3, t4
-	j	L_ualn_ld49_e
-L_ualn_ld49_b:
+	j	L_ualn_ld55_e
+L_ualn_ld55_b:
 	lbu	a3, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -10889,26 +22157,26 @@ L_ualn_ld49_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	a3, a3, t4
-L_ualn_ld49_e:
+L_ualn_ld55_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a4, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld50_w
+	bnez	t4, L_ualn_ld56_w
 	ld	a4, 8(a0)
-	j	L_ualn_ld50_e
-L_ualn_ld50_w:
+	j	L_ualn_ld56_e
+L_ualn_ld56_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld50_h
+	bnez	t4, L_ualn_ld56_h
 	lwu	a4, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a4, a4, t4
-	j	L_ualn_ld50_e
-L_ualn_ld50_h:
+	j	L_ualn_ld56_e
+L_ualn_ld56_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld50_b
+	bnez	t4, L_ualn_ld56_b
 	lhu	a4, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -10919,8 +22187,8 @@ L_ualn_ld50_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a4, a4, t4
-	j	L_ualn_ld50_e
-L_ualn_ld50_b:
+	j	L_ualn_ld56_e
+L_ualn_ld56_b:
 	lbu	a4, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -10943,7 +22211,7 @@ L_ualn_ld50_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a4, a4, t4
-L_ualn_ld50_e:
+L_ualn_ld56_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, a3, s4
 	xor	t3, a4, s5
@@ -11074,19 +22342,19 @@ L_AES_XTS_encrypt_RISCV64_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd51_w
+	bnez	t4, L_ualn_sd57_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd51_e
-L_ualn_sd51_w:
+	j	L_ualn_sd57_e
+L_ualn_sd57_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd51_h
+	bnez	t4, L_ualn_sd57_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd51_e
-L_ualn_sd51_h:
+	j	L_ualn_sd57_e
+L_ualn_sd57_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd51_b
+	bnez	t4, L_ualn_sd57_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -11094,8 +22362,8 @@ L_ualn_sd51_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd51_e
-L_ualn_sd51_b:
+	j	L_ualn_sd57_e
+L_ualn_sd57_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -11111,25 +22379,25 @@ L_ualn_sd51_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd51_e:
+L_ualn_sd57_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd52_w
+	bnez	t4, L_ualn_sd58_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd52_e
-L_ualn_sd52_w:
+	j	L_ualn_sd58_e
+L_ualn_sd58_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd52_h
+	bnez	t4, L_ualn_sd58_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd52_e
-L_ualn_sd52_h:
+	j	L_ualn_sd58_e
+L_ualn_sd58_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd52_b
+	bnez	t4, L_ualn_sd58_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -11137,8 +22405,8 @@ L_ualn_sd52_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd52_e
-L_ualn_sd52_b:
+	j	L_ualn_sd58_e
+L_ualn_sd58_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -11154,7 +22422,7 @@ L_ualn_sd52_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd52_e:
+L_ualn_sd58_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	srli	t4, s4, 63
 	srli	a3, s5, 63
@@ -11177,20 +22445,20 @@ L_AES_XTS_encrypt_RISCV64_done:
 	ld	t2, 0(a3)
 #else
 	andi	t4, a3, 7
-	bnez	t4, L_ualn_ld53_w
+	bnez	t4, L_ualn_ld59_w
 	ld	t2, 0(a3)
-	j	L_ualn_ld53_e
-L_ualn_ld53_w:
+	j	L_ualn_ld59_e
+L_ualn_ld59_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld53_h
+	bnez	t4, L_ualn_ld59_h
 	lwu	t2, 0(a3)
 	lwu	t4, 4(a3)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld53_e
-L_ualn_ld53_h:
+	j	L_ualn_ld59_e
+L_ualn_ld59_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld53_b
+	bnez	t4, L_ualn_ld59_b
 	lhu	t2, 0(a3)
 	lhu	t4, 2(a3)
 	slli	t4, t4, 16
@@ -11201,8 +22469,8 @@ L_ualn_ld53_h:
 	lhu	t4, 6(a3)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld53_e
-L_ualn_ld53_b:
+	j	L_ualn_ld59_e
+L_ualn_ld59_b:
 	lbu	t2, 0(a3)
 	lbu	t4, 1(a3)
 	slli	t4, t4, 8
@@ -11225,26 +22493,26 @@ L_ualn_ld53_b:
 	lbu	t4, 7(a3)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld53_e:
+L_ualn_ld59_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a3)
 #else
 	andi	t4, a3, 7
-	bnez	t4, L_ualn_ld54_w
+	bnez	t4, L_ualn_ld60_w
 	ld	t3, 8(a3)
-	j	L_ualn_ld54_e
-L_ualn_ld54_w:
+	j	L_ualn_ld60_e
+L_ualn_ld60_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld54_h
+	bnez	t4, L_ualn_ld60_h
 	lwu	t3, 8(a3)
 	lwu	t4, 12(a3)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld54_e
-L_ualn_ld54_h:
+	j	L_ualn_ld60_e
+L_ualn_ld60_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld54_b
+	bnez	t4, L_ualn_ld60_b
 	lhu	t3, 8(a3)
 	lhu	t4, 10(a3)
 	slli	t4, t4, 16
@@ -11255,8 +22523,8 @@ L_ualn_ld54_h:
 	lhu	t4, 14(a3)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld54_e
-L_ualn_ld54_b:
+	j	L_ualn_ld60_e
+L_ualn_ld60_b:
 	lbu	t3, 8(a3)
 	lbu	t4, 9(a3)
 	slli	t4, t4, 8
@@ -11279,7 +22547,7 @@ L_ualn_ld54_b:
 	lbu	t4, 15(a3)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld54_e:
+L_ualn_ld60_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t2, 0(s2)
 	sd	t3, 8(s2)
@@ -11428,19 +22696,19 @@ L_AES_XTS_encrypt_RISCV64_cts_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd55_w
+	bnez	t4, L_ualn_sd61_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd55_e
-L_ualn_sd55_w:
+	j	L_ualn_sd61_e
+L_ualn_sd61_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd55_h
+	bnez	t4, L_ualn_sd61_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd55_e
-L_ualn_sd55_h:
+	j	L_ualn_sd61_e
+L_ualn_sd61_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd55_b
+	bnez	t4, L_ualn_sd61_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -11448,8 +22716,8 @@ L_ualn_sd55_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd55_e
-L_ualn_sd55_b:
+	j	L_ualn_sd61_e
+L_ualn_sd61_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -11465,25 +22733,25 @@ L_ualn_sd55_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd55_e:
+L_ualn_sd61_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd56_w
+	bnez	t4, L_ualn_sd62_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd56_e
-L_ualn_sd56_w:
+	j	L_ualn_sd62_e
+L_ualn_sd62_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd56_h
+	bnez	t4, L_ualn_sd62_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd56_e
-L_ualn_sd56_h:
+	j	L_ualn_sd62_e
+L_ualn_sd62_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd56_b
+	bnez	t4, L_ualn_sd62_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -11491,8 +22759,8 @@ L_ualn_sd56_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd56_e
-L_ualn_sd56_b:
+	j	L_ualn_sd62_e
+L_ualn_sd62_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -11508,7 +22776,7 @@ L_ualn_sd56_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd56_e:
+L_ualn_sd62_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 L_AES_XTS_encrypt_RISCV64_cts_done:
 	ld	s1, 8(sp)
@@ -11546,20 +22814,20 @@ AES_XTS_decrypt_RISCV64:
 	ld	t2, 0(t5)
 #else
 	andi	t4, t5, 7
-	bnez	t4, L_ualn_ld57_w
+	bnez	t4, L_ualn_ld63_w
 	ld	t2, 0(t5)
-	j	L_ualn_ld57_e
-L_ualn_ld57_w:
+	j	L_ualn_ld63_e
+L_ualn_ld63_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld57_h
+	bnez	t4, L_ualn_ld63_h
 	lwu	t2, 0(t5)
 	lwu	t4, 4(t5)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld57_e
-L_ualn_ld57_h:
+	j	L_ualn_ld63_e
+L_ualn_ld63_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld57_b
+	bnez	t4, L_ualn_ld63_b
 	lhu	t2, 0(t5)
 	lhu	t4, 2(t5)
 	slli	t4, t4, 16
@@ -11570,8 +22838,8 @@ L_ualn_ld57_h:
 	lhu	t4, 6(t5)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld57_e
-L_ualn_ld57_b:
+	j	L_ualn_ld63_e
+L_ualn_ld63_b:
 	lbu	t2, 0(t5)
 	lbu	t4, 1(t5)
 	slli	t4, t4, 8
@@ -11594,26 +22862,26 @@ L_ualn_ld57_b:
 	lbu	t4, 7(t5)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld57_e:
+L_ualn_ld63_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(t5)
 #else
 	andi	t4, t5, 7
-	bnez	t4, L_ualn_ld58_w
+	bnez	t4, L_ualn_ld64_w
 	ld	t3, 8(t5)
-	j	L_ualn_ld58_e
-L_ualn_ld58_w:
+	j	L_ualn_ld64_e
+L_ualn_ld64_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld58_h
+	bnez	t4, L_ualn_ld64_h
 	lwu	t3, 8(t5)
 	lwu	t4, 12(t5)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld58_e
-L_ualn_ld58_h:
+	j	L_ualn_ld64_e
+L_ualn_ld64_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld58_b
+	bnez	t4, L_ualn_ld64_b
 	lhu	t3, 8(t5)
 	lhu	t4, 10(t5)
 	slli	t4, t4, 16
@@ -11624,8 +22892,8 @@ L_ualn_ld58_h:
 	lhu	t4, 14(t5)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld58_e
-L_ualn_ld58_b:
+	j	L_ualn_ld64_e
+L_ualn_ld64_b:
 	lbu	t3, 8(t5)
 	lbu	t4, 9(t5)
 	slli	t4, t4, 8
@@ -11648,7 +22916,7 @@ L_ualn_ld58_b:
 	lbu	t4, 15(t5)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld58_e:
+L_ualn_ld64_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	a3, 0(s1)
 	ld	a4, 8(s1)
@@ -11784,20 +23052,20 @@ L_AES_XTS_decrypt_RISCV64_loop:
 	ld	a3, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld59_w
+	bnez	t4, L_ualn_ld65_w
 	ld	a3, 0(a0)
-	j	L_ualn_ld59_e
-L_ualn_ld59_w:
+	j	L_ualn_ld65_e
+L_ualn_ld65_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld59_h
+	bnez	t4, L_ualn_ld65_h
 	lwu	a3, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	a3, a3, t4
-	j	L_ualn_ld59_e
-L_ualn_ld59_h:
+	j	L_ualn_ld65_e
+L_ualn_ld65_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld59_b
+	bnez	t4, L_ualn_ld65_b
 	lhu	a3, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -11808,8 +23076,8 @@ L_ualn_ld59_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	a3, a3, t4
-	j	L_ualn_ld59_e
-L_ualn_ld59_b:
+	j	L_ualn_ld65_e
+L_ualn_ld65_b:
 	lbu	a3, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -11832,26 +23100,26 @@ L_ualn_ld59_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	a3, a3, t4
-L_ualn_ld59_e:
+L_ualn_ld65_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a4, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld60_w
+	bnez	t4, L_ualn_ld66_w
 	ld	a4, 8(a0)
-	j	L_ualn_ld60_e
-L_ualn_ld60_w:
+	j	L_ualn_ld66_e
+L_ualn_ld66_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld60_h
+	bnez	t4, L_ualn_ld66_h
 	lwu	a4, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a4, a4, t4
-	j	L_ualn_ld60_e
-L_ualn_ld60_h:
+	j	L_ualn_ld66_e
+L_ualn_ld66_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld60_b
+	bnez	t4, L_ualn_ld66_b
 	lhu	a4, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -11862,8 +23130,8 @@ L_ualn_ld60_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a4, a4, t4
-	j	L_ualn_ld60_e
-L_ualn_ld60_b:
+	j	L_ualn_ld66_e
+L_ualn_ld66_b:
 	lbu	a4, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -11886,7 +23154,7 @@ L_ualn_ld60_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a4, a4, t4
-L_ualn_ld60_e:
+L_ualn_ld66_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, a3, s4
 	xor	t3, a4, s5
@@ -12017,19 +23285,19 @@ L_AES_XTS_decrypt_RISCV64_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd61_w
+	bnez	t4, L_ualn_sd67_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd61_e
-L_ualn_sd61_w:
+	j	L_ualn_sd67_e
+L_ualn_sd67_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd61_h
+	bnez	t4, L_ualn_sd67_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd61_e
-L_ualn_sd61_h:
+	j	L_ualn_sd67_e
+L_ualn_sd67_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd61_b
+	bnez	t4, L_ualn_sd67_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -12037,8 +23305,8 @@ L_ualn_sd61_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd61_e
-L_ualn_sd61_b:
+	j	L_ualn_sd67_e
+L_ualn_sd67_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -12054,25 +23322,25 @@ L_ualn_sd61_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd61_e:
+L_ualn_sd67_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd62_w
+	bnez	t4, L_ualn_sd68_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd62_e
-L_ualn_sd62_w:
+	j	L_ualn_sd68_e
+L_ualn_sd68_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd62_h
+	bnez	t4, L_ualn_sd68_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd62_e
-L_ualn_sd62_h:
+	j	L_ualn_sd68_e
+L_ualn_sd68_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd62_b
+	bnez	t4, L_ualn_sd68_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -12080,8 +23348,8 @@ L_ualn_sd62_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd62_e
-L_ualn_sd62_b:
+	j	L_ualn_sd68_e
+L_ualn_sd68_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -12097,7 +23365,7 @@ L_ualn_sd62_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd62_e:
+L_ualn_sd68_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	srli	t4, s4, 63
 	srli	a3, s5, 63
@@ -12130,20 +23398,20 @@ L_AES_XTS_decrypt_RISCV64_done:
 	ld	a3, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld63_w
+	bnez	t4, L_ualn_ld69_w
 	ld	a3, 0(a0)
-	j	L_ualn_ld63_e
-L_ualn_ld63_w:
+	j	L_ualn_ld69_e
+L_ualn_ld69_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld63_h
+	bnez	t4, L_ualn_ld69_h
 	lwu	a3, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	a3, a3, t4
-	j	L_ualn_ld63_e
-L_ualn_ld63_h:
+	j	L_ualn_ld69_e
+L_ualn_ld69_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld63_b
+	bnez	t4, L_ualn_ld69_b
 	lhu	a3, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -12154,8 +23422,8 @@ L_ualn_ld63_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	a3, a3, t4
-	j	L_ualn_ld63_e
-L_ualn_ld63_b:
+	j	L_ualn_ld69_e
+L_ualn_ld69_b:
 	lbu	a3, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -12178,26 +23446,26 @@ L_ualn_ld63_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	a3, a3, t4
-L_ualn_ld63_e:
+L_ualn_ld69_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a4, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld64_w
+	bnez	t4, L_ualn_ld70_w
 	ld	a4, 8(a0)
-	j	L_ualn_ld64_e
-L_ualn_ld64_w:
+	j	L_ualn_ld70_e
+L_ualn_ld70_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld64_h
+	bnez	t4, L_ualn_ld70_h
 	lwu	a4, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a4, a4, t4
-	j	L_ualn_ld64_e
-L_ualn_ld64_h:
+	j	L_ualn_ld70_e
+L_ualn_ld70_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld64_b
+	bnez	t4, L_ualn_ld70_b
 	lhu	a4, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -12208,8 +23476,8 @@ L_ualn_ld64_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a4, a4, t4
-	j	L_ualn_ld64_e
-L_ualn_ld64_b:
+	j	L_ualn_ld70_e
+L_ualn_ld70_b:
 	lbu	a4, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -12232,7 +23500,7 @@ L_ualn_ld64_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a4, a4, t4
-L_ualn_ld64_e:
+L_ualn_ld70_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	a0, a0, 16
 	xor	t2, a3, s4
@@ -12508,19 +23776,19 @@ L_AES_XTS_decrypt_RISCV64_cts2_last:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd65_w
+	bnez	t4, L_ualn_sd71_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd65_e
-L_ualn_sd65_w:
+	j	L_ualn_sd71_e
+L_ualn_sd71_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd65_h
+	bnez	t4, L_ualn_sd71_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd65_e
-L_ualn_sd65_h:
+	j	L_ualn_sd71_e
+L_ualn_sd71_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd65_b
+	bnez	t4, L_ualn_sd71_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -12528,8 +23796,8 @@ L_ualn_sd65_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd65_e
-L_ualn_sd65_b:
+	j	L_ualn_sd71_e
+L_ualn_sd71_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -12545,25 +23813,25 @@ L_ualn_sd65_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd65_e:
+L_ualn_sd71_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd66_w
+	bnez	t4, L_ualn_sd72_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd66_e
-L_ualn_sd66_w:
+	j	L_ualn_sd72_e
+L_ualn_sd72_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd66_h
+	bnez	t4, L_ualn_sd72_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd66_e
-L_ualn_sd66_h:
+	j	L_ualn_sd72_e
+L_ualn_sd72_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd66_b
+	bnez	t4, L_ualn_sd72_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -12571,8 +23839,8 @@ L_ualn_sd66_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd66_e
-L_ualn_sd66_b:
+	j	L_ualn_sd72_e
+L_ualn_sd72_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -12588,7 +23856,7 @@ L_ualn_sd66_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd66_e:
+L_ualn_sd72_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 L_AES_XTS_decrypt_RISCV64_cts_done:
 	ld	s1, 8(sp)
@@ -12616,20 +23884,20 @@ AES_GCM_set_key_RISCV64:
 	ld	t2, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld67_w
+	bnez	t4, L_ualn_ld73_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld67_e
-L_ualn_ld67_w:
+	j	L_ualn_ld73_e
+L_ualn_ld73_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld67_h
+	bnez	t4, L_ualn_ld73_h
 	lwu	t2, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t2, t2, t4
-	j	L_ualn_ld67_e
-L_ualn_ld67_h:
+	j	L_ualn_ld73_e
+L_ualn_ld73_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld67_b
+	bnez	t4, L_ualn_ld73_b
 	lhu	t2, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -12640,8 +23908,8 @@ L_ualn_ld67_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t2, t2, t4
-	j	L_ualn_ld67_e
-L_ualn_ld67_b:
+	j	L_ualn_ld73_e
+L_ualn_ld73_b:
 	lbu	t2, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -12664,26 +23932,26 @@ L_ualn_ld67_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t2, t2, t4
-L_ualn_ld67_e:
+L_ualn_ld73_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld68_w
+	bnez	t4, L_ualn_ld74_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld68_e
-L_ualn_ld68_w:
+	j	L_ualn_ld74_e
+L_ualn_ld74_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld68_h
+	bnez	t4, L_ualn_ld74_h
 	lwu	t3, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t3, t3, t4
-	j	L_ualn_ld68_e
-L_ualn_ld68_h:
+	j	L_ualn_ld74_e
+L_ualn_ld74_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld68_b
+	bnez	t4, L_ualn_ld74_b
 	lhu	t3, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -12694,8 +23962,8 @@ L_ualn_ld68_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t3, t3, t4
-	j	L_ualn_ld68_e
-L_ualn_ld68_b:
+	j	L_ualn_ld74_e
+L_ualn_ld74_b:
 	lbu	t3, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -12718,7 +23986,7 @@ L_ualn_ld68_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t3, t3, t4
-L_ualn_ld68_e:
+L_ualn_ld74_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	a3, 0(a1)
 	ld	a4, 8(a1)
@@ -12946,20 +24214,20 @@ L_GHASH_RISCV64_loop:
 	ld	t5, 0(a6)
 #else
 	andi	t4, a6, 7
-	bnez	t4, L_ualn_ld69_w
+	bnez	t4, L_ualn_ld75_w
 	ld	t5, 0(a6)
-	j	L_ualn_ld69_e
-L_ualn_ld69_w:
+	j	L_ualn_ld75_e
+L_ualn_ld75_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld69_h
+	bnez	t4, L_ualn_ld75_h
 	lwu	t5, 0(a6)
 	lwu	t4, 4(a6)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld69_e
-L_ualn_ld69_h:
+	j	L_ualn_ld75_e
+L_ualn_ld75_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld69_b
+	bnez	t4, L_ualn_ld75_b
 	lhu	t5, 0(a6)
 	lhu	t4, 2(a6)
 	slli	t4, t4, 16
@@ -12970,8 +24238,8 @@ L_ualn_ld69_h:
 	lhu	t4, 6(a6)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld69_e
-L_ualn_ld69_b:
+	j	L_ualn_ld75_e
+L_ualn_ld75_b:
 	lbu	t5, 0(a6)
 	lbu	t4, 1(a6)
 	slli	t4, t4, 8
@@ -12994,26 +24262,26 @@ L_ualn_ld69_b:
 	lbu	t4, 7(a6)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld69_e:
+L_ualn_ld75_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(a6)
 #else
 	andi	t4, a6, 7
-	bnez	t4, L_ualn_ld70_w
+	bnez	t4, L_ualn_ld76_w
 	ld	a5, 8(a6)
-	j	L_ualn_ld70_e
-L_ualn_ld70_w:
+	j	L_ualn_ld76_e
+L_ualn_ld76_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld70_h
+	bnez	t4, L_ualn_ld76_h
 	lwu	a5, 8(a6)
 	lwu	t4, 12(a6)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld70_e
-L_ualn_ld70_h:
+	j	L_ualn_ld76_e
+L_ualn_ld76_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld70_b
+	bnez	t4, L_ualn_ld76_b
 	lhu	a5, 8(a6)
 	lhu	t4, 10(a6)
 	slli	t4, t4, 16
@@ -13024,8 +24292,8 @@ L_ualn_ld70_h:
 	lhu	t4, 14(a6)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld70_e
-L_ualn_ld70_b:
+	j	L_ualn_ld76_e
+L_ualn_ld76_b:
 	lbu	a5, 8(a6)
 	lbu	t4, 9(a6)
 	slli	t4, t4, 8
@@ -13048,7 +24316,7 @@ L_ualn_ld70_b:
 	lbu	t4, 15(a6)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld70_e:
+L_ualn_ld76_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #ifdef WOLFSSL_RISCV_BIT_MANIPULATION
 	# brev8 x30, x30
@@ -13210,20 +24478,20 @@ AES_GCM_encrypt_RISCV64:
 	ld	t1, 0(a3)
 #else
 	andi	t0, a3, 7
-	bnez	t0, L_ualn_ld71_w
+	bnez	t0, L_ualn_ld77_w
 	ld	t1, 0(a3)
-	j	L_ualn_ld71_e
-L_ualn_ld71_w:
+	j	L_ualn_ld77_e
+L_ualn_ld77_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld71_h
+	bnez	t0, L_ualn_ld77_h
 	lwu	t1, 0(a3)
 	lwu	t0, 4(a3)
 	slli	t0, t0, 32
 	or	t1, t1, t0
-	j	L_ualn_ld71_e
-L_ualn_ld71_h:
+	j	L_ualn_ld77_e
+L_ualn_ld77_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld71_b
+	bnez	t0, L_ualn_ld77_b
 	lhu	t1, 0(a3)
 	lhu	t0, 2(a3)
 	slli	t0, t0, 16
@@ -13234,8 +24502,8 @@ L_ualn_ld71_h:
 	lhu	t0, 6(a3)
 	slli	t0, t0, 48
 	or	t1, t1, t0
-	j	L_ualn_ld71_e
-L_ualn_ld71_b:
+	j	L_ualn_ld77_e
+L_ualn_ld77_b:
 	lbu	t1, 0(a3)
 	lbu	t0, 1(a3)
 	slli	t0, t0, 8
@@ -13258,26 +24526,26 @@ L_ualn_ld71_b:
 	lbu	t0, 7(a3)
 	slli	t0, t0, 56
 	or	t1, t1, t0
-L_ualn_ld71_e:
+L_ualn_ld77_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t1, 0(s6)
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 8(a3)
 #else
 	andi	t0, a3, 3
-	bnez	t0, L_ualn_lw72_h
+	bnez	t0, L_ualn_lw78_h
 	lw	t1, 8(a3)
-	j	L_ualn_lw72_e
-L_ualn_lw72_h:
+	j	L_ualn_lw78_e
+L_ualn_lw78_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_lw72_b
+	bnez	t0, L_ualn_lw78_b
 	lhu	t1, 8(a3)
 	lhu	t0, 10(a3)
 	slli	t0, t0, 16
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-	j	L_ualn_lw72_e
-L_ualn_lw72_b:
+	j	L_ualn_lw78_e
+L_ualn_lw78_b:
 	lbu	t1, 8(a3)
 	lbu	t0, 9(a3)
 	slli	t0, t0, 8
@@ -13289,7 +24557,7 @@ L_ualn_lw72_b:
 	slli	t0, t0, 24
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-L_ualn_lw72_e:
+L_ualn_lw78_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t1, 8(s6)
 	sb	zero, 12(s6)
@@ -13326,20 +24594,20 @@ L_AES_GCM_encrypt_RISCV64_j0n_gloop:
 	ld	t5, 0(s10)
 #else
 	andi	t4, s10, 7
-	bnez	t4, L_ualn_ld73_w
+	bnez	t4, L_ualn_ld79_w
 	ld	t5, 0(s10)
-	j	L_ualn_ld73_e
-L_ualn_ld73_w:
+	j	L_ualn_ld79_e
+L_ualn_ld79_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld73_h
+	bnez	t4, L_ualn_ld79_h
 	lwu	t5, 0(s10)
 	lwu	t4, 4(s10)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld73_e
-L_ualn_ld73_h:
+	j	L_ualn_ld79_e
+L_ualn_ld79_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld73_b
+	bnez	t4, L_ualn_ld79_b
 	lhu	t5, 0(s10)
 	lhu	t4, 2(s10)
 	slli	t4, t4, 16
@@ -13350,8 +24618,8 @@ L_ualn_ld73_h:
 	lhu	t4, 6(s10)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld73_e
-L_ualn_ld73_b:
+	j	L_ualn_ld79_e
+L_ualn_ld79_b:
 	lbu	t5, 0(s10)
 	lbu	t4, 1(s10)
 	slli	t4, t4, 8
@@ -13374,26 +24642,26 @@ L_ualn_ld73_b:
 	lbu	t4, 7(s10)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld73_e:
+L_ualn_ld79_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(s10)
 #else
 	andi	t4, s10, 7
-	bnez	t4, L_ualn_ld74_w
+	bnez	t4, L_ualn_ld80_w
 	ld	a5, 8(s10)
-	j	L_ualn_ld74_e
-L_ualn_ld74_w:
+	j	L_ualn_ld80_e
+L_ualn_ld80_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld74_h
+	bnez	t4, L_ualn_ld80_h
 	lwu	a5, 8(s10)
 	lwu	t4, 12(s10)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld74_e
-L_ualn_ld74_h:
+	j	L_ualn_ld80_e
+L_ualn_ld80_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld74_b
+	bnez	t4, L_ualn_ld80_b
 	lhu	a5, 8(s10)
 	lhu	t4, 10(s10)
 	slli	t4, t4, 16
@@ -13404,8 +24672,8 @@ L_ualn_ld74_h:
 	lhu	t4, 14(s10)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld74_e
-L_ualn_ld74_b:
+	j	L_ualn_ld80_e
+L_ualn_ld80_b:
 	lbu	a5, 8(s10)
 	lbu	t4, 9(s10)
 	slli	t4, t4, 8
@@ -13428,7 +24696,7 @@ L_ualn_ld74_b:
 	lbu	t4, 15(s10)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld74_e:
+L_ualn_ld80_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -13882,20 +25150,20 @@ L_AES_GCM_encrypt_RISCV64_aad_gloop:
 	ld	t5, 0(a7)
 #else
 	andi	t4, a7, 7
-	bnez	t4, L_ualn_ld75_w
+	bnez	t4, L_ualn_ld81_w
 	ld	t5, 0(a7)
-	j	L_ualn_ld75_e
-L_ualn_ld75_w:
+	j	L_ualn_ld81_e
+L_ualn_ld81_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld75_h
+	bnez	t4, L_ualn_ld81_h
 	lwu	t5, 0(a7)
 	lwu	t4, 4(a7)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld75_e
-L_ualn_ld75_h:
+	j	L_ualn_ld81_e
+L_ualn_ld81_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld75_b
+	bnez	t4, L_ualn_ld81_b
 	lhu	t5, 0(a7)
 	lhu	t4, 2(a7)
 	slli	t4, t4, 16
@@ -13906,8 +25174,8 @@ L_ualn_ld75_h:
 	lhu	t4, 6(a7)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld75_e
-L_ualn_ld75_b:
+	j	L_ualn_ld81_e
+L_ualn_ld81_b:
 	lbu	t5, 0(a7)
 	lbu	t4, 1(a7)
 	slli	t4, t4, 8
@@ -13930,26 +25198,26 @@ L_ualn_ld75_b:
 	lbu	t4, 7(a7)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld75_e:
+L_ualn_ld81_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(a7)
 #else
 	andi	t4, a7, 7
-	bnez	t4, L_ualn_ld76_w
+	bnez	t4, L_ualn_ld82_w
 	ld	a5, 8(a7)
-	j	L_ualn_ld76_e
-L_ualn_ld76_w:
+	j	L_ualn_ld82_e
+L_ualn_ld82_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld76_h
+	bnez	t4, L_ualn_ld82_h
 	lwu	a5, 8(a7)
 	lwu	t4, 12(a7)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld76_e
-L_ualn_ld76_h:
+	j	L_ualn_ld82_e
+L_ualn_ld82_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld76_b
+	bnez	t4, L_ualn_ld82_b
 	lhu	a5, 8(a7)
 	lhu	t4, 10(a7)
 	slli	t4, t4, 16
@@ -13960,8 +25228,8 @@ L_ualn_ld76_h:
 	lhu	t4, 14(a7)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld76_e
-L_ualn_ld76_b:
+	j	L_ualn_ld82_e
+L_ualn_ld82_b:
 	lbu	a5, 8(a7)
 	lbu	t4, 9(a7)
 	slli	t4, t4, 8
@@ -13984,7 +25252,7 @@ L_ualn_ld76_b:
 	lbu	t4, 15(a7)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld76_e:
+L_ualn_ld82_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -14317,20 +25585,20 @@ L_AES_GCM_encrypt_RISCV64_denc:
 	ld	t5, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld77_w
+	bnez	t4, L_ualn_ld83_w
 	ld	t5, 0(a0)
-	j	L_ualn_ld77_e
-L_ualn_ld77_w:
+	j	L_ualn_ld83_e
+L_ualn_ld83_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld77_h
+	bnez	t4, L_ualn_ld83_h
 	lwu	t5, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld77_e
-L_ualn_ld77_h:
+	j	L_ualn_ld83_e
+L_ualn_ld83_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld77_b
+	bnez	t4, L_ualn_ld83_b
 	lhu	t5, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -14341,8 +25609,8 @@ L_ualn_ld77_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld77_e
-L_ualn_ld77_b:
+	j	L_ualn_ld83_e
+L_ualn_ld83_b:
 	lbu	t5, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -14365,26 +25633,26 @@ L_ualn_ld77_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld77_e:
+L_ualn_ld83_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld78_w
+	bnez	t4, L_ualn_ld84_w
 	ld	a5, 8(a0)
-	j	L_ualn_ld78_e
-L_ualn_ld78_w:
+	j	L_ualn_ld84_e
+L_ualn_ld84_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld78_h
+	bnez	t4, L_ualn_ld84_h
 	lwu	a5, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld78_e
-L_ualn_ld78_h:
+	j	L_ualn_ld84_e
+L_ualn_ld84_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld78_b
+	bnez	t4, L_ualn_ld84_b
 	lhu	a5, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -14395,8 +25663,8 @@ L_ualn_ld78_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld78_e
-L_ualn_ld78_b:
+	j	L_ualn_ld84_e
+L_ualn_ld84_b:
 	lbu	a5, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -14419,7 +25687,7 @@ L_ualn_ld78_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld78_e:
+L_ualn_ld84_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, t2, t5
 	xor	t3, t3, a5
@@ -14427,19 +25695,19 @@ L_ualn_ld78_e:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd79_w
+	bnez	t4, L_ualn_sd85_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd79_e
-L_ualn_sd79_w:
+	j	L_ualn_sd85_e
+L_ualn_sd85_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd79_h
+	bnez	t4, L_ualn_sd85_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd79_e
-L_ualn_sd79_h:
+	j	L_ualn_sd85_e
+L_ualn_sd85_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd79_b
+	bnez	t4, L_ualn_sd85_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -14447,8 +25715,8 @@ L_ualn_sd79_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd79_e
-L_ualn_sd79_b:
+	j	L_ualn_sd85_e
+L_ualn_sd85_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -14464,25 +25732,25 @@ L_ualn_sd79_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd79_e:
+L_ualn_sd85_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd80_w
+	bnez	t4, L_ualn_sd86_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd80_e
-L_ualn_sd80_w:
+	j	L_ualn_sd86_e
+L_ualn_sd86_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd80_h
+	bnez	t4, L_ualn_sd86_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd80_e
-L_ualn_sd80_h:
+	j	L_ualn_sd86_e
+L_ualn_sd86_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd80_b
+	bnez	t4, L_ualn_sd86_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -14490,8 +25758,8 @@ L_ualn_sd80_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd80_e
-L_ualn_sd80_b:
+	j	L_ualn_sd86_e
+L_ualn_sd86_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -14507,7 +25775,7 @@ L_ualn_sd80_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd80_e:
+L_ualn_sd86_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t5, t2
 	mv	a5, t3
@@ -15064,20 +26332,20 @@ AES_GCM_decrypt_RISCV64:
 	ld	t1, 0(a3)
 #else
 	andi	t0, a3, 7
-	bnez	t0, L_ualn_ld81_w
+	bnez	t0, L_ualn_ld87_w
 	ld	t1, 0(a3)
-	j	L_ualn_ld81_e
-L_ualn_ld81_w:
+	j	L_ualn_ld87_e
+L_ualn_ld87_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld81_h
+	bnez	t0, L_ualn_ld87_h
 	lwu	t1, 0(a3)
 	lwu	t0, 4(a3)
 	slli	t0, t0, 32
 	or	t1, t1, t0
-	j	L_ualn_ld81_e
-L_ualn_ld81_h:
+	j	L_ualn_ld87_e
+L_ualn_ld87_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld81_b
+	bnez	t0, L_ualn_ld87_b
 	lhu	t1, 0(a3)
 	lhu	t0, 2(a3)
 	slli	t0, t0, 16
@@ -15088,8 +26356,8 @@ L_ualn_ld81_h:
 	lhu	t0, 6(a3)
 	slli	t0, t0, 48
 	or	t1, t1, t0
-	j	L_ualn_ld81_e
-L_ualn_ld81_b:
+	j	L_ualn_ld87_e
+L_ualn_ld87_b:
 	lbu	t1, 0(a3)
 	lbu	t0, 1(a3)
 	slli	t0, t0, 8
@@ -15112,26 +26380,26 @@ L_ualn_ld81_b:
 	lbu	t0, 7(a3)
 	slli	t0, t0, 56
 	or	t1, t1, t0
-L_ualn_ld81_e:
+L_ualn_ld87_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t1, 0(s6)
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 8(a3)
 #else
 	andi	t0, a3, 3
-	bnez	t0, L_ualn_lw82_h
+	bnez	t0, L_ualn_lw88_h
 	lw	t1, 8(a3)
-	j	L_ualn_lw82_e
-L_ualn_lw82_h:
+	j	L_ualn_lw88_e
+L_ualn_lw88_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_lw82_b
+	bnez	t0, L_ualn_lw88_b
 	lhu	t1, 8(a3)
 	lhu	t0, 10(a3)
 	slli	t0, t0, 16
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-	j	L_ualn_lw82_e
-L_ualn_lw82_b:
+	j	L_ualn_lw88_e
+L_ualn_lw88_b:
 	lbu	t1, 8(a3)
 	lbu	t0, 9(a3)
 	slli	t0, t0, 8
@@ -15143,7 +26411,7 @@ L_ualn_lw82_b:
 	slli	t0, t0, 24
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-L_ualn_lw82_e:
+L_ualn_lw88_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t1, 8(s6)
 	sb	zero, 12(s6)
@@ -15180,20 +26448,20 @@ L_AES_GCM_decrypt_RISCV64_j0n_gloop:
 	ld	t5, 0(s10)
 #else
 	andi	t4, s10, 7
-	bnez	t4, L_ualn_ld83_w
+	bnez	t4, L_ualn_ld89_w
 	ld	t5, 0(s10)
-	j	L_ualn_ld83_e
-L_ualn_ld83_w:
+	j	L_ualn_ld89_e
+L_ualn_ld89_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld83_h
+	bnez	t4, L_ualn_ld89_h
 	lwu	t5, 0(s10)
 	lwu	t4, 4(s10)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld83_e
-L_ualn_ld83_h:
+	j	L_ualn_ld89_e
+L_ualn_ld89_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld83_b
+	bnez	t4, L_ualn_ld89_b
 	lhu	t5, 0(s10)
 	lhu	t4, 2(s10)
 	slli	t4, t4, 16
@@ -15204,8 +26472,8 @@ L_ualn_ld83_h:
 	lhu	t4, 6(s10)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld83_e
-L_ualn_ld83_b:
+	j	L_ualn_ld89_e
+L_ualn_ld89_b:
 	lbu	t5, 0(s10)
 	lbu	t4, 1(s10)
 	slli	t4, t4, 8
@@ -15228,26 +26496,26 @@ L_ualn_ld83_b:
 	lbu	t4, 7(s10)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld83_e:
+L_ualn_ld89_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(s10)
 #else
 	andi	t4, s10, 7
-	bnez	t4, L_ualn_ld84_w
+	bnez	t4, L_ualn_ld90_w
 	ld	a5, 8(s10)
-	j	L_ualn_ld84_e
-L_ualn_ld84_w:
+	j	L_ualn_ld90_e
+L_ualn_ld90_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld84_h
+	bnez	t4, L_ualn_ld90_h
 	lwu	a5, 8(s10)
 	lwu	t4, 12(s10)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld84_e
-L_ualn_ld84_h:
+	j	L_ualn_ld90_e
+L_ualn_ld90_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld84_b
+	bnez	t4, L_ualn_ld90_b
 	lhu	a5, 8(s10)
 	lhu	t4, 10(s10)
 	slli	t4, t4, 16
@@ -15258,8 +26526,8 @@ L_ualn_ld84_h:
 	lhu	t4, 14(s10)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld84_e
-L_ualn_ld84_b:
+	j	L_ualn_ld90_e
+L_ualn_ld90_b:
 	lbu	a5, 8(s10)
 	lbu	t4, 9(s10)
 	slli	t4, t4, 8
@@ -15282,7 +26550,7 @@ L_ualn_ld84_b:
 	lbu	t4, 15(s10)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld84_e:
+L_ualn_ld90_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -15736,20 +27004,20 @@ L_AES_GCM_decrypt_RISCV64_aad_gloop:
 	ld	t5, 0(a7)
 #else
 	andi	t4, a7, 7
-	bnez	t4, L_ualn_ld85_w
+	bnez	t4, L_ualn_ld91_w
 	ld	t5, 0(a7)
-	j	L_ualn_ld85_e
-L_ualn_ld85_w:
+	j	L_ualn_ld91_e
+L_ualn_ld91_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld85_h
+	bnez	t4, L_ualn_ld91_h
 	lwu	t5, 0(a7)
 	lwu	t4, 4(a7)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld85_e
-L_ualn_ld85_h:
+	j	L_ualn_ld91_e
+L_ualn_ld91_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld85_b
+	bnez	t4, L_ualn_ld91_b
 	lhu	t5, 0(a7)
 	lhu	t4, 2(a7)
 	slli	t4, t4, 16
@@ -15760,8 +27028,8 @@ L_ualn_ld85_h:
 	lhu	t4, 6(a7)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld85_e
-L_ualn_ld85_b:
+	j	L_ualn_ld91_e
+L_ualn_ld91_b:
 	lbu	t5, 0(a7)
 	lbu	t4, 1(a7)
 	slli	t4, t4, 8
@@ -15784,26 +27052,26 @@ L_ualn_ld85_b:
 	lbu	t4, 7(a7)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld85_e:
+L_ualn_ld91_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(a7)
 #else
 	andi	t4, a7, 7
-	bnez	t4, L_ualn_ld86_w
+	bnez	t4, L_ualn_ld92_w
 	ld	a5, 8(a7)
-	j	L_ualn_ld86_e
-L_ualn_ld86_w:
+	j	L_ualn_ld92_e
+L_ualn_ld92_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld86_h
+	bnez	t4, L_ualn_ld92_h
 	lwu	a5, 8(a7)
 	lwu	t4, 12(a7)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld86_e
-L_ualn_ld86_h:
+	j	L_ualn_ld92_e
+L_ualn_ld92_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld86_b
+	bnez	t4, L_ualn_ld92_b
 	lhu	a5, 8(a7)
 	lhu	t4, 10(a7)
 	slli	t4, t4, 16
@@ -15814,8 +27082,8 @@ L_ualn_ld86_h:
 	lhu	t4, 14(a7)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld86_e
-L_ualn_ld86_b:
+	j	L_ualn_ld92_e
+L_ualn_ld92_b:
 	lbu	a5, 8(a7)
 	lbu	t4, 9(a7)
 	slli	t4, t4, 8
@@ -15838,7 +27106,7 @@ L_ualn_ld86_b:
 	lbu	t4, 15(a7)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld86_e:
+L_ualn_ld92_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -16171,20 +27439,20 @@ L_AES_GCM_decrypt_RISCV64_denc:
 	ld	t5, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld87_w
+	bnez	t4, L_ualn_ld93_w
 	ld	t5, 0(a0)
-	j	L_ualn_ld87_e
-L_ualn_ld87_w:
+	j	L_ualn_ld93_e
+L_ualn_ld93_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld87_h
+	bnez	t4, L_ualn_ld93_h
 	lwu	t5, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld87_e
-L_ualn_ld87_h:
+	j	L_ualn_ld93_e
+L_ualn_ld93_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld87_b
+	bnez	t4, L_ualn_ld93_b
 	lhu	t5, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -16195,8 +27463,8 @@ L_ualn_ld87_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld87_e
-L_ualn_ld87_b:
+	j	L_ualn_ld93_e
+L_ualn_ld93_b:
 	lbu	t5, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -16219,26 +27487,26 @@ L_ualn_ld87_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld87_e:
+L_ualn_ld93_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld88_w
+	bnez	t4, L_ualn_ld94_w
 	ld	a5, 8(a0)
-	j	L_ualn_ld88_e
-L_ualn_ld88_w:
+	j	L_ualn_ld94_e
+L_ualn_ld94_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld88_h
+	bnez	t4, L_ualn_ld94_h
 	lwu	a5, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld88_e
-L_ualn_ld88_h:
+	j	L_ualn_ld94_e
+L_ualn_ld94_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld88_b
+	bnez	t4, L_ualn_ld94_b
 	lhu	a5, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -16249,8 +27517,8 @@ L_ualn_ld88_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld88_e
-L_ualn_ld88_b:
+	j	L_ualn_ld94_e
+L_ualn_ld94_b:
 	lbu	a5, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -16273,7 +27541,7 @@ L_ualn_ld88_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld88_e:
+L_ualn_ld94_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, t2, t5
 	xor	t3, t3, a5
@@ -16281,19 +27549,19 @@ L_ualn_ld88_e:
 	sd	t2, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd89_w
+	bnez	t4, L_ualn_sd95_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd89_e
-L_ualn_sd89_w:
+	j	L_ualn_sd95_e
+L_ualn_sd95_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd89_h
+	bnez	t4, L_ualn_sd95_h
 	sw	t2, 0(a1)
 	srli	t4, t2, 32
 	sw	t4, 4(a1)
-	j	L_ualn_sd89_e
-L_ualn_sd89_h:
+	j	L_ualn_sd95_e
+L_ualn_sd95_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd89_b
+	bnez	t4, L_ualn_sd95_b
 	sh	t2, 0(a1)
 	srli	t4, t2, 16
 	sh	t4, 2(a1)
@@ -16301,8 +27569,8 @@ L_ualn_sd89_h:
 	sh	t4, 4(a1)
 	srli	t4, t2, 48
 	sh	t4, 6(a1)
-	j	L_ualn_sd89_e
-L_ualn_sd89_b:
+	j	L_ualn_sd95_e
+L_ualn_sd95_b:
 	sb	t2, 0(a1)
 	srli	t4, t2, 8
 	sb	t4, 1(a1)
@@ -16318,25 +27586,25 @@ L_ualn_sd89_b:
 	sb	t4, 6(a1)
 	srli	t4, t2, 56
 	sb	t4, 7(a1)
-L_ualn_sd89_e:
+L_ualn_sd95_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_sd90_w
+	bnez	t4, L_ualn_sd96_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd90_e
-L_ualn_sd90_w:
+	j	L_ualn_sd96_e
+L_ualn_sd96_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd90_h
+	bnez	t4, L_ualn_sd96_h
 	sw	t3, 8(a1)
 	srli	t4, t3, 32
 	sw	t4, 12(a1)
-	j	L_ualn_sd90_e
-L_ualn_sd90_h:
+	j	L_ualn_sd96_e
+L_ualn_sd96_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd90_b
+	bnez	t4, L_ualn_sd96_b
 	sh	t3, 8(a1)
 	srli	t4, t3, 16
 	sh	t4, 10(a1)
@@ -16344,8 +27612,8 @@ L_ualn_sd90_h:
 	sh	t4, 12(a1)
 	srli	t4, t3, 48
 	sh	t4, 14(a1)
-	j	L_ualn_sd90_e
-L_ualn_sd90_b:
+	j	L_ualn_sd96_e
+L_ualn_sd96_b:
 	sb	t3, 8(a1)
 	srli	t4, t3, 8
 	sb	t4, 9(a1)
@@ -16361,7 +27629,7 @@ L_ualn_sd90_b:
 	sb	t4, 14(a1)
 	srli	t4, t3, 56
 	sb	t4, 15(a1)
-L_ualn_sd90_e:
+L_ualn_sd96_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -16917,20 +28185,20 @@ AES_GCM_init_RISCV64:
 	ld	t1, 0(s2)
 #else
 	andi	t0, s2, 7
-	bnez	t0, L_ualn_ld91_w
+	bnez	t0, L_ualn_ld97_w
 	ld	t1, 0(s2)
-	j	L_ualn_ld91_e
-L_ualn_ld91_w:
+	j	L_ualn_ld97_e
+L_ualn_ld97_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld91_h
+	bnez	t0, L_ualn_ld97_h
 	lwu	t1, 0(s2)
 	lwu	t0, 4(s2)
 	slli	t0, t0, 32
 	or	t1, t1, t0
-	j	L_ualn_ld91_e
-L_ualn_ld91_h:
+	j	L_ualn_ld97_e
+L_ualn_ld97_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld91_b
+	bnez	t0, L_ualn_ld97_b
 	lhu	t1, 0(s2)
 	lhu	t0, 2(s2)
 	slli	t0, t0, 16
@@ -16941,8 +28209,8 @@ L_ualn_ld91_h:
 	lhu	t0, 6(s2)
 	slli	t0, t0, 48
 	or	t1, t1, t0
-	j	L_ualn_ld91_e
-L_ualn_ld91_b:
+	j	L_ualn_ld97_e
+L_ualn_ld97_b:
 	lbu	t1, 0(s2)
 	lbu	t0, 1(s2)
 	slli	t0, t0, 8
@@ -16965,26 +28233,26 @@ L_ualn_ld91_b:
 	lbu	t0, 7(s2)
 	slli	t0, t0, 56
 	or	t1, t1, t0
-L_ualn_ld91_e:
+L_ualn_ld97_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t1, 0(s5)
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 8(s2)
 #else
 	andi	t0, s2, 3
-	bnez	t0, L_ualn_lw92_h
+	bnez	t0, L_ualn_lw98_h
 	lw	t1, 8(s2)
-	j	L_ualn_lw92_e
-L_ualn_lw92_h:
+	j	L_ualn_lw98_e
+L_ualn_lw98_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_lw92_b
+	bnez	t0, L_ualn_lw98_b
 	lhu	t1, 8(s2)
 	lhu	t0, 10(s2)
 	slli	t0, t0, 16
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-	j	L_ualn_lw92_e
-L_ualn_lw92_b:
+	j	L_ualn_lw98_e
+L_ualn_lw98_b:
 	lbu	t1, 8(s2)
 	lbu	t0, 9(s2)
 	slli	t0, t0, 8
@@ -16996,7 +28264,7 @@ L_ualn_lw92_b:
 	slli	t0, t0, 24
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-L_ualn_lw92_e:
+L_ualn_lw98_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t1, 8(s5)
 	sb	zero, 12(s5)
@@ -17033,20 +28301,20 @@ L_AES_GCM_init_RISCV64_j0n_gloop:
 	ld	t5, 0(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld93_w
+	bnez	t4, L_ualn_ld99_w
 	ld	t5, 0(s7)
-	j	L_ualn_ld93_e
-L_ualn_ld93_w:
+	j	L_ualn_ld99_e
+L_ualn_ld99_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld93_h
+	bnez	t4, L_ualn_ld99_h
 	lwu	t5, 0(s7)
 	lwu	t4, 4(s7)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld93_e
-L_ualn_ld93_h:
+	j	L_ualn_ld99_e
+L_ualn_ld99_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld93_b
+	bnez	t4, L_ualn_ld99_b
 	lhu	t5, 0(s7)
 	lhu	t4, 2(s7)
 	slli	t4, t4, 16
@@ -17057,8 +28325,8 @@ L_ualn_ld93_h:
 	lhu	t4, 6(s7)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld93_e
-L_ualn_ld93_b:
+	j	L_ualn_ld99_e
+L_ualn_ld99_b:
 	lbu	t5, 0(s7)
 	lbu	t4, 1(s7)
 	slli	t4, t4, 8
@@ -17081,26 +28349,26 @@ L_ualn_ld93_b:
 	lbu	t4, 7(s7)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld93_e:
+L_ualn_ld99_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld94_w
+	bnez	t4, L_ualn_ld100_w
 	ld	a5, 8(s7)
-	j	L_ualn_ld94_e
-L_ualn_ld94_w:
+	j	L_ualn_ld100_e
+L_ualn_ld100_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld94_h
+	bnez	t4, L_ualn_ld100_h
 	lwu	a5, 8(s7)
 	lwu	t4, 12(s7)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld94_e
-L_ualn_ld94_h:
+	j	L_ualn_ld100_e
+L_ualn_ld100_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld94_b
+	bnez	t4, L_ualn_ld100_b
 	lhu	a5, 8(s7)
 	lhu	t4, 10(s7)
 	slli	t4, t4, 16
@@ -17111,8 +28379,8 @@ L_ualn_ld94_h:
 	lhu	t4, 14(s7)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld94_e
-L_ualn_ld94_b:
+	j	L_ualn_ld100_e
+L_ualn_ld100_b:
 	lbu	a5, 8(s7)
 	lbu	t4, 9(s7)
 	slli	t4, t4, 8
@@ -17135,7 +28403,7 @@ L_ualn_ld94_b:
 	lbu	t4, 15(s7)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld94_e:
+L_ualn_ld100_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -17651,20 +28919,20 @@ AES_GCM_ghash_block_RISCV64:
 	ld	t5, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld95_w
+	bnez	t4, L_ualn_ld101_w
 	ld	t5, 0(a0)
-	j	L_ualn_ld95_e
-L_ualn_ld95_w:
+	j	L_ualn_ld101_e
+L_ualn_ld101_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld95_h
+	bnez	t4, L_ualn_ld101_h
 	lwu	t5, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld95_e
-L_ualn_ld95_h:
+	j	L_ualn_ld101_e
+L_ualn_ld101_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld95_b
+	bnez	t4, L_ualn_ld101_b
 	lhu	t5, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -17675,8 +28943,8 @@ L_ualn_ld95_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld95_e
-L_ualn_ld95_b:
+	j	L_ualn_ld101_e
+L_ualn_ld101_b:
 	lbu	t5, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -17699,26 +28967,26 @@ L_ualn_ld95_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld95_e:
+L_ualn_ld101_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld96_w
+	bnez	t4, L_ualn_ld102_w
 	ld	a5, 8(a0)
-	j	L_ualn_ld96_e
-L_ualn_ld96_w:
+	j	L_ualn_ld102_e
+L_ualn_ld102_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld96_h
+	bnez	t4, L_ualn_ld102_h
 	lwu	a5, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld96_e
-L_ualn_ld96_h:
+	j	L_ualn_ld102_e
+L_ualn_ld102_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld96_b
+	bnez	t4, L_ualn_ld102_b
 	lhu	a5, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -17729,8 +28997,8 @@ L_ualn_ld96_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld96_e
-L_ualn_ld96_b:
+	j	L_ualn_ld102_e
+L_ualn_ld102_b:
 	lbu	a5, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -17753,7 +29021,7 @@ L_ualn_ld96_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld96_e:
+L_ualn_ld102_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -17949,20 +29217,20 @@ L_AES_GCM_aad_update_RISCV64_loop:
 	ld	t5, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld97_w
+	bnez	t4, L_ualn_ld103_w
 	ld	t5, 0(a0)
-	j	L_ualn_ld97_e
-L_ualn_ld97_w:
+	j	L_ualn_ld103_e
+L_ualn_ld103_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld97_h
+	bnez	t4, L_ualn_ld103_h
 	lwu	t5, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld97_e
-L_ualn_ld97_h:
+	j	L_ualn_ld103_e
+L_ualn_ld103_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld97_b
+	bnez	t4, L_ualn_ld103_b
 	lhu	t5, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -17973,8 +29241,8 @@ L_ualn_ld97_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld97_e
-L_ualn_ld97_b:
+	j	L_ualn_ld103_e
+L_ualn_ld103_b:
 	lbu	t5, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -17997,26 +29265,26 @@ L_ualn_ld97_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld97_e:
+L_ualn_ld103_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld98_w
+	bnez	t4, L_ualn_ld104_w
 	ld	a5, 8(a0)
-	j	L_ualn_ld98_e
-L_ualn_ld98_w:
+	j	L_ualn_ld104_e
+L_ualn_ld104_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld98_h
+	bnez	t4, L_ualn_ld104_h
 	lwu	a5, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld98_e
-L_ualn_ld98_h:
+	j	L_ualn_ld104_e
+L_ualn_ld104_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld98_b
+	bnez	t4, L_ualn_ld104_b
 	lhu	a5, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -18027,8 +29295,8 @@ L_ualn_ld98_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld98_e
-L_ualn_ld98_b:
+	j	L_ualn_ld104_e
+L_ualn_ld104_b:
 	lbu	a5, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -18051,7 +29319,7 @@ L_ualn_ld98_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld98_e:
+L_ualn_ld104_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -18346,20 +29614,20 @@ L_AES_GCM_encrypt_block_RISCV64_done:
 	ld	t5, 0(s1)
 #else
 	andi	t6, s1, 7
-	bnez	t6, L_ualn_ld99_w
+	bnez	t6, L_ualn_ld105_w
 	ld	t5, 0(s1)
-	j	L_ualn_ld99_e
-L_ualn_ld99_w:
+	j	L_ualn_ld105_e
+L_ualn_ld105_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld99_h
+	bnez	t6, L_ualn_ld105_h
 	lwu	t5, 0(s1)
 	lwu	t6, 4(s1)
 	slli	t6, t6, 32
 	or	t5, t5, t6
-	j	L_ualn_ld99_e
-L_ualn_ld99_h:
+	j	L_ualn_ld105_e
+L_ualn_ld105_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld99_b
+	bnez	t6, L_ualn_ld105_b
 	lhu	t5, 0(s1)
 	lhu	t6, 2(s1)
 	slli	t6, t6, 16
@@ -18370,8 +29638,8 @@ L_ualn_ld99_h:
 	lhu	t6, 6(s1)
 	slli	t6, t6, 48
 	or	t5, t5, t6
-	j	L_ualn_ld99_e
-L_ualn_ld99_b:
+	j	L_ualn_ld105_e
+L_ualn_ld105_b:
 	lbu	t5, 0(s1)
 	lbu	t6, 1(s1)
 	slli	t6, t6, 8
@@ -18394,26 +29662,26 @@ L_ualn_ld99_b:
 	lbu	t6, 7(s1)
 	slli	t6, t6, 56
 	or	t5, t5, t6
-L_ualn_ld99_e:
+L_ualn_ld105_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t4, 8(s1)
 #else
 	andi	t6, s1, 7
-	bnez	t6, L_ualn_ld100_w
+	bnez	t6, L_ualn_ld106_w
 	ld	t4, 8(s1)
-	j	L_ualn_ld100_e
-L_ualn_ld100_w:
+	j	L_ualn_ld106_e
+L_ualn_ld106_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld100_h
+	bnez	t6, L_ualn_ld106_h
 	lwu	t4, 8(s1)
 	lwu	t6, 12(s1)
 	slli	t6, t6, 32
 	or	t4, t4, t6
-	j	L_ualn_ld100_e
-L_ualn_ld100_h:
+	j	L_ualn_ld106_e
+L_ualn_ld106_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld100_b
+	bnez	t6, L_ualn_ld106_b
 	lhu	t4, 8(s1)
 	lhu	t6, 10(s1)
 	slli	t6, t6, 16
@@ -18424,8 +29692,8 @@ L_ualn_ld100_h:
 	lhu	t6, 14(s1)
 	slli	t6, t6, 48
 	or	t4, t4, t6
-	j	L_ualn_ld100_e
-L_ualn_ld100_b:
+	j	L_ualn_ld106_e
+L_ualn_ld106_b:
 	lbu	t4, 8(s1)
 	lbu	t6, 9(s1)
 	slli	t6, t6, 8
@@ -18448,7 +29716,7 @@ L_ualn_ld100_b:
 	lbu	t6, 15(s1)
 	slli	t6, t6, 56
 	or	t4, t4, t6
-L_ualn_ld100_e:
+L_ualn_ld106_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, t2, t5
 	xor	t3, t3, t4
@@ -18456,19 +29724,19 @@ L_ualn_ld100_e:
 	sd	t2, 0(a7)
 #else
 	andi	t6, a7, 7
-	bnez	t6, L_ualn_sd101_w
+	bnez	t6, L_ualn_sd107_w
 	sd	t2, 0(a7)
-	j	L_ualn_sd101_e
-L_ualn_sd101_w:
+	j	L_ualn_sd107_e
+L_ualn_sd107_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd101_h
+	bnez	t6, L_ualn_sd107_h
 	sw	t2, 0(a7)
 	srli	t6, t2, 32
 	sw	t6, 4(a7)
-	j	L_ualn_sd101_e
-L_ualn_sd101_h:
+	j	L_ualn_sd107_e
+L_ualn_sd107_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd101_b
+	bnez	t6, L_ualn_sd107_b
 	sh	t2, 0(a7)
 	srli	t6, t2, 16
 	sh	t6, 2(a7)
@@ -18476,8 +29744,8 @@ L_ualn_sd101_h:
 	sh	t6, 4(a7)
 	srli	t6, t2, 48
 	sh	t6, 6(a7)
-	j	L_ualn_sd101_e
-L_ualn_sd101_b:
+	j	L_ualn_sd107_e
+L_ualn_sd107_b:
 	sb	t2, 0(a7)
 	srli	t6, t2, 8
 	sb	t6, 1(a7)
@@ -18493,25 +29761,25 @@ L_ualn_sd101_b:
 	sb	t6, 6(a7)
 	srli	t6, t2, 56
 	sb	t6, 7(a7)
-L_ualn_sd101_e:
+L_ualn_sd107_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a7)
 #else
 	andi	t6, a7, 7
-	bnez	t6, L_ualn_sd102_w
+	bnez	t6, L_ualn_sd108_w
 	sd	t3, 8(a7)
-	j	L_ualn_sd102_e
-L_ualn_sd102_w:
+	j	L_ualn_sd108_e
+L_ualn_sd108_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd102_h
+	bnez	t6, L_ualn_sd108_h
 	sw	t3, 8(a7)
 	srli	t6, t3, 32
 	sw	t6, 12(a7)
-	j	L_ualn_sd102_e
-L_ualn_sd102_h:
+	j	L_ualn_sd108_e
+L_ualn_sd108_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd102_b
+	bnez	t6, L_ualn_sd108_b
 	sh	t3, 8(a7)
 	srli	t6, t3, 16
 	sh	t6, 10(a7)
@@ -18519,8 +29787,8 @@ L_ualn_sd102_h:
 	sh	t6, 12(a7)
 	srli	t6, t3, 48
 	sh	t6, 14(a7)
-	j	L_ualn_sd102_e
-L_ualn_sd102_b:
+	j	L_ualn_sd108_e
+L_ualn_sd108_b:
 	sb	t3, 8(a7)
 	srli	t6, t3, 8
 	sb	t6, 9(a7)
@@ -18536,7 +29804,7 @@ L_ualn_sd102_b:
 	sb	t6, 14(a7)
 	srli	t6, t3, 56
 	sb	t6, 15(a7)
-L_ualn_sd102_e:
+L_ualn_sd108_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	s1, 0(sp)
 	ld	s2, 8(sp)
@@ -18756,20 +30024,20 @@ L_AES_GCM_encrypt_update_RISCV64_enc:
 	ld	t5, 0(s3)
 #else
 	andi	t4, s3, 7
-	bnez	t4, L_ualn_ld103_w
+	bnez	t4, L_ualn_ld109_w
 	ld	t5, 0(s3)
-	j	L_ualn_ld103_e
-L_ualn_ld103_w:
+	j	L_ualn_ld109_e
+L_ualn_ld109_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld103_h
+	bnez	t4, L_ualn_ld109_h
 	lwu	t5, 0(s3)
 	lwu	t4, 4(s3)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld103_e
-L_ualn_ld103_h:
+	j	L_ualn_ld109_e
+L_ualn_ld109_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld103_b
+	bnez	t4, L_ualn_ld109_b
 	lhu	t5, 0(s3)
 	lhu	t4, 2(s3)
 	slli	t4, t4, 16
@@ -18780,8 +30048,8 @@ L_ualn_ld103_h:
 	lhu	t4, 6(s3)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld103_e
-L_ualn_ld103_b:
+	j	L_ualn_ld109_e
+L_ualn_ld109_b:
 	lbu	t5, 0(s3)
 	lbu	t4, 1(s3)
 	slli	t4, t4, 8
@@ -18804,26 +30072,26 @@ L_ualn_ld103_b:
 	lbu	t4, 7(s3)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld103_e:
+L_ualn_ld109_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(s3)
 #else
 	andi	t4, s3, 7
-	bnez	t4, L_ualn_ld104_w
+	bnez	t4, L_ualn_ld110_w
 	ld	a5, 8(s3)
-	j	L_ualn_ld104_e
-L_ualn_ld104_w:
+	j	L_ualn_ld110_e
+L_ualn_ld110_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld104_h
+	bnez	t4, L_ualn_ld110_h
 	lwu	a5, 8(s3)
 	lwu	t4, 12(s3)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld104_e
-L_ualn_ld104_h:
+	j	L_ualn_ld110_e
+L_ualn_ld110_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld104_b
+	bnez	t4, L_ualn_ld110_b
 	lhu	a5, 8(s3)
 	lhu	t4, 10(s3)
 	slli	t4, t4, 16
@@ -18834,8 +30102,8 @@ L_ualn_ld104_h:
 	lhu	t4, 14(s3)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld104_e
-L_ualn_ld104_b:
+	j	L_ualn_ld110_e
+L_ualn_ld110_b:
 	lbu	a5, 8(s3)
 	lbu	t4, 9(s3)
 	slli	t4, t4, 8
@@ -18858,7 +30126,7 @@ L_ualn_ld104_b:
 	lbu	t4, 15(s3)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld104_e:
+L_ualn_ld110_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, t2, t5
 	xor	t3, t3, a5
@@ -18866,19 +30134,19 @@ L_ualn_ld104_e:
 	sd	t2, 0(s2)
 #else
 	andi	t4, s2, 7
-	bnez	t4, L_ualn_sd105_w
+	bnez	t4, L_ualn_sd111_w
 	sd	t2, 0(s2)
-	j	L_ualn_sd105_e
-L_ualn_sd105_w:
+	j	L_ualn_sd111_e
+L_ualn_sd111_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd105_h
+	bnez	t4, L_ualn_sd111_h
 	sw	t2, 0(s2)
 	srli	t4, t2, 32
 	sw	t4, 4(s2)
-	j	L_ualn_sd105_e
-L_ualn_sd105_h:
+	j	L_ualn_sd111_e
+L_ualn_sd111_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd105_b
+	bnez	t4, L_ualn_sd111_b
 	sh	t2, 0(s2)
 	srli	t4, t2, 16
 	sh	t4, 2(s2)
@@ -18886,8 +30154,8 @@ L_ualn_sd105_h:
 	sh	t4, 4(s2)
 	srli	t4, t2, 48
 	sh	t4, 6(s2)
-	j	L_ualn_sd105_e
-L_ualn_sd105_b:
+	j	L_ualn_sd111_e
+L_ualn_sd111_b:
 	sb	t2, 0(s2)
 	srli	t4, t2, 8
 	sb	t4, 1(s2)
@@ -18903,25 +30171,25 @@ L_ualn_sd105_b:
 	sb	t4, 6(s2)
 	srli	t4, t2, 56
 	sb	t4, 7(s2)
-L_ualn_sd105_e:
+L_ualn_sd111_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(s2)
 #else
 	andi	t4, s2, 7
-	bnez	t4, L_ualn_sd106_w
+	bnez	t4, L_ualn_sd112_w
 	sd	t3, 8(s2)
-	j	L_ualn_sd106_e
-L_ualn_sd106_w:
+	j	L_ualn_sd112_e
+L_ualn_sd112_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd106_h
+	bnez	t4, L_ualn_sd112_h
 	sw	t3, 8(s2)
 	srli	t4, t3, 32
 	sw	t4, 12(s2)
-	j	L_ualn_sd106_e
-L_ualn_sd106_h:
+	j	L_ualn_sd112_e
+L_ualn_sd112_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd106_b
+	bnez	t4, L_ualn_sd112_b
 	sh	t3, 8(s2)
 	srli	t4, t3, 16
 	sh	t4, 10(s2)
@@ -18929,8 +30197,8 @@ L_ualn_sd106_h:
 	sh	t4, 12(s2)
 	srli	t4, t3, 48
 	sh	t4, 14(s2)
-	j	L_ualn_sd106_e
-L_ualn_sd106_b:
+	j	L_ualn_sd112_e
+L_ualn_sd112_b:
 	sb	t3, 8(s2)
 	srli	t4, t3, 8
 	sb	t4, 9(s2)
@@ -18946,7 +30214,7 @@ L_ualn_sd106_b:
 	sb	t4, 14(s2)
 	srli	t4, t3, 56
 	sb	t4, 15(s2)
-L_ualn_sd106_e:
+L_ualn_sd112_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t5, t2
 	mv	a5, t3
@@ -19543,20 +30811,20 @@ L_AES_GCM_decrypt_update_RISCV64_enc:
 	ld	t5, 0(s3)
 #else
 	andi	t4, s3, 7
-	bnez	t4, L_ualn_ld107_w
+	bnez	t4, L_ualn_ld113_w
 	ld	t5, 0(s3)
-	j	L_ualn_ld107_e
-L_ualn_ld107_w:
+	j	L_ualn_ld113_e
+L_ualn_ld113_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld107_h
+	bnez	t4, L_ualn_ld113_h
 	lwu	t5, 0(s3)
 	lwu	t4, 4(s3)
 	slli	t4, t4, 32
 	or	t5, t5, t4
-	j	L_ualn_ld107_e
-L_ualn_ld107_h:
+	j	L_ualn_ld113_e
+L_ualn_ld113_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld107_b
+	bnez	t4, L_ualn_ld113_b
 	lhu	t5, 0(s3)
 	lhu	t4, 2(s3)
 	slli	t4, t4, 16
@@ -19567,8 +30835,8 @@ L_ualn_ld107_h:
 	lhu	t4, 6(s3)
 	slli	t4, t4, 48
 	or	t5, t5, t4
-	j	L_ualn_ld107_e
-L_ualn_ld107_b:
+	j	L_ualn_ld113_e
+L_ualn_ld113_b:
 	lbu	t5, 0(s3)
 	lbu	t4, 1(s3)
 	slli	t4, t4, 8
@@ -19591,26 +30859,26 @@ L_ualn_ld107_b:
 	lbu	t4, 7(s3)
 	slli	t4, t4, 56
 	or	t5, t5, t4
-L_ualn_ld107_e:
+L_ualn_ld113_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	a5, 8(s3)
 #else
 	andi	t4, s3, 7
-	bnez	t4, L_ualn_ld108_w
+	bnez	t4, L_ualn_ld114_w
 	ld	a5, 8(s3)
-	j	L_ualn_ld108_e
-L_ualn_ld108_w:
+	j	L_ualn_ld114_e
+L_ualn_ld114_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld108_h
+	bnez	t4, L_ualn_ld114_h
 	lwu	a5, 8(s3)
 	lwu	t4, 12(s3)
 	slli	t4, t4, 32
 	or	a5, a5, t4
-	j	L_ualn_ld108_e
-L_ualn_ld108_h:
+	j	L_ualn_ld114_e
+L_ualn_ld114_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld108_b
+	bnez	t4, L_ualn_ld114_b
 	lhu	a5, 8(s3)
 	lhu	t4, 10(s3)
 	slli	t4, t4, 16
@@ -19621,8 +30889,8 @@ L_ualn_ld108_h:
 	lhu	t4, 14(s3)
 	slli	t4, t4, 48
 	or	a5, a5, t4
-	j	L_ualn_ld108_e
-L_ualn_ld108_b:
+	j	L_ualn_ld114_e
+L_ualn_ld114_b:
 	lbu	a5, 8(s3)
 	lbu	t4, 9(s3)
 	slli	t4, t4, 8
@@ -19645,7 +30913,7 @@ L_ualn_ld108_b:
 	lbu	t4, 15(s3)
 	slli	t4, t4, 56
 	or	a5, a5, t4
-L_ualn_ld108_e:
+L_ualn_ld114_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t2, t2, t5
 	xor	t3, t3, a5
@@ -19653,19 +30921,19 @@ L_ualn_ld108_e:
 	sd	t2, 0(s2)
 #else
 	andi	t4, s2, 7
-	bnez	t4, L_ualn_sd109_w
+	bnez	t4, L_ualn_sd115_w
 	sd	t2, 0(s2)
-	j	L_ualn_sd109_e
-L_ualn_sd109_w:
+	j	L_ualn_sd115_e
+L_ualn_sd115_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd109_h
+	bnez	t4, L_ualn_sd115_h
 	sw	t2, 0(s2)
 	srli	t4, t2, 32
 	sw	t4, 4(s2)
-	j	L_ualn_sd109_e
-L_ualn_sd109_h:
+	j	L_ualn_sd115_e
+L_ualn_sd115_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd109_b
+	bnez	t4, L_ualn_sd115_b
 	sh	t2, 0(s2)
 	srli	t4, t2, 16
 	sh	t4, 2(s2)
@@ -19673,8 +30941,8 @@ L_ualn_sd109_h:
 	sh	t4, 4(s2)
 	srli	t4, t2, 48
 	sh	t4, 6(s2)
-	j	L_ualn_sd109_e
-L_ualn_sd109_b:
+	j	L_ualn_sd115_e
+L_ualn_sd115_b:
 	sb	t2, 0(s2)
 	srli	t4, t2, 8
 	sb	t4, 1(s2)
@@ -19690,25 +30958,25 @@ L_ualn_sd109_b:
 	sb	t4, 6(s2)
 	srli	t4, t2, 56
 	sb	t4, 7(s2)
-L_ualn_sd109_e:
+L_ualn_sd115_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(s2)
 #else
 	andi	t4, s2, 7
-	bnez	t4, L_ualn_sd110_w
+	bnez	t4, L_ualn_sd116_w
 	sd	t3, 8(s2)
-	j	L_ualn_sd110_e
-L_ualn_sd110_w:
+	j	L_ualn_sd116_e
+L_ualn_sd116_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd110_h
+	bnez	t4, L_ualn_sd116_h
 	sw	t3, 8(s2)
 	srli	t4, t3, 32
 	sw	t4, 12(s2)
-	j	L_ualn_sd110_e
-L_ualn_sd110_h:
+	j	L_ualn_sd116_e
+L_ualn_sd116_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd110_b
+	bnez	t4, L_ualn_sd116_b
 	sh	t3, 8(s2)
 	srli	t4, t3, 16
 	sh	t4, 10(s2)
@@ -19716,8 +30984,8 @@ L_ualn_sd110_h:
 	sh	t4, 12(s2)
 	srli	t4, t3, 48
 	sh	t4, 14(s2)
-	j	L_ualn_sd110_e
-L_ualn_sd110_b:
+	j	L_ualn_sd116_e
+L_ualn_sd116_b:
 	sb	t3, 8(s2)
 	srli	t4, t3, 8
 	sb	t4, 9(s2)
@@ -19733,7 +31001,7 @@ L_ualn_sd110_b:
 	sb	t4, 14(s2)
 	srli	t4, t3, 56
 	sb	t4, 15(s2)
-L_ualn_sd110_e:
+L_ualn_sd116_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, s1
 	mv	t1, s8
@@ -28305,20 +39573,20 @@ L_AES_CBC_encrypt_RISCV64_block:
 	ld	t5, 0(a0)
 #else
 	andi	a6, a0, 7
-	bnez	a6, L_ualn_ld1_w
+	bnez	a6, L_ualn_ld117_w
 	ld	t5, 0(a0)
-	j	L_ualn_ld1_e
-L_ualn_ld1_w:
+	j	L_ualn_ld117_e
+L_ualn_ld117_w:
 	andi	a6, a6, 3
-	bnez	a6, L_ualn_ld1_h
+	bnez	a6, L_ualn_ld117_h
 	lwu	t5, 0(a0)
 	lwu	a6, 4(a0)
 	slli	a6, a6, 32
 	or	t5, t5, a6
-	j	L_ualn_ld1_e
-L_ualn_ld1_h:
+	j	L_ualn_ld117_e
+L_ualn_ld117_h:
 	andi	a6, a6, 1
-	bnez	a6, L_ualn_ld1_b
+	bnez	a6, L_ualn_ld117_b
 	lhu	t5, 0(a0)
 	lhu	a6, 2(a0)
 	slli	a6, a6, 16
@@ -28329,8 +39597,8 @@ L_ualn_ld1_h:
 	lhu	a6, 6(a0)
 	slli	a6, a6, 48
 	or	t5, t5, a6
-	j	L_ualn_ld1_e
-L_ualn_ld1_b:
+	j	L_ualn_ld117_e
+L_ualn_ld117_b:
 	lbu	t5, 0(a0)
 	lbu	a6, 1(a0)
 	slli	a6, a6, 8
@@ -28353,26 +39621,26 @@ L_ualn_ld1_b:
 	lbu	a6, 7(a0)
 	slli	a6, a6, 56
 	or	t5, t5, a6
-L_ualn_ld1_e:
+L_ualn_ld117_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t6, 8(a0)
 #else
 	andi	a6, a0, 7
-	bnez	a6, L_ualn_ld2_w
+	bnez	a6, L_ualn_ld118_w
 	ld	t6, 8(a0)
-	j	L_ualn_ld2_e
-L_ualn_ld2_w:
+	j	L_ualn_ld118_e
+L_ualn_ld118_w:
 	andi	a6, a6, 3
-	bnez	a6, L_ualn_ld2_h
+	bnez	a6, L_ualn_ld118_h
 	lwu	t6, 8(a0)
 	lwu	a6, 12(a0)
 	slli	a6, a6, 32
 	or	t6, t6, a6
-	j	L_ualn_ld2_e
-L_ualn_ld2_h:
+	j	L_ualn_ld118_e
+L_ualn_ld118_h:
 	andi	a6, a6, 1
-	bnez	a6, L_ualn_ld2_b
+	bnez	a6, L_ualn_ld118_b
 	lhu	t6, 8(a0)
 	lhu	a6, 10(a0)
 	slli	a6, a6, 16
@@ -28383,8 +39651,8 @@ L_ualn_ld2_h:
 	lhu	a6, 14(a0)
 	slli	a6, a6, 48
 	or	t6, t6, a6
-	j	L_ualn_ld2_e
-L_ualn_ld2_b:
+	j	L_ualn_ld118_e
+L_ualn_ld118_b:
 	lbu	t6, 8(a0)
 	lbu	a6, 9(a0)
 	slli	a6, a6, 8
@@ -28407,7 +39675,7 @@ L_ualn_ld2_b:
 	lbu	a6, 15(a0)
 	slli	a6, a6, 56
 	or	t6, t6, a6
-L_ualn_ld2_e:
+L_ualn_ld118_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t5, t5, t2
 	xor	t6, t6, t3
@@ -29969,20 +41237,20 @@ L_AES_enc_block_3_done:
 	ld	t2, 0(a1)
 #else
 	andi	t5, a1, 7
-	bnez	t5, L_ualn_ld3_w
+	bnez	t5, L_ualn_ld119_w
 	ld	t2, 0(a1)
-	j	L_ualn_ld3_e
-L_ualn_ld3_w:
+	j	L_ualn_ld119_e
+L_ualn_ld119_w:
 	andi	t5, t5, 3
-	bnez	t5, L_ualn_ld3_h
+	bnez	t5, L_ualn_ld119_h
 	lwu	t2, 0(a1)
 	lwu	t5, 4(a1)
 	slli	t5, t5, 32
 	or	t2, t2, t5
-	j	L_ualn_ld3_e
-L_ualn_ld3_h:
+	j	L_ualn_ld119_e
+L_ualn_ld119_h:
 	andi	t5, t5, 1
-	bnez	t5, L_ualn_ld3_b
+	bnez	t5, L_ualn_ld119_b
 	lhu	t2, 0(a1)
 	lhu	t5, 2(a1)
 	slli	t5, t5, 16
@@ -29993,8 +41261,8 @@ L_ualn_ld3_h:
 	lhu	t5, 6(a1)
 	slli	t5, t5, 48
 	or	t2, t2, t5
-	j	L_ualn_ld3_e
-L_ualn_ld3_b:
+	j	L_ualn_ld119_e
+L_ualn_ld119_b:
 	lbu	t2, 0(a1)
 	lbu	t5, 1(a1)
 	slli	t5, t5, 8
@@ -30017,26 +41285,26 @@ L_ualn_ld3_b:
 	lbu	t5, 7(a1)
 	slli	t5, t5, 56
 	or	t2, t2, t5
-L_ualn_ld3_e:
+L_ualn_ld119_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a1)
 #else
 	andi	t5, a1, 7
-	bnez	t5, L_ualn_ld4_w
+	bnez	t5, L_ualn_ld120_w
 	ld	t3, 8(a1)
-	j	L_ualn_ld4_e
-L_ualn_ld4_w:
+	j	L_ualn_ld120_e
+L_ualn_ld120_w:
 	andi	t5, t5, 3
-	bnez	t5, L_ualn_ld4_h
+	bnez	t5, L_ualn_ld120_h
 	lwu	t3, 8(a1)
 	lwu	t5, 12(a1)
 	slli	t5, t5, 32
 	or	t3, t3, t5
-	j	L_ualn_ld4_e
-L_ualn_ld4_h:
+	j	L_ualn_ld120_e
+L_ualn_ld120_h:
 	andi	t5, t5, 1
-	bnez	t5, L_ualn_ld4_b
+	bnez	t5, L_ualn_ld120_b
 	lhu	t3, 8(a1)
 	lhu	t5, 10(a1)
 	slli	t5, t5, 16
@@ -30047,8 +41315,8 @@ L_ualn_ld4_h:
 	lhu	t5, 14(a1)
 	slli	t5, t5, 48
 	or	t3, t3, t5
-	j	L_ualn_ld4_e
-L_ualn_ld4_b:
+	j	L_ualn_ld120_e
+L_ualn_ld120_b:
 	lbu	t3, 8(a1)
 	lbu	t5, 9(a1)
 	slli	t5, t5, 8
@@ -30071,7 +41339,7 @@ L_ualn_ld4_b:
 	lbu	t5, 15(a1)
 	slli	t5, t5, 56
 	or	t3, t3, t5
-L_ualn_ld4_e:
+L_ualn_ld120_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	a0, a0, 16
 	addi	a1, a1, 16
@@ -30128,20 +41396,20 @@ L_AES_CBC_decrypt_RISCV64_block:
 	ld	t4, 0(a0)
 #else
 	andi	a7, a0, 7
-	bnez	a7, L_ualn_ld5_w
+	bnez	a7, L_ualn_ld121_w
 	ld	t4, 0(a0)
-	j	L_ualn_ld5_e
-L_ualn_ld5_w:
+	j	L_ualn_ld121_e
+L_ualn_ld121_w:
 	andi	a7, a7, 3
-	bnez	a7, L_ualn_ld5_h
+	bnez	a7, L_ualn_ld121_h
 	lwu	t4, 0(a0)
 	lwu	a7, 4(a0)
 	slli	a7, a7, 32
 	or	t4, t4, a7
-	j	L_ualn_ld5_e
-L_ualn_ld5_h:
+	j	L_ualn_ld121_e
+L_ualn_ld121_h:
 	andi	a7, a7, 1
-	bnez	a7, L_ualn_ld5_b
+	bnez	a7, L_ualn_ld121_b
 	lhu	t4, 0(a0)
 	lhu	a7, 2(a0)
 	slli	a7, a7, 16
@@ -30152,8 +41420,8 @@ L_ualn_ld5_h:
 	lhu	a7, 6(a0)
 	slli	a7, a7, 48
 	or	t4, t4, a7
-	j	L_ualn_ld5_e
-L_ualn_ld5_b:
+	j	L_ualn_ld121_e
+L_ualn_ld121_b:
 	lbu	t4, 0(a0)
 	lbu	a7, 1(a0)
 	slli	a7, a7, 8
@@ -30176,26 +41444,26 @@ L_ualn_ld5_b:
 	lbu	a7, 7(a0)
 	slli	a7, a7, 56
 	or	t4, t4, a7
-L_ualn_ld5_e:
+L_ualn_ld121_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t5, 8(a0)
 #else
 	andi	a7, a0, 7
-	bnez	a7, L_ualn_ld6_w
+	bnez	a7, L_ualn_ld122_w
 	ld	t5, 8(a0)
-	j	L_ualn_ld6_e
-L_ualn_ld6_w:
+	j	L_ualn_ld122_e
+L_ualn_ld122_w:
 	andi	a7, a7, 3
-	bnez	a7, L_ualn_ld6_h
+	bnez	a7, L_ualn_ld122_h
 	lwu	t5, 8(a0)
 	lwu	a7, 12(a0)
 	slli	a7, a7, 32
 	or	t5, t5, a7
-	j	L_ualn_ld6_e
-L_ualn_ld6_h:
+	j	L_ualn_ld122_e
+L_ualn_ld122_h:
 	andi	a7, a7, 1
-	bnez	a7, L_ualn_ld6_b
+	bnez	a7, L_ualn_ld122_b
 	lhu	t5, 8(a0)
 	lhu	a7, 10(a0)
 	slli	a7, a7, 16
@@ -30206,8 +41474,8 @@ L_ualn_ld6_h:
 	lhu	a7, 14(a0)
 	slli	a7, a7, 48
 	or	t5, t5, a7
-	j	L_ualn_ld6_e
-L_ualn_ld6_b:
+	j	L_ualn_ld122_e
+L_ualn_ld122_b:
 	lbu	t5, 8(a0)
 	lbu	a7, 9(a0)
 	slli	a7, a7, 8
@@ -30230,7 +41498,7 @@ L_ualn_ld6_b:
 	lbu	a7, 15(a0)
 	slli	a7, a7, 56
 	or	t5, t5, a7
-L_ualn_ld6_e:
+L_ualn_ld122_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t0, a0
 	addi	t1, sp, 0
@@ -31763,19 +43031,19 @@ L_AES_dec_block_4_done:
 	sd	a7, 0(a1)
 #else
 	andi	s2, a1, 7
-	bnez	s2, L_ualn_sd7_w
+	bnez	s2, L_ualn_sd123_w
 	sd	a7, 0(a1)
-	j	L_ualn_sd7_e
-L_ualn_sd7_w:
+	j	L_ualn_sd123_e
+L_ualn_sd123_w:
 	andi	s2, s2, 3
-	bnez	s2, L_ualn_sd7_h
+	bnez	s2, L_ualn_sd123_h
 	sw	a7, 0(a1)
 	srli	s2, a7, 32
 	sw	s2, 4(a1)
-	j	L_ualn_sd7_e
-L_ualn_sd7_h:
+	j	L_ualn_sd123_e
+L_ualn_sd123_h:
 	andi	s2, s2, 1
-	bnez	s2, L_ualn_sd7_b
+	bnez	s2, L_ualn_sd123_b
 	sh	a7, 0(a1)
 	srli	s2, a7, 16
 	sh	s2, 2(a1)
@@ -31783,8 +43051,8 @@ L_ualn_sd7_h:
 	sh	s2, 4(a1)
 	srli	s2, a7, 48
 	sh	s2, 6(a1)
-	j	L_ualn_sd7_e
-L_ualn_sd7_b:
+	j	L_ualn_sd123_e
+L_ualn_sd123_b:
 	sb	a7, 0(a1)
 	srli	s2, a7, 8
 	sb	s2, 1(a1)
@@ -31800,25 +43068,25 @@ L_ualn_sd7_b:
 	sb	s2, 6(a1)
 	srli	s2, a7, 56
 	sb	s2, 7(a1)
-L_ualn_sd7_e:
+L_ualn_sd123_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	s1, 8(a1)
 #else
 	andi	s2, a1, 7
-	bnez	s2, L_ualn_sd8_w
+	bnez	s2, L_ualn_sd124_w
 	sd	s1, 8(a1)
-	j	L_ualn_sd8_e
-L_ualn_sd8_w:
+	j	L_ualn_sd124_e
+L_ualn_sd124_w:
 	andi	s2, s2, 3
-	bnez	s2, L_ualn_sd8_h
+	bnez	s2, L_ualn_sd124_h
 	sw	s1, 8(a1)
 	srli	s2, s1, 32
 	sw	s2, 12(a1)
-	j	L_ualn_sd8_e
-L_ualn_sd8_h:
+	j	L_ualn_sd124_e
+L_ualn_sd124_h:
 	andi	s2, s2, 1
-	bnez	s2, L_ualn_sd8_b
+	bnez	s2, L_ualn_sd124_b
 	sh	s1, 8(a1)
 	srli	s2, s1, 16
 	sh	s2, 10(a1)
@@ -31826,8 +43094,8 @@ L_ualn_sd8_h:
 	sh	s2, 12(a1)
 	srli	s2, s1, 48
 	sh	s2, 14(a1)
-	j	L_ualn_sd8_e
-L_ualn_sd8_b:
+	j	L_ualn_sd124_e
+L_ualn_sd124_b:
 	sb	s1, 8(a1)
 	srli	s2, s1, 8
 	sb	s2, 9(a1)
@@ -31843,7 +43111,7 @@ L_ualn_sd8_b:
 	sb	s2, 14(a1)
 	srli	s2, s1, 56
 	sb	s2, 15(a1)
-L_ualn_sd8_e:
+L_ualn_sd124_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	mv	t2, t4
 	mv	t3, t5
@@ -33474,20 +44742,20 @@ L_AES_enc_block_5_done:
 	ld	t6, 0(a0)
 #else
 	andi	s2, a0, 7
-	bnez	s2, L_ualn_ld9_w
+	bnez	s2, L_ualn_ld125_w
 	ld	t6, 0(a0)
-	j	L_ualn_ld9_e
-L_ualn_ld9_w:
+	j	L_ualn_ld125_e
+L_ualn_ld125_w:
 	andi	s2, s2, 3
-	bnez	s2, L_ualn_ld9_h
+	bnez	s2, L_ualn_ld125_h
 	lwu	t6, 0(a0)
 	lwu	s2, 4(a0)
 	slli	s2, s2, 32
 	or	t6, t6, s2
-	j	L_ualn_ld9_e
-L_ualn_ld9_h:
+	j	L_ualn_ld125_e
+L_ualn_ld125_h:
 	andi	s2, s2, 1
-	bnez	s2, L_ualn_ld9_b
+	bnez	s2, L_ualn_ld125_b
 	lhu	t6, 0(a0)
 	lhu	s2, 2(a0)
 	slli	s2, s2, 16
@@ -33498,8 +44766,8 @@ L_ualn_ld9_h:
 	lhu	s2, 6(a0)
 	slli	s2, s2, 48
 	or	t6, t6, s2
-	j	L_ualn_ld9_e
-L_ualn_ld9_b:
+	j	L_ualn_ld125_e
+L_ualn_ld125_b:
 	lbu	t6, 0(a0)
 	lbu	s2, 1(a0)
 	slli	s2, s2, 8
@@ -33522,26 +44790,26 @@ L_ualn_ld9_b:
 	lbu	s2, 7(a0)
 	slli	s2, s2, 56
 	or	t6, t6, s2
-L_ualn_ld9_e:
+L_ualn_ld125_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	s1, 8(a0)
 #else
 	andi	s2, a0, 7
-	bnez	s2, L_ualn_ld10_w
+	bnez	s2, L_ualn_ld126_w
 	ld	s1, 8(a0)
-	j	L_ualn_ld10_e
-L_ualn_ld10_w:
+	j	L_ualn_ld126_e
+L_ualn_ld126_w:
 	andi	s2, s2, 3
-	bnez	s2, L_ualn_ld10_h
+	bnez	s2, L_ualn_ld126_h
 	lwu	s1, 8(a0)
 	lwu	s2, 12(a0)
 	slli	s2, s2, 32
 	or	s1, s1, s2
-	j	L_ualn_ld10_e
-L_ualn_ld10_h:
+	j	L_ualn_ld126_e
+L_ualn_ld126_h:
 	andi	s2, s2, 1
-	bnez	s2, L_ualn_ld10_b
+	bnez	s2, L_ualn_ld126_b
 	lhu	s1, 8(a0)
 	lhu	s2, 10(a0)
 	slli	s2, s2, 16
@@ -33552,8 +44820,8 @@ L_ualn_ld10_h:
 	lhu	s2, 14(a0)
 	slli	s2, s2, 48
 	or	s1, s1, s2
-	j	L_ualn_ld10_e
-L_ualn_ld10_b:
+	j	L_ualn_ld126_e
+L_ualn_ld126_b:
 	lbu	s1, 8(a0)
 	lbu	s2, 9(a0)
 	slli	s2, s2, 8
@@ -33576,7 +44844,7 @@ L_ualn_ld10_b:
 	lbu	s2, 15(a0)
 	slli	s2, s2, 56
 	or	s1, s1, s2
-L_ualn_ld10_e:
+L_ualn_ld126_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t4, t4, t6
 	xor	t5, t5, s1
@@ -33584,19 +44852,19 @@ L_ualn_ld10_e:
 	sd	t4, 0(a1)
 #else
 	andi	s2, a1, 7
-	bnez	s2, L_ualn_sd11_w
+	bnez	s2, L_ualn_sd127_w
 	sd	t4, 0(a1)
-	j	L_ualn_sd11_e
-L_ualn_sd11_w:
+	j	L_ualn_sd127_e
+L_ualn_sd127_w:
 	andi	s2, s2, 3
-	bnez	s2, L_ualn_sd11_h
+	bnez	s2, L_ualn_sd127_h
 	sw	t4, 0(a1)
 	srli	s2, t4, 32
 	sw	s2, 4(a1)
-	j	L_ualn_sd11_e
-L_ualn_sd11_h:
+	j	L_ualn_sd127_e
+L_ualn_sd127_h:
 	andi	s2, s2, 1
-	bnez	s2, L_ualn_sd11_b
+	bnez	s2, L_ualn_sd127_b
 	sh	t4, 0(a1)
 	srli	s2, t4, 16
 	sh	s2, 2(a1)
@@ -33604,8 +44872,8 @@ L_ualn_sd11_h:
 	sh	s2, 4(a1)
 	srli	s2, t4, 48
 	sh	s2, 6(a1)
-	j	L_ualn_sd11_e
-L_ualn_sd11_b:
+	j	L_ualn_sd127_e
+L_ualn_sd127_b:
 	sb	t4, 0(a1)
 	srli	s2, t4, 8
 	sb	s2, 1(a1)
@@ -33621,25 +44889,25 @@ L_ualn_sd11_b:
 	sb	s2, 6(a1)
 	srli	s2, t4, 56
 	sb	s2, 7(a1)
-L_ualn_sd11_e:
+L_ualn_sd127_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t5, 8(a1)
 #else
 	andi	s2, a1, 7
-	bnez	s2, L_ualn_sd12_w
+	bnez	s2, L_ualn_sd128_w
 	sd	t5, 8(a1)
-	j	L_ualn_sd12_e
-L_ualn_sd12_w:
+	j	L_ualn_sd128_e
+L_ualn_sd128_w:
 	andi	s2, s2, 3
-	bnez	s2, L_ualn_sd12_h
+	bnez	s2, L_ualn_sd128_h
 	sw	t5, 8(a1)
 	srli	s2, t5, 32
 	sw	s2, 12(a1)
-	j	L_ualn_sd12_e
-L_ualn_sd12_h:
+	j	L_ualn_sd128_e
+L_ualn_sd128_h:
 	andi	s2, s2, 1
-	bnez	s2, L_ualn_sd12_b
+	bnez	s2, L_ualn_sd128_b
 	sh	t5, 8(a1)
 	srli	s2, t5, 16
 	sh	s2, 10(a1)
@@ -33647,8 +44915,8 @@ L_ualn_sd12_h:
 	sh	s2, 12(a1)
 	srli	s2, t5, 48
 	sh	s2, 14(a1)
-	j	L_ualn_sd12_e
-L_ualn_sd12_b:
+	j	L_ualn_sd128_e
+L_ualn_sd128_b:
 	sb	t5, 8(a1)
 	srli	s2, t5, 8
 	sb	s2, 9(a1)
@@ -33664,7 +44932,7 @@ L_ualn_sd12_b:
 	sb	s2, 14(a1)
 	srli	s2, t5, 56
 	sb	s2, 15(a1)
-L_ualn_sd12_e:
+L_ualn_sd128_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	li	t5, 15
 L_AES_CTR_encrypt_RISCV64_carry0:
@@ -36864,20 +48132,20 @@ L_AES_XTS_encrypt_RISCV64_block:
 	ld	t4, 0(a0)
 #else
 	andi	t6, a0, 7
-	bnez	t6, L_ualn_ld13_w
+	bnez	t6, L_ualn_ld129_w
 	ld	t4, 0(a0)
-	j	L_ualn_ld13_e
-L_ualn_ld13_w:
+	j	L_ualn_ld129_e
+L_ualn_ld129_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld13_h
+	bnez	t6, L_ualn_ld129_h
 	lwu	t4, 0(a0)
 	lwu	t6, 4(a0)
 	slli	t6, t6, 32
 	or	t4, t4, t6
-	j	L_ualn_ld13_e
-L_ualn_ld13_h:
+	j	L_ualn_ld129_e
+L_ualn_ld129_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld13_b
+	bnez	t6, L_ualn_ld129_b
 	lhu	t4, 0(a0)
 	lhu	t6, 2(a0)
 	slli	t6, t6, 16
@@ -36888,8 +48156,8 @@ L_ualn_ld13_h:
 	lhu	t6, 6(a0)
 	slli	t6, t6, 48
 	or	t4, t4, t6
-	j	L_ualn_ld13_e
-L_ualn_ld13_b:
+	j	L_ualn_ld129_e
+L_ualn_ld129_b:
 	lbu	t4, 0(a0)
 	lbu	t6, 1(a0)
 	slli	t6, t6, 8
@@ -36912,26 +48180,26 @@ L_ualn_ld13_b:
 	lbu	t6, 7(a0)
 	slli	t6, t6, 56
 	or	t4, t4, t6
-L_ualn_ld13_e:
+L_ualn_ld129_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t5, 8(a0)
 #else
 	andi	t6, a0, 7
-	bnez	t6, L_ualn_ld14_w
+	bnez	t6, L_ualn_ld130_w
 	ld	t5, 8(a0)
-	j	L_ualn_ld14_e
-L_ualn_ld14_w:
+	j	L_ualn_ld130_e
+L_ualn_ld130_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld14_h
+	bnez	t6, L_ualn_ld130_h
 	lwu	t5, 8(a0)
 	lwu	t6, 12(a0)
 	slli	t6, t6, 32
 	or	t5, t5, t6
-	j	L_ualn_ld14_e
-L_ualn_ld14_h:
+	j	L_ualn_ld130_e
+L_ualn_ld130_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld14_b
+	bnez	t6, L_ualn_ld130_b
 	lhu	t5, 8(a0)
 	lhu	t6, 10(a0)
 	slli	t6, t6, 16
@@ -36942,8 +48210,8 @@ L_ualn_ld14_h:
 	lhu	t6, 14(a0)
 	slli	t6, t6, 48
 	or	t5, t5, t6
-	j	L_ualn_ld14_e
-L_ualn_ld14_b:
+	j	L_ualn_ld130_e
+L_ualn_ld130_b:
 	lbu	t5, 8(a0)
 	lbu	t6, 9(a0)
 	slli	t6, t6, 8
@@ -36966,7 +48234,7 @@ L_ualn_ld14_b:
 	lbu	t6, 15(a0)
 	slli	t6, t6, 56
 	or	t5, t5, t6
-L_ualn_ld14_e:
+L_ualn_ld130_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t4, t4, t1
 	xor	t5, t5, t2
@@ -38531,19 +49799,19 @@ L_AES_enc_block_8_done:
 	sd	t4, 0(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd15_w
+	bnez	t6, L_ualn_sd131_w
 	sd	t4, 0(a1)
-	j	L_ualn_sd15_e
-L_ualn_sd15_w:
+	j	L_ualn_sd131_e
+L_ualn_sd131_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd15_h
+	bnez	t6, L_ualn_sd131_h
 	sw	t4, 0(a1)
 	srli	t6, t4, 32
 	sw	t6, 4(a1)
-	j	L_ualn_sd15_e
-L_ualn_sd15_h:
+	j	L_ualn_sd131_e
+L_ualn_sd131_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd15_b
+	bnez	t6, L_ualn_sd131_b
 	sh	t4, 0(a1)
 	srli	t6, t4, 16
 	sh	t6, 2(a1)
@@ -38551,8 +49819,8 @@ L_ualn_sd15_h:
 	sh	t6, 4(a1)
 	srli	t6, t4, 48
 	sh	t6, 6(a1)
-	j	L_ualn_sd15_e
-L_ualn_sd15_b:
+	j	L_ualn_sd131_e
+L_ualn_sd131_b:
 	sb	t4, 0(a1)
 	srli	t6, t4, 8
 	sb	t6, 1(a1)
@@ -38568,25 +49836,25 @@ L_ualn_sd15_b:
 	sb	t6, 6(a1)
 	srli	t6, t4, 56
 	sb	t6, 7(a1)
-L_ualn_sd15_e:
+L_ualn_sd131_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t5, 8(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd16_w
+	bnez	t6, L_ualn_sd132_w
 	sd	t5, 8(a1)
-	j	L_ualn_sd16_e
-L_ualn_sd16_w:
+	j	L_ualn_sd132_e
+L_ualn_sd132_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd16_h
+	bnez	t6, L_ualn_sd132_h
 	sw	t5, 8(a1)
 	srli	t6, t5, 32
 	sw	t6, 12(a1)
-	j	L_ualn_sd16_e
-L_ualn_sd16_h:
+	j	L_ualn_sd132_e
+L_ualn_sd132_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd16_b
+	bnez	t6, L_ualn_sd132_b
 	sh	t5, 8(a1)
 	srli	t6, t5, 16
 	sh	t6, 10(a1)
@@ -38594,8 +49862,8 @@ L_ualn_sd16_h:
 	sh	t6, 12(a1)
 	srli	t6, t5, 48
 	sh	t6, 14(a1)
-	j	L_ualn_sd16_e
-L_ualn_sd16_b:
+	j	L_ualn_sd132_e
+L_ualn_sd132_b:
 	sb	t5, 8(a1)
 	srli	t6, t5, 8
 	sb	t6, 9(a1)
@@ -38611,7 +49879,7 @@ L_ualn_sd16_b:
 	sb	t6, 14(a1)
 	srli	t6, t5, 56
 	sb	t6, 15(a1)
-L_ualn_sd16_e:
+L_ualn_sd132_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	srli	t4, t1, 63
 	srli	t5, t2, 63
@@ -38633,20 +49901,20 @@ L_AES_XTS_encrypt_RISCV64_last:
 	ld	t4, 0(s2)
 #else
 	andi	t6, s2, 7
-	bnez	t6, L_ualn_ld17_w
+	bnez	t6, L_ualn_ld133_w
 	ld	t4, 0(s2)
-	j	L_ualn_ld17_e
-L_ualn_ld17_w:
+	j	L_ualn_ld133_e
+L_ualn_ld133_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld17_h
+	bnez	t6, L_ualn_ld133_h
 	lwu	t4, 0(s2)
 	lwu	t6, 4(s2)
 	slli	t6, t6, 32
 	or	t4, t4, t6
-	j	L_ualn_ld17_e
-L_ualn_ld17_h:
+	j	L_ualn_ld133_e
+L_ualn_ld133_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld17_b
+	bnez	t6, L_ualn_ld133_b
 	lhu	t4, 0(s2)
 	lhu	t6, 2(s2)
 	slli	t6, t6, 16
@@ -38657,8 +49925,8 @@ L_ualn_ld17_h:
 	lhu	t6, 6(s2)
 	slli	t6, t6, 48
 	or	t4, t4, t6
-	j	L_ualn_ld17_e
-L_ualn_ld17_b:
+	j	L_ualn_ld133_e
+L_ualn_ld133_b:
 	lbu	t4, 0(s2)
 	lbu	t6, 1(s2)
 	slli	t6, t6, 8
@@ -38681,26 +49949,26 @@ L_ualn_ld17_b:
 	lbu	t6, 7(s2)
 	slli	t6, t6, 56
 	or	t4, t4, t6
-L_ualn_ld17_e:
+L_ualn_ld133_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t5, 8(s2)
 #else
 	andi	t6, s2, 7
-	bnez	t6, L_ualn_ld18_w
+	bnez	t6, L_ualn_ld134_w
 	ld	t5, 8(s2)
-	j	L_ualn_ld18_e
-L_ualn_ld18_w:
+	j	L_ualn_ld134_e
+L_ualn_ld134_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld18_h
+	bnez	t6, L_ualn_ld134_h
 	lwu	t5, 8(s2)
 	lwu	t6, 12(s2)
 	slli	t6, t6, 32
 	or	t5, t5, t6
-	j	L_ualn_ld18_e
-L_ualn_ld18_h:
+	j	L_ualn_ld134_e
+L_ualn_ld134_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld18_b
+	bnez	t6, L_ualn_ld134_b
 	lhu	t5, 8(s2)
 	lhu	t6, 10(s2)
 	slli	t6, t6, 16
@@ -38711,8 +49979,8 @@ L_ualn_ld18_h:
 	lhu	t6, 14(s2)
 	slli	t6, t6, 48
 	or	t5, t5, t6
-	j	L_ualn_ld18_e
-L_ualn_ld18_b:
+	j	L_ualn_ld134_e
+L_ualn_ld134_b:
 	lbu	t5, 8(s2)
 	lbu	t6, 9(s2)
 	slli	t6, t6, 8
@@ -38735,7 +50003,7 @@ L_ualn_ld18_b:
 	lbu	t6, 15(s2)
 	slli	t6, t6, 56
 	or	t5, t5, t6
-L_ualn_ld18_e:
+L_ualn_ld134_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t4, 0(a6)
 	sd	t5, 8(a6)
@@ -40318,19 +51586,19 @@ L_AES_enc_block_9_done:
 	sd	t4, 0(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd19_w
+	bnez	t6, L_ualn_sd135_w
 	sd	t4, 0(a1)
-	j	L_ualn_sd19_e
-L_ualn_sd19_w:
+	j	L_ualn_sd135_e
+L_ualn_sd135_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd19_h
+	bnez	t6, L_ualn_sd135_h
 	sw	t4, 0(a1)
 	srli	t6, t4, 32
 	sw	t6, 4(a1)
-	j	L_ualn_sd19_e
-L_ualn_sd19_h:
+	j	L_ualn_sd135_e
+L_ualn_sd135_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd19_b
+	bnez	t6, L_ualn_sd135_b
 	sh	t4, 0(a1)
 	srli	t6, t4, 16
 	sh	t6, 2(a1)
@@ -40338,8 +51606,8 @@ L_ualn_sd19_h:
 	sh	t6, 4(a1)
 	srli	t6, t4, 48
 	sh	t6, 6(a1)
-	j	L_ualn_sd19_e
-L_ualn_sd19_b:
+	j	L_ualn_sd135_e
+L_ualn_sd135_b:
 	sb	t4, 0(a1)
 	srli	t6, t4, 8
 	sb	t6, 1(a1)
@@ -40355,25 +51623,25 @@ L_ualn_sd19_b:
 	sb	t6, 6(a1)
 	srli	t6, t4, 56
 	sb	t6, 7(a1)
-L_ualn_sd19_e:
+L_ualn_sd135_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t5, 8(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd20_w
+	bnez	t6, L_ualn_sd136_w
 	sd	t5, 8(a1)
-	j	L_ualn_sd20_e
-L_ualn_sd20_w:
+	j	L_ualn_sd136_e
+L_ualn_sd136_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd20_h
+	bnez	t6, L_ualn_sd136_h
 	sw	t5, 8(a1)
 	srli	t6, t5, 32
 	sw	t6, 12(a1)
-	j	L_ualn_sd20_e
-L_ualn_sd20_h:
+	j	L_ualn_sd136_e
+L_ualn_sd136_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd20_b
+	bnez	t6, L_ualn_sd136_b
 	sh	t5, 8(a1)
 	srli	t6, t5, 16
 	sh	t6, 10(a1)
@@ -40381,8 +51649,8 @@ L_ualn_sd20_h:
 	sh	t6, 12(a1)
 	srli	t6, t5, 48
 	sh	t6, 14(a1)
-	j	L_ualn_sd20_e
-L_ualn_sd20_b:
+	j	L_ualn_sd136_e
+L_ualn_sd136_b:
 	sb	t5, 8(a1)
 	srli	t6, t5, 8
 	sb	t6, 9(a1)
@@ -40398,7 +51666,7 @@ L_ualn_sd20_b:
 	sb	t6, 14(a1)
 	srli	t6, t5, 56
 	sb	t6, 15(a1)
-L_ualn_sd20_e:
+L_ualn_sd136_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 L_AES_XTS_encrypt_RISCV64_done:
 	ld	ra, 16(sp)
@@ -42004,20 +53272,20 @@ L_AES_XTS_decrypt_RISCV64_block:
 	ld	t4, 0(a0)
 #else
 	andi	t6, a0, 7
-	bnez	t6, L_ualn_ld21_w
+	bnez	t6, L_ualn_ld137_w
 	ld	t4, 0(a0)
-	j	L_ualn_ld21_e
-L_ualn_ld21_w:
+	j	L_ualn_ld137_e
+L_ualn_ld137_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld21_h
+	bnez	t6, L_ualn_ld137_h
 	lwu	t4, 0(a0)
 	lwu	t6, 4(a0)
 	slli	t6, t6, 32
 	or	t4, t4, t6
-	j	L_ualn_ld21_e
-L_ualn_ld21_h:
+	j	L_ualn_ld137_e
+L_ualn_ld137_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld21_b
+	bnez	t6, L_ualn_ld137_b
 	lhu	t4, 0(a0)
 	lhu	t6, 2(a0)
 	slli	t6, t6, 16
@@ -42028,8 +53296,8 @@ L_ualn_ld21_h:
 	lhu	t6, 6(a0)
 	slli	t6, t6, 48
 	or	t4, t4, t6
-	j	L_ualn_ld21_e
-L_ualn_ld21_b:
+	j	L_ualn_ld137_e
+L_ualn_ld137_b:
 	lbu	t4, 0(a0)
 	lbu	t6, 1(a0)
 	slli	t6, t6, 8
@@ -42052,26 +53320,26 @@ L_ualn_ld21_b:
 	lbu	t6, 7(a0)
 	slli	t6, t6, 56
 	or	t4, t4, t6
-L_ualn_ld21_e:
+L_ualn_ld137_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t5, 8(a0)
 #else
 	andi	t6, a0, 7
-	bnez	t6, L_ualn_ld22_w
+	bnez	t6, L_ualn_ld138_w
 	ld	t5, 8(a0)
-	j	L_ualn_ld22_e
-L_ualn_ld22_w:
+	j	L_ualn_ld138_e
+L_ualn_ld138_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld22_h
+	bnez	t6, L_ualn_ld138_h
 	lwu	t5, 8(a0)
 	lwu	t6, 12(a0)
 	slli	t6, t6, 32
 	or	t5, t5, t6
-	j	L_ualn_ld22_e
-L_ualn_ld22_h:
+	j	L_ualn_ld138_e
+L_ualn_ld138_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld22_b
+	bnez	t6, L_ualn_ld138_b
 	lhu	t5, 8(a0)
 	lhu	t6, 10(a0)
 	slli	t6, t6, 16
@@ -42082,8 +53350,8 @@ L_ualn_ld22_h:
 	lhu	t6, 14(a0)
 	slli	t6, t6, 48
 	or	t5, t5, t6
-	j	L_ualn_ld22_e
-L_ualn_ld22_b:
+	j	L_ualn_ld138_e
+L_ualn_ld138_b:
 	lbu	t5, 8(a0)
 	lbu	t6, 9(a0)
 	slli	t6, t6, 8
@@ -42106,7 +53374,7 @@ L_ualn_ld22_b:
 	lbu	t6, 15(a0)
 	slli	t6, t6, 56
 	or	t5, t5, t6
-L_ualn_ld22_e:
+L_ualn_ld138_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t4, t4, t1
 	xor	t5, t5, t2
@@ -43642,19 +54910,19 @@ L_AES_dec_block_11_done:
 	sd	t4, 0(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd23_w
+	bnez	t6, L_ualn_sd139_w
 	sd	t4, 0(a1)
-	j	L_ualn_sd23_e
-L_ualn_sd23_w:
+	j	L_ualn_sd139_e
+L_ualn_sd139_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd23_h
+	bnez	t6, L_ualn_sd139_h
 	sw	t4, 0(a1)
 	srli	t6, t4, 32
 	sw	t6, 4(a1)
-	j	L_ualn_sd23_e
-L_ualn_sd23_h:
+	j	L_ualn_sd139_e
+L_ualn_sd139_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd23_b
+	bnez	t6, L_ualn_sd139_b
 	sh	t4, 0(a1)
 	srli	t6, t4, 16
 	sh	t6, 2(a1)
@@ -43662,8 +54930,8 @@ L_ualn_sd23_h:
 	sh	t6, 4(a1)
 	srli	t6, t4, 48
 	sh	t6, 6(a1)
-	j	L_ualn_sd23_e
-L_ualn_sd23_b:
+	j	L_ualn_sd139_e
+L_ualn_sd139_b:
 	sb	t4, 0(a1)
 	srli	t6, t4, 8
 	sb	t6, 1(a1)
@@ -43679,25 +54947,25 @@ L_ualn_sd23_b:
 	sb	t6, 6(a1)
 	srli	t6, t4, 56
 	sb	t6, 7(a1)
-L_ualn_sd23_e:
+L_ualn_sd139_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t5, 8(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd24_w
+	bnez	t6, L_ualn_sd140_w
 	sd	t5, 8(a1)
-	j	L_ualn_sd24_e
-L_ualn_sd24_w:
+	j	L_ualn_sd140_e
+L_ualn_sd140_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd24_h
+	bnez	t6, L_ualn_sd140_h
 	sw	t5, 8(a1)
 	srli	t6, t5, 32
 	sw	t6, 12(a1)
-	j	L_ualn_sd24_e
-L_ualn_sd24_h:
+	j	L_ualn_sd140_e
+L_ualn_sd140_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd24_b
+	bnez	t6, L_ualn_sd140_b
 	sh	t5, 8(a1)
 	srli	t6, t5, 16
 	sh	t6, 10(a1)
@@ -43705,8 +54973,8 @@ L_ualn_sd24_h:
 	sh	t6, 12(a1)
 	srli	t6, t5, 48
 	sh	t6, 14(a1)
-	j	L_ualn_sd24_e
-L_ualn_sd24_b:
+	j	L_ualn_sd140_e
+L_ualn_sd140_b:
 	sb	t5, 8(a1)
 	srli	t6, t5, 8
 	sb	t6, 9(a1)
@@ -43722,7 +54990,7 @@ L_ualn_sd24_b:
 	sb	t6, 14(a1)
 	srli	t6, t5, 56
 	sb	t6, 15(a1)
-L_ualn_sd24_e:
+L_ualn_sd140_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	srli	t4, t1, 63
 	srli	t5, t2, 63
@@ -43754,20 +55022,20 @@ L_AES_XTS_decrypt_RISCV64_last:
 	ld	t4, 0(a0)
 #else
 	andi	t6, a0, 7
-	bnez	t6, L_ualn_ld25_w
+	bnez	t6, L_ualn_ld141_w
 	ld	t4, 0(a0)
-	j	L_ualn_ld25_e
-L_ualn_ld25_w:
+	j	L_ualn_ld141_e
+L_ualn_ld141_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld25_h
+	bnez	t6, L_ualn_ld141_h
 	lwu	t4, 0(a0)
 	lwu	t6, 4(a0)
 	slli	t6, t6, 32
 	or	t4, t4, t6
-	j	L_ualn_ld25_e
-L_ualn_ld25_h:
+	j	L_ualn_ld141_e
+L_ualn_ld141_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld25_b
+	bnez	t6, L_ualn_ld141_b
 	lhu	t4, 0(a0)
 	lhu	t6, 2(a0)
 	slli	t6, t6, 16
@@ -43778,8 +55046,8 @@ L_ualn_ld25_h:
 	lhu	t6, 6(a0)
 	slli	t6, t6, 48
 	or	t4, t4, t6
-	j	L_ualn_ld25_e
-L_ualn_ld25_b:
+	j	L_ualn_ld141_e
+L_ualn_ld141_b:
 	lbu	t4, 0(a0)
 	lbu	t6, 1(a0)
 	slli	t6, t6, 8
@@ -43802,26 +55070,26 @@ L_ualn_ld25_b:
 	lbu	t6, 7(a0)
 	slli	t6, t6, 56
 	or	t4, t4, t6
-L_ualn_ld25_e:
+L_ualn_ld141_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t5, 8(a0)
 #else
 	andi	t6, a0, 7
-	bnez	t6, L_ualn_ld26_w
+	bnez	t6, L_ualn_ld142_w
 	ld	t5, 8(a0)
-	j	L_ualn_ld26_e
-L_ualn_ld26_w:
+	j	L_ualn_ld142_e
+L_ualn_ld142_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_ld26_h
+	bnez	t6, L_ualn_ld142_h
 	lwu	t5, 8(a0)
 	lwu	t6, 12(a0)
 	slli	t6, t6, 32
 	or	t5, t5, t6
-	j	L_ualn_ld26_e
-L_ualn_ld26_h:
+	j	L_ualn_ld142_e
+L_ualn_ld142_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_ld26_b
+	bnez	t6, L_ualn_ld142_b
 	lhu	t5, 8(a0)
 	lhu	t6, 10(a0)
 	slli	t6, t6, 16
@@ -43832,8 +55100,8 @@ L_ualn_ld26_h:
 	lhu	t6, 14(a0)
 	slli	t6, t6, 48
 	or	t5, t5, t6
-	j	L_ualn_ld26_e
-L_ualn_ld26_b:
+	j	L_ualn_ld142_e
+L_ualn_ld142_b:
 	lbu	t5, 8(a0)
 	lbu	t6, 9(a0)
 	slli	t6, t6, 8
@@ -43856,7 +55124,7 @@ L_ualn_ld26_b:
 	lbu	t6, 15(a0)
 	slli	t6, t6, 56
 	or	t5, t5, t6
-L_ualn_ld26_e:
+L_ualn_ld142_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	a0, a0, 16
 	xor	t4, t4, t1
@@ -46944,19 +58212,19 @@ L_AES_dec_block_13_done:
 	sd	t4, 0(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd27_w
+	bnez	t6, L_ualn_sd143_w
 	sd	t4, 0(a1)
-	j	L_ualn_sd27_e
-L_ualn_sd27_w:
+	j	L_ualn_sd143_e
+L_ualn_sd143_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd27_h
+	bnez	t6, L_ualn_sd143_h
 	sw	t4, 0(a1)
 	srli	t6, t4, 32
 	sw	t6, 4(a1)
-	j	L_ualn_sd27_e
-L_ualn_sd27_h:
+	j	L_ualn_sd143_e
+L_ualn_sd143_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd27_b
+	bnez	t6, L_ualn_sd143_b
 	sh	t4, 0(a1)
 	srli	t6, t4, 16
 	sh	t6, 2(a1)
@@ -46964,8 +58232,8 @@ L_ualn_sd27_h:
 	sh	t6, 4(a1)
 	srli	t6, t4, 48
 	sh	t6, 6(a1)
-	j	L_ualn_sd27_e
-L_ualn_sd27_b:
+	j	L_ualn_sd143_e
+L_ualn_sd143_b:
 	sb	t4, 0(a1)
 	srli	t6, t4, 8
 	sb	t6, 1(a1)
@@ -46981,25 +58249,25 @@ L_ualn_sd27_b:
 	sb	t6, 6(a1)
 	srli	t6, t4, 56
 	sb	t6, 7(a1)
-L_ualn_sd27_e:
+L_ualn_sd143_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t5, 8(a1)
 #else
 	andi	t6, a1, 7
-	bnez	t6, L_ualn_sd28_w
+	bnez	t6, L_ualn_sd144_w
 	sd	t5, 8(a1)
-	j	L_ualn_sd28_e
-L_ualn_sd28_w:
+	j	L_ualn_sd144_e
+L_ualn_sd144_w:
 	andi	t6, t6, 3
-	bnez	t6, L_ualn_sd28_h
+	bnez	t6, L_ualn_sd144_h
 	sw	t5, 8(a1)
 	srli	t6, t5, 32
 	sw	t6, 12(a1)
-	j	L_ualn_sd28_e
-L_ualn_sd28_h:
+	j	L_ualn_sd144_e
+L_ualn_sd144_h:
 	andi	t6, t6, 1
-	bnez	t6, L_ualn_sd28_b
+	bnez	t6, L_ualn_sd144_b
 	sh	t5, 8(a1)
 	srli	t6, t5, 16
 	sh	t6, 10(a1)
@@ -47007,8 +58275,8 @@ L_ualn_sd28_h:
 	sh	t6, 12(a1)
 	srli	t6, t5, 48
 	sh	t6, 14(a1)
-	j	L_ualn_sd28_e
-L_ualn_sd28_b:
+	j	L_ualn_sd144_e
+L_ualn_sd144_b:
 	sb	t5, 8(a1)
 	srli	t6, t5, 8
 	sb	t6, 9(a1)
@@ -47024,7 +58292,7 @@ L_ualn_sd28_b:
 	sb	t6, 14(a1)
 	srli	t6, t5, 56
 	sb	t6, 15(a1)
-L_ualn_sd28_e:
+L_ualn_sd144_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 L_AES_XTS_decrypt_RISCV64_done:
 	ld	ra, 16(sp)
@@ -47087,20 +58355,20 @@ AES_GCM_encrypt_RISCV64:
 	ld	t3, 0(t2)
 #else
 	andi	t0, t2, 7
-	bnez	t0, L_ualn_ld29_w
+	bnez	t0, L_ualn_ld145_w
 	ld	t3, 0(t2)
-	j	L_ualn_ld29_e
-L_ualn_ld29_w:
+	j	L_ualn_ld145_e
+L_ualn_ld145_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld29_h
+	bnez	t0, L_ualn_ld145_h
 	lwu	t3, 0(t2)
 	lwu	t0, 4(t2)
 	slli	t0, t0, 32
 	or	t3, t3, t0
-	j	L_ualn_ld29_e
-L_ualn_ld29_h:
+	j	L_ualn_ld145_e
+L_ualn_ld145_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld29_b
+	bnez	t0, L_ualn_ld145_b
 	lhu	t3, 0(t2)
 	lhu	t0, 2(t2)
 	slli	t0, t0, 16
@@ -47111,8 +58379,8 @@ L_ualn_ld29_h:
 	lhu	t0, 6(t2)
 	slli	t0, t0, 48
 	or	t3, t3, t0
-	j	L_ualn_ld29_e
-L_ualn_ld29_b:
+	j	L_ualn_ld145_e
+L_ualn_ld145_b:
 	lbu	t3, 0(t2)
 	lbu	t0, 1(t2)
 	slli	t0, t0, 8
@@ -47135,26 +58403,26 @@ L_ualn_ld29_b:
 	lbu	t0, 7(t2)
 	slli	t0, t0, 56
 	or	t3, t3, t0
-L_ualn_ld29_e:
+L_ualn_ld145_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t3, 0(s4)
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t3, 8(t2)
 #else
 	andi	t0, t2, 3
-	bnez	t0, L_ualn_lw30_h
+	bnez	t0, L_ualn_lw146_h
 	lw	t3, 8(t2)
-	j	L_ualn_lw30_e
-L_ualn_lw30_h:
+	j	L_ualn_lw146_e
+L_ualn_lw146_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_lw30_b
+	bnez	t0, L_ualn_lw146_b
 	lhu	t3, 8(t2)
 	lhu	t0, 10(t2)
 	slli	t0, t0, 16
 	or	t3, t3, t0
 	addiw	t3, t3, 0
-	j	L_ualn_lw30_e
-L_ualn_lw30_b:
+	j	L_ualn_lw146_e
+L_ualn_lw146_b:
 	lbu	t3, 8(t2)
 	lbu	t0, 9(t2)
 	slli	t0, t0, 8
@@ -47166,7 +58434,7 @@ L_ualn_lw30_b:
 	slli	t0, t0, 24
 	or	t3, t3, t0
 	addiw	t3, t3, 0
-L_ualn_lw30_e:
+L_ualn_lw146_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t3, 8(s4)
 	sb	zero, 12(s4)
@@ -47189,20 +58457,20 @@ L_AES_GCM_encrypt_RISCV64_nonce_block_loop:
 	ld	t0, 0(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld31_w
+	bnez	t4, L_ualn_ld147_w
 	ld	t0, 0(s9)
-	j	L_ualn_ld31_e
-L_ualn_ld31_w:
+	j	L_ualn_ld147_e
+L_ualn_ld147_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld31_h
+	bnez	t4, L_ualn_ld147_h
 	lwu	t0, 0(s9)
 	lwu	t4, 4(s9)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld31_e
-L_ualn_ld31_h:
+	j	L_ualn_ld147_e
+L_ualn_ld147_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld31_b
+	bnez	t4, L_ualn_ld147_b
 	lhu	t0, 0(s9)
 	lhu	t4, 2(s9)
 	slli	t4, t4, 16
@@ -47213,8 +58481,8 @@ L_ualn_ld31_h:
 	lhu	t4, 6(s9)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld31_e
-L_ualn_ld31_b:
+	j	L_ualn_ld147_e
+L_ualn_ld147_b:
 	lbu	t0, 0(s9)
 	lbu	t4, 1(s9)
 	slli	t4, t4, 8
@@ -47237,26 +58505,26 @@ L_ualn_ld31_b:
 	lbu	t4, 7(s9)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld31_e:
+L_ualn_ld147_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld32_w
+	bnez	t4, L_ualn_ld148_w
 	ld	t1, 8(s9)
-	j	L_ualn_ld32_e
-L_ualn_ld32_w:
+	j	L_ualn_ld148_e
+L_ualn_ld148_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld32_h
+	bnez	t4, L_ualn_ld148_h
 	lwu	t1, 8(s9)
 	lwu	t4, 12(s9)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld32_e
-L_ualn_ld32_h:
+	j	L_ualn_ld148_e
+L_ualn_ld148_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld32_b
+	bnez	t4, L_ualn_ld148_b
 	lhu	t1, 8(s9)
 	lhu	t4, 10(s9)
 	slli	t4, t4, 16
@@ -47267,8 +58535,8 @@ L_ualn_ld32_h:
 	lhu	t4, 14(s9)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld32_e
-L_ualn_ld32_b:
+	j	L_ualn_ld148_e
+L_ualn_ld148_b:
 	lbu	t1, 8(s9)
 	lbu	t4, 9(s9)
 	slli	t4, t4, 8
@@ -47291,7 +58559,7 @@ L_ualn_ld32_b:
 	lbu	t4, 15(s9)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld32_e:
+L_ualn_ld148_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -47810,20 +59078,20 @@ L_AES_GCM_encrypt_RISCV64_nonce_partial_byte:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld33_w
+	bnez	t4, L_ualn_ld149_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld33_e
-L_ualn_ld33_w:
+	j	L_ualn_ld149_e
+L_ualn_ld149_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld33_h
+	bnez	t4, L_ualn_ld149_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld33_e
-L_ualn_ld33_h:
+	j	L_ualn_ld149_e
+L_ualn_ld149_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld33_b
+	bnez	t4, L_ualn_ld149_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -47834,8 +59102,8 @@ L_ualn_ld33_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld33_e
-L_ualn_ld33_b:
+	j	L_ualn_ld149_e
+L_ualn_ld149_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -47858,26 +59126,26 @@ L_ualn_ld33_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld33_e:
+L_ualn_ld149_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld34_w
+	bnez	t4, L_ualn_ld150_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld34_e
-L_ualn_ld34_w:
+	j	L_ualn_ld150_e
+L_ualn_ld150_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld34_h
+	bnez	t4, L_ualn_ld150_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld34_e
-L_ualn_ld34_h:
+	j	L_ualn_ld150_e
+L_ualn_ld150_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld34_b
+	bnez	t4, L_ualn_ld150_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -47888,8 +59156,8 @@ L_ualn_ld34_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld34_e
-L_ualn_ld34_b:
+	j	L_ualn_ld150_e
+L_ualn_ld150_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -47912,7 +59180,7 @@ L_ualn_ld34_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld34_e:
+L_ualn_ld150_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -48430,20 +59698,20 @@ L_AES_GCM_encrypt_RISCV64_nonce_partial_done:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld35_w
+	bnez	t4, L_ualn_ld151_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld35_e
-L_ualn_ld35_w:
+	j	L_ualn_ld151_e
+L_ualn_ld151_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld35_h
+	bnez	t4, L_ualn_ld151_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld35_e
-L_ualn_ld35_h:
+	j	L_ualn_ld151_e
+L_ualn_ld151_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld35_b
+	bnez	t4, L_ualn_ld151_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -48454,8 +59722,8 @@ L_ualn_ld35_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld35_e
-L_ualn_ld35_b:
+	j	L_ualn_ld151_e
+L_ualn_ld151_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -48478,26 +59746,26 @@ L_ualn_ld35_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld35_e:
+L_ualn_ld151_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld36_w
+	bnez	t4, L_ualn_ld152_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld36_e
-L_ualn_ld36_w:
+	j	L_ualn_ld152_e
+L_ualn_ld152_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld36_h
+	bnez	t4, L_ualn_ld152_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld36_e
-L_ualn_ld36_h:
+	j	L_ualn_ld152_e
+L_ualn_ld152_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld36_b
+	bnez	t4, L_ualn_ld152_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -48508,8 +59776,8 @@ L_ualn_ld36_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld36_e
-L_ualn_ld36_b:
+	j	L_ualn_ld152_e
+L_ualn_ld152_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -48532,7 +59800,7 @@ L_ualn_ld36_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld36_e:
+L_ualn_ld152_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -50607,20 +61875,20 @@ L_AES_GCM_encrypt_RISCV64_aad_block_loop:
 	ld	t0, 0(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld37_w
+	bnez	t4, L_ualn_ld153_w
 	ld	t0, 0(s9)
-	j	L_ualn_ld37_e
-L_ualn_ld37_w:
+	j	L_ualn_ld153_e
+L_ualn_ld153_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld37_h
+	bnez	t4, L_ualn_ld153_h
 	lwu	t0, 0(s9)
 	lwu	t4, 4(s9)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld37_e
-L_ualn_ld37_h:
+	j	L_ualn_ld153_e
+L_ualn_ld153_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld37_b
+	bnez	t4, L_ualn_ld153_b
 	lhu	t0, 0(s9)
 	lhu	t4, 2(s9)
 	slli	t4, t4, 16
@@ -50631,8 +61899,8 @@ L_ualn_ld37_h:
 	lhu	t4, 6(s9)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld37_e
-L_ualn_ld37_b:
+	j	L_ualn_ld153_e
+L_ualn_ld153_b:
 	lbu	t0, 0(s9)
 	lbu	t4, 1(s9)
 	slli	t4, t4, 8
@@ -50655,26 +61923,26 @@ L_ualn_ld37_b:
 	lbu	t4, 7(s9)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld37_e:
+L_ualn_ld153_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld38_w
+	bnez	t4, L_ualn_ld154_w
 	ld	t1, 8(s9)
-	j	L_ualn_ld38_e
-L_ualn_ld38_w:
+	j	L_ualn_ld154_e
+L_ualn_ld154_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld38_h
+	bnez	t4, L_ualn_ld154_h
 	lwu	t1, 8(s9)
 	lwu	t4, 12(s9)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld38_e
-L_ualn_ld38_h:
+	j	L_ualn_ld154_e
+L_ualn_ld154_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld38_b
+	bnez	t4, L_ualn_ld154_b
 	lhu	t1, 8(s9)
 	lhu	t4, 10(s9)
 	slli	t4, t4, 16
@@ -50685,8 +61953,8 @@ L_ualn_ld38_h:
 	lhu	t4, 14(s9)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld38_e
-L_ualn_ld38_b:
+	j	L_ualn_ld154_e
+L_ualn_ld154_b:
 	lbu	t1, 8(s9)
 	lbu	t4, 9(s9)
 	slli	t4, t4, 8
@@ -50709,7 +61977,7 @@ L_ualn_ld38_b:
 	lbu	t4, 15(s9)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld38_e:
+L_ualn_ld154_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -51228,20 +62496,20 @@ L_AES_GCM_encrypt_RISCV64_aad_partial_byte:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld39_w
+	bnez	t4, L_ualn_ld155_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld39_e
-L_ualn_ld39_w:
+	j	L_ualn_ld155_e
+L_ualn_ld155_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld39_h
+	bnez	t4, L_ualn_ld155_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld39_e
-L_ualn_ld39_h:
+	j	L_ualn_ld155_e
+L_ualn_ld155_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld39_b
+	bnez	t4, L_ualn_ld155_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -51252,8 +62520,8 @@ L_ualn_ld39_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld39_e
-L_ualn_ld39_b:
+	j	L_ualn_ld155_e
+L_ualn_ld155_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -51276,26 +62544,26 @@ L_ualn_ld39_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld39_e:
+L_ualn_ld155_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld40_w
+	bnez	t4, L_ualn_ld156_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld40_e
-L_ualn_ld40_w:
+	j	L_ualn_ld156_e
+L_ualn_ld156_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld40_h
+	bnez	t4, L_ualn_ld156_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld40_e
-L_ualn_ld40_h:
+	j	L_ualn_ld156_e
+L_ualn_ld156_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld40_b
+	bnez	t4, L_ualn_ld156_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -51306,8 +62574,8 @@ L_ualn_ld40_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld40_e
-L_ualn_ld40_b:
+	j	L_ualn_ld156_e
+L_ualn_ld156_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -51330,7 +62598,7 @@ L_ualn_ld40_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld40_e:
+L_ualn_ld156_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -53421,20 +64689,20 @@ L_AES_enc_block_15_done:
 	ld	t2, 0(a0)
 #else
 	andi	t0, a0, 7
-	bnez	t0, L_ualn_ld41_w
+	bnez	t0, L_ualn_ld157_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld41_e
-L_ualn_ld41_w:
+	j	L_ualn_ld157_e
+L_ualn_ld157_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld41_h
+	bnez	t0, L_ualn_ld157_h
 	lwu	t2, 0(a0)
 	lwu	t0, 4(a0)
 	slli	t0, t0, 32
 	or	t2, t2, t0
-	j	L_ualn_ld41_e
-L_ualn_ld41_h:
+	j	L_ualn_ld157_e
+L_ualn_ld157_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld41_b
+	bnez	t0, L_ualn_ld157_b
 	lhu	t2, 0(a0)
 	lhu	t0, 2(a0)
 	slli	t0, t0, 16
@@ -53445,8 +64713,8 @@ L_ualn_ld41_h:
 	lhu	t0, 6(a0)
 	slli	t0, t0, 48
 	or	t2, t2, t0
-	j	L_ualn_ld41_e
-L_ualn_ld41_b:
+	j	L_ualn_ld157_e
+L_ualn_ld157_b:
 	lbu	t2, 0(a0)
 	lbu	t0, 1(a0)
 	slli	t0, t0, 8
@@ -53469,26 +64737,26 @@ L_ualn_ld41_b:
 	lbu	t0, 7(a0)
 	slli	t0, t0, 56
 	or	t2, t2, t0
-L_ualn_ld41_e:
+L_ualn_ld157_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t0, a0, 7
-	bnez	t0, L_ualn_ld42_w
+	bnez	t0, L_ualn_ld158_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld42_e
-L_ualn_ld42_w:
+	j	L_ualn_ld158_e
+L_ualn_ld158_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld42_h
+	bnez	t0, L_ualn_ld158_h
 	lwu	t3, 8(a0)
 	lwu	t0, 12(a0)
 	slli	t0, t0, 32
 	or	t3, t3, t0
-	j	L_ualn_ld42_e
-L_ualn_ld42_h:
+	j	L_ualn_ld158_e
+L_ualn_ld158_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld42_b
+	bnez	t0, L_ualn_ld158_b
 	lhu	t3, 8(a0)
 	lhu	t0, 10(a0)
 	slli	t0, t0, 16
@@ -53499,8 +64767,8 @@ L_ualn_ld42_h:
 	lhu	t0, 14(a0)
 	slli	t0, t0, 48
 	or	t3, t3, t0
-	j	L_ualn_ld42_e
-L_ualn_ld42_b:
+	j	L_ualn_ld158_e
+L_ualn_ld158_b:
 	lbu	t3, 8(a0)
 	lbu	t0, 9(a0)
 	slli	t0, t0, 8
@@ -53523,7 +64791,7 @@ L_ualn_ld42_b:
 	lbu	t0, 15(a0)
 	slli	t0, t0, 56
 	or	t3, t3, t0
-L_ualn_ld42_e:
+L_ualn_ld158_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t4, 0(sp)
 	ld	t5, 8(sp)
@@ -53533,19 +64801,19 @@ L_ualn_ld42_e:
 	sd	t2, 0(a1)
 #else
 	andi	t0, a1, 7
-	bnez	t0, L_ualn_sd43_w
+	bnez	t0, L_ualn_sd159_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd43_e
-L_ualn_sd43_w:
+	j	L_ualn_sd159_e
+L_ualn_sd159_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_sd43_h
+	bnez	t0, L_ualn_sd159_h
 	sw	t2, 0(a1)
 	srli	t0, t2, 32
 	sw	t0, 4(a1)
-	j	L_ualn_sd43_e
-L_ualn_sd43_h:
+	j	L_ualn_sd159_e
+L_ualn_sd159_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_sd43_b
+	bnez	t0, L_ualn_sd159_b
 	sh	t2, 0(a1)
 	srli	t0, t2, 16
 	sh	t0, 2(a1)
@@ -53553,8 +64821,8 @@ L_ualn_sd43_h:
 	sh	t0, 4(a1)
 	srli	t0, t2, 48
 	sh	t0, 6(a1)
-	j	L_ualn_sd43_e
-L_ualn_sd43_b:
+	j	L_ualn_sd159_e
+L_ualn_sd159_b:
 	sb	t2, 0(a1)
 	srli	t0, t2, 8
 	sb	t0, 1(a1)
@@ -53570,25 +64838,25 @@ L_ualn_sd43_b:
 	sb	t0, 6(a1)
 	srli	t0, t2, 56
 	sb	t0, 7(a1)
-L_ualn_sd43_e:
+L_ualn_sd159_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t0, a1, 7
-	bnez	t0, L_ualn_sd44_w
+	bnez	t0, L_ualn_sd160_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd44_e
-L_ualn_sd44_w:
+	j	L_ualn_sd160_e
+L_ualn_sd160_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_sd44_h
+	bnez	t0, L_ualn_sd160_h
 	sw	t3, 8(a1)
 	srli	t0, t3, 32
 	sw	t0, 12(a1)
-	j	L_ualn_sd44_e
-L_ualn_sd44_h:
+	j	L_ualn_sd160_e
+L_ualn_sd160_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_sd44_b
+	bnez	t0, L_ualn_sd160_b
 	sh	t3, 8(a1)
 	srli	t0, t3, 16
 	sh	t0, 10(a1)
@@ -53596,8 +64864,8 @@ L_ualn_sd44_h:
 	sh	t0, 12(a1)
 	srli	t0, t3, 48
 	sh	t0, 14(a1)
-	j	L_ualn_sd44_e
-L_ualn_sd44_b:
+	j	L_ualn_sd160_e
+L_ualn_sd160_b:
 	sb	t3, 8(a1)
 	srli	t0, t3, 8
 	sb	t0, 9(a1)
@@ -53613,7 +64881,7 @@ L_ualn_sd44_b:
 	sb	t0, 14(a1)
 	srli	t0, t3, 56
 	sb	t0, 15(a1)
-L_ualn_sd44_e:
+L_ualn_sd160_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t2, 32(sp)
 	sd	t3, 40(sp)
@@ -53622,20 +64890,20 @@ L_ualn_sd44_e:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld45_w
+	bnez	t4, L_ualn_ld161_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld45_e
-L_ualn_ld45_w:
+	j	L_ualn_ld161_e
+L_ualn_ld161_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld45_h
+	bnez	t4, L_ualn_ld161_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld45_e
-L_ualn_ld45_h:
+	j	L_ualn_ld161_e
+L_ualn_ld161_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld45_b
+	bnez	t4, L_ualn_ld161_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -53646,8 +64914,8 @@ L_ualn_ld45_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld45_e
-L_ualn_ld45_b:
+	j	L_ualn_ld161_e
+L_ualn_ld161_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -53670,26 +64938,26 @@ L_ualn_ld45_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld45_e:
+L_ualn_ld161_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld46_w
+	bnez	t4, L_ualn_ld162_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld46_e
-L_ualn_ld46_w:
+	j	L_ualn_ld162_e
+L_ualn_ld162_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld46_h
+	bnez	t4, L_ualn_ld162_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld46_e
-L_ualn_ld46_h:
+	j	L_ualn_ld162_e
+L_ualn_ld162_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld46_b
+	bnez	t4, L_ualn_ld162_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -53700,8 +64968,8 @@ L_ualn_ld46_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld46_e
-L_ualn_ld46_b:
+	j	L_ualn_ld162_e
+L_ualn_ld162_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -53724,7 +64992,7 @@ L_ualn_ld46_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld46_e:
+L_ualn_ld162_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -55836,20 +67104,20 @@ L_AES_GCM_encrypt_RISCV64_partial_byte:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld47_w
+	bnez	t4, L_ualn_ld163_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld47_e
-L_ualn_ld47_w:
+	j	L_ualn_ld163_e
+L_ualn_ld163_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld47_h
+	bnez	t4, L_ualn_ld163_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld47_e
-L_ualn_ld47_h:
+	j	L_ualn_ld163_e
+L_ualn_ld163_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld47_b
+	bnez	t4, L_ualn_ld163_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -55860,8 +67128,8 @@ L_ualn_ld47_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld47_e
-L_ualn_ld47_b:
+	j	L_ualn_ld163_e
+L_ualn_ld163_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -55884,26 +67152,26 @@ L_ualn_ld47_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld47_e:
+L_ualn_ld163_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld48_w
+	bnez	t4, L_ualn_ld164_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld48_e
-L_ualn_ld48_w:
+	j	L_ualn_ld164_e
+L_ualn_ld164_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld48_h
+	bnez	t4, L_ualn_ld164_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld48_e
-L_ualn_ld48_h:
+	j	L_ualn_ld164_e
+L_ualn_ld164_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld48_b
+	bnez	t4, L_ualn_ld164_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -55914,8 +67182,8 @@ L_ualn_ld48_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld48_e
-L_ualn_ld48_b:
+	j	L_ualn_ld164_e
+L_ualn_ld164_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -55938,7 +67206,7 @@ L_ualn_ld48_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld48_e:
+L_ualn_ld164_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -56467,20 +67735,20 @@ L_AES_GCM_encrypt_RISCV64_partial_done:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld49_w
+	bnez	t4, L_ualn_ld165_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld49_e
-L_ualn_ld49_w:
+	j	L_ualn_ld165_e
+L_ualn_ld165_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld49_h
+	bnez	t4, L_ualn_ld165_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld49_e
-L_ualn_ld49_h:
+	j	L_ualn_ld165_e
+L_ualn_ld165_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld49_b
+	bnez	t4, L_ualn_ld165_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -56491,8 +67759,8 @@ L_ualn_ld49_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld49_e
-L_ualn_ld49_b:
+	j	L_ualn_ld165_e
+L_ualn_ld165_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -56515,26 +67783,26 @@ L_ualn_ld49_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld49_e:
+L_ualn_ld165_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld50_w
+	bnez	t4, L_ualn_ld166_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld50_e
-L_ualn_ld50_w:
+	j	L_ualn_ld166_e
+L_ualn_ld166_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld50_h
+	bnez	t4, L_ualn_ld166_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld50_e
-L_ualn_ld50_h:
+	j	L_ualn_ld166_e
+L_ualn_ld166_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld50_b
+	bnez	t4, L_ualn_ld166_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -56545,8 +67813,8 @@ L_ualn_ld50_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld50_e
-L_ualn_ld50_b:
+	j	L_ualn_ld166_e
+L_ualn_ld166_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -56569,7 +67837,7 @@ L_ualn_ld50_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld50_e:
+L_ualn_ld166_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -57146,20 +68414,20 @@ AES_GCM_decrypt_RISCV64:
 	ld	t3, 0(t2)
 #else
 	andi	t0, t2, 7
-	bnez	t0, L_ualn_ld51_w
+	bnez	t0, L_ualn_ld167_w
 	ld	t3, 0(t2)
-	j	L_ualn_ld51_e
-L_ualn_ld51_w:
+	j	L_ualn_ld167_e
+L_ualn_ld167_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld51_h
+	bnez	t0, L_ualn_ld167_h
 	lwu	t3, 0(t2)
 	lwu	t0, 4(t2)
 	slli	t0, t0, 32
 	or	t3, t3, t0
-	j	L_ualn_ld51_e
-L_ualn_ld51_h:
+	j	L_ualn_ld167_e
+L_ualn_ld167_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld51_b
+	bnez	t0, L_ualn_ld167_b
 	lhu	t3, 0(t2)
 	lhu	t0, 2(t2)
 	slli	t0, t0, 16
@@ -57170,8 +68438,8 @@ L_ualn_ld51_h:
 	lhu	t0, 6(t2)
 	slli	t0, t0, 48
 	or	t3, t3, t0
-	j	L_ualn_ld51_e
-L_ualn_ld51_b:
+	j	L_ualn_ld167_e
+L_ualn_ld167_b:
 	lbu	t3, 0(t2)
 	lbu	t0, 1(t2)
 	slli	t0, t0, 8
@@ -57194,26 +68462,26 @@ L_ualn_ld51_b:
 	lbu	t0, 7(t2)
 	slli	t0, t0, 56
 	or	t3, t3, t0
-L_ualn_ld51_e:
+L_ualn_ld167_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t3, 0(s4)
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t3, 8(t2)
 #else
 	andi	t0, t2, 3
-	bnez	t0, L_ualn_lw52_h
+	bnez	t0, L_ualn_lw168_h
 	lw	t3, 8(t2)
-	j	L_ualn_lw52_e
-L_ualn_lw52_h:
+	j	L_ualn_lw168_e
+L_ualn_lw168_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_lw52_b
+	bnez	t0, L_ualn_lw168_b
 	lhu	t3, 8(t2)
 	lhu	t0, 10(t2)
 	slli	t0, t0, 16
 	or	t3, t3, t0
 	addiw	t3, t3, 0
-	j	L_ualn_lw52_e
-L_ualn_lw52_b:
+	j	L_ualn_lw168_e
+L_ualn_lw168_b:
 	lbu	t3, 8(t2)
 	lbu	t0, 9(t2)
 	slli	t0, t0, 8
@@ -57225,7 +68493,7 @@ L_ualn_lw52_b:
 	slli	t0, t0, 24
 	or	t3, t3, t0
 	addiw	t3, t3, 0
-L_ualn_lw52_e:
+L_ualn_lw168_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t3, 8(s4)
 	sb	zero, 12(s4)
@@ -57248,20 +68516,20 @@ L_AES_GCM_decrypt_RISCV64_nonce_block_loop:
 	ld	t0, 0(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld53_w
+	bnez	t4, L_ualn_ld169_w
 	ld	t0, 0(s9)
-	j	L_ualn_ld53_e
-L_ualn_ld53_w:
+	j	L_ualn_ld169_e
+L_ualn_ld169_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld53_h
+	bnez	t4, L_ualn_ld169_h
 	lwu	t0, 0(s9)
 	lwu	t4, 4(s9)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld53_e
-L_ualn_ld53_h:
+	j	L_ualn_ld169_e
+L_ualn_ld169_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld53_b
+	bnez	t4, L_ualn_ld169_b
 	lhu	t0, 0(s9)
 	lhu	t4, 2(s9)
 	slli	t4, t4, 16
@@ -57272,8 +68540,8 @@ L_ualn_ld53_h:
 	lhu	t4, 6(s9)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld53_e
-L_ualn_ld53_b:
+	j	L_ualn_ld169_e
+L_ualn_ld169_b:
 	lbu	t0, 0(s9)
 	lbu	t4, 1(s9)
 	slli	t4, t4, 8
@@ -57296,26 +68564,26 @@ L_ualn_ld53_b:
 	lbu	t4, 7(s9)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld53_e:
+L_ualn_ld169_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld54_w
+	bnez	t4, L_ualn_ld170_w
 	ld	t1, 8(s9)
-	j	L_ualn_ld54_e
-L_ualn_ld54_w:
+	j	L_ualn_ld170_e
+L_ualn_ld170_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld54_h
+	bnez	t4, L_ualn_ld170_h
 	lwu	t1, 8(s9)
 	lwu	t4, 12(s9)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld54_e
-L_ualn_ld54_h:
+	j	L_ualn_ld170_e
+L_ualn_ld170_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld54_b
+	bnez	t4, L_ualn_ld170_b
 	lhu	t1, 8(s9)
 	lhu	t4, 10(s9)
 	slli	t4, t4, 16
@@ -57326,8 +68594,8 @@ L_ualn_ld54_h:
 	lhu	t4, 14(s9)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld54_e
-L_ualn_ld54_b:
+	j	L_ualn_ld170_e
+L_ualn_ld170_b:
 	lbu	t1, 8(s9)
 	lbu	t4, 9(s9)
 	slli	t4, t4, 8
@@ -57350,7 +68618,7 @@ L_ualn_ld54_b:
 	lbu	t4, 15(s9)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld54_e:
+L_ualn_ld170_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -57869,20 +69137,20 @@ L_AES_GCM_decrypt_RISCV64_nonce_partial_byte:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld55_w
+	bnez	t4, L_ualn_ld171_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld55_e
-L_ualn_ld55_w:
+	j	L_ualn_ld171_e
+L_ualn_ld171_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld55_h
+	bnez	t4, L_ualn_ld171_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld55_e
-L_ualn_ld55_h:
+	j	L_ualn_ld171_e
+L_ualn_ld171_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld55_b
+	bnez	t4, L_ualn_ld171_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -57893,8 +69161,8 @@ L_ualn_ld55_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld55_e
-L_ualn_ld55_b:
+	j	L_ualn_ld171_e
+L_ualn_ld171_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -57917,26 +69185,26 @@ L_ualn_ld55_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld55_e:
+L_ualn_ld171_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld56_w
+	bnez	t4, L_ualn_ld172_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld56_e
-L_ualn_ld56_w:
+	j	L_ualn_ld172_e
+L_ualn_ld172_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld56_h
+	bnez	t4, L_ualn_ld172_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld56_e
-L_ualn_ld56_h:
+	j	L_ualn_ld172_e
+L_ualn_ld172_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld56_b
+	bnez	t4, L_ualn_ld172_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -57947,8 +69215,8 @@ L_ualn_ld56_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld56_e
-L_ualn_ld56_b:
+	j	L_ualn_ld172_e
+L_ualn_ld172_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -57971,7 +69239,7 @@ L_ualn_ld56_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld56_e:
+L_ualn_ld172_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -58489,20 +69757,20 @@ L_AES_GCM_decrypt_RISCV64_nonce_partial_done:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld57_w
+	bnez	t4, L_ualn_ld173_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld57_e
-L_ualn_ld57_w:
+	j	L_ualn_ld173_e
+L_ualn_ld173_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld57_h
+	bnez	t4, L_ualn_ld173_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld57_e
-L_ualn_ld57_h:
+	j	L_ualn_ld173_e
+L_ualn_ld173_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld57_b
+	bnez	t4, L_ualn_ld173_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -58513,8 +69781,8 @@ L_ualn_ld57_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld57_e
-L_ualn_ld57_b:
+	j	L_ualn_ld173_e
+L_ualn_ld173_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -58537,26 +69805,26 @@ L_ualn_ld57_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld57_e:
+L_ualn_ld173_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld58_w
+	bnez	t4, L_ualn_ld174_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld58_e
-L_ualn_ld58_w:
+	j	L_ualn_ld174_e
+L_ualn_ld174_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld58_h
+	bnez	t4, L_ualn_ld174_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld58_e
-L_ualn_ld58_h:
+	j	L_ualn_ld174_e
+L_ualn_ld174_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld58_b
+	bnez	t4, L_ualn_ld174_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -58567,8 +69835,8 @@ L_ualn_ld58_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld58_e
-L_ualn_ld58_b:
+	j	L_ualn_ld174_e
+L_ualn_ld174_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -58591,7 +69859,7 @@ L_ualn_ld58_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld58_e:
+L_ualn_ld174_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -60666,20 +71934,20 @@ L_AES_GCM_decrypt_RISCV64_aad_block_loop:
 	ld	t0, 0(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld59_w
+	bnez	t4, L_ualn_ld175_w
 	ld	t0, 0(s9)
-	j	L_ualn_ld59_e
-L_ualn_ld59_w:
+	j	L_ualn_ld175_e
+L_ualn_ld175_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld59_h
+	bnez	t4, L_ualn_ld175_h
 	lwu	t0, 0(s9)
 	lwu	t4, 4(s9)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld59_e
-L_ualn_ld59_h:
+	j	L_ualn_ld175_e
+L_ualn_ld175_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld59_b
+	bnez	t4, L_ualn_ld175_b
 	lhu	t0, 0(s9)
 	lhu	t4, 2(s9)
 	slli	t4, t4, 16
@@ -60690,8 +71958,8 @@ L_ualn_ld59_h:
 	lhu	t4, 6(s9)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld59_e
-L_ualn_ld59_b:
+	j	L_ualn_ld175_e
+L_ualn_ld175_b:
 	lbu	t0, 0(s9)
 	lbu	t4, 1(s9)
 	slli	t4, t4, 8
@@ -60714,26 +71982,26 @@ L_ualn_ld59_b:
 	lbu	t4, 7(s9)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld59_e:
+L_ualn_ld175_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s9)
 #else
 	andi	t4, s9, 7
-	bnez	t4, L_ualn_ld60_w
+	bnez	t4, L_ualn_ld176_w
 	ld	t1, 8(s9)
-	j	L_ualn_ld60_e
-L_ualn_ld60_w:
+	j	L_ualn_ld176_e
+L_ualn_ld176_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld60_h
+	bnez	t4, L_ualn_ld176_h
 	lwu	t1, 8(s9)
 	lwu	t4, 12(s9)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld60_e
-L_ualn_ld60_h:
+	j	L_ualn_ld176_e
+L_ualn_ld176_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld60_b
+	bnez	t4, L_ualn_ld176_b
 	lhu	t1, 8(s9)
 	lhu	t4, 10(s9)
 	slli	t4, t4, 16
@@ -60744,8 +72012,8 @@ L_ualn_ld60_h:
 	lhu	t4, 14(s9)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld60_e
-L_ualn_ld60_b:
+	j	L_ualn_ld176_e
+L_ualn_ld176_b:
 	lbu	t1, 8(s9)
 	lbu	t4, 9(s9)
 	slli	t4, t4, 8
@@ -60768,7 +72036,7 @@ L_ualn_ld60_b:
 	lbu	t4, 15(s9)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld60_e:
+L_ualn_ld176_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -61287,20 +72555,20 @@ L_AES_GCM_decrypt_RISCV64_aad_partial_byte:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld61_w
+	bnez	t4, L_ualn_ld177_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld61_e
-L_ualn_ld61_w:
+	j	L_ualn_ld177_e
+L_ualn_ld177_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld61_h
+	bnez	t4, L_ualn_ld177_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld61_e
-L_ualn_ld61_h:
+	j	L_ualn_ld177_e
+L_ualn_ld177_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld61_b
+	bnez	t4, L_ualn_ld177_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -61311,8 +72579,8 @@ L_ualn_ld61_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld61_e
-L_ualn_ld61_b:
+	j	L_ualn_ld177_e
+L_ualn_ld177_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -61335,26 +72603,26 @@ L_ualn_ld61_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld61_e:
+L_ualn_ld177_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld62_w
+	bnez	t4, L_ualn_ld178_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld62_e
-L_ualn_ld62_w:
+	j	L_ualn_ld178_e
+L_ualn_ld178_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld62_h
+	bnez	t4, L_ualn_ld178_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld62_e
-L_ualn_ld62_h:
+	j	L_ualn_ld178_e
+L_ualn_ld178_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld62_b
+	bnez	t4, L_ualn_ld178_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -61365,8 +72633,8 @@ L_ualn_ld62_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld62_e
-L_ualn_ld62_b:
+	j	L_ualn_ld178_e
+L_ualn_ld178_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -61389,7 +72657,7 @@ L_ualn_ld62_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld62_e:
+L_ualn_ld178_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -63480,20 +74748,20 @@ L_AES_enc_block_18_done:
 	ld	t2, 0(a0)
 #else
 	andi	t0, a0, 7
-	bnez	t0, L_ualn_ld63_w
+	bnez	t0, L_ualn_ld179_w
 	ld	t2, 0(a0)
-	j	L_ualn_ld63_e
-L_ualn_ld63_w:
+	j	L_ualn_ld179_e
+L_ualn_ld179_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld63_h
+	bnez	t0, L_ualn_ld179_h
 	lwu	t2, 0(a0)
 	lwu	t0, 4(a0)
 	slli	t0, t0, 32
 	or	t2, t2, t0
-	j	L_ualn_ld63_e
-L_ualn_ld63_h:
+	j	L_ualn_ld179_e
+L_ualn_ld179_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld63_b
+	bnez	t0, L_ualn_ld179_b
 	lhu	t2, 0(a0)
 	lhu	t0, 2(a0)
 	slli	t0, t0, 16
@@ -63504,8 +74772,8 @@ L_ualn_ld63_h:
 	lhu	t0, 6(a0)
 	slli	t0, t0, 48
 	or	t2, t2, t0
-	j	L_ualn_ld63_e
-L_ualn_ld63_b:
+	j	L_ualn_ld179_e
+L_ualn_ld179_b:
 	lbu	t2, 0(a0)
 	lbu	t0, 1(a0)
 	slli	t0, t0, 8
@@ -63528,26 +74796,26 @@ L_ualn_ld63_b:
 	lbu	t0, 7(a0)
 	slli	t0, t0, 56
 	or	t2, t2, t0
-L_ualn_ld63_e:
+L_ualn_ld179_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t3, 8(a0)
 #else
 	andi	t0, a0, 7
-	bnez	t0, L_ualn_ld64_w
+	bnez	t0, L_ualn_ld180_w
 	ld	t3, 8(a0)
-	j	L_ualn_ld64_e
-L_ualn_ld64_w:
+	j	L_ualn_ld180_e
+L_ualn_ld180_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld64_h
+	bnez	t0, L_ualn_ld180_h
 	lwu	t3, 8(a0)
 	lwu	t0, 12(a0)
 	slli	t0, t0, 32
 	or	t3, t3, t0
-	j	L_ualn_ld64_e
-L_ualn_ld64_h:
+	j	L_ualn_ld180_e
+L_ualn_ld180_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld64_b
+	bnez	t0, L_ualn_ld180_b
 	lhu	t3, 8(a0)
 	lhu	t0, 10(a0)
 	slli	t0, t0, 16
@@ -63558,8 +74826,8 @@ L_ualn_ld64_h:
 	lhu	t0, 14(a0)
 	slli	t0, t0, 48
 	or	t3, t3, t0
-	j	L_ualn_ld64_e
-L_ualn_ld64_b:
+	j	L_ualn_ld180_e
+L_ualn_ld180_b:
 	lbu	t3, 8(a0)
 	lbu	t0, 9(a0)
 	slli	t0, t0, 8
@@ -63582,7 +74850,7 @@ L_ualn_ld64_b:
 	lbu	t0, 15(a0)
 	slli	t0, t0, 56
 	or	t3, t3, t0
-L_ualn_ld64_e:
+L_ualn_ld180_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t2, 32(sp)
 	sd	t3, 40(sp)
@@ -63594,19 +74862,19 @@ L_ualn_ld64_e:
 	sd	t2, 0(a1)
 #else
 	andi	t0, a1, 7
-	bnez	t0, L_ualn_sd65_w
+	bnez	t0, L_ualn_sd181_w
 	sd	t2, 0(a1)
-	j	L_ualn_sd65_e
-L_ualn_sd65_w:
+	j	L_ualn_sd181_e
+L_ualn_sd181_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_sd65_h
+	bnez	t0, L_ualn_sd181_h
 	sw	t2, 0(a1)
 	srli	t0, t2, 32
 	sw	t0, 4(a1)
-	j	L_ualn_sd65_e
-L_ualn_sd65_h:
+	j	L_ualn_sd181_e
+L_ualn_sd181_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_sd65_b
+	bnez	t0, L_ualn_sd181_b
 	sh	t2, 0(a1)
 	srli	t0, t2, 16
 	sh	t0, 2(a1)
@@ -63614,8 +74882,8 @@ L_ualn_sd65_h:
 	sh	t0, 4(a1)
 	srli	t0, t2, 48
 	sh	t0, 6(a1)
-	j	L_ualn_sd65_e
-L_ualn_sd65_b:
+	j	L_ualn_sd181_e
+L_ualn_sd181_b:
 	sb	t2, 0(a1)
 	srli	t0, t2, 8
 	sb	t0, 1(a1)
@@ -63631,25 +74899,25 @@ L_ualn_sd65_b:
 	sb	t0, 6(a1)
 	srli	t0, t2, 56
 	sb	t0, 7(a1)
-L_ualn_sd65_e:
+L_ualn_sd181_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t3, 8(a1)
 #else
 	andi	t0, a1, 7
-	bnez	t0, L_ualn_sd66_w
+	bnez	t0, L_ualn_sd182_w
 	sd	t3, 8(a1)
-	j	L_ualn_sd66_e
-L_ualn_sd66_w:
+	j	L_ualn_sd182_e
+L_ualn_sd182_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_sd66_h
+	bnez	t0, L_ualn_sd182_h
 	sw	t3, 8(a1)
 	srli	t0, t3, 32
 	sw	t0, 12(a1)
-	j	L_ualn_sd66_e
-L_ualn_sd66_h:
+	j	L_ualn_sd182_e
+L_ualn_sd182_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_sd66_b
+	bnez	t0, L_ualn_sd182_b
 	sh	t3, 8(a1)
 	srli	t0, t3, 16
 	sh	t0, 10(a1)
@@ -63657,8 +74925,8 @@ L_ualn_sd66_h:
 	sh	t0, 12(a1)
 	srli	t0, t3, 48
 	sh	t0, 14(a1)
-	j	L_ualn_sd66_e
-L_ualn_sd66_b:
+	j	L_ualn_sd182_e
+L_ualn_sd182_b:
 	sb	t3, 8(a1)
 	srli	t0, t3, 8
 	sb	t0, 9(a1)
@@ -63674,27 +74942,27 @@ L_ualn_sd66_b:
 	sb	t0, 14(a1)
 	srli	t0, t3, 56
 	sb	t0, 15(a1)
-L_ualn_sd66_e:
+L_ualn_sd182_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	addi	s11, sp, 32
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld67_w
+	bnez	t4, L_ualn_ld183_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld67_e
-L_ualn_ld67_w:
+	j	L_ualn_ld183_e
+L_ualn_ld183_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld67_h
+	bnez	t4, L_ualn_ld183_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld67_e
-L_ualn_ld67_h:
+	j	L_ualn_ld183_e
+L_ualn_ld183_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld67_b
+	bnez	t4, L_ualn_ld183_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -63705,8 +74973,8 @@ L_ualn_ld67_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld67_e
-L_ualn_ld67_b:
+	j	L_ualn_ld183_e
+L_ualn_ld183_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -63729,26 +74997,26 @@ L_ualn_ld67_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld67_e:
+L_ualn_ld183_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld68_w
+	bnez	t4, L_ualn_ld184_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld68_e
-L_ualn_ld68_w:
+	j	L_ualn_ld184_e
+L_ualn_ld184_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld68_h
+	bnez	t4, L_ualn_ld184_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld68_e
-L_ualn_ld68_h:
+	j	L_ualn_ld184_e
+L_ualn_ld184_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld68_b
+	bnez	t4, L_ualn_ld184_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -63759,8 +75027,8 @@ L_ualn_ld68_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld68_e
-L_ualn_ld68_b:
+	j	L_ualn_ld184_e
+L_ualn_ld184_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -63783,7 +75051,7 @@ L_ualn_ld68_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld68_e:
+L_ualn_ld184_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -65895,20 +77163,20 @@ L_AES_GCM_decrypt_RISCV64_partial_byte:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld69_w
+	bnez	t4, L_ualn_ld185_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld69_e
-L_ualn_ld69_w:
+	j	L_ualn_ld185_e
+L_ualn_ld185_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld69_h
+	bnez	t4, L_ualn_ld185_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld69_e
-L_ualn_ld69_h:
+	j	L_ualn_ld185_e
+L_ualn_ld185_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld69_b
+	bnez	t4, L_ualn_ld185_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -65919,8 +77187,8 @@ L_ualn_ld69_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld69_e
-L_ualn_ld69_b:
+	j	L_ualn_ld185_e
+L_ualn_ld185_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -65943,26 +77211,26 @@ L_ualn_ld69_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld69_e:
+L_ualn_ld185_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld70_w
+	bnez	t4, L_ualn_ld186_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld70_e
-L_ualn_ld70_w:
+	j	L_ualn_ld186_e
+L_ualn_ld186_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld70_h
+	bnez	t4, L_ualn_ld186_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld70_e
-L_ualn_ld70_h:
+	j	L_ualn_ld186_e
+L_ualn_ld186_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld70_b
+	bnez	t4, L_ualn_ld186_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -65973,8 +77241,8 @@ L_ualn_ld70_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld70_e
-L_ualn_ld70_b:
+	j	L_ualn_ld186_e
+L_ualn_ld186_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -65997,7 +77265,7 @@ L_ualn_ld70_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld70_e:
+L_ualn_ld186_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -66526,20 +77794,20 @@ L_AES_GCM_decrypt_RISCV64_partial_done:
 	ld	t0, 0(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld71_w
+	bnez	t4, L_ualn_ld187_w
 	ld	t0, 0(s11)
-	j	L_ualn_ld71_e
-L_ualn_ld71_w:
+	j	L_ualn_ld187_e
+L_ualn_ld187_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld71_h
+	bnez	t4, L_ualn_ld187_h
 	lwu	t0, 0(s11)
 	lwu	t4, 4(s11)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld71_e
-L_ualn_ld71_h:
+	j	L_ualn_ld187_e
+L_ualn_ld187_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld71_b
+	bnez	t4, L_ualn_ld187_b
 	lhu	t0, 0(s11)
 	lhu	t4, 2(s11)
 	slli	t4, t4, 16
@@ -66550,8 +77818,8 @@ L_ualn_ld71_h:
 	lhu	t4, 6(s11)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld71_e
-L_ualn_ld71_b:
+	j	L_ualn_ld187_e
+L_ualn_ld187_b:
 	lbu	t0, 0(s11)
 	lbu	t4, 1(s11)
 	slli	t4, t4, 8
@@ -66574,26 +77842,26 @@ L_ualn_ld71_b:
 	lbu	t4, 7(s11)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld71_e:
+L_ualn_ld187_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s11)
 #else
 	andi	t4, s11, 7
-	bnez	t4, L_ualn_ld72_w
+	bnez	t4, L_ualn_ld188_w
 	ld	t1, 8(s11)
-	j	L_ualn_ld72_e
-L_ualn_ld72_w:
+	j	L_ualn_ld188_e
+L_ualn_ld188_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld72_h
+	bnez	t4, L_ualn_ld188_h
 	lwu	t1, 8(s11)
 	lwu	t4, 12(s11)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld72_e
-L_ualn_ld72_h:
+	j	L_ualn_ld188_e
+L_ualn_ld188_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld72_b
+	bnez	t4, L_ualn_ld188_b
 	lhu	t1, 8(s11)
 	lhu	t4, 10(s11)
 	slli	t4, t4, 16
@@ -66604,8 +77872,8 @@ L_ualn_ld72_h:
 	lhu	t4, 14(s11)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld72_e
-L_ualn_ld72_b:
+	j	L_ualn_ld188_e
+L_ualn_ld188_b:
 	lbu	t1, 8(s11)
 	lbu	t4, 9(s11)
 	slli	t4, t4, 8
@@ -66628,7 +77896,7 @@ L_ualn_ld72_b:
 	lbu	t4, 15(s11)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld72_e:
+L_ualn_ld188_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s3)
 	ld	t3, 8(s3)
@@ -67205,20 +78473,20 @@ AES_GCM_init_RISCV64:
 	ld	t1, 0(s5)
 #else
 	andi	t0, s5, 7
-	bnez	t0, L_ualn_ld73_w
+	bnez	t0, L_ualn_ld189_w
 	ld	t1, 0(s5)
-	j	L_ualn_ld73_e
-L_ualn_ld73_w:
+	j	L_ualn_ld189_e
+L_ualn_ld189_w:
 	andi	t0, t0, 3
-	bnez	t0, L_ualn_ld73_h
+	bnez	t0, L_ualn_ld189_h
 	lwu	t1, 0(s5)
 	lwu	t0, 4(s5)
 	slli	t0, t0, 32
 	or	t1, t1, t0
-	j	L_ualn_ld73_e
-L_ualn_ld73_h:
+	j	L_ualn_ld189_e
+L_ualn_ld189_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_ld73_b
+	bnez	t0, L_ualn_ld189_b
 	lhu	t1, 0(s5)
 	lhu	t0, 2(s5)
 	slli	t0, t0, 16
@@ -67229,8 +78497,8 @@ L_ualn_ld73_h:
 	lhu	t0, 6(s5)
 	slli	t0, t0, 48
 	or	t1, t1, t0
-	j	L_ualn_ld73_e
-L_ualn_ld73_b:
+	j	L_ualn_ld189_e
+L_ualn_ld189_b:
 	lbu	t1, 0(s5)
 	lbu	t0, 1(s5)
 	slli	t0, t0, 8
@@ -67253,26 +78521,26 @@ L_ualn_ld73_b:
 	lbu	t0, 7(s5)
 	slli	t0, t0, 56
 	or	t1, t1, t0
-L_ualn_ld73_e:
+L_ualn_ld189_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t1, 0(s2)
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 8(s5)
 #else
 	andi	t0, s5, 3
-	bnez	t0, L_ualn_lw74_h
+	bnez	t0, L_ualn_lw190_h
 	lw	t1, 8(s5)
-	j	L_ualn_lw74_e
-L_ualn_lw74_h:
+	j	L_ualn_lw190_e
+L_ualn_lw190_h:
 	andi	t0, t0, 1
-	bnez	t0, L_ualn_lw74_b
+	bnez	t0, L_ualn_lw190_b
 	lhu	t1, 8(s5)
 	lhu	t0, 10(s5)
 	slli	t0, t0, 16
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-	j	L_ualn_lw74_e
-L_ualn_lw74_b:
+	j	L_ualn_lw190_e
+L_ualn_lw190_b:
 	lbu	t1, 8(s5)
 	lbu	t0, 9(s5)
 	slli	t0, t0, 8
@@ -67284,7 +78552,7 @@ L_ualn_lw74_b:
 	slli	t0, t0, 24
 	or	t1, t1, t0
 	addiw	t1, t1, 0
-L_ualn_lw74_e:
+L_ualn_lw190_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sw	t1, 8(s2)
 	sb	zero, 12(s2)
@@ -67304,20 +78572,20 @@ L_AES_GCM_init_RISCV64_nonce_loop:
 	ld	t0, 0(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_ld75_w
+	bnez	t4, L_ualn_ld191_w
 	ld	t0, 0(s5)
-	j	L_ualn_ld75_e
-L_ualn_ld75_w:
+	j	L_ualn_ld191_e
+L_ualn_ld191_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld75_h
+	bnez	t4, L_ualn_ld191_h
 	lwu	t0, 0(s5)
 	lwu	t4, 4(s5)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld75_e
-L_ualn_ld75_h:
+	j	L_ualn_ld191_e
+L_ualn_ld191_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld75_b
+	bnez	t4, L_ualn_ld191_b
 	lhu	t0, 0(s5)
 	lhu	t4, 2(s5)
 	slli	t4, t4, 16
@@ -67328,8 +78596,8 @@ L_ualn_ld75_h:
 	lhu	t4, 6(s5)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld75_e
-L_ualn_ld75_b:
+	j	L_ualn_ld191_e
+L_ualn_ld191_b:
 	lbu	t0, 0(s5)
 	lbu	t4, 1(s5)
 	slli	t4, t4, 8
@@ -67352,26 +78620,26 @@ L_ualn_ld75_b:
 	lbu	t4, 7(s5)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld75_e:
+L_ualn_ld191_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_ld76_w
+	bnez	t4, L_ualn_ld192_w
 	ld	t1, 8(s5)
-	j	L_ualn_ld76_e
-L_ualn_ld76_w:
+	j	L_ualn_ld192_e
+L_ualn_ld192_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld76_h
+	bnez	t4, L_ualn_ld192_h
 	lwu	t1, 8(s5)
 	lwu	t4, 12(s5)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld76_e
-L_ualn_ld76_h:
+	j	L_ualn_ld192_e
+L_ualn_ld192_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld76_b
+	bnez	t4, L_ualn_ld192_b
 	lhu	t1, 8(s5)
 	lhu	t4, 10(s5)
 	slli	t4, t4, 16
@@ -67382,8 +78650,8 @@ L_ualn_ld76_h:
 	lhu	t4, 14(s5)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld76_e
-L_ualn_ld76_b:
+	j	L_ualn_ld192_e
+L_ualn_ld192_b:
 	lbu	t1, 8(s5)
 	lbu	t4, 9(s5)
 	slli	t4, t4, 8
@@ -67406,7 +78674,7 @@ L_ualn_ld76_b:
 	lbu	t4, 15(s5)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld76_e:
+L_ualn_ld192_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s10)
 	ld	t3, 8(s10)
@@ -67927,20 +79195,20 @@ L_AES_GCM_init_RISCV64_nonce_byte:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld77_w
+	bnez	t4, L_ualn_ld193_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld77_e
-L_ualn_ld77_w:
+	j	L_ualn_ld193_e
+L_ualn_ld193_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld77_h
+	bnez	t4, L_ualn_ld193_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld77_e
-L_ualn_ld77_h:
+	j	L_ualn_ld193_e
+L_ualn_ld193_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld77_b
+	bnez	t4, L_ualn_ld193_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -67951,8 +79219,8 @@ L_ualn_ld77_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld77_e
-L_ualn_ld77_b:
+	j	L_ualn_ld193_e
+L_ualn_ld193_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -67975,26 +79243,26 @@ L_ualn_ld77_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld77_e:
+L_ualn_ld193_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld78_w
+	bnez	t4, L_ualn_ld194_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld78_e
-L_ualn_ld78_w:
+	j	L_ualn_ld194_e
+L_ualn_ld194_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld78_h
+	bnez	t4, L_ualn_ld194_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld78_e
-L_ualn_ld78_h:
+	j	L_ualn_ld194_e
+L_ualn_ld194_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld78_b
+	bnez	t4, L_ualn_ld194_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -68005,8 +79273,8 @@ L_ualn_ld78_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld78_e
-L_ualn_ld78_b:
+	j	L_ualn_ld194_e
+L_ualn_ld194_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -68029,7 +79297,7 @@ L_ualn_ld78_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld78_e:
+L_ualn_ld194_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s10)
 	ld	t3, 8(s10)
@@ -68544,20 +79812,20 @@ L_AES_GCM_init_RISCV64_nonce_len:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld79_w
+	bnez	t4, L_ualn_ld195_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld79_e
-L_ualn_ld79_w:
+	j	L_ualn_ld195_e
+L_ualn_ld195_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld79_h
+	bnez	t4, L_ualn_ld195_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld79_e
-L_ualn_ld79_h:
+	j	L_ualn_ld195_e
+L_ualn_ld195_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld79_b
+	bnez	t4, L_ualn_ld195_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -68568,8 +79836,8 @@ L_ualn_ld79_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld79_e
-L_ualn_ld79_b:
+	j	L_ualn_ld195_e
+L_ualn_ld195_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -68592,26 +79860,26 @@ L_ualn_ld79_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld79_e:
+L_ualn_ld195_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld80_w
+	bnez	t4, L_ualn_ld196_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld80_e
-L_ualn_ld80_w:
+	j	L_ualn_ld196_e
+L_ualn_ld196_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld80_h
+	bnez	t4, L_ualn_ld196_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld80_e
-L_ualn_ld80_h:
+	j	L_ualn_ld196_e
+L_ualn_ld196_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld80_b
+	bnez	t4, L_ualn_ld196_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -68622,8 +79890,8 @@ L_ualn_ld80_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld80_e
-L_ualn_ld80_b:
+	j	L_ualn_ld196_e
+L_ualn_ld196_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -68646,7 +79914,7 @@ L_ualn_ld80_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld80_e:
+L_ualn_ld196_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s10)
 	ld	t3, 8(s10)
@@ -70739,20 +82007,20 @@ AES_GCM_ghash_block_RISCV64:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld81_w
+	bnez	t4, L_ualn_ld197_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld81_e
-L_ualn_ld81_w:
+	j	L_ualn_ld197_e
+L_ualn_ld197_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld81_h
+	bnez	t4, L_ualn_ld197_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld81_e
-L_ualn_ld81_h:
+	j	L_ualn_ld197_e
+L_ualn_ld197_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld81_b
+	bnez	t4, L_ualn_ld197_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -70763,8 +82031,8 @@ L_ualn_ld81_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld81_e
-L_ualn_ld81_b:
+	j	L_ualn_ld197_e
+L_ualn_ld197_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -70787,26 +82055,26 @@ L_ualn_ld81_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld81_e:
+L_ualn_ld197_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld82_w
+	bnez	t4, L_ualn_ld198_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld82_e
-L_ualn_ld82_w:
+	j	L_ualn_ld198_e
+L_ualn_ld198_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld82_h
+	bnez	t4, L_ualn_ld198_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld82_e
-L_ualn_ld82_h:
+	j	L_ualn_ld198_e
+L_ualn_ld198_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld82_b
+	bnez	t4, L_ualn_ld198_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -70817,8 +82085,8 @@ L_ualn_ld82_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld82_e
-L_ualn_ld82_b:
+	j	L_ualn_ld198_e
+L_ualn_ld198_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -70841,7 +82109,7 @@ L_ualn_ld82_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld82_e:
+L_ualn_ld198_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s2)
 	ld	t3, 8(s2)
@@ -71370,20 +82638,20 @@ L_AES_GCM_aad_update_RISCV64_loop:
 	ld	t0, 0(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_ld83_w
+	bnez	t4, L_ualn_ld199_w
 	ld	t0, 0(s5)
-	j	L_ualn_ld83_e
-L_ualn_ld83_w:
+	j	L_ualn_ld199_e
+L_ualn_ld199_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld83_h
+	bnez	t4, L_ualn_ld199_h
 	lwu	t0, 0(s5)
 	lwu	t4, 4(s5)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld83_e
-L_ualn_ld83_h:
+	j	L_ualn_ld199_e
+L_ualn_ld199_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld83_b
+	bnez	t4, L_ualn_ld199_b
 	lhu	t0, 0(s5)
 	lhu	t4, 2(s5)
 	slli	t4, t4, 16
@@ -71394,8 +82662,8 @@ L_ualn_ld83_h:
 	lhu	t4, 6(s5)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld83_e
-L_ualn_ld83_b:
+	j	L_ualn_ld199_e
+L_ualn_ld199_b:
 	lbu	t0, 0(s5)
 	lbu	t4, 1(s5)
 	slli	t4, t4, 8
@@ -71418,26 +82686,26 @@ L_ualn_ld83_b:
 	lbu	t4, 7(s5)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld83_e:
+L_ualn_ld199_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_ld84_w
+	bnez	t4, L_ualn_ld200_w
 	ld	t1, 8(s5)
-	j	L_ualn_ld84_e
-L_ualn_ld84_w:
+	j	L_ualn_ld200_e
+L_ualn_ld200_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld84_h
+	bnez	t4, L_ualn_ld200_h
 	lwu	t1, 8(s5)
 	lwu	t4, 12(s5)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld84_e
-L_ualn_ld84_h:
+	j	L_ualn_ld200_e
+L_ualn_ld200_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld84_b
+	bnez	t4, L_ualn_ld200_b
 	lhu	t1, 8(s5)
 	lhu	t4, 10(s5)
 	slli	t4, t4, 16
@@ -71448,8 +82716,8 @@ L_ualn_ld84_h:
 	lhu	t4, 14(s5)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld84_e
-L_ualn_ld84_b:
+	j	L_ualn_ld200_e
+L_ualn_ld200_b:
 	lbu	t1, 8(s5)
 	lbu	t4, 9(s5)
 	slli	t4, t4, 8
@@ -71472,7 +82740,7 @@ L_ualn_ld84_b:
 	lbu	t4, 15(s5)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld84_e:
+L_ualn_ld200_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s2)
 	ld	t3, 8(s2)
@@ -73595,20 +84863,20 @@ L_AES_enc_block_21_done:
 	ld	t0, 0(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld85_w
+	bnez	t4, L_ualn_ld201_w
 	ld	t0, 0(s7)
-	j	L_ualn_ld85_e
-L_ualn_ld85_w:
+	j	L_ualn_ld201_e
+L_ualn_ld201_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld85_h
+	bnez	t4, L_ualn_ld201_h
 	lwu	t0, 0(s7)
 	lwu	t4, 4(s7)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld85_e
-L_ualn_ld85_h:
+	j	L_ualn_ld201_e
+L_ualn_ld201_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld85_b
+	bnez	t4, L_ualn_ld201_b
 	lhu	t0, 0(s7)
 	lhu	t4, 2(s7)
 	slli	t4, t4, 16
@@ -73619,8 +84887,8 @@ L_ualn_ld85_h:
 	lhu	t4, 6(s7)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld85_e
-L_ualn_ld85_b:
+	j	L_ualn_ld201_e
+L_ualn_ld201_b:
 	lbu	t0, 0(s7)
 	lbu	t4, 1(s7)
 	slli	t4, t4, 8
@@ -73643,26 +84911,26 @@ L_ualn_ld85_b:
 	lbu	t4, 7(s7)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld85_e:
+L_ualn_ld201_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld86_w
+	bnez	t4, L_ualn_ld202_w
 	ld	t1, 8(s7)
-	j	L_ualn_ld86_e
-L_ualn_ld86_w:
+	j	L_ualn_ld202_e
+L_ualn_ld202_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld86_h
+	bnez	t4, L_ualn_ld202_h
 	lwu	t1, 8(s7)
 	lwu	t4, 12(s7)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld86_e
-L_ualn_ld86_h:
+	j	L_ualn_ld202_e
+L_ualn_ld202_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld86_b
+	bnez	t4, L_ualn_ld202_b
 	lhu	t1, 8(s7)
 	lhu	t4, 10(s7)
 	slli	t4, t4, 16
@@ -73673,8 +84941,8 @@ L_ualn_ld86_h:
 	lhu	t4, 14(s7)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld86_e
-L_ualn_ld86_b:
+	j	L_ualn_ld202_e
+L_ualn_ld202_b:
 	lbu	t1, 8(s7)
 	lbu	t4, 9(s7)
 	slli	t4, t4, 8
@@ -73697,7 +84965,7 @@ L_ualn_ld86_b:
 	lbu	t4, 15(s7)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld86_e:
+L_ualn_ld202_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 16(sp)
 	ld	t3, 24(sp)
@@ -73707,19 +84975,19 @@ L_ualn_ld86_e:
 	sd	t0, 0(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_sd87_w
+	bnez	t4, L_ualn_sd203_w
 	sd	t0, 0(s5)
-	j	L_ualn_sd87_e
-L_ualn_sd87_w:
+	j	L_ualn_sd203_e
+L_ualn_sd203_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd87_h
+	bnez	t4, L_ualn_sd203_h
 	sw	t0, 0(s5)
 	srli	t4, t0, 32
 	sw	t4, 4(s5)
-	j	L_ualn_sd87_e
-L_ualn_sd87_h:
+	j	L_ualn_sd203_e
+L_ualn_sd203_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd87_b
+	bnez	t4, L_ualn_sd203_b
 	sh	t0, 0(s5)
 	srli	t4, t0, 16
 	sh	t4, 2(s5)
@@ -73727,8 +84995,8 @@ L_ualn_sd87_h:
 	sh	t4, 4(s5)
 	srli	t4, t0, 48
 	sh	t4, 6(s5)
-	j	L_ualn_sd87_e
-L_ualn_sd87_b:
+	j	L_ualn_sd203_e
+L_ualn_sd203_b:
 	sb	t0, 0(s5)
 	srli	t4, t0, 8
 	sb	t4, 1(s5)
@@ -73744,25 +85012,25 @@ L_ualn_sd87_b:
 	sb	t4, 6(s5)
 	srli	t4, t0, 56
 	sb	t4, 7(s5)
-L_ualn_sd87_e:
+L_ualn_sd203_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t1, 8(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_sd88_w
+	bnez	t4, L_ualn_sd204_w
 	sd	t1, 8(s5)
-	j	L_ualn_sd88_e
-L_ualn_sd88_w:
+	j	L_ualn_sd204_e
+L_ualn_sd204_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd88_h
+	bnez	t4, L_ualn_sd204_h
 	sw	t1, 8(s5)
 	srli	t4, t1, 32
 	sw	t4, 12(s5)
-	j	L_ualn_sd88_e
-L_ualn_sd88_h:
+	j	L_ualn_sd204_e
+L_ualn_sd204_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd88_b
+	bnez	t4, L_ualn_sd204_b
 	sh	t1, 8(s5)
 	srli	t4, t1, 16
 	sh	t4, 10(s5)
@@ -73770,8 +85038,8 @@ L_ualn_sd88_h:
 	sh	t4, 12(s5)
 	srli	t4, t1, 48
 	sh	t4, 14(s5)
-	j	L_ualn_sd88_e
-L_ualn_sd88_b:
+	j	L_ualn_sd204_e
+L_ualn_sd204_b:
 	sb	t1, 8(s5)
 	srli	t4, t1, 8
 	sb	t4, 9(s5)
@@ -73787,7 +85055,7 @@ L_ualn_sd88_b:
 	sb	t4, 14(s5)
 	srli	t4, t1, 56
 	sb	t4, 15(s5)
-L_ualn_sd88_e:
+L_ualn_sd204_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	ra, 32(sp)
 	ld	s0, 48(sp)
@@ -75423,20 +86691,20 @@ L_AES_enc_block_22_done:
 	ld	t0, 0(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld89_w
+	bnez	t4, L_ualn_ld205_w
 	ld	t0, 0(s7)
-	j	L_ualn_ld89_e
-L_ualn_ld89_w:
+	j	L_ualn_ld205_e
+L_ualn_ld205_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld89_h
+	bnez	t4, L_ualn_ld205_h
 	lwu	t0, 0(s7)
 	lwu	t4, 4(s7)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld89_e
-L_ualn_ld89_h:
+	j	L_ualn_ld205_e
+L_ualn_ld205_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld89_b
+	bnez	t4, L_ualn_ld205_b
 	lhu	t0, 0(s7)
 	lhu	t4, 2(s7)
 	slli	t4, t4, 16
@@ -75447,8 +86715,8 @@ L_ualn_ld89_h:
 	lhu	t4, 6(s7)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld89_e
-L_ualn_ld89_b:
+	j	L_ualn_ld205_e
+L_ualn_ld205_b:
 	lbu	t0, 0(s7)
 	lbu	t4, 1(s7)
 	slli	t4, t4, 8
@@ -75471,26 +86739,26 @@ L_ualn_ld89_b:
 	lbu	t4, 7(s7)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld89_e:
+L_ualn_ld205_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld90_w
+	bnez	t4, L_ualn_ld206_w
 	ld	t1, 8(s7)
-	j	L_ualn_ld90_e
-L_ualn_ld90_w:
+	j	L_ualn_ld206_e
+L_ualn_ld206_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld90_h
+	bnez	t4, L_ualn_ld206_h
 	lwu	t1, 8(s7)
 	lwu	t4, 12(s7)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld90_e
-L_ualn_ld90_h:
+	j	L_ualn_ld206_e
+L_ualn_ld206_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld90_b
+	bnez	t4, L_ualn_ld206_b
 	lhu	t1, 8(s7)
 	lhu	t4, 10(s7)
 	slli	t4, t4, 16
@@ -75501,8 +86769,8 @@ L_ualn_ld90_h:
 	lhu	t4, 14(s7)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld90_e
-L_ualn_ld90_b:
+	j	L_ualn_ld206_e
+L_ualn_ld206_b:
 	lbu	t1, 8(s7)
 	lbu	t4, 9(s7)
 	slli	t4, t4, 8
@@ -75525,7 +86793,7 @@ L_ualn_ld90_b:
 	lbu	t4, 15(s7)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld90_e:
+L_ualn_ld206_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 16(sp)
 	ld	t3, 24(sp)
@@ -75536,19 +86804,19 @@ L_ualn_ld90_e:
 	sd	t0, 0(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_sd91_w
+	bnez	t4, L_ualn_sd207_w
 	sd	t0, 0(s5)
-	j	L_ualn_sd91_e
-L_ualn_sd91_w:
+	j	L_ualn_sd207_e
+L_ualn_sd207_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd91_h
+	bnez	t4, L_ualn_sd207_h
 	sw	t0, 0(s5)
 	srli	t4, t0, 32
 	sw	t4, 4(s5)
-	j	L_ualn_sd91_e
-L_ualn_sd91_h:
+	j	L_ualn_sd207_e
+L_ualn_sd207_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd91_b
+	bnez	t4, L_ualn_sd207_b
 	sh	t0, 0(s5)
 	srli	t4, t0, 16
 	sh	t4, 2(s5)
@@ -75556,8 +86824,8 @@ L_ualn_sd91_h:
 	sh	t4, 4(s5)
 	srli	t4, t0, 48
 	sh	t4, 6(s5)
-	j	L_ualn_sd91_e
-L_ualn_sd91_b:
+	j	L_ualn_sd207_e
+L_ualn_sd207_b:
 	sb	t0, 0(s5)
 	srli	t4, t0, 8
 	sb	t4, 1(s5)
@@ -75573,25 +86841,25 @@ L_ualn_sd91_b:
 	sb	t4, 6(s5)
 	srli	t4, t0, 56
 	sb	t4, 7(s5)
-L_ualn_sd91_e:
+L_ualn_sd207_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t1, 8(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_sd92_w
+	bnez	t4, L_ualn_sd208_w
 	sd	t1, 8(s5)
-	j	L_ualn_sd92_e
-L_ualn_sd92_w:
+	j	L_ualn_sd208_e
+L_ualn_sd208_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd92_h
+	bnez	t4, L_ualn_sd208_h
 	sw	t1, 8(s5)
 	srli	t4, t1, 32
 	sw	t4, 12(s5)
-	j	L_ualn_sd92_e
-L_ualn_sd92_h:
+	j	L_ualn_sd208_e
+L_ualn_sd208_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd92_b
+	bnez	t4, L_ualn_sd208_b
 	sh	t1, 8(s5)
 	srli	t4, t1, 16
 	sh	t4, 10(s5)
@@ -75599,8 +86867,8 @@ L_ualn_sd92_h:
 	sh	t4, 12(s5)
 	srli	t4, t1, 48
 	sh	t4, 14(s5)
-	j	L_ualn_sd92_e
-L_ualn_sd92_b:
+	j	L_ualn_sd208_e
+L_ualn_sd208_b:
 	sb	t1, 8(s5)
 	srli	t4, t1, 8
 	sb	t4, 9(s5)
@@ -75616,7 +86884,7 @@ L_ualn_sd92_b:
 	sb	t4, 14(s5)
 	srli	t4, t1, 56
 	sb	t4, 15(s5)
-L_ualn_sd92_e:
+L_ualn_sd208_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	sd	t0, 0(a1)
 	sd	t1, 8(a1)
@@ -75624,20 +86892,20 @@ L_ualn_sd92_e:
 	ld	t0, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_ld93_w
+	bnez	t4, L_ualn_ld209_w
 	ld	t0, 0(a1)
-	j	L_ualn_ld93_e
-L_ualn_ld93_w:
+	j	L_ualn_ld209_e
+L_ualn_ld209_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld93_h
+	bnez	t4, L_ualn_ld209_h
 	lwu	t0, 0(a1)
 	lwu	t4, 4(a1)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld93_e
-L_ualn_ld93_h:
+	j	L_ualn_ld209_e
+L_ualn_ld209_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld93_b
+	bnez	t4, L_ualn_ld209_b
 	lhu	t0, 0(a1)
 	lhu	t4, 2(a1)
 	slli	t4, t4, 16
@@ -75648,8 +86916,8 @@ L_ualn_ld93_h:
 	lhu	t4, 6(a1)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld93_e
-L_ualn_ld93_b:
+	j	L_ualn_ld209_e
+L_ualn_ld209_b:
 	lbu	t0, 0(a1)
 	lbu	t4, 1(a1)
 	slli	t4, t4, 8
@@ -75672,26 +86940,26 @@ L_ualn_ld93_b:
 	lbu	t4, 7(a1)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld93_e:
+L_ualn_ld209_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_ld94_w
+	bnez	t4, L_ualn_ld210_w
 	ld	t1, 8(a1)
-	j	L_ualn_ld94_e
-L_ualn_ld94_w:
+	j	L_ualn_ld210_e
+L_ualn_ld210_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld94_h
+	bnez	t4, L_ualn_ld210_h
 	lwu	t1, 8(a1)
 	lwu	t4, 12(a1)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld94_e
-L_ualn_ld94_h:
+	j	L_ualn_ld210_e
+L_ualn_ld210_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld94_b
+	bnez	t4, L_ualn_ld210_b
 	lhu	t1, 8(a1)
 	lhu	t4, 10(a1)
 	slli	t4, t4, 16
@@ -75702,8 +86970,8 @@ L_ualn_ld94_h:
 	lhu	t4, 14(a1)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld94_e
-L_ualn_ld94_b:
+	j	L_ualn_ld210_e
+L_ualn_ld210_b:
 	lbu	t1, 8(a1)
 	lbu	t4, 9(a1)
 	slli	t4, t4, 8
@@ -75726,7 +86994,7 @@ L_ualn_ld94_b:
 	lbu	t4, 15(a1)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld94_e:
+L_ualn_ld210_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s2)
 	ld	t3, 8(s2)
@@ -76296,20 +87564,20 @@ AES_GCM_encrypt_final_RISCV64:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld95_w
+	bnez	t4, L_ualn_ld211_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld95_e
-L_ualn_ld95_w:
+	j	L_ualn_ld211_e
+L_ualn_ld211_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld95_h
+	bnez	t4, L_ualn_ld211_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld95_e
-L_ualn_ld95_h:
+	j	L_ualn_ld211_e
+L_ualn_ld211_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld95_b
+	bnez	t4, L_ualn_ld211_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -76320,8 +87588,8 @@ L_ualn_ld95_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld95_e
-L_ualn_ld95_b:
+	j	L_ualn_ld211_e
+L_ualn_ld211_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -76344,26 +87612,26 @@ L_ualn_ld95_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld95_e:
+L_ualn_ld211_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld96_w
+	bnez	t4, L_ualn_ld212_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld96_e
-L_ualn_ld96_w:
+	j	L_ualn_ld212_e
+L_ualn_ld212_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld96_h
+	bnez	t4, L_ualn_ld212_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld96_e
-L_ualn_ld96_h:
+	j	L_ualn_ld212_e
+L_ualn_ld212_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld96_b
+	bnez	t4, L_ualn_ld212_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -76374,8 +87642,8 @@ L_ualn_ld96_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld96_e
-L_ualn_ld96_b:
+	j	L_ualn_ld212_e
+L_ualn_ld212_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -76398,7 +87666,7 @@ L_ualn_ld96_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld96_e:
+L_ualn_ld212_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s2)
 	ld	t3, 8(s2)
@@ -78548,20 +89816,20 @@ L_AES_enc_block_23_done:
 	ld	t0, 0(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld97_w
+	bnez	t4, L_ualn_ld213_w
 	ld	t0, 0(s7)
-	j	L_ualn_ld97_e
-L_ualn_ld97_w:
+	j	L_ualn_ld213_e
+L_ualn_ld213_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld97_h
+	bnez	t4, L_ualn_ld213_h
 	lwu	t0, 0(s7)
 	lwu	t4, 4(s7)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld97_e
-L_ualn_ld97_h:
+	j	L_ualn_ld213_e
+L_ualn_ld213_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld97_b
+	bnez	t4, L_ualn_ld213_b
 	lhu	t0, 0(s7)
 	lhu	t4, 2(s7)
 	slli	t4, t4, 16
@@ -78572,8 +89840,8 @@ L_ualn_ld97_h:
 	lhu	t4, 6(s7)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld97_e
-L_ualn_ld97_b:
+	j	L_ualn_ld213_e
+L_ualn_ld213_b:
 	lbu	t0, 0(s7)
 	lbu	t4, 1(s7)
 	slli	t4, t4, 8
@@ -78596,26 +89864,26 @@ L_ualn_ld97_b:
 	lbu	t4, 7(s7)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld97_e:
+L_ualn_ld213_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(s7)
 #else
 	andi	t4, s7, 7
-	bnez	t4, L_ualn_ld98_w
+	bnez	t4, L_ualn_ld214_w
 	ld	t1, 8(s7)
-	j	L_ualn_ld98_e
-L_ualn_ld98_w:
+	j	L_ualn_ld214_e
+L_ualn_ld214_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld98_h
+	bnez	t4, L_ualn_ld214_h
 	lwu	t1, 8(s7)
 	lwu	t4, 12(s7)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld98_e
-L_ualn_ld98_h:
+	j	L_ualn_ld214_e
+L_ualn_ld214_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld98_b
+	bnez	t4, L_ualn_ld214_b
 	lhu	t1, 8(s7)
 	lhu	t4, 10(s7)
 	slli	t4, t4, 16
@@ -78626,8 +89894,8 @@ L_ualn_ld98_h:
 	lhu	t4, 14(s7)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld98_e
-L_ualn_ld98_b:
+	j	L_ualn_ld214_e
+L_ualn_ld214_b:
 	lbu	t1, 8(s7)
 	lbu	t4, 9(s7)
 	slli	t4, t4, 8
@@ -78650,7 +89918,7 @@ L_ualn_ld98_b:
 	lbu	t4, 15(s7)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld98_e:
+L_ualn_ld214_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 16(sp)
 	ld	t3, 24(sp)
@@ -78663,19 +89931,19 @@ L_ualn_ld98_e:
 	sd	t0, 0(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_sd99_w
+	bnez	t4, L_ualn_sd215_w
 	sd	t0, 0(s5)
-	j	L_ualn_sd99_e
-L_ualn_sd99_w:
+	j	L_ualn_sd215_e
+L_ualn_sd215_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd99_h
+	bnez	t4, L_ualn_sd215_h
 	sw	t0, 0(s5)
 	srli	t4, t0, 32
 	sw	t4, 4(s5)
-	j	L_ualn_sd99_e
-L_ualn_sd99_h:
+	j	L_ualn_sd215_e
+L_ualn_sd215_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd99_b
+	bnez	t4, L_ualn_sd215_b
 	sh	t0, 0(s5)
 	srli	t4, t0, 16
 	sh	t4, 2(s5)
@@ -78683,8 +89951,8 @@ L_ualn_sd99_h:
 	sh	t4, 4(s5)
 	srli	t4, t0, 48
 	sh	t4, 6(s5)
-	j	L_ualn_sd99_e
-L_ualn_sd99_b:
+	j	L_ualn_sd215_e
+L_ualn_sd215_b:
 	sb	t0, 0(s5)
 	srli	t4, t0, 8
 	sb	t4, 1(s5)
@@ -78700,25 +89968,25 @@ L_ualn_sd99_b:
 	sb	t4, 6(s5)
 	srli	t4, t0, 56
 	sb	t4, 7(s5)
-L_ualn_sd99_e:
+L_ualn_sd215_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t1, 8(s5)
 #else
 	andi	t4, s5, 7
-	bnez	t4, L_ualn_sd100_w
+	bnez	t4, L_ualn_sd216_w
 	sd	t1, 8(s5)
-	j	L_ualn_sd100_e
-L_ualn_sd100_w:
+	j	L_ualn_sd216_e
+L_ualn_sd216_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_sd100_h
+	bnez	t4, L_ualn_sd216_h
 	sw	t1, 8(s5)
 	srli	t4, t1, 32
 	sw	t4, 12(s5)
-	j	L_ualn_sd100_e
-L_ualn_sd100_h:
+	j	L_ualn_sd216_e
+L_ualn_sd216_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_sd100_b
+	bnez	t4, L_ualn_sd216_b
 	sh	t1, 8(s5)
 	srli	t4, t1, 16
 	sh	t4, 10(s5)
@@ -78726,8 +89994,8 @@ L_ualn_sd100_h:
 	sh	t4, 12(s5)
 	srli	t4, t1, 48
 	sh	t4, 14(s5)
-	j	L_ualn_sd100_e
-L_ualn_sd100_b:
+	j	L_ualn_sd216_e
+L_ualn_sd216_b:
 	sb	t1, 8(s5)
 	srli	t4, t1, 8
 	sb	t4, 9(s5)
@@ -78743,26 +90011,26 @@ L_ualn_sd100_b:
 	sb	t4, 14(s5)
 	srli	t4, t1, 56
 	sb	t4, 15(s5)
-L_ualn_sd100_e:
+L_ualn_sd216_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t0, 0(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_ld101_w
+	bnez	t4, L_ualn_ld217_w
 	ld	t0, 0(a1)
-	j	L_ualn_ld101_e
-L_ualn_ld101_w:
+	j	L_ualn_ld217_e
+L_ualn_ld217_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld101_h
+	bnez	t4, L_ualn_ld217_h
 	lwu	t0, 0(a1)
 	lwu	t4, 4(a1)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld101_e
-L_ualn_ld101_h:
+	j	L_ualn_ld217_e
+L_ualn_ld217_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld101_b
+	bnez	t4, L_ualn_ld217_b
 	lhu	t0, 0(a1)
 	lhu	t4, 2(a1)
 	slli	t4, t4, 16
@@ -78773,8 +90041,8 @@ L_ualn_ld101_h:
 	lhu	t4, 6(a1)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld101_e
-L_ualn_ld101_b:
+	j	L_ualn_ld217_e
+L_ualn_ld217_b:
 	lbu	t0, 0(a1)
 	lbu	t4, 1(a1)
 	slli	t4, t4, 8
@@ -78797,26 +90065,26 @@ L_ualn_ld101_b:
 	lbu	t4, 7(a1)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld101_e:
+L_ualn_ld217_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a1)
 #else
 	andi	t4, a1, 7
-	bnez	t4, L_ualn_ld102_w
+	bnez	t4, L_ualn_ld218_w
 	ld	t1, 8(a1)
-	j	L_ualn_ld102_e
-L_ualn_ld102_w:
+	j	L_ualn_ld218_e
+L_ualn_ld218_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld102_h
+	bnez	t4, L_ualn_ld218_h
 	lwu	t1, 8(a1)
 	lwu	t4, 12(a1)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld102_e
-L_ualn_ld102_h:
+	j	L_ualn_ld218_e
+L_ualn_ld218_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld102_b
+	bnez	t4, L_ualn_ld218_b
 	lhu	t1, 8(a1)
 	lhu	t4, 10(a1)
 	slli	t4, t4, 16
@@ -78827,8 +90095,8 @@ L_ualn_ld102_h:
 	lhu	t4, 14(a1)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld102_e
-L_ualn_ld102_b:
+	j	L_ualn_ld218_e
+L_ualn_ld218_b:
 	lbu	t1, 8(a1)
 	lbu	t4, 9(a1)
 	slli	t4, t4, 8
@@ -78851,7 +90119,7 @@ L_ualn_ld102_b:
 	lbu	t4, 15(a1)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld102_e:
+L_ualn_ld218_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s2)
 	ld	t3, 8(s2)
@@ -79423,20 +90691,20 @@ AES_GCM_decrypt_final_RISCV64:
 	ld	t0, 0(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld103_w
+	bnez	t4, L_ualn_ld219_w
 	ld	t0, 0(a0)
-	j	L_ualn_ld103_e
-L_ualn_ld103_w:
+	j	L_ualn_ld219_e
+L_ualn_ld219_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld103_h
+	bnez	t4, L_ualn_ld219_h
 	lwu	t0, 0(a0)
 	lwu	t4, 4(a0)
 	slli	t4, t4, 32
 	or	t0, t0, t4
-	j	L_ualn_ld103_e
-L_ualn_ld103_h:
+	j	L_ualn_ld219_e
+L_ualn_ld219_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld103_b
+	bnez	t4, L_ualn_ld219_b
 	lhu	t0, 0(a0)
 	lhu	t4, 2(a0)
 	slli	t4, t4, 16
@@ -79447,8 +90715,8 @@ L_ualn_ld103_h:
 	lhu	t4, 6(a0)
 	slli	t4, t4, 48
 	or	t0, t0, t4
-	j	L_ualn_ld103_e
-L_ualn_ld103_b:
+	j	L_ualn_ld219_e
+L_ualn_ld219_b:
 	lbu	t0, 0(a0)
 	lbu	t4, 1(a0)
 	slli	t4, t4, 8
@@ -79471,26 +90739,26 @@ L_ualn_ld103_b:
 	lbu	t4, 7(a0)
 	slli	t4, t4, 56
 	or	t0, t0, t4
-L_ualn_ld103_e:
+L_ualn_ld219_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 8(a0)
 #else
 	andi	t4, a0, 7
-	bnez	t4, L_ualn_ld104_w
+	bnez	t4, L_ualn_ld220_w
 	ld	t1, 8(a0)
-	j	L_ualn_ld104_e
-L_ualn_ld104_w:
+	j	L_ualn_ld220_e
+L_ualn_ld220_w:
 	andi	t4, t4, 3
-	bnez	t4, L_ualn_ld104_h
+	bnez	t4, L_ualn_ld220_h
 	lwu	t1, 8(a0)
 	lwu	t4, 12(a0)
 	slli	t4, t4, 32
 	or	t1, t1, t4
-	j	L_ualn_ld104_e
-L_ualn_ld104_h:
+	j	L_ualn_ld220_e
+L_ualn_ld220_h:
 	andi	t4, t4, 1
-	bnez	t4, L_ualn_ld104_b
+	bnez	t4, L_ualn_ld220_b
 	lhu	t1, 8(a0)
 	lhu	t4, 10(a0)
 	slli	t4, t4, 16
@@ -79501,8 +90769,8 @@ L_ualn_ld104_h:
 	lhu	t4, 14(a0)
 	slli	t4, t4, 48
 	or	t1, t1, t4
-	j	L_ualn_ld104_e
-L_ualn_ld104_b:
+	j	L_ualn_ld220_e
+L_ualn_ld220_b:
 	lbu	t1, 8(a0)
 	lbu	t4, 9(a0)
 	slli	t4, t4, 8
@@ -79525,7 +90793,7 @@ L_ualn_ld104_b:
 	lbu	t4, 15(a0)
 	slli	t4, t4, 56
 	or	t1, t1, t4
-L_ualn_ld104_e:
+L_ualn_ld220_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	ld	t2, 0(s2)
 	ld	t3, 8(s2)
