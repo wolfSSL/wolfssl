@@ -2382,7 +2382,8 @@ int Dtls13HandshakeSend(WOLFSSL* ssl, byte* message, word16 outputSize,
     }
 
     maxFrag = wolfssl_local_GetMaxPlaintextSize(ssl);
-    maxLen = length;
+    maxLen = length - Dtls13GetRlHeaderLength(ssl,
+        Dtls13TypeIsEncrypted(handshakeType));
 
     if (handshakeType == key_update) {
         ssl->dtls13WaitKeyUpdateAck = 1;
@@ -2400,7 +2401,7 @@ int Dtls13HandshakeSend(WOLFSSL* ssl, byte* message, word16 outputSize,
 #endif /* HAVE_WRITE_DUP */
     }
 
-    if (maxLen < maxFrag) {
+    if (maxLen <= maxFrag) {
         ret = Dtls13SendOneFragmentRtx(ssl, handshakeType, outputSize, message,
             length, hashOutput);
         if (ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE))

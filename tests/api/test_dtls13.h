@@ -39,6 +39,7 @@ int test_dtls13_no_cookie_handoff(void);
 int test_dtls13_sctp_cookie_policy(void);
 int test_dtls13_allow_ch_frag_api(void);
 int test_dtls13_send_ch1_fragmented(void);
+int test_dtls13_send_ch1_mtu_boundary(void);
 int test_dtls13_frag_ch1_reassemble(void);
 int test_dtls13_frag_ch2_cookie_not_first(void);
 int test_dtls13_frag_ch2_cookie_frag_last(void);
@@ -170,6 +171,7 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_sctp_cookie_policy),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_allow_ch_frag_api),    \
     TEST_DECL_GROUP("dtls13", test_dtls13_send_ch1_fragmented),                \
+    TEST_DECL_GROUP("dtls13", test_dtls13_send_ch1_mtu_boundary),              \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_ch1_reassemble),                \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_ch2_cookie_not_first),          \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_ch2_cookie_frag_last),          \

@@ -5452,7 +5452,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #ifdef WOLFSSL_DTLS_CH_FRAG
         /* A first CH that may not be fragmented goes out with an empty key
          * share instead */
-        if (ssl->options.dtls && args->sendSz > maxFrag &&
+        if (ssl->options.dtls &&
+                (int)args->length + DTLS_HANDSHAKE_HEADER_SZ > maxFrag &&
                 !ssl->options.dtls13SendCh1Frag &&
                 ssl->options.serverState !=
                     SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
@@ -5467,7 +5468,7 @@ int SendTls13ClientHello(WOLFSSL* ssl)
                 return ret;
             args->sendSz = (int)(args->length +
                     DTLS_HANDSHAKE_HEADER_SZ + DTLS_RECORD_HEADER_SZ);
-            if (args->sendSz > maxFrag) {
+            if ((int)args->length + DTLS_HANDSHAKE_HEADER_SZ > maxFrag) {
                 WOLFSSL_MSG("Can't fit first CH in one fragment.");
                 return BUFFER_ERROR;
             }

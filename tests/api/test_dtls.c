@@ -3689,7 +3689,7 @@ int test_dtls_memio_wolfio_stateless(void)
         WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
         WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
         struct test_memio_ctx test_ctx;
-        char chBuf[1000];
+        char chBuf[MAX_MTU];
         int chSz = sizeof(chBuf);
 
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
