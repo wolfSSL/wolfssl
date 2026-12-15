@@ -2526,9 +2526,9 @@ int test_wc_ParseCert_RsaPssSubjectKey(void)
     ExpectIntEQ((int)dCert.keyPssSaltLen, 32);
     wc_FreeDecodedCert(&dCert);
 
-#ifdef WOLFSSL_CERT_REQ
-    /* Case 3: CSR with SHA-384 PSS subject key self-signed with SHA-256 PSS
-     * must be rejected during CSR verification. */
+#if defined(WOLFSSL_CERT_REQ) && defined(WOLFSSL_SHA384)
+    /* Case 3: CSR self-signature PSS constraint checks (MC/DC independence:
+     * matching baseline + hash-only, MGF-only, and salt-only mismatches). */
     {
         static const byte csrVerName[] = {
             0x02, 0x01, 0x00,
@@ -2540,9 +2540,45 @@ int test_wc_ParseCert_RsaPssSubjectKey(void)
         static const byte dummySig[] = {
             0x03, 0x05, 0x00, 0x01, 0x02, 0x03, 0x04
         };
-        byte spki384[256], criBody[320], criSeq[330], sigAlgPss256[90];
+        /* Hash-only mismatch: SHA-256 / MGF1-SHA384 / saltLen=48 */
+        static const byte pssHashMismatch[] = {
+            0x30, 0x34,
+            0xa0, 0x0f, 0x30, 0x0d, 0x06, 0x09,
+                0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00,
+            0xa1, 0x1c, 0x30, 0x1a, 0x06, 0x09,
+                0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08,
+                0x30, 0x0d, 0x06, 0x09,
+                0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00,
+            0xa2, 0x03, 0x02, 0x01, 0x30
+        };
+        /* MGF-only mismatch: SHA-384 / MGF1-SHA256 / saltLen=48 */
+        static const byte pssMgfMismatch[] = {
+            0x30, 0x34,
+            0xa0, 0x0f, 0x30, 0x0d, 0x06, 0x09,
+                0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00,
+            0xa1, 0x1c, 0x30, 0x1a, 0x06, 0x09,
+                0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08,
+                0x30, 0x0d, 0x06, 0x09,
+                0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00,
+            0xa2, 0x03, 0x02, 0x01, 0x30
+        };
+        /* Salt-only mismatch: SHA-384 / MGF1-SHA384 / saltLen=32 */
+        static const byte pssSaltMismatch[] = {
+            0x30, 0x34,
+            0xa0, 0x0f, 0x30, 0x0d, 0x06, 0x09,
+                0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00,
+            0xa1, 0x1c, 0x30, 0x1a, 0x06, 0x09,
+                0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08,
+                0x30, 0x0d, 0x06, 0x09,
+                0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00,
+            0xa2, 0x03, 0x02, 0x01, 0x20
+        };
+        const byte* csrSigCases[] = {
+            pssSha384, pssHashMismatch, pssMgfMismatch, pssSaltMismatch
+        };
+        byte spki384[256], criBody[320], criSeq[330], sigAlgPss[90];
         byte csrBody[512], csrDer[520];
-        word32 spki384Sz, criSz, sigAlgPss256Sz, cIdx = 0, csrSz;
+        word32 spki384Sz, criSz, i;
 
         spki384Sz = test_pss_build_spki(spki384, pssSha384,
             (word32)sizeof(pssSha384));
@@ -2554,24 +2590,38 @@ int test_wc_ParseCert_RsaPssSubjectKey(void)
             criBody, (word32)sizeof(csrVerName) + spki384Sz +
             (word32)sizeof(csrAttrs));
 
-        XMEMCPY(sigAlgPssBody, oidRsaPss, sizeof(oidRsaPss));
-        XMEMCPY(sigAlgPssBody + sizeof(oidRsaPss), pssSha256, sizeof(pssSha256));
-        sigAlgPss256Sz = test_pss_der_tlv(sigAlgPss256,
-            ASN_SEQUENCE | ASN_CONSTRUCTED, sigAlgPssBody,
-            (word32)(sizeof(oidRsaPss) + sizeof(pssSha256)));
+        for (i = 0; i < (word32)(sizeof(csrSigCases) / sizeof(csrSigCases[0]));
+             i++) {
+            word32 sigAlgPssSz, cIdx = 0, csrSz;
+            int parseRet;
 
-        XMEMCPY(csrBody + cIdx, criSeq, criSz); cIdx += criSz;
-        XMEMCPY(csrBody + cIdx, sigAlgPss256, sigAlgPss256Sz);
-        cIdx += sigAlgPss256Sz;
-        XMEMCPY(csrBody + cIdx, dummySig, sizeof(dummySig));
-        cIdx += (word32)sizeof(dummySig);
-        csrSz = test_pss_der_tlv(csrDer, ASN_SEQUENCE | ASN_CONSTRUCTED,
-            csrBody, cIdx);
+            XMEMCPY(sigAlgPssBody, oidRsaPss, sizeof(oidRsaPss));
+            XMEMCPY(sigAlgPssBody + sizeof(oidRsaPss), csrSigCases[i],
+                sizeof(pssSha384));
+            sigAlgPssSz = test_pss_der_tlv(sigAlgPss,
+                ASN_SEQUENCE | ASN_CONSTRUCTED, sigAlgPssBody,
+                (word32)(sizeof(oidRsaPss) + sizeof(pssSha384)));
 
-        wc_InitDecodedCert(&dCert, csrDer, csrSz, NULL);
-        ExpectIntEQ(wc_ParseCert(&dCert, CERTREQ_TYPE, VERIFY, NULL),
-            WC_NO_ERR_TRACE(ASN_PARSE_E));
-        wc_FreeDecodedCert(&dCert);
+            XMEMCPY(csrBody + cIdx, criSeq, criSz); cIdx += criSz;
+            XMEMCPY(csrBody + cIdx, sigAlgPss, sigAlgPssSz);
+            cIdx += sigAlgPssSz;
+            XMEMCPY(csrBody + cIdx, dummySig, sizeof(dummySig));
+            cIdx += (word32)sizeof(dummySig);
+            csrSz = test_pss_der_tlv(csrDer, ASN_SEQUENCE | ASN_CONSTRUCTED,
+                csrBody, cIdx);
+
+            wc_InitDecodedCert(&dCert, csrDer, csrSz, NULL);
+            parseRet = wc_ParseCert(&dCert, CERTREQ_TYPE, VERIFY, NULL);
+            if (i == 0) {
+                /* Matching baseline passes PSS param check and fails only on
+                 * the dummy signature bytes inside ConfirmSignature(). */
+                ExpectIntNE(parseRet, WC_NO_ERR_TRACE(ASN_PARSE_E));
+            }
+            else {
+                ExpectIntEQ(parseRet, WC_NO_ERR_TRACE(ASN_PARSE_E));
+            }
+            wc_FreeDecodedCert(&dCert);
+        }
     }
 #endif
 #endif
