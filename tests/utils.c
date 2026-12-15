@@ -934,13 +934,15 @@ int test_async_read_retry(WOLFSSL* ssl, char* buf, int sz)
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
 #ifdef WOLFSSL_SESSION_EXPORT
-/* Relabel a session export as version 6 and drop fatalAlert, the options byte
- * ahead of the two connection version bytes that version 6 does not have. */
+/* Relabel a session export as version 6 and drop the options bytes that
+ * version 6 does not have: fatalAlert and the three record_size_limit fields,
+ * just ahead of the two connection version bytes. */
 void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
 {
     const unsigned int totalLenAt = WOLFSSL_EXPORT_LEN;
     const unsigned int optLenAt = 2 * WOLFSSL_EXPORT_LEN;
     const unsigned int optAt = 3 * WOLFSSL_EXPORT_LEN;
+    const unsigned int dropSz = 1 + 3 * OPAQUE16_LEN;
     unsigned int totalLen;
     unsigned int optSz;
     unsigned int at;
@@ -948,12 +950,12 @@ void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
     totalLen = ((unsigned int)session[totalLenAt] << 8) |
         session[totalLenAt + 1];
     optSz = ((unsigned int)session[optLenAt] << 8) | session[optLenAt + 1];
-    at = optAt + optSz - 3;
+    at = optAt + optSz - 2 - dropSz;
 
-    XMEMMOVE(session + at, session + at + 1, *sessionSz - at - 1);
-    *sessionSz -= 1;
-    totalLen -= 1;
-    optSz -= 1;
+    XMEMMOVE(session + at, session + at + dropSz, *sessionSz - at - dropSz);
+    *sessionSz -= dropSz;
+    totalLen -= dropSz;
+    optSz -= dropSz;
     session[1] = (byte)((session[1] & 0xF0) | WOLFSSL_EXPORT_VERSION_6);
     session[totalLenAt] = (byte)(totalLen >> 8);
     session[totalLenAt + 1] = (byte)totalLen;

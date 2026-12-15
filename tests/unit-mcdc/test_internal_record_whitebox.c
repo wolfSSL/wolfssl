@@ -59,6 +59,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "mcdc_fault_alloc.h"
+
 #if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS)
 
 static int g_calls;
@@ -273,6 +275,131 @@ static int wb_input_buffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
 done:
     if (input->dynamicFlag)
         ShrinkInputBuffer(ssl, FORCED_FREE);
+    return failed;
+}
+
+/* SendHandshakeMsgSplit: every caller passes an object and a message, and over
+ * DTLS 1.2 no handshake message with encryption on comes near the peer's
+ * record_size_limit from tests/api. The TLS rows count allocations: the
+ * records are queued after one output buffer grow, and each allocation can
+ * fail. */
+static int wb_split_rows(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static byte msg[DTLS_RECORD_HEADER_SZ + 2000];
+    int failed = 0;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    if (SendHandshakeMsgSplit(NULL, msg, sizeof(msg), client_hello, "wb",
+            1) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        failed = 1;
+    if (SendHandshakeMsgSplit(ssl, NULL, sizeof(msg), client_hello, "wb",
+            1) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        failed = 1;
+    /* Both present: refused only for being shorter than the headers. */
+    if (SendHandshakeMsgSplit(ssl, msg, 1, client_hello, "wb", 1) !=
+            WC_NO_ERR_TRACE(BUFFER_E))
+        failed = 1;
+
+#if defined(WOLFSSL_DTLS) && defined(HAVE_RECORD_SIZE_LIMIT)
+    {
+        /* The message is over the MTU in every row, so the limit decides.
+         * Baseline: a limit below the message, encryption on: refused. */
+        static const struct {
+            word16 limit;
+            byte   encrypt;
+            int    expect;
+            const char* name;
+        } rows[] = {
+            { 1000, 1, WC_NO_ERR_TRACE(DTLS_SIZE_ERROR), "over the limit" },
+            {    0, 1, 0,               "no limit" },
+            { 1000, 0, 0,               "not encrypted" },
+            { 4000, 1, 0,               "under the limit" },
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            int ret;
+
+            XMEMSET(ssl, 0, sizeof(*ssl));
+            ssl->ctx = ctx;
+            ssl->options.dtls = 1;
+            ssl->version.major = DTLS_MAJOR;
+            ssl->version.minor = DTLSv1_2_MINOR;
+        #ifdef WOLFSSL_DTLS_MTU
+            ssl->dtlsMtuSz = MAX_MTU;
+        #endif
+            ssl->peerRecordSizeLimit = rows[i].limit;
+            ssl->keys.encryptionOn = rows[i].encrypt;
+            ssl->encrypt.setup = rows[i].encrypt;
+            ret = SendHandshakeMsgSplit(ssl, msg, sizeof(msg), client_hello,
+                "wb", 1);
+            if (ret != rows[i].expect) {
+                printf("internal record white-box: split %s: %d\n",
+                    rows[i].name, ret);
+                failed = 1;
+            }
+        }
+    }
+#endif
+#if defined(HAVE_MAX_FRAGMENT) && !defined(MCDC_FA_UNAVAILABLE) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
+    {
+        /* A 2000 byte body plus handshake header, 512 bytes a record: four
+         * records, each with a record header. Allocation 1 is the copy and 2
+         * the output buffer. */
+        static const struct {
+            int failAt;
+            int expect;
+            const char* name;
+        } rows[] = {
+            { 1000, 1,                          "queued" },
+            {    1, WC_NO_ERR_TRACE(MEMORY_E),  "copy fails" },
+            {    2, WC_NO_ERR_TRACE(MEMORY_E),  "grow fails" },
+        };
+        static byte tlsMsg[RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + 2000];
+        size_t i;
+
+        mcdc_fa_install();
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            unsigned long allocs;
+            int ret;
+
+            XMEMSET(ssl, 0, sizeof(*ssl));
+            ssl->ctx = ctx;
+            ssl->version.major = SSLv3_MAJOR;
+            ssl->version.minor = TLSv1_2_MINOR;
+            ssl->max_fragment = 512;
+            ssl->buffers.outputBuffer.buffer =
+                ssl->buffers.outputBuffer.staticBuffer;
+            ssl->buffers.outputBuffer.bufferSize = STATIC_BUFFER_LEN;
+            if (rows[i].failAt == 1000)
+                mcdc_fa_arm(rows[i].failAt);
+            else
+                mcdc_fa_arm_only(rows[i].failAt);
+            ret = SendHandshakeMsgSplit(ssl, tlsMsg, sizeof(tlsMsg),
+                certificate_request, "wb", 0);
+            allocs = mcdc_fa_count;
+            mcdc_fa_disarm();
+            if (ret != rows[i].expect) {
+                printf("internal record white-box: split %s: %d\n",
+                    rows[i].name, ret);
+                failed = 1;
+            }
+            if ((ret == 1) && ((allocs != 2) ||
+                    (ssl->buffers.outputBuffer.length !=
+                     HANDSHAKE_HEADER_SZ + 2000 + 4 * RECORD_HEADER_SZ))) {
+                printf("internal record white-box: split %s: %lu allocations,"
+                    " %u bytes queued\n", rows[i].name, allocs,
+                    ssl->buffers.outputBuffer.length);
+                failed = 1;
+            }
+            ShrinkOutputBuffer(ssl);
+        }
+        mcdc_fa_restore();
+    }
+#endif
+    XMEMSET(ssl, 0, sizeof(*ssl));
     return failed;
 }
 
@@ -1104,6 +1231,10 @@ int main(void)
     }
     if (wb_input_buffer(ctx, ssl)) {
         puts("internal record white-box: unexpected input buffer result");
+        failed = 1;
+    }
+    if (wb_split_rows(ctx, ssl)) {
+        puts("internal record white-box: unexpected handshake split result");
         failed = 1;
     }
 #endif
