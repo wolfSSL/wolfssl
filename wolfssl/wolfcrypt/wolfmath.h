@@ -101,7 +101,7 @@ MP_API mp_digit mp_get_digit(const mp_int* a, int n);
 MP_API int mp_get_rand_digit(WC_RNG* rng, mp_digit* d);
 /* Fill memory with random bits, e.g. the digits of an mp_int. sz is in bytes,
  * i.e. in units of sizeof(). */
-#if CHAR_BIT == 8
+#ifndef WOLFSSL_WIDE_BYTE
     /* A byte is an octet, so the random octets fill the memory directly. A
      * macro rather than a function, so that the call is to
      * wc_RNG_GenerateBlock() itself, e.g. for tests that interpose it. */

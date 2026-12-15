@@ -345,9 +345,6 @@ extern "C" {
  * digit being used, e.g. when filling digits with random data. Where a char is
  * wider than 8 bits (e.g. TI C28x) there is no 8-bit type, so SP_WORD_SIZE 8
  * is not supported. */
-#if (SP_WORD_SIZE == 8) && (SP_UCHAR_BITS != 8)
-    #error SP_WORD_SIZE 8 is not supported where a char is wider than 8 bits
-#endif
 wc_static_assert(sizeof(sp_int_digit) * CHAR_BIT == SP_WORD_SIZE);
 
 /* SP_WORD_SIZEOF: deprecated, same as SP_WORD_OCTETS. Kept mainly for FIPS
