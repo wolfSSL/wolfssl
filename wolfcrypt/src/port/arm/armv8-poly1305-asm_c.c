@@ -50,10 +50,12 @@ void poly1305_arm64_block_16(Poly1305* ctx, const byte* m)
         /* h: Base26 -> Base 64 */
         "add	x2, x2, x3, lsl 26\n\t"
         "lsr	x3, x4, #12\n\t"
-        "add	x2, x2, x4, lsl 52\n\t"
+        "adds	x2, x2, x4, lsl 52\n\t"
         "add	x3, x3, x11, lsl 14\n\t"
         "lsr	x4, x12, #24\n\t"
         "add	x3, x3, x12, lsl 40\n\t"
+        "adcs	x3, x3, xzr\n\t"
+        "adc	x4, x4, xzr\n\t"
         /* Add m and !finished at bit 128 */
         "adds	x2, x2, x14\n\t"
         "adcs	x3, x3, x15\n\t"
@@ -348,10 +350,12 @@ void poly1305_arm64_blocks(Poly1305* ctx, const unsigned char* m, size_t bytes)
         /* Base26 -> Base 64 */
         "add	x3, x3, x4, lsl 26\n\t"
         "lsr	x4, x5, #12\n\t"
-        "add	x3, x3, x5, lsl 52\n\t"
+        "adds	x3, x3, x5, lsl 52\n\t"
         "add	x4, x4, x6, lsl 14\n\t"
         "lsr	x5, x7, #24\n\t"
         "add	x4, x4, x7, lsl 40\n\t"
+        "adcs	x4, x4, xzr\n\t"
+        "adc	x5, x5, xzr\n\t"
         "\n"
     "L_poly1305_arm64_blocks_loop_%=:\n\t"
         /* Load m */
@@ -621,10 +625,12 @@ void poly1305_final(Poly1305* ctx, byte* mac)
         "ldr	w6, [%x[ctx], #112]\n\t"
         "add	x2, x2, x3, lsl 26\n\t"
         "lsr	x3, x4, #12\n\t"
-        "add	x2, x2, x4, lsl 52\n\t"
+        "adds	x2, x2, x4, lsl 52\n\t"
         "add	x3, x3, x5, lsl 14\n\t"
         "lsr	x4, x6, #24\n\t"
         "add	x3, x3, x6, lsl 40\n\t"
+        "adcs	x3, x3, xzr\n\t"
+        "adc	x4, x4, xzr\n\t"
         /* Add 5 to h. */
         "adds	x5, x2, #5\n\t"
         "adcs	x6, x3, xzr\n\t"

@@ -10138,11 +10138,11 @@ L_chacha20_poly1305_small_enc_xbyte:
 L_chacha20_poly1305_small_enc_xdone:
         mov	r12, rdx
         mov	rax, 1152921487695413247
-        mov	r8, 1152921487695413244
+        mov	rdx, 1152921487695413244
         mov	r13, QWORD PTR [rsp]
         and	r13, rax
         mov	r14, QWORD PTR [rsp+8]
-        and	r14, r8
+        and	r14, rdx
         mov	rax, QWORD PTR [rsp+16]
         mov	QWORD PTR [r12+48], rax
         mov	rax, QWORD PTR [rsp+24]
@@ -10153,27 +10153,27 @@ L_chacha20_poly1305_small_enc_xdone:
         mov	QWORD PTR [r12+360], r13
         mov	QWORD PTR [r12+416], r14
         mov	r9, r13
-        mov	rdx, r14
+        mov	r8, r14
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+368], r9
-        mov	QWORD PTR [r12+424], rdx
+        mov	QWORD PTR [r12+424], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+376], r9
-        mov	QWORD PTR [r12+432], rdx
+        mov	QWORD PTR [r12+432], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+384], r9
-        mov	QWORD PTR [r12+440], rdx
+        mov	QWORD PTR [r12+440], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+392], r9
-        mov	QWORD PTR [r12+448], rdx
+        mov	QWORD PTR [r12+448], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+400], r9
-        mov	QWORD PTR [r12+456], rdx
+        mov	QWORD PTR [r12+456], r8
         xor	r15, r15
         xor	rdi, rdi
         xor	rsi, rsi
@@ -10183,27 +10183,27 @@ L_c20p1305_small_aad_full:
         cmp	rbp, 16
         jl	L_c20p1305_small_aad_part
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10211,13 +10211,13 @@ L_c20p1305_small_aad_full:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
         add	rbx, 16
         sub	rbp, 16
@@ -10257,27 +10257,27 @@ L_c20p1305_small_aad_cbyl:
 L_c20p1305_small_aad_cpyd:
         lea	rbx, QWORD PTR [rsp+96]
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10285,13 +10285,13 @@ L_c20p1305_small_aad_cpyd:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
 L_c20p1305_small_aad_done:
         mov	rbx, QWORD PTR [rsp+136]
@@ -10300,27 +10300,27 @@ L_c20p1305_small_ct_full:
         cmp	rbp, 16
         jl	L_c20p1305_small_ct_part
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10328,13 +10328,13 @@ L_c20p1305_small_ct_full:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
         add	rbx, 16
         sub	rbp, 16
@@ -10374,27 +10374,27 @@ L_c20p1305_small_ct_cbyl:
 L_c20p1305_small_ct_cpyd:
         lea	rbx, QWORD PTR [rsp+96]
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10402,13 +10402,13 @@ L_c20p1305_small_ct_cpyd:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
 L_c20p1305_small_ct_done:
         mov	rax, QWORD PTR [rsp+128]
@@ -10417,27 +10417,27 @@ L_c20p1305_small_ct_done:
         mov	QWORD PTR [rsp+120], rax
         lea	rbx, QWORD PTR [rsp+112]
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10445,13 +10445,13 @@ L_c20p1305_small_ct_done:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
         mov	rbx, QWORD PTR [rsp+152]
         mov	r9, rsi
@@ -10462,14 +10462,14 @@ L_c20p1305_small_ct_done:
         adc	rdi, 0
         adc	rsi, 0
         mov	r9, r15
-        mov	rdx, rdi
+        mov	r8, rdi
         mov	rcx, rsi
         add	r9, 5
-        adc	rdx, 0
+        adc	r8, 0
         adc	rcx, 0
         cmp	rcx, 4
         cmove	r15, r9
-        cmove	rdi, rdx
+        cmove	rdi, r8
         add	r15, QWORD PTR [r12+48]
         adc	rdi, QWORD PTR [r12+56]
         mov	QWORD PTR [rbx], r15
@@ -10606,11 +10606,11 @@ L_c20p1305_small_dec_crypt2_start:
         vmovdqu	OWORD PTR [rsp+64], xmm6
         vmovdqu	OWORD PTR [rsp+80], xmm7
         mov	rax, 1152921487695413247
-        mov	r8, 1152921487695413244
+        mov	rdx, 1152921487695413244
         mov	r13, QWORD PTR [rsp]
         and	r13, rax
         mov	r14, QWORD PTR [rsp+8]
-        and	r14, r8
+        and	r14, rdx
         mov	rax, QWORD PTR [rsp+16]
         mov	QWORD PTR [r12+48], rax
         mov	rax, QWORD PTR [rsp+24]
@@ -10621,27 +10621,27 @@ L_c20p1305_small_dec_crypt2_start:
         mov	QWORD PTR [r12+360], r13
         mov	QWORD PTR [r12+416], r14
         mov	r9, r13
-        mov	rdx, r14
+        mov	r8, r14
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+368], r9
-        mov	QWORD PTR [r12+424], rdx
+        mov	QWORD PTR [r12+424], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+376], r9
-        mov	QWORD PTR [r12+432], rdx
+        mov	QWORD PTR [r12+432], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+384], r9
-        mov	QWORD PTR [r12+440], rdx
+        mov	QWORD PTR [r12+440], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+392], r9
-        mov	QWORD PTR [r12+448], rdx
+        mov	QWORD PTR [r12+448], r8
         add	r9, r13
-        add	rdx, r14
+        add	r8, r14
         mov	QWORD PTR [r12+400], r9
-        mov	QWORD PTR [r12+456], rdx
+        mov	QWORD PTR [r12+456], r8
         xor	r15, r15
         xor	rdi, rdi
         xor	rsi, rsi
@@ -10651,27 +10651,27 @@ L_c20p1305_small_dec_aad_full:
         cmp	rbp, 16
         jl	L_c20p1305_small_dec_aad_part
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10679,13 +10679,13 @@ L_c20p1305_small_dec_aad_full:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
         add	rbx, 16
         sub	rbp, 16
@@ -10725,27 +10725,27 @@ L_c20p1305_small_dec_aad_cbyl:
 L_c20p1305_small_dec_aad_cpyd:
         lea	rbx, QWORD PTR [rsp+96]
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10753,13 +10753,13 @@ L_c20p1305_small_dec_aad_cpyd:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
 L_c20p1305_small_dec_aad_done:
         mov	rbx, QWORD PTR [rsp+152]
@@ -10768,27 +10768,27 @@ L_c20p1305_small_dec_ct_full:
         cmp	rbp, 16
         jl	L_c20p1305_small_dec_ct_part
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10796,13 +10796,13 @@ L_c20p1305_small_dec_ct_full:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
         add	rbx, 16
         sub	rbp, 16
@@ -10842,27 +10842,27 @@ L_c20p1305_small_dec_ct_cbyl:
 L_c20p1305_small_dec_ct_cpyd:
         lea	rbx, QWORD PTR [rsp+96]
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10870,13 +10870,13 @@ L_c20p1305_small_dec_ct_cpyd:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
 L_c20p1305_small_dec_ct_done:
         mov	rax, QWORD PTR [rsp+128]
@@ -10885,27 +10885,27 @@ L_c20p1305_small_dec_ct_done:
         mov	QWORD PTR [rsp+120], rax
         lea	rbx, QWORD PTR [rsp+112]
         mov	r9, QWORD PTR [rbx]
-        mov	rdx, QWORD PTR [rbx+8]
+        mov	r8, QWORD PTR [rbx+8]
         add	r15, r9
-        adc	rdi, rdx
+        adc	rdi, r8
         mov	rax, r14
         adc	rsi, 1
         mul	r15
-        mov	rdx, rax
-        mov	rcx, r8
+        mov	r8, rax
+        mov	rcx, rdx
         mov	rax, r13
         mul	rdi
-        add	rdx, rax
+        add	r8, rax
         mov	rax, r13
-        adc	rcx, r8
+        adc	rcx, rdx
         mul	r15
         mov	r9, rax
-        mov	r11, r8
+        mov	r11, rdx
         mov	rax, r14
         mul	rdi
         add	rcx, QWORD PTR [r12+8*rsi+352]
-        mov	r10, r8
-        add	rdx, r11
+        mov	r10, rdx
+        add	r8, r11
         adc	rcx, rax
         adc	r10, QWORD PTR [r12+8*rsi+408]
         mov	rsi, rcx
@@ -10913,25 +10913,25 @@ L_c20p1305_small_dec_ct_done:
         and	rsi, 3
         add	r9, rcx
         mov	r15, rcx
-        adc	rdx, r10
+        adc	r8, r10
         adc	rsi, 0
         shrd	r15, r10, 2
         shr	r10, 2
         add	r15, r9
-        adc	rdx, r10
-        mov	rdi, rdx
+        adc	r8, r10
+        mov	rdi, r8
         adc	rsi, 0
-        mov	r8, QWORD PTR [rsp+152]
+        mov	rdx, QWORD PTR [rsp+152]
         mov	r9, QWORD PTR [rsp+160]
         mov	rbp, QWORD PTR [rsp+136]
         lea	rbx, QWORD PTR [rsp+32]
 L_chacha20_poly1305_small_dec_x16:
         cmp	rbp, 16
         jl	L_chacha20_poly1305_small_dec_xtail
-        vmovdqu	xmm8, OWORD PTR [r8]
+        vmovdqu	xmm8, OWORD PTR [rdx]
         vpxor	xmm8, xmm8, [rbx]
         vmovdqu	OWORD PTR [r9], xmm8
-        add	r8, 16
+        add	rdx, 16
         add	r9, 16
         add	rbx, 16
         sub	rbp, 16
@@ -10943,7 +10943,7 @@ L_chacha20_poly1305_small_dec_xtail:
 L_chacha20_poly1305_small_dec_xbyte:
         cmp	rcx, rbp
         jge	L_chacha20_poly1305_small_dec_xdone
-        movzx	eax, BYTE PTR [r8+rcx]
+        movzx	eax, BYTE PTR [rdx+rcx]
         xor	al, BYTE PTR [rbx+rcx]
         mov	BYTE PTR [r9+rcx], al
         inc	rcx
@@ -10966,14 +10966,14 @@ L_chacha20_poly1305_small_dec_xdone:
         adc	rdi, 0
         adc	rsi, 0
         mov	r9, r15
-        mov	rdx, rdi
+        mov	r8, rdi
         mov	rcx, rsi
         add	r9, 5
-        adc	rdx, 0
+        adc	r8, 0
         adc	rcx, 0
         cmp	rcx, 4
         cmove	r15, r9
-        cmove	rdi, rdx
+        cmove	rdi, r8
         add	r15, QWORD PTR [r12+48]
         adc	rdi, QWORD PTR [r12+56]
         xor	r15, QWORD PTR [rbx]
