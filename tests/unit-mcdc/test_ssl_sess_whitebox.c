@@ -274,15 +274,15 @@ static int wb_session_nonce_copy(void)
         XMEMSET(prealloc, 0xdd, sizeof(prealloc));
         capacity = sizeof(prealloc);
         used = 0;
-        ret = wolfSSL_DupSessionEx(input, output, 1, 0, prealloc,
-            &capacity, &used);
+        ret = wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_KEEP,
+                prealloc, &capacity, &used);
         if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) || used ||
                 output->ticketLen != 0 || buffer[0] != 0xcc ||
                 prealloc[0] != 0xdd)
             failed = 1;
         output->ticketLenAlloc = sizeof(ticket);
-        ret = wolfSSL_DupSessionEx(input, output, 1, 0, prealloc,
-            &capacity, &used);
+        ret = wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_KEEP,
+                prealloc, &capacity, &used);
         if (ret != WOLFSSL_SUCCESS || !used || output->ticket != buffer ||
                 output->ticketLen != sizeof(ticket) ||
                 XMEMCMP(buffer, ticket, sizeof(ticket)) != 0 ||
