@@ -5530,40 +5530,109 @@ int  wolfSSL_dtls(WOLFSSL* ssl);
 int  wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz);
 
 /*!
-    \brief This function sets the pending DTLS peer, peer (sockaddr_in) with
-    size of peerSz. This sets the pending peer that will be upgraded to a
-    regular peer when we successfully de-protect the next record. This is useful
-    in scenarios where the peer's address can change to avoid off-path attackers
-    from changing the peer address. This should be used with Connection ID's to
-    allow seamless and safe transition to a new peer address.
+    \brief This function stages peer (a sockaddr of size peerSz) as the
+    pending DTLS peer. It is meant for Connection ID (RFC 9146, RFC 9147)
+    servers that receive datagrams themselves and need to follow a client
+    whose address changes, such as after a NAT rebinding.
 
-    \return SSL_SUCCESS will be returned upon success.
-    \return SSL_FAILURE will be returned upon failure.
-    \return SSL_NOT_IMPLEMENTED will be returned if wolfSSL was not compiled
-    with DTLS support.
+    The pending peer is used for exactly one record: the next record the
+    library processes after this call. If that record is de-protected
+    successfully (its MAC or AEAD tag verifies) and is newer than every record
+    received before it in the replay window, the pending peer replaces the
+    current peer. In every other case the pending peer is discarded and the
+    current peer is kept. This includes a record that fails de-protection, a
+    replayed or older record, and an unprotected record.
+
+    The pending peer is also discarded when the read or handshake call that
+    should process the record returns anything other than WANT_READ before
+    it gets to that record, for example WANT_WRITE while an earlier alert is
+    still being sent. The injected datagram stays buffered in that case. Stage
+    the same address again before calling again to process it.
+
+    The library does not know which address a record came from. It promotes
+    the pending peer whatever address the next record actually arrived from.
+    The caller is responsible for tying the staged address to the record that
+    authenticates it:
+
+    - Stage the source address of a datagram, then pass that same datagram to
+      the library with wolfSSL_inject() and process it before anything else.
+    - Stage only when no earlier data is still buffered in ssl. Data already
+      buffered, such as an earlier injected datagram that has not been read
+      yet, is processed first and would consume the pending peer.
+    - If the datagram is not delivered after staging, for example because
+      wolfSSL_inject() fails or the caller decides to drop it, clear the
+      pending peer with wolfSSL_dtls_set_pending_peer(ssl, NULL, 0). An
+      outstanding pending peer would otherwise be promoted by the next
+      authentic record from the current peer.
+
+    This is the only protection the pending peer gives: a party without the
+    connection keys cannot produce a new record that de-protects, and a replay
+    of a captured record is not newer than the records already received, so it
+    cannot move the peer address. The source address itself is not checked.
+
+    The built-in receive callback (EmbedReceiveFrom) has no knowledge of the
+    pending peer. When the peer was set by the application or by a previous
+    promotion, and also when the callback learned the peer itself and
+    WOLFSSL_PEER_ADDRESS_CHANGES is not defined, it drops datagrams that do
+    not come from the current peer, including datagrams from the pending
+    peer. With WOLFSSL_PEER_ADDRESS_CHANGES and a learned peer it accepts
+    datagrams from any address, but the caller still cannot tell which
+    address the next record comes from. Either way, use this function with
+    wolfSSL_inject() (and wolfSSL_SSLDisableRead() if the library should not
+    read from the socket itself), not with the built-in socket I/O.
+
+    Passing the address of the current peer clears any pending peer. Passing
+    NULL or a peerSz of 0 clears the pending peer.
+
+    Available when wolfSSL is built with WOLFSSL_DTLS_CID (--enable-dtlscid)
+    and without WOLFSSL_NO_SOCK.
+
+    \return WOLFSSL_SUCCESS will be returned upon success, including when the
+    pending peer is cleared.
+    \return WOLFSSL_FAILURE will be returned if ssl is NULL or the address
+    could not be stored.
+    \return WOLFSSL_NOT_IMPLEMENTED will be returned if wolfSSL was not
+    compiled with DTLS support.
 
     \param ssl    a pointer to a WOLFSSL structure, created using wolfSSL_new().
-    \param peer   pointer to peer’s sockaddr_in structure. If NULL then the peer
-                  information in ssl is cleared.
-    \param peerSz size of the sockaddr_in structure pointed to by peer. If 0
-                  then the peer information in ssl is cleared.
+    \param peer   pointer to the source address of the datagram that will be
+                  injected next. If NULL then the pending peer is cleared.
+    \param peerSz size of the address pointed to by peer. If 0 then the
+                  pending peer is cleared.
 
     _Example_
     \code
-    int ret = 0;
     WOLFSSL* ssl;
-    sockaddr_in addr;
+    unsigned char buf[1500];
+    struct sockaddr_storage addr;
+    socklen_t addrSz = sizeof(addr);
+    int sz;
     ...
-    ret = wolfSSL_dtls_set_pending_peer(ssl, &addr, sizeof(addr));
-    if (ret != SSL_SUCCESS) {
-	    // failed to set DTLS peer
+    sz = (int)recvfrom(sockfd, buf, sizeof(buf), 0,
+            (struct sockaddr*)&addr, &addrSz);
+    ...
+    /* Look up ssl from the CID with wolfSSL_dtls_cid_parse(). All data
+     * previously injected into ssl has already been read. */
+    if (wolfSSL_dtls_set_pending_peer(ssl, &addr, addrSz) != WOLFSSL_SUCCESS) {
+        /* failed to stage the address */
+    }
+    else if (wolfSSL_inject(ssl, buf, sz) != WOLFSSL_SUCCESS) {
+        /* The datagram was not delivered: cancel the staged address */
+        (void)wolfSSL_dtls_set_pending_peer(ssl, NULL, 0);
+    }
+    else {
+        /* The pending peer is promoted or discarded while this datagram's
+         * first record is processed. */
+        sz = wolfSSL_read(ssl, buf, sizeof(buf));
     }
     \endcode
 
-    \sa wolfSSL_dtls_get_current_timeout
+    \sa wolfSSL_inject
+    \sa wolfSSL_dtls_cid_parse
+    \sa wolfSSL_SSLDisableRead
     \sa wolfSSL_dtls_set_peer
     \sa wolfSSL_dtls_get_peer
-    \sa wolfSSL_dtls_got_timeout
+    \sa wolfSSL_dtls_get0_peer
     \sa wolfSSL_dtls
 */
 int  wolfSSL_dtls_set_pending_peer(WOLFSSL* ssl, void* peer,
