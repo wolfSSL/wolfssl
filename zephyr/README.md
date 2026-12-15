@@ -76,6 +76,13 @@ west build -p auto -b qemu_x86 modules/crypto/wolfssl/zephyr/samples/wolfssl_tes
 west build -t run
 ```
 
+wolfCrypt seeds its RNG from the board's entropy driver, so a build for a
+board without one, such as `qemu_x86`, stops with an `#error` in `random.c`.
+For emulator testing only, add
+`-- -DEXTRA_CFLAGS=-DWOLFSSL_ACCEPT_WEAK_ENTROPY` to the build command to
+seed it from `sys_rand_get()` instead. Every key wolfCrypt generates is
+then predictable, so a hardware build needs a real entropy source.
+
 ## Build with a wolfCrypt FIPS v5 bundle
 
 In a tree holding a v5 FIPS bundle, select it in `prj.conf`:
