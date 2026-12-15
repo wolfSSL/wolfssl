@@ -1156,7 +1156,7 @@ fi
 
 # Single Precision maths implementation
 AC_ARG_ENABLE([sp],
-    [AS_HELP_STRING([--enable-sp],[Enable Single Precision maths implementation, comma separated options include small, tiny, smallstack, nomalloc, nonblock, nonblocklarge and notransposedtable. tiny is small with a size-first P-256 in the 32-bit C code, which needs 32-bit mp_int digits; assembly and 64-bit word builds stay small. tiny is refused with FIPS and non-blocking ECC in every build (default: disabled)])],
+    [AS_HELP_STRING([--enable-sp],[Enable Single Precision maths implementation, comma separated options include small, tiny, smallstack, nomalloc, nonblock, nonblocklarge and notransposedtable. tiny is small with a size-first P-256 in the 32-bit C code, and a size-first P-384 when SP P-384 is on (tinyec384 turns it on); it needs 32-bit mp_int digits, and assembly and 64-bit word builds stay small. tiny is refused with FIPS and non-blocking ECC in every build (default: disabled)])],
     [ ENABLED_SP=$enableval ],
     [ ENABLED_SP=$ENABLED_SP_DEFAULT ],
     )
@@ -12088,6 +12088,12 @@ do
     ENABLED_SP_EC_256=yes
     ;;
   smallec384 | smallp384 | small384)
+    ENABLED_SP_SMALL=yes
+    ENABLED_SP_ECC=yes
+    ENABLED_SP_EC_384=yes
+    ;;
+  tinyec384 | tinyp384 | tiny384)
+    ENABLED_SP_TINY=yes
     ENABLED_SP_SMALL=yes
     ENABLED_SP_ECC=yes
     ENABLED_SP_EC_384=yes

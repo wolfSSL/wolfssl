@@ -3275,10 +3275,14 @@ if(WOLFSSL_SP_NO_TRANSPOSED_TABLE)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_SP_NO_TRANSPOSED_TABLE")
 endif()
 
-# SP size-first P-256, as --enable-sp=tinyec256.  The tiny code is 32-bit C
-# (SP_WORD_SIZE=32); with 64-bit words the build is the small SP P-256.
+# SP size-first P-256, as --enable-sp=tinyec256, and P-384 with
+# WOLFSSL_SP_TINY_384.  The tiny code is 32-bit C (SP_WORD_SIZE=32); with
+# 64-bit words the build is the small SP.
 add_option("WOLFSSL_SP_TINY"
     "Enable the size-first constant-time Single Precision P-256 (default: disabled)"
+    "no" "yes;no")
+add_option("WOLFSSL_SP_TINY_384"
+    "Also enable the size-first constant-time Single Precision P-384 (default: disabled)"
     "no" "yes;no")
 if(WOLFSSL_SP_TINY)
     if(WOLFSSL_FIPS OR "${WOLFSSL_ECC}" STREQUAL "nonblock")
@@ -3289,7 +3293,12 @@ if(WOLFSSL_SP_TINY)
         set(WOLFSSL_SP "yes")
         list(APPEND WOLFSSL_DEFINITIONS
             "-DWOLFSSL_SP_TINY" "-DWOLFSSL_HAVE_SP_ECC")
+        if(WOLFSSL_SP_TINY_384)
+            list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_ECC384" "-DWOLFSSL_SP_384")
+        endif()
     endif()
+elseif(WOLFSSL_SP_TINY_384)
+    message(FATAL_ERROR "WOLFSSL_SP_TINY_384 needs WOLFSSL_SP_TINY.")
 endif()
 
 # Enable examples, used to disable examples
