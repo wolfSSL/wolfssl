@@ -2407,7 +2407,8 @@ int test_mp_div_d_word_half_boundary(void)
     d = ((mp_digit)1 << (SP_WORD_SIZE / 2)) |
         (((mp_digit)1 << (SP_WORD_SIZE / 2)) - 1);
     ExpectIntEQ(mp_set(&a, d - 1), MP_OKAY);
-    ExpectIntEQ(mp_lshd(&a, 1), MP_OKAY);
+    a.dp[1] = a.dp[0];
+    a.used = 2;
     a.dp[0] = (mp_digit)-1;
 
     ExpectIntEQ(mp_div_d(&a, d, &q, &rem), MP_OKAY);
