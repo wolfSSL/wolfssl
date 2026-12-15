@@ -1284,8 +1284,8 @@ static int test_wolfSSL_Method_Allocators(void)
 
 /* To better understand this, please see the X9.146 example in wolfssl-examples
  * repo. */
-static int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
-                                    char *sapkiFile, char *altPrivFile)
+int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
+                             char *sapkiFile, char *altPrivFile)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1560,10 +1560,10 @@ static int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
 }
 #endif /* HAVE_ECC && WOLFSSL_HAVE_MLDSA && ... */
 
-static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
-                                      char *sapkiFile, char *altPrivFile,
-                                      char *serverKeyFile,
-                                      byte *caCertBuf, int caCertSz)
+int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
+                               char *sapkiFile, char *altPrivFile,
+                               char *serverKeyFile,
+                               byte *caCertBuf, int caCertSz)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
