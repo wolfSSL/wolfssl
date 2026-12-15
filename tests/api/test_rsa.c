@@ -606,6 +606,9 @@ int test_wc_CheckProbablePrime(void)
      * size check fails inside, which this API reports as PRIME_GEN_E. */
     ExpectIntEQ(wc_CheckProbablePrime(p, pSz, q, qSz, e, eSz, nlen + 8,
         isPrime), WC_NO_ERR_TRACE(PRIME_GEN_E));
+    /* nlen a multiple of 16 but below the smallest key size allowed */
+    ExpectIntEQ(wc_CheckProbablePrime(p, pSz, q, qSz, e, eSz, 16, isPrime),
+        WC_NO_ERR_TRACE(PRIME_GEN_E));
 
     /* Good case */
     ExpectIntEQ(wc_CheckProbablePrime(p, pSz, q, qSz, e, eSz, nlen, isPrime),
@@ -1634,6 +1637,9 @@ int test_wc_RsaFlattenPublicKey(void)
  * 3. Decrypt c into k. (error)
  * 4. Copy the key modulus to c and sub 1 from the copy.
  * 5. Decrypt c into k. (error)
+ * 6. Encrypt (public and private) n and 2^k-1. (error)
+ * 7. Encrypt (public and private) n-1 and 1. (error in a FIPS build only)
+ * 8. Encrypt (public and private) n-2 and 2. (success)
  * Valid bounds test cases are covered by all the other RSA tests.
  */
 int test_wc_RsaDecrypt_BoundsCheck(void)
@@ -1695,6 +1701,69 @@ int test_wc_RsaDecrypt_BoundsCheck(void)
             mp_clear(&c);
         }
     }
+
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    /* The encrypt directions check the message too: m < n (RFC 8017 sec
+     * 5.1.1 RSAEP and 5.2.1 RSASP1), and in a FIPS build 1 < m < n-1
+     * (SP 800-56B Rev2 sec 7.1.1). */
+    if (EXPECT_SUCCESS()) {
+        static const int encTypes[] = { RSA_PUBLIC_ENCRYPT,
+                                        RSA_PRIVATE_ENCRYPT };
+    #if FIPS_VERSION3_GE(7,0,0)
+        int edgeRet = WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E);
+    #else
+        int edgeRet = (int)flatCSz;
+    #endif
+        byte nBuf[256];
+        word32 nSz = sizeof(nBuf);
+        byte eBuf[8];
+        word32 eSz = sizeof(eBuf);
+        size_t i;
+
+        ExpectIntEQ(wc_RsaFlattenPublicKey(&key, eBuf, &eSz, nBuf, &nSz), 0);
+        ExpectIntEQ(nSz, flatCSz);
+
+        for (i = 0; i < XELEM_CNT(encTypes) && EXPECT_SUCCESS(); i++) {
+            /* m = n (the modulus is odd, so its last byte is not 0) */
+            XMEMCPY(flatC, nBuf, flatCSz);
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaDirect(flatC, flatCSz, out, &outSz, &key,
+                encTypes[i], &rng), WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E));
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaFunction(flatC, flatCSz, out, &outSz,
+                encTypes[i], &key, &rng),
+                WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E));
+            /* m = 2^(8 * flatCSz) - 1 > n */
+            XMEMSET(flatC, 0xff, flatCSz);
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaDirect(flatC, flatCSz, out, &outSz, &key,
+                encTypes[i], &rng), WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E));
+            /* m = n - 1: valid for RFC 8017, out of range for SP 800-56B */
+            XMEMCPY(flatC, nBuf, flatCSz);
+            flatC[flatCSz-1] -= 1;
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaDirect(flatC, flatCSz, out, &outSz, &key,
+                encTypes[i], &rng), edgeRet);
+            /* m = 1: the same */
+            XMEMSET(flatC, 0, flatCSz);
+            flatC[flatCSz-1] = 1;
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaDirect(flatC, flatCSz, out, &outSz, &key,
+                encTypes[i], &rng), edgeRet);
+            /* m = n - 2 and m = 2 are in range for both */
+            XMEMCPY(flatC, nBuf, flatCSz);
+            flatC[flatCSz-1] -= 2;
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaDirect(flatC, flatCSz, out, &outSz, &key,
+                encTypes[i], &rng), (int)flatCSz);
+            XMEMSET(flatC, 0, flatCSz);
+            flatC[flatCSz-1] = 2;
+            outSz = sizeof(out);
+            ExpectIntEQ(wc_RsaDirect(flatC, flatCSz, out, &outSz, &key,
+                encTypes[i], &rng), (int)flatCSz);
+        }
+    }
+#endif /* !HAVE_FIPS || FIPS_VERSION3_GE(7,0,0) */
 
     DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
