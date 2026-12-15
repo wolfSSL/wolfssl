@@ -3585,8 +3585,10 @@ void wolfSSL_free(WOLFSSL* ssl);
     matter.
 
     With WOLFSSL_RW_THREADED this function belongs to the write side: call it
-    from the thread that writes, or once no other thread is using ssl. It
-    first sends any alert a read left for the write side, see wolfSSL_read().
+    from the thread that writes. It also reads, waiting for the peer's
+    close_notify, so it must not run while another thread is in
+    wolfSSL_read(). It first sends any alert a read left for the write side,
+    see wolfSSL_read().
 
     \param ssl pointer to the SSL session created with wolfSSL_new().
 
