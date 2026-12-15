@@ -1332,6 +1332,9 @@ int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wr
 #if defined(WOLFSSL_HTTP_SOCKET_TIMEOUT) && !defined(USE_WINDOWS_API)
     #include <limits.h>
     #include <poll.h>
+    /* select(), fd_set and struct timeval. Strict POSIX builds on musl do not
+     * get these from <sys/types.h>. */
+    #include <sys/select.h>
 #endif
 
     #ifndef DEFAULT_TIMEOUT_SEC
