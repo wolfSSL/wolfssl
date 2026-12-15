@@ -638,6 +638,7 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                 if (crle->verified == 0) {
                     if (wc_LockMutex(&crle->verifyMutex) != 0) {
                         WOLFSSL_MSG("wc_LockMutex failed");
+                        ret = BAD_MUTEX_E;
                         break;
                     }
 
@@ -809,34 +810,25 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     #endif
             ) {
         int listRet = ret;
-        WOLFSSL_MSG("Couldn't find CRL for status check");
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        {
-        int internalErr = (listRet == WC_NO_ERR_TRACE(MEMORY_E)) ||
-                          (listRet == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
-                          (listRet == WC_NO_ERR_TRACE(WC_PENDING_E));
-
-        /* A matching CRL that failed verification is reported as missing.
-         * Memory, a bad argument, and a pending result keep their code. */
-        if (!internalErr &&
-                (listRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) &&
-                (listRet != WC_NO_ERR_TRACE(ASN_PARSE_E))) {
+        /* Preserve the historical missing-CRL result for a missing signer
+         * or bad signature. Never turn a closed error into CRL_MISSING:
+         * the certificate callback can waive that result later. */
+        if (listRet == 0 || listRet == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E) ||
+                listRet == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) {
             ret = CRL_MISSING;
         }
-#else
-        if ((ret != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) &&
-                (ret != WC_NO_ERR_TRACE(ASN_PARSE_E))) {
-            ret = CRL_MISSING;
+        if (listRet == WC_NO_ERR_TRACE(MEMORY_E) ||
+                listRet == WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+                listRet == WC_NO_ERR_TRACE(BAD_MUTEX_E) ||
+                listRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            return listRet;
         }
-#endif
-
-        if (
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-                !internalErr &&
-                /* A CRL for another issuer is not a missing CRL. */
-                !((reportMissing == 0) && (listRet == 0)) &&
+        /* A CRL for another issuer is not a missing CRL. */
+        if (!reportMissing && listRet == 0)
+            return ret;
 #endif
-                (cm != NULL) && (cm->cbMissingCRL != NULL)) {
+        if (cm != NULL && cm->cbMissingCRL != NULL) {
             char url[256];
 
             WOLFSSL_MSG("Issuing missing CRL callback");
@@ -854,35 +846,18 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             cm->cbMissingCRL(url);
         }
 
-        /* A CRL for another issuer is not a missing CRL. A matching CRL
-         * that failed verification still reaches the callback. */
+        if (cm != NULL && cm->crlCb != NULL) {
+            int cbErr = ret;
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        if (!internalErr &&
-                !((reportMissing == 0) && (listRet == 0)) &&
-                (cm != NULL) && (cm->crlCb != NULL)) {
-            /* The callback sees the error from the matching CRL. A
-             * decline leaves the public result CRL_MISSING. */
-            int cbErr = (listRet != 0) ? listRet : ret;
-
+            if (listRet != 0)
+                cbErr = listRet;
+#endif
             if (cm->crlCb(cbErr, crl, cm, cm->crlCbCtx) &&
                     CrlUseCanWaive(cbErr)) {
-                if (ret != 0)
-                    WOLFSSL_MSG("Overriding CRL error");
+                WOLFSSL_MSG("Overriding CRL error");
                 ret = serialRet;
             }
         }
-#else
-        if (cm != NULL && cm->crlCb &&
-                cm->crlCb(ret, crl, cm, cm->crlCbCtx) &&
-                (listRet == 0 || CrlUseCanWaive(listRet))) {
-            if (ret != 0)
-                WOLFSSL_MSG("Overriding CRL error");
-            ret = serialRet;
-        }
-#endif
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        }
-#endif
     }
 
     return ret;

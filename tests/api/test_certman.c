@@ -6948,9 +6948,26 @@ int test_wolfSSL_CrlLoadWaiver(void)
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
         ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
             WOLFSSL_SUCCESS);
+        /* A deferred algorithm error must not become CRL_MISSING, which
+         * a later certificate callback could waive. Retry with the original
+         * algorithm to check that the error was not cached. */
+        ExpectNotNull(cm->crl != NULL ? cm->crl->crlList : NULL);
+        if (cm->crl != NULL && cm->crl->crlList != NULL) {
+            CRL_Entry* entry = cm->crl->crlList;
+            word32 savedOid = entry->signatureOID;
+
+            entry->signatureOID = 0;
+            ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+                sizeof_server_cert_der_2048),
+                WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E));
+            ExpectIntEQ(crlDetail.err,
+                WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E));
+            entry->signatureOID = savedOid;
+        }
+        crlDetail.calls = 0;
         ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
             sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
-        ExpectIntEQ(crlDetail.calls, 1);
+        ExpectIntEQ(crlDetail.calls, 0);
     }
     wolfSSL_CertManagerFree(cm);
     cm = NULL;
