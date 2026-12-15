@@ -792,9 +792,14 @@ void BlockSha3(word64* s)
 
 #else /* !WC_SHA3_SPLIT64 */
 
-void BlockSha3(word64* s)
+/* The block operation performed on the state.
+ *
+ * s  The state.
+ * n  Temporary state of 25 64-bit words. Holds the state part way through the
+ *    rounds. Taken from the wc_Sha3 object when WC_SHA3_HAVE_N.
+ */
+static void Sha3Block(word64* s, word64* n)
 {
-    word64 n[25];
     word64 b[5];
     word64 t0;
 #ifndef SHA3_BY_SPEC
@@ -813,6 +818,19 @@ void BlockSha3(word64* s)
         s[0] ^= hash_keccak_r[i+1];
     }
 }
+
+/* The block operation performed on the state, for callers without a wc_Sha3
+ * object. Temporary state is on the stack.
+ *
+ * s  The state.
+ */
+void BlockSha3(word64* s)
+{
+    word64 n[25];
+
+    Sha3Block(s, n);
+}
+#define SHA3_BLOCK_TAKES_N
 
 #endif /* WC_SHA3_SPLIT64 */
 #endif /* WC_SHA3_SW_KECCAK */
@@ -863,6 +881,17 @@ void BlockSha3(word64* s)
 #endif
 /* Scalar PowerPC32 assembly provides BlockSha3 directly (see
  * wolfcrypt/src/port/ppc32/ppc32-sha3-asm.S), so nothing is needed here. */
+
+/* Block operation on a wc_Sha3 object's state, when not through a function
+ * pointer. The object holds the temporary state when WC_SHA3_HAVE_N. */
+#ifdef WC_SHA3_HAVE_N
+    #if !defined(SHA3_BLOCK_TAKES_N) || defined(SHA3_FUNC_PTR)
+        #error "WC_SHA3_HAVE_N in sha3.h does not match the block selection"
+    #endif
+    #define SHA3_BLOCK_OBJ(obj)     Sha3Block((obj)->s, (obj)->n)
+#else
+    #define SHA3_BLOCK_OBJ(obj)     BlockSha3((obj)->s)
+#endif
 
 #ifdef WC_SHA3_SW_KECCAK
 #if defined(BIG_ENDIAN_ORDER) || defined(WOLFSSL_WIDE_BYTE)
@@ -923,6 +952,9 @@ static int InitSha3(wc_Sha3* sha3)
     for (i = 0; i < 25; i++)
         sha3->s[i] = 0;
     XMEMSET(sha3->t, 0, sizeof(sha3->t));
+#ifdef WC_SHA3_HAVE_N
+    XMEMSET(sha3->n, 0, sizeof(sha3->n));
+#endif
     sha3->i = 0;
 #ifdef WOLFSSL_HASH_FLAGS
     sha3->flags = 0;
@@ -1158,7 +1190,7 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
         #ifdef SHA3_FUNC_PTR
             (*sha3_block)(sha3->s);
         #else
-            BlockSha3(sha3->s);
+            SHA3_BLOCK_OBJ(sha3);
         #endif
             sha3->i = 0;
         }
@@ -1196,7 +1228,7 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
     #else
-        BlockSha3(sha3->s);
+        SHA3_BLOCK_OBJ(sha3);
     #endif
         len -= blockSz;
         data += blockSz;
@@ -1333,7 +1365,7 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
     #else
-        BlockSha3(sha3->s);
+        SHA3_BLOCK_OBJ(sha3);
     #endif
     #if defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64((word64*)(hash + j), sha3->s, rate);
@@ -1347,7 +1379,7 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
     #else
-        BlockSha3(sha3->s);
+        SHA3_BLOCK_OBJ(sha3);
     #endif
     #if defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64(sha3->s, sha3->s, rate);
@@ -1712,6 +1744,9 @@ static void wc_Sha3Wipe(wc_Sha3* sha3)
 #else
     ForceZero(sha3->s, sizeof(sha3->s));
     ForceZero(sha3->t, sizeof(sha3->t));
+#ifdef WC_SHA3_HAVE_N
+    ForceZero(sha3->n, sizeof(sha3->n));
+#endif
 #ifdef STM32_HASH_SHA3
     ForceZero(&sha3->stmCtx, sizeof(sha3->stmCtx));
 #endif
@@ -2560,7 +2595,7 @@ int wc_Shake128_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(shake->s);
     #else
-        BlockSha3(shake->s);
+        SHA3_BLOCK_OBJ(shake);
     #endif
     #if defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64((word64*)out, shake->s, WC_SHA3_128_COUNT * 8);
@@ -2920,7 +2955,7 @@ int wc_Shake256_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(shake->s);
     #else
-        BlockSha3(shake->s);
+        SHA3_BLOCK_OBJ(shake);
     #endif
     #if defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64((word64*)out, shake->s, WC_SHA3_256_COUNT * 8);
