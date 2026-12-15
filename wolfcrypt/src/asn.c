@@ -19123,6 +19123,14 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                         WOLFSSL_MSG("ASN Key import error ML-DSA");
                         goto exit_cs;
                     }
+                #ifdef WOLFSSL_ASYNC_CRYPT
+                    sigCtx->asyncDev = &sigCtx->key.mldsa->asyncDev;
+                  #if defined(WOLF_CRYPTO_CB) && \
+                      defined(WOLF_CRYPTO_CB_ASYNC_POLL)
+                    /* Not set up by the key init in every build. */
+                    sigCtx->asyncDev->cryptocbDevId = INVALID_DEVID;
+                  #endif
+                #endif
                     break;
                 }
             #endif /* WOLFSSL_HAVE_MLDSA */

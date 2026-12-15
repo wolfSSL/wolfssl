@@ -24239,3 +24239,88 @@ int test_tls13_falcon_peer_min_key_size(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_ASYNC_REINVOKE) && \
+    defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+    !defined(WOLFSSL_NO_ML_DSA_65) && !defined(WOLFSSL_NO_ML_DSA_87) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(TEST_TLS13_BIND_CB_ONLY)
+#define TEST_TLS13_MLDSA_PEND
+#define TEST_TLS13_MLDSA_PEND_DEVID 0x4D4C5044
+
+typedef struct Tls13MlDsaPendCtx {
+    byte resume;
+    int pended;
+} Tls13MlDsaPendCtx;
+
+/* Pends every ML-DSA verify once, then leaves it to software. */
+static int test_tls13_mldsa_pend_cb(int devId, wc_CryptoInfo* info,
+    void* ctx)
+{
+    Tls13MlDsaPendCtx* c = (Tls13MlDsaPendCtx*)ctx;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK ||
+            info->pk.type != WC_PK_TYPE_PQC_SIG_VERIFY) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (!c->resume) {
+        c->resume = 1;
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    c->resume = 0;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The ML-DSA signatures of the peer's certificate chain and
+ * CertificateVerify complete asynchronously. */
+int test_tls13_mldsa_peer_verify_pending(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_MLDSA_PEND
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    Tls13MlDsaPendCtx pend;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_MLDSA_PEND_DEVID,
+        test_tls13_mldsa_pend_cb, &pend), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+        "./certs/mldsa/mldsa87-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_TLS13_MLDSA_PEND_DEVID),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s,
+        "./certs/mldsa/mldsa65-leaf87ca-cert.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s,
+        "./certs/mldsa/mldsa65-leaf87ca-key.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(ssl_c->options.peerAuthGood, 1);
+#ifdef WOLFSSL_SMALL_CERT_VERIFY
+    /* The split certificate check does not offload its signature. */
+    ExpectIntEQ(pend.pended, 1);
+#else
+    ExpectIntEQ(pend.pended, 2);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_MLDSA_PEND_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
