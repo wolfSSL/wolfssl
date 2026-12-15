@@ -13187,7 +13187,7 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
 
 #ifndef NO_RSA
 #if !defined(NO_HMAC) && !defined(NO_SHA256)
-wc_static_assert(MAX_CONTENT_KEY_LEN == WC_SHA256_DIGEST_SIZE);
+wc_static_assert((int)MAX_CONTENT_KEY_LEN == (int)WC_SHA256_DIGEST_SIZE);
 
 /* HMAC-SHA256 of the encrypted key, keyed with the private key. The private
  * key stays in software, as the RSA operation may be on a device. */
