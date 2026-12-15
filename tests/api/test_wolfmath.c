@@ -686,8 +686,8 @@ int test_mp_exptmod_even_2k(void)
 
 #if defined(WOLFSSL_PUBLIC_MP) && defined(WOLFSSL_SMALL_STACK) && \
     (defined(USE_FAST_MATH) || (defined(WOLFSSL_SP_MATH_ALL) && \
-     !defined(WOLFSSL_SP_NO_MALLOC)))
-    /* Working buffers of the math operations are on the heap. */
+     !defined(WOLFSSL_SP_NO_MALLOC))) && !defined(WC_NO_MATH_TEMP_ZEROIZE)
+    /* Working buffers of the math operations are on the heap and wiped. */
     #define TEST_MP_HEAP_TEMPS
 #endif
 
