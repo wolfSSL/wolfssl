@@ -1010,6 +1010,11 @@ int wc_MlDsaKey_ExportKey(wc_MlDsaKey* key, byte* priv, word32 *privSz,
 #endif
 
 WOLFSSL_LOCAL int mldsa_get_oid_sum(wc_MlDsaKey* key, int* keyFormat);
+#if defined(WOLFSSL_MLDSA_PRIVATE_KEY) || \
+    (!defined(WOLFSSL_MLDSA_VERIFY_ONLY) && \
+     !defined(WOLF_CRYPTO_CB_ONLY_MLDSA))
+WOLFSSL_LOCAL void mldsa_wipe_priv(wc_MlDsaKey* key);
+#endif
 
 #ifndef WOLFSSL_MLDSA_NO_ASN1
 #if defined(WOLFSSL_MLDSA_PRIVATE_KEY)

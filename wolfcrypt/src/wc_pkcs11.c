@@ -2597,6 +2597,32 @@ static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     byte* id, int idLen, char* label, int labelLen, int persist);
 #endif
 
+#if defined(WOLFSSL_HAVE_MLKEM) || \
+    (defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_PRIVATE_KEY))
+/**
+ * Bind a key with neither id nor label to its stored private key object, as
+ * it is otherwise looked up by parameter set.
+ *
+ * @param  [in]      session   Session object.
+ * @param  [in,out]  devCtx    Device context of the key.
+ * @param  [in]      privKey   Handle of the stored private key object.
+ * @param  [in]      idLen     Length of the key's id.
+ * @param  [in]      labelLen  Length of the key's label.
+ */
+static void Pkcs11BindUnnamedKey(Pkcs11Session* session, void** devCtx,
+    CK_OBJECT_HANDLE privKey, int idLen, int labelLen)
+{
+    if ((privKey != NULL_PTR) && (idLen == 0) && (labelLen == 0)) {
+        /* A handle from a closed session may be reused for privKey. */
+        if ((*devCtx != NULL) && (*devCtx != (void*)(wc_ptr_t)privKey)) {
+            Pkcs11DestroySessionKey(session,
+                (CK_OBJECT_HANDLE)(wc_ptr_t)*devCtx);
+        }
+        *devCtx = (void*)(wc_ptr_t)privKey;
+    }
+}
+#endif
+
 /**
  * Store the private key on the token in the session.
  *
@@ -2835,8 +2861,9 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 }
                 if (ret == 0 && clear &&
                     ((mlkemKey->flags & MLKEM_FLAG_PRIV_SET) != 0)) {
-                    ForceZero(mlkemKey->priv, sizeof(mlkemKey->priv));
-                    ForceZero(mlkemKey->z, sizeof(mlkemKey->z));
+                    mlkemkey_wipe_priv(mlkemKey);
+                    Pkcs11BindUnnamedKey(&session, &mlkemKey->devCtx, privKey,
+                        mlkemKey->idLen, mlkemKey->labelLen);
                 }
                 break;
             }
@@ -2872,14 +2899,11 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                         session.func->C_DestroyObject(session.handle, privKey);
                     }
                 }
-            #if !defined(WOLFSSL_MLDSA_ASSIGN_KEY) && \
-                !defined(WOLFSSL_MLDSA_DYNAMIC_KEYS)
+            #ifdef WOLFSSL_MLDSA_PRIVATE_KEY
                 if (ret == 0 && clear) {
-                    ForceZero(mldsaKey->k, sizeof(mldsaKey->k));
-                }
-            #elif defined(WOLFSSL_MLDSA_DYNAMIC_KEYS)
-                if (ret == 0 && clear && mldsaKey->k != NULL) {
-                    ForceZero(mldsaKey->k, mldsaKey->kSz);
+                    mldsa_wipe_priv(mldsaKey);
+                    Pkcs11BindUnnamedKey(&session, &mldsaKey->devCtx, privKey,
+                        mldsaKey->idLen, mldsaKey->labelLen);
                 }
             #endif
                 break;
@@ -5304,6 +5328,23 @@ static int Pkcs11EccDeletePrivKey(Pkcs11Session* session, ecc_key* key)
 }
 #endif
 
+#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA)
+/**
+ * Check whether an ML-KEM or ML-DSA key is used through its devCtx object.
+ * A private key in a key with neither id nor label is newer than its devCtx.
+ *
+ * @param  [in]  devCtx    Device context of the key.
+ * @param  [in]  privSet   Whether the key holds a private key.
+ * @param  [in]  idLen     Length of the key's id.
+ * @param  [in]  labelLen  Length of the key's label.
+ * @return  1 when the devCtx object is used, 0 otherwise.
+ */
+static int Pkcs11UseDevCtx(void* devCtx, int privSet, int idLen, int labelLen)
+{
+    return (devCtx != NULL) && ((!privSet) || (idLen > 0) || (labelLen > 0));
+}
+#endif
+
 #ifdef WOLFSSL_HAVE_MLKEM
 /* Finds the first ML-KEM key matching the key type. */
 static int Pkcs11FindMlKemKey(CK_OBJECT_HANDLE* handle,
@@ -5756,7 +5797,9 @@ static int Pkcs11MlKemDecapsulate(Pkcs11Session* session, wc_CryptoInfo* info)
     if (ret == 0) {
         WOLFSSL_MSG("PKCS#11: ML-KEM Decapsulation Operation");
 
-        if (key->devCtx != NULL) {
+        if (Pkcs11UseDevCtx(key->devCtx,
+                (key->flags & MLKEM_FLAG_PRIV_SET) != 0, key->idLen,
+                key->labelLen)) {
             privateKey = (CK_OBJECT_HANDLE)(wc_ptr_t)key->devCtx;
         }
         else if (key->labelLen > 0) {
@@ -6245,7 +6288,8 @@ static int Pkcs11MldsaSign(Pkcs11Session* session, wc_CryptoInfo* info)
     if (ret == 0) {
         WOLFSSL_MSG("PKCS#11: ML-DSA Signing Operation");
 
-        if (key->devCtx != NULL) {
+        if (Pkcs11UseDevCtx(key->devCtx, key->prvKeySet, key->idLen,
+                key->labelLen)) {
             privateKey = (CK_OBJECT_HANDLE)(wc_ptr_t)key->devCtx;
         }
         else if ((sessionKey = key->prvKeySet))

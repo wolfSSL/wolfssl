@@ -1130,7 +1130,7 @@ static void mldsa_wipe_priv_vecs(wc_MlDsaKey* key)
 #endif
 
 /* Wipe the private key and anything cached from it. */
-static void mldsa_wipe_priv(wc_MlDsaKey* key)
+void mldsa_wipe_priv(wc_MlDsaKey* key)
 {
 #if defined(WOLFSSL_MLDSA_DYNAMIC_KEYS)
     if (key->k != NULL) {

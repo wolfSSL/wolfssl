@@ -570,6 +570,7 @@ WOLFSSL_API int wc_MlKemKey_EncodePrivateKey(MlKemKey* key, unsigned char* out,
     word32 len);
 WOLFSSL_API int wc_MlKemKey_EncodePublicKey(MlKemKey* key, unsigned char* out,
     word32 len);
+WOLFSSL_LOCAL void mlkemkey_wipe_priv(MlKemKey* key);
 
 
 #define KyberKey            MlKemKey

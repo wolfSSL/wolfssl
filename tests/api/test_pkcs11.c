@@ -426,6 +426,8 @@ static CK_RV test_pkcs11_rd_encaps(CK_SESSION_HANDLE session,
 #endif
 
 #ifdef TEST_PKCS11_RD_MLKEM_DEC
+static CK_OBJECT_HANDLE test_pkcs11_rd_decaps_key = 0;
+
 static CK_RV test_pkcs11_rd_decaps(CK_SESSION_HANDLE session,
     CK_MECHANISM_PTR mechanism, CK_OBJECT_HANDLE privKey,
     CK_ATTRIBUTE_PTR template, CK_ULONG count, CK_BYTE_PTR ct,
@@ -433,7 +435,7 @@ static CK_RV test_pkcs11_rd_decaps(CK_SESSION_HANDLE session,
 {
     (void)session;
     (void)mechanism;
-    (void)privKey;
+    test_pkcs11_rd_decaps_key = privKey;
     (void)template;
     (void)count;
     (void)ct;
@@ -577,6 +579,10 @@ int test_wc_Pkcs11_ValueRead(void)
 #if defined(TEST_PKCS11_RD_MLKEM_GEN) && defined(WC_MLKEM_HAVE_NATIVE)
     MlKemKey swKem;
     byte kemPub[WC_ML_KEM_768_PUBLIC_KEY_SIZE];
+#ifdef TEST_PKCS11_RD_MLKEM_DEC
+    byte kemPriv[WC_ML_KEM_768_PRIVATE_KEY_SIZE];
+    int i;
+#endif
 #endif
 #if defined(TEST_PKCS11_RD_MLKEM_ENC) || defined(TEST_PKCS11_RD_MLKEM_DEC)
     static const byte ssZero[WC_ML_KEM_SS_SZ] = { 0 };
@@ -906,6 +912,10 @@ int test_wc_Pkcs11_ValueRead(void)
     ExpectIntEQ(wc_MlKemKey_MakeKey(&swKem, &rng), 0);
     ExpectIntEQ(wc_MlKemKey_EncodePublicKey(&swKem, kemPub, sizeof(kemPub)),
         0);
+#ifdef TEST_PKCS11_RD_MLKEM_DEC
+    ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(&swKem, kemPriv,
+        sizeof(kemPriv)), 0);
+#endif
     wc_MlKemKey_Free(&swKem);
     test_pkcs11_rd_len = sizeof(kemPub);
     test_pkcs11_rd_ret_len = sizeof(kemPub);
@@ -1001,6 +1011,29 @@ int test_wc_Pkcs11_ValueRead(void)
     ExpectIntEQ(ss[WC_ML_KEM_SS_SZ - 1], 0xa5);
     kem.devCtx = NULL;
     wc_MlKemKey_Free(&kem);
+
+#if defined(TEST_PKCS11_RD_MLKEM_GEN) && defined(WC_MLKEM_HAVE_NATIVE)
+    /* With a private key of its own, a key with neither id nor label
+     * decapsulates with a session copy of it, a labelled key with devCtx. */
+    for (i = 0; i < 2; i++) {
+        if (i == 0) {
+            ExpectIntEQ(wc_MlKemKey_Init(&kem, WC_ML_KEM_768, NULL,
+                TEST_PKCS11_RD_DEVID), 0);
+        }
+        else {
+            ExpectIntEQ(wc_MlKemKey_Init_Label(&kem, WC_ML_KEM_768, "rd",
+                NULL, TEST_PKCS11_RD_DEVID), 0);
+        }
+        ExpectIntEQ(wc_MlKemKey_DecodePrivateKey(&kem, kemPriv,
+            sizeof(kemPriv)), 0);
+        kem.devCtx = (void*)(wc_ptr_t)4;
+        test_pkcs11_rd_decaps_key = 0;
+        ExpectIntEQ(wc_MlKemKey_Decapsulate(&kem, ss, ct, sizeof(ct)), 0);
+        ExpectIntEQ(test_pkcs11_rd_decaps_key, (i == 0) ? 1 : 4);
+        kem.devCtx = NULL;
+        wc_MlKemKey_Free(&kem);
+    }
+#endif
 #endif
 
     wc_CryptoCb_UnRegisterDevice(TEST_PKCS11_RD_DEVID);
@@ -3372,10 +3405,19 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
     wc_MlDsaKey ref;
     byte pub[WC_MLDSA_44_PUB_KEY_SIZE];
     word32 pubSz = (word32)sizeof(pub);
+    word32 privOutSz = 0;
+    wc_CryptoInfo info;
+    byte msg[4] = { 0x01, 0x02, 0x03, 0x04 };
+    byte sig[64];
+    word32 sigLen = 0;
 #endif
 #ifdef TEST_PKCS11_MLKEM_768
     MlKemKey kem;
+    MlKemKey kemRef;
 #endif
+    byte privOut[1];
+    CK_OBJECT_HANDLE decoy = 0;
+    void* stored = NULL;
 
     test_pkcs11_store_setup(&token, &func);
     XMEMSET(&rng, 0, sizeof(rng));
@@ -3395,6 +3437,37 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
     ExpectIntEQ(test_pkcs11_token_keys_protected(), 1);
     ExpectPtrEq(dsa.devCtx,
         (void*)(wc_ptr_t)test_pkcs11_find_obj(CKO_PRIVATE_KEY, CK_TRUE));
+    /* A persisted key that keeps its private key signs with the token
+     * object. */
+    XMEMSET(&info, 0, sizeof(info));
+    info.algo_type = WC_ALGO_TYPE_PK;
+    info.pk.type = WC_PK_TYPE_PQC_SIG_SIGN;
+    info.pk.pqc_sign.in = msg;
+    info.pk.pqc_sign.inlen = sizeof(msg);
+    info.pk.pqc_sign.out = sig;
+    info.pk.pqc_sign.outlen = &sigLen;
+    info.pk.pqc_sign.rng = &rng;
+    info.pk.pqc_sign.key = &dsa;
+    info.pk.pqc_sign.type = WC_PQC_SIG_TYPE_MLDSA;
+    info.pk.pqc_sign.preHashType = WC_HASH_TYPE_NONE;
+    sigLen = (word32)sizeof(sig);
+    test_pkcs11_sign_key = 0;
+    ExpectIntEQ(wc_Pkcs11_CryptoDevCb(TEST_PKCS11_DEVID, &info, &token), 0);
+    ExpectIntEQ(test_pkcs11_sign_key,
+        test_pkcs11_find_obj(CKO_PRIVATE_KEY, CK_TRUE));
+    /* So does a key with only its id, which finds it. */
+    XMEMSET(&ref, 0, sizeof(ref));
+    ExpectIntEQ(wc_MlDsaKey_InitId(&ref, id, (int)sizeof(id), NULL,
+        INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(&ref, WC_ML_DSA_44), 0);
+    info.pk.pqc_sign.key = &ref;
+    sigLen = (word32)sizeof(sig);
+    test_pkcs11_sign_key = 0;
+    ExpectIntEQ(wc_Pkcs11_CryptoDevCb(TEST_PKCS11_DEVID, &info, &token), 0);
+    ExpectIntEQ(test_pkcs11_sign_key,
+        test_pkcs11_find_obj(CKO_PRIVATE_KEY, CK_TRUE));
+    info.pk.pqc_sign.key = &dsa;
+    wc_MlDsaKey_Free(&ref);
     ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_MLDSA, &dsa), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
     ExpectNull(dsa.devCtx);
@@ -3435,7 +3508,69 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
     ExpectIntEQ(test_pkcs11_count(CK_FALSE), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
     wc_MlDsaKey_Free(&ref);
+
+    /* Storing with clear leaves no private key in the software key. */
+    privOutSz = (word32)sizeof(privOut);
+    ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(&dsa, privOut, &privOutSz),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLDSA, 1, &dsa), 0);
+    privOutSz = (word32)sizeof(privOut);
+    ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(&dsa, privOut, &privOutSz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectNull(dsa.devCtx);
     wc_MlDsaKey_Free(&dsa);
+
+    /* A key with neither id nor label signs with the object stored with
+     * clear, not with another session key of its parameter set. */
+    test_pkcs11_reset();
+    XMEMSET(&ref, 0, sizeof(ref));
+    ExpectIntEQ(wc_MlDsaKey_Init(&ref, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(&ref, WC_ML_DSA_44), 0);
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(&ref, &rng), 0);
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLDSA, 0, &ref), 0);
+    ExpectNull(ref.devCtx);
+    decoy = test_pkcs11_find_obj(CKO_PRIVATE_KEY, CK_FALSE);
+    XMEMSET(&dsa, 0, sizeof(dsa));
+    ExpectIntEQ(wc_MlDsaKey_Init(&dsa, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(&dsa, WC_ML_DSA_44), 0);
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(&dsa, &rng), 0);
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLDSA, 1, &dsa), 0);
+    sigLen = (word32)sizeof(sig);
+    test_pkcs11_sign_key = 0;
+    ExpectIntEQ(wc_Pkcs11_CryptoDevCb(TEST_PKCS11_DEVID, &info, &token), 0);
+    ExpectIntNE(test_pkcs11_sign_key, 0);
+    ExpectIntNE(test_pkcs11_sign_key, decoy);
+
+    /* Storing only the public key again keeps that object. */
+    stored = dsa.devCtx;
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLDSA, 1, &dsa), 0);
+    ExpectPtrEq(dsa.devCtx, stored);
+
+    /* A private key loaded later signs in place of that object. */
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(&dsa, &rng), 0);
+    sigLen = (word32)sizeof(sig);
+    test_pkcs11_sign_key = 0;
+    ExpectIntEQ(wc_Pkcs11_CryptoDevCb(TEST_PKCS11_DEVID, &info, &token), 0);
+    ExpectIntNE(test_pkcs11_sign_key, 0);
+    ExpectIntNE(test_pkcs11_sign_key, (CK_OBJECT_HANDLE)(wc_ptr_t)stored);
+    wc_MlDsaKey_Free(&dsa);
+
+    /* Storing a bound key with clear again destroys its earlier object. */
+    ref.devCtx = (void*)(wc_ptr_t)decoy;
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLDSA, 1, &ref), 0);
+    ExpectNull(test_pkcs11_obj(decoy));
+    ExpectNotNull(ref.devCtx);
+    ExpectPtrNE(ref.devCtx, (void*)(wc_ptr_t)decoy);
+
+    /* A bound handle from a closed session that the new object reuses is
+     * kept. */
+    test_pkcs11_reset();
+    ref.devCtx = (void*)(wc_ptr_t)1;
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(&ref, &rng), 0);
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLDSA, 1, &ref), 0);
+    ExpectPtrEq(ref.devCtx, (void*)(wc_ptr_t)1);
+    ExpectNotNull(test_pkcs11_obj(1));
+    wc_MlDsaKey_Free(&ref);
 #endif
 
 #ifdef TEST_PKCS11_MLKEM_768
@@ -3463,9 +3598,39 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
     ExpectIntEQ(test_pkcs11_token_keys_protected(), 1);
     ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_MLKEM, &kem), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
+
+    ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(&kem, privOut, sizeof(privOut)),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLKEM, 1, &kem), 0);
+    ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(&kem, privOut, sizeof(privOut)),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectNull(kem.devCtx);
     wc_MlKemKey_Free(&kem);
+
+    /* A key with a label stays unbound, and one with neither id nor label is
+     * bound to its own object, not to another session key. */
+    test_pkcs11_reset();
+    XMEMSET(&kemRef, 0, sizeof(kemRef));
+    ExpectIntEQ(wc_MlKemKey_Init_Label(&kemRef, WC_ML_KEM_768, "kem", NULL,
+        INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlKemKey_MakeKey(&kemRef, &rng), 0);
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLKEM, 1, &kemRef),
+        0);
+    ExpectNull(kemRef.devCtx);
+    decoy = test_pkcs11_find_obj(CKO_PRIVATE_KEY, CK_FALSE);
+    XMEMSET(&kem, 0, sizeof(kem));
+    ExpectIntEQ(wc_MlKemKey_Init(&kem, WC_ML_KEM_768, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlKemKey_MakeKey(&kem, &rng), 0);
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_MLKEM, 1, &kem), 0);
+    ExpectNotNull(kem.devCtx);
+    ExpectPtrNE(kem.devCtx, (void*)(wc_ptr_t)decoy);
+    ExpectNotNull(test_pkcs11_obj((CK_OBJECT_HANDLE)(wc_ptr_t)kem.devCtx));
+    wc_MlKemKey_Free(&kem);
+    wc_MlKemKey_Free(&kemRef);
 #endif
 
+    (void)decoy;
+    (void)stored;
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
     return EXPECT_RESULT();

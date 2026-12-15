@@ -284,6 +284,23 @@ sword16 wc_mlkem_opt_blocker(void) {
 
 /******************************************************************************/
 
+/* Wipe the private key and z, and mark the private key as not set.
+ *
+ * @param  [in, out]  key  ML-KEM key object.
+ */
+void mlkemkey_wipe_priv(MlKemKey* key)
+{
+#ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
+    if (key->priv != NULL) {
+        ForceZero(key->priv, key->privAllocSz);
+    }
+#else
+    ForceZero(key->priv, sizeof(key->priv));
+#endif
+    ForceZero(key->z, sizeof(key->z));
+    key->flags &= ~MLKEM_FLAG_PRIV_SET;
+}
+
 #ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
 /* Get the k value (number of polynomials in a vector) from the key type.
  *
@@ -1395,14 +1412,7 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
         /* Keygen failed after s and z were written; k is 0 until the
          * argument checks passed (ISO/IEC 19790:2012 7.9.7). A non-blocking
          * yield is not a failure, so it must not wipe the partial key. */
-#ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
-        if (key->priv != NULL) {
-            ForceZero(key->priv, key->privAllocSz);
-        }
-#else
-        ForceZero(key->priv, sizeof(key->priv));
-#endif
-        ForceZero(key->z, sizeof(key->z));
+        mlkemkey_wipe_priv(key);
     }
 
     /* Zeroize the secret seed material in rho||sigma (sigma) before return. */
@@ -3452,15 +3462,7 @@ int wc_MlKemKey_DecodePublicKey(MlKemKey* key, const unsigned char* in,
         /* Wipe a private key that does not match the new public key. */
         if (((key->flags & MLKEM_FLAG_PRIV_SET) != 0) &&
                 (XMEMCMP(h, key->h, WC_ML_KEM_SYM_SZ) != 0)) {
-        #ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
-            if (key->priv != NULL) {
-                ForceZero(key->priv, key->privAllocSz);
-            }
-        #else
-            ForceZero(key->priv, sizeof(key->priv));
-        #endif
-            ForceZero(key->z, WC_ML_KEM_SYM_SZ);
-            key->flags &= ~MLKEM_FLAG_PRIV_SET;
+            mlkemkey_wipe_priv(key);
         }
         /* Forget the old public key and its cached matrix before they are
          * replaced, so a failure from here on leaves no public key. */
@@ -4286,14 +4288,7 @@ int wc_MlKemKey_PrivateKeyDecode(MlKemKey* key, const byte* input, word32 inSz,
          * failure must not leave a usable private key behind. Gated on the
          * expansion having run, not on seed != NULL: a wrong-length seed never
          * reaches it, and priv may still be NULL under DYNAMIC_KEYS. */
-    #ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
-        if (key->priv != NULL) {
-            ForceZero(key->priv, key->privAllocSz);
-        }
-    #else
-        ForceZero(key->priv, sizeof(key->priv));
-    #endif
-        ForceZero(key->z, WC_ML_KEM_SYM_SZ);
+        mlkemkey_wipe_priv(key);
         key->flags &= MLKEM_FLAG_TYPE_SET;
     }
     else if ((ret == 0) && (seed == NULL)) {
