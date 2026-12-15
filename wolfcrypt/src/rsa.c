@@ -3783,9 +3783,17 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
          * path. */
         ret = RsaFunctionCheckIn(in, inLen, key, 1);
     #else
-        /* Reject a message that is not less than n before exponentiating.
-         * RFC 8017 sec 5.1.1 (RSAEP) and 5.2.1 (RSASP1) step 1. */
-        ret = RsaCheckIn(in, inLen, key, 0, 0);
+        /* An input longer than the modulus, or a key with no modulus, is
+         * an argument error as it is in wc_RsaFunctionSync(). */
+        if (inLen > (word32)mp_unsigned_bin_size(&key->n)) {
+            ret = BAD_FUNC_ARG;
+        }
+        else {
+            /* Reject a message that is not less than n before
+             * exponentiating.  RFC 8017 sec 5.1.1 (RSAEP) and 5.2.1 (RSASP1)
+             * step 1. */
+            ret = RsaCheckIn(in, inLen, key, 0, 0);
+        }
     #endif
     }
 #endif
