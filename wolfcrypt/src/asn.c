@@ -18663,6 +18663,39 @@ static int SigOidMatchesKeyOid(word32 sigOID, word32 keyOID)
     return 0;
 }
 
+#if defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && \
+    !defined(NO_ASN_CRYPT) && !defined(WC_ECC_FLAG_SIG_RANGE)
+/* Older ECC modules return general math errors for invalid r/s. Confirm
+ * the range failure before allowing a signature waiver. If decoding or
+ * loading the order fails, preserve the original verification error. */
+static int EccSigOutOfRange(const ecc_key* key, const byte* sig, word32 sigSz,
+    void* heap)
+{
+    int invalid = 0;
+    WC_DECLARE_VAR(nums, mp_int, 3, heap);
+
+    (void)heap;
+    if (key->dp == NULL)
+        return 0;
+    WC_ALLOC_VAR_EX(nums, mp_int, 3, heap, DYNAMIC_TYPE_BIGINT, return 0);
+    if (DecodeECC_DSA_Sig(sig, sigSz, &nums[0], &nums[1]) == 0) {
+        if (mp_init(&nums[2]) == MP_OKAY) {
+            if (mp_read_radix(&nums[2], key->dp->order, MP_RADIX_HEX) ==
+                    MP_OKAY && !mp_iszero(&nums[2])) {
+                invalid = mp_iszero(&nums[0]) || mp_iszero(&nums[1]) ||
+                    mp_cmp(&nums[0], &nums[2]) != MP_LT ||
+                    mp_cmp(&nums[1], &nums[2]) != MP_LT;
+            }
+            mp_clear(&nums[2]);
+        }
+        mp_clear(&nums[1]);
+        mp_clear(&nums[0]);
+    }
+    WC_FREE_VAR_EX(nums, heap, DYNAMIC_TYPE_BIGINT);
+    return invalid;
+}
+#endif
+
 /* Return codes: 0=Success, Negative (see error-crypt.h), ASN_SIG_CONFIRM_E */
 int ConfirmSignature(SignatureCtx* sigCtx,
     const byte* buf, word32 bufSz,
@@ -19398,6 +19431,14 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                         ret = wc_ecc_verify_hash(sig, sigSz, sigCtx->digest,
                             (word32)sigCtx->digestSz, &sigCtx->verify,
                             sigCtx->key.ecc);
+                    #ifndef WC_ECC_FLAG_SIG_RANGE
+                        if ((ret == WC_NO_ERR_TRACE(MP_VAL) ||
+                             ret == WC_NO_ERR_TRACE(MP_ZERO_E)) &&
+                                EccSigOutOfRange(sigCtx->key.ecc, sig, sigSz,
+                                    sigCtx->heap)) {
+                            ret = SIG_VERIFY_E;
+                        }
+                    #endif
                     }
                     break;
                 }
