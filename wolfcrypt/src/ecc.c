@@ -3217,21 +3217,29 @@ int ecc_map_ex(ecc_point* P, mp_int* modulus, mp_digit mp, int ct)
             (!mp_is_bit_set(modulus, 224))) {
             err = sp_ecc_map_sm2_256(P->x, P->y, P->z);
         }
-        #elif !defined(WOLFSSL_SP_NO_256)
+        else
+        #endif
+        #ifndef WOLFSSL_SP_NO_256
         if (mp_count_bits(modulus) == 256) {
             err = sp_ecc_map_256(P->x, P->y, P->z);
         }
-        #elif defined(WOLFSSL_SP_384)
+        else
+        #endif
+        #ifdef WOLFSSL_SP_384
         if (mp_count_bits(modulus) == 384) {
             err = sp_ecc_map_384(P->x, P->y, P->z);
         }
-        #elif defined(WOLFSSL_SP_521)
+        else
+        #endif
+        #ifdef WOLFSSL_SP_521
         if (mp_count_bits(modulus) == 521) {
             err = sp_ecc_map_521(P->x, P->y, P->z);
         }
-        #else
-        err = ECC_BAD_ARG_E;
+        else
         #endif
+        {
+            err = ECC_BAD_ARG_E;
+        }
 
         WOLFSSL_LEAVE("ecc_map_ex (SP Math)", err);
     return err;
