@@ -3246,6 +3246,7 @@ typedef struct WOLFSSL_DTLS_CTX {
                         * the syscall out of the I/O callbacks. */
     byte wfdIsDGram:1; /* as rfdIsDGram, for wfd; rfd and wfd may be
                         * different sockets of different types. */
+    byte peerFromBio:1; /* peer is where a client's write BIO was aimed */
 #ifdef WOLFSSL_DTLS_CID
     byte processingPendingRecord:1;
 #endif

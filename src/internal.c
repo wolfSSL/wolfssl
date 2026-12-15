@@ -28496,6 +28496,8 @@ static void dtlsProcessPendingPeer(WOLFSSL* ssl, int deprotected, int isNewest)
                      * the check rather than fail safe. */
                     ssl->buffers.dtlsCtx.userSet = 0;
                 }
+                /* As from wolfSSL_dtls_set_peer, not where a BIO was aimed. */
+                ssl->buffers.dtlsCtx.peerFromBio = 0;
             }
             ssl->buffers.dtlsCtx.processingPendingRecord = 0;
             dtlsClearPeer(&ssl->buffers.dtlsCtx.pendingPeer);

@@ -278,6 +278,162 @@ static int TranslateIoReturnCode(int err, SOCKET_T sd, int direction)
 }
 #endif /* USE_WOLFSSL_IO || HAVE_HTTP_CLIENT */
 
+#if defined(USE_WOLFSSL_IO) && defined(WOLFSSL_DTLS)
+#if defined(HAVE_SYS_UN_H) && !defined(WOLFSSL_NO_SOCKADDR_UN)
+/* Length of the name in a Unix-domain address of addrSz bytes: its path, or
+ * every byte of an abstract name, zeros included. 0 when unnamed. */
+static word32 DtlsUnixNameLen(const SOCKADDR_UN* addr, XSOCKLENT addrSz)
+{
+    word32 off = (word32)WC_OFFSETOF(SOCKADDR_UN, sun_path);
+    word32 max = 0;
+    word32 len = 0;
+
+    if ((word32)addrSz > off) {
+        max = (word32)addrSz - off;
+    }
+    if (max > (word32)sizeof(addr->sun_path)) {
+        max = (word32)sizeof(addr->sun_path);
+    }
+    if ((max > 0) && (addr->sun_path[0] == '\0')) {
+        len = max;
+    }
+    else {
+        while ((len < max) && (addr->sun_path[len] != '\0')) {
+            len++;
+        }
+    }
+    return len;
+}
+
+/* Whether a names the Unix-domain socket b does. A caller may give a path at
+ * any length, so the names are compared, not the address lengths. A name is
+ * only found past the family, so neither family is read before one is. */
+static int DtlsUnixAddrEqual(const SOCKADDR_S* a, XSOCKLENT aSz,
+    const SOCKADDR_S* b, XSOCKLENT bSz)
+{
+    word32 nameLen = DtlsUnixNameLen((const SOCKADDR_UN*)a, aSz);
+
+    return (nameLen > 0) &&
+        (DtlsUnixNameLen((const SOCKADDR_UN*)b, bSz) == nameLen) &&
+        (a->ss_family == AF_UNIX) && (b->ss_family == AF_UNIX) &&
+        (XMEMCMP(((const SOCKADDR_UN*)a)->sun_path,
+            ((const SOCKADDR_UN*)b)->sun_path, nameLen) == 0);
+}
+#endif
+
+/* Returns 1 when from is the DTLS peer. sockAddrEqual() knows only IP
+ * addresses, so another family is compared by name or byte for byte. */
+static int DtlsFromPeer(const WOLFSSL_DTLS_CTX* dtlsCtx, SOCKADDR_S* from,
+    XSOCKLENT fromSz)
+{
+    SOCKADDR_S* peer = (SOCKADDR_S*)dtlsCtx->peer.sa;
+    XSOCKLENT peerSz = (XSOCKLENT)dtlsCtx->peer.sz;
+    int ipFrom = (from->ss_family == WOLFSSL_IP4);
+
+#ifdef WOLFSSL_IPV6
+    ipFrom |= (from->ss_family == WOLFSSL_IP6);
+#endif
+    if ((peer == NULL) || (peerSz == 0) || (fromSz == 0)) {
+        return 0;
+    }
+#if defined(HAVE_SYS_UN_H) && !defined(WOLFSSL_NO_SOCKADDR_UN)
+    if (from->ss_family == AF_UNIX) {
+        return DtlsUnixAddrEqual(from, fromSz, peer, peerSz);
+    }
+#endif
+    if (ipFrom) {
+        return sockAddrEqual(from, fromSz, peer, peerSz);
+    }
+    return (fromSz == peerSz) && (XMEMCMP(from, peer, (size_t)fromSz) == 0);
+}
+
+/* The peer rules for a datagram read while not connected, sent from from:
+ * 0 takes it, 1 drops it as from another peer, else an error. Until the
+ * handshake is stateful a peer the caller did not set is learned from it. */
+static int DtlsCheckSender(WOLFSSL* ssl, SOCKADDR_S* from, XSOCKLENT fromSz,
+    int fromBio)
+{
+    WOLFSSL_DTLS_CTX* dtlsCtx = &ssl->buffers.dtlsCtx;
+    int pending = 0;
+    int ret = 0;
+
+#ifdef WOLFSSL_RW_THREADED
+    if (wc_LockRwLock_Wr(&dtlsCtx->peerLock) != 0)
+        return WOLFSSL_CBIO_ERR_GENERAL;
+#endif
+#ifdef WOLFSSL_DTLS_SENDER
+    /* A staged peer becomes the peer once a record from it deprotects, also
+     * one staged while records of this datagram wait to be read. */
+    if (fromBio) {
+        if (wolfssl_local_SockAddrSet(&dtlsCtx->sender, from,
+                (unsigned int)fromSz, ssl->heap) != WOLFSSL_SUCCESS) {
+            ret = WOLFSSL_CBIO_ERR_GENERAL;
+        }
+        dtlsCtx->senderKnown = 1;
+        pending = wolfssl_local_DtlsFromPendingPeer(dtlsCtx);
+    }
+#endif
+    if ((ret != 0) || pending) {
+        /* Nothing to check. */
+    }
+    else if (dtlsCtx->userSet) {
+        if ((dtlsCtx->peer.sz > 0) && !DtlsFromPeer(dtlsCtx, from, fromSz)) {
+            WOLFSSL_MSG("    Ignored packet from invalid peer");
+            ret = 1;
+        }
+    }
+    else if ((dtlsCtx->peer.sa == NULL) || !ssl->options.dtlsStateful) {
+        /* Learned under the lock, so a peer set meanwhile wins. A client on a
+         * BIO takes its peer from where the BIO was aimed, not a sender. */
+        if (fromBio && (ssl->options.side == WOLFSSL_CLIENT_END)) {
+            /* Nothing to learn. */
+        }
+        else if (wolfssl_local_SockAddrSet(&dtlsCtx->peer, from,
+                (unsigned int)fromSz, ssl->heap) != WOLFSSL_SUCCESS) {
+            ret = WOLFSSL_CBIO_ERR_GENERAL;
+        }
+        else {
+            dtlsCtx->userSet = 0;
+        }
+    }
+#ifndef WOLFSSL_PEER_ADDRESS_CHANGES
+    else if (!DtlsFromPeer(dtlsCtx, from, fromSz)) {
+        WOLFSSL_MSG("    Ignored packet from invalid peer");
+        ret = 1;
+    }
+#endif
+#ifdef WOLFSSL_RW_THREADED
+    if (wc_UnLockRwLock(&dtlsCtx->peerLock) != 0)
+        return WOLFSSL_CBIO_ERR_GENERAL;
+#endif
+    return ret;
+}
+
+/* Whether a flight waits on the peer, so a read is bounded by the retransmit
+ * timer: 1 when one does, 0 when not, else an error. */
+static int DtlsFlightWaiting(WOLFSSL* ssl)
+{
+    /* Not handShakeDone, which is also set during a renegotiation. */
+    int ret = (ssl->options.handShakeState != HANDSHAKE_DONE);
+
+#ifdef WOLFSSL_DTLS13
+    if ((ret == 0) && ssl->options.dtls && IsAtLeastTLSv1_3(ssl->version)) {
+    #ifdef WOLFSSL_RW_THREADED
+        /* Any failure is negative here, so it is never read as a flight. */
+        if (wc_LockMutex(&ssl->dtls13Rtx.mutex) != 0)
+            return WOLFSSL_CBIO_ERR_GENERAL;
+    #endif
+        ret = (ssl->dtls13Rtx.rtxRecords != NULL) ||
+            (ssl->dtls13FastTimeout && (ssl->dtls13Rtx.seenRecords != NULL));
+    #ifdef WOLFSSL_RW_THREADED
+        wc_UnLockMutex(&ssl->dtls13Rtx.mutex);
+    #endif
+    }
+#endif
+    return ret;
+}
+#endif /* USE_WOLFSSL_IO && WOLFSSL_DTLS */
+
 #ifdef OPENSSL_EXTRA
 #ifndef NO_BIO
 
@@ -348,28 +504,16 @@ static int BioDgramDropped(WOLFSSL* ssl, WOLFSSL_BIO* biord,
     BioDgramDrops* drops, int invalidPeer)
 {
     int ret = 0;
-    int hs = (ssl != NULL) && ssl->options.dtls &&
-        (ssl->options.handShakeState != HANDSHAKE_DONE);
+    int hs = 0;
 #ifndef NO_ASN_TIME
     word32 timeout;
 #endif
 
-#ifdef WOLFSSL_DTLS13
-    /* As in EmbedReceiveFrom(), a DTLS 1.3 flight waiting on its ACK too. */
-    if (!hs && (ssl != NULL) && ssl->options.dtls &&
-            IsAtLeastTLSv1_3(ssl->version)) {
-    #ifdef WOLFSSL_RW_THREADED
-        if (wc_LockMutex(&ssl->dtls13Rtx.mutex) != 0)
-            return WOLFSSL_CBIO_ERR_GENERAL;
-    #endif
-        hs = (ssl->dtls13Rtx.rtxRecords != NULL) ||
-            (ssl->dtls13FastTimeout && (ssl->dtls13Rtx.seenRecords != NULL));
-    #ifdef WOLFSSL_RW_THREADED
-        wc_UnLockMutex(&ssl->dtls13Rtx.mutex);
-    #endif
+    if ((ssl != NULL) && ssl->options.dtls) {
+        hs = DtlsFlightWaiting(ssl);
+        if (hs < 0)
+            return hs;
     }
-#endif
-
     if (drops->count < BIO_DGRAM_MAX_DROPPED) {
         drops->count++;
     }
@@ -479,33 +623,6 @@ int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_HAVE_BIO_ADDR) && \
     defined(USE_WOLFSSL_IO)
 #ifdef WOLFSSL_DTLS_CID
-#if defined(HAVE_SYS_UN_H) && !defined(WOLFSSL_NO_SOCKADDR_UN)
-/* Length of the name in a Unix-domain address of addrSz bytes: its path, or
- * every byte of an abstract name, zeros included. 0 when unnamed. */
-static word32 SslBioUnixNameLen(const SOCKADDR_UN* addr, XSOCKLENT addrSz)
-{
-    word32 off = (word32)WC_OFFSETOF(SOCKADDR_UN, sun_path);
-    word32 max = 0;
-    word32 len = 0;
-
-    if ((word32)addrSz > off) {
-        max = (word32)addrSz - off;
-    }
-    if (max > (word32)sizeof(addr->sun_path)) {
-        max = (word32)sizeof(addr->sun_path);
-    }
-    if ((max > 0) && (addr->sun_path[0] == '\0')) {
-        len = max;
-    }
-    else {
-        while ((len < max) && (addr->sun_path[len] != '\0')) {
-            len++;
-        }
-    }
-    return len;
-}
-#endif
-
 /* Whether the records in the input buffer may have come from the staged peer:
  * they did, or nothing tells who sent them. Called with the peer lock held. */
 int wolfssl_local_DtlsFromPendingPeer(const WOLFSSL_DTLS_CTX* dtlsCtx)
@@ -514,9 +631,6 @@ int wolfssl_local_DtlsFromPendingPeer(const WOLFSSL_DTLS_CTX* dtlsCtx)
     XSOCKLENT fromSz = (XSOCKLENT)dtlsCtx->sender.sz;
     SOCKADDR_S* staged = (SOCKADDR_S*)dtlsCtx->pendingPeer.sa;
     XSOCKLENT stagedSz = (XSOCKLENT)dtlsCtx->pendingPeer.sz;
-#if defined(HAVE_SYS_UN_H) && !defined(WOLFSSL_NO_SOCKADDR_UN)
-    word32 nameLen;
-#endif
 
     if (!dtlsCtx->senderKnown) {
         return 1;
@@ -527,13 +641,7 @@ int wolfssl_local_DtlsFromPendingPeer(const WOLFSSL_DTLS_CTX* dtlsCtx)
     }
 #if defined(HAVE_SYS_UN_H) && !defined(WOLFSSL_NO_SOCKADDR_UN)
     if (from->ss_family == AF_UNIX) {
-        /* A caller may stage a path with any length, so names are compared. */
-        nameLen = SslBioUnixNameLen((SOCKADDR_UN*)from, fromSz);
-        return (nameLen > 0) &&
-            (SslBioUnixNameLen((SOCKADDR_UN*)staged, stagedSz) == nameLen) &&
-            (staged->ss_family == AF_UNIX) &&
-            (XMEMCMP(((SOCKADDR_UN*)from)->sun_path,
-                ((SOCKADDR_UN*)staged)->sun_path, nameLen) == 0);
+        return DtlsUnixAddrEqual(from, fromSz, staged, stagedSz);
     }
 #endif
     return sockAddrEqual(from, fromSz, staged, stagedSz);
@@ -545,68 +653,11 @@ int wolfssl_local_DtlsFromPendingPeer(const WOLFSSL_DTLS_CTX* dtlsCtx)
  * Returns 1 when the datagram is to be dropped. */
 static int SslBioDgramPeer(WOLFSSL* ssl, WOLFSSL_BIO* bio)
 {
-    WOLFSSL_DTLS_CTX* dtlsCtx = &ssl->buffers.dtlsCtx;
-    SOCKADDR_S* from = (SOCKADDR_S*)&bio->peer_addr;
     XSOCKLENT fromSz = (bio->peer_addr_sz > 0) ?
         (XSOCKLENT)bio->peer_addr_sz :
         (XSOCKLENT)wolfSSL_BIO_ADDR_size(&bio->peer_addr);
-    int ipFrom;
-    int pending = 0;
-    int ret = 0;
 
-    /* Only a server binds its cookie to the sender. */
-    if (ssl->options.side != WOLFSSL_SERVER_END)
-        return 0;
-    /* sockAddrEqual() knows only IP addresses: a sender of another family
-     * passes as before. */
-    ipFrom = (fromSz > 0) && (from->ss_family == WOLFSSL_IP4);
-#ifdef WOLFSSL_IPV6
-    ipFrom |= (fromSz > 0) && (from->ss_family == WOLFSSL_IP6);
-#endif
-#ifdef WOLFSSL_RW_THREADED
-    if (wc_LockRwLock_Wr(&dtlsCtx->peerLock) != 0)
-        return WOLFSSL_CBIO_ERR_GENERAL;
-#endif
-#ifdef WOLFSSL_DTLS_SENDER
-    /* A staged peer becomes the peer once a record from it deprotects, also
-     * one staged while records of this datagram wait to be read. */
-    if (wolfssl_local_SockAddrSet(&dtlsCtx->sender, from, (unsigned int)fromSz,
-            ssl->heap) != WOLFSSL_SUCCESS) {
-        ret = WOLFSSL_CBIO_ERR_GENERAL;
-    }
-    dtlsCtx->senderKnown = 1;
-    pending = wolfssl_local_DtlsFromPendingPeer(dtlsCtx);
-#endif
-    if ((ret != 0) || !ipFrom || pending) {
-        /* Nothing to check. */
-    }
-    else if (dtlsCtx->userSet) {
-        if ((dtlsCtx->peer.sz > 0) && !sockAddrEqual(from, fromSz,
-                (SOCKADDR_S*)dtlsCtx->peer.sa, (XSOCKLENT)dtlsCtx->peer.sz)) {
-            WOLFSSL_MSG("    Ignored packet from invalid peer");
-            ret = 1;
-        }
-    }
-    else if ((dtlsCtx->peer.sa == NULL) || !ssl->options.dtlsStateful) {
-        /* Learned here, under the lock, so a peer set meanwhile wins. */
-        if (wolfssl_local_SockAddrSet(&dtlsCtx->peer, from,
-                (unsigned int)fromSz, ssl->heap) != WOLFSSL_SUCCESS) {
-            ret = WOLFSSL_CBIO_ERR_GENERAL;
-        }
-        dtlsCtx->userSet = 0;
-    }
-#ifndef WOLFSSL_PEER_ADDRESS_CHANGES
-    else if (!sockAddrEqual(from, fromSz, (SOCKADDR_S*)dtlsCtx->peer.sa,
-            (XSOCKLENT)dtlsCtx->peer.sz)) {
-        WOLFSSL_MSG("    Ignored packet from invalid peer");
-        ret = 1;
-    }
-#endif
-#ifdef WOLFSSL_RW_THREADED
-    if (wc_UnLockRwLock(&dtlsCtx->peerLock) != 0)
-        return WOLFSSL_CBIO_ERR_GENERAL;
-#endif
-    return ret;
+    return DtlsCheckSender(ssl, (SOCKADDR_S*)&bio->peer_addr, fromSz, 1);
 }
 
 /* The unconnected datagram BIO at the end of bio's chain, the one that reads
@@ -622,20 +673,63 @@ static WOLFSSL_BIO* SslBioDgramNode(WOLFSSL_BIO* bio)
     return bio;
 }
 
-/* A read aims an unconnected datagram BIO at the sender. Once a server knows
- * its peer, send the writes of a BIO the reads share to it in to, leaving the
- * BIO as the read set it. A destination the caller set since is kept. */
+/* Unless wolfSSL_dtls_set_peer() set one, a client's peer is where the caller
+ * aimed its write BIO, last: a sender that answers first does not become the
+ * peer, and aiming the BIO elsewhere, also after wolfSSL_clear(), moves it. */
+static int SslBioDgramClientPeer(WOLFSSL* ssl, WOLFSSL_BIO* bio)
+{
+    WOLFSSL_DTLS_CTX* dtlsCtx = &ssl->buffers.dtlsCtx;
+    int ret = 0;
+
+#ifdef WOLFSSL_RW_THREADED
+    if (wc_LockRwLock_Wr(&dtlsCtx->peerLock) != 0)
+        return WOLFSSL_CBIO_ERR_GENERAL;
+#endif
+    if (!dtlsCtx->userSet || dtlsCtx->peerFromBio) {
+        if (wolfssl_local_SockAddrSet(&dtlsCtx->peer, &bio->peer_addr,
+                (unsigned int)wolfSSL_BIO_ADDR_size(&bio->peer_addr),
+                ssl->heap) == WOLFSSL_SUCCESS) {
+            dtlsCtx->userSet = 1;
+            dtlsCtx->peerFromBio = 1;
+        }
+        else {
+            dtlsCtx->userSet = 0;
+            dtlsCtx->peerFromBio = 0;
+            ret = WOLFSSL_CBIO_ERR_GENERAL;
+        }
+    }
+#ifdef WOLFSSL_RW_THREADED
+    if (wc_UnLockRwLock(&dtlsCtx->peerLock) != 0)
+        return WOLFSSL_CBIO_ERR_GENERAL;
+#endif
+    return ret;
+}
+
+/* Where a write through an unconnected datagram BIO goes, in to, leaving the
+ * BIO as it is. A client's go to its peer, as on a socket. A server's go to it
+ * through a BIO its reads share, aimed at each sender, unless aimed since. */
 static int SslBioDgramAim(WOLFSSL* ssl, WOLFSSL_BIO_ADDR* to, word32* toSz)
 {
     WOLFSSL_DTLS_CTX* dtlsCtx = &ssl->buffers.dtlsCtx;
     WOLFSSL_BIO* bio = NULL;
+    int callerSet;
+    int ret;
 
     *toSz = 0;
-    if (ssl->options.dtls && (ssl->options.side == WOLFSSL_SERVER_END))
+    if (ssl->options.dtls)
         bio = SslBioDgramNode(ssl->biowr);
-    if ((bio == NULL) || (bio != SslBioDgramNode(ssl->biord)) ||
-            ((bio->peer_addr_sz == 0) &&
-             (bio->peer_addr.sa.sa_family != AF_UNSPEC))) {
+    if (bio == NULL)
+        return 0;
+    callerSet = (bio->peer_addr_sz == 0) &&
+        (bio->peer_addr.sa.sa_family != AF_UNSPEC);
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
+        if (callerSet) {
+            ret = SslBioDgramClientPeer(ssl, bio);
+            if (ret != 0)
+                return ret;
+        }
+    }
+    else if (callerSet || (bio != SslBioDgramNode(ssl->biord))) {
         return 0;
     }
 #ifdef WOLFSSL_RW_THREADED
@@ -1055,7 +1149,6 @@ int EmbedReceiveFrom(WOLFSSL *ssl, char *buf, int sz, void *ctx)
 #elif !defined(DTLS_RECEIVEFROM_NO_TIMEOUT_ON_INVALID_PEER)
     word32 invalidPeerPackets = 0;
 #endif
-    int newPeer = 0;
     int ret = 0;
 
     WOLFSSL_ENTER("EmbedReceiveFrom");
@@ -1086,7 +1179,6 @@ int EmbedReceiveFrom(WOLFSSL *ssl, char *buf, int sz, void *ctx)
     }
     else {
         /* Store the peer address. It is used to calculate the DTLS cookie. */
-        newPeer = dtlsCtx->peer.sa == NULL || !ssl->options.dtlsStateful;
         peer = &lclPeer;
         peerSz = sizeof(lclPeer);
     }
@@ -1100,25 +1192,10 @@ int EmbedReceiveFrom(WOLFSSL *ssl, char *buf, int sz, void *ctx)
     if (ret != 0)
         return ret;
 
-    /* Don't use ssl->options.handShakeDone since it is true even if
-     * we are in the process of renegotiation */
-    doDtlsTimeout = ssl->options.handShakeState != HANDSHAKE_DONE;
-
-#ifdef WOLFSSL_DTLS13
-    if (ssl->options.dtls && IsAtLeastTLSv1_3(ssl->version)) {
-        doDtlsTimeout = doDtlsTimeout || ssl->dtls13Rtx.rtxRecords != NULL;
-#ifdef WOLFSSL_RW_THREADED
-        ret = wc_LockMutex(&ssl->dtls13Rtx.mutex);
-        if (ret != 0)
-            return ret;
-#endif
-        doDtlsTimeout = doDtlsTimeout ||
-            (ssl->dtls13FastTimeout && ssl->dtls13Rtx.seenRecords != NULL);
-#ifdef WOLFSSL_RW_THREADED
-        wc_UnLockMutex(&ssl->dtls13Rtx.mutex);
-#endif
-    }
-#endif /* WOLFSSL_DTLS13 */
+    ret = DtlsFlightWaiting(ssl);
+    if (ret < 0)
+        return ret;
+    doDtlsTimeout = (byte)ret;
 
     do {
         int ignore = 0;
@@ -1229,51 +1306,11 @@ int EmbedReceiveFrom(WOLFSSL *ssl, char *buf, int sz, void *ctx)
         else if (dtlsCtx->connected) {
             /* Nothing to do */
         }
-        else if (dtlsCtx->userSet) {
-            /* Check we received the packet from the correct peer */
-#ifdef WOLFSSL_RW_THREADED
-            if (wc_LockRwLock_Rd(&ssl->buffers.dtlsCtx.peerLock) != 0)
-                return WOLFSSL_CBIO_ERR_GENERAL;
-#endif
-            if (dtlsCtx->peer.sz > 0 &&
-                (peerSz != (XSOCKLENT)dtlsCtx->peer.sz ||
-                    !sockAddrEqual(peer, peerSz, (SOCKADDR_S*)dtlsCtx->peer.sa,
-                        dtlsCtx->peer.sz))) {
-                WOLFSSL_MSG("    Ignored packet from invalid peer");
-                ignore = 1;
-            }
-#ifdef WOLFSSL_RW_THREADED
-            if (wc_UnLockRwLock(&ssl->buffers.dtlsCtx.peerLock) != 0)
-                return WOLFSSL_CBIO_ERR_GENERAL;
-#endif
-        }
         else {
-            if (newPeer) {
-                /* Store size of saved address. Locking handled internally. */
-                if (wolfSSL_dtls_set_peer(ssl, peer, peerSz) != WOLFSSL_SUCCESS)
-                    return WOLFSSL_CBIO_ERR_GENERAL;
-                dtlsCtx->userSet = 0;
-            }
-#ifndef WOLFSSL_PEER_ADDRESS_CHANGES
-            else {
-                /* The peer we learned ourselves is kept, but a datagram from
-                 * anywhere else is not part of this association. Drop it like
-                 * the userSet branch above does. */
-    #ifdef WOLFSSL_RW_THREADED
-                if (wc_LockRwLock_Rd(&ssl->buffers.dtlsCtx.peerLock) != 0)
-                    return WOLFSSL_CBIO_ERR_GENERAL;
-    #endif /* WOLFSSL_RW_THREADED */
-                if (!sockAddrEqual(peer, peerSz, (SOCKADDR_S*)dtlsCtx->peer.sa,
-                                    dtlsCtx->peer.sz)) {
-                    WOLFSSL_MSG("    Ignored packet from invalid peer");
-                    ignore = 1;
-                }
-    #ifdef WOLFSSL_RW_THREADED
-                if (wc_UnLockRwLock(&ssl->buffers.dtlsCtx.peerLock) != 0)
-                    return WOLFSSL_CBIO_ERR_GENERAL;
-    #endif /* WOLFSSL_RW_THREADED */
-            }
-#endif /* !WOLFSSL_PEER_ADDRESS_CHANGES */
+            ret = DtlsCheckSender(ssl, peer, peerSz, 0);
+            if (ret < 0)
+                return ret;
+            ignore = ret;
         }
 
         if (ignore) {
