@@ -5,28 +5,26 @@
     (deterministic random bit generator) allocated (should be deallocated
     with wc_FreeRng).  This is a blocking operation.
 
-    One WC_RNG may be shared between threads for generating and reseeding:
-    wc_RNG_GenerateBlock(), wc_RNG_DRBG_Reseed(), wc_RNG_DRBG_Reseed_AddIn()
-    and wc_RNG_DRBG_Reseed_Now() each hold the instance lock.  So do the DRBG
-    management calls: wc_RNG_DRBG_Stir(), wc_RNG_DRBG_Stir_AddIn() and
-    wc_RNG_DRBG_ScheduleReseed(), and in --enable-rng-extras builds
-    wc_RNG_DRBG_NextStirNow(), wc_RNG_DRBG_NextSeedNow() and
-    wc_RNG_DRBG_NextSeedNow_AddIn().  The generate path calls their internal
-    cores, which already run under the lock.
+    With automatic locking, the generation and DRBG management calls
+    marked as thread safe can share a WC_RNG.
+    Automatic locking is unavailable with `--disable-rng-autolock`,
+    `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK, `--enable-selftest` or
+    FIPS before v7. Automatic locking requires WC_RNG_WANT_AUTO_LOCK in kernel
+    modules, on CMSIS-RTOS v1 and in builds using `--enable-kernel-settings`
+    (alias `--enable-linuxkm-defaults`). With `--disable-rng-autolock-default`,
+    set WC_RNG_INIT_FLAG_USE_AUTO_LOCK. WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    WC_RNG_INIT_FLAG_LOCK_REQUIRED and WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable
+    automatic locking.
 
-    wc_RNG_DRBG_ReseedRBGC() and wc_RNG_DRBG_StirRBGC() are the exception:
-    they draw from a second instance, so locking both would put two instance
-    locks in play at once, and two threads reseeding each other from the
-    other could then wait on each other for good.  A caller that needs them
-    on a shared instance stops the other threads first.
+    wc_RNG_DRBG_ReseedRBGC() and wc_RNG_DRBG_StirRBGC() require exclusive
+    access to both instances.
 
-    WC_RNG_NO_AUTO_LOCK (configure --disable-rng-autolock) leaves the lock out;
-    CMSIS-RTOS v1 builds have none, its mutex pool holds ten.  Every backend
-    but a crypto callback runs with the lock held; a callback answers first,
-    so it may fall back to the same instance.
-    A seed callback runs with the lock held and must not use the RNG API.
-    wc_InitRng*() and wc_FreeRng() do not lock; initialize only a new or
-    freed WC_RNG, with no other thread using it.
+    Random block callbacks, Intel RDRAND and Silicon Labs TRNG run outside
+    the instance lock. A seed callback runs under the lock and must not
+    reenter the RNG API.
+    Automatic locking does not cover initialization or teardown. Initialize
+    a new or freed WC_RNG exclusively. In builds with WC_RNG_HAVE_LOCK,
+    wc_FreeRng() acquires the instance lease internally for teardown.
 
     POSIX lets a forked child of a threaded process only exec.  Where the
     build has pthread_atfork(), unnamed POSIX semaphores and the dladdr()
@@ -143,17 +141,17 @@ int  wc_InitRng(WC_RNG* rng);
     \param output buffer to which the block is copied
     \param sz size of output in bytes
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. Sharing a bank
+    reference instead requires atomic operations. Shared RNG backends and
+    callbacks must be thread safe.
 
     _Example_
     \code
@@ -196,17 +194,17 @@ int  wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz);
     \param rng: random number generator initialized with wc_InitRng
     \param b one byte buffer to which the block is copied
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. Sharing a bank
+    reference instead requires atomic operations. Shared RNG backends and
+    callbacks must be thread safe.
 
     _Example_
     \code
@@ -239,12 +237,11 @@ int  wc_RNG_GenerateByte(WC_RNG* rng, byte* b);
     \brief Tears down an RNG instance: zeroizes and releases its DRBG state.
     The WC_RNG must have come from wc_InitRng*() or be zeroed.
 
-    \details wc_FreeRng() is a lock-protocol participant, not a lock-protocol
-    client: it acquires the instance lock internally with destruction-specific
-    semantics, and callers must not hold the lock across the call (never
-    bracket wc_FreeRng() with wc_RNG_lock_get()/wc_RNG_lock_put() -- a caller
-    already holding the lock uses wc_FreeRng_PreLocked() instead).  BUSY_E
-    reports a live lease -- or, with WC_RNG_HAVE_POOL, a pool collector
+    \details With WC_RNG_HAVE_LOCK, wc_FreeRng() acquires the instance lease
+    internally. Callers that already hold the lease use wc_FreeRng_PreLocked()
+    instead.
+
+    BUSY_E reports a live lease or, with WC_RNG_HAVE_POOL, a pool collector
     holding the ring's claim (wc_RNG_Pool_Collect2() mid-generate, or
     wc_RNG_Pool_Alloc() mid-attach): nothing was changed, and the call can
     be retried once the instance quiesces; the collector's hold is bounded
@@ -621,17 +618,15 @@ int wc_SetSeed_Cb(wc_RngSeed_Cb cb);
     \param seed Seed buffer
     \param seedSz Seed size
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     _Example_
     \code
@@ -836,6 +831,9 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed, const byte* nonce, word32 nonceSz,
     \return NOT_COMPILED_IN WOLFSSL_DRBG_SHA512 is not defined, so there is
     no other flavor to leave enabled.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     wc_Sha256Drbg_Disable();
@@ -846,9 +844,6 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed, const byte* nonce, word32 nonceSz,
     WC_RNG rng2;
     wc_InitRng_ex2(&rng2, NULL, INVALID_DEVID, WC_RNG_INIT_FLAG_DRBG_SHA256);
     \endcode
-
-    \note Thread safety: Safe to call from multiple threads. Not safe in builds
-    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_Sha256Drbg_Enable
     \sa wc_Sha256Drbg_IsDisabled
@@ -1010,22 +1005,18 @@ int wc_Sha512Drbg_IsDisabled(void);
     outermost around the lock latch, for user-mode sharing of one instance
     among threads (requires WC_RNG_HAVE_LOCK_FULL_MUTEX).
 
-    WC_RNG_INIT_FLAG_USE_AUTO_LOCK and WC_RNG_INIT_FLAG_NO_AUTO_LOCK decide,
-    for this instance alone, whether the automatic per-call lock is created,
-    whatever --enable-rng-autolock settled for the build.  Use the first when
-    the instance will be shared between threads: a build without that lock
-    refuses with NOT_COMPILED_IN rather than returning an instance the caller
-    would wrongly believe is serialized.  Use the second to drop the per-call
-    cost on an instance one thread owns; such an instance behaves as it does
-    with the lock left out of the build, so sharing it between threads is a
-    data race and, where the fork handlers exist, it is not fork covered.
-    Setting both, or the first alongside WC_RNG_INIT_FLAG_USE_FULL_MUTEX,
-    is BAD_FUNC_ARG in every build.
+    WC_RNG_INIT_FLAG_USE_AUTO_LOCK requests automatic per-call locking.
+    If the build lacks this support, initialization returns NOT_COMPILED_IN.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX each disable automatic locking.
+    Combining any of them with WC_RNG_INIT_FLAG_USE_AUTO_LOCK returns
+    BAD_FUNC_ARG. WC_RNG_INIT_FLAG_NO_AUTO_LOCK also opts the instance out
+    of the automatic fork handlers.
 
-    Naming neither leaves it to the build: on by default, or off where
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF) built the
-    lock in without switching it on.  In such a build only the two flag
-    forms, wc_InitRng_ex2() and wc_InitRngNonce_ex2(), can ask for the lock;
+    With none of these flags, automatic locking follows the build default.
+    It is enabled where supported unless `--disable-rng-autolock-default`
+    (WC_RNG_AUTO_LOCK_DEFAULT_OFF) is set. In that case only the two flag
+    forms, wc_InitRng_ex2() and wc_InitRngNonce_ex2(), can request the lock.
     wc_InitRng(), wc_InitRng_ex(), wc_rng_new() and wc_rng_new_ex() take no
     flags, so their instances go unlocked and cannot opt in.
 
@@ -1474,17 +1465,15 @@ int wc_RNG_DRBG_Present(const WC_RNG* rng);
 
     \param rng The RNG object to schedule.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_Reseed_Now
     \sa wc_RNG_DRBG_Present
@@ -1537,17 +1526,15 @@ int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_ScheduleReseed
     \sa wc_RNG_DRBG_Reseed_AddIn
@@ -1670,17 +1657,15 @@ int wc_RNG_DRBG_Reseed_Now_Primary(WC_RNG* rng, const byte* addIn,
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_Present
 
@@ -1723,17 +1708,15 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
     \param seed Material to mix in.
     \param seedSz Length of seed in bytes.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_Reseed
     \sa wc_RNG_DRBG_Stir_AddIn
@@ -1761,17 +1744,15 @@ int wc_RNG_DRBG_Stir(WC_RNG* rng, const byte* seed, word32 seedSz);
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_Stir
     \sa wc_RNG_DRBG_Reseed_AddIn
@@ -2068,6 +2049,10 @@ int wc_RNG_DRBG_GetNextSeedRBGCStratum(const WC_RNG* rng);
     \param rng The RNG object whose bank to fill.
     \param n Maximum bytes to bank this call (clamped to space remaining).
 
+    \note Thread safety: Safe with separate WC_RNG instances. With atomic
+    operations, multiple producers and one consumer can share an instance.
+    Competing producers may receive BUSY_E.
+
     _Example_
     \code
     // scheduling daemon: fill incrementally until published
@@ -2114,6 +2099,10 @@ int wc_RNG_DRBG_NextSeedGenerate(WC_RNG* rng, word32 n);
 
     \param rng The RNG object whose bank to fill.
     \param n Maximum bytes to bank this call (clamped to space remaining).
+
+    \note Thread safety: Safe with separate WC_RNG instances. With atomic
+    operations, multiple producers and one consumer can share an instance.
+    Competing producers may receive BUSY_E.
 
     \sa wc_RNG_DRBG_NextSeedGenerate
     \sa wc_RNG_DRBG_NextSeedGenerate_RBGC
@@ -2212,17 +2201,15 @@ int wc_RNG_DRBG_NextSeedCurrent(const WC_RNG* rng, WC_ATOMIC_INT_ARG* n);
 
     \param rng The RNG object to reseed.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     _Example_
     \code
@@ -2259,17 +2246,15 @@ int wc_RNG_DRBG_NextSeedNow(WC_RNG* rng);
     \param addIn Additional input.
     \param addInSz Length of addIn in bytes.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_NextSeedNow
 */
@@ -2332,17 +2317,15 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn,
 
     \param rng The RNG object to stir.
 
-    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
-    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
-    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
-    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm,
-    --enable-kernel-settings, --enable-linuxkm-defaults, the CAVP self-test
-    (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and earlier), or
-    on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED or WC_RNG_INIT_FLAG_USE_FULL_MUTEX, or
-    without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF), or with a
-    WOLF_CRYPTO_CB device whose callback is not thread safe.
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_NextStirStore
     \sa wc_RNG_DRBG_Present
@@ -2734,6 +2717,10 @@ int wc_RNG_GetFlags(const WC_RNG* rng, word32 *flags);
 
     \param rng The RNG object to equip.
     \param size Pool capacity in bytes.
+
+    \note Thread safety: Safe with separate WC_RNG instances. With atomic
+    operations, concurrent allocations on one instance are safe, including
+    during wc_RNG_Pool_Collect2() or wc_FreeRng().
 
     _Example_
     \code

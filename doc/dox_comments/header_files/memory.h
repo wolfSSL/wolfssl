@@ -17,10 +17,9 @@
     \param heap heap hint to use for memory. Can be NULL
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
-    \note Thread safety: Safe to call from multiple threads, including on one
-    shared static memory heap. Calls without a static memory heap are safe
-    only if the system allocator, or the one set with wolfSSL_SetAllocators(),
-    is.
+    \note Thread safety: Safe to call from multiple threads, including with a
+    shared static memory heap. Without a static heap, the allocator must be
+    thread safe.
 
     _Example_
     \code
@@ -53,10 +52,9 @@ void* wolfSSL_Malloc(size_t size, void* heap, int type);
     \param heap heap hint to use for memory. Can be NULL
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
-    \note Thread safety: Safe to call from multiple threads, including on one
-    shared static memory heap. Calls without a static memory heap are safe
-    only if the system allocator, or the one set with wolfSSL_SetAllocators(),
-    is.
+    \note Thread safety: Safe to call from multiple threads on distinct
+    allocations, including with a shared static memory heap. Without a static
+    heap, the allocator must be thread safe.
 
     _Example_
     \code
@@ -98,10 +96,9 @@ void  wolfSSL_Free(void *ptr, void* heap, int type);
     \param heap heap hint to use for memory. Can be NULL
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
-    \note Thread safety: Safe to call from multiple threads, including on one
-    shared static memory heap. Calls without a static memory heap are safe
-    only if the system allocator, or the one set with wolfSSL_SetAllocators(),
-    is.
+    \note Thread safety: Safe to call from multiple threads on distinct
+    allocations, including with a shared static memory heap. Without a static
+    heap, the allocator must be thread safe.
 
     _Example_
     \code
