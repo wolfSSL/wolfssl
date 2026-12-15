@@ -9207,6 +9207,9 @@ static void slhdsakey_wipe_secret_hash(SlhDsaKey* key)
 
         ForceZero(shake->s, sizeof(shake->s));
         ForceZero(shake->t, sizeof(shake->t));
+    #ifdef WC_SHA3_HAVE_N
+        ForceZero(shake->n, sizeof(shake->n));
+    #endif
         shake->i = 0;
     }
 #endif
