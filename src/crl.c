@@ -564,7 +564,10 @@ static int VerifyCRLE(const WOLFSSL_CRL* crl, CRL_Entry* crle,
         if (ret == 0) {
             crle->verified = 1;
         }
-        else {
+        /* Cache only a bad signature or a signer lacking cRLSign. A
+         * transient failure must leave the entry available for retry. */
+        else if (ret == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E) ||
+                 ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) {
             crle->verified = ret;
         }
     }
@@ -1074,28 +1077,21 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
             }
 
             ret = CompareCRLnumber(crle, curr);
-            /* A stored CRL that already failed verification has a negative
-             * value. An older CRL, or the same number, replaces it. A stored
-             * CRL that is still waiting is checked once a signer is available.
-             * A missing signer leaves it waiting. A failed check lets the
-             * incoming verified CRL replace it, including the same number.
-             * Two CRLs that are both waiting keep number order. */
-            if (((ret == MP_LT) || (ret == MP_EQ)) && (curr->verified < 0)) {
-                failedStored = 1;
-            }
-            else if (((ret == MP_LT) || (ret == MP_EQ)) &&
-                    (crle->verified > 0) &&
-                    (curr->verified == 0) && (crl->cm != NULL)) {
-                int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1);
+            /* Only a verified CRL may supersede a same-number or newer
+             * entry, and only after a definitive verification failure. */
+            if ((ret == MP_LT || ret == MP_EQ) && crle->verified > 0) {
+                if (curr->verified == 0 && crl->cm != NULL) {
+                    int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1);
 
-                /* A missing signer returns before the result is stored, so
-                 * verified stays 0 and the newer CRL stays. A missing
-                 * cRLSign bit stores the same error. */
-                if ((verifyRet != 0) &&
-                        ((verifyRet != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
-                         (curr->verified != 0))) {
-                    failedStored = 1;
+                    /* No signer leaves verification pending. Other uncached
+                     * errors must reach the caller without replacing curr. */
+                    if (curr->verified == 0 && verifyRet != 0 &&
+                            verifyRet != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) {
+                        wc_UnLockRwLock(&crl->crlLock);
+                        return verifyRet;
+                    }
                 }
+                failedStored = (curr->verified < 0);
             }
             /* Error out if the CRL we're attempting to add isn't more
              * authoritative than the existing entry. MP_LT is -1, so the
