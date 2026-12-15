@@ -256,7 +256,8 @@ jobs:
       - name: Syntax-check the octet paths with WIDE_BYTE + BIG_ENDIAN_ORDER
         run: |
           set -e
-          for f in sha sha256 sha512 sha3 misc aes chacha random wc_port; do
+          for f in sha sha256 sha512 sha3 misc aes chacha random wc_port \
+                   wolfmath; do
             echo "== wolfcrypt/src/$f.c =="
             gcc -fsyntax-only -Werror -I. \
                 -DWOLFSSL_WIDE_BYTE -DBIG_ENDIAN_ORDER \
