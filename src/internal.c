@@ -18997,6 +18997,10 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
         extraCa = TLSX_CSR2_GetPendingSigners(ssl->extensions);
 #endif
     extraCa = SslWaivedCAsJoin(ssl, extraCa, &waivedTail);
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* Find the issuer the verified path used, not one barred for this side. */
+    dCertAdd->sysCaSide = WOLFSSL_CA_SIDE(ssl->options.side);
+#endif
     ret = ParseCertEx(dCertAdd, CA_TYPE, NO_VERIFY, SSL_CM(ssl), extraCa);
     SslWaivedCAsSplit(waivedTail);
     if (ret != 0)

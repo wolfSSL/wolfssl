@@ -242,6 +242,62 @@ done:
     wolfSSL_free(ssl);
     return failed;
 }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* A chain signer takes its path length from the issuer its side may use: here
+ * the waived copy of the root, not the manager's copy barred for clients. */
+static int wb_chain_signer_side(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    WOLFSSL* ssl = NULL;
+    Signer* root = NULL;
+    Signer* s = NULL;
+    buffer ca, inter;
+    size_t interSz = 0;
+    word32 row;
+    int failed = 1;
+
+    inter.buffer = NULL;
+    if (ctx == NULL || wolfSSL_CTX_load_verify_buffer(ctx, ca_cert_der_2048,
+            sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS)
+        goto done;
+    for (row = 0; (root == NULL) && (row < CA_TABLE_SIZE); row++)
+        root = ctx->cm->caTable[row];
+    ssl = wolfSSL_new(ctx);
+    if (root == NULL || ssl == NULL ||
+        wc_FileLoad("certs/intermediate/ca-int-cert.der", &inter.buffer,
+            &interSz, ssl->heap) != 0)
+        goto done;
+    inter.length = (word32)interSz;
+    ca.buffer = (byte*)ca_cert_der_2048;
+    ca.length = sizeof_ca_cert_der_2048;
+    if (ProcessPeerCertAddWaivedCA(ssl, &ca, 0) != 0 || ssl->waivedCAs == NULL)
+        goto done;
+    ssl->waivedCAs->maxPathLen = 1;
+    root->maxPathLen = 9;
+    WOLFSSL_ATOMIC_STORE(root->sysCaNoSides,
+        WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE);
+    if (ProcessPeerCertMakeChainSigner(ssl, &inter, WOLFSSL_TEMP_CA, 0,
+            &s) != 0 || s == NULL || s->maxPathLen != 0)
+        goto done;
+    wc_local_FreeSigner(s, ctx->cm->heap);
+    s = NULL;
+    /* Once the manager's copy is usable, it is the one found. */
+    WOLFSSL_ATOMIC_STORE(root->sysCaNoSides, 0);
+    if (ProcessPeerCertMakeChainSigner(ssl, &inter, WOLFSSL_TEMP_CA, 0,
+            &s) != 0 || s == NULL || s->maxPathLen == 0)
+        goto done;
+    failed = 0;
+done:
+    if (s != NULL)
+        wc_local_FreeSigner(s, ctx->cm->heap);
+    if (ssl != NULL)
+        XFREE(inter.buffer, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
 #endif
 
 #ifndef NO_WOLFSSL_CLIENT
@@ -463,6 +519,12 @@ int main(void)
         puts("internal certerror white-box: unexpected retained chain signer");
         failed = 1;
     }
+#ifdef WOLFSSL_SYS_CA_CERTS
+    if (wb_chain_signer_side()) {
+        puts("internal certerror white-box: chain signer used a barred CA");
+        failed = 1;
+    }
+#endif
 #endif
 #if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
     if (wb_retained_certificate()) {
