@@ -765,10 +765,14 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         if (crl->crlIOCb) {
             int cbRet = crl->crlIOCb(crl, (const char*)extCrlInfo,
                                      extCrlInfoSz);
-            if (cbRet == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ)) {
-                ret = OCSP_WANT_READ;
-            }
-            else if (cbRet >= 0) {
+        #ifdef WOLFSSL_NONBLOCK_OCSP
+            /* Synchronous checks keep the list result so a missing CRL can
+             * be waived without masking a failure from a matching entry. */
+            if (canRetry &&
+                    cbRet == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ))
+                return OCSP_WANT_READ;
+        #endif
+            if (cbRet >= 0) {
                 /* try again */
                 ret = CheckCertCRLList(crl, issuerHash, serial, serialSz,
                         serialHash, &foundEntry, &serialRet, cm, extraCa);
