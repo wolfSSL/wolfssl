@@ -48,6 +48,9 @@ int test_dtls13_cid_oversized_tx_post_hs(void);
 int test_dtls_version_checking(void);
 int test_dtls_drop_invalid_record_during_handshake(void);
 int test_dtls_drop_invalid_hs_header_when_unverified(void);
+int test_dtls_drop_invalid_hs_header_when_stateful(void);
+int test_dtls_drop_invalid_hs_header_after_handshake(void);
+int test_dtls_invalid_hs_msg_stays_fatal(void);
 int test_dtls_short_ciphertext(void);
 int test_dtls12_record_length_mismatch(void);
 int test_dtls12_short_read(void);
@@ -323,6 +326,12 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
             test_dtls_drop_invalid_record_during_handshake),                   \
         TEST_DECL_GROUP("dtls",                                                \
             test_dtls_drop_invalid_hs_header_when_unverified),                 \
+        TEST_DECL_GROUP("dtls",                                                \
+            test_dtls_drop_invalid_hs_header_when_stateful),                   \
+        TEST_DECL_GROUP("dtls",                                                \
+            test_dtls_drop_invalid_hs_header_after_handshake),                 \
+        TEST_DECL_GROUP("dtls",                                                \
+            test_dtls_invalid_hs_msg_stays_fatal),                             \
         TEST_DECL_GROUP("dtls", test_dtls_short_ciphertext),                   \
         TEST_DECL_GROUP("dtls", test_dtls12_record_length_mismatch),           \
         TEST_DECL_GROUP("dtls", test_dtls12_short_read),                       \

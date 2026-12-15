@@ -15030,12 +15030,10 @@ int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type, word32 msgSz)
     if (ret != 0
 #ifdef WOLFSSL_DTLS
             && ssl->options.dtls && ssl->options.dtlsStateful
-#endif
-#ifdef WOLFSSL_DTLS13
             /* The caller discards the record */
-            && !Dtls13ShouldDropInvalidRecord(ssl)
+            && !DtlsShouldDropInvalidRecord(ssl)
 #endif
-            )
+       )
         SendAlert(ssl, alert_fatal, unexpected_message);
 
     WOLFSSL_LEAVE("EarlySanityCheckMsgReceived", ret);
@@ -25134,6 +25132,19 @@ int DtlsMsgDrain(WOLFSSL* ssl)
     return ret;
 }
 
+/* The current record holds an invalid handshake header. Consumes the record
+ * and returns 0 when it is to be dropped, else returns err. */
+static int Dtls12InvalidRecord(WOLFSSL* ssl, int err, word32* inOutIdx,
+    word32 totalSz)
+{
+    if (DtlsShouldDropInvalidRecord(ssl)) {
+        WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
+        *inOutIdx = totalSz;
+        return 0;
+    }
+    WOLFSSL_ERROR(err);
+    return err;
+}
 
 static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                           word32 totalSz)
@@ -25147,37 +25158,37 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     WOLFSSL_ENTER("DoDtlsHandShakeMsg");
 
     /* parse header */
-    if (GetDtlsHandShakeHeader(ssl, input, inOutIdx, &type,
-                               &size, &fragOffset, &fragSz, totalSz) != 0) {
+    ret = GetDtlsHandShakeHeader(ssl, input, inOutIdx, &type,
+                                 &size, &fragOffset, &fragSz, totalSz);
+    if (ret == WC_NO_ERR_TRACE(VERSION_ERROR)) {
+        /* A record version mismatch stays fatal, as it is for every other
+         * record type in GetRecordHeader. */
         WOLFSSL_ERROR(PARSE_ERROR);
         return PARSE_ERROR;
     }
+    if (ret != 0)
+        return Dtls12InvalidRecord(ssl, PARSE_ERROR, inOutIdx, totalSz);
 
     ret = EarlySanityCheckMsgReceived(ssl, type, fragSz);
-    if (ret != 0) {
-        WOLFSSL_ERROR(ret);
-        return ret;
-    }
+    if (ret != 0)
+        return Dtls12InvalidRecord(ssl, ret, inOutIdx, totalSz);
 
     /* Cap the maximum size of a handshake message to something reasonable.
      * By default is the maximum size of a certificate message assuming
      * nine 2048-bit RSA certificates in the chain. */
     if (size > MAX_HANDSHAKE_SZ) {
         WOLFSSL_MSG("Handshake message too large");
-        return HANDSHAKE_SIZE_ERROR;
+        return Dtls12InvalidRecord(ssl, HANDSHAKE_SIZE_ERROR, inOutIdx,
+            totalSz);
     }
 
     /* check that we have complete fragment */
-    if (*inOutIdx + fragSz > totalSz) {
-        WOLFSSL_ERROR(INCOMPLETE_DATA);
-        return INCOMPLETE_DATA;
-    }
+    if (*inOutIdx + fragSz > totalSz)
+        return Dtls12InvalidRecord(ssl, INCOMPLETE_DATA, inOutIdx, totalSz);
 
     /* check that the fragment is contained in the message */
-    if (fragOffset + fragSz > size) {
-        WOLFSSL_ERROR(LENGTH_ERROR);
-        return LENGTH_ERROR;
-    }
+    if (fragOffset + fragSz > size)
+        return Dtls12InvalidRecord(ssl, LENGTH_ERROR, inOutIdx, totalSz);
 
     if (type == finished && ssl->keys.dtls_peer_handshake_number >=
                             ssl->keys.dtls_expected_peer_handshake_number &&

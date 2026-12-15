@@ -1852,22 +1852,12 @@ static int Dtls13HelloDone(const WOLFSSL* ssl)
     return ssl->options.clientState >= CLIENT_HELLO_COMPLETE;
 }
 
-/* RFC 9147 4.5.2: an invalid record is discarded without an alert. Whether
- * that goes for the current record: one that did not authenticate. Not over
- * SCTP, where records are hard to forge. A stateless server drops them on its
- * own. */
-int Dtls13ShouldDropInvalidRecord(WOLFSSL* ssl)
-{
-    return IsAtLeastTLSv1_3(ssl->version) && IsDtlsNotSctpMode(ssl) &&
-        ssl->options.dtlsStateful && !IsEncryptionOn(ssl, 0);
-}
-
 /* The current record, of size bytes, is invalid. Consumes it and returns 0
  * when it is to be dropped, else returns err. */
 static int Dtls13InvalidRecord(WOLFSSL* ssl, int err, word32 size,
     word32* processedSize)
 {
-    if (Dtls13ShouldDropInvalidRecord(ssl)) {
+    if (DtlsShouldDropInvalidRecord(ssl)) {
         WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
         *processedSize = size;
         return 0;
@@ -1966,7 +1956,7 @@ int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
                  * receipt must terminate the connection with an
                  * unexpected_message alert. */
                 WOLFSSL_MSG("EndOfEarlyData not valid in DTLS 1.3");
-                if (!Dtls13ShouldDropInvalidRecord(ssl))
+                if (!DtlsShouldDropInvalidRecord(ssl))
                     SendAlert(ssl, alert_fatal, unexpected_message);
                 WOLFSSL_ERROR_VERBOSE(SANITY_MSG_E);
                 return SANITY_MSG_E;
@@ -2121,7 +2111,7 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
 #ifndef WOLFSSL_NO_TLS12
             handshakeType != hello_verify_request &&
 #endif
-            Dtls13ShouldDropInvalidRecord(ssl)) {
+            DtlsShouldDropInvalidRecord(ssl)) {
         WOLFSSL_MSG("Dropping plaintext message: not a ServerHello");
         *processedSize = idx + fragLength;
         return 0;

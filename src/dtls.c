@@ -218,6 +218,18 @@ int DtlsIgnoreError(int err)
     }
 }
 
+/* An invalid record that did not authenticate is dropped without an alert,
+ * per RFC 6347 4.1.2.7 and RFC 9147 4.5.2.
+ * This doesn't include SCTP records, since when DTLS runs over it, SCTP's
+ * authentication is required (from RFC 6083), which makes them hard to forge,
+ * since each packet is checked to see if the verification tag checks out.
+ * A stateless server is handled by DtlsShouldDropHandshake. */
+int DtlsShouldDropInvalidRecord(WOLFSSL* ssl)
+{
+    return IsDtlsNotSctpMode(ssl) && ssl->options.dtlsStateful &&
+        !IsEncryptionOn(ssl, 0);
+}
+
 void DtlsSetSeqNumForReply(WOLFSSL* ssl)
 {
     /* We cover both DTLS 1.2 and 1.3 cases because we may be negotiating
