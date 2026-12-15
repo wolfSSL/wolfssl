@@ -3299,3 +3299,66 @@ int test_wolfSSL_bad_record_alert_shutdown_retry(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* With WOLFSSL_RW_THREADED, a quiet shutdown still sends the alert a read left.
+ * When that send hits WANT_WRITE, the retry has to send it rather than report
+ * success with the alert still buffered.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_bad_record_alert_quiet_retry(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_BAD_RECORD_MEMIO) && defined(WOLFSSL_TLS13) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && defined(WOLFSSL_RW_THREADED)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char msg[] = "corrupt record";
+    char buf[sizeof(msg)];
+    int toClient = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* The server's session tickets may still be waiting for the client. */
+    toClient = test_ctx.c_len;
+
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+        (int)sizeof(msg));
+    if (EXPECT_SUCCESS()) {
+        test_ctx.s_buff[test_ctx.s_len - 1] ^= 0x01;
+    }
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+        WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(ssl_s->pendingAlert.level, alert_fatal);
+
+    wolfSSL_set_quiet_shutdown(ssl_s, 1);
+    test_memio_simulate_want_write(&test_ctx, 0, 1);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(test_ctx.c_len, toClient);
+    ExpectIntGT(ssl_s->buffers.outputBuffer.length, 0);
+
+    /* The retry sends the alert, then the quiet shutdown completes. */
+    test_memio_simulate_want_write(&test_ctx, 0, 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntGT(test_ctx.c_len, toClient);
+    ExpectIntEQ(ssl_s->buffers.outputBuffer.length, 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+        WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(ssl_c->alert_history.last_rx.level, alert_fatal);
+    ExpectIntEQ(ssl_c->alert_history.last_rx.code, bad_record_mac);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
