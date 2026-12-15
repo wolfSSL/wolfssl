@@ -1066,42 +1066,57 @@ WC_MISC_STATIC WC_INLINE word32 ctHide32(word32 v)
 #endif
 
 #if !defined(WOLFSSL_NO_CT_OPS) || !defined(NO_RSA) || !defined(WOLFCRYPT_ONLY)
+/* Constant time - all bits set when the top bit of d is clear, else zero.
+ *
+ * Every mask below is built here. d is hidden before the shift and the mask
+ * after it (see ctHide32()). Without this, Clang for Thumb-1 turned the masks
+ * in the TLS CBC padding check (MaskPadding, MaskMac) and in
+ * Hmac_UpdateFinal_CT into compares and conditional branches, so the path
+ * taken depended on the padding length. */
+WC_MISC_STATIC WC_INLINE word32 ctMaskNotNeg32(word32 d)
+{
+    return ctHide32((ctHide32(d) >> 31) - 1);
+}
+
 /* Constant time - mask set when a > b. */
 WC_MISC_STATIC WC_INLINE byte ctMaskGT(int a, int b)
 {
-    return (byte)((((word32)a - (word32)b - 1) >> 31) - 1);
+    return (byte)ctMaskNotNeg32((word32)a - (word32)b - 1);
 }
 
 /* Constant time - mask set when a >= b. */
 WC_MISC_STATIC WC_INLINE byte ctMaskGTE(int a, int b)
 {
-    return (byte)((((word32)a - (word32)b) >> 31) - 1);
+    return (byte)ctMaskNotNeg32((word32)a - (word32)b);
 }
 
 /* Constant time - mask set when a >= b. */
 WC_MISC_STATIC WC_INLINE int ctMaskIntGTE(int a, int b)
 {
-    return (int)((((word32)a - (word32)b) >> 31) - 1);
+    return (int)ctMaskNotNeg32((word32)a - (word32)b);
 }
 
 #ifdef WORD64_AVAILABLE
 /* Constant time - mask set when a >= b. */
 WC_MISC_STATIC WC_INLINE word32 ctMaskWord32GTE(word32 a, word32 b)
 {
-  return (word32)((((word64)a - (word64)b) >> 63) - 1);
+    /* Top bit of the borrow out of a - b, computed in 32 bits. */
+    word32 d = (~a & b) | (~(a ^ b) & (a - b));
+
+    return ctMaskNotNeg32(d);
 }
 #endif
 
 /* Constant time - mask set when a < b. */
 WC_MISC_STATIC WC_INLINE byte ctMaskLT(int a, int b)
 {
-    return (byte)((((word32)b - (word32)a - 1) >> 31) - 1);
+    return (byte)ctMaskNotNeg32((word32)b - (word32)a - 1);
 }
 
 /* Constant time - mask set when a <= b. */
 WC_MISC_STATIC WC_INLINE byte ctMaskLTE(int a, int b)
 {
-    return (byte)((((word32)b - (word32)a) >> 31) - 1);
+    return (byte)ctMaskNotNeg32((word32)b - (word32)a);
 }
 
 /* Constant time - mask set when a == b. */
@@ -1113,25 +1128,25 @@ WC_MISC_STATIC WC_INLINE byte ctMaskEq(int a, int b)
 /* Constant time - sets 16 bit integer mask when a > b */
 WC_MISC_STATIC WC_INLINE word16 ctMask16GT(int a, int b)
 {
-    return (word16)((((word32)a - (word32)b - 1) >> 31) - 1);
+    return (word16)ctMaskNotNeg32((word32)a - (word32)b - 1);
 }
 
 /* Constant time - sets 16 bit integer mask when a >= b */
 WC_MISC_STATIC WC_INLINE word16 ctMask16GTE(int a, int b)
 {
-    return (word16)((((word32)a - (word32)b) >> 31) - 1);
+    return (word16)ctMaskNotNeg32((word32)a - (word32)b);
 }
 
 /* Constant time - sets 16 bit integer mask when a < b. */
 WC_MISC_STATIC WC_INLINE word16 ctMask16LT(int a, int b)
 {
-    return (word16)((((word32)b - (word32)a - 1) >> 31) - 1);
+    return (word16)ctMaskNotNeg32((word32)b - (word32)a - 1);
 }
 
 /* Constant time - sets 16 bit integer mask when a <= b. */
 WC_MISC_STATIC WC_INLINE word16 ctMask16LTE(int a, int b)
 {
-    return (word16)((((word32)b - (word32)a) >> 31) - 1);
+    return (word16)ctMaskNotNeg32((word32)b - (word32)a);
 }
 
 /* Constant time - sets 16 bit integer mask when a == b. */
@@ -1146,15 +1161,19 @@ WC_MISC_STATIC WC_INLINE byte ctMaskNotEq(int a, int b)
     return (byte)((byte)ctMaskGT(a, b) | (byte)ctMaskLT(a, b));
 }
 
-/* Constant time - select a when mask is set and b otherwise. */
+/* Constant time - select a when mask is set and b otherwise.
+ * The mask is hidden from the compiler so that, when it can see that m is
+ * all zeros or all ones, it cannot turn the select into a branch. */
 WC_MISC_STATIC WC_INLINE byte ctMaskSel(byte m, byte a, byte b)
 {
+    m = (byte)ctHide32(m);
     return (byte)((b & ((byte)~(word32)m)) | (a & m));
 }
 
 /* Constant time - select integer a when mask is set and integer b otherwise. */
 WC_MISC_STATIC WC_INLINE int ctMaskSelInt(byte m, int a, int b)
 {
+    m = (byte)ctHide32(m);
     return (b & (~(signed int)(signed char)m)) |
            (a & ( (signed int)(signed char)m));
 }
@@ -1162,6 +1181,7 @@ WC_MISC_STATIC WC_INLINE int ctMaskSelInt(byte m, int a, int b)
 /* Constant time - select word32 a when mask is set and word32 b otherwise. */
 WC_MISC_STATIC WC_INLINE word32 ctMaskSelWord32(byte m, word32 a, word32 b)
 {
+    m = (byte)ctHide32(m);
     return (((word32)b & (word32)(~(signed int)(signed char)m)) |
             ((word32)a & (word32)( (signed int)(signed char)m)));
 }
@@ -1169,7 +1189,7 @@ WC_MISC_STATIC WC_INLINE word32 ctMaskSelWord32(byte m, word32 a, word32 b)
 /* Constant time - bit set when a <= b. */
 WC_MISC_STATIC WC_INLINE byte ctSetLTE(int a, int b)
 {
-    return (byte)(((word32)a - (word32)b - 1) >> 31);
+    return (byte)ctHide32(ctHide32((word32)a - (word32)b - 1) >> 31);
 }
 
 /* Constant time - conditionally copy size bytes from src to dst if mask is set
@@ -1178,6 +1198,7 @@ WC_MISC_STATIC WC_INLINE void ctMaskCopy(byte mask, byte* dst, byte* src,
     word16 size)
 {
     int i;
+    mask = (byte)ctHide32(mask);
     for (i = 0; i < size; ++i) {
         dst[i] ^= (dst[i] ^ src[i]) & mask;
     }

@@ -27157,6 +27157,28 @@ static byte MaskPadding(const byte* data, int sz, int macSz)
     return good;
 }
 
+/* Reduce v modulo m in constant time.
+ *
+ * A '%' by a constant is not always turned into a multiply. Where the target
+ * has no long multiply (Thumb-1 / ARMv6-M) it calls a runtime divide whose
+ * running time depends on v. Instead, subtract m << k when it fits, for each k
+ * from 8 down to 0, building the condition as a mask.
+ *
+ * v  Value to reduce. Must be in the range 0 <= v < (m << 9).
+ * m  Modulus. Must be positive.
+ * returns v mod m.
+ */
+static WC_INLINE int ctModSmall(int v, int m)
+{
+    int k;
+
+    for (k = 8; k >= 0; k--) {
+        v -= (m << k) & ctMaskIntGTE(v, m << k);
+    }
+
+    return v;
+}
+
 /* Mask the MAC in the message with the MAC calculated.
  * Constant time implementation - starts looking for MAC where maximum padding
  * size has it.
@@ -27171,7 +27193,10 @@ static byte MaskMac(const byte* data, int sz, int macSz, byte* expMac)
 {
     int i, j;
     int r = 0;
-    unsigned char mac[WC_MAX_DIGEST_SIZE];
+    int s;
+    unsigned char macBuf[2][WC_MAX_DIGEST_SIZE];
+    unsigned char* mac = macBuf[0];
+    unsigned char* rot = macBuf[1];
     int scanStart = sz - 1 - TLS_MAX_PAD_SZ - macSz;
     volatile int macEnd = sz - 1 - data[sz - 1];
     int macStart = macEnd - macSz;
@@ -27184,27 +27209,13 @@ static byte MaskMac(const byte* data, int sz, int macSz, byte* expMac)
     scanStart &= maskScanStart;
     macStart &= maskMacStart;
 
-    /* Div on Intel has different speeds depending on value.
-     * Use a bitwise AND or mod a specific value (converted to mul). */
-    if ((macSz & (macSz - 1)) == 0) {
-        r = macSz - scanStart;
-        r += macStart;
-        r &= (macSz - 1);
-    }
-#ifndef NO_SHA
-    else if (macSz == WC_SHA_DIGEST_SIZE) {
-        r = macSz - scanStart;
-        r += macStart;
-        r %= WC_SHA_DIGEST_SIZE;
-    }
-#endif
-#ifdef WOLFSSL_SHA384
-    else if (macSz == WC_SHA384_DIGEST_SIZE) {
-        r = macSz - scanStart;
-        r += macStart;
-        r %= WC_SHA384_DIGEST_SIZE;
-    }
-#endif
+    /* Rotation of the MAC in mac[]. Division time can depend on the value
+     * (Intel divide, runtime divide on Thumb-1), so reduce without '%'.
+     * macStart - scanStart is at most TLS_MAX_PAD_SZ and at least 0, so
+     * 0 <= r <= macSz + TLS_MAX_PAD_SZ, within the range of ctModSmall(). */
+    r = macSz - scanStart;
+    r += macStart;
+    r = ctModSmall(r, macSz);
 
     XMEMSET(mac, 0, (size_t)(macSz));
     for (i = scanStart; i < sz; i += macSz) {
@@ -27215,22 +27226,33 @@ static byte MaskMac(const byte* data, int sz, int macSz, byte* expMac)
         }
     }
 
-    if ((macSz & (macSz - 1)) == 0) {
-        for (i = 0; i < macSz; i++)
-            good |= expMac[i] ^ mac[(i + r) & (macSz - 1)];
+    /* Rotate mac[] left by r. Indexing mac[] by a value that depends on r
+     * would make the order of the cache lines read depend on the padding,
+     * whatever the alignment. Instead, for each power of two s below macSz,
+     * rotate by s when that bit of r is set: every pass reads and writes
+     * every byte at indices that depend only on macSz. As r < macSz, these
+     * bits sum to r. */
+    for (s = 1; s < macSz; s <<= 1) {
+        unsigned char* t;
+        /* 0xff when bit s of r is set: 0 - (r & s) is then negative. */
+        byte mask = (byte)~ctMaskNotNeg32((word32)0 -
+                                          ((word32)r & (word32)s));
+
+        for (j = 0; j < macSz; j++) {
+            /* j, s and macSz are public, so this branch is safe. */
+            int k = j + s;
+            if (k >= macSz)
+                k -= macSz;
+            rot[j] = (unsigned char)((mac[k] & mask) |
+                                     (mac[j] & (byte)~mask));
+        }
+        t = mac;
+        mac = rot;
+        rot = t;
     }
-#ifndef NO_SHA
-    else if (macSz == WC_SHA_DIGEST_SIZE) {
-        for (i = 0; i < macSz; i++)
-            good |= expMac[i] ^ mac[(i + r) % WC_SHA_DIGEST_SIZE];
-    }
-#endif
-#ifdef WOLFSSL_SHA384
-    else if (macSz == WC_SHA384_DIGEST_SIZE) {
-        for (i = 0; i < macSz; i++)
-            good |= expMac[i] ^ mac[(i + r) % WC_SHA384_DIGEST_SIZE];
-    }
-#endif
+
+    for (i = 0; i < macSz; i++)
+        good |= expMac[i] ^ mac[i];
 
     return good;
 }
