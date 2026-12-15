@@ -5543,11 +5543,12 @@ int  wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz);
     current peer is kept. This includes a record that fails de-protection, a
     replayed or older record, and an unprotected record.
 
-    The pending peer is also discarded when the read or handshake call that
-    should process the record returns anything other than WANT_READ before
-    it gets to that record, for example WANT_WRITE while an earlier alert is
-    still being sent. The injected datagram stays buffered in that case. Stage
-    the same address again before calling again to process it.
+    The pending peer can also be discarded before the record is processed:
+    when the read or handshake call that should process it returns early with
+    an error, for example WANT_WRITE while an earlier alert is still being
+    sent. WANT_READ and, with asynchronous crypto, WC_PENDING_E keep the
+    pending peer. The injected datagram stays buffered after an early return.
+    Stage the same address again before calling again to process it.
 
     The library does not know which address a record came from. It promotes
     the pending peer whatever address the next record actually arrived from.
@@ -5565,10 +5566,15 @@ int  wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz);
       outstanding pending peer would otherwise be promoted by the next
       authentic record from the current peer.
 
-    This is the only protection the pending peer gives: a party without the
-    connection keys cannot produce a new record that de-protects, and a replay
-    of a captured record is not newer than the records already received, so it
-    cannot move the peer address. The source address itself is not checked.
+    The protection this gives is limited. A party without the connection keys
+    cannot produce a new record that de-protects, and a replay of a record
+    the library has already received, or one older than the newest record
+    received, cannot move the peer address. The source address itself is not
+    checked, so an on-path attacker that captures an authentic record and
+    delivers it from its own address before the original arrives (or after
+    the original was lost) can move the peer address to itself. Applications
+    that need more assurance must check that the peer is reachable at the
+    new address before relying on it.
 
     The built-in receive callback (EmbedReceiveFrom) has no knowledge of the
     pending peer. When the peer was set by the application or by a previous
@@ -5578,8 +5584,12 @@ int  wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz);
     peer. With WOLFSSL_PEER_ADDRESS_CHANGES and a learned peer it accepts
     datagrams from any address, but the caller still cannot tell which
     address the next record comes from. Either way, use this function with
-    wolfSSL_inject() (and wolfSSL_SSLDisableRead() if the library should not
-    read from the socket itself), not with the built-in socket I/O.
+    wolfSSL_inject(), not with the built-in socket I/O. Also call
+    wolfSSL_SSLDisableRead() so a read does not fall through to the socket:
+    if the injected record is dropped, for example because it fails
+    de-protection or is a replay, the read would otherwise go on to receive
+    from the socket. With a socket shared by several sessions that can block
+    the caller or take a datagram meant for another session.
 
     Passing the address of the current peer clears any pending peer. Passing
     NULL or a peerSz of 0 clears the pending peer.
@@ -5608,6 +5618,9 @@ int  wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz);
     socklen_t addrSz = sizeof(addr);
     int sz;
     ...
+    /* Once, when ssl is set up: never read from the socket directly */
+    wolfSSL_SSLDisableRead(ssl);
+    ...
     sz = (int)recvfrom(sockfd, buf, sizeof(buf), 0,
             (struct sockaddr*)&addr, &addrSz);
     ...
@@ -5622,7 +5635,8 @@ int  wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz);
     }
     else {
         /* The pending peer is promoted or discarded while this datagram's
-         * first record is processed. */
+         * first record is processed. WANT_READ means all injected data was
+         * consumed. */
         sz = wolfSSL_read(ssl, buf, sizeof(buf));
     }
     \endcode
