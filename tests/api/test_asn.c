@@ -2355,6 +2355,229 @@ int test_wc_DecodeRsaPssParams(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WC_RSA_PSS) && !defined(NO_RSA) && !defined(NO_ASN) && \
+    !defined(NO_SHA256)
+static word32 test_pss_der_tlv(byte* out, byte tag, const byte* val, word32 len)
+{
+    word32 idx = 0;
+    out[idx++] = tag;
+    if (len < 128) {
+        out[idx++] = (byte)len;
+    }
+    else if (len < 256) {
+        out[idx++] = 0x81;
+        out[idx++] = (byte)len;
+    }
+    else {
+        out[idx++] = 0x82;
+        out[idx++] = (byte)(len >> 8);
+        out[idx++] = (byte)(len & 0xff);
+    }
+    if (len > 0) {
+        XMEMCPY(out + idx, val, len);
+    }
+    return idx + len;
+}
+
+static word32 test_pss_build_spki(byte* out, const byte* pssParams,
+    word32 pssParamsSz)
+{
+    /* id-RSASSA-PSS OID 1.2.840.113549.1.1.10 */
+    static const byte oidRsaPss[] = {
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a
+    };
+    /* Minimal valid RSAPublicKey BIT STRING (64-byte modulus + e=65537) */
+    byte mod[65];
+    byte exp[3] = { 0x01, 0x00, 0x01 };
+    byte tlvMod[70], tlvExp[8], rsaSeqBody[80], rsaSeq[88], bitStrBody[90];
+    byte algBody[128], algSeq[136], spkiBody[256];
+    word32 mSz, eSz, rSz, bSz, aSz, sSz = 0;
+
+    XMEMSET(mod, 0x55, sizeof(mod));
+    mod[0] = 0x00;
+    mod[1] = 0x81;
+    mod[64] = 0x01;
+    mSz = test_pss_der_tlv(tlvMod, ASN_INTEGER, mod, (word32)sizeof(mod));
+    eSz = test_pss_der_tlv(tlvExp, ASN_INTEGER, exp, (word32)sizeof(exp));
+    XMEMCPY(rsaSeqBody, tlvMod, mSz);
+    XMEMCPY(rsaSeqBody + mSz, tlvExp, eSz);
+    rSz = test_pss_der_tlv(rsaSeq, ASN_SEQUENCE | ASN_CONSTRUCTED,
+        rsaSeqBody, mSz + eSz);
+    bitStrBody[0] = 0x00; /* 0 unused bits */
+    XMEMCPY(bitStrBody + 1, rsaSeq, rSz);
+    bSz = test_pss_der_tlv(spkiBody, ASN_BIT_STRING, bitStrBody, rSz + 1);
+
+    XMEMCPY(algBody, oidRsaPss, sizeof(oidRsaPss));
+    XMEMCPY(algBody + sizeof(oidRsaPss), pssParams, pssParamsSz);
+    aSz = test_pss_der_tlv(algSeq, ASN_SEQUENCE | ASN_CONSTRUCTED,
+        algBody, (word32)sizeof(oidRsaPss) + pssParamsSz);
+
+    XMEMCPY(rsaSeqBody, spkiBody, bSz);
+    XMEMCPY(spkiBody, algSeq, aSz);
+    XMEMCPY(spkiBody + aSz, rsaSeqBody, bSz);
+    sSz = aSz + bSz;
+    return test_pss_der_tlv(out, ASN_SEQUENCE | ASN_CONSTRUCTED, spkiBody, sSz);
+}
+
+static word32 test_pss_build_cert(byte* out, const byte* sigAlgSeq,
+    word32 sigAlgSeqSz, const byte* spki, word32 spkiSz)
+{
+    /* v3, serial=1, issuer/subject CN=test, validity 2025-2035 */
+    static const byte verSerial[] = {
+        0xa0, 0x03, 0x02, 0x01, 0x02, /* [0] v3 */
+        0x02, 0x01, 0x01              /* serialNumber 1 */
+    };
+    static const byte nameCn[] = {
+        0x30, 0x0f, 0x31, 0x0d, 0x30, 0x0b,
+        0x06, 0x03, 0x55, 0x04, 0x03,
+        0x0c, 0x04, 't', 'e', 's', 't'
+    };
+    static const byte validity[] = {
+        0x30, 0x1e,
+        0x17, 0x0d, '2','5','0','1','0','1','0','0','0','0','0','0','Z',
+        0x17, 0x0d, '3','5','0','1','0','1','0','0','0','0','0','0','Z'
+    };
+    static const byte dummySig[] = { 0x03, 0x05, 0x00, 0x01, 0x02, 0x03, 0x04 };
+    byte tbsBody[512], tbsSeq[520], certBody[640];
+    word32 idx = 0, tbsSz, cIdx = 0;
+
+    XMEMCPY(tbsBody + idx, verSerial, sizeof(verSerial)); idx += (word32)sizeof(verSerial);
+    XMEMCPY(tbsBody + idx, sigAlgSeq, sigAlgSeqSz); idx += sigAlgSeqSz;
+    XMEMCPY(tbsBody + idx, nameCn, sizeof(nameCn)); idx += (word32)sizeof(nameCn);
+    XMEMCPY(tbsBody + idx, validity, sizeof(validity)); idx += (word32)sizeof(validity);
+    XMEMCPY(tbsBody + idx, nameCn, sizeof(nameCn)); idx += (word32)sizeof(nameCn);
+    XMEMCPY(tbsBody + idx, spki, spkiSz); idx += spkiSz;
+    tbsSz = test_pss_der_tlv(tbsSeq, ASN_SEQUENCE | ASN_CONSTRUCTED, tbsBody, idx);
+
+    XMEMCPY(certBody + cIdx, tbsSeq, tbsSz); cIdx += tbsSz;
+    XMEMCPY(certBody + cIdx, sigAlgSeq, sigAlgSeqSz); cIdx += sigAlgSeqSz;
+    XMEMCPY(certBody + cIdx, dummySig, sizeof(dummySig)); cIdx += (word32)sizeof(dummySig);
+    return test_pss_der_tlv(out, ASN_SEQUENCE | ASN_CONSTRUCTED, certBody, cIdx);
+}
+#endif
+
+int test_wc_ParseCert_RsaPssSubjectKey(void)
+{
+    EXPECT_DECLS;
+#if defined(WC_RSA_PSS) && !defined(NO_RSA) && !defined(NO_ASN) && \
+    !defined(NO_SHA256)
+    /* RSASSA-PSS-params: SHA-256 / MGF1-SHA256 / saltLen=32 */
+    static const byte pssSha256[] = {
+        0x30, 0x34,
+        0xa0, 0x0f, 0x30, 0x0d, 0x06, 0x09,
+            0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00,
+        0xa1, 0x1c, 0x30, 0x1a, 0x06, 0x09,
+            0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08,
+            0x30, 0x0d, 0x06, 0x09,
+            0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00,
+        0xa2, 0x03, 0x02, 0x01, 0x20
+    };
+    /* RSASSA-PSS-params: SHA-384 / MGF1-SHA384 / saltLen=48 */
+    static const byte pssSha384[] = {
+        0x30, 0x34,
+        0xa0, 0x0f, 0x30, 0x0d, 0x06, 0x09,
+            0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00,
+        0xa1, 0x1c, 0x30, 0x1a, 0x06, 0x09,
+            0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08,
+            0x30, 0x0d, 0x06, 0x09,
+            0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00,
+        0xa2, 0x03, 0x02, 0x01, 0x30
+    };
+    /* sha256WithRSAEncryption AlgorithmIdentifier */
+    static const byte sigAlgSha256Rsa[] = {
+        0x30, 0x0d,
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b,
+        0x05, 0x00
+    };
+    /* id-RSASSA-PSS OID */
+    static const byte oidRsaPss[] = {
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a
+    };
+    byte spki[256], certDer[700], sigAlgPssBody[80], sigAlgPss384[90];
+    word32 spkiSz, certSz, sigAlgPss384Sz;
+    DecodedCert dCert;
+
+    spkiSz = test_pss_build_spki(spki, pssSha256, (word32)sizeof(pssSha256));
+
+    /* Case 1: id-RSASSA-PSS subject key signed by non-PSS sha256WithRSA */
+    certSz = test_pss_build_cert(certDer, sigAlgSha256Rsa,
+        (word32)sizeof(sigAlgSha256Rsa), spki, spkiSz);
+    wc_InitDecodedCert(&dCert, certDer, certSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&dCert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ((int)dCert.keyOID, (int)RSAPSSk);
+    ExpectIntEQ((int)dCert.keyPssHash, (int)WC_HASH_TYPE_SHA256);
+    ExpectIntEQ((int)dCert.keyPssMgf, (int)WC_MGF1SHA256);
+    ExpectIntEQ((int)dCert.keyPssSaltLen, 32);
+    wc_FreeDecodedCert(&dCert);
+
+    /* Case 2: id-RSASSA-PSS subject key (SHA-256) signed by PSS (SHA-384) */
+    XMEMCPY(sigAlgPssBody, oidRsaPss, sizeof(oidRsaPss));
+    XMEMCPY(sigAlgPssBody + sizeof(oidRsaPss), pssSha384, sizeof(pssSha384));
+    sigAlgPss384Sz = test_pss_der_tlv(sigAlgPss384,
+        ASN_SEQUENCE | ASN_CONSTRUCTED, sigAlgPssBody,
+        (word32)(sizeof(oidRsaPss) + sizeof(pssSha384)));
+    certSz = test_pss_build_cert(certDer, sigAlgPss384, sigAlgPss384Sz,
+        spki, spkiSz);
+    wc_InitDecodedCert(&dCert, certDer, certSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&dCert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ((int)dCert.keyOID, (int)RSAPSSk);
+    ExpectIntEQ((int)dCert.keyPssHash, (int)WC_HASH_TYPE_SHA256);
+    ExpectIntEQ((int)dCert.keyPssMgf, (int)WC_MGF1SHA256);
+    ExpectIntEQ((int)dCert.keyPssSaltLen, 32);
+    wc_FreeDecodedCert(&dCert);
+
+#ifdef WOLFSSL_CERT_REQ
+    /* Case 3: CSR with SHA-384 PSS subject key self-signed with SHA-256 PSS
+     * must be rejected during CSR verification. */
+    {
+        static const byte csrVerName[] = {
+            0x02, 0x01, 0x00,
+            0x30, 0x0f, 0x31, 0x0d, 0x30, 0x0b,
+            0x06, 0x03, 0x55, 0x04, 0x03,
+            0x0c, 0x04, 't', 'e', 's', 't'
+        };
+        static const byte csrAttrs[] = { 0xa0, 0x00 };
+        static const byte dummySig[] = {
+            0x03, 0x05, 0x00, 0x01, 0x02, 0x03, 0x04
+        };
+        byte spki384[256], criBody[320], criSeq[330], sigAlgPss256[90];
+        byte csrBody[512], csrDer[520];
+        word32 spki384Sz, criSz, sigAlgPss256Sz, cIdx = 0, csrSz;
+
+        spki384Sz = test_pss_build_spki(spki384, pssSha384,
+            (word32)sizeof(pssSha384));
+        XMEMCPY(criBody, csrVerName, sizeof(csrVerName));
+        XMEMCPY(criBody + sizeof(csrVerName), spki384, spki384Sz);
+        XMEMCPY(criBody + sizeof(csrVerName) + spki384Sz,
+            csrAttrs, sizeof(csrAttrs));
+        criSz = test_pss_der_tlv(criSeq, ASN_SEQUENCE | ASN_CONSTRUCTED,
+            criBody, (word32)sizeof(csrVerName) + spki384Sz +
+            (word32)sizeof(csrAttrs));
+
+        XMEMCPY(sigAlgPssBody, oidRsaPss, sizeof(oidRsaPss));
+        XMEMCPY(sigAlgPssBody + sizeof(oidRsaPss), pssSha256, sizeof(pssSha256));
+        sigAlgPss256Sz = test_pss_der_tlv(sigAlgPss256,
+            ASN_SEQUENCE | ASN_CONSTRUCTED, sigAlgPssBody,
+            (word32)(sizeof(oidRsaPss) + sizeof(pssSha256)));
+
+        XMEMCPY(csrBody + cIdx, criSeq, criSz); cIdx += criSz;
+        XMEMCPY(csrBody + cIdx, sigAlgPss256, sigAlgPss256Sz);
+        cIdx += sigAlgPss256Sz;
+        XMEMCPY(csrBody + cIdx, dummySig, sizeof(dummySig));
+        cIdx += (word32)sizeof(dummySig);
+        csrSz = test_pss_der_tlv(csrDer, ASN_SEQUENCE | ASN_CONSTRUCTED,
+            csrBody, cIdx);
+
+        wc_InitDecodedCert(&dCert, csrDer, csrSz, NULL);
+        ExpectIntEQ(wc_ParseCert(&dCert, CERTREQ_TYPE, VERIFY, NULL),
+            WC_NO_ERR_TRACE(ASN_PARSE_E));
+        wc_FreeDecodedCert(&dCert);
+    }
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that DecodeAltNames rejects a SAN entry whose length exceeds the
  * remaining SEQUENCE length (integer underflow on the length tracker), and
  * that a dNSName SAN carrying an embedded NUL is stored rather than rejected

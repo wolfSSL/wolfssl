@@ -33,6 +33,7 @@ int test_wolfssl_local_MatchBaseName(void);
 int test_wolfssl_local_MatchDnsConstraintWildcard(void);
 int test_wolfssl_local_MatchUriNameConstraint(void);
 int test_wc_DecodeRsaPssParams(void);
+int test_wc_ParseCert_RsaPssSubjectKey(void);
 int test_SerialNumber0_RootCA(void);
 int test_DecodeAltNames_length_underflow(void);
 int test_DecodeAltNames_dup_hw_module_name(void);
@@ -105,6 +106,7 @@ int test_wc_ParseCert_CaSelfSigned(void);
     TEST_DECL_GROUP("asn", test_wolfssl_local_MatchDnsConstraintWildcard), \
     TEST_DECL_GROUP("asn", test_wolfssl_local_MatchUriNameConstraint), \
     TEST_DECL_GROUP("asn", test_wc_DecodeRsaPssParams),             \
+    TEST_DECL_GROUP("asn", test_wc_ParseCert_RsaPssSubjectKey),     \
     TEST_DECL_GROUP("asn", test_SerialNumber0_RootCA),              \
     TEST_DECL_GROUP("asn", test_DecodeAltNames_length_underflow),   \
     TEST_DECL_GROUP("asn", test_DecodeAltNames_dup_hw_module_name), \

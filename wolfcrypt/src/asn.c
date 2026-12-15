@@ -25563,6 +25563,9 @@ static const ASNItem certReqASN[] = {
 /* INFO_SIGALGO_OID                 */         { 2, ASN_OBJECT_ID, 0, 0, 0 },
                                                               /* parameters   ANY defined by algorithm OPTIONAL */
 /* INFO_SIGALGO_NULL                */         { 2, ASN_TAG_NULL, 0, 0, 1 },
+#ifdef WC_RSA_PSS
+/* INFO_SIGALGO_PARAMS              */         { 2, ASN_SEQUENCE, 1, 0, 1 },
+#endif
                                                           /* signature            BIT STRING */
 /* INFO_SIGNATURE                   */     { 1, ASN_BIT_STRING, 0, 0, 0 },
 };
@@ -25582,6 +25585,9 @@ enum {
     CERTREQASN_IDX_INFO_SIGALGO_SEQ,
     CERTREQASN_IDX_INFO_SIGALGO_OID,
     CERTREQASN_IDX_INFO_SIGALGO_NULL,
+#ifdef WC_RSA_PSS
+    CERTREQASN_IDX_INFO_SIGALGO_PARAMS,
+#endif
     CERTREQASN_IDX_INFO_SIGNATURE
 };
 
@@ -25665,6 +25671,18 @@ static int DecodeCertReq(DecodedCert* cert, int* criticalExt)
     if (ret == 0) {
         /* Store references to signature. */
         cert->sigIndex = dataASN[CERTREQASN_IDX_INFO_SIGALGO_SEQ].offset;
+    #ifdef WC_RSA_PSS
+        if (dataASN[CERTREQASN_IDX_INFO_SIGALGO_PARAMS].tag != 0) {
+            word32 off = dataASN[CERTREQASN_IDX_INFO_SIGALGO_PARAMS].offset;
+            word32 contentLen =
+                (word32)dataASN[CERTREQASN_IDX_INFO_SIGALGO_PARAMS].length;
+            cert->sigParamsIndex = off;
+            cert->sigParamsLength = (contentLen <= 127)
+                ? (2 + contentLen)
+                : GetASNItem_Length(
+                    dataASN[CERTREQASN_IDX_INFO_SIGALGO_PARAMS], cert->source);
+        }
+    #endif
         GetASN_GetConstRef(&dataASN[CERTREQASN_IDX_INFO_SIGNATURE],
                 &cert->signature, &cert->sigLength);
     }
@@ -27445,6 +27463,32 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         } /* cert->ca */
 #ifdef WOLFSSL_CERT_REQ
         else if (type == CERTREQ_TYPE) {
+        #if !defined(NO_RSA) && defined(WC_RSA_PSS)
+            /* A CSR is self-signed by its subject public key, so enforce any
+             * RSA-PSS parameter constraints carried in SubjectPublicKeyInfo. */
+            if (cert->keyOID == RSAPSSk && cert->signatureOID == RSAPSSk &&
+                (cert->keyPssHash != 0 || cert->keyPssMgf != 0 ||
+                 cert->keyPssSaltLen > 0)) {
+                enum wc_HashType sigHash = WC_HASH_TYPE_SHA;
+                int sigMgf = WC_MGF1SHA1;
+                int sigSaltLen = 20;
+
+                ret = DecodeRsaPssParams(cert->source + cert->sigParamsIndex,
+                    cert->sigParamsLength, &sigHash, &sigMgf, &sigSaltLen);
+                if (ret != 0) {
+                    return ASN_PARSE_E;
+                }
+                if ((cert->keyPssHash != 0 &&
+                        cert->keyPssHash != (byte)sigHash) ||
+                    (cert->keyPssMgf != 0 &&
+                        cert->keyPssMgf != (byte)sigMgf) ||
+                    ((int)cert->keyPssSaltLen > sigSaltLen)) {
+                    WOLFSSL_MSG("CSR RSA PSS signature does not satisfy "
+                                "subject key parameters");
+                    return ASN_PARSE_E;
+                }
+            }
+        #endif
             /* try to confirm/verify signature */
             if ((ret = ConfirmSignature(&cert->sigCtx,
                     cert->source + cert->certBegin,
