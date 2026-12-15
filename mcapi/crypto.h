@@ -106,11 +106,12 @@ enum {
 
 /* HMAC */
 typedef struct CRYPT_HMAC_CTX {
-    /* big enough to hold internal, but check on init */
+    /* big enough to hold internal, but check on init; includes the SHA-3
+     * temporary state n in wc_Sha3 (WC_SHA3_HAVE_N) */
     #ifdef WOLF_PRIVATE_KEY_ID
-    long long holder[108];
+    long long holder[134];
     #else
-    long long holder[98];
+    long long holder[124];
     #endif
 } CRYPT_HMAC_CTX;
 

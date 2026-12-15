@@ -141,6 +141,28 @@ enum {
     #include "cy_crypto_core.h"
 #endif
 
+/* WC_SHA3_HAVE_N: the wc_Sha3 object carries the temporary state n used by
+ * the generic C Keccak permutation.  Only defined when that permutation is
+ * called directly on the object by sha3.c - not for WOLFSSL_SHA3_SMALL,
+ * WC_SHA3_SPLIT64 (auto-enabled for little-endian WOLFSSL_WIDE_BYTE),
+ * WC_SHA3_USER_BLOCK, assembly builds (block called through a function
+ * pointer or implemented in assembly) or hardware-only SHA-3.  Must mirror
+ * the selection in sha3.c, which checks it.  A source file that undefines
+ * assembly macros (e.g. under WC_MLKEM_NO_ASM) must include this header
+ * first so that every translation unit sees the same wc_Sha3 layout. */
+#if !defined(WOLFSSL_SHA3_SMALL) && !defined(WC_SHA3_USER_BLOCK) && \
+    !defined(WC_SHA3_SPLIT64) && \
+    !(defined(WOLFSSL_WIDE_BYTE) && !defined(BIG_ENDIAN_ORDER)) && \
+    !defined(PSOC6_HASH_SHA3) && \
+    (!defined(STM32_HASH_SHA3) || defined(WOLFSSL_SHAKE128) || \
+     defined(WOLFSSL_SHAKE256)) && \
+    (defined(WC_SHA3_NO_ASM) || \
+     (!defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM) && \
+      !defined(WOLFSSL_PPC64_ASM) && !defined(WOLFSSL_PPC32_ASM) && \
+      (!defined(USE_INTEL_SPEEDUP) || defined(WOLFSSL_X86_BUILD))))
+    #define WC_SHA3_HAVE_N
+#endif
+
 /* Sha3 digest */
 struct wc_Sha3 {
 #if defined(PSOC6_HASH_SHA3)
@@ -152,6 +174,10 @@ struct wc_Sha3 {
     word64 s[25];
     /* Unprocessed message data. */
     byte   t[200];
+#ifdef WC_SHA3_HAVE_N
+    /* Temporary state used part way through the block operation. */
+    word64 n[25];
+#endif
     /* Index into unprocessed data to place next message byte. */
     word32 i;
 
