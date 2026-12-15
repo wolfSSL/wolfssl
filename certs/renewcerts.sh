@@ -1409,6 +1409,20 @@ EOF
 
         rm -f mldsa/leaf87ca.csr mldsa/mldsa87-ca-cert.srl
         echo "End of cross-level chain section"
+
+        # RFC 9882 SignedData without certificates, verified against
+        # mldsa87-cert.der by pkcs7signed_mldsa_test(). SHA-384 is too weak
+        # for ML-DSA-87 with signed attributes and must fail to verify.
+        echo "Generating ML-DSA-87 CMS SignedData vectors..."
+        printf 'RFC 9882 ML-DSA SignedData from OpenSSL' > mldsa/cms-content.tmp
+        for md in sha512 sha384; do
+            "$OPENSSL3" cms -sign -binary -nodetach -nocerts -md "$md" \
+                -outform DER -in mldsa/cms-content.tmp \
+                -signer mldsa/mldsa87-cert.pem -inkey mldsa/mldsa87-key.pem \
+                -out "mldsa/cms-mldsa87-${md}.der"
+            check_result $? "ML-DSA-87 ${md} SignedData"
+        done
+        rm -f mldsa/cms-content.tmp
         echo "---------------------------------------------------------------------"
     else
         echo "Skipping ML-DSA cert generation (no OpenSSL 3.5+ built-in ML-DSA provider found)"
