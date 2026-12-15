@@ -2077,9 +2077,12 @@ int wolfSSL_CTX_use_PrivateKey_file(WOLFSSL_CTX* ctx, const char* file, int form
     \param path pointer to the name of a directory to load PEM-formatted
     certificates from.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
-    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. With WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`),
+    shared certificate managers require CRL checking to be enabled first. Not
+    safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and
+    WOLFSSL_NO_ATOMICS. No guarantee for LTC verification (FREESCALE_LTC_ECC or
+    FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -2145,9 +2148,12 @@ int wolfSSL_CTX_load_verify_locations(WOLFSSL_CTX* ctx, const char* file,
     \param flags possible mask values are: WOLFSSL_LOAD_FLAG_IGNORE_ERR,
     WOLFSSL_LOAD_FLAG_DATE_ERR_OKAY and WOLFSSL_LOAD_FLAG_PEM_CA_ONLY
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
-    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. With WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`),
+    shared certificate managers require CRL checking to be enabled first. Not
+    safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and
+    WOLFSSL_NO_ATOMICS. No guarantee for LTC verification (FREESCALE_LTC_ECC or
+    FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -2232,6 +2238,14 @@ const char** wolfSSL_get_system_CA_dirs(word32* num);
 
     \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
 
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. Sharing a context is not safe with
+    WOLFSSL_APPLE_NATIVE_CERT_VALIDATION. With WOLFSSL_WPAS and HAVE_CRL
+    (`--enable-wpas`), shared certificate managers require CRL checking to be
+    enabled first. Not safe for ECDSA with WOLFSSL_STM32_PKA or with both
+    FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
+
     _Example_
     \code
     int ret = 0;
@@ -2274,9 +2288,12 @@ int wolfSSL_CTX_load_system_CA_certs(WOLFSSL_CTX* ctx);
     \param type type of certificate being loaded ie SSL_FILETYPE_ASN1
     or SSL_FILETYPE_PEM.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
-    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. With WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`),
+    shared certificate managers require CRL checking to be enabled first. Not
+    safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and
+    WOLFSSL_NO_ATOMICS. No guarantee for LTC verification (FREESCALE_LTC_ECC or
+    FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -2657,9 +2674,12 @@ int wolfSSL_use_RSAPrivateKey_file(WOLFSSL* ssl, const char* file, int format);
     \param format the encoding type of the certificates specified by file.
     Possible values include SSL_FILETYPE_PEM and SSL_FILETYPE_ASN1.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
-    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. With WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`),
+    shared certificate managers require CRL checking to be enabled first. Not
+    safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and
+    WOLFSSL_NO_ATOMICS. No guarantee for LTC verification (FREESCALE_LTC_ECC or
+    FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -2695,6 +2715,9 @@ int wolfSSL_CTX_der_load_verify_locations(WOLFSSL_CTX* ctx,
     functions to specify SSL/TLS/DTLS protocol level.
     This function frees the passed in WOLFSSL_METHOD struct on failure.
 
+    \note Thread safety: Safe to call from multiple threads with distinct
+    WOLFSSL_METHOD objects after wolfSSL_Init() succeeds.
+
     _Example_
     \code
     WOLFSSL_CTX*    ctx    = 0;
@@ -2727,8 +2750,8 @@ WOLFSSL_CTX* wolfSSL_CTX_new(WOLFSSL_METHOD*);
 
     \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CTX.
 
     _Example_
     \code
@@ -3509,6 +3532,21 @@ int wolfSSL_enable_cookie(WOLFSSL* ssl);
 
 /*!
     \ingroup Setup
+    \brief Increments the reference count of a WOLFSSL_CTX.
+
+    \return WOLFSSL_SUCCESS on success or WOLFSSL_FAILURE on failure.
+
+    \param ctx A live WOLFSSL_CTX object.
+
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CTX.
+
+    \sa wolfSSL_CTX_free
+*/
+int wolfSSL_CTX_up_ref(WOLFSSL_CTX* ctx);
+
+/*!
+    \ingroup Setup
 
     \brief This function frees an allocated WOLFSSL_CTX object.  This
     function decrements the CTX reference count and only frees the context
@@ -3518,8 +3556,8 @@ int wolfSSL_enable_cookie(WOLFSSL* ssl);
 
     \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CTX when each caller holds its own reference.
 
     _Example_
     \code
@@ -3543,8 +3581,8 @@ void wolfSSL_CTX_free(WOLFSSL_CTX* ctx);
 
     \param ssl pointer to the SSL object, created with wolfSSL_new().
 
-    \note Thread safety: Safe to call from multiple threads on different
-    WOLFSSL objects that share a WOLFSSL_CTX.
+    \note Thread safety: Safe to call from multiple threads on distinct WOLFSSL
+    objects.
 
     _Example_
     \code
@@ -4504,11 +4542,8 @@ void wolfSSL_load_error_strings(void);
 /*!
     \ingroup TLS
 
-    \brief This function is called internally in wolfSSL_CTX_new(). This
-    function is a wrapper around wolfSSL_Init() and exists for OpenSSL
-    compatibility (SSL_library_init) when wolfSSL has been compiled with
-    OpenSSL compatibility layer.  wolfSSL_Init() is the more typically-used
-    wolfSSL initialization function.
+    \brief OpenSSL compatibility wrapper for wolfSSL_Init(). Each successful
+    call adds one initialization reference.
 
     \return SSL_SUCCESS If successful the call will return.
     \return SSL_FATAL_ERROR is returned upon failure.
@@ -4738,7 +4773,9 @@ int  wolfSSL_set_session_secret_cb(WOLFSSL* ssl, SessionSecretCb cb, void* ctx);
 
     \param fname is a constant char pointer that points to a file for writing.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads with distinct
+    output files. Concurrent saves and restores do not guarantee a consistent
+    snapshot.
 
     _Example_
     \code
@@ -4772,8 +4809,9 @@ int  wolfSSL_save_session_cache(const char* fname);
     \param fname a constant char pointer file input that will be read.
 
     \note Thread safety: Safe to call from multiple threads. Not safe with
-    corrupt or truncated data in builds with --enable-titancache
-    (TITAN_SESSION_CACHE) or ENABLE_SESSION_CACHE_ROW_LOCK.
+    corrupt or truncated data in builds with `--enable-titancache`
+    (TITAN_SESSION_CACHE) or ENABLE_SESSION_CACHE_ROW_LOCK. Concurrent saves
+    and restores do not guarantee a consistent snapshot.
 
     _Example_
     \code
@@ -4803,7 +4841,9 @@ int  wolfSSL_restore_session_cache(const char* fname);
     copy, XMEMCPY().
     \param sz an int type representing the size of mem.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads with distinct
+    output buffers. Concurrent saves and restores do not guarantee a consistent
+    snapshot.
 
     _Example_
     \code
@@ -4836,8 +4876,9 @@ int  wolfSSL_memsave_session_cache(void* mem, int sz);
     \param sz an integer representing the size of the memory buffer.
 
     \note Thread safety: Safe to call from multiple threads. Not safe with
-    corrupt or truncated data in builds with --enable-titancache
-    (TITAN_SESSION_CACHE) or ENABLE_SESSION_CACHE_ROW_LOCK.
+    corrupt data in builds with `--enable-titancache` (TITAN_SESSION_CACHE) or
+    ENABLE_SESSION_CACHE_ROW_LOCK. Concurrent saves and restores do not
+    guarantee a consistent snapshot.
 
     _Example_
     \code
@@ -4893,8 +4934,8 @@ int  wolfSSL_get_session_cache_memsize(void);
     certificate information.
     \param fname  a constant char pointer that points to a file for writing.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    \note Thread safety: Safe on separate or shared WOLFSSL_CTX objects with
+    distinct output files.
 
     _Example_
     \code
@@ -4963,8 +5004,8 @@ int  wolfSSL_CTX_restore_cert_cache(WOLFSSL_CTX* ctx, const char* fname);
     \param sz the size of the output buffer.
     \param used a pointer to size of the cert cache header.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    \note Thread safety: Safe on separate or shared WOLFSSL_CTX objects with
+    distinct output buffers.
 
     _Example_
     \code
@@ -5034,8 +5075,8 @@ int  wolfSSL_CTX_memrestore_cert_cache(WOLFSSL_CTX* ctx, const void* mem, int sz
     \param ctx a pointer to a wolfSSL_CTX structure, created using
     wolfSSL_CTX_new().
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CTX.
 
     _Example_
     \code
@@ -5726,6 +5767,9 @@ int  wolfSSL_dtls_get0_peer(WOLFSSL* ssl, const void** peer,
     \param data output buffer containing human-readable error string matching
     errNumber.
 
+    \note Thread safety: Safe to call from multiple threads with distinct,
+    non-NULL output buffers.
+
     _Example_
     \code
     int err = 0;
@@ -5758,6 +5802,9 @@ char* wolfSSL_ERR_error_string(unsigned long errNumber, char* data);
     \param e error code returned by wolfSSL_get_error().
     \param buff output buffer containing human-readable error string matching e.
     \param len maximum length in characters which may be written to buf.
+
+    \note Thread safety: Safe to call from multiple threads with distinct,
+    non-NULL output buffers.
 
     _Example_
     \code
@@ -6646,9 +6693,9 @@ char*       wolfSSL_X509_NAME_oneline(WOLFSSL_X509_NAME* name, char* in, int sz)
 
     \param x509 pointer to a WOLFSSL_X509 structure.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_X509. Not safe in builds without atomic operation support
-    (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_X509. With WOLFSSL_NO_ATOMICS, each thread needs its own
+    certificate.
 
     _Example_
     \code
@@ -6682,9 +6729,9 @@ WOLFSSL_EVP_PKEY* wolfSSL_X509_get_pubkey(WOLFSSL_X509* x509);
 
     \param x509 pointer to a WOLFSSL_X509 structure.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_X509. Not safe in builds without atomic operation support
-    (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_X509. With WOLFSSL_NO_ATOMICS, each thread needs its own
+    certificate.
 
     _Example_
     \code
@@ -6883,14 +6930,31 @@ int wolfSSL_X509_NAME_get_text_by_NID(const WOLFSSL_X509_NAME* name, int nid,
 int wolfSSL_X509_get_signature_type(WOLFSSL_X509* x509);
 
 /*!
+    \ingroup CertsKeys
+    \brief Increments the reference count of a WOLFSSL_X509.
+
+    \return WOLFSSL_SUCCESS on success or WOLFSSL_FAILURE on failure.
+
+    \param x509 A live WOLFSSL_X509 object.
+
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_X509.
+
+    \sa wolfSSL_X509_free
+*/
+int wolfSSL_X509_up_ref(WOLFSSL_X509* x509);
+
+/*!
     \brief This function frees a WOLFSSL_X509 structure.
 
 
     \param x509 a pointer to the WOLFSSL_X509 struct.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_X509. Not safe in builds with neither --enable-opensslextra
-    (OPENSSL_EXTRA) nor OPENSSL_EXTRA_X509_SMALL.
+    \note Thread safety: Safe to call from multiple threads on distinct
+    WOLFSSL_X509 objects. For a shared certificate, each caller must hold its
+    own reference and the build must enable either OPENSSL_EXTRA
+    (`--enable-opensslextra`) or OPENSSL_EXTRA_X509_SMALL
+    (`--enable-opensslextra=x509small`).
 
     _Example_
     \code
@@ -8169,9 +8233,11 @@ void  wolfSSL_ERR_print_errors_fp(XFILE fp, int err);
     \param cb the callback function.
     \param u userdata to pass into the callback function.
 
-    \note Thread safety: Safe to call from any thread. Errors are shared
-    across threads unless the build has --enable-error-queue-per-thread
-    (ERROR_QUEUE_PER_THREAD), which CMake leaves off by default.
+    \note Thread safety: Safe to call from multiple threads. Unless
+    ERROR_QUEUE_PER_THREAD is active, this function reports and clears
+    errors from all threads. Callbacks must not reenter the shared queue.
+    ERROR_QUEUE_PER_THREAD requires thread-local storage and is off by
+    default in CMake.
 
     _Example_
     \code
@@ -8827,8 +8893,8 @@ int wolfSSL_check_ip_address(WOLFSSL* ssl, const char* ipaddr);
 /*!
     \ingroup TLS
 
-    \brief Initializes the wolfSSL library for use.  Must be called once per
-    application and before any other call to the library.
+    \brief Initializes wolfSSL before use. Each successful call adds one
+    initialization reference. Pair each successful call with wolfSSL_Cleanup().
 
     \return SSL_SUCCESS If successful the call will return.
     \return BAD_MUTEX_E is an error that may be returned.
@@ -8855,11 +8921,11 @@ int wolfSSL_Init(void);
 /*!
     \ingroup TLS
 
-    \brief Un-initializes the wolfSSL library from further use. Doesn’t have
-    to be called, though it will free any resources used by the library.
+    \brief Releases one initialization reference. The last matching call
+    releases library resources.
 
-    \return SSL_SUCCESS return no errors.
-    \return BAD_MUTEX_E a mutex error return.]
+    \return SSL_SUCCESS on success.
+    \return BAD_MUTEX_E on a mutex error.
 
     \note Thread safety: Safe to call from multiple threads. Not safe for the
     final call concurrently with wolfSSL_Init(), or on platforms without
@@ -10603,6 +10669,13 @@ int wolfSSL_CTX_Unload_trust_peers(WOLFSSL_CTX* ctx);
     \param type type of certificate being loaded i.e. SSL_FILETYPE_ASN1 or
     SSL_FILETYPE_PEM.
 
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. With WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`),
+    shared certificate managers require CRL checking to be enabled first. Not
+    safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and
+    WOLFSSL_NO_ATOMICS. No guarantee for LTC verification (FREESCALE_LTC_ECC or
+    FREESCALE_LTC_TFM).
+
     _Example_
     \code
     int ret = 0;
@@ -10655,6 +10728,13 @@ int wolfSSL_CTX_trust_peer_buffer(WOLFSSL_CTX* ctx, const unsigned char* in,
     \param sz size of the input CA certificate buffer, in.
     \param format format of the buffer certificate, either SSL_FILETYPE_ASN1
     or SSL_FILETYPE_PEM.
+
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. With WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`),
+    shared certificate managers require CRL checking to be enabled first. Not
+    safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and
+    WOLFSSL_NO_ATOMICS. No guarantee for LTC verification (FREESCALE_LTC_ECC or
+    FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -10713,6 +10793,13 @@ int wolfSSL_CTX_load_verify_buffer(WOLFSSL_CTX* ctx, const unsigned char* in,
     indicates a chain of DER's is being presented.
     \param flags: See ssl.h around WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS.
 
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. Sharing a context is not safe for DER input with
+    nonzero userChain. With WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`), shared
+    certificate managers require CRL checking to be enabled first. Not safe for
+    ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and WOLFSSL_NO_ATOMICS. No
+    guarantee for LTC verification (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
+
     _Example_
     \code
     int ret = 0;
@@ -10768,6 +10855,13 @@ int wolfSSL_CTX_load_verify_buffer_ex(WOLFSSL_CTX* ctx,
     \param sz size of the input CA certificate buffer, in.
     \param format format of the buffer certificate, either SSL_FILETYPE_ASN1
     or SSL_FILETYPE_PEM.
+
+    \note Thread safety: Safe for concurrent calls during setup, including on
+    the same WOLFSSL_CTX. Sharing a context requires PEM input. With
+    WOLFSSL_WPAS and HAVE_CRL (`--enable-wpas`), shared certificate managers
+    require CRL checking to be enabled first. Not safe for ECDSA with
+    WOLFSSL_STM32_PKA or with both FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee
+    for LTC verification (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -12600,6 +12694,21 @@ WOLFSSL_CERT_MANAGER* wolfSSL_CertManagerNew(void);
 
 /*!
     \ingroup CertManager
+    \brief Increments the reference count of a WOLFSSL_CERT_MANAGER.
+
+    \return WOLFSSL_SUCCESS on success or WOLFSSL_FAILURE on failure.
+
+    \param cm A live WOLFSSL_CERT_MANAGER object.
+
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER.
+
+    \sa wolfSSL_CertManagerFree
+*/
+int wolfSSL_CertManager_up_ref(WOLFSSL_CERT_MANAGER* cm);
+
+/*!
+    \ingroup CertManager
     \brief Frees all resources associated with the Certificate Manager
     context.  Call this when you no longer need to use the Certificate Manager.
 
@@ -12608,8 +12717,8 @@ WOLFSSL_CERT_MANAGER* wolfSSL_CertManagerNew(void);
     \param cm a pointer to a WOLFSSL_CERT_MANAGER structure, created using
     wolfSSL_CertManagerNew().
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER when each caller holds its own reference.
 
     _Example_
     \code
@@ -12649,10 +12758,12 @@ void wolfSSL_CertManagerFree(WOLFSSL_CERT_MANAGER* cm);
     ertificates to load.  The NULL pointer may be used if no
     certificate directory is desired.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER. Not safe in builds with --enable-wpas
-    (WOLFSSL_WPAS) and --enable-crl (HAVE_CRL) when CRL checking has not yet
-    been enabled.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. With WOLFSSL_WPAS and HAVE_CRL
+    (`--enable-wpas`), shared certificate managers require CRL checking to be
+    enabled first. Not safe for ECDSA with WOLFSSL_STM32_PKA or with both
+    FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -12688,10 +12799,12 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* f,
     \param sz length of the buffer.
     \param format certificate format, either PEM or DER.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER. Not safe in builds with --enable-wpas
-    (WOLFSSL_WPAS) and --enable-crl (HAVE_CRL) when CRL checking has not yet
-    been enabled.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. With WOLFSSL_WPAS and HAVE_CRL
+    (`--enable-wpas`), shared certificate managers require CRL checking to be
+    enabled first. Not safe for ECDSA with WOLFSSL_STM32_PKA or with both
+    FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -12832,8 +12945,10 @@ int wolfSSL_CertManagerUnload_trust_peers(WOLFSSL_CERT_MANAGER* cm);
     \param format format of the certificate to verify - either
     SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. Not safe for ECDSA with WOLFSSL_STM32_PKA or
+    with both FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -12887,8 +13002,10 @@ int wolfSSL_CertManagerVerify(WOLFSSL_CERT_MANAGER* cm, const char* f,
     \param format format of the certificate to verify, located in buf - either
     SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. Not safe for ECDSA with WOLFSSL_STM32_PKA or
+    with both FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -12960,8 +13077,10 @@ void wolfSSL_CertManagerSetVerify(WOLFSSL_CERT_MANAGER* cm,
     \param der pointer to a DER formatted certificate.
     \param sz size of the certificate.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. Not safe for ECDSA with WOLFSSL_STM32_PKA or
+    with both FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -13077,9 +13196,12 @@ int wolfSSL_CertManagerDisableCRL(WOLFSSL_CERT_MANAGER* cm);
     \param type type of certificate to be loaded.
     \param monitor requests monitoring in LoadCRL().
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER. Not safe when CRL checking has not yet been enabled
-    on the manager, or when directory monitoring is requested.
+    \note Thread safety: Safe to call from multiple threads on separate or
+    shared certificate managers. If callers share a certificate manager, CRL
+    checking must already be enabled and no caller may request directory
+    monitoring. Not safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC
+    and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -13112,9 +13234,11 @@ int wolfSSL_CertManagerLoadCRL(WOLFSSL_CERT_MANAGER* cm,
     \param sz a long int representing the size of the buffer.
     \param type a long integer that holds the certificate type.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER. Not safe when CRL checking has not yet been enabled
-    on the manager.
+    \note Thread safety: Safe to call from multiple threads on separate or
+    shared certificate managers. A shared manager must already have CRL
+    checking enabled. Not safe for ECDSA with WOLFSSL_STM32_PKA or with both
+    FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -13238,6 +13362,11 @@ int wolfSSL_CertManagerSetCRLUpdate_Cb(WOLFSSL_CERT_MANAGER* cm,
     \param sz   the length in bytes of the input CRL data in buff.
     \param type WOLFSSL_FILETYPE_PEM or WOLFSSL_FILETYPE_DER
 
+    \note Thread safety: Safe on separate or shared certificate managers with
+    CRL checking enabled and distinct result buffers. Not safe for ECDSA with
+    WOLFSSL_STM32_PKA or with both FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee
+    for LTC verification (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
+
     _Example_
     \code
     #include <wolfssl/ssl.h>
@@ -13314,8 +13443,10 @@ int wolfSSL_CertManagerFreeCRL(WOLFSSL_CERT_MANAGER* cm);
     \param der a byte pointer to the certificate.
     \param sz an int type representing the size of the DER cert.
 
-    \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER.
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. Not safe for ECDSA with WOLFSSL_STM32_PKA or
+    with both FP_ECC and WOLFSSL_NO_ATOMICS. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -13564,6 +13695,12 @@ int wolfSSL_DisableCRL(WOLFSSL* ssl);
     \param type an integer representing the type of certificate.
     \param monitor an integer variable used to verify the monitor path if
     requested.
+
+    \note Thread safety: Safe to call from multiple threads on distinct WOLFSSL
+    objects. If callers share a certificate manager, CRL checking must already
+    be enabled and no caller may request directory monitoring. Not safe for
+    ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and WOLFSSL_NO_ATOMICS. No
+    guarantee for LTC verification (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -13824,6 +13961,13 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx);
     \param type an integer variable holding the type of certificate.
     \param monitor an integer variable used to determine if the monitor
     path is requested.
+
+    \note Thread safety: Safe for concurrent loads during setup, including on
+    the same WOLFSSL_CTX. If callers share a certificate manager, CRL checking
+    must already be enabled and no caller may request directory monitoring. Not
+    safe for ECDSA with WOLFSSL_STM32_PKA or with both FP_ECC and
+    WOLFSSL_NO_ATOMICS. No guarantee for LTC verification (FREESCALE_LTC_ECC or
+    FREESCALE_LTC_TFM).
 
     _Example_
     \code
@@ -16311,9 +16455,10 @@ WOLFSSL_DSA *wolfSSL_PEM_read_bio_DSAparams(WOLFSSL_BIO *bp,
 
     \param none No parameters.
 
-    \note Thread safety: Safe to call from any thread. Errors are shared
-    across threads unless the build has --enable-error-queue-per-thread
-    (ERROR_QUEUE_PER_THREAD), which CMake leaves off by default.
+    \note Thread safety: Safe to call from multiple threads. Unless
+    ERROR_QUEUE_PER_THREAD is active, this function may return an error
+    from another thread. ERROR_QUEUE_PER_THREAD requires thread-local
+    storage and is off by default in CMake.
 
     _Example_
     \code

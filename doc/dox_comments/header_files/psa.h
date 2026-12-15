@@ -106,6 +106,10 @@ int wolfSSL_psa_set_private_key_id(struct psa_ssl_ctx *ctx,
     \param out pointer to buffer to store random bytes
     \param sz number of random bytes to generate
 
+    \note Thread safety: Safe to call from multiple threads after
+    wolfCrypt_Init() succeeds with WOLFSSL_PSA_GLOBAL_LOCK enabled or
+    a thread-safe PSA implementation.
+
     _Example_
     \code
     byte random[32];
