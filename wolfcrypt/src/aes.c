@@ -7172,6 +7172,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
             word32 rem = blocks * WC_AES_BLOCK_SIZE;
             word32 off = 0;
             word32 nextIv[WC_AES_BLOCK_SIZE / sizeof(word32)];
+            XMEMSET(nextIv, 0, sizeof(nextIv));
             while (rem > 0 && ret == HAL_OK) {
                 word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
                     STM32_HAL_CRYP_MAX_AES_SZ : rem;

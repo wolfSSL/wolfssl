@@ -225,7 +225,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
                 rem -= chunk;
             }
             if (status != HAL_OK) {
-                ret = WC_TIMEOUT_E;
+                ret = (status == HAL_TIMEOUT) ? WC_TIMEOUT_E : WC_HW_E;
             }
         }
     #else
@@ -440,7 +440,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
                     rem -= chunk;
                 }
                 if (status != HAL_OK) {
-                    ret = WC_TIMEOUT_E;
+                    ret = (status == HAL_TIMEOUT) ? WC_TIMEOUT_E : WC_HW_E;
                 }
             }
         #else
