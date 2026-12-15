@@ -27,6 +27,11 @@
     #endif
 #else
 
+#if defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID) && \
+    ((defined(HAVE_FIPS) && FIPS_VERSION3_LE(6,0,0)) || defined(HAVE_SELFTEST))
+    #include <unistd.h> /* for getpid() */
+#endif
+
 /* FIPS builds validate cmac.h without the aligned-allocation macros; the
  * plain allocation path is what they expect. */
 #ifndef WC_ALLOC_CMAC

@@ -1091,13 +1091,13 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     word32 j;
     word32 k;
     WC_DECLARE_VAR(in, byte, TEST_STRING_SZ, NULL);
-    WC_DECLARE_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_DECLARE_VAR(plain, byte, TEST_RSA_BYTES, NULL);
     WC_DECLARE_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
     WC_DECLARE_VAR(msg, byte, TEST_RSA_BYTES, NULL);
     WC_DECLARE_VAR(out, byte, TEST_RSA_BYTES, NULL);
 
     WC_ALLOC_VAR(in, byte, TEST_STRING_SZ, NULL);
-    WC_ALLOC_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_ALLOC_VAR(plain, byte, TEST_RSA_BYTES, NULL);
     WC_ALLOC_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
     WC_ALLOC_VAR(msg, byte, TEST_RSA_BYTES, NULL);
     WC_ALLOC_VAR(out, byte, TEST_RSA_BYTES, NULL);
@@ -1129,8 +1129,8 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     /* Bind rng */
     ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
 #endif
-    ExpectIntGE(wc_RsaPrivateDecrypt(cipher, cipherLenResult, plain, plainLen,
-        &key), 0);
+    ExpectIntGE(wc_RsaPrivateDecrypt(cipher, cipherLenResult, plain,
+        TEST_RSA_BYTES, &key), 0);
     ExpectIntEQ(XMEMCMP(plain, inStr, plainLen), 0);
     /* Pass bad args - tested in another testing function.*/
 
@@ -1186,6 +1186,11 @@ int test_wc_RsaPublicEncryptDecrypt(void)
             &rng), (int)cipherLen);
         /* Into the whole block, then into i bytes more than the message. */
         for (k = 0; k < 2; k++) {
+        #ifdef WOLFSSL_NO_MALLOC
+            /* No scratch buffer: the whole block is decrypted into out. */
+            if (k == 1)
+                break;
+        #endif
             outSz = (k == 0) ? cipherLen : msgSz + i;
             for (j = 0; j < cipherLen; j++) {
                 out[j] = (byte)(0xa5 + j);
@@ -1262,13 +1267,13 @@ int test_wc_RsaPublicEncryptDecrypt_ex(void)
 #endif
     byte*   res = NULL;
 
-    WC_DECLARE_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_DECLARE_VAR(plain, byte, TEST_RSA_BYTES, NULL);
 #endif
     WC_DECLARE_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_DECLARE_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
 
     WC_ALLOC_VAR(in, byte, TEST_STRING_SZ, NULL);
-    WC_ALLOC_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_ALLOC_VAR(plain, byte, TEST_RSA_BYTES, NULL);
     WC_ALLOC_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
 
 #ifdef WC_DECLARE_VAR_IS_HEAP_ALLOC
@@ -1296,8 +1301,9 @@ int test_wc_RsaPublicEncryptDecrypt_ex(void)
     #if defined(WC_RSA_BLINDING) && !defined(HAVE_FIPS)
         ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
     #endif
-    ExpectIntGE(wc_RsaPrivateDecrypt_ex(cipher, (word32)idx, plain, plainSz,
-        &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0), 0);
+    ExpectIntGE(wc_RsaPrivateDecrypt_ex(cipher, (word32)idx, plain,
+        TEST_RSA_BYTES, &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256,
+        WC_MGF1SHA256, NULL, 0), 0);
     ExpectIntEQ(XMEMCMP(plain, inStr, plainSz), 0);
     /* Pass bad args - tested in another testing function.*/
 
@@ -1353,11 +1359,11 @@ int test_wc_RsaSSL_SignVerify(void)
 
     WC_DECLARE_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_DECLARE_VAR(out, byte, TEST_RSA_BYTES, NULL);
-    WC_DECLARE_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_DECLARE_VAR(plain, byte, TEST_RSA_BYTES, NULL);
 
     WC_ALLOC_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_ALLOC_VAR(out, byte, TEST_RSA_BYTES, NULL);
-    WC_ALLOC_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_ALLOC_VAR(plain, byte, TEST_RSA_BYTES, NULL);
 
 #ifdef WC_DECLARE_VAR_IS_HEAP_ALLOC
     ExpectNotNull(in);
@@ -1388,7 +1394,8 @@ int test_wc_RsaSSL_SignVerify(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* Verify. */
-    ExpectIntEQ(wc_RsaSSL_Verify(out, idx, plain, plainSz, &key), (int)inLen);
+    ExpectIntEQ(wc_RsaSSL_Verify(out, idx, plain, TEST_RSA_BYTES, &key),
+        (int)inLen);
 
     /* Pass bad args. */
     ExpectIntEQ(wc_RsaSSL_Verify(NULL, idx, plain, plainSz, &key),

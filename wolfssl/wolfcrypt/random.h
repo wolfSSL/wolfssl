@@ -30,6 +30,10 @@
 
 #include <wolfssl/wolfcrypt/types.h>
 
+#if defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID)
+    #include <sys/types.h>
+#endif
+
 #if FIPS_VERSION3_GE(2,0,0)
     #include <wolfssl/wolfcrypt/fips.h>
 #endif /* HAVE_FIPS_VERSION >= 2 */
