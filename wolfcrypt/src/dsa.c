@@ -561,10 +561,37 @@ static int _DsaImportParamsRaw(DsaKey* dsa, const char* p, const char* q,
     err = mp_read_radix(&dsa->p, p, MP_RADIX_HEX);
     if (err == MP_OKAY && !trusted) {
         int isPrime = 1;
-        if (rng == NULL)
+#ifndef WC_NO_RNG
+        WC_RNG* checkRng = rng;
+        WC_RNG* tmpRng = NULL;
+
+        /* A fixed-base Miller-Rabin test can be fooled by a crafted
+         * composite, so use random witnesses when an RNG is available.
+         * Create a temporary RNG when the caller did not supply one. */
+        if (checkRng == NULL) {
+            if (wc_rng_new_ex(&tmpRng, NULL, 0, dsa->heap,
+                    INVALID_DEVID) == 0) {
+                checkRng = tmpRng;
+            }
+        }
+
+        if (checkRng != NULL) {
+            err = mp_prime_is_prime_ex(&dsa->p, 8, &isPrime, checkRng);
+        }
+        else {
+            /* Fall back to the deterministic test rather than failing the
+             * parameter import. This is the weaker check: a composite
+             * crafted against the fixed bases is accepted as prime. */
+            WOLFSSL_MSG("DSA: no RNG, primality test uses fixed bases");
             err = mp_prime_is_prime(&dsa->p, 8, &isPrime);
-        else
-            err = mp_prime_is_prime_ex(&dsa->p, 8, &isPrime, rng);
+        }
+
+        /* Safe on NULL and zeroizes the RNG state before freeing. */
+        wc_rng_free(tmpRng);
+#else
+        (void)rng;
+        err = mp_prime_is_prime(&dsa->p, 8, &isPrime);
+#endif
 
         if (err == MP_OKAY) {
             if (!isPrime)
