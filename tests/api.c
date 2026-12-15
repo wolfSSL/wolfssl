@@ -33835,7 +33835,19 @@ static int crl_sign_verify_ex2(const byte* caCertDer, word32 caCertDerSz,
      * it, which must surface as ASN_CRL_CONFIRM_E. */
     if (EXPECT_SUCCESS()) {
         WOLFSSL_CERT_MANAGER* cm2 = NULL;
-        crlBuf[crlSz - 1] ^= 0xFF;
+        /* EdDSA encodes S little-endian. Flipping its high byte makes
+         * S out of range, so verification stops before comparison.
+         * Change the low byte instead to exercise a bad signature. */
+        int offset = 1;
+    #ifdef HAVE_ED25519
+        if (keyType == ED25519_TYPE)
+            offset = ED25519_SIG_SIZE / 2;
+    #endif
+    #ifdef HAVE_ED448
+        if (keyType == ED448_TYPE)
+            offset = ED448_SIG_SIZE / 2;
+    #endif
+        crlBuf[crlSz - offset] ^= 0x01;
         ExpectNotNull(cm2 = wolfSSL_CertManagerNew());
         ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm2, caCertDer,
             caCertDerSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);

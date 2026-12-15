@@ -6932,10 +6932,6 @@ int test_wolfSSL_CrlLoadWaiver(void)
     long crlSz = 0;
     XFILE crlFile = XBADFILE;
 
-    /* 2026-12-01. The server certificate and crl.der are both current. */
-    test_cm_crl_out_of_date_now = (time_t)1796083200L;
-    ExpectIntEQ(wc_SetTimeCb(test_cm_crl_out_of_date_time_cb), 0);
-
     /* No issuer yet. A non-zero return keeps the CRL unverified. Loading
      * the issuer afterwards makes the use-time check verify the signature. */
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
@@ -7007,6 +7003,7 @@ int test_wolfSSL_CrlLoadWaiver(void)
         ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
             WOLFSSL_SUCCESS);
         test_cm_crl_out_of_date_now = (time_t)TEST_CM_CRL_AFTER_NEXTUPDATE;
+        ExpectIntEQ(wc_SetTimeCb(test_cm_crl_out_of_date_time_cb), 0);
         ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
             WOLFSSL_SUCCESS);
         XMEMSET(&crlDetail, 0, sizeof(crlDetail));
@@ -7024,8 +7021,9 @@ int test_wolfSSL_CrlLoadWaiver(void)
     wolfSSL_CertManagerFree(cm);
     cm = NULL;
 
+    wc_SetTimeCb(NULL);
+
     /* A non-zero return does not keep a malformed CRL. */
-    test_cm_crl_out_of_date_now = (time_t)1796083200L;
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
     if (cm != NULL) {
         ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
@@ -7071,7 +7069,6 @@ int test_wolfSSL_CrlLoadWaiver(void)
 #endif
     }
     wolfSSL_CertManagerFree(cm);
-    wc_SetTimeCb(NULL);
 #endif
     return EXPECT_RESULT();
 }
