@@ -22412,7 +22412,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                  * certified key's own use, and path validation (RFC 5280
                  * 6.1) does not pass a CA's EKU down to the certificates it
                  * issues. Issuer EKU rules need an explicit application
-                 * policy or certificate profile. */
+                 * policy, e.g. a verify callback with
+                 * WOLFSSL_VERIFY_CB_ALL_CERTS. */
                 #if defined(OPENSSL_EXTRA)
                     /* when compatibility layer is turned on and no verify is
                      * set then ignore the certificate key extension */
