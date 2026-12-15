@@ -31,13 +31,6 @@ This library provides single precision (SP) integer math functions.
 
 #if defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_MATH_ALL)
 
-#ifdef NO_INLINE
-    #include <wolfssl/wolfcrypt/misc.h>
-#else
-    #define WOLFSSL_MISC_INCLUDED
-    #include <wolfcrypt/src/misc.c>
-#endif
-
 /* SP Build Options:
  * WOLFSSL_HAVE_SP_RSA:         Enable SP RSA support
  * WOLFSSL_HAVE_SP_DH:          Enable SP DH support
@@ -212,9 +205,18 @@ This library provides single precision (SP) integer math functions.
 /* We are statically declaring a variable smaller than sp_int.
  * We track available memory in the 'size' field.
  * Disable warnings of sp_int being partly outside array bounds of variable.
+ * misc.c is included after this so its inline functions, like ForceZero, are
+ * covered too: GCC before 12 ignores the pragma at an inlined call site.
  */
     PRAGMA_GCC_DIAG_PUSH
     PRAGMA_GCC("GCC diagnostic ignored \"-Warray-bounds\"")
+#endif
+
+#ifdef NO_INLINE
+    #include <wolfssl/wolfcrypt/misc.h>
+#else
+    #define WOLFSSL_MISC_INCLUDED
+    #include <wolfcrypt/src/misc.c>
 #endif
 
 /* DECL_SP_INT: Declare one variable of type 'sp_int'. */
