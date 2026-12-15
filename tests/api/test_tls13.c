@@ -11980,6 +11980,74 @@ int test_tls13_cert_req_sigalgs(void)
     return EXPECT_RESULT();
 }
 
+/* A SHA-1 signed root whose key type is not compiled in is still self-issued,
+ * so a server sends it to a client that does not offer SHA-1. With one byte of
+ * its subject changed it is not self-issued, and the server refuses. */
+int test_tls13_sha1_unknown_key_root(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(TEST_HAVE_SECP256R1) && !defined(NO_SHA) && \
+    !defined(NO_SHA256) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_ALLOW_TLS_SHA1) && \
+    !defined(WOLFSSL_NO_SIGALG)
+    static const byte name[] = "DigiCert Global Root CA";
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte  chain[4096];
+    int   chainSz = 0;
+    int   leafSz = 0;
+    byte* issuer = NULL;
+    byte* subject = NULL;
+    int   i;
+
+    ExpectIntGT(chainSz = test_chain_unknown_key_root(chain,
+        (int)sizeof(chain), &leafSz), 0);
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        if (i == 1) {
+            /* The issuer's name comes first, then the subject's. */
+            ExpectNotNull(issuer = (byte*)mymemmem(chain + leafSz,
+                (size_t)(chainSz - leafSz), name, sizeof(name) - 1));
+            if (issuer != NULL) {
+                ExpectNotNull(subject = (byte*)mymemmem(issuer + 1,
+                    (size_t)(chain + chainSz - issuer - 1), name,
+                    sizeof(name) - 1));
+            }
+            if (subject != NULL)
+                subject[0] ^= 0x01;
+        }
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        if (EXPECT_SUCCESS())
+            wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_s, chain,
+            chainSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, eccKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        if (i == 0) {
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    #else
+            /* Sent, and the client cannot parse it. */
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E));
+    #endif
+        }
+        else {
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
+        }
+        wolfSSL_free(ssl_c);    ssl_c = NULL;
+        wolfSSL_free(ssl_s);    ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 8446 Section 4.4.2.2: the chain a server sends MUST NOT be SHA-1 signed
  * unless the client's advertisement permits SHA-1. */
 int test_tls13_sha1_cert_chain(void)
