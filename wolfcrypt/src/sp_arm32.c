@@ -175,6 +175,70 @@
 #define SP_PRINT_INT(var, name)                             \
     fprintf(stderr, name "=%d\n", var)
 
+/* Value barrier: returns v unchanged, but the compiler can no longer see where
+ * it came from or what range it has.
+ *
+ * Branch-free C is not enough on its own.  When the compiler can prove that a
+ * mask is only ever 0 or all-ones, or that a mask formula is a comparison, it
+ * may emit a compare-and-branch for the mask, or for a select built from it,
+ * so that only the selected table entry is loaded or a correction only runs
+ * when needed.  Clang does this on x86-64, i686, AArch64, PPC32 and Thumb-1.
+ * Pass the secret through this barrier before the mask formula (so the formula
+ * cannot be proven to be a comparison) and pass the mask through it again (so
+ * selects built from it stay arithmetic). */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_hide(sp_digit v)
+{
+#if defined(__GNUC__) && !defined(__CC_ARM) && !defined(WOLFSSL_NO_ASM)
+    __asm__ ("" : "+r" (v));
+    return v;
+#else
+    volatile sp_digit t = v;
+    return t;
+#endif
+}
+
+/* 1 when v is zero and 0 otherwise, without a branch.
+ *
+ * @param [in]  v  Digit to test.
+ * @return  1 when v is zero and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE int sp_ct_is_zero(sp_digit v)
+{
+    sp_int_digit u = (sp_int_digit)v;
+
+    /* Top bit is set exactly when u is not zero. */
+    u = (sp_int_digit)sp_ct_hide((sp_digit)(u | ((sp_int_digit)0 - u)));
+    /* Hide the result too so that combining it with other conditions does
+     * not become a branch. */
+    return (int)sp_ct_hide((sp_digit)((u >> (SP_WORD_SIZE - 1)) ^ 1));
+}
+
+/* All-ones when a equals b and zero otherwise, without a branch.
+ *
+ * @param [in]  a  Small non-negative value, such as a table index.
+ * @param [in]  b  Small non-negative value, such as a table index.
+ * @return  All-ones when a == b and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_mask_eq(int a, int b)
+{
+    return sp_ct_hide((sp_digit)((sp_digit)0 -
+        (sp_digit)sp_ct_is_zero((sp_digit)(a ^ b))));
+}
+
+/* All-ones when v is greater than zero and zero otherwise, without a branch.
+ * The same value as ~((v - 1) >> (bits - 1)) for a signed digit.
+ *
+ * @param [in]  v  Digit to test.
+ * @return  All-ones when v > 0 and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_mask_gt0(sp_digit v)
+{
+    /* Top bit is set exactly when v is less than one. */
+    sp_digit t = sp_ct_hide((sp_digit)(v - 1));
+    return sp_ct_hide((sp_digit)((sp_digit)((t >> (SP_WORD_SIZE - 1)) &
+        1) - 1));
+}
+
 #if defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_NONBLOCK)
 /* Conditionally copy len bytes from a to r when copy is 1, in constant time.
  * Reads r, so r must be initialized. Both candidates are always touched, so
@@ -3151,10 +3215,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_2048_add_16(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_2048_mask_8(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_2048_mask_8(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -3395,10 +3461,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_2048_add_32(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_2048_mask_16(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_2048_mask_16(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -3755,10 +3823,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_2048_add_64(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_2048_mask_32(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_2048_mask_32(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -6244,10 +6314,12 @@ WC_OMIT_FRAME_POINTER static void sp_2048_sqr_64(sp_digit* r, const sp_digit* a)
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_2048_mask_32(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_2048_mask_32(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i=0; i<32; i++) {
@@ -12668,7 +12740,6 @@ static void sp_2048_get_from_table_32(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 32; j++) {
         r[j] = 0;
@@ -12676,9 +12747,7 @@ static void sp_2048_get_from_table_32(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 32; j++) {
             r[j] |= table[e][j] & mask;
@@ -12860,7 +12929,6 @@ static void sp_2048_get_from_table_32(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 32; j++) {
         r[j] = 0;
@@ -12868,9 +12936,7 @@ static void sp_2048_get_from_table_32(sp_digit* r,
 
     for (e = 0; e < 32; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 32; j++) {
             r[j] |= table[e][j] & mask;
@@ -16802,10 +16868,12 @@ WC_MAYBE_UNUSED static WC_INLINE int sp_2048_mod_64_cond(sp_digit* r, const sp_d
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_2048_mask_64(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_2048_mask_64(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -17726,7 +17794,6 @@ static void sp_2048_get_from_table_64(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 64; j++) {
         r[j] = 0;
@@ -17734,9 +17801,7 @@ static void sp_2048_get_from_table_64(sp_digit* r,
 
     for (e = 0; e < 8; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 64; j++) {
             r[j] |= table[e][j] & mask;
@@ -17909,7 +17974,6 @@ static void sp_2048_get_from_table_64(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 64; j++) {
         r[j] = 0;
@@ -17917,9 +17981,7 @@ static void sp_2048_get_from_table_64(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 64; j++) {
             r[j] |= table[e][j] & mask;
@@ -25349,10 +25411,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_3072_add_24(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_3072_mask_12(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_3072_mask_12(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -25653,10 +25717,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_3072_add_48(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_3072_mask_24(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_3072_mask_24(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -26125,10 +26191,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_3072_add_96(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_3072_mask_48(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_3072_mask_48(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -30121,10 +30189,12 @@ WC_OMIT_FRAME_POINTER static void sp_3072_sqr_96(sp_digit* r, const sp_digit* a)
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_3072_mask_48(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_3072_mask_48(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i=0; i<48; i++) {
@@ -38985,7 +39055,6 @@ static void sp_3072_get_from_table_48(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 48; j++) {
         r[j] = 0;
@@ -38993,9 +39062,7 @@ static void sp_3072_get_from_table_48(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 48; j++) {
             r[j] |= table[e][j] & mask;
@@ -39177,7 +39244,6 @@ static void sp_3072_get_from_table_48(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 48; j++) {
         r[j] = 0;
@@ -39185,9 +39251,7 @@ static void sp_3072_get_from_table_48(sp_digit* r,
 
     for (e = 0; e < 32; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 48; j++) {
             r[j] |= table[e][j] & mask;
@@ -44631,10 +44695,12 @@ WC_MAYBE_UNUSED static WC_INLINE int sp_3072_mod_96_cond(sp_digit* r, const sp_d
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_3072_mask_96(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_3072_mask_96(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -45912,7 +45978,6 @@ static void sp_3072_get_from_table_96(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 96; j++) {
         r[j] = 0;
@@ -45920,9 +45985,7 @@ static void sp_3072_get_from_table_96(sp_digit* r,
 
     for (e = 0; e < 8; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 96; j++) {
             r[j] |= table[e][j] & mask;
@@ -46095,7 +46158,6 @@ static void sp_3072_get_from_table_96(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 96; j++) {
         r[j] = 0;
@@ -46103,9 +46165,7 @@ static void sp_3072_get_from_table_96(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 96; j++) {
             r[j] |= table[e][j] & mask;
@@ -48581,10 +48641,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_4096_add_128(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_4096_mask_64(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_4096_mask_64(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -60200,10 +60262,12 @@ WC_MAYBE_UNUSED static WC_INLINE int sp_4096_mod_128_cond(sp_digit* r, const sp_
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_4096_mask_128(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_4096_mask_128(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -61833,7 +61897,6 @@ static void sp_4096_get_from_table_128(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 128; j++) {
         r[j] = 0;
@@ -61841,9 +61904,7 @@ static void sp_4096_get_from_table_128(sp_digit* r,
 
     for (e = 0; e < 8; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 128; j++) {
             r[j] |= table[e][j] & mask;
@@ -62016,7 +62077,6 @@ static void sp_4096_get_from_table_128(sp_digit* r,
 {
     int e, j;
     sp_digit mask;
-    sp_digit diff;
 
     for (j = 0; j < 128; j++) {
         r[j] = 0;
@@ -62024,9 +62084,7 @@ static void sp_4096_get_from_table_128(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_digit)(e ^ idx);
-        diff = (diff | ((sp_digit)0 - diff)) >> (sizeof(sp_digit) * 8 - 1);
-        mask = (sp_digit)0 - ((sp_digit)1 - diff);
+        mask = sp_ct_mask_eq(e, idx);
 
         for (j = 0; j < 128; j++) {
             r[j] |= table[e][j] & mask;
@@ -76058,9 +76116,9 @@ static void sp_256_proj_point_dbl_8(sp_point_256* r, const sp_point_256* p,
  */
 static int sp_256_cmp_equal_8(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
             (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
-            (a[6] ^ b[6]) | (a[7] ^ b[7])) == 0;
+            (a[6] ^ b[6]) | (a[7] ^ b[7]));
 }
 
 /* Returns 1 if the number of zero.
@@ -76072,7 +76130,7 @@ static int sp_256_cmp_equal_8(const sp_digit* a, const sp_digit* b)
  */
 static int sp_256_iszero_8(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7]) == 0;
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7]);
 }
 
 
@@ -76146,9 +76204,9 @@ static void sp_256_proj_point_add_8(sp_point_256* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -76210,7 +76268,7 @@ static void sp_256_get_point_16_8(sp_point_256* r, const sp_point_256* table,
     r->z[6] = 0;
     r->z[7] = 0;
     for (i = 1; i < 16; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -76329,7 +76387,7 @@ static int sp_256_ecc_mulmod_fast_8(sp_point_256* r, const sp_point_256* g, cons
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_256_get_point_16_8(rt, t, y);
-            rt->infinity = !y;
+            rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         }
         else
     #endif
@@ -76354,7 +76412,7 @@ static int sp_256_ecc_mulmod_fast_8(sp_point_256* r, const sp_point_256* g, cons
     #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_256_get_point_16_8(p, t, y);
-                p->infinity = !y;
+                p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
                 sp_256_proj_point_add_8(rt, rt, p, tmp);
             }
             else
@@ -76571,9 +76629,9 @@ static void sp_256_proj_point_add_qz1_8(sp_point_256* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -76790,7 +76848,7 @@ static int sp_256_ecc_mulmod_stripe_8(sp_point_256* r, const sp_point_256* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=62; i>=0; i--) {
             y = 0;
             x = i;
@@ -76810,7 +76868,7 @@ static int sp_256_ecc_mulmod_stripe_8(sp_point_256* r, const sp_point_256* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_256_proj_point_add_qz1_8(rt, rt, p, t);
         }
 
@@ -77205,7 +77263,7 @@ static int sp_256_ecc_mulmod_stripe_8(sp_point_256* r, const sp_point_256* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=30; i>=0; i--) {
             y = 0;
             x = i;
@@ -77225,7 +77283,7 @@ static int sp_256_ecc_mulmod_stripe_8(sp_point_256* r, const sp_point_256* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_256_proj_point_add_qz1_8(rt, rt, p, t);
         }
 
@@ -77655,7 +77713,7 @@ static void sp_256_get_point_33_8(sp_point_256* r, const sp_point_256* table,
     r->z[6] = 0;
     r->z[7] = 0;
     for (i = 1; i < 33; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -77774,7 +77832,7 @@ static int sp_256_ecc_mulmod_8_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
         {
             XMEMCPY(rt, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_256));
         }
-        rt->infinity = !ctx->v[ctx->i].i;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         ctx->i--;
         ctx->state = 6;
         break;
@@ -77794,7 +77852,7 @@ static int sp_256_ecc_mulmod_8_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
         {
             XMEMCPY(p, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_256));
         }
-        p->infinity = !ctx->v[ctx->i].i;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         XMEMSET(negy, 0, sizeof(sp_digit) * 8);
         sp_256_mont_sub_8(negy, negy, p->y, p256_mod);
         sp_cond_memcpy(p->y, negy, ctx->v[ctx->i].neg, sizeof(sp_digit) * 8);
@@ -79447,7 +79505,7 @@ static int sp_256_ecc_mulmod_base_8_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
             XMEMCPY(rt->x, p256_table[ctx->y].x, sizeof(rt->x[0]) * 8);
             XMEMCPY(rt->y, p256_table[ctx->y].y, sizeof(rt->y[0]) * 8);
         }
-        rt->infinity = !ctx->y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->i = 30;
         ctx->state = 1;
         break;
@@ -79472,7 +79530,7 @@ static int sp_256_ecc_mulmod_base_8_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
             XMEMCPY(p->x, p256_table[ctx->y].x, sizeof(p->x[0]) * 8);
             XMEMCPY(p->y, p256_table[ctx->y].y, sizeof(p->y[0]) * 8);
         }
-        p->infinity = !ctx->y;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->state = 3;
         break;
     case 3: /* ADD */
@@ -80714,10 +80772,12 @@ WC_OMIT_FRAME_POINTER static sp_digit div_256_word_8(sp_digit d1, sp_digit d0,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_256_mask_8(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_256_mask_8(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -94688,10 +94748,10 @@ static void sp_384_proj_point_dbl_12(sp_point_384* r, const sp_point_384* p,
  */
 static int sp_384_cmp_equal_12(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
             (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
             (a[6] ^ b[6]) | (a[7] ^ b[7]) | (a[8] ^ b[8]) |
-            (a[9] ^ b[9]) | (a[10] ^ b[10]) | (a[11] ^ b[11])) == 0;
+            (a[9] ^ b[9]) | (a[10] ^ b[10]) | (a[11] ^ b[11]));
 }
 
 /* Returns 1 if the number of zero.
@@ -94703,8 +94763,8 @@ static int sp_384_cmp_equal_12(const sp_digit* a, const sp_digit* b)
  */
 static int sp_384_iszero_12(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
-            a[8] | a[9] | a[10] | a[11]) == 0;
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
+            a[8] | a[9] | a[10] | a[11]);
 }
 
 
@@ -94778,9 +94838,9 @@ static void sp_384_proj_point_add_12(sp_point_384* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -94854,7 +94914,7 @@ static void sp_384_get_point_16_12(sp_point_384* r, const sp_point_384* table,
     r->z[10] = 0;
     r->z[11] = 0;
     for (i = 1; i < 16; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -94985,7 +95045,7 @@ static int sp_384_ecc_mulmod_fast_12(sp_point_384* r, const sp_point_384* g, con
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_384_get_point_16_12(rt, t, y);
-            rt->infinity = !y;
+            rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         }
         else
     #endif
@@ -95010,7 +95070,7 @@ static int sp_384_ecc_mulmod_fast_12(sp_point_384* r, const sp_point_384* g, con
     #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_384_get_point_16_12(p, t, y);
-                p->infinity = !y;
+                p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
                 sp_384_proj_point_add_12(rt, rt, p, tmp);
             }
             else
@@ -95227,9 +95287,9 @@ static void sp_384_proj_point_add_qz1_12(sp_point_384* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -95462,7 +95522,7 @@ static int sp_384_ecc_mulmod_stripe_12(sp_point_384* r, const sp_point_384* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=94; i>=0; i--) {
             y = 0;
             x = i;
@@ -95482,7 +95542,7 @@ static int sp_384_ecc_mulmod_stripe_12(sp_point_384* r, const sp_point_384* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_384_proj_point_add_qz1_12(rt, rt, p, t);
         }
 
@@ -95893,7 +95953,7 @@ static int sp_384_ecc_mulmod_stripe_12(sp_point_384* r, const sp_point_384* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=46; i>=0; i--) {
             y = 0;
             x = i;
@@ -95913,7 +95973,7 @@ static int sp_384_ecc_mulmod_stripe_12(sp_point_384* r, const sp_point_384* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_384_proj_point_add_qz1_12(rt, rt, p, t);
         }
 
@@ -96355,7 +96415,7 @@ static void sp_384_get_point_33_12(sp_point_384* r, const sp_point_384* table,
     r->z[10] = 0;
     r->z[11] = 0;
     for (i = 1; i < 33; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -96486,7 +96546,7 @@ static int sp_384_ecc_mulmod_12_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
         {
             XMEMCPY(rt, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_384));
         }
-        rt->infinity = !ctx->v[ctx->i].i;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         ctx->i--;
         ctx->state = 6;
         break;
@@ -96506,7 +96566,7 @@ static int sp_384_ecc_mulmod_12_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
         {
             XMEMCPY(p, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_384));
         }
-        p->infinity = !ctx->v[ctx->i].i;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         XMEMSET(negy, 0, sizeof(sp_digit) * 12);
         sp_384_mont_sub_12(negy, negy, p->y, p384_mod);
         sp_cond_memcpy(p->y, negy, ctx->v[ctx->i].neg, sizeof(sp_digit) * 12);
@@ -98159,7 +98219,7 @@ static int sp_384_ecc_mulmod_base_12_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
             XMEMCPY(rt->x, p384_table[ctx->y].x, sizeof(rt->x[0]) * 12);
             XMEMCPY(rt->y, p384_table[ctx->y].y, sizeof(rt->y[0]) * 12);
         }
-        rt->infinity = !ctx->y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->i = 46;
         ctx->state = 1;
         break;
@@ -98184,7 +98244,7 @@ static int sp_384_ecc_mulmod_base_12_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
             XMEMCPY(p->x, p384_table[ctx->y].x, sizeof(p->x[0]) * 12);
             XMEMCPY(p->y, p384_table[ctx->y].y, sizeof(p->y[0]) * 12);
         }
-        p->infinity = !ctx->y;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->state = 3;
         break;
     case 3: /* ADD */
@@ -99567,10 +99627,12 @@ WC_OMIT_FRAME_POINTER static sp_digit div_384_word_12(sp_digit d1, sp_digit d0,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_384_mask_12(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_384_mask_12(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -122350,12 +122412,12 @@ static void sp_521_proj_point_dbl_17(sp_point_521* r, const sp_point_521* p,
  */
 static int sp_521_cmp_equal_17(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
             (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
             (a[6] ^ b[6]) | (a[7] ^ b[7]) | (a[8] ^ b[8]) |
             (a[9] ^ b[9]) | (a[10] ^ b[10]) | (a[11] ^ b[11]) |
             (a[12] ^ b[12]) | (a[13] ^ b[13]) | (a[14] ^ b[14]) |
-            (a[15] ^ b[15]) | (a[16] ^ b[16])) == 0;
+            (a[15] ^ b[15]) | (a[16] ^ b[16]));
 }
 
 /* Returns 1 if the number of zero.
@@ -122367,9 +122429,9 @@ static int sp_521_cmp_equal_17(const sp_digit* a, const sp_digit* b)
  */
 static int sp_521_iszero_17(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
             a[8] | a[9] | a[10] | a[11] | a[12] | a[13] | a[14] | a[15] |
-            a[16]) == 0;
+            a[16]);
 }
 
 
@@ -122443,9 +122505,9 @@ static void sp_521_proj_point_add_17(sp_point_521* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -122534,7 +122596,7 @@ static void sp_521_get_point_16_17(sp_point_521* r, const sp_point_521* table,
     r->z[15] = 0;
     r->z[16] = 0;
     for (i = 1; i < 16; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -122680,7 +122742,7 @@ static int sp_521_ecc_mulmod_fast_17(sp_point_521* r, const sp_point_521* g, con
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_521_get_point_16_17(rt, t, y);
-            rt->infinity = !y;
+            rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         }
         else
     #endif
@@ -122706,7 +122768,7 @@ static int sp_521_ecc_mulmod_fast_17(sp_point_521* r, const sp_point_521* g, con
     #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_521_get_point_16_17(p, t, y);
-                p->infinity = !y;
+                p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
                 sp_521_proj_point_add_17(rt, rt, p, tmp);
             }
             else
@@ -122720,7 +122782,7 @@ static int sp_521_ecc_mulmod_fast_17(sp_point_521* r, const sp_point_521* g, con
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_521_get_point_16_17(p, t, y);
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_521_proj_point_add_17(rt, rt, p, tmp);
         }
         else
@@ -122936,9 +122998,9 @@ static void sp_521_proj_point_add_qz1_17(sp_point_521* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -123191,7 +123253,7 @@ static int sp_521_ecc_mulmod_stripe_17(sp_point_521* r, const sp_point_521* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=129; i>=0; i--) {
             y = 0;
             x = i;
@@ -123211,7 +123273,7 @@ static int sp_521_ecc_mulmod_stripe_17(sp_point_521* r, const sp_point_521* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_521_proj_point_add_qz1_17(rt, rt, p, t);
         }
 
@@ -123642,7 +123704,7 @@ static int sp_521_ecc_mulmod_stripe_17(sp_point_521* r, const sp_point_521* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=64; i>=0; i--) {
             y = 0;
             x = i;
@@ -123662,7 +123724,7 @@ static int sp_521_ecc_mulmod_stripe_17(sp_point_521* r, const sp_point_521* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_521_proj_point_add_qz1_17(rt, rt, p, t);
         }
 
@@ -124119,7 +124181,7 @@ static void sp_521_get_point_33_17(sp_point_521* r, const sp_point_521* table,
     r->z[15] = 0;
     r->z[16] = 0;
     for (i = 1; i < 33; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -124265,7 +124327,7 @@ static int sp_521_ecc_mulmod_17_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
         {
             XMEMCPY(rt, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_521));
         }
-        rt->infinity = !ctx->v[ctx->i].i;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         ctx->i--;
         ctx->state = 6;
         break;
@@ -124285,7 +124347,7 @@ static int sp_521_ecc_mulmod_17_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
         {
             XMEMCPY(p, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_521));
         }
-        p->infinity = !ctx->v[ctx->i].i;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         XMEMSET(negy, 0, sizeof(sp_digit) * 17);
         sp_521_mont_sub_17(negy, negy, p->y, p521_mod);
         sp_cond_memcpy(p->y, negy, ctx->v[ctx->i].neg, sizeof(sp_digit) * 17);
@@ -126482,7 +126544,7 @@ static int sp_521_ecc_mulmod_base_17_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
             XMEMCPY(rt->x, p521_table[ctx->y].x, sizeof(rt->x[0]) * 17);
             XMEMCPY(rt->y, p521_table[ctx->y].y, sizeof(rt->y[0]) * 17);
         }
-        rt->infinity = !ctx->y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->i = 64;
         ctx->state = 1;
         break;
@@ -126507,7 +126569,7 @@ static int sp_521_ecc_mulmod_base_17_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
             XMEMCPY(p->x, p521_table[ctx->y].x, sizeof(p->x[0]) * 17);
             XMEMCPY(p->y, p521_table[ctx->y].y, sizeof(p->y[0]) * 17);
         }
-        p->infinity = !ctx->y;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->state = 3;
         break;
     case 3: /* ADD */
@@ -128574,10 +128636,12 @@ WC_OMIT_FRAME_POINTER static sp_digit div_521_word_17(sp_digit d1, sp_digit d0,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_521_mask_17(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_521_mask_17(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -146864,10 +146928,12 @@ WC_OMIT_FRAME_POINTER static sp_digit sp_1024_add_32(sp_digit* r,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_1024_mask_16(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_1024_mask_16(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -149207,10 +149273,12 @@ WC_OMIT_FRAME_POINTER static sp_digit div_1024_word_32(sp_digit d1, sp_digit d0,
  *
  * @param [out] r  A single precision integer.
  * @param [in]  a  A single precision integer.
- * @param [in]  m  Mask to AND against each digit.
+ * @param [in]  mi Mask to AND against each digit.
  */
-static void sp_1024_mask_32(sp_digit* r, const sp_digit* a, sp_digit m)
+static void sp_1024_mask_32(sp_digit* r, const sp_digit* a, sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -153012,7 +153080,7 @@ static void sp_1024_proj_point_dbl_32(sp_point_1024* r, const sp_point_1024* p,
  */
 static int sp_1024_cmp_equal_32(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
             (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
             (a[6] ^ b[6]) | (a[7] ^ b[7]) | (a[8] ^ b[8]) |
             (a[9] ^ b[9]) | (a[10] ^ b[10]) | (a[11] ^ b[11]) |
@@ -153022,7 +153090,7 @@ static int sp_1024_cmp_equal_32(const sp_digit* a, const sp_digit* b)
             (a[21] ^ b[21]) | (a[22] ^ b[22]) | (a[23] ^ b[23]) |
             (a[24] ^ b[24]) | (a[25] ^ b[25]) | (a[26] ^ b[26]) |
             (a[27] ^ b[27]) | (a[28] ^ b[28]) | (a[29] ^ b[29]) |
-            (a[30] ^ b[30]) | (a[31] ^ b[31])) == 0;
+            (a[30] ^ b[30]) | (a[31] ^ b[31]));
 }
 
 /* Returns 1 if the number of zero.
@@ -153034,10 +153102,10 @@ static int sp_1024_cmp_equal_32(const sp_digit* a, const sp_digit* b)
  */
 static int sp_1024_iszero_32(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
             a[8] | a[9] | a[10] | a[11] | a[12] | a[13] | a[14] | a[15] |
             a[16] | a[17] | a[18] | a[19] | a[20] | a[21] | a[22] | a[23] |
-            a[24] | a[25] | a[26] | a[27] | a[28] | a[29] | a[30] | a[31]) == 0;
+            a[24] | a[25] | a[26] | a[27] | a[28] | a[29] | a[30] | a[31]);
 }
 
 
@@ -153111,9 +153179,9 @@ static void sp_1024_proj_point_add_32(sp_point_1024* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -153247,7 +153315,7 @@ static void sp_1024_get_point_16_32(sp_point_1024* r, const sp_point_1024* table
     r->z[30] = 0;
     r->z[31] = 0;
     for (i = 1; i < 16; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -153438,7 +153506,7 @@ static int sp_1024_ecc_mulmod_fast_32(sp_point_1024* r, const sp_point_1024* g, 
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_1024_get_point_16_32(rt, t, y);
-            rt->infinity = !y;
+            rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         }
         else
     #endif
@@ -153463,7 +153531,7 @@ static int sp_1024_ecc_mulmod_fast_32(sp_point_1024* r, const sp_point_1024* g, 
     #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_1024_get_point_16_32(p, t, y);
-                p->infinity = !y;
+                p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
                 sp_1024_proj_point_add_32(rt, rt, p, tmp);
             }
             else
@@ -153680,9 +153748,9 @@ static void sp_1024_proj_point_add_qz1_32(sp_point_1024* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -153995,7 +154063,7 @@ static int sp_1024_ecc_mulmod_stripe_32(sp_point_1024* r, const sp_point_1024* g
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=254; i>=0; i--) {
             y = 0;
             x = i;
@@ -154015,7 +154083,7 @@ static int sp_1024_ecc_mulmod_stripe_32(sp_point_1024* r, const sp_point_1024* g
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_1024_proj_point_add_qz1_32(rt, rt, p, t);
         }
 
@@ -154506,7 +154574,7 @@ static int sp_1024_ecc_mulmod_stripe_32(sp_point_1024* r, const sp_point_1024* g
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=126; i>=0; i--) {
             y = 0;
             x = i;
@@ -154526,7 +154594,7 @@ static int sp_1024_ecc_mulmod_stripe_32(sp_point_1024* r, const sp_point_1024* g
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_1024_proj_point_add_qz1_32(rt, rt, p, t);
         }
 
