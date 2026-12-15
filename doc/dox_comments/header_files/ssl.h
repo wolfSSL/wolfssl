@@ -15059,6 +15059,9 @@ int wolfSSL_set_SessionTicket_cb(WOLFSSL* ssl,
     \brief This function sends a session ticket to the client after a TLS v1.3
     handhsake has been established.
 
+    Both sides of a wolfSSL_write_dup() pair refuse this call. To send more
+    tickets than the handshake did, call it before wolfSSL_write_dup().
+
     \return WOLFSSL_SUCCESS returned if a new session ticket was sent.
     \return BAD_FUNC_ARG returned if WOLFSSL structure is NULL, or not using
     TLS v1.3.
