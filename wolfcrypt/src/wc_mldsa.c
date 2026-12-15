@@ -222,6 +222,10 @@
     }
 #endif
 
+/* Include sha3.h before undefining the assembly macros: the wc_Sha3 layout
+ * (WC_SHA3_HAVE_N) must match the rest of the library. */
+#include <wolfssl/wolfcrypt/sha3.h>
+
 #if defined(WC_MLDSA_NO_ASM) || defined(WC_SHA3_NO_ASM)
     #undef USE_INTEL_SPEEDUP
     #undef WOLFSSL_ARMASM
@@ -11940,6 +11944,9 @@ static void mldsa_shake_wipe(wc_Shake* shake)
 #ifndef PSOC6_HASH_SHA3
     ForceZero(shake->s, sizeof(shake->s));
     ForceZero(shake->t, sizeof(shake->t));
+#ifdef WC_SHA3_HAVE_N
+    ForceZero(shake->n, sizeof(shake->n));
+#endif
     shake->i = 0;
     #ifdef WOLF_CRYPTO_CB
     /* A device holding the stream has to drop it too. */

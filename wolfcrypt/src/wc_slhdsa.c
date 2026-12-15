@@ -9273,6 +9273,9 @@ static void slhdsakey_wipe_secret_hash(SlhDsaKey* key)
 
         ForceZero(shake->s, sizeof(shake->s));
         ForceZero(shake->t, sizeof(shake->t));
+    #ifdef WC_SHA3_HAVE_N
+        ForceZero(shake->n, sizeof(shake->n));
+    #endif
         shake->i = 0;
     }
 #endif
@@ -9297,6 +9300,9 @@ static void slhdsakey_memzero_add_hash(SlhDsaKey* key)
 
         wc_MemZero_Add("slhdsa key shake s", shake->s, sizeof(shake->s));
         wc_MemZero_Add("slhdsa key shake t", shake->t, sizeof(shake->t));
+    #ifdef WC_SHA3_HAVE_N
+        wc_MemZero_Add("slhdsa key shake n", shake->n, sizeof(shake->n));
+    #endif
     }
 #endif
 }
@@ -9317,6 +9323,9 @@ static void slhdsakey_memzero_check_hash(SlhDsaKey* key)
 
         wc_MemZero_Check(shake->s, sizeof(shake->s));
         wc_MemZero_Check(shake->t, sizeof(shake->t));
+    #ifdef WC_SHA3_HAVE_N
+        wc_MemZero_Check(shake->n, sizeof(shake->n));
+    #endif
     }
 #endif
 }
