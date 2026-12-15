@@ -1172,8 +1172,10 @@ static int wolfssl_shutdown_internal(WOLFSSL* ssl, int allowInInit)
         ret = WOLFSSL_SUCCESS;
     #ifdef WOLFSSL_RW_THREADED
         /* Quiet only drops close_notify. An alert a read left would have
-         * been sent already without WOLFSSL_RW_THREADED. */
-        if (wolfssl_shutdown_flush_pending_alert(ssl, &ret, 0)) {
+         * been sent already without WOLFSSL_RW_THREADED. After WANT_WRITE
+         * the alert is in the output buffer and this retry has to send it. */
+        if (wolfssl_shutdown_flush_pending_alert(ssl, &ret,
+                ssl->error == WC_NO_ERR_TRACE(WANT_WRITE))) {
             WOLFSSL_MSG("Alert a read left not sent");
         }
     #endif
