@@ -836,8 +836,8 @@ static int cm_crl_merge(int ret, int crlRet)
 }
 #endif /* HAVE_CRL */
 
-#if !defined(NO_WOLFSSL_CM_VERIFY) && \
-    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+#if defined(OPENSSL_EXTRA) || (!defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)))
 /* Certificate verdicts a verify callback may override, matching the errors the
  * TLS path also hands to it: validity dates, an untrusted or self-signed chain,
  * a failed signature, weak key sizes, name, path length, key usage, unhandled
@@ -846,7 +846,7 @@ static int cm_crl_merge(int ret, int crlRet)
  * With WOLFSSL_CERT_VERIFY_DETAIL the callback still runs for a closed
  * failure, so the caller can read the error. A non-zero return does not
  * accept a closed failure. */
-static int cm_verify_err_overridable(int err)
+int CM_VerifyErrOverridable(int err)
 {
     switch (err) {
         case WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E):
@@ -972,10 +972,10 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     /* Only a certificate-policy verdict may be handed to the callback; any
      * other error leaves no verified certificate and fails closed. Classify
      * this attempt's own result first so it cannot be lost. */
-    if ((ret != 0) && !cm_verify_err_overridable(ret)) {
+    if ((ret != 0) && !CM_VerifyErrOverridable(ret)) {
         fatal = 1;
     }
-    if ((crlRet != 0) && !cm_verify_err_overridable(crlRet)) {
+    if ((crlRet != 0) && !CM_VerifyErrOverridable(crlRet)) {
         ret = crlRet;
         crlRet = 0;
         fatal = 1;
@@ -985,7 +985,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if ((!fatal) && (prev_err != 0)) {
         ret = prev_err;
         crlRet = 0;
-        if (!cm_verify_err_overridable(ret)) {
+        if (!CM_VerifyErrOverridable(ret)) {
             fatal = 1;
         }
     }

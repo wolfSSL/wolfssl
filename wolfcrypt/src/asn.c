@@ -19497,16 +19497,11 @@ int ConfirmSignature(SignatureCtx* sigCtx,
         #endif
 
             if (ret < 0) {
-                /* A compared signature becomes ASN_SIG_CONFIRM_E. An
-                 * operational error stays itself, so a CRL waiver cannot
-                 * accept a memory, buffer, or argument failure. */
-                if ((ret != WC_NO_ERR_TRACE(MEMORY_E)) &&
-                        (ret != WC_NO_ERR_TRACE(BUFFER_E)) &&
-                        (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) &&
-                        (ret != WC_NO_ERR_TRACE(BAD_STATE_E)) &&
-                        (ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN)) &&
-                        (ret != WC_NO_ERR_TRACE(ASN_PARSE_E)) &&
-                        (ret != WC_NO_ERR_TRACE(MP_MEM))) {
+                /* Only signature failures may become waivable. */
+                if ((ret == WC_NO_ERR_TRACE(RSA_PAD_E)) ||
+                        (ret == WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E)) ||
+                        (ret == WC_NO_ERR_TRACE(BAD_PADDING_E)) ||
+                        (ret == WC_NO_ERR_TRACE(SIG_VERIFY_E))) {
                     ret = ASN_SIG_CONFIRM_E;
                     WOLFSSL_ERROR_VERBOSE(ret);
                 }
@@ -40836,7 +40831,6 @@ static int ParseCRL_RevokedCerts(RevokedCert* rcert, DecodedCRL* dcrl,
 static int CrlErrIsBadSignature(int err)
 {
     return (err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
-           (err == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
            (err == WC_NO_ERR_TRACE(BAD_PADDING_E)) ||
            (err == WC_NO_ERR_TRACE(PSS_SALTLEN_E));
 }
@@ -40859,6 +40853,9 @@ int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
         return ASN_CRL_NO_SIGNER_E;
     }
 #endif /* IGNORE_KEY_EXTENSIONS */
+
+    if (signature == NULL || sigSz == 0)
+        return ASN_CRL_CONFIRM_E;
 
     InitSignatureCtx(sigCtx, heap, INVALID_DEVID);
     ret = ConfirmSignature(sigCtx, toBeSigned, tbsSz, ca->publicKey,

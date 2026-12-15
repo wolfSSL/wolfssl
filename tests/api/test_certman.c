@@ -7011,12 +7011,13 @@ int test_wolfSSL_CrlLoadWaiver(void)
             WOLFSSL_SUCCESS);
         XMEMSET(&crlDetail, 0, sizeof(crlDetail));
         crlDetail.accept = 1;
-        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.der",
-            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.revoked",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
-        (void)wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
-            sizeof_server_cert_der_2048);
+        /* Waiving expiration must not waive revocation. */
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
         ExpectIntEQ(crlDetail.calls, 2);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
     }

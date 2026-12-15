@@ -804,10 +804,16 @@ int test_wolfSSL_alt_chain_same_dn_root(void)
  * that does not fit the issuer key. */
 #if defined(TEST_ALT_CHAIN_ECC) && !defined(NO_RSA) && \
     !defined(WOLFSSL_ALT_CERT_CHAINS)
+static int sigalgKeySeen;
+
 static int sigalgKeyAcceptCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
 {
-    (void)ok;
-    (void)ctx;
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    if (!ok && ctx->error == WOLFSSL_X509_V_ERR_CERT_SIGNATURE_FAILURE)
+#else
+    if (!ok && ctx->error == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
+#endif
+        sigalgKeySeen = 1;
     return 1;
 }
 #endif
@@ -817,11 +823,13 @@ int test_wolfSSL_sigalg_key_mismatch_closed(void)
     EXPECT_DECLS;
 #if defined(TEST_ALT_CHAIN_ECC) && !defined(NO_RSA) && \
     !defined(WOLFSSL_ALT_CERT_CHAINS)
+    sigalgKeySeen = 0;
     ExpectIntEQ(test_alt_chain_connect(
         "./certs/intermediate/server-chain-alt-same-dn-rsa.pem",
         "./certs/ecc-key.pem", "./certs/ca-ecc-cert.pem",
         WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E), sigalgKeyAcceptCb),
         TEST_SUCCESS);
+    ExpectIntEQ(sigalgKeySeen, 1);
 #endif
     return EXPECT_RESULT();
 }
