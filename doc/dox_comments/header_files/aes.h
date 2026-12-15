@@ -698,7 +698,10 @@ int  wc_AesCcmSetKey(Aes* aes, const byte* key, word32 keySz);
     \param nonceSz length of the nonce
     \param authTag pointer to the buffer in which to store the
     authentication tag
-    \param authTagSz length of the desired authentication tag
+    \param authTagSz length of the authentication tag: 4, 6, 8, 10, 12, 14
+    or 16 bytes (RFC 3610, SP 800-38C). This function does not check
+    WOLFSSL_MIN_AUTH_TAG_SZ. Tags shorter than 8 bytes give weak forgery
+    resistance; see SP 800-38C Appendix B.
     \param authIn pointer to the buffer containing the input
     authentication vector
     \param authInSz length of the input authentication vector
@@ -749,9 +752,12 @@ int  wc_AesCcmEncrypt(Aes* aes, byte* out,
     \param nonce pointer to the buffer containing the nonce
     (number only used once)
     \param nonceSz length of the nonce
-    \param authTag pointer to the buffer in which to store the
-    authentication tag
-    \param authTagSz length of the desired authentication tag
+    \param authTag pointer to the buffer holding the authentication tag
+    to verify
+    \param authTagSz length of the authentication tag: 4, 6, 8, 10, 12, 14
+    or 16 bytes (RFC 3610, SP 800-38C). This function does not check
+    WOLFSSL_MIN_AUTH_TAG_SZ. Tags shorter than 8 bytes give weak forgery
+    resistance; see SP 800-38C Appendix B.
     \param authIn pointer to the buffer containing the input
     authentication vector
     \param authInSz length of the input authentication vector
