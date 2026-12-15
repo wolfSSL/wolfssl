@@ -193,24 +193,40 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         HAL_CRYP_Init(&hcryp);
 
     #ifdef STM32_HAL_V2
-        if (dir == DES_ENCRYPTION) {
-            HAL_CRYP_Encrypt(&hcryp, (uint32_t*)in, sz, (uint32_t*)out,
-                STM32_HAL_TIMEOUT);
-        }
-        else {
-            HAL_CRYP_Decrypt(&hcryp, (uint32_t*)in, sz, (uint32_t*)out,
-                STM32_HAL_TIMEOUT);
-        }
-        /* save off the CBC IV (the IV registers are not used by ECB, so
-         * reading them back would replace des->reg with stale contents) */
-        if (mode == DES_CBC) {
-        #ifdef WOLFSSL_STM32MP13
-            des->reg[0] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0LR;
-            des->reg[1] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0RR;
-        #else
-            des->reg[0] = hcryp.Instance->IV0LR;
-            des->reg[1] = hcryp.Instance->IV0RR;
-        #endif
+        {
+            word32 rem = sz;
+            word32 off = 0;
+            HAL_StatusTypeDef status = HAL_OK;
+            while (rem > 0 && status == HAL_OK) {
+                word32 chunk = (rem > STM32_HAL_CRYP_MAX_DES_SZ) ?
+                    STM32_HAL_CRYP_MAX_DES_SZ : rem;
+                if (dir == DES_ENCRYPTION) {
+                    status = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)(in + off),
+                        (uint16_t)chunk, (uint32_t*)(out + off),
+                        STM32_HAL_TIMEOUT);
+                }
+                else {
+                    status = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)(in + off),
+                        (uint16_t)chunk, (uint32_t*)(out + off),
+                        STM32_HAL_TIMEOUT);
+                }
+                /* save CBC IV (ECB does not update IV registers, so reading
+                 * them back would overwrite des->reg with stale contents) */
+                if (status == HAL_OK && mode == DES_CBC) {
+                #ifdef WOLFSSL_STM32MP13
+                    des->reg[0] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0LR;
+                    des->reg[1] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0RR;
+                #else
+                    des->reg[0] = hcryp.Instance->IV0LR;
+                    des->reg[1] = hcryp.Instance->IV0RR;
+                #endif
+                }
+                off += chunk;
+                rem -= chunk;
+            }
+            if (status != HAL_OK) {
+                ret = WC_TIMEOUT_E;
+            }
         }
     #else
         /* CRYP chains the blocks of this call itself, so des->reg only has to
@@ -326,7 +342,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
     #endif /* WOLFSSL_STM32_CUBEMX */
         wolfSSL_CryptHwMutexUnLock();
 
-        return 0;
+        return ret;
     }
 
     int wc_Des_CbcEncrypt(Des* des, byte* out, const byte* in, word32 sz)
@@ -393,23 +409,39 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
             HAL_CRYP_Init(&hcryp);
 
         #ifdef STM32_HAL_V2
-            if (dir == DES_ENCRYPTION) {
-                HAL_CRYP_Encrypt(&hcryp, (uint32_t*)in, sz, (uint32_t*)out,
-                    STM32_HAL_TIMEOUT);
-            }
-            else {
-                HAL_CRYP_Decrypt(&hcryp, (uint32_t*)in, sz, (uint32_t*)out,
-                    STM32_HAL_TIMEOUT);
-            }
-            /* save off the CBC IV (not used by ECB, see DesCrypt) */
-            if (mode == DES_CBC) {
-            #ifdef WOLFSSL_STM32MP13
-                des->reg[0] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0LR;
-                des->reg[1] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0RR;
-            #else
-                des->reg[0] = hcryp.Instance->IV0LR;
-                des->reg[1] = hcryp.Instance->IV0RR;
-            #endif
+            {
+                word32 rem = sz;
+                word32 off = 0;
+                HAL_StatusTypeDef status = HAL_OK;
+                while (rem > 0 && status == HAL_OK) {
+                    word32 chunk = (rem > STM32_HAL_CRYP_MAX_DES_SZ) ?
+                        STM32_HAL_CRYP_MAX_DES_SZ : rem;
+                    if (dir == DES_ENCRYPTION) {
+                        status = HAL_CRYP_Encrypt(&hcryp,
+                            (uint32_t*)(in + off), (uint16_t)chunk,
+                            (uint32_t*)(out + off), STM32_HAL_TIMEOUT);
+                    }
+                    else {
+                        status = HAL_CRYP_Decrypt(&hcryp,
+                            (uint32_t*)(in + off), (uint16_t)chunk,
+                            (uint32_t*)(out + off), STM32_HAL_TIMEOUT);
+                    }
+                    /* save off the CBC IV (not used by ECB, see DesCrypt) */
+                    if (status == HAL_OK && mode == DES_CBC) {
+                    #ifdef WOLFSSL_STM32MP13
+                        des->reg[0] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0LR;
+                        des->reg[1] = ((CRYP_TypeDef *)(hcryp.Instance))->IV0RR;
+                    #else
+                        des->reg[0] = hcryp.Instance->IV0LR;
+                        des->reg[1] = hcryp.Instance->IV0RR;
+                    #endif
+                    }
+                    off += chunk;
+                    rem -= chunk;
+                }
+                if (status != HAL_OK) {
+                    ret = WC_TIMEOUT_E;
+                }
             }
         #else
             /* CRYP chains the blocks of this call itself, so des->reg only
@@ -543,7 +575,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
     #endif /* WOLFSSL_STM32_CUBEMX */
         wolfSSL_CryptHwMutexUnLock();
 
-        return 0;
+        return ret;
     }
 
     int wc_Des3_CbcEncrypt(Des3* des, byte* out, const byte* in, word32 sz)
