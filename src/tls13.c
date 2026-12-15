@@ -6717,16 +6717,20 @@ static int DoTls13EncryptedExtensions(WOLFSSL* ssl, const byte* input,
         if (ext == NULL || !ext->val) {
             WOLFSSL_MSG("Early data rejected by server (no early_data "
                         "EncryptedExtensions response)");
+            /* ServerHello installed only the decrypt side for a client
+             * that offered early data; install the encrypt side now,
+             * while its staging buffer is intact.  A client that never
+             * offered early data keeps both sides from ServerHello:
+             * re-installing here would re-import the encrypt staging
+             * buffer that SetKeysSide() zeroed after the crypto callback
+             * offload, handing the device an all-zero key. */
+            ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
+            if (ret != 0)
+                return ret;
             ssl->earlyData = no_early_data;
             ssl->buffers.prevSent = 0;
             ssl->buffers.plainSz = 0;
         }
-    }
-
-    if (ssl->earlyData == no_early_data) {
-        ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
-        if (ret != 0)
-            return ret;
     }
 #endif /* WOLFSSL_EARLY_DATA */
 

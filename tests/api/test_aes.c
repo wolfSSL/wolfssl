@@ -14725,6 +14725,15 @@ static int test_Tls13Zero_CryptoCb(int devId, wc_CryptoInfo* info, void* ctx)
         if (key == NULL || keySz == 0 || keySz > AES_256_KEY_SIZE)
             return BAD_FUNC_ARG;
 
+        {
+            word32 i;
+            byte nonzero = 0;
+            for (i = 0; i < keySz; i++)
+                nonzero |= key[i];
+            if (nonzero == 0)
+                return WC_NO_ERR_TRACE(BAD_STATE_E);
+        }
+
         slot = tls13Zero_AllocSlot();
         if (slot == NULL)
             return MEMORY_E;
@@ -14833,6 +14842,74 @@ static int isBufferAllZero(const byte* buf, word32 sz)
     }
     return 1;
 }
+
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+static int test_tls13_rejected_early_data_offload(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* session = NULL;
+    struct test_memio_ctx io;
+    byte ticketKeys[WOLFSSL_TICKET_KEYS_SZ];
+    char msg[] = "early";
+    char buf[64];
+    int written = 0;
+    int earlyRead = 0;
+
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+        "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"), WOLFSSL_SUCCESS);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, sizeof(buf)), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+    ExpectIntEQ(wolfSSL_CTX_get_tlsext_ticket_keys(ctx_s, ticketKeys,
+        sizeof(ticketKeys)), WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    ssl_c = ssl_s = NULL;
+    ctx_s = NULL;
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_tlsext_ticket_keys(ctx_s, ticketKeys,
+        sizeof(ticketKeys)), WOLFSSL_SUCCESS);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_TLS13_ZERO_DEVID), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+        "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        /* Make the ticket predate the server context. */
+        ctx_s->ticketStartTime += 5000;
+        ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, sizeof(msg),
+            &written), (int)sizeof(msg));
+        ExpectIntEQ(written, (int)sizeof(msg));
+        (void)wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &earlyRead);
+        ExpectIntEQ(earlyRead, 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+        ExpectTrue(ssl_c->encrypt.aes != NULL &&
+            ssl_c->encrypt.aes->devCtx != NULL);
+    }
+
+    wolfSSL_SESSION_free(session);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ForceZero(ticketKeys, sizeof(ticketKeys));
+    return EXPECT_RESULT();
+}
+#endif
 
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_AES_SETKEY && !NO_AES && HAVE_AESGCM
         * && WOLFSSL_TLS13 && HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES
@@ -14991,6 +15068,13 @@ int test_wc_CryptoCb_Tls13_Key_Zero_After_Offload(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    ForceZero(tls13ZeroSlots, sizeof(tls13ZeroSlots));
+    tls13ZeroSlotCount = 0;
+    ExpectIntEQ(test_tls13_rejected_early_data_offload(), TEST_SUCCESS);
+#endif
     wc_CryptoCb_UnRegisterDevice(TEST_TLS13_ZERO_DEVID);
 #endif
     return EXPECT_RESULT();

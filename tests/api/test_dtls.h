@@ -189,6 +189,7 @@ int test_dtls13_hrr_cookie_secret_secondary_replaced(void);
 int test_dtls13_hrr_cookie_secret_issue_uses_primary(void);
 int test_dtls13_hrr_cookie_secret_secondary_args(void);
 int test_dtls13_hrr_cookie_secret_secondary_disabled(void);
+int test_dtls13_hrr_cookie_alloc_fail(void);
 int test_dtls12_frag_ch_no_cookie(void);
 int test_dtls_cookie_policy(void);
 int test_dtls_no_cookie_ch_stall(void);
@@ -510,6 +511,7 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_dtls13_hrr_cookie_secret_issue_uses_primary), \
         TEST_DECL_GROUP("dtls", test_dtls13_hrr_cookie_secret_secondary_args), \
         TEST_DECL_GROUP("dtls", test_dtls13_hrr_cookie_secret_secondary_disabled), \
+        TEST_DECL_GROUP("dtls", test_dtls13_hrr_cookie_alloc_fail), \
         TEST_DECL_GROUP("dtls", test_dtls12_cookie_secret_generate_fail),      \
         TEST_DECL_GROUP("dtls", test_dtls13_hrr_cookie_secret_generate_fail),  \
         TEST_DECL_GROUP("dtls", test_dtls13_hrr_cookie_age),                   \

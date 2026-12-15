@@ -30,6 +30,7 @@
 
 #include <wolfssl/ssl.h>
 #include <wolfssl/internal.h>
+#include <wolfssl/wolfcrypt/hmac.h>
 
 #include <tests/utils.h>
 #include <tests/api/api.h>
@@ -11174,6 +11175,153 @@ int test_dtls13_hrr_cookie_secret_secondary_disabled(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(WOLFSSL_SMALL_STACK) && defined(USE_WOLFSSL_MEMORY) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_CHECK_MEM_ZERO)
+/* Exact-size, count-down failing allocator for the cookie-verify Hmac
+ * allocations. TlsCheckCookieMac() allocates sizeof(Hmac) through
+ * WC_ALLOC_VAR_EX(), and failing exactly that size is the only
+ * deterministic way to make it return a non-cookie error (MEMORY_E).
+ * The count-down selects which verify allocation fails: hit 1 is the
+ * primary secret verify (tls13.c:7889), hit 2 the secondary verify-only
+ * one (tls13.c:7899). */
+static size_t cookie_alloc_fail_sz = 0;
+static int    cookie_alloc_fail_on = 0;
+static int    cookie_alloc_hits = 0;
+static wolfSSL_Malloc_cb  cookie_alloc_prev_malloc = NULL;
+static wolfSSL_Free_cb    cookie_alloc_prev_free = NULL;
+static wolfSSL_Realloc_cb cookie_alloc_prev_realloc = NULL;
+
+static void* cookie_alloc_fail_malloc(size_t size)
+{
+    if (cookie_alloc_fail_on != 0 && size == cookie_alloc_fail_sz) {
+        cookie_alloc_hits++;
+        if (cookie_alloc_hits == cookie_alloc_fail_on) {
+            return NULL;
+        }
+    }
+    return (cookie_alloc_prev_malloc != NULL) ?
+        cookie_alloc_prev_malloc(size) : malloc(size);
+}
+
+static void cookie_alloc_fail_free(void* ptr)
+{
+    if (cookie_alloc_prev_free != NULL) {
+        cookie_alloc_prev_free(ptr);
+    }
+    else {
+        free(ptr);
+    }
+}
+
+static void* cookie_alloc_fail_realloc(void* ptr, size_t size)
+{
+    return (cookie_alloc_prev_realloc != NULL) ?
+        cookie_alloc_prev_realloc(ptr, size) : realloc(ptr, size);
+}
+
+/* One round: pump a cookie signed with s1 to CH2, rotate to s2 primary and
+ * s1 secondary (the queued cookie then fails the primary verify with
+ * HRR_COOKIE_ERROR), and fail the failOn-th sizeof(Hmac) allocation while
+ * CH2 is processed. Captures the server's accept result. */
+static int test_dtls13_hrr_cookie_alloc_round(int failOn, int* accRet,
+    int* accErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte s1[32];
+    byte s2[32];
+    int ret;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(s1, 0x5A, sizeof(s1));
+    XMEMSET(s2, 0xA5, sizeof(s2));
+
+    ExpectIntEQ(test_dtls13_hrr_cookie_pump_to_ch2(&test_ctx, &ctx_c, &ctx_s,
+        &ssl_c, &ssl_s, s1, sizeof(s1)), TEST_SUCCESS);
+
+    /* Rotate: s2 becomes primary, s1 the verify-only secondary. The queued
+     * cookie was signed with s1, so the primary verify mismatches. The HRR
+     * itself allocated its cookie Hmac before this point. */
+    ExpectIntEQ(wolfSSL_send_hrr_cookie(ssl_s, s2, sizeof(s2)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_hrr_cookie_secret_secondary(ssl_s, s1,
+        sizeof(s1)), WOLFSSL_SUCCESS);
+
+    /* Fail the failOn-th sizeof(Hmac) allocation from here on. */
+    ExpectIntEQ(wolfSSL_GetAllocators(&cookie_alloc_prev_malloc,
+        &cookie_alloc_prev_free, &cookie_alloc_prev_realloc), 0);
+    cookie_alloc_fail_sz = sizeof(Hmac);
+    cookie_alloc_fail_on = failOn;
+    cookie_alloc_hits = 0;
+    ExpectIntEQ(wolfSSL_SetAllocators(cookie_alloc_fail_malloc,
+        cookie_alloc_fail_free, cookie_alloc_fail_realloc), 0);
+
+    ret = wolfSSL_accept(ssl_s);
+
+    /* Restore before any assertion can bail out, so a failure here does not
+     * leak the failing allocator into the rest of the group. */
+    cookie_alloc_fail_on = 0;
+    (void)wolfSSL_SetAllocators(cookie_alloc_prev_malloc,
+        cookie_alloc_prev_free, cookie_alloc_prev_realloc);
+
+    *accRet = ret;
+    *accErr = (ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) ?
+        wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) : 0;
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif /* alloc-fail fixture */
+
+/* The cookie-verify HMAC allocation fails while CH2 is processed, once at
+ * the primary verify and once at the secondary verify. Each round drives
+ * the allocation-failure return row to its only true partner:
+ * the MAC-mismatch row (T,F) comes from the secret rotation itself and the
+ * valid-cookie row (F,*) from test_tls13_hrr_cookie_handshake(), so
+ * without these rounds neither operand of tls13.c:7889 nor of :7899 has an
+ * independence pair. Only built with WOLFSSL_SMALL_STACK: without it
+ * WC_ALLOC_VAR_EX is WC_DO_NOTHING and the Hmac context is a stack array,
+ * so TlsCheckCookieMac has no allocation to fail and both rows are dead
+ * there. The campaign unions the small_stack variant, which covers them. */
+int test_dtls13_hrr_cookie_alloc_fail(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(WOLFSSL_SMALL_STACK) && defined(USE_WOLFSSL_MEMORY) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_CHECK_MEM_ZERO)
+    int roundRet = 0;
+    int roundErr = 0;
+
+    /* Round A: the primary verify allocation (hit 1) fails -> :7889 (T,T). */
+    ExpectIntEQ(test_dtls13_hrr_cookie_alloc_round(1, &roundRet, &roundErr),
+        TEST_SUCCESS);
+    ExpectIntNE(roundRet, WOLFSSL_SUCCESS);
+    ExpectIntEQ(roundErr, WC_NO_ERR_TRACE(MEMORY_E));
+
+    /* Round B: the primary verify passes (hit 1) and the secondary verify
+     * allocation (hit 2) fails -> :7899 (T,T). */
+    ExpectIntEQ(test_dtls13_hrr_cookie_alloc_round(2, &roundRet, &roundErr),
+        TEST_SUCCESS);
+    ExpectIntNE(roundRet, WOLFSSL_SUCCESS);
+    ExpectIntEQ(roundErr, WC_NO_ERR_TRACE(MEMORY_E));
 #endif
     return EXPECT_RESULT();
 }

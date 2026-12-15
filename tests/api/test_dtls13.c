@@ -12628,3 +12628,191 @@ int test_dtls13_hrr_future_minor(void)
 {
     return test_dtls13_hrr_version_round(2);
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
+/* Drive a DTLS 1.3 client far enough to emit its ClientHello, rewrite the
+ * ClientHello's legacy_version to major.minor, replay it to a DTLS 1.3
+ * server and report the server's reaction from wolfSSL_accept().
+ *
+ * The vectors below target DoTls13ClientHello()'s DTLS legacy-version gate
+ * (tls13.c:8369), the server-side partner of the HRR vectors above (those
+ * patch the HRR the client receives; these patch the CH the server reads). */
+static int test_dtls13_ch_legacy_round(byte major, byte minor,
+    int* accRet, int* accErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* msg = NULL;
+    byte ch[4096];
+    int msgSz = 0;
+    int chSz = 0;
+    int verOff;
+    int ret;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+
+    /* Process the first ClientHello statefully so it reaches
+     * DoTls13ClientHello() instead of the stateless cookie check. */
+    ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+
+    /* Client emits the ClientHello and then blocks on the reply. */
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WOLFSSL_ERROR_WANT_READ);
+
+    /* The ClientHello record is queued for the server; patch its
+     * legacy_version and hand the record back. */
+    ExpectIntEQ(test_memio_get_message(&test_ctx, 0, &msg, &msgSz, 0), 0);
+    if (msg == NULL) {
+        goto cleanup;
+    }
+    verOff = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    ExpectIntGE(msgSz, verOff + 2);
+    ExpectIntEQ((byte)msg[0], handshake);
+    ExpectIntEQ((byte)msg[DTLS_RECORD_HEADER_SZ], client_hello);
+    ExpectIntLE(msgSz, (int)sizeof(ch));
+    /* ExpectIntLE only records the failure, it does not stop execution, so
+     * gate the copy on it: a msgSz above sizeof(ch) would otherwise run the
+     * XMEMCPY past the end of ch. */
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(ch, msg, (size_t)msgSz);
+        chSz = msgSz;
+        ch[verOff] = major;
+        ch[verOff + 1] = minor;
+
+        test_memio_clear_buffer(&test_ctx, 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+            (const char*)ch, chSz), 0);
+
+        ret = wolfSSL_accept(ssl_s);
+        *accRet = ret;
+        *accErr = (ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) ?
+            wolfSSL_get_error(ssl_s, ret) : 0;
+    }
+
+cleanup:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif /* CH legacy-version round fixture */
+
+/* tls13.c:8372 - the DTLS 1.3 legacy-version gate in
+ * DoTls13ClientHello(): "ssl->options.dtls && args->pv.major == DTLS_MAJOR
+ * && args->pv.minor > DTLSv1_2_MINOR". A DTLS ClientHello with legacy
+ * version 0xfefe makes all three operands true (the decision-true row): the
+ * server flags a forced downgrade, which the DTLS 1.3 server method never
+ * allows (method->downgrade is 0), so the downgrade-allowed check at
+ * :8433 refuses the hello with VERSION_ERROR before the minDowngrade gate
+ * at :8440 is ever evaluated. An ordinary DTLS ClientHello (0xfefd) is the
+ * cond 2 false row every DTLS 1.3 handshake supplies. */
+int test_dtls13_ch_legacy_dtls_above_12(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
+    int accRet = 0;
+    int accErr = 0;
+
+    ExpectIntEQ(test_dtls13_ch_legacy_round(DTLS_MAJOR,
+        DTLSv1_2_MINOR + 1, &accRet, &accErr), TEST_SUCCESS);
+    ExpectIntEQ(accRet, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* tls13.c:8365 cond 0 true row - "args->pv.major < SSLv3_MAJOR". A legacy
+ * major below 3 is rejected before any protocol-specific handling; the
+ * comment at the check notes that DTLS majors pass it. */
+int test_dtls13_ch_legacy_below_ssl3(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
+    int accRet = 0;
+    int accErr = 0;
+
+    ExpectIntEQ(test_dtls13_ch_legacy_round(SSLv3_MAJOR - 1,
+        TLSv1_2_MINOR, &accRet, &accErr), TEST_SUCCESS);
+    ExpectIntEQ(accRet, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 9147 Section 5.3 fixes the DTLS 1.3 legacy_version at DTLS 1.2, so a
+ * DTLS server refuses a ClientHello whose legacy_version major is not
+ * DTLS_MAJOR at the version gate (major != DTLS_MAJOR || minor < DTLSv1_2)
+ * with VERSION_ERROR instead of treating it as an ordinary TLS 1.3 hello. */
+int test_dtls13_ch_legacy_non_dtls_major(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
+    int accRet = 0;
+    int accErr = 0;
+
+    ExpectIntEQ(test_dtls13_ch_legacy_round(SSLv3_MAJOR + 1,
+        TLSv1_2_MINOR, &accRet, &accErr), TEST_SUCCESS);
+    ExpectIntEQ(accRet, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
+    defined(WOLFSSL_DTLS_CH_FRAG)
+/* wolfSSL_dtls13_allow_ch_frag() refuses a NULL ssl and a client-side ssl
+ * before it enables server-side CH fragmentation. The CH-frag handshakes
+ * only ever enable it on the server, so those two rejection paths were
+ * never exercised. Drive all three guard outcomes directly. A DTLS 1.3
+ * server needs full context setup (cookie secrets) before wolfSSL_new, so
+ * build the pair with the shared memio helper and skip the handshake. */
+int test_dtls13_allow_ch_frag_arg_checks(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+
+    /* The ssl == NULL guard returns BAD_FUNC_ARG before the side check. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(NULL, 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* The client-side guard refuses to enable server-side CH frag. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_c, 1), WOLFSSL_FAILURE);
+    /* Both guards false: the server-side ssl enables it. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#else
+int test_dtls13_allow_ch_frag_arg_checks(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
