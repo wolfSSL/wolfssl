@@ -910,17 +910,31 @@ static int wolfssl_shutdown_flush_alert(WOLFSSL* ssl, int* ret)
 /* Send an alert the read side left for the write side, such as a fatal one
  * for a bad record, which would otherwise wait for the next write.
  *
- * @param [in, out] ssl  SSL/TLS object.
- * @param [in, out] ret  Result for wolfSSL_shutdown() to return, set only when
- *                       1 is returned.
+ * With sendOutput, bytes still in the output buffer go first. An alert that
+ * hit WANT_WRITE while the record's error was kept in ssl->error waits there,
+ * and wolfssl_shutdown_flush_alert() only retries when ssl->error is
+ * WANT_WRITE.
+ *
+ * @param [in, out] ssl         SSL/TLS object.
+ * @param [in, out] ret         Result for wolfSSL_shutdown() to return, set
+ *                              only when 1 is returned.
+ * @param [in]      sendOutput  Whether to send what is left in the output
+ *                              buffer first.
  * @return  1 when no later step of the shutdown may run.
  * @return  0 when the caller carries on with the rest of the shutdown.
  */
-static int wolfssl_shutdown_flush_pending_alert(WOLFSSL* ssl, int* ret)
+static int wolfssl_shutdown_flush_pending_alert(WOLFSSL* ssl, int* ret,
+    int sendOutput)
 {
     int done = 0;
-    int rc = wolfssl_local_FlushPendingAlert(ssl);
+    int rc = 0;
 
+    if (sendOutput && (ssl->buffers.outputBuffer.length > 0)) {
+        rc = SendBuffered(ssl);
+    }
+    if (rc == 0) {
+        rc = wolfssl_local_FlushPendingAlert(ssl);
+    }
     if (rc != 0) {
         ssl->error = rc;
         /* for error tracing */
@@ -1156,6 +1170,13 @@ static int wolfssl_shutdown_internal(WOLFSSL* ssl, int allowInInit)
     else if (ssl->options.quietShutdown) {
         WOLFSSL_MSG("quiet shutdown, no close notify sent");
         ret = WOLFSSL_SUCCESS;
+    #ifdef WOLFSSL_RW_THREADED
+        /* Quiet only drops close_notify. An alert a read left would have
+         * been sent already without WOLFSSL_RW_THREADED. */
+        if (wolfssl_shutdown_flush_pending_alert(ssl, &ret, 0)) {
+            WOLFSSL_MSG("Alert a read left not sent");
+        }
+    #endif
     }
     else {
         int done;
@@ -1164,7 +1185,7 @@ static int wolfssl_shutdown_internal(WOLFSSL* ssl, int allowInInit)
         done = wolfssl_shutdown_flush_alert(ssl, &ret);
     #ifdef WOLFSSL_RW_THREADED
         if (!done) {
-            done = wolfssl_shutdown_flush_pending_alert(ssl, &ret);
+            done = wolfssl_shutdown_flush_pending_alert(ssl, &ret, 1);
         }
     #endif
         if (!done) {

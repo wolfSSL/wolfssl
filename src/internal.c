@@ -9788,6 +9788,7 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
 #ifdef WOLFSSL_RW_THREADED
     if (wc_InitMutex(&ssl->alertMutex) != 0)
         return BAD_MUTEX_E;
+    ssl->alertMutexInit = 1;
 #endif
 
 #ifdef HAVE_NETX
@@ -11357,7 +11358,11 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
 #endif
 #endif /* WOLFSSL_DTLS13 */
 #ifdef WOLFSSL_RW_THREADED
-    wc_FreeMutex(&ssl->alertMutex);
+    /* InitSSL() may have failed before the mutex was set up. */
+    if (ssl->alertMutexInit) {
+        wc_FreeMutex(&ssl->alertMutex);
+        ssl->alertMutexInit = 0;
+    }
 #endif
 #ifdef WOLFSSL_QUIC
     wolfSSL_quic_free(ssl);
@@ -33191,6 +33196,8 @@ static int TakePendingAlert(WOLFSSL* ssl, int* severity, int* type)
     return ret;
 }
 
+#ifndef NO_TLS
+
 /* Drop the alert that was just sent. */
 static int ClearPendingAlert(WOLFSSL* ssl, int severity, int type)
 {
@@ -33219,7 +33226,6 @@ static int ClearPendingAlert(WOLFSSL* ssl, int severity, int type)
 
 static int RetrySendAlert_ex(WOLFSSL* ssl, int writeSide);
 
-#ifndef NO_TLS
 
 /**
  * ssl_in_handshake():

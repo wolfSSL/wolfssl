@@ -7977,6 +7977,7 @@ struct WOLFSSL {
 #ifdef WOLFSSL_RW_THREADED
     /* Guards pendingAlert, the read side's hand-off to the write side. */
     wolfSSL_Mutex alertMutex;
+    byte alertMutexInit; /* alertMutex may be freed */
 #endif
 };
 
