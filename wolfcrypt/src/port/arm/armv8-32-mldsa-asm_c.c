@@ -11081,6 +11081,3375 @@ WC_OMIT_FRAME_POINTER unsigned int mldsa_rej_uniform_neon(sword32* p,
     return (word32)(size_t)p;
 }
 
+#else
+XALIGNED(8) static const word32 L_mldsa_arm32_base_ntt_zetas[] = {
+    0x000064f7, 0x6d1f44f7, 0xffd83102, 0x8cf87102,
+    0xfff81503, 0x8d187503, 0x00039e44, 0x61cc1e44,
+    0xfff42118, 0x58172118, 0xfff2a128, 0x6017a128,
+    0x00071e24, 0x61cb9e24, 0x001bde2b, 0x12613e2b,
+    0x00299658, 0x66f49658, 0x000fa070, 0x7c1da070,
+    0x00294a67, 0x91f62a67, 0x00017620, 0x9ec57620,
+    0x002ef4cd, 0xac4894cd, 0x0035dec5, 0x6d8e7ec5,
+    0x0023e92b, 0x93c9492b, 0xffef85a4, 0xaea405a4,
+    0x0036b788, 0x3327b788, 0xffe6a503, 0x5f070503,
+    0xffc9302c, 0xbfceb02c, 0xffd947d4, 0x8ed3c7d4,
+    0x003bbeaf, 0xdc919eaf, 0xfffa84ad, 0xae1024ad,
+    0xfff79d90, 0x6ba99d90, 0xffeeeaa0, 0x0d42eaa0,
+    0xffc51585, 0xf3f5b585, 0xffd18e7c, 0xe3a10e7c,
+    0x00368a96, 0xde894a96, 0xffd43e41, 0x6b1c5e41,
+    0xffe0147f, 0xbeeff47f, 0x0027f968, 0xeb54f968,
+    0xffdfd37b, 0x28cf337b, 0x00360400, 0xc0b60400,
+    0xfffb6a4d, 0x7ac50a4d, 0x0023d69c, 0x9cf7569c,
+    0xfff7c55d, 0xbe23655d, 0x002f9a75, 0x8cfe3a75,
+    0xffdfadd6, 0x629a6dd6, 0xffc51ae7, 0xcba1fae7,
+    0xffe6123d, 0x97adb23d, 0xffe6ead6, 0xca41aad6,
+    0x00357e1e, 0x18f93e1e, 0xffc5af59, 0x6d30cf59,
+    0xffd3fb09, 0x1eb51b09, 0xffeaa4f7, 0xb50984f7,
+    0xffcdfc98, 0xd360fc98, 0x0035843f, 0x8d3d643f,
+    0xffdf5617, 0x3b223617, 0xffe7945c, 0x3473145c,
+    0x0038738c, 0x78a9f38c, 0x002f7a49, 0xeef89a49,
+    0x001ad035, 0x13a17035, 0xffffb422, 0x6d83f422,
+    0x000c63a8, 0x588163a8, 0x00081b9a, 0x9e7b5b9a,
+    0x000e8f76, 0xeefd4f76, 0x003b3853, 0x89c59853,
+    0x0028e527, 0x254dc527, 0x003d3201, 0xa9fd5201,
+    0x000445c5, 0xba3ce5c5, 0x003b8534, 0xa6e20534,
+    0xffd8fc30, 0xc75efc30, 0x001f9d54, 0x99ca1d54,
+    0xffd54f2d, 0xc73aef2d, 0xffc406e5, 0xa220a6e5,
+    0x001fea93, 0xfff24a93, 0x0033ff5a, 0x3b1f3f5a,
+    0xffe8ac81, 0xd8f8cc81, 0x002358d4, 0x513dd8d4,
+    0x003a41f8, 0x2c7941f8, 0xffc7e1cf, 0x5081c1cf,
+    0xffccff72, 0xaebb3f72, 0x00223dfb, 0x36619dfb,
+    0xffd19819, 0x8a54b819, 0xffdaab9f, 0x01ce8b9f,
+    0xffc9a422, 0xab4de422, 0xffe9d65d, 0x8035765d,
+    0x000412f5, 0xdbe2b2f5, 0x00252587, 0xfd560587,
+    0x003509ee, 0x6272c9ee, 0xffed24f0, 0xec8b24f0,
+    0x00359b5d, 0x79213b5d, 0x002135c7, 0x5f5a15c7,
+    0xffca48a0, 0x78de48a0, 0xffc6a2fc, 0x462622fc,
+    0xffe7cfbb, 0x085f2fbb, 0xffedbb56, 0x64587b56,
+    0xffcf45de, 0x718b05de, 0xffeccf75, 0xb35b6f75,
+    0x000dbe5e, 0x00d97e5e, 0x001c5e1a, 0xe6df9e1a,
+    0x001d9772, 0xc20bd772, 0x000de0e6, 0xe12aa0e6,
+    0x000c7f5a, 0x4af7bf5a, 0xffc1b072, 0xc4cff072,
+    0x00078f83, 0x3c77ef83, 0xffe7628a, 0xcf38a28a,
+    0xfff0bcf6, 0x748f7cf6, 0xffff5704, 0x78dfd704,
+    0xfff806fc, 0x72d786fc, 0xffcf5280, 0xaa1f5280,
+    0xfff60021, 0x337a2021, 0xffd05af6, 0x682f1af6,
+    0xffcfd2ae, 0x5b2592ae, 0x001f0084, 0xae2f8084,
+    0x0030ef86, 0x7321af86, 0xffc890e0, 0x21e490e0,
+    0xffc9b97d, 0x6c79597d, 0xfff7fcd6, 0xec92bcd6,
+    0x0001efca, 0x80fb2fca, 0xfff44592, 0x07a68592,
+    0xffc921c2, 0x4b0161c2, 0x003410f2, 0xd15250f2,
+    0x00053919, 0x7ea85919, 0x0004610c, 0x3625e10c,
+    0xfff0fe85, 0xf1419e85, 0xffdacd41, 0xbd02ed41,
+    0x003eb01b, 0x34c2101b, 0x0020c638, 0xdce7c638,
+    0x003472e7, 0xb71152e7, 0xffcd003b, 0x6e54603b,
+    0x00296e9f, 0x5a7d4e9f, 0x001a7cc7, 0x08335cc7,
+    0x00031924, 0x61279924, 0xffd2b7a3, 0x114717a3,
+    0x002b5ee5, 0x8d87fee5, 0x00291199, 0xb9dc3199,
+    0xffc7a44b, 0xfad1044b, 0xffd87a3a, 0xda1fba3a,
+    0x00134d71, 0x75416d71, 0xfff9ba6d, 0xb4c75a6d,
+    0x003de11c, 0x9e61611c, 0x00130984, 0xaf438984,
+    0xffda3409, 0x65db5409, 0x0025f051, 0xd9b01051,
+    0x00185a46, 0x00611a46, 0xfff5c282, 0x7f460282,
+    0xffc68518, 0xa4698518, 0x001314be, 0xfbaad4be,
+    0xffed4113, 0x6a8fa113, 0x00283891, 0x02ba5891,
+    0xffc9db90, 0xb33bdb90, 0xffffa63b, 0xc347063b,
+    0xffd25089, 0x29637089, 0x001c853f, 0xed44653f,
+    0xffec09f7, 0x61aae9f7, 0x001d0b4b, 0x28066b4b,
+    0xffeff6a6, 0x43c4b6a6, 0xfffa2bdd, 0xcaf5cbdd,
+    0xffeba8be, 0x0e0368be, 0x0012e11b, 0x3ab6411b,
+    0x001495d4, 0xf8cf15d4, 0xffcd5e3e, 0x84951e3e,
+    0xffea2d2f, 0x6a100d2f, 0x001c4563, 0x6348a563,
+    0xfff91de4, 0xc1b59de4, 0x001406c7, 0x396ce6c7,
+    0xffea2c62, 0x9c766c62, 0x00327283, 0x1902d283,
+    0xffe20d6e, 0x428fcd6e, 0xffccfbe9, 0x4eca1be9,
+    0xffec7953, 0x3196d953, 0x001d4099, 0xbfb06099,
+    0x00040af0, 0xc9620af0, 0xffd92578, 0x48882578,
+    0xffeb05ad, 0x3e20a5ad, 0x0007c417, 0x490aa417,
+    0x0016e405, 0xee178405, 0x000bdbe7, 0x2408bbe7,
+    0x002f4588, 0x44e04588, 0x00221de8, 0xefdf1de8,
+    0x0033f8cf, 0x53cdd8cf, 0x0000ad00, 0x95a0ad00,
+    0xfff7b934, 0x2d1e3934, 0xffd4ca0c, 0xc3164a0c,
+    0xffef36be, 0x7fc6f6be, 0xffe67ff8, 0xb3e57ff8,
+    0xffe3d157, 0x2a8eb157, 0x000dcd44, 0x27b64d44,
+    0xffd8911b, 0xf07bf11b, 0xffc72c12, 0x24496c12,
+    0x003c675a, 0x4827a75a, 0x000910d8, 0x162410d8,
+    0xffc65e1f, 0x380a3e1f, 0xffc72bca, 0x28406bca,
+    0xffe14658, 0x5cac4658, 0x00251d8b, 0x0a567d8b,
+    0xffffde7e, 0xb4cf9e7e, 0x002573b7, 0xaf1c53b7,
+    0xfffd7c8f, 0xa40f5c8f, 0x00193948, 0xa3423948,
+    0x001ddd98, 0x4fd0dd98, 0x00336898, 0x81466898,
+    0xffce69c0, 0xed0669c0, 0x0002d4bb, 0xe91a34bb,
+    0xffed93a7, 0x7ae273a7, 0x0024756c, 0x88d1f56c,
+    0xffcf6cbe, 0x86672cbe, 0x00027c1c, 0xb185fc1c,
+    0xfffcc7df, 0x2578a7df, 0x0018aa08, 0x3159aa08,
+    0x002dfd71, 0xcb5c1d71, 0x000b98a1, 0xa69fb8a1,
+    0x000c5ca5, 0xcd20fca5, 0x0019379a, 0xc20c779a,
+    0xffebe808, 0x98ece808, 0xffc7a167, 0xdc748167,
+    0xffe48c3d, 0x66ec2c3d, 0x0002e46c, 0xd690646c,
+    0xffd1a13c, 0x85f9213c, 0x0035c539, 0x005ce539,
+    0xffc9c808, 0x54cac808, 0x003b0115, 0x29dda115,
+    0x00041dc0, 0xa3bc1dc0, 0x003036c2, 0xae0876c2,
+    0x0021c4f7, 0x9940a4f7, 0xfff11bf4, 0xf96f9bf4,
+    0xffe3bff6, 0x54e27ff6, 0x001a35e7, 0xef5715e7,
+    0x0007340e, 0x1788f40e, 0xffdb3c93, 0x69ed9c93,
+    0xfff97d45, 0xa1221d45, 0x001a4cd0, 0x21b44cd0,
+    0xfffd4ae0, 0xb9594ae0, 0xffe47cae, 0xf07a3cae,
+    0x001d2668, 0x10ea2668, 0x00141305, 0x13f4b305,
+    0xffe68e98, 0xe5b98e98, 0xffef2633, 0x97358633,
+    0x00147792, 0x0e06b792, 0xfffc05da, 0xfbb745da,
+    0xffc57fdb, 0x2e40dfdb, 0x00139e25, 0xf5583e25,
+    0xffd32764, 0x42bfa764, 0xffdde1af, 0xa093c1af,
+    0xffe7d0e0, 0x0a03d0e0, 0xfff993dd, 0xb7f533dd,
+    0xffdd1d09, 0x42fe3d09, 0xfff39944, 0xe11c1944,
+    0x0002cc93, 0x5c152c93, 0xfff11805, 0x3471b805,
+    0xffea0802, 0x47ea4802, 0x00189c2a, 0xa69ddc2a,
+    0xffc9e5a9, 0x0bff05a9, 0xffd1eea2, 0x74a62ea2,
+    0xfff78a50, 0x09418a50, 0x003bcf2c, 0x94214f2c,
+    0xffc4c79c, 0x3ab8479c, 0xffff434e, 0x7969034e,
+    0xffeb36df, 0x734716df, 0xffc8a057, 0x44538057,
+    0x003c15ca, 0xc5f555ca, 0x00155e68, 0x17e25e68,
+    0x003a97d9, 0xcab5b7d9, 0xfff316b6, 0xdfc9d6b6,
+    0x001e29ce, 0x1657e9ce
+};
+
+static const word32* L_mldsa_arm32_base_ntt_zetas_p = L_mldsa_arm32_base_ntt_zetas;
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_ntt_arm32(sword32* r_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_ntt_arm32(sword32* r)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register word32* L_mldsa_arm32_base_ntt_zetas_p_c __asm__ ("r1") =
+        (word32*)L_mldsa_arm32_base_ntt_zetas_p;
+#else
+    register word32* L_mldsa_arm32_base_ntt_zetas_p_c =
+        (word32*)L_mldsa_arm32_base_ntt_zetas_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "sub	sp, sp, #0x4c\n\t"
+        "mov	r2, %[L_mldsa_arm32_base_ntt_zetas_p]\n\t"
+        "str	r2, [sp, #64]\n\t"
+        "mov	r11, #0x7f0000\n\t"
+        "orr	r11, r11, #0xe000\n\t"
+        "orr	r11, r11, #1\n\t"
+        "rsb	r11, r11, #0\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mov	r3, #0x3800000\n\t"
+        "orr	r3, r3, #0x2000\n\t"
+        "orr	r3, r3, #1\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        /* Layers 1-3 */
+        "ldr	r2, [sp, #64]\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "stm	sp, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "str	r2, [sp, #64]\n\t"
+        "add	r2, sp, #28\n\t"
+        "stm	r2, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "add	r9, %[r], #0x80\n\t"
+        "str	r9, [sp, #68]\n\t"
+        "\n"
+    "L_mldsa_arm32_base_ntt_loop_123_%=:\n\t"
+        "ldr	r1, [%[r]]\n\t"
+        "ldr	r12, [%[r], #128]\n\t"
+        "ldr	lr, [%[r], #256]\n\t"
+        "ldr	r4, [%[r], #384]\n\t"
+        "ldr	r5, [%[r], #512]\n\t"
+        "ldr	r6, [%[r], #640]\n\t"
+        "ldr	r7, [%[r], #768]\n\t"
+        "ldr	r8, [%[r], #896]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r2, r3}\n\t"
+#else
+        "ldrd	r2, r3, [sp]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r5, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r5, r9, r3\n\t"
+#else
+        "mul	r5, r5, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r5, r11\n\t"
+        "sub	r5, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+        "smull	r9, r10, r6, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r6, r9, r3\n\t"
+#else
+        "mul	r6, r6, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r6, r11\n\t"
+        "sub	r6, r12, r10\n\t"
+        "add	r12, r12, r10\n\t"
+        "smull	r9, r10, r7, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r7, r9, r3\n\t"
+#else
+        "mul	r7, r7, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r7, r11\n\t"
+        "sub	r7, lr, r10\n\t"
+        "add	lr, lr, r10\n\t"
+        "smull	r9, r10, r8, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r8, r9, r3\n\t"
+#else
+        "mul	r8, r8, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r8, r11\n\t"
+        "sub	r8, r4, r10\n\t"
+        "add	r4, r4, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #8]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #8]\n\t"
+        "ldr	r3, [sp, #12]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #8]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, lr, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	lr, r9, r3\n\t"
+#else
+        "mul	lr, lr, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, lr, r11\n\t"
+        "sub	lr, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+        "smull	r9, r10, r4, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r4, r9, r3\n\t"
+#else
+        "mul	r4, r4, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r4, r11\n\t"
+        "sub	r4, r12, r10\n\t"
+        "add	r12, r12, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #16]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #16]\n\t"
+        "ldr	r3, [sp, #20]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #16]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r7, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r7, r9, r3\n\t"
+#else
+        "mul	r7, r7, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r7, r11\n\t"
+        "sub	r7, r5, r10\n\t"
+        "add	r5, r5, r10\n\t"
+        "smull	r9, r10, r8, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r8, r9, r3\n\t"
+#else
+        "mul	r8, r8, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r8, r11\n\t"
+        "sub	r8, r6, r10\n\t"
+        "add	r6, r6, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #24]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #24]\n\t"
+        "ldr	r3, [sp, #28]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #24]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r12, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r12, r9, r3\n\t"
+#else
+        "mul	r12, r12, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r12, r11\n\t"
+        "sub	r12, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #32]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #32]\n\t"
+        "ldr	r3, [sp, #36]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #32]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r4, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r4, r9, r3\n\t"
+#else
+        "mul	r4, r4, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r4, r11\n\t"
+        "sub	r4, lr, r10\n\t"
+        "add	lr, lr, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #40]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #40]\n\t"
+        "ldr	r3, [sp, #44]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #40]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r6, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r6, r9, r3\n\t"
+#else
+        "mul	r6, r6, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r6, r11\n\t"
+        "sub	r6, r5, r10\n\t"
+        "add	r5, r5, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #48]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #48]\n\t"
+        "ldr	r3, [sp, #52]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #48]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r8, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r8, r9, r3\n\t"
+#else
+        "mul	r8, r8, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r8, r11\n\t"
+        "sub	r8, r7, r10\n\t"
+        "add	r7, r7, r10\n\t"
+        "str	r1, [%[r]]\n\t"
+        "str	r12, [%[r], #128]\n\t"
+        "str	lr, [%[r], #256]\n\t"
+        "str	r4, [%[r], #384]\n\t"
+        "str	r5, [%[r], #512]\n\t"
+        "str	r6, [%[r], #640]\n\t"
+        "str	r7, [%[r], #768]\n\t"
+        "str	r8, [%[r], #896]\n\t"
+        "add	%[r], %[r], #4\n\t"
+        "ldr	r9, [sp, #68]\n\t"
+        "cmp	%[r], r9\n\t"
+        "bne	L_mldsa_arm32_base_ntt_loop_123_%=\n\t"
+        "sub	%[r], %[r], #0x80\n\t"
+        /* Layers 4-6 */
+        "add	r9, %[r], #0x400\n\t"
+        "str	r9, [sp, #72]\n\t"
+        "\n"
+    "L_mldsa_arm32_base_ntt_loop_456_o_%=:\n\t"
+        "ldr	r2, [sp, #64]\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "stm	sp, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "str	r2, [sp, #64]\n\t"
+        "add	r2, sp, #28\n\t"
+        "stm	r2, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "add	r9, %[r], #16\n\t"
+        "str	r9, [sp, #68]\n\t"
+        "\n"
+    "L_mldsa_arm32_base_ntt_loop_456_i_%=:\n\t"
+        "ldr	r1, [%[r]]\n\t"
+        "ldr	r12, [%[r], #16]\n\t"
+        "ldr	lr, [%[r], #32]\n\t"
+        "ldr	r4, [%[r], #48]\n\t"
+        "ldr	r5, [%[r], #64]\n\t"
+        "ldr	r6, [%[r], #80]\n\t"
+        "ldr	r7, [%[r], #96]\n\t"
+        "ldr	r8, [%[r], #112]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r2, r3}\n\t"
+#else
+        "ldrd	r2, r3, [sp]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r5, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r5, r9, r3\n\t"
+#else
+        "mul	r5, r5, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r5, r11\n\t"
+        "sub	r5, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+        "smull	r9, r10, r6, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r6, r9, r3\n\t"
+#else
+        "mul	r6, r6, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r6, r11\n\t"
+        "sub	r6, r12, r10\n\t"
+        "add	r12, r12, r10\n\t"
+        "smull	r9, r10, r7, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r7, r9, r3\n\t"
+#else
+        "mul	r7, r7, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r7, r11\n\t"
+        "sub	r7, lr, r10\n\t"
+        "add	lr, lr, r10\n\t"
+        "smull	r9, r10, r8, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r8, r9, r3\n\t"
+#else
+        "mul	r8, r8, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r8, r11\n\t"
+        "sub	r8, r4, r10\n\t"
+        "add	r4, r4, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #8]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #8]\n\t"
+        "ldr	r3, [sp, #12]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #8]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, lr, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	lr, r9, r3\n\t"
+#else
+        "mul	lr, lr, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, lr, r11\n\t"
+        "sub	lr, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+        "smull	r9, r10, r4, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r4, r9, r3\n\t"
+#else
+        "mul	r4, r4, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r4, r11\n\t"
+        "sub	r4, r12, r10\n\t"
+        "add	r12, r12, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #16]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #16]\n\t"
+        "ldr	r3, [sp, #20]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #16]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r7, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r7, r9, r3\n\t"
+#else
+        "mul	r7, r7, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r7, r11\n\t"
+        "sub	r7, r5, r10\n\t"
+        "add	r5, r5, r10\n\t"
+        "smull	r9, r10, r8, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r8, r9, r3\n\t"
+#else
+        "mul	r8, r8, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r8, r11\n\t"
+        "sub	r8, r6, r10\n\t"
+        "add	r6, r6, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #24]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #24]\n\t"
+        "ldr	r3, [sp, #28]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #24]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r12, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r12, r9, r3\n\t"
+#else
+        "mul	r12, r12, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r12, r11\n\t"
+        "sub	r12, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #32]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #32]\n\t"
+        "ldr	r3, [sp, #36]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #32]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r4, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r4, r9, r3\n\t"
+#else
+        "mul	r4, r4, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r4, r11\n\t"
+        "sub	r4, lr, r10\n\t"
+        "add	lr, lr, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #40]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #40]\n\t"
+        "ldr	r3, [sp, #44]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #40]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r6, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r6, r9, r3\n\t"
+#else
+        "mul	r6, r6, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r6, r11\n\t"
+        "sub	r6, r5, r10\n\t"
+        "add	r5, r5, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #48]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #48]\n\t"
+        "ldr	r3, [sp, #52]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #48]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r8, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r8, r9, r3\n\t"
+#else
+        "mul	r8, r8, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r8, r11\n\t"
+        "sub	r8, r7, r10\n\t"
+        "add	r7, r7, r10\n\t"
+        "str	r1, [%[r]]\n\t"
+        "str	r12, [%[r], #16]\n\t"
+        "str	lr, [%[r], #32]\n\t"
+        "str	r4, [%[r], #48]\n\t"
+        "str	r5, [%[r], #64]\n\t"
+        "str	r6, [%[r], #80]\n\t"
+        "str	r7, [%[r], #96]\n\t"
+        "str	r8, [%[r], #112]\n\t"
+        "add	%[r], %[r], #4\n\t"
+        "ldr	r9, [sp, #68]\n\t"
+        "cmp	%[r], r9\n\t"
+        "bne	L_mldsa_arm32_base_ntt_loop_456_i_%=\n\t"
+        "add	%[r], %[r], #0x70\n\t"
+        "ldr	r9, [sp, #72]\n\t"
+        "cmp	%[r], r9\n\t"
+        "bne	L_mldsa_arm32_base_ntt_loop_456_o_%=\n\t"
+        "sub	%[r], %[r], #0x400\n\t"
+        /* Layers 7-8 */
+        "ldr	r5, [sp, #64]\n\t"
+        "mov	r6, #0x40\n\t"
+        "\n"
+    "L_mldsa_arm32_base_ntt_loop_78_%=:\n\t"
+        "ldm	%[r], {r1, r4, r12, lr}\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [r5], #8\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [r5], #4\n\t"
+        "ldr	r3, [r5], #4\n\t"
+#else
+        "ldrd	r2, r3, [r5], #8\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r12, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r12, r9, r3\n\t"
+#else
+        "mul	r12, r12, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r12, r11\n\t"
+        "sub	r12, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+        "smull	r9, r10, lr, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	lr, r9, r3\n\t"
+#else
+        "mul	lr, lr, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, lr, r11\n\t"
+        "sub	lr, r4, r10\n\t"
+        "add	r4, r4, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [r5], #8\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [r5], #4\n\t"
+        "ldr	r3, [r5], #4\n\t"
+#else
+        "ldrd	r2, r3, [r5], #8\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r4, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r4, r9, r3\n\t"
+#else
+        "mul	r4, r4, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r4, r11\n\t"
+        "sub	r4, r1, r10\n\t"
+        "add	r1, r1, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [r5], #8\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [r5], #4\n\t"
+        "ldr	r3, [r5], #4\n\t"
+#else
+        "ldrd	r2, r3, [r5], #8\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, lr, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	lr, r9, r3\n\t"
+#else
+        "mul	lr, lr, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, lr, r11\n\t"
+        "sub	lr, r12, r10\n\t"
+        "add	r12, r12, r10\n\t"
+        "stm	%[r]!, {r1, r4, r12, lr}\n\t"
+        "subs	r6, r6, #1\n\t"
+        "bne	L_mldsa_arm32_base_ntt_loop_78_%=\n\t"
+        "add	sp, sp, #0x4c\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r),
+          [L_mldsa_arm32_base_ntt_zetas_p] "+r" (L_mldsa_arm32_base_ntt_zetas_p_c)
+        :
+#else
+        :
+        : [r] "r" (r),
+          [L_mldsa_arm32_base_ntt_zetas_p] "r" (L_mldsa_arm32_base_ntt_zetas_p_c)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r2", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8",
+            "r9", "r10", "r11"
+    );
+}
+
+XALIGNED(8) static const word32 L_mldsa_arm32_base_invntt_zetas[] = {
+    0xffe1d632, 0xe9a81632, 0x000ce94a, 0x2036294a,
+    0xffc56827, 0x354a4827, 0xffeaa198, 0xe81da198,
+    0xffc3ea36, 0x3a0aaa36, 0x00375fa9, 0xbbac7fa9,
+    0x0014c921, 0x8cb8e921, 0x0000bcb2, 0x8696fcb2,
+    0x003b3864, 0xc547b864, 0xffc430d4, 0x6bdeb0d4,
+    0x000875b0, 0xf6be75b0, 0x002e115e, 0x8b59d15e,
+    0x00361a57, 0xf400fa57, 0xffe763d6, 0x596223d6,
+    0x0015f7fe, 0xb815b7fe, 0x000ee7fb, 0xcb8e47fb,
+    0xfffd336d, 0xa3ead36d, 0x000c66bc, 0x1ee3e6bc,
+    0x0022e2f7, 0xbd01c2f7, 0x00066c23, 0x480acc23,
+    0x00182f20, 0xf5fc2f20, 0x00221e51, 0x5f6c3e51,
+    0x002cd89c, 0xbd40589c, 0xffec61db, 0x0aa7c1db,
+    0x003a8025, 0xd1bf2025, 0x0003fa26, 0x0448ba26,
+    0xffeb886e, 0xf1f9486e, 0x0010d9cd, 0x68ca79cd,
+    0x00197168, 0x1a467168, 0xffebecfb, 0xec0b4cfb,
+    0xffe2d998, 0xef15d998, 0x001b8352, 0x0f85c352,
+    0x0002b520, 0x46a6b520, 0xffe5b330, 0xde4bb330,
+    0x000682bb, 0x5edde2bb, 0x0024c36d, 0x9612636d,
+    0xfff8cbf2, 0xe8770bf2, 0xffe5ca19, 0x10a8ea19,
+    0x001c400a, 0xab1d800a, 0x000ee40c, 0x0690640c,
+    0xffde3b09, 0x66bf5b09, 0xffcfc93e, 0x51f7893e,
+    0xfffbe240, 0x5c43e240, 0xffc4feeb, 0xd6225eeb,
+    0x003637f8, 0xab3537f8, 0xffca3ac7, 0xffa31ac7,
+    0x002e5ec4, 0x7a06dec4, 0xfffd1b94, 0x296f9b94,
+    0x001b73c3, 0x9913d3c3, 0x00385e99, 0x238b7e99,
+    0x001417f8, 0x671317f8, 0xffe6c866, 0x3df38866,
+    0xfff3a35b, 0x32df035b, 0xfff4675f, 0x5960475f,
+    0xffd2028f, 0x34a3e28f, 0xffe755f8, 0xcea655f8,
+    0x00033821, 0xda875821, 0xfffd83e4, 0x4e7a03e4,
+    0x00309342, 0x7998d342, 0xffdb8a94, 0x772e0a94,
+    0x00126c59, 0x851d8c59, 0xfffd2b45, 0x16e5cb45,
+    0x00319640, 0x12f99640, 0xffcc9768, 0x7eb99768,
+    0xffe22268, 0xb02f2268, 0xffe6c6b8, 0x5cbdc6b8,
+    0x00028371, 0x5bf0a371, 0xffda8c49, 0x50e3ac49,
+    0x00002182, 0x4b306182, 0xffdae275, 0xf5a98275,
+    0x001eb9a8, 0xa353b9a8, 0x0038d436, 0xd7bf9436,
+    0x0039a1e1, 0xc7f5c1e1, 0xfff6ef28, 0xe9dbef28,
+    0xffc398a6, 0xb7d858a6, 0x0038d3ee, 0xdbb693ee,
+    0x00276ee5, 0x0f840ee5, 0xfff232bc, 0xd849b2bc,
+    0x001c2ea9, 0xd5714ea9, 0x00198008, 0x4c1a8008,
+    0x0010c942, 0x80390942, 0x002b35f4, 0x3ce9b5f4,
+    0x000846cc, 0xd2e1c6cc, 0xffff5300, 0x6a5f5300,
+    0xffcc0731, 0xac322731, 0xffdde218, 0x1020e218,
+    0xffd0ba78, 0xbb1fba78, 0xfff42419, 0xdbf74419,
+    0xffe91bfb, 0x11e87bfb, 0xfff83be9, 0xb6f55be9,
+    0x0014fa53, 0xc1df5a53, 0x0026da88, 0xb777da88,
+    0xfffbf510, 0x369df510, 0xffe2bf67, 0x404f9f67,
+    0x001386ad, 0xce6926ad, 0x00330417, 0xb135e417,
+    0x001df292, 0xbd703292, 0xffcd8d7d, 0xe6fd2d7d,
+    0x0015d39e, 0x6389939e, 0xffebf939, 0xc6931939,
+    0x0006e21c, 0x3e4a621c, 0xffe3ba9d, 0x9cb75a9d,
+    0x0015d2d1, 0x95eff2d1, 0x0032a1c2, 0x7b6ae1c2,
+    0xffeb6a2c, 0x0730ea2c, 0xffed1ee5, 0xc549bee5,
+    0x00145742, 0xf1fc9742, 0x0005d423, 0x350a3423,
+    0x0010095a, 0xbc3b495a, 0xffe2f4b5, 0xd7f994b5,
+    0x0013f609, 0x9e551609, 0xffe37ac1, 0x12bb9ac1,
+    0x002daf77, 0xd69c8f77, 0x000059c5, 0x3cb8f9c5,
+    0x00362470, 0x4cc42470, 0xffd7c76f, 0xfd45a76f,
+    0x0012beed, 0x95705eed, 0xffeceb42, 0x04552b42,
+    0x00397ae8, 0x5b967ae8, 0x000a3d7e, 0x80b9fd7e,
+    0xffe7a5ba, 0xff9ee5ba, 0xffda0faf, 0x264fefaf,
+    0x0025cbf7, 0x9a24abf7, 0xffecf67c, 0x50bc767c,
+    0xffc21ee4, 0x619e9ee4, 0x00064593, 0x4b38a593,
+    0xffecb28f, 0x8abe928f, 0x002785c6, 0x25e045c6,
+    0x00385bb5, 0x052efbb5, 0xffd6ee67, 0x4623ce67,
+    0xffd4a11b, 0x7278011b, 0x002d485d, 0xeeb8e85d,
+    0xfffce6dc, 0x9ed866dc, 0xffe58339, 0xf7cca339,
+    0xffd69161, 0xa582b161, 0x0032ffc5, 0x91ab9fc5,
+    0xffcb8d19, 0x48eead19, 0xffdf39c8, 0x231839c8,
+    0xffc14fe5, 0xcb3defe5, 0x002532bf, 0x42fd12bf,
+    0x000f017b, 0x0ebe617b, 0xfffb9ef4, 0xc9da1ef4,
+    0xfffac6e7, 0x8157a6e7, 0xffcbef0e, 0x2eadaf0e,
+    0x0036de3e, 0xb4fe9e3e, 0x000bba6e, 0xf8597a6e,
+    0xfffe1036, 0x7f04d036, 0x0008032a, 0x136d432a,
+    0x00364683, 0x9386a683, 0x00376f20, 0xde1b6f20,
+    0xffcf107a, 0x8cde507a, 0xffe0ff7c, 0x51d07f7c,
+    0x00302d52, 0xa4da6d52, 0x002fa50a, 0x97d0e50a,
+    0x0009ffdf, 0xcc85dfdf, 0x0030ad80, 0x55e0ad80,
+    0x0007f904, 0x8d287904, 0x0000a8fc, 0x872028fc,
+    0x000f430a, 0x8b70830a, 0x00189d76, 0x30c75d76,
+    0xfff8707d, 0xc388107d, 0x003e4f8e, 0x3b300f8e,
+    0xfff380a6, 0xb50840a6, 0xfff21f1a, 0x1ed55f1a,
+    0xffe2688e, 0x3df4288e, 0xffe3a1e6, 0x192061e6,
+    0xfff241a2, 0xff2681a2, 0x0013308b, 0x4ca4908b,
+    0x0030ba22, 0x8e74fa22, 0x001244aa, 0x9ba784aa,
+    0x00183045, 0xf7a0d045, 0x00395d04, 0xb9d9dd04,
+    0x0035b760, 0x8721b760, 0xffdeca39, 0xa0a5ea39,
+    0xffca64a3, 0x86dec4a3, 0x0012db10, 0x1374db10,
+    0xffcaf612, 0x9d8d3612, 0xffdada79, 0x02a9fa79,
+    0xfffbed0b, 0x241d4d0b, 0x001629a3, 0x7fca89a3,
+    0x00365bde, 0x54b21bde, 0x00255461, 0xfe317461,
+    0x002e67e7, 0x75ab47e7, 0xffddc205, 0xc99e6205,
+    0x0033008e, 0x5144c08e, 0x00381e31, 0xaf7e3e31,
+    0xffc5be08, 0xd386be08, 0xffdca72c, 0xaec2272c,
+    0x0017537f, 0x2707337f, 0xffcc00a6, 0xc4e0c0a6,
+    0xffe0156d, 0x000db56d, 0x003bf91b, 0x5ddf591b,
+    0x002ab0d3, 0x38c510d3, 0xffe062ac, 0x6635e2ac,
+    0x002703d0, 0x38a103d0, 0xffc47acc, 0x591dfacc,
+    0xfffbba3b, 0x45c31a3b, 0xffc2cdff, 0x5602adff,
+    0xffd71ad9, 0xdab23ad9, 0xffc4c7ad, 0x763a67ad,
+    0xfff1708a, 0x1102b08a, 0xfff7e466, 0x6184a466,
+    0xfff39c58, 0xa77e9c58, 0x00004bde, 0x927c0bde,
+    0xffe52fcb, 0xec5e8fcb, 0xffd085b7, 0x110765b7,
+    0xffc78c74, 0x87560c74, 0x00186ba4, 0xcb8ceba4,
+    0x0020a9e9, 0xc4ddc9e9, 0xffca7bc1, 0x72c29bc1,
+    0x00320368, 0x2c9f0368, 0x00155b09, 0x4af67b09,
+    0x002c04f7, 0xe14ae4f7, 0x003a50a7, 0x92cf30a7,
+    0xffca81e2, 0xe706c1e2, 0x0019152a, 0x35be552a,
+    0x0019edc3, 0x68524dc3, 0x003ae519, 0x345e0519,
+    0x0020522a, 0x9d65922a, 0xffd0658b, 0x7301c58b,
+    0x00083aa3, 0x41dc9aa3, 0xffdc2964, 0x6308a964,
+    0x000495b3, 0x853af5b3, 0xffc9fc00, 0x3f49fc00,
+    0x00202c85, 0xd730cc85, 0xffd80698, 0x14ab0698,
+    0x001feb81, 0x41100b81, 0x002bc1bf, 0x94e3a1bf,
+    0xffc9756a, 0x2176b56a, 0x002e7184, 0x1c5ef184,
+    0x003aea7b, 0x0c0a4a7b, 0x00111560, 0xf2bd1560,
+    0x00086270, 0x94566270, 0x00057b53, 0x51efdb53,
+    0xffc44151, 0x236e6151, 0x0026b82c, 0x712c382c,
+    0x0036cfd4, 0x40314fd4, 0x00195afd, 0xa0f8fafd,
+    0xffc94878, 0xccd84878, 0x00107a5c, 0x515bfa5c,
+    0xffdc16d5, 0x6c36b6d5, 0xffca213b, 0x9271813b,
+    0xffd10b33, 0x53b76b33, 0xfffe89e0, 0x613a89e0,
+    0xffd6b599, 0x6e09d599, 0xfff05f90, 0x83e25f90,
+    0xffd669a8, 0x990b69a8, 0xffe421d5, 0xed9ec1d5,
+    0xfff8e1dc, 0x9e3461dc, 0x000d5ed8, 0x9fe85ed8,
+    0x000bdee8, 0xa7e8dee8, 0xfffc61bc, 0x9e33e1bc,
+    0x0007eafd, 0x72e78afd, 0x0027cefe, 0x73078efe,
+    0xffff9b09, 0x92e0bb09, 0x0000a3fa, 0xff7fe3fa,
+};
+
+static const word32* L_mldsa_arm32_base_invntt_zetas_p = L_mldsa_arm32_base_invntt_zetas;
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_invntt_arm32(sword32* r_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_invntt_arm32(sword32* r)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register word32* L_mldsa_arm32_base_invntt_zetas_p_c __asm__ ("r1") =
+        (word32*)L_mldsa_arm32_base_invntt_zetas_p;
+#else
+    register word32* L_mldsa_arm32_base_invntt_zetas_p_c =
+        (word32*)L_mldsa_arm32_base_invntt_zetas_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "sub	sp, sp, #0x4c\n\t"
+        "mov	r2, %[L_mldsa_arm32_base_invntt_zetas_p]\n\t"
+        "mov	r11, #0x7f0000\n\t"
+        "orr	r11, r11, #0xe000\n\t"
+        "orr	r11, r11, #1\n\t"
+        "rsb	r11, r11, #0\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mov	r3, #0x3800000\n\t"
+        "orr	r3, r3, #0x2000\n\t"
+        "orr	r3, r3, #1\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        /* Lengths 1-2 */
+        "mov	r5, r2\n\t"
+        "mov	r6, #0x40\n\t"
+        "\n"
+    "L_mldsa_arm32_base_invntt_loop_12_%=:\n\t"
+        "ldm	%[r], {r1, r4, r12, lr}\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [r5], #8\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [r5], #4\n\t"
+        "ldr	r3, [r5], #4\n\t"
+#else
+        "ldrd	r2, r3, [r5], #8\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, r4\n\t"
+        "add	r1, r1, r4\n\t"
+        "smull	r9, r4, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r4, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [r5], #8\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [r5], #4\n\t"
+        "ldr	r3, [r5], #4\n\t"
+#else
+        "ldrd	r2, r3, [r5], #8\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r12, lr\n\t"
+        "add	r12, r12, lr\n\t"
+        "smull	r9, lr, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, lr, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [r5], #8\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [r5], #4\n\t"
+        "ldr	r3, [r5], #4\n\t"
+#else
+        "ldrd	r2, r3, [r5], #8\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, r12\n\t"
+        "add	r1, r1, r12\n\t"
+        "smull	r9, r12, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r12, r10, r11\n\t"
+        "sub	r10, r4, lr\n\t"
+        "add	r4, r4, lr\n\t"
+        "smull	r9, lr, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, lr, r10, r11\n\t"
+        "stm	%[r]!, {r1, r4, r12, lr}\n\t"
+        "subs	r6, r6, #1\n\t"
+        "bne	L_mldsa_arm32_base_invntt_loop_12_%=\n\t"
+        "sub	%[r], %[r], #0x400\n\t"
+        "str	r5, [sp, #64]\n\t"
+        /* Lengths 4-16 */
+        "add	r9, %[r], #0x400\n\t"
+        "str	r9, [sp, #72]\n\t"
+        "\n"
+    "L_mldsa_arm32_base_invntt_loop_345_o_%=:\n\t"
+        "ldr	r2, [sp, #64]\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "stm	sp, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "str	r2, [sp, #64]\n\t"
+        "add	r2, sp, #28\n\t"
+        "stm	r2, {r1, r4, r5, r6, r7, r12, lr}\n\t"
+        "add	r9, %[r], #16\n\t"
+        "str	r9, [sp, #68]\n\t"
+        "\n"
+    "L_mldsa_arm32_base_invntt_loop_345_i_%=:\n\t"
+        "ldr	r1, [%[r]]\n\t"
+        "ldr	r12, [%[r], #16]\n\t"
+        "ldr	lr, [%[r], #32]\n\t"
+        "ldr	r4, [%[r], #48]\n\t"
+        "ldr	r5, [%[r], #64]\n\t"
+        "ldr	r6, [%[r], #80]\n\t"
+        "ldr	r7, [%[r], #96]\n\t"
+        "ldr	r8, [%[r], #112]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r2, r3}\n\t"
+#else
+        "ldrd	r2, r3, [sp]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, r12\n\t"
+        "add	r1, r1, r12\n\t"
+        "smull	r9, r12, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r12, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #8]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #8]\n\t"
+        "ldr	r3, [sp, #12]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #8]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, lr, r4\n\t"
+        "add	lr, lr, r4\n\t"
+        "smull	r9, r4, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r4, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #16]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #16]\n\t"
+        "ldr	r3, [sp, #20]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #16]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r5, r6\n\t"
+        "add	r5, r5, r6\n\t"
+        "smull	r9, r6, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r6, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #24]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #24]\n\t"
+        "ldr	r3, [sp, #28]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #24]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r7, r8\n\t"
+        "add	r7, r7, r8\n\t"
+        "smull	r9, r8, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r8, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #32]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #32]\n\t"
+        "ldr	r3, [sp, #36]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #32]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, lr\n\t"
+        "add	r1, r1, lr\n\t"
+        "smull	r9, lr, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, lr, r10, r11\n\t"
+        "sub	r10, r12, r4\n\t"
+        "add	r12, r12, r4\n\t"
+        "smull	r9, r4, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r4, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #40]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #40]\n\t"
+        "ldr	r3, [sp, #44]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #40]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r5, r7\n\t"
+        "add	r5, r5, r7\n\t"
+        "smull	r9, r7, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r7, r10, r11\n\t"
+        "sub	r10, r6, r8\n\t"
+        "add	r6, r6, r8\n\t"
+        "smull	r9, r8, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r8, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #48]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #48]\n\t"
+        "ldr	r3, [sp, #52]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #48]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, r5\n\t"
+        "add	r1, r1, r5\n\t"
+        "smull	r9, r5, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r5, r10, r11\n\t"
+        "sub	r10, r12, r6\n\t"
+        "add	r12, r12, r6\n\t"
+        "smull	r9, r6, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r6, r10, r11\n\t"
+        "sub	r10, lr, r7\n\t"
+        "add	lr, lr, r7\n\t"
+        "smull	r9, r7, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r7, r10, r11\n\t"
+        "sub	r10, r4, r8\n\t"
+        "add	r4, r4, r8\n\t"
+        "smull	r9, r8, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r8, r10, r11\n\t"
+        "str	r1, [%[r]]\n\t"
+        "str	r12, [%[r], #16]\n\t"
+        "str	lr, [%[r], #32]\n\t"
+        "str	r4, [%[r], #48]\n\t"
+        "str	r5, [%[r], #64]\n\t"
+        "str	r6, [%[r], #80]\n\t"
+        "str	r7, [%[r], #96]\n\t"
+        "str	r8, [%[r], #112]\n\t"
+        "add	%[r], %[r], #4\n\t"
+        "ldr	r9, [sp, #68]\n\t"
+        "cmp	%[r], r9\n\t"
+        "bne	L_mldsa_arm32_base_invntt_loop_345_i_%=\n\t"
+        "add	%[r], %[r], #0x70\n\t"
+        "ldr	r9, [sp, #72]\n\t"
+        "cmp	%[r], r9\n\t"
+        "bne	L_mldsa_arm32_base_invntt_loop_345_o_%=\n\t"
+        "sub	%[r], %[r], #0x400\n\t"
+        /* Lengths 32-128 and multiply by 1/256 */
+        "ldr	r2, [sp, #64]\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r8, r12, lr}\n\t"
+        "stm	sp, {r1, r4, r5, r6, r7, r8, r12, lr}\n\t"
+        "ldm	r2!, {r1, r4, r5, r6, r7, r8, r12, lr}\n\t"
+        "str	r2, [sp, #64]\n\t"
+        "add	r2, sp, #32\n\t"
+        "stm	r2, {r1, r4, r5, r6, r7, r8, r12, lr}\n\t"
+        "add	r9, %[r], #0x80\n\t"
+        "str	r9, [sp, #68]\n\t"
+        "\n"
+    "L_mldsa_arm32_base_invntt_loop_678_%=:\n\t"
+        "ldr	r1, [%[r]]\n\t"
+        "ldr	r12, [%[r], #128]\n\t"
+        "ldr	lr, [%[r], #256]\n\t"
+        "ldr	r4, [%[r], #384]\n\t"
+        "ldr	r5, [%[r], #512]\n\t"
+        "ldr	r6, [%[r], #640]\n\t"
+        "ldr	r7, [%[r], #768]\n\t"
+        "ldr	r8, [%[r], #896]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r2, r3}\n\t"
+#else
+        "ldrd	r2, r3, [sp]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, r12\n\t"
+        "add	r1, r1, r12\n\t"
+        "smull	r9, r12, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r12, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #8]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #8]\n\t"
+        "ldr	r3, [sp, #12]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #8]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, lr, r4\n\t"
+        "add	lr, lr, r4\n\t"
+        "smull	r9, r4, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r4, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #16]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #16]\n\t"
+        "ldr	r3, [sp, #20]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #16]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r5, r6\n\t"
+        "add	r5, r5, r6\n\t"
+        "smull	r9, r6, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r6, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #24]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #24]\n\t"
+        "ldr	r3, [sp, #28]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #24]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r7, r8\n\t"
+        "add	r7, r7, r8\n\t"
+        "smull	r9, r8, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r8, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #32]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #32]\n\t"
+        "ldr	r3, [sp, #36]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #32]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, lr\n\t"
+        "add	r1, r1, lr\n\t"
+        "smull	r9, lr, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, lr, r10, r11\n\t"
+        "sub	r10, r12, r4\n\t"
+        "add	r12, r12, r4\n\t"
+        "smull	r9, r4, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r4, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #40]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #40]\n\t"
+        "ldr	r3, [sp, #44]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #40]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r5, r7\n\t"
+        "add	r5, r5, r7\n\t"
+        "smull	r9, r7, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r7, r10, r11\n\t"
+        "sub	r10, r6, r8\n\t"
+        "add	r6, r6, r8\n\t"
+        "smull	r9, r8, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r8, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #48]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #48]\n\t"
+        "ldr	r3, [sp, #52]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #48]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "sub	r10, r1, r5\n\t"
+        "add	r1, r1, r5\n\t"
+        "smull	r9, r5, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r5, r10, r11\n\t"
+        "sub	r10, r12, r6\n\t"
+        "add	r12, r12, r6\n\t"
+        "smull	r9, r6, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r6, r10, r11\n\t"
+        "sub	r10, lr, r7\n\t"
+        "add	lr, lr, r7\n\t"
+        "smull	r9, r7, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r7, r10, r11\n\t"
+        "sub	r10, r4, r8\n\t"
+        "add	r4, r4, r8\n\t"
+        "smull	r9, r8, r10, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r10, r9, r3\n\t"
+#else
+        "mul	r10, r10, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r8, r10, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "ldr	r2, [sp, #56]\n\t"
+#else
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #56]\n\t"
+        "ldr	r3, [sp, #60]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #56]\n\t"
+#endif
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smull	r9, r10, r1, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r1, r9, r3\n\t"
+#else
+        "mul	r1, r1, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r1, r11\n\t"
+        "str	r10, [%[r]]\n\t"
+        "smull	r9, r10, r12, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r12, r9, r3\n\t"
+#else
+        "mul	r12, r12, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r12, r11\n\t"
+        "str	r10, [%[r], #128]\n\t"
+        "smull	r9, r10, lr, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	lr, r9, r3\n\t"
+#else
+        "mul	lr, lr, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, lr, r11\n\t"
+        "str	r10, [%[r], #256]\n\t"
+        "smull	r9, r10, r4, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r4, r9, r3\n\t"
+#else
+        "mul	r4, r4, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r4, r11\n\t"
+        "str	r10, [%[r], #384]\n\t"
+        "smull	r9, r10, r5, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r5, r9, r3\n\t"
+#else
+        "mul	r5, r5, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r5, r11\n\t"
+        "str	r10, [%[r], #512]\n\t"
+        "smull	r9, r10, r6, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r6, r9, r3\n\t"
+#else
+        "mul	r6, r6, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r6, r11\n\t"
+        "str	r10, [%[r], #640]\n\t"
+        "smull	r9, r10, r7, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r7, r9, r3\n\t"
+#else
+        "mul	r7, r7, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r7, r11\n\t"
+        "str	r10, [%[r], #768]\n\t"
+        "smull	r9, r10, r8, r2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 6)
+        "mul	r8, r9, r3\n\t"
+#else
+        "mul	r8, r8, r3\n\t"
+#endif /* WOLFSSL_ARM_ARCH < 6 */
+        "smlal	r9, r10, r8, r11\n\t"
+        "str	r10, [%[r], #896]\n\t"
+        "add	%[r], %[r], #4\n\t"
+        "ldr	r9, [sp, #68]\n\t"
+        "cmp	%[r], r9\n\t"
+        "bne	L_mldsa_arm32_base_invntt_loop_678_%=\n\t"
+        "add	sp, sp, #0x4c\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r),
+          [L_mldsa_arm32_base_invntt_zetas_p] "+r" (L_mldsa_arm32_base_invntt_zetas_p_c)
+        :
+#else
+        :
+        : [r] "r" (r),
+          [L_mldsa_arm32_base_invntt_zetas_p] "r" (L_mldsa_arm32_base_invntt_zetas_p_c)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r2", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8",
+            "r9", "r10", "r11"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_mul_arm32(sword32* r_p, sword32* a_p,
+    sword32* b_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_mul_arm32(sword32* r, sword32* a, sword32* b)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register sword32* a __asm__ ("r1") = (sword32*)a_p;
+    register sword32* b __asm__ ("r2") = (sword32*)b_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r3, #0x3800000\n\t"
+        "orr	r3, r3, #0x2000\n\t"
+        "orr	r3, r3, #1\n\t"
+        "mov	r12, #0x7f0000\n\t"
+        "orr	r12, r12, #0xe000\n\t"
+        "orr	r12, r12, #1\n\t"
+        "rsb	r12, r12, #0\n\t"
+        "mov	lr, #0x80\n\t"
+        "\n"
+    "L_mldsa_arm32_base_mul_loop_%=:\n\t"
+        "ldr	r4, [%[a]], #4\n\t"
+        "ldr	r5, [%[a]], #4\n\t"
+        "ldr	r6, [%[b]], #4\n\t"
+        "ldr	r7, [%[b]], #4\n\t"
+        "smull	r8, r10, r6, r4\n\t"
+        "smull	r9, r11, r7, r5\n\t"
+        "mul	r4, r8, r3\n\t"
+        "mul	r5, r9, r3\n\t"
+        "smlal	r8, r10, r4, r12\n\t"
+        "smlal	r9, r11, r5, r12\n\t"
+        "str	r10, [%[r]], #4\n\t"
+        "str	r11, [%[r]], #4\n\t"
+        "subs	lr, lr, #1\n\t"
+        "bne	L_mldsa_arm32_base_mul_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [a] "+r" (a), [b] "+r" (b)
+        :
+#else
+        :
+        : [r] "r" (r), [a] "r" (a), [b] "r" (b)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10", "r11"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_mul_vec_4_arm32(sword32* r_p,
+    const sword32* m_p, const sword32* v_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_mul_vec_4_arm32(sword32* r, const sword32* m,
+    const sword32* v)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register const sword32* m __asm__ ("r1") = (const sword32*)m_p;
+    register const sword32* v __asm__ ("r2") = (const sword32*)v_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r3, #0x3800000\n\t"
+        "orr	r3, r3, #0x2000\n\t"
+        "orr	r3, r3, #1\n\t"
+        "mov	r12, #0x7f0000\n\t"
+        "orr	r12, r12, #0xe000\n\t"
+        "orr	r12, r12, #1\n\t"
+        "rsb	r12, r12, #0\n\t"
+        "add	%[m], %[m], #0x600\n\t"
+        "add	%[v], %[v], #0x600\n\t"
+        "mov	lr, #0x80\n\t"
+        "\n"
+    "L_mldsa_mul_vec_4_arm32_loop_%=:\n\t"
+        "ldr	r4, [%[m], #-1536]\n\t"
+        "ldr	r6, [%[v], #-1536]\n\t"
+        "ldr	r5, [%[m], #-1532]\n\t"
+        "ldr	r7, [%[v], #-1532]\n\t"
+        "smull	r8, r10, r6, r4\n\t"
+        "smull	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #-512]\n\t"
+        "ldr	r6, [%[v], #-512]\n\t"
+        "ldr	r5, [%[m], #-508]\n\t"
+        "ldr	r7, [%[v], #-508]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #512]\n\t"
+        "ldr	r6, [%[v], #512]\n\t"
+        "ldr	r5, [%[m], #516]\n\t"
+        "ldr	r7, [%[v], #516]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #1536]\n\t"
+        "ldr	r6, [%[v], #1536]\n\t"
+        "ldr	r5, [%[m], #1540]\n\t"
+        "ldr	r7, [%[v], #1540]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "mul	r4, r8, r3\n\t"
+        "mul	r5, r9, r3\n\t"
+        "smlal	r8, r10, r4, r12\n\t"
+        "smlal	r9, r11, r5, r12\n\t"
+        "str	r10, [%[r]], #4\n\t"
+        "str	r11, [%[r]], #4\n\t"
+        "add	%[m], %[m], #8\n\t"
+        "add	%[v], %[v], #8\n\t"
+        "subs	lr, lr, #1\n\t"
+        "bne	L_mldsa_mul_vec_4_arm32_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [m] "+r" (m), [v] "+r" (v)
+        :
+#else
+        :
+        : [r] "r" (r), [m] "r" (m), [v] "r" (v)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10", "r11"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_mul_vec_5_arm32(sword32* r_p,
+    const sword32* m_p, const sword32* v_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_mul_vec_5_arm32(sword32* r, const sword32* m,
+    const sword32* v)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register const sword32* m __asm__ ("r1") = (const sword32*)m_p;
+    register const sword32* v __asm__ ("r2") = (const sword32*)v_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r3, #0x3800000\n\t"
+        "orr	r3, r3, #0x2000\n\t"
+        "orr	r3, r3, #1\n\t"
+        "mov	r12, #0x7f0000\n\t"
+        "orr	r12, r12, #0xe000\n\t"
+        "orr	r12, r12, #1\n\t"
+        "rsb	r12, r12, #0\n\t"
+        "add	%[m], %[m], #0x800\n\t"
+        "add	%[v], %[v], #0x800\n\t"
+        "mov	lr, #0x80\n\t"
+        "\n"
+    "L_mldsa_mul_vec_5_arm32_loop_%=:\n\t"
+        "ldr	r4, [%[m], #-2048]\n\t"
+        "ldr	r6, [%[v], #-2048]\n\t"
+        "ldr	r5, [%[m], #-2044]\n\t"
+        "ldr	r7, [%[v], #-2044]\n\t"
+        "smull	r8, r10, r6, r4\n\t"
+        "smull	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #-1024]\n\t"
+        "ldr	r6, [%[v], #-1024]\n\t"
+        "ldr	r5, [%[m], #-1020]\n\t"
+        "ldr	r7, [%[v], #-1020]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m]]\n\t"
+        "ldr	r6, [%[v]]\n\t"
+        "ldr	r5, [%[m], #4]\n\t"
+        "ldr	r7, [%[v], #4]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #1024]\n\t"
+        "ldr	r6, [%[v], #1024]\n\t"
+        "ldr	r5, [%[m], #1028]\n\t"
+        "ldr	r7, [%[v], #1028]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #2048]\n\t"
+        "ldr	r6, [%[v], #2048]\n\t"
+        "ldr	r5, [%[m], #2052]\n\t"
+        "ldr	r7, [%[v], #2052]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "mul	r4, r8, r3\n\t"
+        "mul	r5, r9, r3\n\t"
+        "smlal	r8, r10, r4, r12\n\t"
+        "smlal	r9, r11, r5, r12\n\t"
+        "str	r10, [%[r]], #4\n\t"
+        "str	r11, [%[r]], #4\n\t"
+        "add	%[m], %[m], #8\n\t"
+        "add	%[v], %[v], #8\n\t"
+        "subs	lr, lr, #1\n\t"
+        "bne	L_mldsa_mul_vec_5_arm32_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [m] "+r" (m), [v] "+r" (v)
+        :
+#else
+        :
+        : [r] "r" (r), [m] "r" (m), [v] "r" (v)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10", "r11"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_mul_vec_7_arm32(sword32* r_p,
+    const sword32* m_p, const sword32* v_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_mul_vec_7_arm32(sword32* r, const sword32* m,
+    const sword32* v)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register const sword32* m __asm__ ("r1") = (const sword32*)m_p;
+    register const sword32* v __asm__ ("r2") = (const sword32*)v_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r3, #0x3800000\n\t"
+        "orr	r3, r3, #0x2000\n\t"
+        "orr	r3, r3, #1\n\t"
+        "mov	r12, #0x7f0000\n\t"
+        "orr	r12, r12, #0xe000\n\t"
+        "orr	r12, r12, #1\n\t"
+        "rsb	r12, r12, #0\n\t"
+        "add	%[m], %[m], #0xc00\n\t"
+        "add	%[v], %[v], #0xc00\n\t"
+        "mov	lr, #0x80\n\t"
+        "\n"
+    "L_mldsa_mul_vec_7_arm32_loop_%=:\n\t"
+        "ldr	r4, [%[m], #-3072]\n\t"
+        "ldr	r6, [%[v], #-3072]\n\t"
+        "ldr	r5, [%[m], #-3068]\n\t"
+        "ldr	r7, [%[v], #-3068]\n\t"
+        "smull	r8, r10, r6, r4\n\t"
+        "smull	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #-2048]\n\t"
+        "ldr	r6, [%[v], #-2048]\n\t"
+        "ldr	r5, [%[m], #-2044]\n\t"
+        "ldr	r7, [%[v], #-2044]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #-1024]\n\t"
+        "ldr	r6, [%[v], #-1024]\n\t"
+        "ldr	r5, [%[m], #-1020]\n\t"
+        "ldr	r7, [%[v], #-1020]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m]]\n\t"
+        "ldr	r6, [%[v]]\n\t"
+        "ldr	r5, [%[m], #4]\n\t"
+        "ldr	r7, [%[v], #4]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #1024]\n\t"
+        "ldr	r6, [%[v], #1024]\n\t"
+        "ldr	r5, [%[m], #1028]\n\t"
+        "ldr	r7, [%[v], #1028]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #2048]\n\t"
+        "ldr	r6, [%[v], #2048]\n\t"
+        "ldr	r5, [%[m], #2052]\n\t"
+        "ldr	r7, [%[v], #2052]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "ldr	r4, [%[m], #3072]\n\t"
+        "ldr	r6, [%[v], #3072]\n\t"
+        "ldr	r5, [%[m], #3076]\n\t"
+        "ldr	r7, [%[v], #3076]\n\t"
+        "smlal	r8, r10, r6, r4\n\t"
+        "smlal	r9, r11, r7, r5\n\t"
+        "mul	r4, r8, r3\n\t"
+        "mul	r5, r9, r3\n\t"
+        "smlal	r8, r10, r4, r12\n\t"
+        "smlal	r9, r11, r5, r12\n\t"
+        "str	r10, [%[r]], #4\n\t"
+        "str	r11, [%[r]], #4\n\t"
+        "add	%[m], %[m], #8\n\t"
+        "add	%[v], %[v], #8\n\t"
+        "subs	lr, lr, #1\n\t"
+        "bne	L_mldsa_mul_vec_7_arm32_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [m] "+r" (m), [v] "+r" (v)
+        :
+#else
+        :
+        : [r] "r" (r), [m] "r" (m), [v] "r" (v)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10", "r11"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_poly_add_arm32(sword32* r_p,
+    const sword32* a_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_poly_add_arm32(sword32* r, const sword32* a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register const sword32* a __asm__ ("r1") = (const sword32*)a_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r2, #0x40\n\t"
+        "\n"
+    "L_mldsa_poly_add_arm32_loop_%=:\n\t"
+        "ldr	r3, [%[r]]\n\t"
+        "ldr	r12, [%[r], #4]\n\t"
+        "ldr	lr, [%[r], #8]\n\t"
+        "ldr	r4, [%[r], #12]\n\t"
+        "ldr	r5, [%[a]], #4\n\t"
+        "ldr	r6, [%[a]], #4\n\t"
+        "ldr	r7, [%[a]], #4\n\t"
+        "ldr	r8, [%[a]], #4\n\t"
+        "add	r3, r3, r5\n\t"
+        "add	r12, r12, r6\n\t"
+        "add	lr, lr, r7\n\t"
+        "add	r4, r4, r8\n\t"
+        "str	r3, [%[r]], #4\n\t"
+        "str	r12, [%[r]], #4\n\t"
+        "str	lr, [%[r]], #4\n\t"
+        "str	r4, [%[r]], #4\n\t"
+        "subs	r2, r2, #1\n\t"
+        "bne	L_mldsa_poly_add_arm32_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [a] "+r" (a)
+        :
+#else
+        :
+        : [r] "r" (r), [a] "r" (a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r2", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_poly_sub_arm32(sword32* r_p,
+    const sword32* a_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_poly_sub_arm32(sword32* r, const sword32* a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register const sword32* a __asm__ ("r1") = (const sword32*)a_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r2, #0x40\n\t"
+        "\n"
+    "L_mldsa_poly_sub_arm32_loop_%=:\n\t"
+        "ldr	r3, [%[r]]\n\t"
+        "ldr	r12, [%[r], #4]\n\t"
+        "ldr	lr, [%[r], #8]\n\t"
+        "ldr	r4, [%[r], #12]\n\t"
+        "ldr	r5, [%[a]], #4\n\t"
+        "ldr	r6, [%[a]], #4\n\t"
+        "ldr	r7, [%[a]], #4\n\t"
+        "ldr	r8, [%[a]], #4\n\t"
+        "sub	r3, r3, r5\n\t"
+        "sub	r12, r12, r6\n\t"
+        "sub	lr, lr, r7\n\t"
+        "sub	r4, r4, r8\n\t"
+        "str	r3, [%[r]], #4\n\t"
+        "str	r12, [%[r]], #4\n\t"
+        "str	lr, [%[r]], #4\n\t"
+        "str	r4, [%[r]], #4\n\t"
+        "subs	r2, r2, #1\n\t"
+        "bne	L_mldsa_poly_sub_arm32_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [a] "+r" (a)
+        :
+#else
+        :
+        : [r] "r" (r), [a] "r" (a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r2", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_poly_make_pos_arm32(sword32* a_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_poly_make_pos_arm32(sword32* a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* a __asm__ ("r0") = (sword32*)a_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r1, #0x7f0000\n\t"
+        "orr	r1, r1, #0xe000\n\t"
+        "orr	r1, r1, #1\n\t"
+        "mov	r2, #0x40\n\t"
+        "\n"
+    "L_mldsa_poly_make_pos_arm32_loop_%=:\n\t"
+        "ldr	r3, [%[a]]\n\t"
+        "ldr	r12, [%[a], #4]\n\t"
+        "ldr	lr, [%[a], #8]\n\t"
+        "ldr	r4, [%[a], #12]\n\t"
+        "and	r5, r1, r3, asr #31\n\t"
+        "add	r3, r3, r5\n\t"
+        "and	r6, r1, r12, asr #31\n\t"
+        "add	r12, r12, r6\n\t"
+        "and	r7, r1, lr, asr #31\n\t"
+        "add	lr, lr, r7\n\t"
+        "and	r8, r1, r4, asr #31\n\t"
+        "add	r4, r4, r8\n\t"
+        "str	r3, [%[a]], #4\n\t"
+        "str	r12, [%[a]], #4\n\t"
+        "str	lr, [%[a]], #4\n\t"
+        "str	r4, [%[a]], #4\n\t"
+        "subs	r2, r2, #1\n\t"
+        "bne	L_mldsa_poly_make_pos_arm32_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [a] "+r" (a)
+        :
+#else
+        :
+        : [a] "r" (a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r1", "r2", "r3", "r12", "lr", "r4", "r5", "r6", "r7",
+            "r8"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_poly_red_arm32(sword32* a_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_poly_red_arm32(sword32* a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* a __asm__ ("r0") = (sword32*)a_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	r1, #0x7f0000\n\t"
+        "orr	r1, r1, #0xe000\n\t"
+        "orr	r1, r1, #1\n\t"
+        "rsb	r1, r1, #0\n\t"
+        "mov	r2, #0x40\n\t"
+        "\n"
+    "L_mldsa_poly_red_arm32_loop_%=:\n\t"
+        "ldr	r3, [%[a]]\n\t"
+        "ldr	r12, [%[a], #4]\n\t"
+        "ldr	lr, [%[a], #8]\n\t"
+        "ldr	r4, [%[a], #12]\n\t"
+        "add	r5, r3, #0x400000\n\t"
+        "asr	r5, r5, #23\n\t"
+        "mla	r3, r5, r1, r3\n\t"
+        "add	r6, r12, #0x400000\n\t"
+        "asr	r6, r6, #23\n\t"
+        "mla	r12, r6, r1, r12\n\t"
+        "add	r7, lr, #0x400000\n\t"
+        "asr	r7, r7, #23\n\t"
+        "mla	lr, r7, r1, lr\n\t"
+        "add	r8, r4, #0x400000\n\t"
+        "asr	r8, r8, #23\n\t"
+        "mla	r4, r8, r1, r4\n\t"
+        "str	r3, [%[a]], #4\n\t"
+        "str	r12, [%[a]], #4\n\t"
+        "str	lr, [%[a]], #4\n\t"
+        "str	r4, [%[a]], #4\n\t"
+        "subs	r2, r2, #1\n\t"
+        "bne	L_mldsa_poly_red_arm32_loop_%=\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [a] "+r" (a)
+        :
+#else
+        :
+        : [a] "r" (a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r1", "r2", "r3", "r12", "lr", "r4", "r5", "r6", "r7",
+            "r8"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER int mldsa_vec_check_low_arm32(const sword32* a_p,
+    byte l_p, sword32 hi_p)
+#else
+WC_OMIT_FRAME_POINTER int mldsa_vec_check_low_arm32(const sword32* a, byte l,
+    sword32 hi)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register const sword32* a __asm__ ("r0") = (const sword32*)a_p;
+    register byte l __asm__ ("r1") = (byte)l_p;
+    register sword32 hi __asm__ ("r2") = (sword32)hi_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "rsb	r3, %[hi], #0\n\t"
+        "mvn	r12, #0\n\t"
+        "and	%[l], %[l], #0xff\n\t"
+        "lsl	%[l], %[l], #6\n\t"
+        "\n"
+    "L_mldsa_arm32_base_check_low_loop_%=:\n\t"
+        "ldr	lr, [%[a]], #4\n\t"
+        "ldr	r4, [%[a]], #4\n\t"
+        "ldr	r5, [%[a]], #4\n\t"
+        "ldr	r6, [%[a]], #4\n\t"
+        "sub	r7, lr, %[hi]\n\t"
+        "and	r12, r12, r7\n\t"
+        "rsb	r7, lr, r3\n\t"
+        "and	r12, r12, r7\n\t"
+        "sub	r8, r4, %[hi]\n\t"
+        "and	r12, r12, r8\n\t"
+        "rsb	r8, r4, r3\n\t"
+        "and	r12, r12, r8\n\t"
+        "sub	r9, r5, %[hi]\n\t"
+        "and	r12, r12, r9\n\t"
+        "rsb	r9, r5, r3\n\t"
+        "and	r12, r12, r9\n\t"
+        "sub	r10, r6, %[hi]\n\t"
+        "and	r12, r12, r10\n\t"
+        "rsb	r10, r6, r3\n\t"
+        "and	r12, r12, r10\n\t"
+        "subs	%[l], %[l], #1\n\t"
+        "bne	L_mldsa_arm32_base_check_low_loop_%=\n\t"
+        "lsr	%[a], r12, #31\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [a] "+r" (a), [l] "+r" (l), [hi] "+r" (hi)
+        :
+#else
+        :
+        : [a] "r" (a), [l] "r" (l), [hi] "r" (hi)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10"
+    );
+    return (word32)(size_t)a;
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER unsigned int mldsa_rej_uniform_arm32(sword32* p_p,
+    unsigned int len_p, const byte* r_p, unsigned int rLen_p)
+#else
+WC_OMIT_FRAME_POINTER unsigned int mldsa_rej_uniform_arm32(sword32* p,
+    unsigned int len, const byte* r, unsigned int rLen)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* p __asm__ ("r0") = (sword32*)p_p;
+    register unsigned int len __asm__ ("r1") = (unsigned int)len_p;
+    register const byte* r __asm__ ("r2") = (const byte*)r_p;
+    register unsigned int rLen __asm__ ("r3") = (unsigned int)rLen_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "mov	lr, #0x7f0000\n\t"
+        "orr	lr, lr, #0xe000\n\t"
+        "orr	lr, lr, #1\n\t"
+        "mov	r12, %[p]\n\t"
+        "add	%[len], %[p], %[len], lsl #2\n\t"
+        "cmp	%[rLen], #0\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_fast_%=:\n\t"
+        "sub	r5, %[len], r12\n\t"
+        "cmp	r5, #32\n\t"
+        "blo	L_mldsa_arm32_base_rej_uniform_slow_%=\n\t"
+        "ldm	%[r]!, {r6, r7, r8, r9, r10, r11}\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r6, #9\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r6, #0, #23\n\t"
+#endif
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+        "lsl	r4, r7, #17\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r6, lsr #24\n\t"
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+        "lsl	r4, r8, #25\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r7, lsr #16\n\t"
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r8, #1\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r8, #8, #23\n\t"
+#endif
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r9, #9\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r9, #0, #23\n\t"
+#endif
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+        "lsl	r4, r10, #17\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r9, lsr #24\n\t"
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+        "lsl	r4, r11, #25\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r10, lsr #16\n\t"
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r11, #1\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r11, #8, #23\n\t"
+#endif
+        "str	r4, [r12]\n\t"
+        "sub	r5, r4, lr\n\t"
+        "lsr	r5, r5, #31\n\t"
+        "add	r12, r12, r5, lsl #2\n\t"
+        "subs	%[rLen], %[rLen], #24\n\t"
+        "bne	L_mldsa_arm32_base_rej_uniform_fast_%=\n\t"
+        "b	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_slow_%=:\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "cmp	%[rLen], #0\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "ldm	%[r]!, {r6, r7, r8, r9, r10, r11}\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r6, #9\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r6, #0, #23\n\t"
+#endif
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_0_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_0_%=:\n\t"
+        "lsl	r4, r7, #17\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r6, lsr #24\n\t"
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_1_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_1_%=:\n\t"
+        "lsl	r4, r8, #25\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r7, lsr #16\n\t"
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_2_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_2_%=:\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r8, #1\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r8, #8, #23\n\t"
+#endif
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_3_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_3_%=:\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r9, #9\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r9, #0, #23\n\t"
+#endif
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_4_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_4_%=:\n\t"
+        "lsl	r4, r10, #17\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r9, lsr #24\n\t"
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_5_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_5_%=:\n\t"
+        "lsl	r4, r11, #25\n\t"
+        "lsr	r4, r4, #9\n\t"
+        "orr	r4, r4, r10, lsr #16\n\t"
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_6_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_6_%=:\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "lsl	r4, r11, #1\n\t"
+        "lsr	r4, r4, #9\n\t"
+#else
+        "ubfx	r4, r11, #8, #23\n\t"
+#endif
+        "cmp	r4, lr\n\t"
+        "bhs	L_mldsa_arm32_base_rej_uniform_skip_7_%=\n\t"
+        "str	r4, [r12], #4\n\t"
+        "cmp	r12, %[len]\n\t"
+        "beq	L_mldsa_arm32_base_rej_uniform_done_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_skip_7_%=:\n\t"
+        "sub	%[rLen], %[rLen], #24\n\t"
+        "b	L_mldsa_arm32_base_rej_uniform_slow_%=\n\t"
+        "\n"
+    "L_mldsa_arm32_base_rej_uniform_done_%=:\n\t"
+        "sub	%[p], r12, %[p]\n\t"
+        "lsr	%[p], %[p], #2\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [p] "+r" (p), [len] "+r" (len), [r] "+r" (r), [rLen] "+r" (rLen)
+        :
+#else
+        :
+        : [p] "r" (p), [len] "r" (len), [r] "r" (r), [rLen] "r" (rLen)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10", "r11"
+    );
+    return (word32)(size_t)p;
+}
+
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6)
+XALIGNED(8) static const word32 L_mldsa_arm32_small_ntt_zetas[] = {
+    0x14a3c968, 0x0d50e509, 0x3997782e, 0xd2b9c215,
+    0x08fd0100, 0xed06533a, 0x678827f3, 0x7d80d50f,
+    0x1f4ae709, 0x9423f404, 0x104fe55f, 0xf3598cd2,
+    0x8c7bd6b9, 0x05fe00ab, 0x65339978, 0xe3b4194d,
+    0x259e20a0, 0x558e25f4, 0xb86d30f0, 0x5e35ee06,
+    0xd10fa574, 0x9c214a3d, 0x60354395, 0x4ce65de1,
+    0x05a8c7be, 0x5ee05fe1, 0xe25f3599, 0xd30efb02,
+    0xd00ffaad, 0x08528f26, 0x03feab1d, 0xfe55e35f,
+    0x98cd10fb, 0xbd6b86d4, 0xe00aa71e, 0x538ed066,
+    0x154e3b42, 0x28f259e3, 0xfd563898, 0x5ae1b4c4,
+    0x9578d7b9, 0x33443e96, 0x3c967883, 0x54394240,
+    0x65de0b52, 0x6a31ef5b, 0xb817f803, 0x97cd6634,
+    0xc3bec06b, 0x0e508fd1, 0xae708529, 0x3f403feb,
+    0x13f9578e, 0xd6633444, 0x1ef5ae1c, 0x7f802a9d,
+    0x7782d464, 0x4194ce66, 0xe209fcac, 0x63897cd7,
+    0x1b4c3bed, 0x8d7b8180, 0x43e95ce2, 0x02548e7c,
+    0x907a81d5, 0x5d36433f, 0x9324493d, 0xc3144e91,
+    0x3eeb06fe, 0x7b2c4694, 0xd4b917a3, 0x6e85d365,
+    0xc4693245, 0x44e907a9, 0xb06fdab8, 0x48e7b2c5,
+    0xa81d4b92, 0x6433eeb1, 0x4493cebc, 0xdb0c513b,
+    0x0cfbac1c, 0x39ecb11b, 0x0752e45f, 0xa174d90d,
+    0x1a4c9125, 0x3a41ea08, 0x1bf6adc7, 0x95239ecc,
+    0x1ea0752f, 0x4d90cfbb, 0xc9124f3b, 0xc513a41f,
+    0xbac1bf6b, 0xcb11a4ca, 0x2e45e8b3, 0x722f4594,
+    0xa772d9b8, 0xd762df0b, 0x29f204aa, 0x56e309a8,
+    0x0afc568e, 0x9379822a, 0xb76d8629, 0x279d762e,
+    0x98229f21, 0x309a772e, 0xc568dd0c, 0xf4593799,
+    0x2d9b76d9, 0x2df0afc6, 0x204a91d0, 0xed5b8c27,
+    0x7c2bf15b, 0x164de609, 0x66ddb619, 0xe75d8b7d,
+    0x08a7c813, 0x269dcb67, 0x5a3742ea, 0x8bd164df,
+    0xdcb66ddc, 0xd8b7c2c0, 0x7c812a48, 0xb8c269dd,
+    0xbf15a375, 0xde608a7d, 0xdb618a28
+};
+
+static const word32* L_mldsa_arm32_small_ntt_zetas_p = L_mldsa_arm32_small_ntt_zetas;
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_small_ntt_arm32(sword16* r_p,
+    const sword32* a_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_small_ntt_arm32(sword16* r, const sword32* a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword16* r __asm__ ("r0") = (sword16*)r_p;
+    register const sword32* a __asm__ ("r1") = (const sword32*)a_p;
+    register word32* L_mldsa_arm32_small_ntt_zetas_p_c __asm__ ("r2") =
+        (word32*)L_mldsa_arm32_small_ntt_zetas_p;
+#else
+    register word32* L_mldsa_arm32_small_ntt_zetas_p_c =
+        (word32*)L_mldsa_arm32_small_ntt_zetas_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "sub	sp, sp, #4\n\t"
+        /* Pack to 16-bit: word i = a[2i] | a[2i+1] << 16 */
+        "add	r4, %[r], #0x200\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_ntt_pack_%=:\n\t"
+        "ldr	r5, [%[a]], #4\n\t"
+        "ldr	r6, [%[a]], #4\n\t"
+        "pkhbt	r5, r5, r6, LSL #16\n\t"
+        "str	r5, [%[r]], #4\n\t"
+        "ldr	r7, [%[a]], #4\n\t"
+        "ldr	r8, [%[a]], #4\n\t"
+        "pkhbt	r7, r7, r8, LSL #16\n\t"
+        "str	r7, [%[r]], #4\n\t"
+        "ldr	r9, [%[a]], #4\n\t"
+        "ldr	r10, [%[a]], #4\n\t"
+        "pkhbt	r9, r9, r10, LSL #16\n\t"
+        "str	r9, [%[r]], #4\n\t"
+        "ldr	r11, [%[a]], #4\n\t"
+        "ldr	lr, [%[a]], #4\n\t"
+        "pkhbt	r11, r11, lr, LSL #16\n\t"
+        "str	r11, [%[r]], #4\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[r], r4\n\t"
+        "bne	L_mldsa_arm32_small_ntt_pack_%=\n\t"
+        "sub	%[r], %[r], #0x200\n\t"
+        "mov	r2, %[L_mldsa_arm32_small_ntt_zetas_p]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "mov	r3, #0x1\n\t"
+        "orr	r3, r3, #0x300\n\t"
+#else
+        "mov	r3, #0x301\n\t"
+#endif
+        "lsl	r3, r3, #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "mov	r12, #0x20\n\t"
+        "orr	r12, r12, #0x6000\n\t"
+#else
+        "mov	r12, #0x6020\n\t"
+#endif
+        /* Layers 1-3: words i + 16k */
+        "add	r4, %[r], #0x40\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_ntt_loop_123_%=:\n\t"
+        "ldr	r5, [%[r]]\n\t"
+        "ldr	r6, [%[r], #64]\n\t"
+        "ldr	r7, [%[r], #128]\n\t"
+        "ldr	r8, [%[r], #192]\n\t"
+        "ldr	r9, [%[r], #256]\n\t"
+        "ldr	r10, [%[r], #320]\n\t"
+        "ldr	r11, [%[r], #384]\n\t"
+        "ldr	%[a], [%[r], #448]\n\t"
+        "ldr	lr, [r2]\n\t"
+        "smulwb	r4, lr, r9\n\t"
+        "smulwt	r9, lr, r9\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "pkhtb	r4, r9, r4, ASR #16\n\t"
+        "ssub16	r9, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "smulwb	r4, lr, r10\n\t"
+        "smulwt	r10, lr, r10\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r4, r10, r4, ASR #16\n\t"
+        "ssub16	r10, r6, r4\n\t"
+        "sadd16	r6, r6, r4\n\t"
+        "smulwb	r4, lr, r11\n\t"
+        "smulwt	r11, lr, r11\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r4, r11, r4, ASR #16\n\t"
+        "ssub16	r11, r7, r4\n\t"
+        "sadd16	r7, r7, r4\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r8, r4\n\t"
+        "sadd16	r8, r8, r4\n\t"
+        "ldr	lr, [r2, #4]\n\t"
+        "smulwb	r4, lr, r7\n\t"
+        "smulwt	r7, lr, r7\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r7, r7, r3, r12\n\t"
+        "pkhtb	r4, r7, r4, ASR #16\n\t"
+        "ssub16	r7, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r4, r8, r4, ASR #16\n\t"
+        "ssub16	r8, r6, r4\n\t"
+        "sadd16	r6, r6, r4\n\t"
+        "ldr	lr, [r2, #8]\n\t"
+        "smulwb	r4, lr, r11\n\t"
+        "smulwt	r11, lr, r11\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r4, r11, r4, ASR #16\n\t"
+        "ssub16	r11, r9, r4\n\t"
+        "sadd16	r9, r9, r4\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r10, r4\n\t"
+        "sadd16	r10, r10, r4\n\t"
+        "ldr	lr, [r2, #12]\n\t"
+        "smulwb	r4, lr, r6\n\t"
+        "smulwt	r6, lr, r6\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r4, r6, r4, ASR #16\n\t"
+        "ssub16	r6, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "ldr	lr, [r2, #16]\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r4, r8, r4, ASR #16\n\t"
+        "ssub16	r8, r7, r4\n\t"
+        "sadd16	r7, r7, r4\n\t"
+        "ldr	lr, [r2, #20]\n\t"
+        "smulwb	r4, lr, r10\n\t"
+        "smulwt	r10, lr, r10\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r4, r10, r4, ASR #16\n\t"
+        "ssub16	r10, r9, r4\n\t"
+        "sadd16	r9, r9, r4\n\t"
+        "ldr	lr, [r2, #24]\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r11, r4\n\t"
+        "sadd16	r11, r11, r4\n\t"
+        "str	r5, [%[r]]\n\t"
+        "str	r6, [%[r], #64]\n\t"
+        "str	r7, [%[r], #128]\n\t"
+        "str	r8, [%[r], #192]\n\t"
+        "str	r9, [%[r], #256]\n\t"
+        "str	r10, [%[r], #320]\n\t"
+        "str	r11, [%[r], #384]\n\t"
+        "str	%[a], [%[r], #448]\n\t"
+        "add	%[r], %[r], #4\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[r], r4\n\t"
+        "bne	L_mldsa_arm32_small_ntt_loop_123_%=\n\t"
+        "sub	%[r], %[r], #0x40\n\t"
+        "add	r2, r2, #28\n\t"
+        /* Layers 4-6: words 16b + i + 2k */
+        "add	r4, %[r], #0x200\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_ntt_loop_456_%=:\n\t"
+        "ldr	r5, [%[r]]\n\t"
+        "ldr	r6, [%[r], #8]\n\t"
+        "ldr	r7, [%[r], #16]\n\t"
+        "ldr	r8, [%[r], #24]\n\t"
+        "ldr	r9, [%[r], #32]\n\t"
+        "ldr	r10, [%[r], #40]\n\t"
+        "ldr	r11, [%[r], #48]\n\t"
+        "ldr	%[a], [%[r], #56]\n\t"
+        "ldr	lr, [r2]\n\t"
+        "smulwb	r4, lr, r9\n\t"
+        "smulwt	r9, lr, r9\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "pkhtb	r4, r9, r4, ASR #16\n\t"
+        "ssub16	r9, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "smulwb	r4, lr, r10\n\t"
+        "smulwt	r10, lr, r10\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r4, r10, r4, ASR #16\n\t"
+        "ssub16	r10, r6, r4\n\t"
+        "sadd16	r6, r6, r4\n\t"
+        "smulwb	r4, lr, r11\n\t"
+        "smulwt	r11, lr, r11\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r4, r11, r4, ASR #16\n\t"
+        "ssub16	r11, r7, r4\n\t"
+        "sadd16	r7, r7, r4\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r8, r4\n\t"
+        "sadd16	r8, r8, r4\n\t"
+        "ldr	lr, [r2, #4]\n\t"
+        "smulwb	r4, lr, r7\n\t"
+        "smulwt	r7, lr, r7\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r7, r7, r3, r12\n\t"
+        "pkhtb	r4, r7, r4, ASR #16\n\t"
+        "ssub16	r7, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r4, r8, r4, ASR #16\n\t"
+        "ssub16	r8, r6, r4\n\t"
+        "sadd16	r6, r6, r4\n\t"
+        "ldr	lr, [r2, #8]\n\t"
+        "smulwb	r4, lr, r11\n\t"
+        "smulwt	r11, lr, r11\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r4, r11, r4, ASR #16\n\t"
+        "ssub16	r11, r9, r4\n\t"
+        "sadd16	r9, r9, r4\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r10, r4\n\t"
+        "sadd16	r10, r10, r4\n\t"
+        "ldr	lr, [r2, #12]\n\t"
+        "smulwb	r4, lr, r6\n\t"
+        "smulwt	r6, lr, r6\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r4, r6, r4, ASR #16\n\t"
+        "ssub16	r6, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "ldr	lr, [r2, #16]\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r4, r8, r4, ASR #16\n\t"
+        "ssub16	r8, r7, r4\n\t"
+        "sadd16	r7, r7, r4\n\t"
+        "ldr	lr, [r2, #20]\n\t"
+        "smulwb	r4, lr, r10\n\t"
+        "smulwt	r10, lr, r10\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r4, r10, r4, ASR #16\n\t"
+        "ssub16	r10, r9, r4\n\t"
+        "sadd16	r9, r9, r4\n\t"
+        "ldr	lr, [r2, #24]\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r11, r4\n\t"
+        "sadd16	r11, r11, r4\n\t"
+        "str	r5, [%[r]]\n\t"
+        "str	r6, [%[r], #8]\n\t"
+        "str	r7, [%[r], #16]\n\t"
+        "str	r8, [%[r], #24]\n\t"
+        "str	r9, [%[r], #32]\n\t"
+        "str	r10, [%[r], #40]\n\t"
+        "str	r11, [%[r], #48]\n\t"
+        "str	%[a], [%[r], #56]\n\t"
+        "ldr	r5, [%[r], #4]\n\t"
+        "ldr	r6, [%[r], #12]\n\t"
+        "ldr	r7, [%[r], #20]\n\t"
+        "ldr	r8, [%[r], #28]\n\t"
+        "ldr	r9, [%[r], #36]\n\t"
+        "ldr	r10, [%[r], #44]\n\t"
+        "ldr	r11, [%[r], #52]\n\t"
+        "ldr	%[a], [%[r], #60]\n\t"
+        "ldr	lr, [r2]\n\t"
+        "smulwb	r4, lr, r9\n\t"
+        "smulwt	r9, lr, r9\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "pkhtb	r4, r9, r4, ASR #16\n\t"
+        "ssub16	r9, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "smulwb	r4, lr, r10\n\t"
+        "smulwt	r10, lr, r10\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r4, r10, r4, ASR #16\n\t"
+        "ssub16	r10, r6, r4\n\t"
+        "sadd16	r6, r6, r4\n\t"
+        "smulwb	r4, lr, r11\n\t"
+        "smulwt	r11, lr, r11\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r4, r11, r4, ASR #16\n\t"
+        "ssub16	r11, r7, r4\n\t"
+        "sadd16	r7, r7, r4\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r8, r4\n\t"
+        "sadd16	r8, r8, r4\n\t"
+        "ldr	lr, [r2, #4]\n\t"
+        "smulwb	r4, lr, r7\n\t"
+        "smulwt	r7, lr, r7\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r7, r7, r3, r12\n\t"
+        "pkhtb	r4, r7, r4, ASR #16\n\t"
+        "ssub16	r7, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r4, r8, r4, ASR #16\n\t"
+        "ssub16	r8, r6, r4\n\t"
+        "sadd16	r6, r6, r4\n\t"
+        "ldr	lr, [r2, #8]\n\t"
+        "smulwb	r4, lr, r11\n\t"
+        "smulwt	r11, lr, r11\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r4, r11, r4, ASR #16\n\t"
+        "ssub16	r11, r9, r4\n\t"
+        "sadd16	r9, r9, r4\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r10, r4\n\t"
+        "sadd16	r10, r10, r4\n\t"
+        "ldr	lr, [r2, #12]\n\t"
+        "smulwb	r4, lr, r6\n\t"
+        "smulwt	r6, lr, r6\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r4, r6, r4, ASR #16\n\t"
+        "ssub16	r6, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "ldr	lr, [r2, #16]\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r4, r8, r4, ASR #16\n\t"
+        "ssub16	r8, r7, r4\n\t"
+        "sadd16	r7, r7, r4\n\t"
+        "ldr	lr, [r2, #20]\n\t"
+        "smulwb	r4, lr, r10\n\t"
+        "smulwt	r10, lr, r10\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r4, r10, r4, ASR #16\n\t"
+        "ssub16	r10, r9, r4\n\t"
+        "sadd16	r9, r9, r4\n\t"
+        "ldr	lr, [r2, #24]\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r11, r4\n\t"
+        "sadd16	r11, r11, r4\n\t"
+        "str	r5, [%[r], #4]\n\t"
+        "str	r6, [%[r], #12]\n\t"
+        "str	r7, [%[r], #20]\n\t"
+        "str	r8, [%[r], #28]\n\t"
+        "str	r9, [%[r], #36]\n\t"
+        "str	r10, [%[r], #44]\n\t"
+        "str	r11, [%[r], #52]\n\t"
+        "str	%[a], [%[r], #60]\n\t"
+        "add	%[r], %[r], #0x40\n\t"
+        "add	r2, r2, #28\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[r], r4\n\t"
+        "bne	L_mldsa_arm32_small_ntt_loop_456_%=\n\t"
+        "sub	%[r], %[r], #0x200\n\t"
+        /* Layer 7: word pairs (2p, 2p+1) */
+        "add	r4, %[r], #0x200\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_ntt_loop_7_%=:\n\t"
+        "ldr	r5, [%[r]]\n\t"
+        "ldr	r6, [%[r], #4]\n\t"
+        "ldr	r7, [%[r], #8]\n\t"
+        "ldr	r8, [%[r], #12]\n\t"
+        "ldr	r9, [%[r], #16]\n\t"
+        "ldr	r10, [%[r], #20]\n\t"
+        "ldr	r11, [%[r], #24]\n\t"
+        "ldr	%[a], [%[r], #28]\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "smulwb	r4, lr, r6\n\t"
+        "smulwt	r6, lr, r6\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r4, r6, r4, ASR #16\n\t"
+        "ssub16	r6, r5, r4\n\t"
+        "sadd16	r5, r5, r4\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r4, r8, r4, ASR #16\n\t"
+        "ssub16	r8, r7, r4\n\t"
+        "sadd16	r7, r7, r4\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "smulwb	r4, lr, r10\n\t"
+        "smulwt	r10, lr, r10\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r4, r10, r4, ASR #16\n\t"
+        "ssub16	r10, r9, r4\n\t"
+        "sadd16	r9, r9, r4\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "smulwb	r4, lr, %[a]\n\t"
+        "smulwt	%[a], lr, %[a]\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[a], %[a], r3, r12\n\t"
+        "pkhtb	r4, %[a], r4, ASR #16\n\t"
+        "ssub16	%[a], r11, r4\n\t"
+        "sadd16	r11, r11, r4\n\t"
+        "str	r5, [%[r]]\n\t"
+        "str	r6, [%[r], #4]\n\t"
+        "str	r7, [%[r], #8]\n\t"
+        "str	r8, [%[r], #12]\n\t"
+        "str	r9, [%[r], #16]\n\t"
+        "str	r10, [%[r], #20]\n\t"
+        "str	r11, [%[r], #24]\n\t"
+        "str	%[a], [%[r], #28]\n\t"
+        "add	%[r], %[r], #32\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[r], r4\n\t"
+        "bne	L_mldsa_arm32_small_ntt_loop_7_%=\n\t"
+        "add	sp, sp, #4\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [a] "+r" (a),
+          [L_mldsa_arm32_small_ntt_zetas_p] "+r" (L_mldsa_arm32_small_ntt_zetas_p_c)
+        :
+#else
+        :
+        : [r] "r" (r), [a] "r" (a),
+          [L_mldsa_arm32_small_ntt_zetas_p] "r" (L_mldsa_arm32_small_ntt_zetas_p_c)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10", "r11"
+    );
+}
+
+XALIGNED(8) static const word32 L_mldsa_arm32_small_g[] = {
+    0xfffffeab, 0x00000155, 0xfffffe85, 0x0000017b,
+    0x000000ca, 0xffffff36, 0x000000dc, 0xffffff24,
+    0x000000ec, 0xffffff14, 0x00000015, 0xffffffeb,
+    0x000000d4, 0xffffff2c, 0x00000047, 0xffffffb9,
+    0xffffff7a, 0x00000086, 0x00000097, 0xffffff69,
+    0x00000017, 0xffffffe9, 0xffffff90, 0x00000070,
+    0xffffff18, 0x000000e8, 0x000000e3, 0xffffff1d,
+    0xffffffcc, 0x00000034, 0xffffff6c, 0x00000094,
+    0x000000f4, 0xffffff0c, 0xffffff04, 0x000000fc,
+    0xffffff13, 0x000000ed, 0xffffffad, 0x00000053,
+    0xffffff8b, 0x00000075, 0xfffffeb3, 0x0000014d,
+    0xffffffbe, 0x00000042, 0xffffff09, 0x000000f7,
+    0xfffffedc, 0x00000124, 0x00000160, 0xfffffea0,
+    0xffffff6f, 0x00000091, 0x000000ee, 0xffffff12,
+    0xfffffeec, 0x00000114, 0xffffff3e, 0x000000c2,
+    0xfffffeee, 0x00000112, 0xffffffba, 0x00000046,
+    0x000000d1, 0xffffff2f, 0xffffff8d, 0x00000073,
+    0xffffff9d, 0x00000063, 0x0000000e, 0xfffffff2,
+    0x0000001d, 0xffffffe3, 0x00000104, 0xfffffefc,
+    0xfffffe86, 0x0000017a, 0xfffffe92, 0x0000016e,
+    0x00000163, 0xfffffe9d, 0xfffffedd, 0x00000123,
+    0x00000166, 0xfffffe9a, 0xffffff97, 0x00000069,
+    0x000000a7, 0xffffff59, 0x00000165, 0xfffffe9b,
+    0xffffff0f, 0x000000f1, 0xfffffeb5, 0x0000014b,
+    0xfffffea4, 0x0000015c, 0xffffffd4, 0x0000002c,
+    0xffffffb2, 0x0000004e, 0xffffff22, 0x000000de,
+    0xfffffea2, 0x0000015e, 0xffffff58, 0x000000a8,
+    0xffffff62, 0x0000009e, 0x000000c9, 0xffffff37,
+    0x0000012f, 0xfffffed1, 0x0000014a, 0xfffffeb6,
+    0xffffff48, 0x000000b8, 0x0000007f, 0xffffff81,
+    0x0000013e, 0xfffffec2, 0xfffffeea, 0x00000116,
+    0xfffffe9f, 0x00000161, 0xfffffe9e, 0x00000162,
+};
+
+static const word32* L_mldsa_arm32_small_g_p = L_mldsa_arm32_small_g;
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_small_prep_arm32(sword16* cp_p,
+    const sword16* c_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_small_prep_arm32(sword16* cp, const sword16* c)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword16* cp __asm__ ("r0") = (sword16*)cp_p;
+    register const sword16* c __asm__ ("r1") = (const sword16*)c_p;
+    register word32* L_mldsa_arm32_small_g_p_c __asm__ ("r2") =
+        (word32*)L_mldsa_arm32_small_g_p;
+#else
+    register word32* L_mldsa_arm32_small_g_p_c =
+        (word32*)L_mldsa_arm32_small_g_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "sub	sp, sp, #4\n\t"
+        "mov	r2, %[L_mldsa_arm32_small_g_p]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "mov	r3, #0x1\n\t"
+        "orr	r3, r3, #0x300\n\t"
+#else
+        "mov	r3, #0x301\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "orr	r3, r3, #0x2000000\n\t"
+        "orr	r3, r3, #0xff0000\n\t"
+#else
+        "movt	r3, #0x2ff\n\t"
+#endif
+        "add	r6, %[cp], #0x200\n\t"
+        "str	r6, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_prep_loop_%=:\n\t"
+        "ldr	r12, [%[c]], #4\n\t"
+        "ldr	r4, [r2], #4\n\t"
+        "smultb	r6, r12, r4\n\t"
+        "smultb	r4, r3, r6\n\t"
+        "smlabb	r6, r3, r4, r6\n\t"
+        "uxth	r12, r12\n\t"
+        "orr	r12, r12, r6\n\t"
+        "str	r12, [%[cp]], #4\n\t"
+        "ldr	lr, [%[c]], #4\n\t"
+        "ldr	r5, [r2], #4\n\t"
+        "smultb	r7, lr, r5\n\t"
+        "smultb	r5, r3, r7\n\t"
+        "smlabb	r7, r3, r5, r7\n\t"
+        "uxth	lr, lr\n\t"
+        "orr	lr, lr, r7\n\t"
+        "str	lr, [%[cp]], #4\n\t"
+        "ldr	r6, [sp]\n\t"
+        "cmp	%[cp], r6\n\t"
+        "bne	L_mldsa_arm32_small_prep_loop_%=\n\t"
+        "add	sp, sp, #4\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [cp] "+r" (cp), [c] "+r" (c),
+          [L_mldsa_arm32_small_g_p] "+r" (L_mldsa_arm32_small_g_p_c)
+        :
+#else
+        :
+        : [cp] "r" (cp), [c] "r" (c),
+          [L_mldsa_arm32_small_g_p] "r" (L_mldsa_arm32_small_g_p_c)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_small_basemul_arm32(sword16* r_p,
+    const sword16* a_p, const sword16* c_p, const sword16* cp_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_small_basemul_arm32(sword16* r,
+    const sword16* a, const sword16* c, const sword16* cp)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword16* r __asm__ ("r0") = (sword16*)r_p;
+    register const sword16* a __asm__ ("r1") = (const sword16*)a_p;
+    register const sword16* c __asm__ ("r2") = (const sword16*)c_p;
+    register const sword16* cp __asm__ ("r3") = (const sword16*)cp_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "sub	sp, sp, #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "mov	r12, #0x1\n\t"
+        "orr	r12, r12, #0x300\n\t"
+#else
+        "mov	r12, #0x301\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "orr	r12, r12, #0x2000000\n\t"
+        "orr	r12, r12, #0xff0000\n\t"
+#else
+        "movt	r12, #0x2ff\n\t"
+#endif
+        "add	r9, %[r], #0x200\n\t"
+        "str	r9, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_basemul_loop_%=:\n\t"
+        "ldr	lr, [%[a]], #4\n\t"
+        "ldr	r5, [%[c]], #4\n\t"
+        "ldr	r7, [%[cp]], #4\n\t"
+        "ldr	r4, [%[a]], #4\n\t"
+        "ldr	r6, [%[c]], #4\n\t"
+        "ldr	r8, [%[cp]], #4\n\t"
+        "smuad	r9, lr, r7\n\t"
+        "smuadx	lr, lr, r5\n\t"
+        "smultb	r7, r12, r9\n\t"
+        "smlabb	r9, r12, r7, r9\n\t"
+        "smultb	r7, r12, lr\n\t"
+        "smlabb	lr, r12, r7, lr\n\t"
+        "pkhtb	r9, lr, r9, ASR #16\n\t"
+        "str	r9, [%[r]], #4\n\t"
+        "smuad	r10, r4, r8\n\t"
+        "smuadx	r4, r4, r6\n\t"
+        "smultb	r8, r12, r10\n\t"
+        "smlabb	r10, r12, r8, r10\n\t"
+        "smultb	r8, r12, r4\n\t"
+        "smlabb	r4, r12, r8, r4\n\t"
+        "pkhtb	r10, r4, r10, ASR #16\n\t"
+        "str	r10, [%[r]], #4\n\t"
+        "ldr	r9, [sp]\n\t"
+        "cmp	%[r], r9\n\t"
+        "bne	L_mldsa_arm32_small_basemul_loop_%=\n\t"
+        "add	sp, sp, #4\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [a] "+r" (a), [c] "+r" (c), [cp] "+r" (cp)
+        :
+#else
+        :
+        : [r] "r" (r), [a] "r" (a), [c] "r" (c), [cp] "r" (cp)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10"
+    );
+}
+
+XALIGNED(8) static const word32 L_mldsa_arm32_small_invntt_zetas[] = {
+    0x249e75d9, 0x219f7584, 0x40ea5c8c, 0x473d9624,
+    0xbc16a31f, 0x72847e81, 0x1df60355, 0x837ed5b9,
+    0x27483d41, 0x23499225, 0x742e9b22, 0xe4b3c414,
+    0x9c76832a, 0xbe6b319b, 0xa5c8bd17, 0xd962349a,
+    0xf75837ee, 0x18a27484, 0x807fd564, 0xe10a51e5,
+    0xc0bfc016, 0x992249e8, 0xe9b219f8, 0x83d40ea6,
+    0x12a473da, 0x299ccbbd, 0xec06a873, 0x518f7ad8,
+    0xdfb56e31, 0xd20f503b, 0xd2648928, 0x0ba6c868,
+    0x3c413f96, 0x683299cd, 0x9a21f4af, 0x3a9722f5,
+    0xcf6588d3, 0x67dd60e0, 0xd86289d3, 0x47e807fe,
+    0x95ce10a6, 0xabc6bdc1, 0x489279d8, 0x6c867dd7,
+    0xf503a973, 0xa91cf659, 0xccbbc16b, 0x6a872848,
+    0xd70da61e, 0xd60dfb57, 0x289d20f6, 0x588d2649,
+    0x8dd0ba6d, 0xa51e4b3d, 0x02a9c769, 0xeab1c4bf,
+    0xd1ba174e, 0x34ee5b37, 0x453e4096, 0x3aec5be2,
+    0x1ff558e3, 0x4294792d, 0xfc0154e4, 0x36edb0c6,
+    0xb26f3046, 0xe15f8ad2, 0x6adc6135, 0x6732ef06,
+    0x01aa1ca2, 0xf7ad70db, 0xe409523a, 0xc5be15f9,
+    0xe5b36edc, 0x5e8b26f4, 0x2cf104ff, 0x1da0ca68,
+    0xb319a220, 0xf8ad1ba2, 0xc6134ee6, 0xf30453e5,
+    0x24f3aec6, 0xa11fa020, 0xfa573843, 0x9fcabc6c,
+    0xbb6c3145, 0x9bcc1150, 0x57e2b46f, 0xb7184d3c,
+    0x2ef05a8d, 0xa1ca11fb, 0xda61df61, 0x4f902549,
+    0xbb16f858, 0x3b96cdbc, 0x917a2c9c, 0x4792cf11,
+    0xaa71da0d, 0x1c4be6b4, 0x2b46e85e, 0x84d3b96d,
+    0xc114f903, 0x3cebb170, 0xfa01ff56, 0x73842948,
+    0x6bdc0bfd, 0x6cdbb6c4, 0xa2c9bcc2, 0x6f857e2c,
+    0xfdab7185, 0x0ca6732f, 0xefb01aa2, 0xe0b518f8,
+    0x887d2b9d, 0xf1af7030, 0xc369877e, 0xac712f9b,
+    0x9877d80e, 0x12f9acc7, 0xc66887d3, 0x2ff00554,
+    0x63deb5c4, 0x9acc6689, 0x827f2af2, 0xf702ff01,
+    0x2d463dec, 0xf2af1af8, 0xaa71da0d, 0xb86d30f0,
+};
+
+static const word32* L_mldsa_arm32_small_invntt_zetas_p = L_mldsa_arm32_small_invntt_zetas;
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void mldsa_small_invntt_arm32(sword32* r_p, sword16* a_p)
+#else
+WC_OMIT_FRAME_POINTER void mldsa_small_invntt_arm32(sword32* r, sword16* a)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register sword32* r __asm__ ("r0") = (sword32*)r_p;
+    register sword16* a __asm__ ("r1") = (sword16*)a_p;
+    register word32* L_mldsa_arm32_small_invntt_zetas_p_c __asm__ ("r2") =
+        (word32*)L_mldsa_arm32_small_invntt_zetas_p;
+#else
+    register word32* L_mldsa_arm32_small_invntt_zetas_p_c =
+        (word32*)L_mldsa_arm32_small_invntt_zetas_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "sub	sp, sp, #8\n\t"
+        "mov	r2, %[L_mldsa_arm32_small_invntt_zetas_p]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "mov	r3, #0x1\n\t"
+        "orr	r3, r3, #0x300\n\t"
+#else
+        "mov	r3, #0x301\n\t"
+#endif
+        "lsl	r3, r3, #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "mov	r12, #0x20\n\t"
+        "orr	r12, r12, #0x6000\n\t"
+#else
+        "mov	r12, #0x6020\n\t"
+#endif
+        "str	%[r], [sp, #4]\n\t"
+        /* Lengths 2-8: 8-word blocks */
+        "add	r4, %[a], #0x200\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_invntt_loop_a_%=:\n\t"
+        "ldr	r5, [%[a]]\n\t"
+        "ldr	r6, [%[a], #4]\n\t"
+        "ldr	r7, [%[a], #8]\n\t"
+        "ldr	r8, [%[a], #12]\n\t"
+        "ldr	r9, [%[a], #16]\n\t"
+        "ldr	r10, [%[a], #20]\n\t"
+        "ldr	r11, [%[a], #24]\n\t"
+        "ldr	%[r], [%[a], #28]\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r6\n\t"
+        "sadd16	r5, r5, r6\n\t"
+        "smulwt	r6, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r6, r6, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r7, r8\n\t"
+        "sadd16	r7, r7, r8\n\t"
+        "smulwt	r8, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r8, r8, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r9, r10\n\t"
+        "sadd16	r9, r9, r10\n\t"
+        "smulwt	r10, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r10, r10, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r11, %[r]\n\t"
+        "sadd16	r11, r11, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r7\n\t"
+        "sadd16	r5, r5, r7\n\t"
+        "smulwt	r7, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r7, r7, r3, r12\n\t"
+        "pkhtb	r7, r7, r4, ASR #16\n\t"
+        "ssub16	r4, r6, r8\n\t"
+        "sadd16	r6, r6, r8\n\t"
+        "smulwt	r8, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r8, r8, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r9, r11\n\t"
+        "sadd16	r9, r9, r11\n\t"
+        "smulwt	r11, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r11, r11, r4, ASR #16\n\t"
+        "ssub16	r4, r10, %[r]\n\t"
+        "sadd16	r10, r10, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r9\n\t"
+        "sadd16	r5, r5, r9\n\t"
+        "smulwt	r9, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "pkhtb	r9, r9, r4, ASR #16\n\t"
+        "ssub16	r4, r6, r10\n\t"
+        "sadd16	r6, r6, r10\n\t"
+        "smulwt	r10, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r10, r10, r4, ASR #16\n\t"
+        "ssub16	r4, r7, r11\n\t"
+        "sadd16	r7, r7, r11\n\t"
+        "smulwt	r11, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r11, r11, r4, ASR #16\n\t"
+        "ssub16	r4, r8, %[r]\n\t"
+        "sadd16	r8, r8, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "mov	lr, #0xee\n\t"
+        "orr	lr, lr, #0x3800\n\t"
+#else
+        "mov	lr, #0x38ee\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "orr	lr, lr, #0x550000\n\t"
+#else
+        "movt	lr, #0x55\n\t"
+#endif
+        "smulwb	r4, lr, r5\n\t"
+        "smulwt	r5, lr, r5\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r5, r5, r3, r12\n\t"
+        "pkhtb	r5, r5, r4, ASR #16\n\t"
+        "smulwb	r4, lr, r6\n\t"
+        "smulwt	r6, lr, r6\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r6, r6, r4, ASR #16\n\t"
+        "smulwb	r4, lr, r7\n\t"
+        "smulwt	r7, lr, r7\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r7, r7, r3, r12\n\t"
+        "pkhtb	r7, r7, r4, ASR #16\n\t"
+        "smulwb	r4, lr, r8\n\t"
+        "smulwt	r8, lr, r8\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r8, r8, r4, ASR #16\n\t"
+        "str	r5, [%[a]]\n\t"
+        "str	r6, [%[a], #4]\n\t"
+        "str	r7, [%[a], #8]\n\t"
+        "str	r8, [%[a], #12]\n\t"
+        "str	r9, [%[a], #16]\n\t"
+        "str	r10, [%[a], #20]\n\t"
+        "str	r11, [%[a], #24]\n\t"
+        "str	%[r], [%[a], #28]\n\t"
+        "add	%[a], %[a], #32\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[a], r4\n\t"
+        "bne	L_mldsa_arm32_small_invntt_loop_a_%=\n\t"
+        "sub	%[a], %[a], #0x200\n\t"
+        /* Lengths 16-64: words 64h + i + 8k */
+        "add	r4, %[a], #32\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_invntt_loop_b0_%=:\n\t"
+        "ldr	r5, [%[a]]\n\t"
+        "ldr	r6, [%[a], #32]\n\t"
+        "ldr	r7, [%[a], #64]\n\t"
+        "ldr	r8, [%[a], #96]\n\t"
+        "ldr	r9, [%[a], #128]\n\t"
+        "ldr	r10, [%[a], #160]\n\t"
+        "ldr	r11, [%[a], #192]\n\t"
+        "ldr	%[r], [%[a], #224]\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r6\n\t"
+        "sadd16	r5, r5, r6\n\t"
+        "smulwt	r6, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r6, r6, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r7, r8\n\t"
+        "sadd16	r7, r7, r8\n\t"
+        "smulwt	r8, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r8, r8, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r9, r10\n\t"
+        "sadd16	r9, r9, r10\n\t"
+        "smulwt	r10, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r10, r10, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r11, %[r]\n\t"
+        "sadd16	r11, r11, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r7\n\t"
+        "sadd16	r5, r5, r7\n\t"
+        "smulwt	r7, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r7, r7, r3, r12\n\t"
+        "pkhtb	r7, r7, r4, ASR #16\n\t"
+        "ssub16	r4, r6, r8\n\t"
+        "sadd16	r6, r6, r8\n\t"
+        "smulwt	r8, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r8, r8, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r9, r11\n\t"
+        "sadd16	r9, r9, r11\n\t"
+        "smulwt	r11, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r11, r11, r4, ASR #16\n\t"
+        "ssub16	r4, r10, %[r]\n\t"
+        "sadd16	r10, r10, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r9\n\t"
+        "sadd16	r5, r5, r9\n\t"
+        "smulwt	r9, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "pkhtb	r9, r9, r4, ASR #16\n\t"
+        "ssub16	r4, r6, r10\n\t"
+        "sadd16	r6, r6, r10\n\t"
+        "smulwt	r10, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r10, r10, r4, ASR #16\n\t"
+        "ssub16	r4, r7, r11\n\t"
+        "sadd16	r7, r7, r11\n\t"
+        "smulwt	r11, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r11, r11, r4, ASR #16\n\t"
+        "ssub16	r4, r8, %[r]\n\t"
+        "sadd16	r8, r8, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "str	r5, [%[a]]\n\t"
+        "str	r6, [%[a], #32]\n\t"
+        "str	r7, [%[a], #64]\n\t"
+        "str	r8, [%[a], #96]\n\t"
+        "str	r9, [%[a], #128]\n\t"
+        "str	r10, [%[a], #160]\n\t"
+        "str	r11, [%[a], #192]\n\t"
+        "str	%[r], [%[a], #224]\n\t"
+        "add	%[a], %[a], #4\n\t"
+        "sub	r2, r2, #28\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[a], r4\n\t"
+        "bne	L_mldsa_arm32_small_invntt_loop_b0_%=\n\t"
+        "add	r2, r2, #28\n\t"
+        "add	%[a], %[a], #0xe0\n\t"
+        "add	r4, %[a], #32\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_invntt_loop_b1_%=:\n\t"
+        "ldr	r5, [%[a]]\n\t"
+        "ldr	r6, [%[a], #32]\n\t"
+        "ldr	r7, [%[a], #64]\n\t"
+        "ldr	r8, [%[a], #96]\n\t"
+        "ldr	r9, [%[a], #128]\n\t"
+        "ldr	r10, [%[a], #160]\n\t"
+        "ldr	r11, [%[a], #192]\n\t"
+        "ldr	%[r], [%[a], #224]\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r6\n\t"
+        "sadd16	r5, r5, r6\n\t"
+        "smulwt	r6, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r6, r6, r3, r12\n\t"
+        "pkhtb	r6, r6, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r7, r8\n\t"
+        "sadd16	r7, r7, r8\n\t"
+        "smulwt	r8, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r8, r8, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r9, r10\n\t"
+        "sadd16	r9, r9, r10\n\t"
+        "smulwt	r10, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r10, r10, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r11, %[r]\n\t"
+        "sadd16	r11, r11, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r7\n\t"
+        "sadd16	r5, r5, r7\n\t"
+        "smulwt	r7, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r7, r7, r3, r12\n\t"
+        "pkhtb	r7, r7, r4, ASR #16\n\t"
+        "ssub16	r4, r6, r8\n\t"
+        "sadd16	r6, r6, r8\n\t"
+        "smulwt	r8, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "pkhtb	r8, r8, r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r9, r11\n\t"
+        "sadd16	r9, r9, r11\n\t"
+        "smulwt	r11, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r11, r11, r4, ASR #16\n\t"
+        "ssub16	r4, r10, %[r]\n\t"
+        "sadd16	r10, r10, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "ldr	lr, [r2], #4\n\t"
+        "ssub16	r4, r5, r9\n\t"
+        "sadd16	r5, r5, r9\n\t"
+        "smulwt	r9, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "pkhtb	r9, r9, r4, ASR #16\n\t"
+        "ssub16	r4, r6, r10\n\t"
+        "sadd16	r6, r6, r10\n\t"
+        "smulwt	r10, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "pkhtb	r10, r10, r4, ASR #16\n\t"
+        "ssub16	r4, r7, r11\n\t"
+        "sadd16	r7, r7, r11\n\t"
+        "smulwt	r11, lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	r11, r11, r3, r12\n\t"
+        "pkhtb	r11, r11, r4, ASR #16\n\t"
+        "ssub16	r4, r8, %[r]\n\t"
+        "sadd16	r8, r8, %[r]\n\t"
+        "smulwt	%[r], lr, r4\n\t"
+        "smulwb	r4, lr, r4\n\t"
+        "smlabt	r4, r4, r3, r12\n\t"
+        "smlabt	%[r], %[r], r3, r12\n\t"
+        "pkhtb	%[r], %[r], r4, ASR #16\n\t"
+        "str	r5, [%[a]]\n\t"
+        "str	r6, [%[a], #32]\n\t"
+        "str	r7, [%[a], #64]\n\t"
+        "str	r8, [%[a], #96]\n\t"
+        "str	r9, [%[a], #128]\n\t"
+        "str	r10, [%[a], #160]\n\t"
+        "str	r11, [%[a], #192]\n\t"
+        "str	%[r], [%[a], #224]\n\t"
+        "add	%[a], %[a], #4\n\t"
+        "sub	r2, r2, #28\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[a], r4\n\t"
+        "bne	L_mldsa_arm32_small_invntt_loop_b1_%=\n\t"
+        "add	r2, r2, #28\n\t"
+        "add	%[a], %[a], #0xe0\n\t"
+        "sub	%[a], %[a], #0x200\n\t"
+        /* Length 128 with the scaling, widened to sword32 */
+        "ldr	r5, [r2]\n\t"
+        "ldr	r6, [r2, #4]\n\t"
+        "ldr	r7, [sp, #4]\n\t"
+        "add	r4, %[a], #0x100\n\t"
+        "str	r4, [sp]\n\t"
+        "\n"
+    "L_mldsa_arm32_small_invntt_loop_c_%=:\n\t"
+        "ldr	r9, [%[a], #256]\n\t"
+        "ldr	r8, [%[a]], #4\n\t"
+        "ssub16	r10, r8, r9\n\t"
+        "sadd16	r8, r8, r9\n\t"
+        "smulwb	r9, r5, r8\n\t"
+        "smulwt	r8, r5, r8\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "smlabt	r8, r8, r3, r12\n\t"
+        "asr	r9, r9, #16\n\t"
+        "asr	r8, r8, #16\n\t"
+        "str	r9, [r7]\n\t"
+        "str	r8, [r7, #4]\n\t"
+        "smulwb	r9, r6, r10\n\t"
+        "smulwt	r10, r6, r10\n\t"
+        "smlabt	r9, r9, r3, r12\n\t"
+        "smlabt	r10, r10, r3, r12\n\t"
+        "asr	r9, r9, #16\n\t"
+        "asr	r10, r10, #16\n\t"
+        "str	r9, [r7, #512]\n\t"
+        "str	r10, [r7, #516]\n\t"
+        "add	r7, r7, #8\n\t"
+        "ldr	r4, [sp]\n\t"
+        "cmp	%[a], r4\n\t"
+        "bne	L_mldsa_arm32_small_invntt_loop_c_%=\n\t"
+        "add	sp, sp, #8\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [r] "+r" (r), [a] "+r" (a),
+          [L_mldsa_arm32_small_invntt_zetas_p] "+r" (L_mldsa_arm32_small_invntt_zetas_p_c)
+        :
+#else
+        :
+        : [r] "r" (r), [a] "r" (a),
+          [L_mldsa_arm32_small_invntt_zetas_p] "r" (L_mldsa_arm32_small_invntt_zetas_p_c)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9",
+            "r10", "r11"
+    );
+}
+
+#endif /* WOLFSSL_ARM_ARCH && WOLFSSL_ARM_ARCH >= 6 */
 #endif /* WOLFSSL_ARMASM_NO_NEON */
 #endif /* WOLFSSL_HAVE_MLDSA && !WOLF_CRYPTO_CB_ONLY_MLDSA */
 
