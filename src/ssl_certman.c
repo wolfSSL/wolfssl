@@ -322,10 +322,11 @@ static WC_INLINE int wolfssl_cm_get_certs_der(WOLFSSL_CERT_MANAGER* cm,
         /* Get signer information of CAs in a row. */
         signers = cm->caTable[row];
         /* Count each signer in row that has a DER certificate buffer. A side
-         * limit can't go with a copy, so a limited CA is not given out. */
+         * limit can't go with a copy, so only a CA that its own context
+         * trusts is given out. */
         while ((signers != NULL) && (signers->derCert != NULL) &&
                 (signers->derCert->buffer != NULL)) {
-            if (SIGNER_NO_SIDES(signers) == 0) {
+            if (SIGNER_NO_OWN_SIDE(signers) == 0) {
                 ++numCerts;
             }
             signers = signers->next;
@@ -361,7 +362,7 @@ static WC_INLINE int wolfssl_cm_get_certs_der(WOLFSSL_CERT_MANAGER* cm,
                 (signers->derCert->buffer != NULL) && (i < numCerts)) {
             int ret;
 
-            if (SIGNER_NO_SIDES(signers) != 0) {
+            if (SIGNER_NO_OWN_SIDE(signers) != 0) {
                 signers = signers->next;
                 continue;
             }
@@ -3101,9 +3102,10 @@ Signer* GetCAByName(WOLFSSL_CERT_MANAGER* cm, byte* hash)
     return GetCAByNameSkip(cm, hash, NULL);
 }
 
-/* As GetCAByName() but never returns skip. */
-Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
-    const Signer* skip)
+/* As GetCAByName() but never returns skip, nor a CA system trust limits for
+ * any of the WOLFSSL_CA_* bits in side. */
+static Signer* GetCAByNameEx(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip, byte side)
 {
     Signer* ret = NULL;
     Signer* signers;
@@ -3119,7 +3121,8 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
         signers = cm->caTable[row];
         while (signers && ret == NULL) {
             if (signers != skip && XMEMCMP(hash, signers->subjectNameHash,
-                        SIGNER_DIGEST_SIZE) == 0) {
+                        SIGNER_DIGEST_SIZE) == 0 &&
+                    (SIGNER_NO_SIDES(signers) & side) == 0) {
                 ret = signers;
             }
             signers = signers->next;
@@ -3129,6 +3132,21 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 
     return ret;
 }
+
+/* As GetCAByName() but never returns skip. */
+Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip)
+{
+    return GetCAByNameEx(cm, hash, skip, 0);
+}
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* As GetCAByName() but passes over a CA that the side asking may not use. */
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+{
+    return GetCAByNameEx(cm, hash, NULL, side);
+}
+#endif
 #endif
 
 #ifdef WOLFSSL_TRUST_PEER_CERT

@@ -353,6 +353,23 @@ int main(void)
         failed = 1;
     }
 #endif
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* A same-name CA barred for the side asking is passed over. */
+    XMEMCPY(tail.subjectNameHash, hashHead, SIGNER_DIGEST_SIZE);
+    WOLFSSL_ATOMIC_STORE(head.sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+    if (GetCAByNameSide(cm, hashHead, WOLFSSL_CA_CLIENT_SIDE) != &tail ||
+        GetCAByNameSide(cm, hashHead, WOLFSSL_CA_SERVER_SIDE) != &head ||
+        GetCAByNameSide(cm, hashHead, 0) != &head) {
+        puts("ssl_certman white-box: barred same-name CA returned");
+        failed = 1;
+    }
+    WOLFSSL_ATOMIC_STORE(tail.sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+    if (GetCAByNameSide(cm, hashHead, WOLFSSL_CA_CLIENT_SIDE) != NULL) {
+        puts("ssl_certman white-box: barred same-name CA returned");
+        failed = 1;
+    }
+    g_checks += 4;
+#endif
 
     /* Detach before teardown: both Signers are on this stack frame. */
     cm->caTable[0] = NULL;

@@ -5250,9 +5250,12 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     (byte)WOLFSSL_ATOMIC_LOAD((s)->sysCaNoSides) : 0)
 #define WOLFSSL_CA_SIDE(side)   (byte)(((side) == WOLFSSL_CLIENT_END) ? \
     WOLFSSL_CA_CLIENT_SIDE : WOLFSSL_CA_SERVER_SIDE)
+/* Set when the context that loaded it can't anchor to it. */
+#define SIGNER_NO_OWN_SIDE(s)   (SIGNER_NO_SIDES(s) & WOLFSSL_CA_NO_SIDE)
 #else
 #define SIGNER_NO_SIDES(s)      0
 #define WOLFSSL_CA_SIDE(side)   0
+#define SIGNER_NO_OWN_SIDE(s)   0
 #endif
 
 #ifndef NO_CERTS
@@ -8402,6 +8405,10 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
     #if !defined(NO_SKID) && !defined(GetCAByNameSkip)
         WOLFSSL_LOCAL Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm,
                 byte* hash, const Signer* skip);
+    #endif
+    #if !defined(NO_SKID) && defined(WOLFSSL_SYS_CA_CERTS)
+        WOLFSSL_LOCAL Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm,
+                byte* hash, byte side);
     #endif
 #endif /* !NO_CERTS */
 WOLFSSL_LOCAL int  BuildTlsHandshakeHash(WOLFSSL* ssl, byte* hash,
