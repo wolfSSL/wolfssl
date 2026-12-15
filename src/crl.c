@@ -679,20 +679,17 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         return BUFFER_ERROR;
     }
 
-#ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
-    /* Skip CRL verification in case no CDP in peer cert */
-    if (!extCrlInfo) {
-        return ret;
-    }
-#endif
-
     if (crl != NULL) {
         ret = CheckCertCRLList(crl, issuerHash, serial, serialSz, serialHash,
                 &foundEntry, cm, extraCa);
     }
 
 #ifdef HAVE_CRL_IO
-    if (foundEntry == 0 && crl != NULL) {
+    if (foundEntry == 0 && crl != NULL
+    #ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
+            && extCrlInfo != NULL
+    #endif
+            ) {
         /* perform embedded lookup */
         if (crl->crlIOCb) {
             int cbRet = crl->crlIOCb(crl, (const char*)extCrlInfo,
@@ -725,6 +722,12 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                         serialHash, &foundEntry, cm, extraCa);
             }
         }
+    }
+#endif
+#ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
+    /* No loaded CRL covers the cert and it names no CDP */
+    if ((foundEntry == 0) && (ret == 0) && (extCrlInfo == NULL)) {
+        return ret;
     }
 #endif
     /* A fetch that would block is retried, not a CRL found missing. */

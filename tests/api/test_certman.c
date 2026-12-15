@@ -3289,7 +3289,6 @@ int test_wolfSSL_CertManagerVerify_crl_date_callback(void)
 
 #if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && defined(HAVE_CRL) && \
     !defined(NO_RSA) && defined(WOLFSSL_PEM_TO_DER) && \
-    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
 
@@ -3325,12 +3324,20 @@ static time_t test_cm_crl_checkall_time_cb(time_t* t)
 #endif
 #endif
 
+/* Result when a CA in the chain has no CRL. The test CAs carry no CDP. */
+#ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
+    #define TEST_CM_CRL_CHECKALL_NO_CRL WOLFSSL_SUCCESS
+    #define TEST_CM_CRL_CHECKALL_NO_CRL_CBS 0
+#else
+    #define TEST_CM_CRL_CHECKALL_NO_CRL WC_NO_ERR_TRACE(CRL_MISSING)
+    #define TEST_CM_CRL_CHECKALL_NO_CRL_CBS 1
+#endif
+
 int test_wolfSSL_CertManagerVerify_crl_checkall(void)
 {
     EXPECT_DECLS;
 #if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && defined(HAVE_CRL) && \
     !defined(NO_RSA) && defined(WOLFSSL_PEM_TO_DER) && \
-    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
     const char* rootCert = "./certs/ca-cert.pem";
@@ -3354,7 +3361,7 @@ int test_wolfSSL_CertManagerVerify_crl_checkall(void)
         /* Verify at test_cm_crl_checkall_time_cb()'s time. */
         int late;
         int expected;
-        /* Expect one missing-CRL callback. */
+        /* Expect TEST_CM_CRL_CHECKALL_NO_CRL_CBS missing-CRL callbacks. */
         int countMissing;
     } vec[] = {
         /* The root's CRL revokes the intermediate that issued int2. */
@@ -3368,7 +3375,7 @@ int test_wolfSSL_CertManagerVerify_crl_checkall(void)
           "./certs/crl/crl.pem", 0, 0, 0, WOLFSSL_SUCCESS, 0 },
         /* The root is not checked against its own missing CRL. */
         { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 1, NULL, 0, 0, 0,
-          WC_NO_ERR_TRACE(CRL_MISSING), 1 },
+          TEST_CM_CRL_CHECKALL_NO_CRL, 1 },
         /* Waiving the missing CRL of int2 leaves the revoked issuer. */
         { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 0,
           "./certs/crl/extra-crls/ca-int-cert-revoked.pem", 1, 0, 0,
@@ -3381,13 +3388,13 @@ int test_wolfSSL_CertManagerVerify_crl_checkall(void)
     #endif
         /* The intermediate is the trust anchor and its issuer is not held. */
         { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 0, 1, NULL, 0, 0, 0,
-          WC_NO_ERR_TRACE(CRL_MISSING), 0 },
+          TEST_CM_CRL_CHECKALL_NO_CRL, 0 },
         /* As above, with the walk passing int2 before it reaches int. */
         { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 0, 1, NULL, 0, 2, 0,
-          WC_NO_ERR_TRACE(CRL_MISSING), 0 },
+          TEST_CM_CRL_CHECKALL_NO_CRL, 0 },
         /* The CRLs of int and the root, above int2, are both missing. */
         { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 0, NULL, 0, 2, 0,
-          WC_NO_ERR_TRACE(CRL_MISSING), 0 },
+          TEST_CM_CRL_CHECKALL_NO_CRL, 0 },
     #if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
         /* The revoked intermediate is above its self-issued key renewal.
          * Without SKIDs the renewal is a duplicate name and is not added;
@@ -3457,7 +3464,8 @@ int test_wolfSSL_CertManagerVerify_crl_checkall(void)
             (vec[i].leaf == 2) ? serverIntCert : int2Cert,
             WOLFSSL_FILETYPE_PEM), vec[i].expected);
         if (vec[i].countMissing) {
-            ExpectIntEQ(test_cm_crl_missing_cnt, 1);
+            ExpectIntEQ(test_cm_crl_missing_cnt,
+                TEST_CM_CRL_CHECKALL_NO_CRL_CBS);
         }
     #ifndef NO_ASN_TIME
         wc_SetTimeCb(NULL);
