@@ -122,6 +122,15 @@
     #include <wolfcrypt/src/misc.c>
 #endif
 
+#if FIPS_VERSION3_GE(7,0,0)
+    const unsigned int wolfCrypt_FIPS_mlkem_poly_ro_sanity[2] =
+                                                     { 0x1a2b3c4d, 0x00000025 };
+    int wolfCrypt_FIPS_MLKEM_POLY_sanity(void)
+    {
+        return 0;
+    }
+#endif
+
 #if (defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) && \
      !defined(WOLFSSL_MLKEM_NO_MAKE_KEY)) || \
     (defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM) && \

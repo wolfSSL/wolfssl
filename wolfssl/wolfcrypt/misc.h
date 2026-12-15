@@ -85,6 +85,9 @@ WOLFSSL_LOCAL
 int ConstantCompare(const byte* a, const byte* b, int length);
 
 WOLFSSL_LOCAL
+int CheckSigCtxLen(word32 ctxLen);
+
+WOLFSSL_LOCAL
 word32 ctHide32(word32 v);
 
 WOLFSSL_LOCAL

@@ -1105,6 +1105,10 @@ int test_wc_SshKdfStringK(void)
     !defined(FIPS_NO_WRAPPERS)
     /* The hybrid KEX's K = HASH(K_PQ || K_CL) is not an approved combiner. */
     const int stringRet = WC_FIPS_NOT_APPROVED;
+#elif FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
+    /* Without the indicator the wrapper refuses the non-approved string
+     * form outright. */
+    const int stringRet = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 #else
     const int stringRet = 0;
 #endif
@@ -1117,7 +1121,10 @@ int test_wc_SshKdfStringK(void)
             ExpectIntEQ(wc_SSH_KDF_ex(vectors[i].hashId, 'A', key, lengths[j],
                 k, sizeof(k), WC_SSH_KDF_K_STRING, h, sizeof(h), sessionId,
                 sizeof(sessionId)), stringRet);
-            ExpectBufEQ(key, vectors[i].expected, lengths[j]);
+            /* A refusal leaves the key buffer unwritten. */
+            if (stringRet >= 0) {
+                ExpectBufEQ(key, vectors[i].expected, lengths[j]);
+            }
         }
         /* The mpint form is exactly wc_SSH_KDF(). */
         ExpectIntEQ(wc_SSH_KDF_ex(vectors[i].hashId, 'A', key, sizeof(key),
@@ -1236,12 +1243,18 @@ int test_wc_Tls13_HybridSharedSecret(void)
     /* X25519MLKEM768: ML-KEM (32) then X25519 (32), exact fit */
     XMEMCPY(ss, ec, 32);
     ssSz = 32;
+#ifdef WC_X25519_HYBRID_ONLY
+    /* Only the join that computes X25519 itself takes X25519MLKEM768. */
+    ExpectIntEQ(wc_Tls13_HybridSharedSecret(WOLFSSL_X25519MLKEM768, 1, ss,
+        64, &ssSz, kem, sizeof(kem)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#else
     ExpectIntEQ(wc_Tls13_HybridSharedSecret(WOLFSSL_X25519MLKEM768, 1, ss,
         64, &ssSz, kem, sizeof(kem)), 0);
     ExpectIntEQ(ssSz, 64);
     XMEMCPY(want, kem, sizeof(kem));
     XMEMCPY(want + 32, ec, 32);
     ExpectBufEQ(ss, want, 64);
+#endif
 
     /* Bad arguments and a result that does not fit. */
     ssSz = 32;

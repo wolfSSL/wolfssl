@@ -636,11 +636,10 @@
 /*------------------------------------------------------------*/
 #if (defined(WOLFSSL_FIPS_READY) || defined(WOLFSSL_FIPS_DEV)) && \
     !defined(HAVE_FIPS_VERSION)
-    #define HAVE_FIPS_VERSION_MAJOR 7 /* always one more than major version */
-                                      /* of most recent FIPS submission */
+    #define HAVE_FIPS_VERSION_MAJOR 7
     #define HAVE_FIPS_VERSION HAVE_FIPS_VERSION_MAJOR
-    #define HAVE_FIPS_VERSION_MINOR 0 /* always 0 */
-    #define HAVE_FIPS_VERSION_PATCH 0 /* always 0 */
+    #define HAVE_FIPS_VERSION_MINOR 1
+    #define HAVE_FIPS_VERSION_PATCH 0
 #endif
 
 #define WOLFSSL_MAKE_FIPS_VERSION3(major, minor, patch) \
@@ -700,19 +699,19 @@
 #define FIPS_VERSION3_NE(major,minor,patch) \
     (WOLFSSL_FIPS_VERSION_CODE != WOLFSSL_MAKE_FIPS_VERSION3(major,minor,patch))
 
-/* FIPS bundle builds (v5/v6 and selftest) overlay the frozen module
+/* FIPS bundle builds (v5/v6/v7.0 and selftest) overlay the frozen module
  * files: their aes.h predates the aligned Aes allocator, so the
  * WC_ALLOC_AES/WC_FREE_AES/WC_ALLOC_XTS/WC_FREE_XTS macros from the
  * non-frozen aes.h are missing there, and likewise the frozen cmac.h has no
  * WC_ALLOC_CMAC/WC_FREE_CMAC. Provide the plain-allocator
- * fallback for those builds only; the v7 boundary matches master and
+ * fallback for those builds only; the v7.1 boundary matches master and
  * non-FIPS builds take the real definitions from aes.h, so there is no
  * redefinition. The WC_ALIGNED_ALLOC marker is deliberately not defined:
  * it means the aligned allocator exists, which is false here, so cmac.h
  * takes its plain fallback. Macro bodies resolve Aes/XtsAes/XMALLOC/
  * DYNAMIC_TYPE_AES/Cmac/DYNAMIC_TYPE_CMAC at expansion time, so no forward declarations are
  * needed here. */
-#if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) && !FIPS_VERSION3_GE(7,0,0)
+#if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) && !FIPS_VERSION3_GE(7,1,0)
 #define WC_ALLOC_AES(heap) \
     ((Aes*)XMALLOC(sizeof(Aes), (heap), DYNAMIC_TYPE_AES))
 #define WC_FREE_AES(aes, heap) \
@@ -725,6 +724,36 @@
     ((Cmac*)XMALLOC(sizeof(Cmac), (heap), DYNAMIC_TYPE_CMAC))
 #define WC_FREE_CMAC(cmac, heap) \
     do {XFREE((cmac), (heap), DYNAMIC_TYPE_CMAC);} while (0)
+#endif
+
+/* dh.c is in-boundary except in the FIPS v7.0.0 module. */
+#if defined(_WC_BUILDING_DH_C) && defined(HAVE_FIPS) && \
+    (FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(7,1,0)) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define FIPS_NO_WRAPPERS
+#endif
+
+/* SSP taint tracking: indicate that key objects carry a fipsTainted member with
+ * provenance/exposure bits (types.h, WC_FIPS_TAINT_*).  The service layer
+ * attests actual use with WC_HAVE_FIPS_TAINT (fips.h); v7.1+ fips.h requires
+ * WC_FIPS_HAVE_TAINT_TRACKING (else #error), so WC_FIPS_NO_TAINT_TRACKING never
+ * reaches a module build. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
+    !defined(WC_FIPS_HAVE_TAINT_TRACKING) && !defined(WC_FIPS_NO_TAINT_TRACKING)
+    #define WC_FIPS_HAVE_TAINT_TRACKING
+#endif
+
+/* FIPS <v7.1 excludes RNG extras. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && \
+    (defined(WC_RNG_EXTRAS) || \
+     defined(WC_RNG_WANT_LOCK) ||  \
+     defined(WC_RNG_WANT_RBGC) || \
+     defined(WC_RNG_WANT_NEXT_SEED) || \
+     defined(WC_RNG_WANT_POOL) || \
+     defined(WC_RNG_WANT_FREE_HOOK) || \
+     defined(WC_RNG_WANT_BANKREF_SUPPORT) || \
+     defined(WC_RNG_WANT_DEBUG_STATS))
+    #error FIPS v7.0 excludes RNG extras.
 #endif
 
 #if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) &&   \
@@ -764,8 +793,10 @@
             #define RNG WC_RNG
         #endif
     #endif
-    /* blinding adds API not available yet in FIPS mode */
-    #undef WC_RSA_BLINDING
+    /* FIPS before v7 has no wc_RsaSetRNG() service, so no RSA blinding. */
+    #if FIPS_VERSION3_LT(7,0,0)
+        #undef WC_RSA_BLINDING
+    #endif
 #endif
 
 /* old FIPS has only AES_BLOCK_SIZE. */
@@ -3786,7 +3817,9 @@
 /* Determine when mp_prime_gen is required. */
 #if (defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
     !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || !defined(NO_DH) || \
-    (!defined(NO_RSA) && defined(WOLFSSL_KEY_GEN))
+    (!defined(NO_RSA) && defined(WOLFSSL_KEY_GEN)) || \
+    (defined(HAVE_ECC) && defined(WOLFSSL_CUSTOM_CURVES) && \
+     defined(HAVE_COMP_KEY))
     #define WOLFSSL_SP_PRIME_GEN
 #endif
 
@@ -4240,6 +4273,24 @@
     #define WOLFSSL_FIPS_EXPORT_LOCAL_APIS
 #endif
 
+/* FIPS v7 module functions that are not module services: hidden from
+ * applications unless WOLFSSL_FIPS_EXPORT_LOCAL_APIS. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    !defined(WOLFSSL_FIPS_EXPORT_LOCAL_APIS)
+    #define WC_FIPS_V7_HIDDEN_APIS
+    #define WC_FIPS_V7_LOCAL          WOLFSSL_LOCAL
+    #define WC_FIPS_V7_LOCAL_TEST_VIS WOLFSSL_LOCAL
+#else
+    #define WC_FIPS_V7_LOCAL          WOLFSSL_API
+    #define WC_FIPS_V7_LOCAL_TEST_VIS WOLFSSL_TEST_VIS
+#endif
+
+/* FIPS v7: a hash state remembers its variant and refuses another one. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    #undef  WC_HASH_CHECK_VARIANT
+    #define WC_HASH_CHECK_VARIANT
+#endif
+
 /* Default AES minimum auth tag sz, allow user to override */
 #ifndef WOLFSSL_MIN_AUTH_TAG_SZ
     #define WOLFSSL_MIN_AUTH_TAG_SZ 12
@@ -4276,12 +4327,17 @@
     #endif
 #endif
 
-#if defined(HAVE_FIPS) && defined(HAVE_AESGCM) && FIPS_VERSION3_LT(7,0,0) && \
-    defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED) && \
+#if defined(HAVE_FIPS) && \
+    (FIPS_VERSION3_LT(7,1,0) || !defined(WC_FIPS_HAVE_TAINT_TRACKING)) && \
+    defined(HAVE_AESGCM) && defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED) && \
     !defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
-    /* FIPS < v7 does not implement wc_AesGcmEncrypt() as a supported API, so it
-     * must be remapped to FIPS-supported APIs as arranged in wc_compat.h.
-     */
+    /* Below v7.0 the module does not implement wc_AesGcmEncrypt() as a
+     * supported service (wc_compat.h remaps it to equivalent supported
+     * services), and the v7.0.0 module refuses the one-shot external-IV form
+     * outright.  From v7.1.0 the service layer implements it under this knob,
+     * with the key's taint mark and the short-IV admissions carrying the
+     * indication (SP 800-38D sec 8, IG C.H): the external-IV posture is then
+     * the same as wc_AesGcmSetExtIV() + wc_AesGcmEncrypt_ex(). */
     #error WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED is forbidden for selected FIPS version.
 #endif
 
@@ -4946,7 +5002,9 @@
         #define WC_VERBOSE_RNG_BANK
     #endif
 
-    #if defined(WOLFSSL_KERNEL_VERBOSE_DEBUG) && \
+    #if (defined(WC_VERBOSE_RNG) || defined(WOLFSSL_KERNEL_VERBOSE_DEBUG)) && \
+        (defined(WC_RNG_EXTRAS) || defined(WC_RNG_WANT_LOCK)) && \
+        !defined(WC_RNG_NO_LOCK) && \
         !defined(WC_RNG_NO_DEBUG_STATS) && !defined(WC_RNG_WANT_DEBUG_STATS)
         #define WC_RNG_WANT_DEBUG_STATS
     #endif
@@ -5785,10 +5843,19 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #error "Neither PQ/T hybrid combinations nor ML-KEM as standalone TLS key " \
     "exchange are enabled"
 #endif
-/* FIPS v7 allows only the draft-ietf-tls-ecdhe-mlkem hybrid groups. */
+/* FIPS v7 allows only the RFC 10024 hybrid groups. */
 #if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
     defined(WOLFSSL_EXTRA_PQC_HYBRIDS)
     #error "WOLFSSL_EXTRA_PQC_HYBRIDS is not available in FIPS v7 builds"
+#endif
+/* FIPS v7 refuses TLS 1.2 without the extended master secret: FIPS 140-3
+ * IG D.Q, RFC 7627 sec 5.2. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12)
+    #ifndef HAVE_EXTENDED_MASTER
+        #error "FIPS v7 TLS 1.2 needs HAVE_EXTENDED_MASTER"
+    #endif
+    #define WOLFSSL_EMS_ALWAYS_REQUIRED
 #endif
 
 /* SRTP requires DTLS */
@@ -5829,6 +5896,10 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #if defined(WOLFSSL_HAVE_XMSS) || defined(WOLFSSL_HAVE_LMS) || \
     defined(WOLFSSL_HAVE_SLHDSA)
     #undef  WOLFSSL_NO_INT_ENCODE
+    #undef  WOLFSSL_NO_INT_DECODE
+#endif
+/* wc_AesGcmSetIV() seeds its invocation count with ato32(). */
+#if defined(HAVE_AESGCM) && !defined(NO_AES) && !defined(WC_NO_RNG)
     #undef  WOLFSSL_NO_INT_DECODE
 #endif
 
@@ -6229,6 +6300,28 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #endif
 #if defined(WOLFSSL_WOLFSSH) && defined(NO_HMAC)
     #error "WOLFSSH (WOLFSSL_WOLFSSH) requires HMAC"
+#endif
+
+/* API-capability markers consumed by the FIPS wrapper header.  fips.h
+ * is parsed at its first inclusion (hmac.h, or kdf.h's own top),
+ * before kdf.h declares these APIs, so a marker defined beside the
+ * declaration comes too late for fips.h's wrapper declarations and
+ * name remaps -- the markers live here, where every inclusion order
+ * sees them first. */
+/* A FIPS build takes kdf.[ch] from the boundary frozen for its version
+ * (fips-check.sh pins them per tag) while settings.h is always current,
+ * so each marker also needs the version floor of the first boundary
+ * that carries its API: without it, a v5/v6 build would set the marker
+ * against a frozen kdf.h that lacks the declaration. */
+#if defined(WOLFSSL_WOLFSSH) && !defined(NO_KDF) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Set when wc_SSH_KDF_ex() is available (kdf.h). */
+    #define WOLFSSL_HAVE_SSH_KDF_EX
+#endif
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(NO_KDF) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Set when wc_Tls13_HybridSharedSecret() is available (kdf.h). */
+    #define WOLFSSL_HAVE_TLS13_HYBRID_SECRET
 #endif
 
 /* Conflicting Feature Rules */
@@ -6670,9 +6763,9 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #endif
 
 #if defined(WC_C_DYNAMIC_FALLBACK) && defined(HAVE_FIPS) && \
-    FIPS_VERSION3_GE(7,0,0) && !defined(WOLFSSL_FIPS_DEV) && \
-    !defined(WOLFSSL_FIPS_DEV_NO_POST)
-    #error WC_C_DYNAMIC_FALLBACK needs --enable-fips=dev or dev-no-post
+    FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(WOLFSSL_FIPS_DEV) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    #error WC_C_DYNAMIC_FALLBACK is not supported in FIPS v7.0.
 #endif
 
 /* SP 800-38A sec 5.2: CBC input must be a whole number of blocks. */
@@ -6687,6 +6780,17 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #error FIPS v7 needs WOLFSSL_LMS_VERIFY_ONLY and WOLFSSL_XMSS_VERIFY_ONLY
 #endif
 
+/* X25519 is approved only inside an ML-KEM hybrid the module joins, so its
+ * standalone shared secret is refused (IG D.S Scenario 2). */
+#if FIPS_VERSION3_GE(7,0,0) && defined(HAVE_CURVE25519)
+    #define WC_X25519_HYBRID_ONLY
+#endif
+
+/* Kyber round 3 is not FIPS 203 ML-KEM: configure refuses it for v7 too. */
+#if FIPS_VERSION3_GE(7,0,0) && defined(WOLFSSL_MLKEM_KYBER)
+    #error FIPS v7 does not include Kyber (WOLFSSL_MLKEM_KYBER), use ML-KEM
+#endif
+
 /* The SP 800-56C one-step KDF is outside the FIPS v7 module boundary. */
 #if FIPS_VERSION3_GE(7,0,0) && defined(WC_KDF_NIST_SP_800_56C)
     #error FIPS v7 does not include WC_KDF_NIST_SP_800_56C
@@ -6699,6 +6803,24 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #undef HAVE_DH
 #elif !defined(HAVE_DH)
     #define HAVE_DH
+#endif
+
+#if FIPS_VERSION3_GE(7,1,0) && !defined(WC_FIPS_NO_PARALLEL_PRE_OP_CHECKS) && \
+    defined(WOLFSSL_KERNEL_MODE_DEFAULTS) && \
+    !defined(WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS)
+    #define WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && \
+    defined(WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS)
+    #error WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS is not supported in FIPS <v7.1.
+#endif
+
+#if FIPS_VERSION3_GE(7,1,0) && !defined(WC_FIPS_NO_PARALLEL_INTEGRITY_RECHECK) && \
+    defined(WOLFSSL_KERNEL_MODE_DEFAULTS) && \
+    !defined(WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK)
+    #define WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && \
+    defined(WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK)
+    #error WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK is not supported in FIPS <v7.1.
 #endif
 
 /* AES-GCM GHASH implementation. Decided here, not in aes.h, because the PPC,
@@ -6781,6 +6903,15 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #else
         #define GCM_INT_MUL
     #endif
+#endif
+
+/* One generated GCM IV per key (SP 800-38D 8.2, 8.3). Ports with their own
+ * wc_AesGcmSetKey() never release the lock, so software GCM only. */
+#if defined(HAVE_AESGCM) && !defined(NO_AES) && !defined(WC_NO_RNG) && \
+    !defined(WOLFSSL_AFALG) && !defined(WOLFSSL_KCAPI_AES) && \
+    !defined(WOLFSSL_DEVCRYPTO_AES) && !defined(WOLFSSL_TI_CRYPT) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && !defined(HAVE_SELFTEST)
+    #define WC_AESGCM_IV_LOCK
 #endif
 
 #ifdef __cplusplus

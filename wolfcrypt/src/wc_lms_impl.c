@@ -64,6 +64,15 @@
     #include <wolfcrypt/src/misc.c>
 #endif
 
+#if FIPS_VERSION3_GE(7,0,0)
+    const unsigned int wolfCrypt_FIPS_lms_impl_ro_sanity[2] =
+                                                     { 0x1a2b3c4d, 0x00000026 };
+    int wolfCrypt_FIPS_LMS_IMPL_sanity(void)
+    {
+        return 0;
+    }
+#endif
+
 #if defined(USE_INTEL_SPEEDUP)
 /* CPU features this implementation may use.  Filled in by wc_lms_init(),
  * which wc_LmsKey_Init() calls, so anything below can read it without
@@ -4279,6 +4288,7 @@ static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
     const byte* sig_q = sig;
     byte tc[LMS_MAX_NODE_LEN];
     byte* kc = tc;
+    word32 q;
     /* Bytes read from sig: q || lmots_type || C || y[p] || lms_type ||
      * path[height]. Refuse a shorter sig here. */
     const word32 lms_sig_required =
@@ -4286,6 +4296,14 @@ static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
 
     if (sigSz < lms_sig_required) {
         return BUFFER_E;
+    }
+
+    /* Algorithm 6a. Step 2.a. */
+    ato32(sig_q, &q);
+    /* RFC 8554 Section 5.4.2, Algorithm 6a step 2.j: q must be a valid leaf
+     * index.  height is at most 25, so the shift cannot overflow. */
+    if (q >= ((word32)1 << params->height)) {
+        return SIG_VERIFY_E;
     }
 
     /* Algorithm 6. Step 3. */
@@ -4336,10 +4354,6 @@ static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
         /* Algorithm 6a. Step 2.j. */
         const byte* sig_path = sig + LMS_Q_LEN + LMS_TYPE_LEN +
             params->hash_len + params->p * params->hash_len + LMS_TYPE_LEN;
-        word32 q;
-
-        /* Algorithm 6a. Step 2.a. */
-        ato32(sig_q, &q);
 
         /* Algorithm 6a. Steps 4-5. */
         ret = wc_lms_compute_root(state, q, kc, sig_path, tc);

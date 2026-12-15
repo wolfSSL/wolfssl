@@ -902,6 +902,8 @@ struct LmsKey {
 #if FIPS_VERSION3_GE(7,0,0)
     extern const unsigned int wolfCrypt_FIPS_lms_ro_sanity[2];
     WOLFSSL_LOCAL int wolfCrypt_FIPS_LMS_sanity(void);
+    extern const unsigned int wolfCrypt_FIPS_lms_impl_ro_sanity[2];
+    WOLFSSL_LOCAL int wolfCrypt_FIPS_LMS_IMPL_sanity(void);
 #endif
 
 WOLFSSL_API int  wc_LmsKey_Init(LmsKey* key, void* heap, int devId);
@@ -968,7 +970,7 @@ int wc_hss_reload_key(LmsState* state, const byte* priv_raw,
 int wc_hss_sign(LmsState* state, byte* priv_raw, HssPrivKey* priv_key,
     byte* priv_data, const byte* msg, word32 msgSz, byte* sig);
 int wc_hss_sigsleft(const LmsParams* params, const byte* priv_raw);
-WOLFSSL_API
+WC_FIPS_V7_LOCAL
 int wc_hss_verify(LmsState* state, const byte* pub, const byte* msg,
     word32 msgSz, const byte* sig, word32 sigSz);
 #endif /* !WOLF_CRYPTO_CB_ONLY_LMS */

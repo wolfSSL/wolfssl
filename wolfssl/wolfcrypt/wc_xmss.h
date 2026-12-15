@@ -591,6 +591,8 @@ typedef struct XmssState {
 #if FIPS_VERSION3_GE(7,0,0)
     extern const unsigned int wolfCrypt_FIPS_xmss_ro_sanity[2];
     WOLFSSL_LOCAL int wolfCrypt_FIPS_XMSS_sanity(void);
+    extern const unsigned int wolfCrypt_FIPS_xmss_impl_ro_sanity[2];
+    WOLFSSL_LOCAL int wolfCrypt_FIPS_XMSS_IMPL_sanity(void);
 #endif
 
 WOLFSSL_API int  wc_XmssKey_Init(XmssKey* key, void* heap, int devId);

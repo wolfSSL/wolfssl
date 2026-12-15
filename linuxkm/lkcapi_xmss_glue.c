@@ -67,8 +67,15 @@
  */
 
 #if defined(WOLFSSL_HAVE_XMSS)
-    #if defined(LINUXKM_LKCAPI_REGISTER_ALL) &&       \
+    /* Under the FIPS v7 approved-mode gates, XMSS verification is a
+     * non-approved service (IG C.N Additional Comment 5), so every
+     * runtime verify would be refused; per the doctrine in
+     * lkcapi_glue.c, refused services are not registered by default.
+     * An explicit LINUXKM_LKCAPI_REGISTER_XMSS is still honored, with
+     * the runtime refusal surfaced as -EOPNOTSUPP. */
+    #if defined(LINUXKM_LKCAPI_REGISTER_ALL) &&        \
         !defined(LINUXKM_LKCAPI_DONT_REGISTER_XMSS) && \
+        !defined(LKCAPI_FIPS_APPROVED_MODE_GATES) &&   \
         !defined(LINUXKM_LKCAPI_REGISTER_XMSS)
         #define LINUXKM_LKCAPI_REGISTER_XMSS
     #endif
@@ -334,7 +341,7 @@ static int km_xmss_set_pub(struct xmss_tfm_type *tfm, const void *key,
                ctx->is_xmssmt ? WOLFKM_XMSSMT_DRIVER : WOLFKM_XMSS_DRIVER,
                err);
         #endif
-        return -EINVAL;
+        return lkcapi_wc_errno(err, -EINVAL);
     }
 
     ctx->pub_set = 1;
@@ -409,6 +416,7 @@ static unsigned int km_xmss_max_size(struct crypto_akcipher *tfm)
  * verification failure, per the in-tree ML-DSA convention), or
  * -EINVAL. */
 static int km_xmss_verify_common(struct km_xmss_ctx *ctx,
+                                struct crypto_tfm *base_tfm,
                                 const byte *sig, word32 sig_len,
                                 const byte *msg, word32 msg_len)
 {
@@ -444,13 +452,28 @@ static int km_xmss_verify_common(struct km_xmss_ctx *ctx,
 
     err = wc_XmssKey_Verify(ctx->key, sig, sig_len, msg, (int)msg_len);
 
+    /* FIPS v7: XMSS / XMSS^MT verification is a non-approved service
+     * (FIPS 140-3 IG C.N Additional Comment 5 -- no CAVP test or vendor
+     * affirmation), so a valid signature arrives as the
+     * WC_FIPS_NOT_APPROVED indicator.  Inside the sanctioned self-test
+     * contexts (the crypto manager's larval test window, or this
+     * driver's own KATs in the registration claim) the indicator is
+     * absorbed; a runtime caller gets the honest FIPS_UNAPPROVED_E
+     * refusal (the LKCAPI calling contract has no ride for the
+     * indicator). */
+    LKCAPI_ABSORB_INDICATOR_TFM(err, base_tfm);
+
     if (err) {
         #ifdef WOLFKM_DEBUG_XMSS
         pr_err("error: %s: xmss verify returned: %d\n",
                ctx->is_xmssmt ? WOLFKM_XMSSMT_DRIVER : WOLFKM_XMSS_DRIVER,
                err);
         #endif
-        return -EBADMSG;
+        /* A refused non-approved service must not be mistakable for a
+         * forged signature. */
+        if (err == WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E))
+            return -EOPNOTSUPP;
+        return lkcapi_wc_errno(err, -EBADMSG);
     }
     return 0;
 }
@@ -482,8 +505,9 @@ static int km_xmss_verify(struct crypto_sig *tfm,
     if ((src == NULL) || ((digest == NULL) && (dlen != 0)))
         return -EINVAL;
 
-    err = km_xmss_verify_common(ctx, (const byte *)src, (word32)slen,
-                               (const byte *)digest, (word32)dlen);
+    err = km_xmss_verify_common(ctx, &tfm->base, (const byte *)src,
+                               (word32)slen, (const byte *)digest,
+                               (word32)dlen);
 
     #ifdef WOLFKM_DEBUG_XMSS
     pr_info("info: exiting km_xmss_verify dlen %d, slen %d, err %d\n",
@@ -564,7 +588,8 @@ static int km_xmss_verify(struct akcipher_request *req)
 
     scatterwalk_map_and_copy(sig, req->src, 0, sig_len + msg_len, 0);
 
-    err = km_xmss_verify_common(ctx, sig, sig_len, msg, msg_len);
+    err = km_xmss_verify_common(ctx, &tfm->base, sig, sig_len, msg,
+                                msg_len);
 
     free(sig);
 

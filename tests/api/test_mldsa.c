@@ -4893,6 +4893,27 @@ int test_mldsa_make_key_from_seed(void)
         0xF0, 0xC6, 0xF6, 0xAB, 0xDD, 0x2D, 0xBB, 0x29,
         0x85, 0xFE, 0x26, 0x74, 0x82, 0x85, 0x8A, 0x1E
     };
+    /* s2[4] of this seed needs a third SHAKE256 block: FIPS 204 Alg 31, 33.
+     * Expected bytes are its BitPack encoding, Alg 17 and 24. */
+    static const byte seed_65_refill[32] = { 0x4F, 0x27 };
+    static const byte s2_4_65_refill[] = {
+        0x16, 0x13, 0x82, 0x83, 0x61, 0x52, 0x03, 0x61,
+        0x62, 0x73, 0x58, 0x75, 0x53, 0x75, 0x50, 0x16,
+        0x35, 0x07, 0x46, 0x40, 0x74, 0x88, 0x85, 0x24,
+        0x12, 0x82, 0x87, 0x42, 0x47, 0x27, 0x13, 0x41,
+        0x43, 0x33, 0x61, 0x37, 0x58, 0x11, 0x32, 0x65,
+        0x28, 0x17, 0x07, 0x24, 0x60, 0x02, 0x22, 0x05,
+        0x85, 0x15, 0x43, 0x71, 0x45, 0x46, 0x58, 0x57,
+        0x12, 0x25, 0x35, 0x50, 0x03, 0x47, 0x88, 0x44,
+        0x32, 0x67, 0x13, 0x22, 0x03, 0x53, 0x02, 0x24,
+        0x72, 0x55, 0x43, 0x83, 0x45, 0x85, 0x87, 0x57,
+        0x05, 0x62, 0x30, 0x60, 0x24, 0x78, 0x18, 0x16,
+        0x28, 0x50, 0x50, 0x38, 0x88, 0x42, 0x65, 0x13,
+        0x42, 0x48, 0x02, 0x82, 0x03, 0x37, 0x88, 0x15,
+        0x18, 0x33, 0x85, 0x65, 0x35, 0x16, 0x22, 0x76,
+        0x34, 0x66, 0x08, 0x18, 0x56, 0x82, 0x58, 0x75,
+        0x50, 0x76, 0x44, 0x74, 0x48, 0x63, 0x16, 0x67
+    };
 #endif /* WOLFSSL_NO_ML_DSA_65 */
 #ifndef WOLFSSL_NO_ML_DSA_87
     static const byte seed_87[] = {
@@ -8058,36 +8079,47 @@ int test_mldsa_make_key_from_seed(void)
         ExpectIntEQ(wc_MlDsaKey_Init(key, NULL, INVALID_DEVID), 0);
 #ifndef WOLFSSL_NO_ML_DSA_44
         ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_44), 0);
-        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_44), SEED_OK);
+        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_44),
+            WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(XMEMCMP(key->p, pk_44, sizeof(pk_44)), 0);
         ExpectIntEQ(XMEMCMP(key->k, sk_44, sizeof(sk_44)), 0);
 #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
         ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_44_DRAFT), 0);
-        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_44_draft), SEED_OK);
+        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_44_draft),
+            WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(XMEMCMP(key->p, pk_44_draft, sizeof(pk_44_draft)), 0);
         ExpectIntEQ(XMEMCMP(key->k, sk_44_draft, sizeof(sk_44_draft)), 0);
 #endif
 #endif
 #ifndef WOLFSSL_NO_ML_DSA_65
         ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_65), 0);
-        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_65), SEED_OK);
+        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_65),
+            WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(XMEMCMP(key->p, pk_65, sizeof(pk_65)), 0);
         ExpectIntEQ(XMEMCMP(key->k, sk_65, sizeof(sk_65)), 0);
+        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_65_refill),
+            WC_FIPS_SEEDED_BUT_OK);
+        /* rho, K, tr, then five 128-byte s1 and four s2 polys: Alg 24. */
+        ExpectIntEQ(XMEMCMP(key->k + 32 + 32 + 64 + (5 + 4) * 128,
+            s2_4_65_refill, sizeof(s2_4_65_refill)), 0);
 #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
         ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_65_DRAFT), 0);
-        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_65_draft), SEED_OK);
+        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_65_draft),
+            WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(XMEMCMP(key->p, pk_65_draft, sizeof(pk_65_draft)), 0);
         ExpectIntEQ(XMEMCMP(key->k, sk_65_draft, sizeof(sk_65_draft)), 0);
 #endif
 #endif
 #ifndef WOLFSSL_NO_ML_DSA_87
         ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_87), 0);
-        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_87), SEED_OK);
+        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_87),
+            WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(XMEMCMP(key->p, pk_87, sizeof(pk_87)), 0);
         ExpectIntEQ(XMEMCMP(key->k, sk_87, sizeof(sk_87)), 0);
 #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
         ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_87_DRAFT), 0);
-        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_87_draft), SEED_OK);
+        ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed_87_draft),
+            WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(XMEMCMP(key->p, pk_87_draft, sizeof(pk_87_draft)), 0);
         ExpectIntEQ(XMEMCMP(key->k, sk_87_draft, sizeof(sk_87_draft)), 0);
 #endif
@@ -15151,7 +15183,7 @@ int test_mldsa_sig_kats(void)
         0);
     sigLen = PARAMS_ML_DSA_44_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignWithSeed(key, sig, &sigLen, msg_44, (word32)sizeof(msg_44), rnd_44),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, PARAMS_ML_DSA_44_SIG_SIZE);
     ExpectIntEQ(XMEMCMP(sig, sig_44, sizeof(sig_44)), 0);
 #endif
@@ -15161,7 +15193,7 @@ int test_mldsa_sig_kats(void)
         0);
     sigLen = PARAMS_ML_DSA_65_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignWithSeed(key, sig, &sigLen, msg_65, (word32)sizeof(msg_65), rnd_65),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, PARAMS_ML_DSA_65_SIG_SIZE);
     ExpectIntEQ(XMEMCMP(sig, sig_65, sizeof(sig_65)), 0);
 #endif
@@ -15171,7 +15203,7 @@ int test_mldsa_sig_kats(void)
         0);
     sigLen = PARAMS_ML_DSA_87_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignWithSeed(key, sig, &sigLen, msg_87, (word32)sizeof(msg_87), rnd_87),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, PARAMS_ML_DSA_87_SIG_SIZE);
     ExpectIntEQ(XMEMCMP(sig, sig_87, sizeof(sig_87)), 0);
 #endif
@@ -19350,7 +19382,7 @@ int test_mldsa_sign_ctx_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_44, (word32)sizeof(sk_44)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen, msg_44, (word32)sizeof(msg_44), rnd_44),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_44_ctx0));
     ExpectIntEQ(XMEMCMP(sig, sig_44_ctx0, sizeof(sig_44_ctx0)), 0);
     wc_MlDsaKey_Free(key);
@@ -19361,7 +19393,7 @@ int test_mldsa_sign_ctx_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_44, (word32)sizeof(sk_44)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignCtxWithSeed(key, ctx_44, (byte)sizeof(ctx_44), sig, &sigLen, msg_44, (word32)sizeof(msg_44), rnd_44),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_44_ctx33));
     ExpectIntEQ(XMEMCMP(sig, sig_44_ctx33, sizeof(sig_44_ctx33)), 0);
     wc_MlDsaKey_Free(key);
@@ -19374,7 +19406,7 @@ int test_mldsa_sign_ctx_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_65, (word32)sizeof(sk_65)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen, msg_65, (word32)sizeof(msg_65), rnd_65),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_65_ctx0));
     ExpectIntEQ(XMEMCMP(sig, sig_65_ctx0, sizeof(sig_65_ctx0)), 0);
     wc_MlDsaKey_Free(key);
@@ -19385,7 +19417,7 @@ int test_mldsa_sign_ctx_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_65, (word32)sizeof(sk_65)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignCtxWithSeed(key, ctx_65, (byte)sizeof(ctx_65), sig, &sigLen, msg_65, (word32)sizeof(msg_65), rnd_65),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_65_ctx33));
     ExpectIntEQ(XMEMCMP(sig, sig_65_ctx33, sizeof(sig_65_ctx33)), 0);
     wc_MlDsaKey_Free(key);
@@ -19398,7 +19430,7 @@ int test_mldsa_sign_ctx_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_87, (word32)sizeof(sk_87)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen, msg_87, (word32)sizeof(msg_87), rnd_87),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_87_ctx0));
     ExpectIntEQ(XMEMCMP(sig, sig_87_ctx0, sizeof(sig_87_ctx0)), 0);
     wc_MlDsaKey_Free(key);
@@ -19409,7 +19441,7 @@ int test_mldsa_sign_ctx_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_87, (word32)sizeof(sk_87)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignCtxWithSeed(key, ctx_87, (byte)sizeof(ctx_87), sig, &sigLen, msg_87, (word32)sizeof(msg_87), rnd_87),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_87_ctx33));
     ExpectIntEQ(XMEMCMP(sig, sig_87_ctx33, sizeof(sig_87_ctx33)), 0);
     wc_MlDsaKey_Free(key);
@@ -30040,7 +30072,7 @@ int test_mldsa_sign_mu_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_44_mu, (word32)sizeof(sk_44_mu)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignMuWithSeed(key, sig, &sigLen, mu_44, (word32)sizeof(mu_44), zeroSeed),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_44_mu));
     ExpectIntEQ(XMEMCMP(sig, sig_44_mu, sizeof(sig_44_mu)), 0);
     wc_MlDsaKey_Free(key);
@@ -30052,7 +30084,7 @@ int test_mldsa_sign_mu_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_65_mu, (word32)sizeof(sk_65_mu)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignMuWithSeed(key, sig, &sigLen, mu_65, (word32)sizeof(mu_65), zeroSeed),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_65_mu));
     ExpectIntEQ(XMEMCMP(sig, sig_65_mu, sizeof(sig_65_mu)), 0);
     wc_MlDsaKey_Free(key);
@@ -30064,7 +30096,7 @@ int test_mldsa_sign_mu_kats(void)
     ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(key, sk_87_mu, (word32)sizeof(sk_87_mu)), 0);
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignMuWithSeed(key, sig, &sigLen, mu_87, (word32)sizeof(mu_87), zeroSeed),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigLen, (word32)sizeof(sig_87_mu));
     ExpectIntEQ(XMEMCMP(sig, sig_87_mu, sizeof(sig_87_mu)), 0);
     wc_MlDsaKey_Free(key);
@@ -32821,7 +32853,7 @@ int test_mldsa_pkcs8_export_import_wolfSSL_form(void)
 }
 
 #if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_NATIVE) && \
-    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WC_FIPS_V7_HIDDEN_APIS)
 #define MLDSA_TEST_ENC_MAX_K    8
 #define MLDSA_TEST_ENC_GUARD    32
 #define MLDSA_TEST_ENC_SZ       \
@@ -32870,7 +32902,7 @@ int test_mldsa_vec_encode_exact_len(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_NATIVE) && \
-    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WC_FIPS_V7_HIDDEN_APIS)
     static const byte etas[] = {
     #if !defined(WOLFSSL_NO_ML_DSA_44) || !defined(WOLFSSL_NO_ML_DSA_87)
         2,
@@ -32981,7 +33013,7 @@ int test_mldsa_encode_w1_large_values(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_NATIVE) && \
     (!defined(WOLFSSL_MLDSA_NO_SIGN) || \
-     !defined(WOLFSSL_MLDSA_NO_VERIFY))
+     !defined(WOLFSSL_MLDSA_NO_VERIFY)) && !defined(WC_FIPS_V7_HIDDEN_APIS)
 
     sword32 w1[MLDSA_N];
     unsigned int j, k;
@@ -33455,7 +33487,8 @@ WOLFSSL_MLDSA_API_CHECK_INLINE void wc_mldsa_canonical_api_check(void)
         (void)wc_MlDsaKey_VerifyCtx(&k, buf, sz, NULL, 0, buf, sz, &res);
         (void)wc_MlDsaKey_VerifyCtxHash(&k, buf, sz, NULL, 0, buf, sz, 0, &res);
         (void)wc_MlDsaKey_VerifyMu(&k, buf, sz, buf, sz, &res);
-    #if !defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY)
+    #if (!defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY)) && \
+        (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         (void)wc_MlDsaKey_GenMu(&k, NULL, 0, buf, sz, NULL, sz);
     #endif
 
@@ -35335,7 +35368,8 @@ int test_wc_MlDsaKey_SetPrecompA(void)
     return EXPECT_RESULT();
 }
 
-/* ML-DSA keygen from a caller seed succeeds and returns SEED_OK, the service
+/* ML-DSA keygen from a caller seed succeeds and returns
+ * WC_FIPS_SEEDED_BUT_OK, the service
  * indicator for a seed-input call (api.h). */
 int test_wc_MlDsaKey_seed_service_indicator(void)
 {
@@ -35363,7 +35397,7 @@ int test_wc_MlDsaKey_seed_service_indicator(void)
 
     /* Valid key, valid seed: the operation is performed, and in an approved
      * build it is reported non-approved rather than refused. */
-    ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(&key, seed), SEED_OK);
+    ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(&key, seed), WC_FIPS_SEEDED_BUT_OK);
 
     wc_MlDsaKey_Free(&key);
 #endif
@@ -35431,7 +35465,7 @@ int test_mldsa_make_key_rej_ntt_fail(void)
     }
 
     /* With failing off, the same key generates. */
-    ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed), SEED_OK);
+    ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed), WC_FIPS_SEEDED_BUT_OK);
 
 #if !defined(WOLFSSL_MLDSA_NO_SIGN) && \
     ((defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) && \

@@ -38,6 +38,9 @@
 #ifdef HAVE_CMAC_KDF
     #include <wolfssl/wolfcrypt/cmac.h>
 #endif /* HAVE_CMAC_KDF */
+#ifdef HAVE_CURVE25519
+    #include <wolfssl/wolfcrypt/curve25519.h>
+#endif
 
 #ifdef __cplusplus
     extern "C" {
@@ -116,15 +119,24 @@ WOLFSSL_API int wc_Tls13_HKDF_Expand_Label_Alloc(byte* okm, word32 okmLen,
 #endif /* HAVE_HKDF */
 
 #ifdef WOLFSSL_HAVE_MLKEM
-/* Set when wc_Tls13_HybridSharedSecret() is available. */
-#define WOLFSSL_HAVE_TLS13_HYBRID_SECRET
+/* WOLFSSL_HAVE_TLS13_HYBRID_SECRET marks this API's availability; it
+ * lives in settings.h so fips.h sees it in every inclusion order. */
 WOLFSSL_API int wc_Tls13_HybridSharedSecret(word16 group, int kemFirst,
     byte* ss, word32 ssMax, word32* ssSz, const byte* kemSs, word32 kemSsSz);
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_SHARED_SECRET)
+/* Set when wc_Tls13_HybridSharedSecretX25519() is available. */
+#define WOLFSSL_HAVE_TLS13_HYBRID_X25519
+WOLFSSL_API int wc_Tls13_HybridSharedSecretX25519(word16 group, int kemFirst,
+    curve25519_key* privKey, curve25519_key* peerKey, byte* ss, word32 ssMax,
+    word32* ssSz, const byte* kemSs, word32 kemSsSz);
+#endif
 #endif
 
 #ifdef WOLFSSL_WOLFSSH
 
-/* How wc_SSH_KDF_ex() encodes K: RFC 4251 sec 5 mpint or string. */
+/* How wc_SSH_KDF_ex() encodes K: RFC 4251 sec 5 mpint or string.
+ * (WOLFSSL_HAVE_SSH_KDF_EX marks this API's availability; it lives in
+ * settings.h so fips.h sees it in every inclusion order.) */
 enum {
     WC_SSH_KDF_K_MPINT  = 0,
     WC_SSH_KDF_K_STRING = 1

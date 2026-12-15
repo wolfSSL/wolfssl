@@ -85,6 +85,24 @@ int test_wc_PBKDF1DecisionCoverage(void)
                                    0x5d, 0x63, 0xcb, 0x06 };
     byte derived[16] = {0};
     int  prevMax;
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only): a
+     * valid derivation delivers the WC_FIPS_NOT_APPROVED indicator. */
+    #define PBKDF1_DERIVE_OK WC_FIPS_NOT_APPROVED
+#else
+    #define PBKDF1_DERIVE_OK 0
+#endif
+#if !defined(NO_MD5) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
+    /* The v7 indicator module admits MD5 inside PBKDF1: the service is
+     * already non-approved as a whole (see PBKDF1_DERIVE_OK above). */
+    const int md5Ret = PBKDF1_DERIVE_OK;
+#elif !defined(NO_MD5) && defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS)
+    const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#elif !defined(NO_MD5)
+    const int md5Ret = 0;
+#endif
 
     /* argument-check OR: key==NULL || keyLen<0 || passwdLen<0 || saltLen<0 ||
      * ivLen<0 -- vary each operand alone (others valid). */
@@ -122,10 +140,18 @@ int test_wc_PBKDF1DecisionCoverage(void)
                     passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
                     2, WC_HASH_TYPE_NONE, HEAP_HINT), 0);
 
+#ifndef NO_MD5
+    /* MD5 is outside the FIPS module: refused pre-indicator, admitted
+     * under the v7 indicator (PBKDF1 is non-approved as a whole). */
+    ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
+                    passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
+                    2, WC_MD5, HEAP_HINT), md5Ret);
+#endif
+
     /* valid derivation (keyLen spanning >1 digest block) */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
-                    2, WC_SHA, HEAP_HINT), 0);
+                    2, WC_SHA, HEAP_HINT), PBKDF1_DERIVE_OK);
         /* salt == NULL with saltLen > 0 must be rejected, not treated as no salt */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), NULL, (int)sizeof(salt),
@@ -133,7 +159,7 @@ int test_wc_PBKDF1DecisionCoverage(void)
     /* salt == NULL with saltLen == 0 is still allowed */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), NULL, 0,
-                    2, WC_SHA, HEAP_HINT), 0);
+                    2, WC_SHA, HEAP_HINT), PBKDF1_DERIVE_OK);
 
     /* `if (ivLeft && digestLeft)` independence pairs. keyLen == digestLen
      * (20 for SHA-1) with ivLen > 0: the first D-iteration exactly
@@ -149,8 +175,10 @@ int test_wc_PBKDF1DecisionCoverage(void)
 
         ExpectIntEQ(wc_PBKDF1_ex(key20, (int)sizeof(key20), iv8,
                         (int)sizeof(iv8), passwd, (int)sizeof(passwd),
-                        salt, (int)sizeof(salt), 2, WC_SHA, HEAP_HINT), 0);
+                        salt, (int)sizeof(salt), 2, WC_SHA, HEAP_HINT),
+                    PBKDF1_DERIVE_OK);
     }
+    #undef PBKDF1_DERIVE_OK
 #endif
     return EXPECT_RESULT();
 }

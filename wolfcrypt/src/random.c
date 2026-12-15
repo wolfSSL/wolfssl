@@ -365,6 +365,134 @@ wc_static_assert(DRBG_SUCCESS == 0);
 #define DRBG_FAILED       WC_DRBG_FAILED
 #define DRBG_CONT_FAILED  WC_DRBG_CONT_FAILED
 
+/* v7 module-state escalation hooks (IG D.U GenRBG.5):
+ * (a) a condemned instance -- a DRBG health-test (continuity/KAT)
+ *     failure -- latches the module error state through the
+ *     boundary's SetConTestFailure(), matching the wrapper paths'
+ *     semantics on the direct paths the kernel glue uses;
+ * (b) entropy-source health-test verdicts on module-gathered
+ *     material raise and clear the boundary's recoverable
+ *     entropy-source hold (90C 3.1 item 4 termination/recovery).
+ * Pre-v7 and non-FIPS builds compile these away. */
+#if defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    #include <wolfssl/wolfcrypt/fips.h>
+    #define WC_RNG_ESCALATE_CONT_FAILURE() (void)SetConTestFailure()
+    #define WC_RNG_ENTROPY_DOWN(cause) \
+        (void)wc_EntropySourceDown_fips(cause)
+    #define WC_RNG_ENTROPY_UP()        wc_EntropySourceUp_fips()
+#else
+    #define WC_RNG_ESCALATE_CONT_FAILURE() WC_DO_NOTHING
+    #define WC_RNG_ENTROPY_DOWN(cause)     WC_DO_NOTHING
+    #define WC_RNG_ENTROPY_UP()            WC_DO_NOTHING
+#endif
+
+#if defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST)
+/* The entropy-source hold tracks the outcome of the most recent
+ * module-gathered entropy generation (IG D.U GenRBG.5, SP 800-90C 3.1
+ * item 4).  Only an SP 800-90B source-health verdict raises it:
+ * ENTROPY_RT_E (repetition count test) and ENTROPY_APT_E (adaptive
+ * proportion test), the complete verdict vocabulary of
+ * wc_RNG_TestSeed() and of the source-side health tests whose codes
+ * percolate through the gather chain.  Every other failure is
+ * plumbing, not a judgment of the source, and leaves the hold
+ * unchanged.  The allowlist polarity is security-critical, not just
+ * taxonomy: much of what a gather chain can return is inducible on
+ * demand by an unprivileged caller (memory pressure, lock contention,
+ * signal delivery, descriptor exhaustion, a seed device that would
+ * block), and out-of-boundary conditioning components can percolate
+ * module gate refusals that judge the conditioner, not the source.  A
+ * code that is not a source-health verdict must never paint
+ * module-global entropy state, else it is an on-demand
+ * spurious-degradation lever against every RNG consumer -- and a
+ * denylist of such codes can only ever be complete until the next
+ * port.  Only a completed generation -- gathered and passed by
+ * wc_RNG_TestSeed() -- clears the hold: the gather sites raise only,
+ * the health-test sites raise or clear.
+ * User-supplied seed material neither raises nor clears (see
+ * _InitRng()), instances carrying the user-seed provenance marker
+ * (RBGCStratum >= WC_RNG_RBGC_USER_SEED_STRATUM) are oblivious to the
+ * hold at generate (see wc_local_RNG_GenerateBlock()), and RBGC-spawn
+ * seeding draws from the parent DRBG, not the source, so it is not
+ * tracked here. */
+/* Raise-only arm, for the gather sites: a verdict surfaced by a
+ * failed gather raises the hold, but a successful gather proves
+ * nothing until the material passes its health test, so success here
+ * clears nothing -- else a persistently failing source would open the
+ * hold for the length of each health test, and partial next-seed
+ * banks would clear it chunk by chunk. */
+static void RngEntropyRaise(int ret)
+{
+    if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
+        (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E)))
+    {
+        WC_RNG_ENTROPY_DOWN(ret);
+    }
+}
+
+/* Full-outcome arm, for the health-test sites only: a completed
+ * generation -- gathered and passed -- is what clears the hold. */
+static void RngEntropyOutcome(int ret)
+{
+    if (ret == 0)
+        WC_RNG_ENTROPY_UP();
+    else
+        RngEntropyRaise(ret);
+}
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+/* Single-flight guard for the reseed-path primary gathers attempted
+ * while the hold stands, taken at the gather leaf in PollAndReSeed():
+ * every reseed-path contender funnels here -- root instances, RBGC
+ * children falling through to their own primary gather, bank roots
+ * reached through a child's chain -- so one failing source is probed
+ * by one caller at a time instead of queueing every process-context
+ * caller on the source's own locking.  Instantiate-time gathers
+ * (_InitRng()) and next-seed banking are separate recovery routes,
+ * deliberately outside the single flight, and user-stratum interval
+ * reseeds are exempt (oblivious to the hold).  Guarding the leaf
+ * rather than the recovery entry also removes any recursion concern:
+ * an RBGC recovery chain reaches this leaf exactly once, at the
+ * root.  Losers refuse with BUSY_E -- unconditionally retryable,
+ * exempt from RngGenerateFailure()'s reseed-runway accounting, so
+ * losing the race can never condemn an instance that happens to be
+ * at its reseed interval.  Gathers with no hold standing are never
+ * serialized here.  A fork while a probe is in flight strands the
+ * guard set in the child, whose recovery routes are then the
+ * out-of-band ones (wc_RNG_DRBG_Reseed_Now(), fresh instantiates) --
+ * the same process-global residual class as the rest of the fork
+ * story. */
+static wolfSSL_Atomic_Int entropy_hold_gather_inflight = 0;
+static int RngEntropyHoldGatherEnter(void)
+{
+    int expected = 0;
+    if (! wolfSSL_Atomic_Int_CompareExchange(
+            &entropy_hold_gather_inflight, &expected, 1))
+    {
+        return BUSY_E;
+    }
+    return 0;
+}
+static void RngEntropyHoldGatherExit(void)
+{
+    WOLFSSL_ATOMIC_STORE(entropy_hold_gather_inflight, 0);
+}
+#endif /* HAVE_HASHDRBG && !CUSTOM_RAND_GENERATE_BLOCK */
+    #define WC_RNG_ENTROPY_RAISE(ret)   RngEntropyRaise(ret)
+    #define WC_RNG_ENTROPY_OUTCOME(ret) RngEntropyOutcome(ret)
+    #define WC_RNG_ENTROPY_HELD()       wc_EntropySourceHeld_fips()
+    #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+        #define WC_RNG_ENTROPY_GATHER_ENTER() RngEntropyHoldGatherEnter()
+        #define WC_RNG_ENTROPY_GATHER_EXIT()  RngEntropyHoldGatherExit()
+    #endif
+#else
+    #define WC_RNG_ENTROPY_RAISE(ret)   (void)(ret)
+    #define WC_RNG_ENTROPY_OUTCOME(ret) (void)(ret)
+    #define WC_RNG_ENTROPY_HELD()       0
+    #define WC_RNG_ENTROPY_GATHER_ENTER() 0
+    #define WC_RNG_ENTROPY_GATHER_EXIT()  WC_DO_NOTHING
+#endif
+
 #ifdef WC_RNG_HAVE_ENTROPY_EPOCH
     static struct wc_RNG_entropy_epoch_atomic global_entropy_epoch =
         WC_RNG_ENTROPY_EPOCH_ATOMIC_INITIALIZER;
@@ -716,6 +844,17 @@ static WC_MAYBE_UNUSED int rng_entropy_event_propagate(WC_RNG* rng);
     #define WC_RNG_PID_ARG int
     #define WC_RNG_GETPID() 0
 #endif
+
+/* BAD_FUNC_ARG for a NULL buffer with a length, or a length over the maximum.
+ * SP 800-90A Rev. 1 sec 9.1 step 3, sec 9.2 step 3, sec 9.3.1 step 4. */
+static WARN_UNUSED_RESULT WC_INLINE int DrbgInputCheck(const byte* in,
+                                                       word32 inSz)
+{
+    if ((in == NULL && inSz > 0) || inSz > WC_DRBG_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+}
 
 /* Start NIST DRBG code */
 #ifdef HAVE_HASHDRBG
@@ -1690,11 +1829,13 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
         return BAD_FUNC_ARG;
     }
 
-    /* Hash_df() skips a NULL input regardless of its stated length, so
-     * without this the caller's additional input would be dropped and
-     * success reported.  Matches _InitRng() and ReseedRBGC(). */
-    if ((addIn == NULL) && (addInSz > 0))
-        return BAD_FUNC_ARG;
+    /* Hash_df() would skip a NULL input whatever its length, so NULL with a
+     * length is refused, as is a length over WC_DRBG_MAX_INPUT_SZ. */
+    ret = DrbgInputCheck(seed, seedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
 #if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
     /* When build settings forbid updating the RBGC stratum, we must refuse
@@ -3023,10 +3164,15 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_Stir_AddIn_local(WC_RNG* rng,
                                         const byte* seed, word32 seedSz,
                                         const byte *addIn, word32 addInSz)
 {
+    int ret;
+
     if (rng == NULL || seed == NULL)
         return BAD_FUNC_ARG;
-    if ((addIn == NULL) && (addInSz != 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(seed, seedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
     if (rng->status != WC_DRBG_OK)
         return RNG_FAILURE_E;
@@ -3038,7 +3184,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_Stir_AddIn_local(WC_RNG* rng,
     }
 
     {
-        int ret = Hash_DRBG_StirGenerate(rng, seed, seedSz);
+        ret = Hash_DRBG_StirGenerate(rng, seed, seedSz);
         if ((ret == 0) && (addIn != NULL) && (addInSz > 0)) {
             /* Second chunk as its own specified generate: additional
              * input is per-call, and chunking beats concatenation
@@ -3293,7 +3439,8 @@ int wc_RNG_TestSeed(const byte* seed, word32 seedSz)
     int rctFailed = 0;
     int aptFailed = 0;
 
-    if (seed == NULL || seedSz < SEED_BLOCK_SZ) {
+    if (seed == NULL || seedSz < SEED_BLOCK_SZ ||
+        seedSz > WC_DRBG_MAX_INPUT_SZ) {
         return BAD_FUNC_ARG;
     }
 
@@ -3591,12 +3738,13 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
 
     if (rng == NULL)
         return BAD_FUNC_ARG;
-    if (userSeed == NULL && userSeedSz != 0)
-        return BAD_FUNC_ARG;
-    if (nonce == NULL && nonceSz != 0)
-        return BAD_FUNC_ARG;
-    if (perso == NULL && persoSz != 0)
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(userSeed, userSeedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(perso, persoSz);
+    if (ret != 0)
+        return ret;
     if ((userSeedSz > 0) && (seedRng != NULL))
         return BAD_FUNC_ARG;
 
@@ -4176,6 +4324,12 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             }
             else {
                 ret = seedCb(&rng->seed, seed, seedSz);
+                /* The operative seed source (a registered callback
+                 * included -- it stands in for the module's source).
+                 * Raise-only: the health test below is what can clear.
+                 * The NULL-cb branch above is configuration absence,
+                 * not a source verdict, and does not paint. */
+                WC_RNG_ENTROPY_RAISE(ret);
 #ifdef WC_VERBOSE_RNG
                 if ((ret != 0) && !WC_RNG_ERR_IS_TRANSIENT(ret) &&
                     (ret != WC_NO_ERR_TRACE(DRBG_NEED_RESEED)))
@@ -4188,6 +4342,9 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             }
 #else
             ret = wc_GenerateSeed(&rng->seed, seed, seedSz);
+            /* Module seed source; raise-only, as above.  The user-seed
+             * and RBGC-spawn arms never reach these hooks. */
+            WC_RNG_ENTROPY_RAISE(ret);
 #endif /* WC_RNG_SEED_CB */
             if (ret != 0) {
                 /* A verdict from the source survives here as it does on the
@@ -4228,6 +4385,11 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
              (flags & WC_RNG_INIT_FLAG_TEST_USER_SEED)))
         {
             ret = wc_RNG_TestSeed(seed, seedSz);
+            /* Module-gathered material only: a user-supplied seed,
+             * even when tested at the user's request, neither raises
+             * nor clears the module's entropy-source hold. */
+            if (userSeedSz == 0)
+                WC_RNG_ENTROPY_OUTCOME(ret);
             #if defined(DEBUG_WOLFSSL)
             if (ret != 0) {
                 WOLFSSL_MSG_EX("wc_RNG_TestSeed failed... %d", ret);
@@ -4305,6 +4467,7 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     }
     else if (ret == WC_NO_ERR_TRACE(DRBG_CONT_FAILURE)) {
         rng->status = DRBG_CONT_FAILED;
+        WC_RNG_ESCALATE_CONT_FAILURE();
         ret = DRBG_CONT_FIPS_E;
     }
     else if (ret == WC_NO_ERR_TRACE(DRBG_FAILURE)) {
@@ -4681,6 +4844,7 @@ static WC_MAYBE_UNUSED int RngGenerateFailure(WC_RNG* rng, int ret)
      * state. */
     if (ret == WC_NO_ERR_TRACE(DRBG_CONT_FAILURE)) {
         rng->status = DRBG_CONT_FAILED;
+        WC_RNG_ESCALATE_CONT_FAILURE();
         return DRBG_CONT_FIPS_E;
     }
 
@@ -4722,7 +4886,10 @@ static WC_MAYBE_UNUSED int RngGenerateFailure(WC_RNG* rng, int ret)
      * a useful heuristic. */
     rng->status = DRBG_FAILED;
 
-    /* Intermittent SP 800-90B failures preserve their specific error code. */
+    /* SP 800-90B RCT and APT failures keep their own code.  (The
+     * entropy-source hold is painted at the gather and health-test
+     * sites themselves -- WC_RNG_ENTROPY_OUTCOME() -- never in this
+     * funnel, which also receives non-entropy percolations.) */
     if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
         (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E)))
     {
@@ -6109,6 +6276,30 @@ int wc_RNG_Pool_Extract(WC_RNG* rng, byte* out, word32* n)
         return RNG_FAILURE_E;
     }
 
+    /* GenRBG.5(b), in band: pooled bytes are finished RBG output,
+     * generated on certifications a standing entropy-source hold holds
+     * suspect, and pre-generated output admits no in-band recovery --
+     * refuse retryably.  Enforced here at the emission path itself, like
+     * the generate-path hold, so unwrapped callers (FIPS_NO_WRAPPERS
+     * harness builds, boundary-internal consumers) get it too; the
+     * service wrapper's own refusal remains for boundaries paired with
+     * an older random.c.  After the fail-closed block above, so an
+     * out-of-service instance is never masked by the hold's retryable
+     * refusal.  User-stratum instances are oblivious to the hold: their
+     * pooled output draws no credit from the module source.  A single
+     * atomic load when clear; dormant arms compile it away. */
+    if (
+#ifdef WC_RNG_HAVE_RBGC
+        (rng->RBGCStratum < WC_RNG_RBGC_USER_SEED_STRATUM) &&
+#endif
+        WC_RNG_ENTROPY_HELD())
+    {
+#ifdef WC_RNG_DEBUG_STATS
+        rng->_stats_pool_bytes_missed += *n;
+#endif
+        return NOT_READY_E;
+    }
+
     tw = WOLFSSL_ATOMIC_LOAD(rng->poolTail);
     w1 = WOLFSSL_ATOMIC_LOAD(rng->poolHead);
     head = WC_RNG_POOL_POS(w1);
@@ -6347,11 +6538,12 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_ReseedRBGC_local(
 #endif
     WC_RNG_PID_ARG my_pid = WC_RNG_GETPID();
 
-    if ((rng == NULL) || (root == NULL) || (rng == root) ||
-        ((nonce == NULL) && (nonceSz > 0)))
-    {
+    if ((rng == NULL) || (root == NULL) || (rng == root)) {
         return BAD_FUNC_ARG;
     }
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WC_RNG_RBGC_STRATUM_IMMUTABLE
     if (credited && (rng->RBGCStratum == 0))
@@ -6504,6 +6696,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
                          word32 additionalSz)
 {
     int ret   = WC_NO_ERR_TRACE(DRBG_NEED_RESEED);
+    int hold_gather_guard = 0;
 #ifdef WC_RNG_HAVE_ENTROPY_EPOCH
     wc_RNG_entropy_epoch_t cur_epoch = current_entropy_epoch();
 #endif
@@ -6619,6 +6812,21 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
         byte newSeed[SEED_SZ + SEED_BLOCK_SZ];
         ret = DRBG_SUCCESS;
     #endif
+        /* Under a standing hold, serialize the gather-and-test probe
+         * (see entropy_hold_gather_inflight above).  User-stratum
+         * instances are oblivious to the hold: an interval reseed of
+         * one is not a recovery probe and is never refused on the
+         * hold's account. */
+        if ((ret == DRBG_SUCCESS)
+#ifdef WC_RNG_HAVE_RBGC
+            && (rng->RBGCStratum < WC_RNG_RBGC_USER_SEED_STRATUM)
+#endif
+            && WC_RNG_ENTROPY_HELD())
+        {
+            ret = WC_RNG_ENTROPY_GATHER_ENTER();
+            if (ret == 0)
+                hold_gather_guard = 1;
+        }
         if (ret == DRBG_SUCCESS) {
         #ifdef WC_RNG_SEED_CB
             if (seedCb == NULL) {
@@ -6626,6 +6834,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
             }
             else {
                 ret = seedCb(&rng->seed, newSeed, SEED_SZ + SEED_BLOCK_SZ);
+                WC_RNG_ENTROPY_RAISE(ret);
                 if (ret != 0) {
     #ifdef WC_RNG_DEBUG_STATS
                     ++rng->_stats_seed_failures;
@@ -6648,6 +6857,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
         #else
             ret = wc_GenerateSeed(&rng->seed, newSeed,
                               SEED_SZ + SEED_BLOCK_SZ);
+            WC_RNG_ENTROPY_RAISE(ret);
             if (ret != 0) {
     #ifdef WC_RNG_DEBUG_STATS
                 ++rng->_stats_seed_failures;
@@ -6666,6 +6876,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
         }
         if (ret == DRBG_SUCCESS) {
             ret = wc_RNG_TestSeed(newSeed, SEED_SZ + SEED_BLOCK_SZ);
+            WC_RNG_ENTROPY_OUTCOME(ret);
     #ifdef WC_RNG_DEBUG_STATS
             if (ret != DRBG_SUCCESS)
                 ++rng->_stats_seed_failures;
@@ -6681,6 +6892,8 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
             }
     #endif
         }
+        if (hold_gather_guard)
+            WC_RNG_ENTROPY_GATHER_EXIT();
         if (ret == DRBG_SUCCESS) {
             ret = Hash_DRBG_Reseed(rng, newSeed + SEED_BLOCK_SZ, SEED_SZ,
                                    additional, additionalSz,
@@ -6773,8 +6986,9 @@ int wc_RNG_DRBG_Reseed_Now(WC_RNG* rng, const byte* addIn, word32 addInSz)
 
     if (rng == NULL)
         return BAD_FUNC_ARG;
-    if ((addIn == NULL) && (addInSz > 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
     ret = rng_lock_required_check(rng);
     if (ret != 0)
         return ret;
@@ -7104,6 +7318,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedGenerate_local(
                 n = nextSeedSz - (word32)cur;
 
             ret = wc_GenerateSeed(&os, rng->nextSeed + cur, n);
+            WC_RNG_ENTROPY_RAISE(ret);
             if (ret != 0) {
                 /* Partial bank preserved -- retry on a later cycle.
                  * (If a purge landed meanwhile, the release discards
@@ -7155,6 +7370,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedGenerate_local(
         /* Bank complete: health-test now, in advance of consumption, so
          * that wc_RNG_DRBG_NextSeedNow() is pure computation. */
         ret = wc_RNG_TestSeed(rng->nextSeed, nextSeedSz);
+        WC_RNG_ENTROPY_OUTCOME(ret);
         if (ret == 0) {
             ret = NextSeedProducerRelease(&rng->nextSeedLen, rng->nextSeed,
                                           nextSeedSz, WC_DRBG_NEXT_SEED_READY);
@@ -7383,8 +7599,9 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedNow_AddIn_local(
     if (rng == NULL)
         return BAD_FUNC_ARG;
 
-    if ((addIn == NULL) && (addInSz != 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
     ret = rng_lock_required_check(rng);
     if (ret != 0)
@@ -7426,6 +7643,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedNow_AddIn_local(
     if (ret != 0) {
         if (ret == WC_NO_ERR_TRACE(DRBG_CONT_FAILURE)) {
             rng->status = DRBG_CONT_FAILED;
+            WC_RNG_ESCALATE_CONT_FAILURE();
             return DRBG_CONT_FIPS_E;
         }
         if (ret > 0) /* protocol-domain catch-all: translate at the API */
@@ -7585,6 +7803,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedNow_AddIn_local(
                 /* The instance is out of generate runway -- condemn now, matching
                  * wc_RNG_GenerateBlock()'s behavior for mandatory reseeds. */
                 rng->status = DRBG_CONT_FAILED;
+                WC_RNG_ESCALATE_CONT_FAILURE();
             }
             ret = DRBG_CONT_FIPS_E;
         }
@@ -7650,7 +7869,8 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn, word32 addInSz)
 {
     WC_ATOMIC_INT_ARG cur;
 
-    if ((rng == NULL) || (addIn == NULL) || (addInSz == 0))
+    if ((rng == NULL) || (addIn == NULL) || (addInSz == 0) ||
+        (addInSz > WC_DRBG_MAX_INPUT_SZ))
         return BAD_FUNC_ARG;
 
     /* Note, rng need not be locked -- that's the whole point of the
@@ -7796,6 +8016,44 @@ static WC_INLINE int RngFailFastVerdict(const WC_RNG* rng)
 }
 #endif
 
+#if defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST) && defined(HAVE_HASHDRBG) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK)
+/* In-band recovery for the entropy-source hold (GenRBG.5 recovery
+ * terms), implemented entirely below the boundary so it rides the
+ * generate path wherever the escalation machinery goes: a held
+ * generate first reseeds its own instance from the module's source,
+ * in place, and proceeds only if that generation completes --
+ * gathered and health-tested -- clearing the hold.  The recovering
+ * instance is thereby freshly seeded post-episode; other instances
+ * resume on the strength of the episode's exoneration (see
+ * wc_EntropySourceDown_fips()).  For an RBGC instance the reseed
+ * draws through the parent's generate, which runs this same
+ * recovery, so the chain recurses to the root and the root reseeds
+ * from primary entropy; contention is serialized at the gather leaf
+ * itself (entropy_hold_gather_inflight above), which an RBGC chain
+ * reaches exactly once.  A failed attempt is classified by
+ * RngGenerateFailure(), exactly as the WC_RESEED_INTERVAL backstop's
+ * failures are: a DRBG continuity failure escalates module-fatally,
+ * RCT/APT verdicts keep their own codes, and retryables surface
+ * retryably -- never flattened, so a GenRBG.5(a) condemnation cannot
+ * hide behind the hold.  Called under the instance lock, exactly as
+ * the backstop reseed is. */
+/* NOLINTNEXTLINE(misc-no-recursion) */
+static WARN_UNUSED_RESULT int RngEntropyHoldRecovery(WC_RNG* rng)
+{
+    int ret = PollAndReSeed(rng, NULL, 0);
+    if (ret != DRBG_SUCCESS)
+        return RngGenerateFailure(rng, ret);
+    if (WC_RNG_ENTROPY_HELD())
+        return NOT_READY_E;
+    return 0;
+}
+    #define WC_RNG_ENTROPY_RECOVER(rng) RngEntropyHoldRecovery(rng)
+#else
+    #define WC_RNG_ENTROPY_RECOVER(rng) 0
+#endif
+
 /* place a generated block in output */
 #ifdef WC_HAVE_RNG_BANKREF
 /* safe (bounded-at-once) recursion for RBGC reseed. */
@@ -7888,6 +8146,34 @@ int wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz)
     if (ret != 0) {
         RngAutoLockExit(rng);
         return ret;
+    }
+
+    /* GenRBG.5(b): no RBG output while the entropy-source hold stands.
+     * Recover in band -- see RngEntropyHoldRecovery() -- or refuse
+     * retryably.  A fail-fast instance never reseeds in line (its
+     * bounded-work contract, e.g. wc_RNG_Pool_Collect2()'s, depends
+     * on that), so it takes the fail-fast verdict instead of
+     * attempting recovery.  User-seeded instances (stratum at or
+     * above the user-seed sentinel) draw no credit from the module
+     * source, so the source's episode is not their business: they
+     * are oblivious to the hold, which also forecloses hold-triggered
+     * inline primary reseeds that would perturb deterministic
+     * streams.  Dormant arms compile this away (held is constant
+     * 0). */
+    if (
+#ifdef WC_RNG_HAVE_RBGC
+        (rng->RBGCStratum < WC_RNG_RBGC_USER_SEED_STRATUM) &&
+#endif
+        WC_RNG_ENTROPY_HELD())
+    {
+        if (rng->flags & WC_RNG_FLAG_FAIL_FAST)
+            ret = RngFailFastVerdict(rng);
+        else
+            ret = WC_RNG_ENTROPY_RECOVER(rng);
+        if (ret != 0) {
+            RngAutoLockExit(rng);
+            return ret;
+        }
     }
 
 #ifdef WC_RNG_DEBUG_STATS
@@ -8032,13 +8318,28 @@ int wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz)
     else {
         /* A mandatory reseed above can leave a seed health verdict in ret, and
          * that arm has already set rng->status, so keep the SP 800-90B code
-         * rather than flattening it.  Everything else is unchanged:
-         * Hash_DRBG_Generate() stays self-consistent and can fail for
-         * retryable causes such as an allocation, so it is not condemned. */
+         * rather than flattening it.  The unconditionally-retryable codes
+         * RngGenerateFailure() deliberately exempts (BUSY_E, MEMORY_E --
+         * a contended resource or the allocator's reclaim, the entropy
+         * hold's single-flight loser at the backstop included) pass
+         * through verbatim too: flattening them reported a healthy
+         * instance's momentary wait as RNG_FAILURE_E, which service
+         * layers rightly treat as a verdict.  Everything else is
+         * unchanged: Hash_DRBG_Generate() stays self-consistent and can
+         * fail for retryable causes, so it is not condemned. */
         if ((ret != WC_NO_ERR_TRACE(ENTROPY_RT_E)) &&
             (ret != WC_NO_ERR_TRACE(ENTROPY_APT_E)) &&
             (ret != WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) &&
-            (ret != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E))) {
+            (ret != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) &&
+            (ret != WC_NO_ERR_TRACE(BUSY_E)) &&
+            (ret != WC_NO_ERR_TRACE(MEMORY_E)) &&
+            /* A continuity failure surfaced by the backstop reseed has
+             * already been translated and escalated by
+             * RngGenerateFailure() (DRBG_CONT_FIPS_E, status and module
+             * state set); the DRBG_CONT_FAILURE arm above only handles
+             * the generate's own internal code. */
+            (ret != WC_NO_ERR_TRACE(DRBG_CONT_FIPS_E)))
+        {
             ret = RNG_FAILURE_E;
         }
     }
@@ -8577,6 +8878,14 @@ int wc_RNG_HealthTest_ex(int reseed, const byte* nonce, word32 nonceSz,
     DRBG_internal  drbg_var;
 #endif
 
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret != 0)
+        return ret;
+
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_internal*)XMALLOC(sizeof(DRBG_internal), heap,
         DYNAMIC_TYPE_RNG);
@@ -9090,6 +9399,20 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed,
         return BAD_FUNC_ARG;
     }
 
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret != 0)
+        return ret;
+
     if (outputSz != RNG_HEALTH_TEST_CHECK_SIZE_SHA512) {
         return BAD_FUNC_ARG;
     }
@@ -9154,6 +9477,12 @@ int wc_RNG_HealthTest_SHA512(int reseed,
 #ifndef WOLFSSL_SMALL_STACK
     DRBG_SHA512_internal  drbg_var;
 #endif
+
+    ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_SHA512_internal*)XMALLOC(sizeof(DRBG_SHA512_internal), NULL,
@@ -9230,9 +9559,29 @@ int wc_RNG_HealthTest_SHA256_ex(
     DRBG_internal  drbg_var;
 #endif
 
-    if (entropyA == NULL || output == NULL || outputSz == 0) {
+    /* SP 800-90A Rev. 1 sec 10.1 Table 2: at most 2^19 bits per request. */
+    if (entropyA == NULL || output == NULL || outputSz == 0 ||
+        outputSz > RNG_MAX_BLOCK_LEN) {
         return BAD_FUNC_ARG;
     }
+
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyA, entropyASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyB, entropyBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyC, entropyCsz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalReseed, additionalReseedSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_internal*)XMALLOC(sizeof(DRBG_internal), heap,
@@ -9339,9 +9688,29 @@ int wc_RNG_HealthTest_SHA512_ex2(
     DRBG_SHA512_internal  drbg_var;
 #endif
 
-    if (entropyA == NULL || output == NULL || outputSz == 0) {
+    /* SP 800-90A Rev. 1 sec 10.1 Table 2: at most 2^19 bits per request. */
+    if (entropyA == NULL || output == NULL || outputSz == 0 ||
+        outputSz > RNG_MAX_BLOCK_LEN) {
         return BAD_FUNC_ARG;
     }
+
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyA, entropyASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyB, entropyBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyC, entropyCsz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalReseed, additionalReseedSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_SHA512_internal*)XMALLOC(sizeof(DRBG_SHA512_internal), heap,
@@ -11114,11 +11483,12 @@ int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
     #endif
     #endif /* HAVE_INTEL_RDSEED || HAVE_AMD_RDSEED */
 
-    #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT
+    #if defined(LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT) || \
+        defined(HAVE_FIPS)
         #if !defined(HAVE_ENTROPY_MEMUSE) && \
             !defined(HAVE_INTEL_RDSEED) && \
             !defined(HAVE_AMD_RDSEED)
-            #error LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT requires an intrinsic entropy source.
+            #error HAVE_FIPS and LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT require an intrinsic entropy source.
         #else
             return ret;
         #endif

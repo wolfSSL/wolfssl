@@ -73,6 +73,12 @@
     !defined(WC_TEST_RNG_NO_FORK_CHILD)
     #define WC_TEST_RNG_AUTOFORK
 #endif
+/* The FIPS v7.0.0 module omits the RNG extras service APIs (Stir,
+ * ScheduleReseed, Reseed_Now, status queries): its frozen random.h gates
+ * their declarations !FIPS_VERSION3_GE(7,0,0). */
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
+    #define WC_TEST_RNG_EXTRAS_SVCS
+#endif
 /* fork() across a held WC_RNG.lock word: needs the word, a pid to compare,
  * and a process model.  No threads: the forking thread's own lease is the
  * orphan. */
@@ -327,7 +333,7 @@ extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_thread_test(void);
 extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_bank_test(void);
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
 extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  rng_drbg_svc_test(void);
 #endif
 extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  rng_drbg_rbgc_test(void);

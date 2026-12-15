@@ -662,31 +662,31 @@ int test_wc_slhdsa_make_key(void)
 
         ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, sk_seed,
             sizeof(sk_seed), sk_prf, sizeof(sk_prf), pk_seed, sizeof(pk_seed)),
-            SEED_OK);
+            WC_FIPS_SEEDED_BUT_OK);
 
         /* Replacement must stage aliased seeds before erasing the old key. */
         XMEMCPY(expected, key.sk, sizeof(expected));
         ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, key.sk, n,
-            key.sk + n, n, key.sk + 2 * n, n), SEED_OK);
+            key.sk + n, n, key.sk + 2 * n, n), WC_FIPS_SEEDED_BUT_OK);
         ExpectBufEQ(key.sk, expected, sizeof(expected));
 
         /* The first seed may alias even when the other two are new. */
         XMEMSET(sk_prf, 0x04, sizeof(sk_prf));
         XMEMSET(pk_seed, 0x05, sizeof(pk_seed));
         ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, key.sk, n,
-            sk_prf, n, pk_seed, n), SEED_OK);
+            sk_prf, n, pk_seed, n), WC_FIPS_SEEDED_BUT_OK);
         ExpectBufEQ(key.sk, sk_seed, n);
         ExpectBufEQ(key.sk + n, sk_prf, n);
         ExpectBufEQ(key.sk + 2 * n, pk_seed, n);
-        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), 0);
+        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), WC_FIPS_TAINTED_BUT_OK);
 
         /* Reordered in-key aliases must all be read before any write. */
         ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, key.sk + n, n,
-            key.sk + 2 * n, n, key.sk, n), SEED_OK);
+            key.sk + 2 * n, n, key.sk, n), WC_FIPS_SEEDED_BUT_OK);
         ExpectBufEQ(key.sk, sk_prf, n);
         ExpectBufEQ(key.sk + n, pk_seed, n);
         ExpectBufEQ(key.sk + 2 * n, sk_seed, n);
-        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), 0);
+        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), WC_FIPS_TAINTED_BUT_OK);
         wc_SlhDsaKey_Free(&key);
     }
 #endif
@@ -789,7 +789,7 @@ int test_wc_slhdsa_sign(void)
             msg, sizeof(msg), sig, &sigLen, NULL),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_SlhDsaKey_SignWithRandom(&key, ctx, sizeof(ctx),
-            msg, sizeof(msg), sig, &sigLen, addRnd), SEED_OK);
+            msg, sizeof(msg), sig, &sigLen, addRnd), WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(sigLen, expSigLen);
 
         wc_SlhDsaKey_Free(&key);
@@ -1358,7 +1358,7 @@ int test_wc_slhdsa_sign_hash(void)
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_SlhDsaKey_SignHashWithRandom(&key, ctx, sizeof(ctx),
             hash, TEST_SLHDSA_PH_SZ, TEST_SLHDSA_PH, sig, &sigLen, addRnd),
-            SEED_OK);
+            WC_FIPS_SEEDED_BUT_OK);
         ExpectIntEQ(wc_SlhDsaKey_VerifyHash(&key, ctx, sizeof(ctx), hash,
             TEST_SLHDSA_PH_SZ, TEST_SLHDSA_PH, sig, sigLen), 0);
     }
@@ -1486,7 +1486,7 @@ int test_wc_slhdsa_sign_msg(void)
      * silently rely on the previous call having set it to params->sigLen. */
     sigLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignMsgWithRandom(&key, mprime, sizeof(mprime),
-        sig, &sigLen, addRnd), SEED_OK);
+        sig, &sigLen, addRnd), WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(wc_SlhDsaKey_VerifyMsg(&key, mprime, sizeof(mprime), sig,
         sigLen), 0);
 
@@ -1606,16 +1606,17 @@ int test_wc_slhdsa_sign_addrnd(void)
     ExpectIntEQ(wc_SlhDsaKey_Init(&key, TEST_SLHDSA_DEFAULT_PARAM, NULL,
         INVALID_DEVID), 0);
     ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, seed, n, seed + n, n,
-        seed + 2 * n, n), SEED_OK);
+        seed + 2 * n, n), WC_FIPS_SEEDED_BUT_OK);
 
     /* Deterministic: addRnd is PK.seed on both paths, so the two signatures
      * must be identical. */
     sigExtLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignDeterministic(&key, ctx, (byte)sizeof(ctx),
-        msg, (word32)sizeof(msg) - 1, sigExt, &sigExtLen), 0);
+        msg, (word32)sizeof(msg) - 1, sigExt, &sigExtLen),
+        WC_FIPS_TAINTED_BUT_OK);
     sigIntLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignMsgDeterministic(&key, mprime, idx, sigInt,
-        &sigIntLen), 0);
+        &sigIntLen), WC_FIPS_TAINTED_BUT_OK);
     ExpectIntEQ(sigIntLen, sigExtLen);
     ExpectBufEQ(sigInt, sigExt, sigExtLen);
 
@@ -1629,7 +1630,8 @@ int test_wc_slhdsa_sign_addrnd(void)
      * value is honoured rather than replaced with fresh randomness. */
     sigIntLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignWithRandom(&key, ctx, (byte)sizeof(ctx), msg,
-        (word32)sizeof(msg) - 1, sigInt, &sigIntLen, addRnd), SEED_OK);
+        (word32)sizeof(msg) - 1, sigInt, &sigIntLen, addRnd),
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigIntLen, sigExtLen);
     ExpectIntNE(XMEMCMP(sigInt, sigExt, sigExtLen), 0);
     ExpectIntEQ(wc_SlhDsaKey_Verify(&key, ctx, (byte)sizeof(ctx), msg,
@@ -1638,7 +1640,7 @@ int test_wc_slhdsa_sign_addrnd(void)
     /* The same explicit addRnd on the internal interface reproduces it. */
     sigExtLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignMsgWithRandom(&key, mprime, idx, sigExt,
-        &sigExtLen, addRnd), SEED_OK);
+        &sigExtLen, addRnd), WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(sigExtLen, sigIntLen);
     ExpectBufEQ(sigExt, sigInt, sigIntLen);
 
@@ -1742,12 +1744,12 @@ int test_wc_slhdsa_dev_only_key(void)
 
     sigLen = TEST_SLHDSA_DEFAULT_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignWithRandom(&key, ctx, (byte)sizeof(ctx), msg,
-        (word32)sizeof(msg) - 1, sig, &sigLen, addRnd), SEED_OK);
+        (word32)sizeof(msg) - 1, sig, &sigLen, addRnd), WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(calls, 2);
 
     sigLen = TEST_SLHDSA_DEFAULT_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignMsgWithRandom(&key, msg,
-        (word32)sizeof(msg) - 1, sig, &sigLen, addRnd), SEED_OK);
+        (word32)sizeof(msg) - 1, sig, &sigLen, addRnd), WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(calls, 3);
 
     /* MD5 is not an approved SLH-DSA pre-hash, so the host would reject it.
@@ -1760,7 +1762,7 @@ int test_wc_slhdsa_dev_only_key(void)
     sigLen = TEST_SLHDSA_DEFAULT_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignHashWithRandom(&key, ctx, (byte)sizeof(ctx),
         hash, (word32)sizeof(hash), WC_HASH_TYPE_MD5, sig, &sigLen, addRnd),
-        SEED_OK);
+        WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(calls, 5);
 
     ExpectIntEQ(wc_SlhDsaKey_Verify(&key, ctx, (byte)sizeof(ctx), msg,
@@ -4048,7 +4050,7 @@ int test_wc_slhdsa_find_cb_hash(void)
     ExpectIntEQ(wc_SlhDsaKey_Init(&key, TEST_SLHDSA_DEFAULT_PARAM, NULL,
         INVALID_DEVID), 0);
     ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, seeds[0], n, seeds[1], n,
-        seeds[2], n), SEED_OK);
+        seeds[2], n), WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(wc_SlhDsaKey_ExportPublic(&key, pubSw, &pubSwLen), 0);
     wc_SlhDsaKey_Free(&key);
 
@@ -4060,7 +4062,7 @@ int test_wc_slhdsa_find_cb_hash(void)
     ExpectIntEQ(wc_SlhDsaKey_Init(&key, TEST_SLHDSA_DEFAULT_PARAM, NULL,
         INVALID_DEVID), 0);
     ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, seeds[0], n, seeds[1], n,
-        seeds[2], n), SEED_OK);
+        seeds[2], n), WC_FIPS_SEEDED_BUT_OK);
     ExpectIntEQ(wc_SlhDsaKey_ExportPublic(&key, pubDev, &pubDevLen), 0);
     ExpectIntEQ(pubDevLen, pubSwLen);
     ExpectBufEQ(pubDev, pubSw, pubSwLen);
@@ -4777,7 +4779,8 @@ int test_slhdsa_cb_free(void)
     return EXPECT_RESULT();
 }
 
-/* SLH-DSA keygen from caller seeds succeeds and returns SEED_OK, the service
+/* SLH-DSA keygen from caller seeds succeeds and returns
+ * WC_FIPS_SEEDED_BUT_OK, the service
  * indicator for a seed-input call (api.h). */
 int test_wc_SlhDsaKey_seed_service_indicator(void)
 {
@@ -4800,7 +4803,7 @@ int test_wc_SlhDsaKey_seed_service_indicator(void)
     n /= 2;
     /* Valid key, valid randomness: performed, and reported non-approved. */
     ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, seeds[0], (word32)n,
-        seeds[1], (word32)n, seeds[2], (word32)n), SEED_OK);
+        seeds[1], (word32)n, seeds[2], (word32)n), WC_FIPS_SEEDED_BUT_OK);
 
     wc_SlhDsaKey_Free(&key);
 #endif

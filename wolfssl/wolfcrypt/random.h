@@ -213,6 +213,10 @@
     #define DRBG_SHA512_SEED_LEN (888/8)  /* 111 bytes per SP 800-90A Table 2 */
 #endif
 
+/* Implementation maximum in bytes for entropy, nonce, personalization and
+ * additional input; SP 800-90A Rev. 1 sec 10.1 Table 2 allows 2^35 bits. */
+#define WC_DRBG_MAX_INPUT_SZ 0x7FFFFFFFU
+
 
 #if !defined(CUSTOM_RAND_TYPE)
     /* To maintain compatibility the default is byte */
@@ -533,6 +537,12 @@ enum wc_RngHealthState {
                                  WC_RNG_FLAG_NO_PRIMARY_SEED)
 #define WC_RNG_FLAGS_CLEARABLE  (WC_RNG_FLAG_FAIL_FAST | \
                                  WC_RNG_FLAG_ONLY_PRIMARY_SEED)
+
+/* This random.[ch] enforces the FIPS entropy-source hold in band, at
+ * the DRBG generate path, with in-place recovery.  A FIPS boundary
+ * paired with an older random.[ch] that lacks this macro must enforce
+ * the hold at its own service wrappers instead. */
+#define WC_RNG_ENFORCES_ENTROPY_HOLD
 
 #ifndef WC_RNG_RBGC_USER_SEED_STRATUM
     #define WC_RNG_RBGC_USER_SEED_STRATUM 65536

@@ -308,6 +308,30 @@ static void km_mlkem_exit(struct crypto_kpp *tfm)
  *         four lengths are pairwise distinct for every set.
  * len     Buffer length
  */
+/* Module-internal stash of the expanded decapsulation key: the CSP never
+ * leaves the module boundary, so the private-export service policy on a
+ * caller-seeded key (v7.1+ taint indication, v7.0 refusal) does not apply
+ * to it.  Call the primitive, around the fips.h service mapping; admission
+ * policy for the seed form rides the keygen indicator at the call site. */
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    defined(wc_MlKemKey_EncodePrivateKey)
+#define wc_MlKemKey_EncodePrivateKey_HAS_WRAPPER
+#pragma push_macro("wc_MlKemKey_EncodePrivateKey")
+#undef wc_MlKemKey_EncodePrivateKey
+/* The alg header's prototype was captured by the service mapping, so the
+ * primitive needs restating. */
+WOLFSSL_API int wc_MlKemKey_EncodePrivateKey(MlKemKey* key,
+    unsigned char* out, word32 len);
+#endif
+static int km_mlkem_stash_dk(MlKemKey* key, byte* dk, word32 dk_len)
+{
+    return wc_MlKemKey_EncodePrivateKey(key, dk, dk_len);
+}
+#ifdef wc_MlKemKey_EncodePrivateKey_HAS_WRAPPER
+#pragma pop_macro("wc_MlKemKey_EncodePrivateKey")
+#undef wc_MlKemKey_EncodePrivateKey_HAS_WRAPPER
+#endif
+
 static int km_mlkem_set_secret(struct crypto_kpp *tfm, const void *buffer,
                                unsigned int len)
 {
@@ -364,11 +388,9 @@ static int km_mlkem_set_secret(struct crypto_kpp *tfm, const void *buffer,
         /* Decapsulation role: deterministic keygen from the d||z seed. */
         err = wc_MlKemKey_MakeKeyWithRandom(wc_key, (const byte *)buffer,
                                             (int)len);
-        if (err == 0) {
-            PRIVATE_KEY_UNLOCK();
-            err = wc_MlKemKey_EncodePrivateKey(wc_key, ctx->dk, dk_len);
-            PRIVATE_KEY_LOCK();
-        }
+        LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
+        if (err == 0)
+            err = km_mlkem_stash_dk(wc_key, ctx->dk, dk_len);
         if (err == 0)
             ctx->dk_set = 1;
     }
@@ -404,7 +426,10 @@ out:
         #ifdef WOLFKM_DEBUG_MLKEM
         pr_err("error: km_mlkem_set_secret (len %u): %d\n", len, err);
         #endif
-        return (err > 0) ? -err : -EINVAL;
+        if (err == WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E))
+            return -EOPNOTSUPP;
+        else
+            return (err > 0) ? -err : lkcapi_wc_errno(err, -EINVAL);
     }
 
     #ifdef WOLFKM_DEBUG_MLKEM
@@ -479,7 +504,7 @@ static int km_mlkem_generate_ek(struct km_mlkem_ctx *ctx,
 
     free(ek);
     km_mlkem_del_wc_key(wc_key);
-    return err ? -EINVAL : 0;
+    return err ? lkcapi_wc_errno(err, -EINVAL) : 0;
 }
 
 /* Encapsulation role: run a fresh encapsulation against the installed
@@ -535,7 +560,7 @@ static int km_mlkem_generate_ct(struct km_mlkem_ctx *ctx,
             wc_FreeRng(&rng);
         }
         else {
-            err = -ENODEV;
+            err = lkcapi_wc_errno(err, -ENODEV);
             goto out;
         }
     }
@@ -547,7 +572,7 @@ static int km_mlkem_generate_ct(struct km_mlkem_ctx *ctx,
         /* Normalize wolfCrypt failure codes to a kernel errno; the kernel
          * errnos this function sets itself (-ENOMEM, -ENODEV) take their
          * own paths to out.  Matches km_mlkem_generate_ek(). */
-        err = -EINVAL;
+        err = lkcapi_wc_errno(err, -EINVAL);
         goto out;
     }
 
@@ -678,7 +703,7 @@ static int km_mlkem_ss_decap(struct km_mlkem_ctx *ctx,
     ForceZero(work, ct_len + ss_len);
     free(work);
     km_mlkem_del_wc_key(wc_key);
-    return err ? -EINVAL : 0;
+    return err ? lkcapi_wc_errno(err, -EINVAL) : 0;
 }
 
 /* Encapsulation role: claim the pending shared secret for the
@@ -732,7 +757,7 @@ static int km_mlkem_ss_claim(struct km_mlkem_ctx *ctx,
     free(ct);
     ct = NULL;
     if (err != 0)
-        return -EINVAL;
+        return lkcapi_wc_errno(err, -EINVAL);
 
     if (wc_LockMutex(&ctx->pending_lock) != 0)
         return -EINVAL;
@@ -874,6 +899,7 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
     /* The local wolfCrypt keypair, from the same seed the glue will use. */
     ret = wc_MlKemKey_MakeKeyWithRandom(wc_key, seed,
                                         (int)sizeof(seed));
+    LKCAPI_ABSORB_INDICATOR_SELFTEST(ret);
     if (ret != 0) {
         pr_err("error: wc_MlKemKey_MakeKeyWithRandom returned: %d\n",
                ret);
@@ -949,6 +975,10 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
             goto test_mlkem_end;
         }
         ret = wc_MlKemKey_EncodePublicKey(wc_key, ek_chk, ek_len);
+        /* The v7.0 service layer delivers the indicator even on public
+         * export of the seeded KAT key; v7.1+ doesn't consult there, so
+         * this absorb is inert on that pairing. */
+        LKCAPI_ABSORB_INDICATOR_SELFTEST(ret);
         if ((ret != 0) || (XMEMCMP(ek, ek_chk, ek_len) != 0)) {
             pr_err("error: glue ek != wolfCrypt ek (ret %d)\n", ret);
             free(ek_chk);
@@ -979,6 +1009,10 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
         }
         ret = wc_MlKemKey_Encapsulate(wc_key, ct, ss_a, &rng);
         wc_FreeRng(&rng);
+        /* The KAT key is caller-seeded, and encapsulation against a
+         * marked pair carries the indication (the minted SS chains
+         * through it). */
+        LKCAPI_ABSORB_INDICATOR_SELFTEST(ret);
         if (ret != 0) {
             pr_err("error: wc_MlKemKey_Encapsulate returned: %d\n",
                    ret);
@@ -1063,6 +1097,8 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(wc_key, ss_a, ct, ct_len);
     PRIVATE_KEY_LOCK();
+    /* wc_key is caller-seeded (GENESIS taint): absorb the indication. */
+    LKCAPI_ABSORB_INDICATOR_SELFTEST(ret);
     if (ret != 0) {
         pr_err("error: wc_MlKemKey_Decapsulate returned: %d\n", ret);
         test_rc = BAD_FUNC_ARG;
@@ -1158,6 +1194,8 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(wc_key, ss_a, ct, ct_len);
     PRIVATE_KEY_LOCK();
+    /* wc_key is caller-seeded (GENESIS taint): absorb the indication. */
+    LKCAPI_ABSORB_INDICATOR_SELFTEST(ret);
     if (ret != 0) {
         test_rc = BAD_FUNC_ARG;
         goto test_mlkem_end;

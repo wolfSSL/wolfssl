@@ -676,6 +676,25 @@ int wc_FreeRsaKey(RsaKey* key)
     return ret;
 }
 
+#if FIPS_VERSION3_GE(7,0,0)
+/* Even modulus bit length (FIPS 186-5 sec 5.1) and an odd e with
+ * 65537 <= e < 2^256 (FIPS 186-5 sec 5.4 (e), SP 800-56B Rev2 sec 6.2.1). */
+WC_MAYBE_UNUSED static int RsaCheckPublicParams(RsaKey* key)
+{
+    int ret = 0;
+
+    if ((mp_count_bits(&key->n) & 1) != 0) {
+        ret = WC_KEY_SIZE_E;
+    } else if (mp_iseven(&key->e) || (mp_count_bits(&key->e) < 17) ||
+               (mp_count_bits(&key->e) > 256)) {
+        /* An odd e of 17 to 256 bits is in range: 65536 is the only smaller
+         * 17-bit value and it is even. Bit counts avoid narrow mp digits. */
+        ret = MP_EXPTMOD_E;
+    }
+    return ret;
+}
+#endif
+
 #if defined(WOLFSSL_RSA_KEY_CHECK) || \
     (defined(WOLFSSL_KEY_GEN) && !defined(WOLFSSL_RSA_PUBLIC_ONLY))
 /* r = |p - q|, without relying on signed math support. */
@@ -753,11 +772,24 @@ static int _ifc_pairwise_consistency_test(RsaKey* key, WC_RNG* rng)
 
     if (ret > 0) {
         plainLen = (word32)ret;
-        ret = (msgLen != plainLen) || (XMEMCMP(plain, msg, msgLen) != 0);
+        /* The compare mismatch is the test's verdict (RSA_KEY_PAIR_E). */
+        if ((msgLen != plainLen) || (XMEMCMP(plain, msg, msgLen) != 0))
+            ret = RSA_KEY_PAIR_E;
+        else
+            ret = 0;
     }
-
-    if (ret != 0)
+    else if ((ret == WC_NO_ERR_TRACE(RSA_PAD_E)) ||
+             (ret == WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E))) {
+        /* The verify's own verdicts on an inconsistent pair: a garbage
+         * decryption unpads to RSA_PAD_E, or the signature value fails
+         * the input range check (1 < s < n-1) before the public
+         * operation runs.  Mapped by name -- an operational failure in
+         * the sign or the verify (an allocation, a blinding draw
+         * refused under the entropy hold) propagates raw: it is not
+         * evidence against the key pair, and the FIPS wrapper's PCT
+         * latch keys on RSA_KEY_PAIR_E. */
         ret = RSA_KEY_PAIR_E;
+    }
 
     ForceZero(sig, sigLen);
 #ifndef WOLFSSL_NO_MALLOC
@@ -775,6 +807,57 @@ static int _ifc_pairwise_consistency_test(RsaKey* key, WC_RNG* rng)
  * FIPS 186-5 App. A.1.1. */
 static int _CheckProbablePrime(mp_int* p, mp_int* q, mp_int* e, int nlen,
                                int* isPrime, WC_RNG* rng);
+#endif
+
+#if FIPS_VERSION3_GE(7,0,0) && defined(WOLFSSL_KEY_GEN) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+/* Check d < LCM(p - 1, q - 1) and d * e = 1 mod LCM(p - 1, q - 1).
+ * SP 800-56B Rev2 sec 6.4.1.2.1 step 6a (upper bound) and 6b. */
+static int RsaCheckPrivExp(RsaKey* key)
+{
+    int ret;
+#ifdef WOLFSSL_SMALL_STACK
+    mp_int* t;
+#else
+    mp_int t[3];
+#endif
+
+#ifdef WOLFSSL_SMALL_STACK
+    t = (mp_int*)XMALLOC(sizeof(mp_int) * 3, key->heap, DYNAMIC_TYPE_RSA);
+    if (t == NULL) {
+        return MEMORY_E;
+    }
+#endif
+    ret = mp_init_multi(&t[0], &t[1], &t[2], NULL, NULL, NULL);
+    if (ret == MP_OKAY) {
+        ret = mp_sub_d(&key->p, 1, &t[0]);
+        if (ret == MP_OKAY) {
+            ret = mp_sub_d(&key->q, 1, &t[1]);
+        }
+        if (ret == MP_OKAY) {
+            ret = mp_lcm(&t[0], &t[1], &t[2]);
+        }
+        if ((ret == MP_OKAY) && (mp_cmp(&key->d, &t[2]) != MP_LT)) {
+            ret = MP_EXPTMOD_E;
+        }
+        if (ret == MP_OKAY) {
+            ret = mp_mulmod(&key->d, &key->e, &t[2], &t[0]);
+        }
+        if ((ret == MP_OKAY) && !mp_isone(&t[0])) {
+            ret = MP_EXPTMOD_E;
+        }
+        mp_forcezero(&t[0]);
+        mp_forcezero(&t[1]);
+        mp_forcezero(&t[2]);
+    }
+    if (ret != MP_OKAY) {
+        ret = MP_EXPTMOD_E;
+    }
+#ifdef WOLFSSL_SMALL_STACK
+    XFREE(t, key->heap, DYNAMIC_TYPE_RSA);
+#endif
+    return ret;
+}
 #endif
 
 int wc_CheckRsaKey(RsaKey* key)
@@ -835,6 +918,20 @@ int wc_CheckRsaKey(RsaKey* key)
             ret = MP_INIT_E;
     }
 
+#if FIPS_VERSION3_GE(7,0,0) && defined(WOLFSSL_KEY_GEN) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+    /* Modulus at least 2048 bits (FIPS 186-5 sec 5.1), not RSA_MIN_SIZE, which
+     * drops to 1024 under HAVE_WOLFENGINE / HAVE_WOLFPROVIDER. */
+    if ((ret == 0) && (mp_count_bits(&key->n) < 2048)) {
+        ret = WC_KEY_SIZE_E;
+    }
+    /* Even modulus length and e in range (crt_pkv items B and D, step 3c).
+     * Checked before the pairwise test so a refusal is not reported as one. */
+    if (ret == 0) {
+        ret = RsaCheckPublicParams(key);
+    }
+#endif
+
     if (ret == 0)
         ret = _ifc_pairwise_consistency_test(key, rng);
 
@@ -867,24 +964,6 @@ int wc_CheckRsaKey(RsaKey* key)
         int nBits = mp_count_bits(&key->n);
         int isPrime = 0;
 
-        /* Modulus: even number of bits (item D, step 3c) and at least 2048
-         * (FIPS 186-5 sec 5.1).  Spelled out rather than using RSA_MIN_SIZE,
-         * which drops to 1024 under HAVE_WOLFENGINE / HAVE_WOLFPROVIDER. */
-        if ((nBits < 2048) || ((nBits & 1) != 0)) {
-            ret = WC_KEY_SIZE_E;
-        }
-
-        /* Public exponent: odd, and 65537 <= e < 2^256 (item B).  Bounds are
-         * bit counts, not mp_cmp_d: a digit can be 8 or 16 bits wide
-         * (sp_int.h), and 65537 would truncate there.  An odd e of at least
-         * 17 bits is >= 65537, because 65536 is the only 17-bit value below
-         * it and that one is even. */
-        if ((ret == 0) && (mp_iseven(&key->e) ||
-                (mp_count_bits(&key->e) < 17) ||
-                (mp_count_bits(&key->e) > 256))) {
-            ret = MP_EXPTMOD_E;
-        }
-
         /* Primes: right size, coprime to e, far enough apart, and actually
          * prime (steps 5a to 5g).  Two calls because steps 5f/5g want a
          * primality test on each prime: the first tests p, the second tests
@@ -905,6 +984,14 @@ int wc_CheckRsaKey(RsaKey* key)
          * many bits or fewer cannot, so counting bits settles it. */
         if ((ret == 0) && (mp_count_bits(&key->d) <= (nBits / 2))) {
             ret = MP_EXPTMOD_E;
+        }
+        /* Primes at most 2^(nBits/2) - 1 (steps 5a and 5b, upper bound). */
+        if ((ret == 0) && ((mp_count_bits(&key->p) > (nBits / 2)) ||
+                (mp_count_bits(&key->q) > (nBits / 2)))) {
+            ret = MP_EXPTMOD_E;
+        }
+        if (ret == 0) {
+            ret = RsaCheckPrivExp(key);
         }
     }
 #endif
@@ -3116,6 +3203,14 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
     if (ret == 0) {
         /* blind */
         ret = mp_rand(rnd, mp_get_digit_count(&key->n), rng);
+    #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+        /* A non-approved indication is a success for a blinding draw:
+         * the drawn value never leaves the module, and the self-tests'
+         * fixed-seed blinding instance (fips_test.c KatBlindRng_Init())
+         * is user-stratum by construction. */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+    #endif
     }
     /* rndi = 1/rnd mod n
      *
@@ -3126,6 +3221,10 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
      * independent of rnd. */
     if (ret == 0) {
         ret = mp_rand(mask, mp_get_digit_count(&key->n), rng);
+    #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+        if (ret == WC_FIPS_NOT_APPROVED) /* as above */
+            ret = 0;
+    #endif
     }
     if (ret == 0) {
         if (mp_mulmod(rnd, mask, &key->n, rndi) != MP_OKAY) {
@@ -3743,6 +3842,39 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
     return NO_VALID_DEVID;
 #else /* !WOLF_CRYPTO_CB_ONLY_RSA */
     ret = 0;
+
+#if FIPS_VERSION3_GE(7,0,0)
+    /* Every operation refuses a key that no FIPS 186-5 or SP 800-56B scheme
+     * allows, whatever path imported it -- except signature verification in
+     * v7.1.0+: the e range and modulus parity rules (FIPS 186-5 sec 5.4,
+     * SP 800-56B Rev2 sec 6.2.1) govern key generation and key
+     * establishment, and legacy-use verification (SP 800-131A Rev2 sec 3)
+     * must accept historic small public exponents, as CAVP legacy sigVer
+     * vectors (e = 3 and e = 17 at 1024 bits) exercise. */
+#if FIPS_VERSION3_GE(7,1,0)
+    if (type != RSA_PUBLIC_DECRYPT)
+#endif
+    {
+        ret = RsaCheckPublicParams(key);
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    /* Every operation needs a modulus of at least 2048 bits (FIPS 186-5
+     * sec 5.1, SP 800-131A Rev2 Tables 2 and 5), except signature
+     * verification, which SP 800-131A Rev2 sec 3 allows with a 1024 to
+     * 2047-bit modulus for legacy use.  FIPS v7.0.x refuses legacy
+     * verify. */
+#if FIPS_VERSION3_GE(7,1,0)
+    if (mp_count_bits(&key->n) <
+        ((type == RSA_PUBLIC_DECRYPT) ? 1024 : 2048))
+#else
+    if (mp_count_bits(&key->n) < 2048)
+#endif
+    {
+        return WC_KEY_SIZE_E;
+    }
+#endif
 
 #if !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(TEST_UNPAD_CONSTANT_TIME) && \
     !defined(NO_RSA_BOUNDS_CHECK)
@@ -6277,10 +6409,12 @@ int wc_MakeRsaKey(RsaKey* key, int size, long e, WC_RNG* rng)
         err = mp_sub_d(p, 1, tmp1);
     if (err == MP_OKAY)                /* tmp2 = q-1 */
         err = mp_sub_d(q, 1, tmp2);
-#ifdef WC_RSA_BLINDING
+#if defined(WC_RSA_BLINDING) && \
+    !(defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0))
     if (err == MP_OKAY)                /* tmp3 = order of n */
         err = mp_mul(tmp1, tmp2, tmp3);
 #else
+    /* FIPS 186-5 A.1.1 step 3: d = 1/e mod LCM(p-1, q-1). */
     if (err == MP_OKAY)                /* tmp3 = lcm(p-1, q-1), last loop */
         err = mp_lcm(tmp1, tmp2, tmp3);
 #endif

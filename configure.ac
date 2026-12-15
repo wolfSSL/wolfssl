@@ -571,6 +571,8 @@ AS_CASE([$ENABLED_WOLFENGINE],
 #   v5-dev - Alias for dev.
 #   v6     - The SRTP-KDF-full-submission
 #   v6.1.0 - v6 with support for Linux kernel mode
+#   v7     - The PQC full submission
+#   v7.1.0 - v7 with kernel mode optimizations
 #
 # These options have been retired, but are listed here for historical reference:
 #   v5-RC8 - historical FIPS 140-3 (wolfCrypt WCv5.0-RC8).
@@ -583,10 +585,9 @@ AS_CASE([$ENABLED_WOLFENGINE],
 #             HAVE_FIPS_VERSION = 5, HAVE_FIPS_VERSION_MINOR = 2.
 #   v5-RC12 - historical FIPS 140-3, wolfCrypt/fips WCv5.0-RC12
 
-# FIPS dev/ready is always one major increment ahead of the latest tagged
-# version:
+# FIPS dev/ready is always ahead of the latest tagged version:
 FIPS_DEVREADY_MAJOR=7
-FIPS_DEVREADY_MINOR=0
+FIPS_DEVREADY_MINOR=1
 FIPS_DEVREADY_PATCH=0
 
 AS_CASE([$ENABLED_FIPS],
@@ -718,6 +719,16 @@ AS_CASE([$ENABLED_FIPS],
         HAVE_FIPS_VERSION=7
         HAVE_FIPS_VERSION_MAJOR=7
         HAVE_FIPS_VERSION_MINOR=0
+        HAVE_FIPS_VERSION_PATCH=0
+        ENABLED_FIPS="yes"
+        DEF_SP_MATH_ALL="yes"
+        DEF_FAST_MATH="no"
+    ],
+    [v7.1.0],[
+        FIPS_VERSION="v7"
+        HAVE_FIPS_VERSION=7
+        HAVE_FIPS_VERSION_MAJOR=7
+        HAVE_FIPS_VERSION_MINOR=1
         HAVE_FIPS_VERSION_PATCH=0
         ENABLED_FIPS="yes"
         DEF_SP_MATH_ALL="yes"
@@ -1864,7 +1875,6 @@ then
     test "$enable_base16" = "" && enable_base16=yes
     test "$enable_ssh" = "" && test "$enable_hmac" != "no" && enable_ssh=yes
     test "$enable_rng_bank" = "" && enable_rng_bank=yes
-    test "$enable_rng_extras" = "" && enable_rng_extras=yes
     test "$enable_dh" = "" && enable_dh=yes
     test "$enable_defaultdhparams" = "" && enable_defaultdhparams=yes
 
@@ -1882,6 +1892,12 @@ then
     if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -ge 2
     then
         test "$enable_rsapss" = "" && enable_rsapss=yes
+    fi
+
+    if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -gt 7 || \
+       (test "$HAVE_FIPS_VERSION" -eq 7 && test "$HAVE_FIPS_VERSION_MINOR" -ge 1)
+    then
+        test "$enable_rng_extras" = "" && enable_rng_extras=yes
     fi
 
     if test "$enable_dh" = "yes"
@@ -2080,7 +2096,7 @@ fi
 # kernel-appropriate settings, also in enable-all-crypto above:
 if test "$KERNEL_MODE_DEFAULTS" = "yes" && test "$ENABLED_ALL_CRYPT" != "yes"
 then
-    # note several of these are currently on by default, including aesgcm, sha512
+    # note several of these are currently on by default, including aesgcm and sha512
     if test "$enable_aes" != "no"
     then
         test "$enable_aesgcm" = "" && enable_aesgcm=yes
@@ -2100,7 +2116,11 @@ then
         test "$enable_supportedcurves" = "" && enable_supportedcurves=yes
     fi
     test "$enable_rng" != "no" && test "$enable_rng_bank" = "" && enable_rng_bank=yes
-    test "$enable_rng" != "no" && test "$enable_rng_extras" = "" && enable_rng_extras=yes
+    if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -gt 7 || \
+       (test "$HAVE_FIPS_VERSION" -eq 7 && test "$HAVE_FIPS_VERSION_MINOR" -ge 1)
+    then
+        test "$enable_rng_extras" = "" && enable_rng_extras=yes
+    fi
 
     if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -ge 6
     then
@@ -3070,7 +3090,7 @@ fi
 AC_ARG_ENABLE([rng-extras],
     [AS_HELP_STRING([--enable-rng-extras],[Enable RNG locks, pools, RBGC, and daemon support (default: disabled)])],
     [ ENABLED_RNG_EXTRAS=$enableval ],
-    [ ENABLED_RNG_EXTRAS=$KERNEL_MODE_DEFAULTS ]
+    [ ENABLED_RNG_EXTRAS=no ]
     )
 
 if test "$ENABLED_RNG_EXTRAS" = "yes"
@@ -7984,8 +8004,13 @@ AS_CASE([$FIPS_VERSION],
             -DECC_USER_CURVES \
             -DHAVE_ECC384 \
             -DHAVE_ECC521 \
-            -DWOLFSSL_VALIDATE_FFC_IMPORT \
-            -DWC_RNG_EXTRAS"
+            -DWOLFSSL_VALIDATE_FFC_IMPORT"
+
+        # Enable SP-800-90C and related extras on FIPS >= 7.1.0
+        if test "$HAVE_FIPS_VERSION_MINOR" -ge 1
+        then
+            AM_CFLAGS="$AM_CFLAGS -DWC_RNG_EXTRAS"
+        fi
 
         # KCAPI API does not support custom k for sign, don't force enable ECC key sizes and don't use seed callback
         AS_IF([test "x$ENABLED_KCAPI_ECC" = "xno"],
