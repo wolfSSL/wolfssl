@@ -2037,7 +2037,7 @@ static uint32_t GetTsipCipherSuite(
 /*  Attempt to get a public key exchanged with the peer in ECDHE.
  *  the public key is verified by given signature then stored into ctx.
  *
- *  return WOLFSSL_SUCCESS on success, WOLFSSL_FAILURE on failure.
+ *  return WOLFSSL_SUCCESS on success, negative wolfSSL error on failure.
  */
 static int tsip_ServerKeyExVerify(
     word32      type,       /* public key type 0:RSA2048 2:ECDSA P-256 */
@@ -2056,7 +2056,7 @@ static int tsip_ServerKeyExVerify(
 
     /* sanity check */
     if (ssl == NULL || sig == NULL || ctx == NULL)
-        return ret;
+        return BAD_FUNC_ARG;
 
     userCtx = (TsipUserCtx*)ctx;
 
@@ -2074,8 +2074,8 @@ static int tsip_ServerKeyExVerify(
                                                  DYNAMIC_TYPE_TMP_BUFFER);
     if (peerkey == NULL) {
         WOLFSSL_MSG("failed to malloc ecc key");
-        WOLFSSL_LEAVE("tsip_ServerKeyExVerify", ret);
-        return WOLFSSL_FAILURE;
+        WOLFSSL_LEAVE("tsip_ServerKeyExVerify", MEMORY_E);
+        return MEMORY_E;
     }
 
     ForceZero(peerkey, (3 + 1 + qxLen + qyLen));
@@ -2094,8 +2094,10 @@ static int tsip_ServerKeyExVerify(
             (uint32_t*)ssl->peerSceTsipEncRsaKeyIndex,
             (uint32_t*)userCtx->internal->encrypted_ephemeral_ecdh_public_key);
 
-        if (ret !=TSIP_SUCCESS) {
+        if (ret != TSIP_SUCCESS) {
             WOLFSSL_MSG("R_TSIP_TlsServersEphemeralEcdhPublicKeyRetrieves failed");
+            /* TSIP errors are positive; callers need a negative value */
+            ret = VERIFY_SIGN_ERROR;
         }
         else {
             ret = WOLFSSL_SUCCESS;
@@ -3163,6 +3165,8 @@ int wc_tsip_ShaXHmacVerify(
     }
     if (ret != TSIP_SUCCESS) {
         WOLFSSL_MSG("TSIP Mac verification failed");
+        /* TSIP errors are positive; callers need a negative value */
+        ret = VERIFY_MAC_ERROR;
     }
 
     /* unlock hw */
