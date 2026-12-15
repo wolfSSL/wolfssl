@@ -6995,7 +6995,6 @@ static int store_lists_cert_once(X509_STORE* store, X509* cert)
 #if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     !defined(NO_SHA256) && defined(USE_CERT_BUFFERS_2048) && \
     !defined(NO_ASN_TIME) && !defined(ALLOW_INVALID_CERTSIGN)
-#if !defined(NO_MD5) || defined(HAVE_ECC)
 /* Add root to a store and check whether it anchors leaf: with
  * X509_verify_cert() on a store not attached to an SSL_CTX, and with the
  * CertManager of an SSL_CTX the store is attached to, adding root before and
@@ -7059,8 +7058,6 @@ static int store_root_anchors_leaf(X509* root, X509* leaf, int anchors)
     }
     return EXPECT_RESULT();
 }
-#endif /* !NO_MD5 || HAVE_ECC */
-
 /* Authority key identifier choices for gen_self_issued(). */
 #define GEN_AKID_NONE   0 /* No AKID extension. */
 #define GEN_AKID_OWN    1 /* AKID names the cert's own key, as in a root. */
@@ -7127,7 +7124,6 @@ static int gen_v1_root(byte* out, int outMax, RsaKey* key, int sigType,
 }
 #endif /* !NO_MD5 */
 
-#if !defined(NO_MD5) || defined(HAVE_ECC)
 /* Build a leaf signed by rootKey, the key of the self-issued cert rootDer,
  * then check with store_root_anchors_leaf() whether that cert, added to a
  * store, anchors the leaf. */
@@ -7187,7 +7183,48 @@ static int self_issued_anchors_leaf(RsaKey* subjKey, RsaKey* leafKey,
     XFREE(rootDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return EXPECT_RESULT();
 }
-#endif /* !NO_MD5 || HAVE_ECC */
+
+/* Copy the certificate in to out with its signature replaced by sigSz bytes
+ * of 0x01. in must have two-byte lengths on the Certificate and
+ * TBSCertificate SEQUENCEs and a short-form AlgorithmIdentifier, as
+ * wc_MakeCert() output for a 2048-bit RSA key does. Returns the size of out,
+ * or -1. */
+static int replace_cert_sig(const byte* in, int inSz, byte* out, int outMax,
+    int sigSz)
+{
+    int tbsAlgSz;
+    int bitStrSz = sigSz + 1;
+    int innerSz;
+    int i = 0;
+
+    if (inSz < 8 || in[0] != 0x30 || in[1] != 0x82 || in[4] != 0x30 ||
+            in[5] != 0x82 || bitStrSz > 0xffff)
+        return -1;
+    tbsAlgSz = 4 + ((in[6] << 8) | in[7]);
+    if (4 + tbsAlgSz + 2 > inSz || in[4 + tbsAlgSz] != 0x30 ||
+            in[4 + tbsAlgSz + 1] >= 0x80)
+        return -1;
+    tbsAlgSz += 2 + in[4 + tbsAlgSz + 1];
+    if (4 + tbsAlgSz > inSz)
+        return -1;
+    innerSz = tbsAlgSz + 4 + bitStrSz;
+    if (innerSz > 0xffff || 4 + innerSz > outMax)
+        return -1;
+
+    out[i++] = 0x30;
+    out[i++] = 0x82;
+    out[i++] = (byte)(innerSz >> 8);
+    out[i++] = (byte)innerSz;
+    XMEMCPY(out + i, in + 4, (size_t)tbsAlgSz);
+    i += tbsAlgSz;
+    out[i++] = 0x03;
+    out[i++] = 0x82;
+    out[i++] = (byte)(bitStrSz >> 8);
+    out[i++] = (byte)bitStrSz;
+    out[i++] = 0x00; /* No unused bits. */
+    XMEMSET(out + i, 0x01, (size_t)sigSz);
+    return i + sigSz;
+}
 #endif
 
 /* Attach a store holding root and inter to a fresh SSL_CTX - either adding
@@ -7648,7 +7685,7 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
             CTC_MD5wRSA, GEN_AKID_ROOT, &caKey, NULL, &rng, 0),
             TEST_SUCCESS);
     #endif
-    #ifdef HAVE_ECC
+    #ifdef HAVE_ECC_SIGN
         {
             /* A signature algorithm that does not fit the cert's own key
              * shows it is not self-signed, even with no AKID. */
@@ -7666,6 +7703,35 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
             if (eccI) wc_ecc_free(&eccKey);
         }
     #endif
+        {
+            /* A self-signed CA:FALSE cert with no AKID is a root. With its
+             * signature replaced by one too large to check, the check fails
+             * with an error other than a mismatch, and the cert is not a
+             * root: only an algorithm that is not available falls back to
+             * the key identifiers. */
+            byte* ssDer = NULL;
+            byte* badDer = NULL;
+            int ssSz = 0;
+            int badSz = 0;
+
+            ExpectNotNull(ssDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+            ExpectNotNull(badDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+            if (EXPECT_SUCCESS()) {
+                ExpectIntGT((ssSz = gen_self_issued(ssDer, FOURK_BUF,
+                    &intKey, 0, CTC_SHA256wRSA, GEN_AKID_NONE, &intKey, NULL,
+                    &rng)), 0);
+                ExpectIntEQ(root_der_anchors_leaf(ssDer, ssSz, &intKey,
+                    &leafKey, &rng, 1), TEST_SUCCESS);
+                ExpectIntGT((badSz = replace_cert_sig(ssDer, ssSz, badDer,
+                    FOURK_BUF, 2048)), 0);
+                ExpectIntEQ(root_der_anchors_leaf(badDer, badSz, &intKey,
+                    &leafKey, &rng, 0), TEST_SUCCESS);
+            }
+            XFREE(badDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            XFREE(ssDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
 
         X509_free(root);
         X509_free(inter);

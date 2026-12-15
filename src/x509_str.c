@@ -1018,13 +1018,13 @@ static int X509DerEquals(WOLFSSL_X509* cur, WOLFSSL_X509* x509)
 /* Returns 1 if x509 is self-signed, 0 if it is not, or MEMORY_E.
  *
  * The issuer name must equal the subject name. When the cert's own public key
- * can check its signature, the result decides. When the check cannot run (a
- * hash not allowed for certificate signatures, such as MD5 or MD2, or an
- * algorithm not compiled in), fall back to the test OpenSSL uses for
- * EXFLAG_SS: the cert is self-signed unless it has an authority key
- * identifier that differs from its own subject key identifier. That keeps
- * such roots trust anchors, as the signature of a trust anchor is not relied
- * on. */
+ * can check its signature, the result decides: any failure of that check
+ * means not self-signed. Only when the check cannot run (a hash not allowed
+ * for certificate signatures, such as MD5 or MD2, or an algorithm not
+ * compiled in), fall back to the test OpenSSL uses for EXFLAG_SS: the cert
+ * is self-signed unless it has an authority key identifier that differs from
+ * its own subject key identifier. That keeps such roots trust anchors, as the
+ * signature of a trust anchor is not relied on. */
 static int X509IsSelfSigned(WOLFSSL_X509* x509)
 {
     int keyOID;
@@ -1046,18 +1046,25 @@ static int X509IsSelfSigned(WOLFSSL_X509* x509)
     ret = CheckCertSignaturePubKey(x509->derCert->buffer,
         x509->derCert->length, x509->heap, x509->pubKey.buffer,
         x509->pubKey.length, keyOID);
-    if (ret == 0)
-        return 1;
-    if (ret == WC_NO_ERR_TRACE(MEMORY_E))
-        return MEMORY_E;
-    /* The check ran: the signature does not verify with the cert's own key,
-     * or its algorithm does not fit that key. */
-    if (ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E) ||
-            ret == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
-        return 0;
+    switch (ret) {
+        case 0:
+            return 1;
+        case WC_NO_ERR_TRACE(MEMORY_E):
+            return MEMORY_E;
+        /* The check could not run: the hash is not allowed for certificate
+         * signatures or not compiled in, or the key or signature algorithm
+         * is not compiled in. */
+        case WC_NO_ERR_TRACE(HASH_TYPE_E):
+        case WC_NO_ERR_TRACE(NOT_COMPILED_IN):
+        case WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E):
+            break;
+        /* Any other failure: the signature does not verify with the cert's
+         * own key (including RSA-PSS padding and size errors), its algorithm
+         * does not fit that key, or the cert or key does not decode. */
+        default:
+            return 0;
     }
 
-    /* The check could not run. */
     if (x509->authKeyId == NULL || x509->authKeyIdSz == 0 ||
             x509->subjKeyId == NULL || x509->subjKeyIdSz == 0) {
         return 1;
