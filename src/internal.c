@@ -45521,19 +45521,6 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     #endif
     }
 
-    /* Refine list of supported cipher suites to those common to server and client.
-     *
-     * ssl         SSL/TLS object.
-     * peerSuites  The peer's advertised list of supported cipher suites.
-     */
-    void sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites)
-    {
-        if (AllocateSuites(ssl) != 0)
-            return;
-        refineSuites(ssl->suites, peerSuites, ssl->suites,
-                (byte)ssl->options.useClientOrder);
-    }
-
     static int CompareSuites(const WOLFSSL* ssl, const Suites* suites,
                              Suites* peerSuites, word16 i, word16 j,
                              CipherSuite* cs, TLSX* extensions)
@@ -48157,15 +48144,26 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     }
 
 #if defined(WOLFSSL_TLS13)
-    /* Return 0 when check successful. <0 on failure. */
+    /* Check a decrypted ticket can be used to resume.
+     *
+     * ssl           SSL/TLS object.
+     * psk           Pre-shared key holding the decrypted ticket.
+     * timeout       Session timeout in seconds.
+     * suite         Cipher suite being searched for.
+     * sharedSuites  Cipher suites offered by both sides.
+     * returns 0 when check successful, <0 on failure.
+     */
     int DoClientTicketCheck(const WOLFSSL* ssl, const PreSharedKey* psk,
-            sword64 timeout, const byte* suite)
+            sword64 timeout, const byte* suite, const Suites* sharedSuites)
     {
         word32 ticketAdd;
 #ifdef WOLFSSL_32BIT_MILLI_TIME
         word32 now;
         sword64 diff;
         word32 ticketSeen;        /* Time ticket seen (ms) */
+#ifndef OPENSSL_EXTRA
+        (void)ssl;
+#endif
 
         ato32(psk->it->timestamp, &ticketSeen);
 
@@ -48183,6 +48181,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         sword64 diff;
         sword64 ticketSeen; /* Time ticket seen (ms) */
         word32 seenHi, seenLo;
+#ifndef OPENSSL_EXTRA
+        (void)ssl;
+#endif
 
         ato32(psk->it->timestamp               , &seenHi);
         ato32(psk->it->timestamp + OPAQUE32_LEN, &seenLo);
@@ -48212,12 +48213,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         /* Check whether resumption is possible based on suites in SSL and
          * ciphersuite in ticket.
          */
-        (void)ssl;
+        (void)sharedSuites;
         if (XMEMCMP(suite, psk->it->suite, SUITE_LEN) != 0)
             return WOLFSSL_FATAL_ERROR;
 #else
         (void)suite;
-        if (!FindSuiteSSL(ssl, psk->it->suite))
+        /* The ticket's suite must have been offered by both sides. */
+        if (FindSuite(sharedSuites, psk->it->suite[0], psk->it->suite[1]) < 0)
             return WOLFSSL_FATAL_ERROR;
 #endif
 #ifdef OPENSSL_EXTRA

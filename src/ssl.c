@@ -6612,6 +6612,10 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
             wolfSSL_sk_X509_pop_free(ssl->verifiedChain, NULL);
             ssl->verifiedChain = NULL;
         #endif
+            /* Drop the previous client's cipher suites. clSuitesStack is
+             * kept, as OpenSSL keeps it over SSL_clear(). */
+            XFREE(ssl->clSuites, ssl->heap, DYNAMIC_TYPE_SUITES);
+            ssl->clSuites = NULL;
         }
 
         /* reset error */
@@ -10630,7 +10634,8 @@ const char* wolfSSL_get_cipher_list_compat(const WOLFSSL* ssl, int priority)
 #endif /* OPENSSL_EXTRA || OPENSSL_ALL || WOLFSSL_NGINX || WOLFSSL_HAPROXY */
 #ifdef OPENSSL_ALL
 /* returned pointer is to an internal element in WOLFSSL struct and should not
- * be free'd. It gets free'd when the WOLFSSL struct is free'd. */
+ * be free'd. It gets free'd on the next ClientHello or when the WOLFSSL struct
+ * is free'd. */
 WOLF_STACK_OF(WOLFSSL_CIPHER)*  wolfSSL_get_client_ciphers(WOLFSSL* ssl)
 {
     WOLF_STACK_OF(WOLFSSL_CIPHER)* ret = NULL;
@@ -10648,11 +10653,11 @@ WOLF_STACK_OF(WOLFSSL_CIPHER)*  wolfSSL_get_client_ciphers(WOLFSSL* ssl)
     }
 
     suites = ssl->clSuites;
-    if (suites == NULL) {
-        WOLFSSL_MSG("No client suites stored");
-    }
-    else if (ssl->clSuitesStack != NULL) {
+    if (ssl->clSuitesStack != NULL) {
         ret = ssl->clSuitesStack;
+    }
+    else if (suites == NULL) {
+        WOLFSSL_MSG("No client suites stored");
     }
     else { /* generate cipher suites stack if not already done */
         int i;

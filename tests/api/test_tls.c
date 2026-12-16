@@ -6806,9 +6806,8 @@ static int test_clear_cmp(const WOLFSSL* reused, const WOLFSSL* fresh,
     r->suites = fresh->suites;
     /* Unfiltered list, kept once a version has filtered it. */
     r->suitesUser = fresh->suitesUser;
-    /* Kept for wolfSSL_get_client_ciphers() until the next ClientHello. */
-    r->clSuites = fresh->clSuites;
 #ifdef OPENSSL_EXTRA
+    /* Kept for wolfSSL_get_client_ciphers() until the next ClientHello. */
     r->clSuitesStack = fresh->clSuitesStack;
 #endif
     /* Released with the handshake and made again by the next one. */
