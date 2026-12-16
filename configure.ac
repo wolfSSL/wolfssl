@@ -2601,6 +2601,9 @@ do
   small)
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_MLDSA_SMALL"
     ;;
+  cache-tr)
+    AM_CFLAGS="$AM_CFLAGS -DWC_MLDSA_CACHE_TR"
+    ;;
   44)
     ENABLED_MLDSA44=yes
     ;;
@@ -2627,7 +2630,7 @@ do
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM"
     ;;
   *)
-    AC_MSG_ERROR([Invalid choice for ML-DSA [all,make,sign,verify,verify-only,small,nonblock,44,65,87,no-ctx]: $ENABLED_MLDSA.])
+    AC_MSG_ERROR([Invalid choice for ML-DSA [all,make,sign,verify,verify-only,small,nonblock,cache-tr,44,65,87,no-ctx]: $ENABLED_MLDSA.])
     break;;
   esac
 done
@@ -5145,7 +5148,7 @@ fi
 
 # RISC-V Assembly
 AC_ARG_ENABLE([riscv-asm],
-    [AS_HELP_STRING([--enable-riscv-asm],[Enable wolfSSL RISC-V ASM support (default: disabled).])],
+    [AS_HELP_STRING([--enable-riscv-asm],[Enable wolfSSL RISC-V ASM support: comma separated extensions (zba, zbb, zv, zvkb, ...) sha3-scalar-batch (ML-KEM/ML-DSA batched Keccak in scalar, for slow vector units) and sha3-hybrid-batch (scalar batch plus passes interleaving scalar and vector states, for cores issuing both together) (default: disabled).])],
     [ ENABLED_RISCV_ASM=$enableval ],
     [ ENABLED_RISCV_ASM=no ]
     )
@@ -5217,12 +5220,32 @@ do
     ENABLED_RISCV_ASM=yes
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_VECTOR_CRYPTO_ASM"
     ;;
+  sha3-scalar-batch)
+    # With zv: ML-KEM/ML-DSA batched Keccak permutes one state at a time with
+    # the scalar code - faster where vector logic/shift/rotate is slow.
+    ENABLED_RISCV_ASM=yes
+    ENABLED_RISCV_SHA3_SCALAR_BATCH=yes
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_SHA3_SCALAR_BATCH"
+    ;;
+  sha3-hybrid-batch)
+    # The scalar batch plus, for passes with enough states, a kernel running
+    # scalar and vector states with their instructions interleaved.
+    ENABLED_RISCV_ASM=yes
+    ENABLED_RISCV_SHA3_SCALAR_BATCH=yes
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_SHA3_SCALAR_BATCH"
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_SHA3_HYBRID_BATCH"
+    ;;
   *)
-    AC_MSG_ERROR([Invalid RISC-V option [yes,zba,zbkb,zbb,zbc,zbkc,zkned,zv,zvkg,zvbc,zvbb,zvkb,zvkned]: $ENABLED_RISCV_ASM.])
+    AC_MSG_ERROR([Invalid RISC-V option [yes,zba,zbkb,zbb,zbc,zbkc,zkned,zv,zvkg,zvbc,zvbb,zvkb,zvkned,sha3-scalar-batch,sha3-hybrid-batch]: $v.])
     break
     ;;
   esac
 done
+if test "$ENABLED_RISCV_SHA3_SCALAR_BATCH" = "yes" && \
+   ! echo ",$ENABLED_RISCV_ASM_OPTS," | grep -q ",zv,"
+then
+    AC_MSG_WARN([RISC-V sha3-scalar-batch/sha3-hybrid-batch have no effect without zv.])
+fi
 
 
 # PPC32 Assembly

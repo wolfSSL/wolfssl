@@ -50,6 +50,8 @@ int test_mldsa_public_der_decode(void);
 int test_mldsa_der(void);
 int test_mldsa_oneasymkey_version(void);
 int test_mldsa_make_key_from_seed(void);
+int test_mldsa_verify_tr_cache(void);
+int test_mldsa_nonblock_keygen_tr(void);
 int test_mldsa_make_key_twice(void);
 int test_mldsa_make_public_key(void);
 int test_mldsa_make_public_key_then_export(void);
@@ -115,6 +117,8 @@ int test_mldsa_make_key_id_dev(void);
     TEST_DECL_GROUP("mldsa", test_mldsa_der),                                  \
     TEST_DECL_GROUP("mldsa", test_mldsa_oneasymkey_version),                   \
     TEST_DECL_GROUP("mldsa", test_mldsa_make_key_from_seed),                   \
+    TEST_DECL_GROUP("mldsa", test_mldsa_verify_tr_cache),                      \
+    TEST_DECL_GROUP("mldsa", test_mldsa_nonblock_keygen_tr),                   \
     TEST_DECL_GROUP("mldsa", test_mldsa_make_key_twice),                       \
     TEST_DECL_GROUP("mldsa", test_mldsa_make_public_key),                      \
     TEST_DECL_GROUP("mldsa", test_mldsa_make_public_key_then_export),          \

@@ -219,6 +219,8 @@ function(generate_build_flags)
     set(BUILD_XILINX ${WOLFSSL_XILINX} PARENT_SCOPE)
     set(BUILD_AESNI ${WOLFSSL_AESNI} PARENT_SCOPE)
     set(BUILD_INTELASM ${WOLFSSL_INTEL_ASM} PARENT_SCOPE)
+    # WOLFSSL_RISCV_ASM is yes or no here: CMakeLists.txt parses the list.
+    set(BUILD_RISCV_ASM ${WOLFSSL_RISCV_ASM} PARENT_SCOPE)
     set(BUILD_AFALG ${WOLFSSL_AFALG} PARENT_SCOPE)
     set(BUILD_DEVCRYPTO ${WOLFSSL_DEVCRYPTO} PARENT_SCOPE)
     set(BUILD_ELE ${WOLFSSL_ELE} PARENT_SCOPE)
@@ -804,6 +806,12 @@ function(generate_lib_src_list LIB_SOURCES)
 
             list(APPEND LIB_SOURCES wolfcrypt/src/sha256.c)
 
+            if(BUILD_RISCV_ASM)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/riscv64/riscv-64-sha256-asm.S
+                    wolfcrypt/src/port/riscv64/riscv-64-sha256-asm_c.c)
+            endif()
+
             if(BUILD_ARMASM)
 
                 if(BUILD_ARMASM_INLINE)
@@ -888,6 +896,12 @@ function(generate_lib_src_list LIB_SOURCES)
             if(BUILD_AES)
                 list(APPEND LIB_SOURCES wolfcrypt/src/aes.c)
 
+                if(BUILD_RISCV_ASM)
+                    list(APPEND LIB_SOURCES
+                        wolfcrypt/src/port/riscv64/riscv-64-aes-asm.S
+                        wolfcrypt/src/port/riscv64/riscv-64-aes-asm_c.c)
+                endif()
+
                 if(BUILD_ARMASM)
                     if(BUILD_ARMASM_INLINE)
                         list(APPEND LIB_SOURCES
@@ -944,6 +958,12 @@ function(generate_lib_src_list LIB_SOURCES)
         if(NOT BUILD_FIPS_V2 AND BUILD_SHA512)
             list(APPEND LIB_SOURCES wolfcrypt/src/sha512.c)
 
+            if(BUILD_RISCV_ASM)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/riscv64/riscv-64-sha512-asm.S
+                    wolfcrypt/src/port/riscv64/riscv-64-sha512-asm_c.c)
+            endif()
+
             if(BUILD_ARMASM)
                 if(BUILD_ARMASM_INLINE)
                     list(APPEND LIB_SOURCES
@@ -972,6 +992,12 @@ function(generate_lib_src_list LIB_SOURCES)
 
         if(NOT BUILD_FIPS_V2 AND BUILD_SHA3)
             list(APPEND LIB_SOURCES wolfcrypt/src/sha3.c)
+
+            if(BUILD_RISCV_ASM)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/riscv64/riscv-64-sha3-asm.S
+                    wolfcrypt/src/port/riscv64/riscv-64-sha3-asm_c.c)
+            endif()
 
             if(BUILD_ARMASM)
                 if(BUILD_ARMASM_INLINE)
@@ -1056,6 +1082,12 @@ function(generate_lib_src_list LIB_SOURCES)
             endif()
 
             list(APPEND LIB_SOURCES wolfcrypt/src/poly1305.c)
+
+            if(BUILD_RISCV_ASM)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/riscv64/riscv-64-poly1305-asm.S
+                    wolfcrypt/src/port/riscv64/riscv-64-poly1305-asm_c.c)
+            endif()
 
             if(BUILD_INTELASM)
                 list(APPEND LIB_SOURCES wolfcrypt/src/poly1305_asm.S)
@@ -1170,6 +1202,12 @@ function(generate_lib_src_list LIB_SOURCES)
 
         if(BUILD_CHACHA)
             list(APPEND LIB_SOURCES wolfcrypt/src/chacha.c)
+
+            if(BUILD_RISCV_ASM)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/riscv64/riscv-64-chacha-asm.S
+                    wolfcrypt/src/port/riscv64/riscv-64-chacha-asm_c.c)
+            endif()
 
             if(BUILD_ARMASM)
                 if(BUILD_ARMASM_INLINE)
@@ -1321,6 +1359,12 @@ function(generate_lib_src_list LIB_SOURCES)
         if(BUILD_MLDSA)
             list(APPEND LIB_SOURCES wolfcrypt/src/wc_mldsa.c)
 
+            if(BUILD_RISCV_ASM)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/riscv64/riscv-64-mldsa-asm.S
+                    wolfcrypt/src/port/riscv64/riscv-64-mldsa-asm_c.c)
+            endif()
+
             if(BUILD_ARMASM)
                 if(BUILD_ARMASM_INLINE)
                     list(APPEND LIB_SOURCES
@@ -1342,6 +1386,12 @@ function(generate_lib_src_list LIB_SOURCES)
         if(BUILD_WC_MLKEM)
             list(APPEND LIB_SOURCES wolfcrypt/src/wc_mlkem.c)
             list(APPEND LIB_SOURCES wolfcrypt/src/wc_mlkem_poly.c)
+
+            if(BUILD_RISCV_ASM)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/riscv64/riscv-64-mlkem-asm.S
+                    wolfcrypt/src/port/riscv64/riscv-64-mlkem-asm_c.c)
+            endif()
 
             if(BUILD_ARMASM)
                 if(BUILD_ARMASM_INLINE)

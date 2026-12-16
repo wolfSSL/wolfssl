@@ -65,6 +65,19 @@
  * WOLFSSL_MLKEM_INVNTT_UNROLL                                Default: OFF
  *   Enables an alternative inverse NTT implementation that may be faster on
  *   some platforms and is smaller in code size.
+ * WOLFSSL_RISCV_SHA3_SCALAR_BATCH                            Default: OFF
+ *   With the RISC-V vector assembly, generate the matrix and noise with the
+ *   scalar Keccak permutation, one state at a time, instead of one state per
+ *   64-bit vector element. Faster on cores whose vector logic, shift and
+ *   rotate operations are slow, such as two-cycle units without Zvkb.
+ *   configure: --enable-riscv-asm=zv,...,sha3-scalar-batch
+ * WOLFSSL_RISCV_SHA3_HYBRID_BATCH                            Default: OFF
+ *   Adds to WOLFSSL_RISCV_SHA3_SCALAR_BATCH (which it needs): batches with
+ *   enough states go through a kernel holding VLEN / 64 states in vector
+ *   elements and 6 in scalar registers, the instructions interleaved, for
+ *   cores that issue a scalar and a vector instruction together. Used from
+ *   VLEN 256 (SHA3_RISCV64_HYBRID_MIN_V vector states, default 4).
+ *   configure: --enable-riscv-asm=zv,...,sha3-hybrid-batch
  */
 
 #define WC_FIPS_LL_CRYPTO
@@ -234,7 +247,14 @@ const sword16 zetas[MLKEM_N / 2] = {
 };
 
 
-#if !defined(WOLFSSL_ARMASM)
+/* RISC-V 64-bit: the polynomial glue of key generation, encapsulation and
+ * decapsulation (add and reduce, to Montgomery form) in assembly, scalar or
+ * vector (riscv-64-mlkem-asm). */
+#if defined(WOLFSSL_RISCV_ASM)
+    #define MLKEM_RISCV_POLY_OPS
+#endif
+
+#if !defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM)
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
@@ -1608,7 +1628,8 @@ int mlkem_decapsulate(const sword16* s, sword16* w, sword16* u,
 
 #ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
 
-#if !defined(WOLFSSL_MLKEM_SMALL) && !defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
+#if !defined(WOLFSSL_MLKEM_SMALL) && !defined(WOLFSSL_MLKEM_NO_LARGE_CODE) && \
+    !defined(MLKEM_RISCV_POLY_OPS)
 /* Number-Theoretic Transform.
  *
  * FIPS 203, Algorithm 9: NTT(f)
@@ -1940,7 +1961,9 @@ static void mlkem_keygen_c(sword16* s, sword16* t, sword16* e, const sword16* a,
     /* For each polynomial in the vectors.
      * Step 17, Step 18: Calculate public from A_hat, s_hat and e_hat. */
     for (i = 0; i < k; ++i) {
+#ifndef MLKEM_RISCV_POLY_OPS
         int j;
+#endif
 
         /* Multiply a by private into public polynomial.
          * Step 18: ... A_hat o s_hat ... */
@@ -1948,13 +1971,22 @@ static void mlkem_keygen_c(sword16* s, sword16* t, sword16* e, const sword16* a,
             (unsigned int)k);
         /* Convert public polynomial to Montgomery form.
          * Step 18: ... MontRed(A_hat o s_hat) ... */
+#ifdef MLKEM_RISCV_POLY_OPS
+        mlkem_riscv64_to_mont(t + i * MLKEM_N);
+#else
         for (j = 0; j < MLKEM_N; ++j) {
             sword32 n = t[i * MLKEM_N + j] * (sword32)MLKEM_F;
             t[i * MLKEM_N + j] = MLKEM_MONT_RED(n);
         }
+#endif
         /* Transform error values polynomial.
          * Step 17: e_hat = NTT(e) */
-#if defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
+#if defined(MLKEM_RISCV_POLY_OPS)
+        mlkem_ntt(e + i * MLKEM_N);
+        /* Add errors to public key and reduce.
+         * Step 18: t_hat = BarrettRed(MontRed(A_hat o s_hat) + e_hat) */
+        mlkem_riscv64_add_reduce(t + i * MLKEM_N, e + i * MLKEM_N);
+#elif defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
         mlkem_ntt(e + i * MLKEM_N);
         /* Add errors to public key and reduce.
          * Step 18: t_hat = BarrettRed(MontRed(A_hat o s_hat) + e_hat) */
@@ -2076,7 +2108,9 @@ int mlkem_keygen_seeds_row(sword16* s, sword16* t, MLKEM_PRF_T* prf,
     sword16* tp, sword16* cacheA, int k, byte* rho, byte* sigma, int i)
 {
     int ret;
+#ifndef MLKEM_RISCV_POLY_OPS
     int j;
+#endif
     sword16* e = tp;
     sword16* a = (cacheA != NULL) ? cacheA : tp;
     unsigned int aStride = (cacheA != NULL) ? MLKEM_N : 0;
@@ -2091,10 +2125,14 @@ int mlkem_keygen_seeds_row(sword16* s, sword16* t, MLKEM_PRF_T* prf,
     if (ret == 0) {
         /* Convert public polynomial to Montgomery form.
          * Step 18: ... MontRed(A_hat o s_hat) ... */
+#ifdef MLKEM_RISCV_POLY_OPS
+        mlkem_riscv64_to_mont(t + i * MLKEM_N);
+#else
         for (j = 0; j < MLKEM_N; ++j) {
             sword32 n = t[i * MLKEM_N + j] * (sword32)MLKEM_F;
             t[i * MLKEM_N + j] = MLKEM_MONT_RED(n);
         }
+#endif
 
         /* Generate noise using PRF.
          * Step 13: e[i] <- SamplePolyCBD_eta_1(PRF_eta_1(sigma, N)) */
@@ -2103,7 +2141,12 @@ int mlkem_keygen_seeds_row(sword16* s, sword16* t, MLKEM_PRF_T* prf,
     if (ret == 0) {
         /* Transform error values polynomial.
          * Step 17: e_hat = NTT(e) */
-#if defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
+#if defined(MLKEM_RISCV_POLY_OPS)
+        mlkem_ntt(e);
+        /* Add errors to public key and reduce.
+         * Step 18: t_hat = BarrettRed(MontRed(A_hat o s_hat) + e_hat) */
+        mlkem_riscv64_add_reduce(t + i * MLKEM_N, e);
+#elif defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
         mlkem_ntt(e);
         /* Add errors to public key and reduce.
          * Step 18: t_hat = BarrettRed(MontRed(A_hat o s_hat) + e_hat) */
@@ -2160,7 +2203,10 @@ static void mlkem_encapsulate_c(const sword16* pub, sword16* u, sword16* v,
         /* Inverse transform u polynomial. */
         mlkem_invntt(u + i * MLKEM_N);
         /* Add errors to u and reduce. */
-#if defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
+#if defined(MLKEM_RISCV_POLY_OPS)
+        mlkem_riscv64_add_reduce(u + i * MLKEM_N, e1 + i * MLKEM_N);
+        (void)j;
+#elif defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
         for (j = 0; j < MLKEM_N; ++j) {
             sword16 t = (sword16)(u[i * MLKEM_N + j] + e1[i * MLKEM_N + j]);
             u[i * MLKEM_N + j] = MLKEM_BARRETT_RED(t);
@@ -2200,10 +2246,14 @@ static void mlkem_encapsulate_c(const sword16* pub, sword16* u, sword16* v,
     /* Inverse transform v. */
     mlkem_invntt(v);
     /* Add errors and message to v and reduce. */
+#ifdef MLKEM_RISCV_POLY_OPS
+    mlkem_riscv64_add3_reduce(v, e2, m);
+#else
     for (i = 0; i < MLKEM_N; ++i) {
         sword16 t = (sword16)(v[i] + e2[i] + m[i]);
         v[i] = MLKEM_BARRETT_RED(t);
     }
+#endif
 }
 
 /* Encapsulate message.
@@ -2381,7 +2431,9 @@ int mlkem_encapsulate_seeds_row(MLKEM_PRF_T* prf, byte* c, const byte* cmp,
     }
     if (ret == 0) {
         /* Add errors to u and reduce. */
-#if defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
+#if defined(MLKEM_RISCV_POLY_OPS)
+        mlkem_riscv64_add_reduce(u, e1);
+#elif defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
         for (j = 0; j < MLKEM_N; ++j) {
             sword16 t = (sword16)(u[j] + e1[j]);
             u[j] = MLKEM_BARRETT_RED(t);
@@ -2466,7 +2518,9 @@ int mlkem_encapsulate_seeds_tail(const sword16* pub, MLKEM_PRF_T* prf,
     sword16* y, int k, const byte* msg, byte* coins)
 {
     int ret = 0;
+#ifndef MLKEM_RISCV_POLY_OPS
     int i;
+#endif
     sword16* e2 = tp;
     sword16* v = u;
     sword16* m = y;
@@ -2504,7 +2558,9 @@ int mlkem_encapsulate_seeds_tail(const sword16* pub, MLKEM_PRF_T* prf,
     }
     if (ret == 0) {
         /* Add errors and message to v and reduce. */
-    #if defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
+    #if defined(MLKEM_RISCV_POLY_OPS)
+        mlkem_riscv64_add3_reduce(v, e2, m);
+    #elif defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
         for (i = 0; i < MLKEM_N; ++i) {
             sword16 t = (sword16)(v[i] + e2[i] + m[i]);
             v[i] = MLKEM_BARRETT_RED(t);
@@ -2608,10 +2664,14 @@ static void mlkem_decapsulate_c(const sword16* s, sword16* w, sword16* u,
     mlkem_invntt(w);
     /* Subtract errors (in w) out of v and reduce into w.
      * Step 6: w <- v' - InvNTT(s_hat_trans o NTT(u')) */
+#ifdef MLKEM_RISCV_POLY_OPS
+    mlkem_riscv64_rsub_reduce(w, v);
+#else
     for (i = 0; i < MLKEM_N; ++i) {
         sword16 t = (sword16)(v[i] - w[i]);
         w[i] = MLKEM_BARRETT_RED(t);
     }
+#endif
 }
 
 /* Decapsulate message.
@@ -2683,17 +2743,49 @@ int mlkem_decapsulate(const sword16* s, sword16* w, sword16* u,
       !defined(WOLFSSL_ARMASM_SHA3_NO_NEON) && !defined(WC_SHA3_NO_ASM)
     #define MLKEM_ASM_BLOCKSX3
     #define MLKEM_REJ_UNIFORM_ASM   mlkem_arm32_rej_uniform
+#elif defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR) && \
+      !defined(WC_SHA3_NO_ASM)
+    /* Batched lanes as the ARM targets, but any number of states per call
+     * (MLKEM_RISCV_BLOCKSXN): the matrix and noise helpers are RISC-V ones. */
+    #define MLKEM_ASM_BLOCKSX3
+    #define MLKEM_RISCV_BLOCKSXN
+    #define MLKEM_REJ_UNIFORM_ASM   mlkem_riscv64_rej_uniform
+#endif
+
+#ifdef MLKEM_RISCV_BLOCKSXN
+/* Most Keccak states made in one call. A vector pass holds VLEN / 64 states,
+ * so 8 fills every pass up to VLEN = 512 while keeping the states to 1600
+ * bytes of stack. */
+#define MLKEM_RISCV_XN_MAX   8
+#endif
+
+/* Encoding, decoding, compression and decompression in assembly. Each
+ * mlkem_*_c routine below is then the assembly one. The assembly leaves the
+ * polynomials being compressed unmodified (they are temporaries); the key
+ * encoding reduces them in place as the C does. */
+#if defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+    #define MLKEM_PACK_ASM
+#endif
+
+/* Centered binomial distribution sampling in assembly. */
+#if defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR)
+    #define MLKEM_CBD_ASM
+    #define mlkem_cbd_eta2          mlkem_riscv64_cbd_eta2
+    #define mlkem_cbd_eta3          mlkem_riscv64_cbd_eta3
 #endif
 
 /* Small-memory key generation and encapsulation build the matrix and the
  * noise one polynomial at a time through the SHAKE API, so they keep the C
- * XOF, PRF and CBD helpers even on a target with the batched Keccak. Intel
- * and AArch64 refuse small memory with assembly (wc_mlkem.c); AArch32 allows
- * it. */
+ * XOF, PRF and CBD helpers even on a target with the batched Keccak.
+ * Decapsulation re-encrypts on the encapsulation path, so it needs them too.
+ * Intel and AArch64 refuse small memory with assembly (wc_mlkem.c); AArch32
+ * and RISC-V allow it. */
 #if (defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) && \
      !defined(WOLFSSL_MLKEM_NO_MAKE_KEY)) || \
     (defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM) && \
-     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE))
+     (!defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+      !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)))
     #define MLKEM_SMALL_MEM_C_PATHS
 #endif
 
@@ -4337,7 +4429,88 @@ static int mlkem_gen_matrix_j_avx512(sword16* a, unsigned int k, byte* seed,
 }
 #endif /* WOLFSSL_MLKEM_HAVE_INTEL_AVX512 && MLKEM_GEN_NOISE_MATRIX */
 
-#elif defined(MLKEM_ASM_BLOCKSX3)
+#elif defined(MLKEM_RISCV_BLOCKSXN) && \
+    (!defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) || \
+     !defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM))
+#if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
+    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+/* Deterministically generate a matrix (or transpose) of uniform integers mod q.
+ *
+ * The k * k SHAKE-128 streams are made up to MLKEM_RISCV_XN_MAX at a time,
+ * all permuted together until every polynomial of the batch is full.
+ *
+ * @param  [out]  a           Matrix of uniform integers.
+ * @param  [in]   k           Number of rows and columns.
+ * @param  [in]   seed        Bytes to seed XOF generation.
+ * @param  [in]   transposed  Whether A or A^T is generated.
+ * @return  0 on success.
+ */
+static int mlkem_gen_matrix_riscv64(sword16* a, int k, byte* seed,
+    int transposed)
+{
+    word64 state[MLKEM_RISCV_XN_MAX * 25];
+    unsigned int ctr[MLKEM_RISCV_XN_MAX];
+    int e;
+    int i;
+    int n;
+    word32 more;
+
+    for (e = 0; e < k * k; e += n) {
+        n = k * k - e;
+        if (n > MLKEM_RISCV_XN_MAX) {
+            n = MLKEM_RISCV_XN_MAX;
+        }
+        for (i = 0; i < n; i++) {
+            word64 r = (word64)((e + i) / k);
+            word64 c = (word64)((e + i) % k);
+            if (!transposed) {
+                state[i * 25 + 4] = 0x1f0000 + (r << 8) + c;
+            }
+            else {
+                state[i * 25 + 4] = 0x1f0000 + (c << 8) + r;
+            }
+            ctr[i] = 0;
+        }
+
+        sha3_128_blocksxn_seed_riscv64(state, seed, (unsigned int)n);
+        for (;;) {
+            /* Sample random bytes to fill each polynomial. */
+            more = 0;
+            for (i = 0; i < n; i++) {
+                if (ctr[i] < MLKEM_N) {
+                    ctr[i] += MLKEM_REJ_UNIFORM_ASM(
+                        a + (e + i) * MLKEM_N + ctr[i], MLKEM_N - ctr[i],
+                        (byte*)(state + i * 25), XOF_BLOCK_SIZE);
+                    if (ctr[i] < MLKEM_N) {
+                        more |= (word32)1 << i;
+                    }
+                }
+            }
+            if (!more) {
+                break;
+            }
+            /* Squeeze the next block of the streams not yet full. */
+            sha3_blocksxn_mask_riscv64(state, (unsigned int)n, more);
+        }
+    }
+
+    return 0;
+}
+
+#define mlkem_gen_matrix_k2_arm(a, seed, t) \
+    mlkem_gen_matrix_riscv64(a, WC_ML_KEM_512_K, seed, t)
+#define mlkem_gen_matrix_k3_arm(a, seed, t) \
+    mlkem_gen_matrix_riscv64(a, WC_ML_KEM_768_K, seed, t)
+#define mlkem_gen_matrix_k4_arm(a, seed, t) \
+    mlkem_gen_matrix_riscv64(a, WC_ML_KEM_1024_K, seed, t)
+#endif /* !WOLFSSL_MLKEM_NO_MAKE_KEY || !WOLFSSL_MLKEM_NO_ENCAPSULATE ||
+        * !WOLFSSL_MLKEM_NO_DECAPSULATE */
+#elif defined(MLKEM_ASM_BLOCKSX3) && \
+    (!defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) || \
+     !defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM))
+/* Only mlkem_gen_matrix() calls these, and it is not built when both key
+ * generation and encapsulation use the small-memory paths. */
 #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
@@ -4946,6 +5119,331 @@ int mlkem_kdf(const byte* seed, int seedLen, byte* out, int outLen)
 #endif
 #endif
 
+#if defined(MLKEM_RISCV_BLOCKSXN) && defined(MLKEM_GEN_NOISE_MATRIX)
+/* Keccak states in the pool of mlkem_gen_noise_matrix_j_riscv64(). J and up
+ * to 15 matrix streams: all of ML-KEM-768's, all but one of ML-KEM-1024's. */
+#define MLKEM_RISCV_J_SLOTS     16
+
+/* What a state of the pool is generating. */
+#define MLKEM_RISCV_J_FREE      0
+#define MLKEM_RISCV_J_J         1
+#define MLKEM_RISCV_J_MATRIX    2
+#define MLKEM_RISCV_J_NOISE     3
+
+/* Number of Keccak states a pass of sha3_blocksxn_riscv64() holds: VLEN / 64,
+ * or one with WOLFSSL_RISCV_SHA3_SCALAR_BATCH (states permuted in turn).
+ *
+ * @return  States per pass.
+ */
+static WC_INLINE unsigned int mlkem_riscv64_xn_lanes(void)
+{
+#ifdef WOLFSSL_RISCV_SHA3_SCALAR_BATCH
+    return 1;
+#else
+    return sha3_riscv64_vlen64();
+#endif
+}
+
+/* Start a SHAKE stream from a 32-byte seed and a nonce word.
+ *
+ * @param  [out]  s      Keccak state.
+ * @param  [in]   seedW  Seed as words.
+ * @param  [in]   nonce  Word after the seed: nonce bytes and domain bits.
+ * @param  [in]   pad    Last lane of the rate: 20 for SHAKE-128, 16 for
+ *                       SHAKE-256.
+ */
+static void mlkem_riscv64_start_stream(word64* s, const word64* seedW,
+    word64 nonce, unsigned int pad)
+{
+    XMEMSET(s, 0, 25 * sizeof(word64));
+    s[0] = seedW[0];
+    s[1] = seedW[1];
+    s[2] = seedW[2];
+    s[3] = seedW[3];
+    s[4] = nonce;
+    s[pad] = W64LIT(0x8000000000000000);
+}
+
+/* Generate noise and the matrix (or transpose), and derive J(z || c) when
+ * asked, sharing vector Keccak passes.
+ *
+ * A vector pass permutes VLEN / 64 states for the cost of one, so the streams
+ * are kept in a pool permuted together, a round at a time. J's blocks
+ * (9 for ML-KEM-768) depend on each other, so J starts at once with every
+ * matrix stream it has room for; the noise streams, needing one block each
+ * (two with eta1 = 3, ML-KEM-512), fill the rest of the last pass of a round
+ * and then states that have finished. Finished states are compacted out so
+ * each round permutes as few passes as it can. After the matrix, J is mostly
+ * absorbing alone, with the free lanes of its passes taking what noise is
+ * left.
+ *
+ * FIPS 203, Algorithm 13: K-PKE.KeyGen(d), Steps 3-15,
+ * FIPS 203, Algorithm 14: K-PKE.Encrypt(ek_PKE,m,r), Steps 4-17 and
+ * FIPS 203, Algorithm 18: ML-KEM.Decaps_internal(dk,c), Step 7
+ *
+ * @param  [out]  a           Matrix of uniform integers.
+ * @param  [in]   k           Number of dimensions. k x k polynomials.
+ * @param  [in]   seed        Bytes to seed XOF generation.
+ * @param  [in]   transposed  Whether A or A^T is generated.
+ * @param  [in]   z           Implicit rejection value. NULL with ct.
+ * @param  [in]   ct          Cipher text. NULL when J is not derived.
+ * @param  [in]   ctSz        Length of cipher text in bytes.
+ * @param  [out]  ss          J(z || c), WC_ML_KEM_SS_SZ bytes. NULL with ct.
+ * @param  [out]  vec1        s or y.
+ * @param  [out]  vec2        e or e_1: eta1 without poly, otherwise eta2.
+ * @param  [out]  poly        e_2. NULL for key generation.
+ * @param  [in]   r           Seed for the noise: WC_ML_KEM_SYM_SZ bytes.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails. Only possible when
+ *          WOLFSSL_SMALL_STACK is defined.
+ */
+static int mlkem_gen_noise_matrix_j_riscv64(sword16* a, int k, byte* seed,
+    int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss,
+    sword16* vec1, sword16* vec2, sword16* poly, const byte* r)
+{
+    unsigned int jLen = WC_ML_KEM_SYM_SZ + ctSz;
+    unsigned int jBlocks = jLen / SHA3_256_BYTES + 1;
+    unsigned int jt = 0;
+    unsigned int mCnt = (unsigned int)(k * k);
+    unsigned int nCnt = (unsigned int)(2 * k + ((poly != NULL) ? 1 : 0));
+    unsigned int nextM = 0;
+    unsigned int nextN = 0;
+    unsigned int lanes = mlkem_riscv64_xn_lanes();
+    unsigned int used = (ct != NULL) ? 1 : 0;
+    /* Most states used at once: those to zeroize. */
+    unsigned int most = used;
+    unsigned int sl;
+    unsigned int i;
+    /* Noise streams with eta1 = 3 (ML-KEM-512) take two blocks: vec1, and
+     * vec2 too without poly. */
+    unsigned int twoBlk = 0;
+    byte kind[MLKEM_RISCV_J_SLOTS];
+    byte idx[MLKEM_RISCV_J_SLOTS];
+    byte blk[MLKEM_RISCV_J_SLOTS];
+    word16 ctr[MLKEM_RISCV_J_SLOTS];
+    word64 seedW[4];
+    word64 rW[4];
+    byte last[SHA3_256_BYTES];
+#ifdef WOLFSSL_SMALL_STACK
+    word64* state;
+#else
+    word64 state[MLKEM_RISCV_J_SLOTS * 25];
+#endif
+#if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+    /* Streams with eta1 = 3: at most 2 * k = 4 of them. */
+    byte rand3[2 * WC_ML_KEM_512_K * ETA3_RAND_SIZE];
+
+    if (k == WC_ML_KEM_512_K) {
+        twoBlk = (poly != NULL) ? (unsigned int)k : 2 * (unsigned int)k;
+    }
+#endif
+
+#ifdef WOLFSSL_SMALL_STACK
+    state = (word64*)XMALLOC(MLKEM_RISCV_J_SLOTS * 25 * sizeof(word64), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (state == NULL) {
+        return MEMORY_E;
+    }
+#endif
+    readUnalignedWords64(seedW, seed, 4);
+    readUnalignedWords64(rW, r, 4);
+
+    if (ct != NULL) {
+        /* Last block of z || c, padded for SHAKE-256 (domain 0x1f, final
+         * bit). */
+        i = jLen - (jBlocks - 1) * SHA3_256_BYTES;
+        XMEMCPY(last, ct + ctSz - i, i);
+        XMEMSET(last + i, 0, SHA3_256_BYTES - i);
+        last[i] = 0x1f;
+        last[SHA3_256_BYTES - 1] |= 0x80;
+
+        /* State 0 is J's. */
+        XMEMSET(state, 0, 25 * sizeof(word64));
+        kind[0] = MLKEM_RISCV_J_J;
+    }
+
+    for (;;) {
+        /* Start pending streams in finished states and new ones: matrix
+         * and two-block noise streams in every state there is, other noise
+         * streams only to the end of the last pass. */
+        for (sl = 0; ((nextM < mCnt) || (nextN < nCnt)) &&
+                (sl < MLKEM_RISCV_J_SLOTS); sl++) {
+            word64* st = state + sl * 25;
+
+            if (sl == used) {
+                if ((nextM >= mCnt) && (nextN >= twoBlk) &&
+                        ((nextN >= nCnt) || ((sl > 0) && (sl % lanes == 0)))) {
+                    break;
+                }
+                kind[sl] = MLKEM_RISCV_J_FREE;
+                used++;
+            }
+            if (kind[sl] != MLKEM_RISCV_J_FREE) {
+                continue;
+            }
+            if (nextM < mCnt) {
+                word64 rr = (word64)(nextM / (unsigned int)k);
+                word64 cc = (word64)(nextM % (unsigned int)k);
+
+                mlkem_riscv64_start_stream(st, seedW, transposed ?
+                    (0x1f0000 + (cc << 8) + rr) : (0x1f0000 + (rr << 8) + cc),
+                    WC_SHA3_128_COUNT - 1);
+                kind[sl] = MLKEM_RISCV_J_MATRIX;
+                idx[sl] = (byte)nextM++;
+                ctr[sl] = 0;
+            }
+            else if (nextN < nCnt) {
+                mlkem_riscv64_start_stream(st, rW, 0x1f00 + (word64)nextN,
+                    WC_SHA3_256_COUNT - 1);
+                kind[sl] = MLKEM_RISCV_J_NOISE;
+                idx[sl] = (byte)nextN++;
+                blk[sl] = 0;
+            }
+        }
+        while ((used > 0) && (kind[used - 1] == MLKEM_RISCV_J_FREE)) {
+            used--;
+        }
+        if (used == 0) {
+            break;
+        }
+        if (used > most) {
+            most = used;
+        }
+
+        if ((ct != NULL) && (kind[0] == MLKEM_RISCV_J_J)) {
+            /* Absorb the next block of z || c. */
+            const byte* in;
+
+            if (jt == 0) {
+                /* z, then the start of c: no pointer before c is formed. */
+                for (i = 0; i < WC_ML_KEM_SYM_SZ / 8; i++) {
+                    state[i] ^= readUnalignedWord64(z + i * 8);
+                }
+                for (; i < WC_SHA3_256_COUNT; i++) {
+                    state[i] ^= readUnalignedWord64(ct + i * 8 -
+                        WC_ML_KEM_SYM_SZ);
+                }
+            }
+            else {
+                if (jt == jBlocks - 1) {
+                    in = last;
+                }
+                else {
+                    in = ct + jt * SHA3_256_BYTES - WC_ML_KEM_SYM_SZ;
+                }
+                for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                    state[i] ^= readUnalignedWord64(in + i * 8);
+                }
+            }
+        }
+
+    #ifdef WOLFSSL_RISCV_SHA3_SCALAR_BATCH
+        /* States freed below the last one in use are holes: one permutation
+         * each saved. */
+        {
+            word32 live = 0;
+
+            for (sl = 0; sl < used; sl++) {
+                if (kind[sl] != MLKEM_RISCV_J_FREE) {
+                    live |= (word32)1 << sl;
+                }
+            }
+            sha3_blocksxn_mask_riscv64(state, used, live);
+        }
+    #else
+        /* Holes ride along in lanes the pass has anyway. */
+        sha3_blocksxn_riscv64(state, used);
+    #endif
+
+        /* Use each state's block. */
+        for (sl = 0; sl < used; sl++) {
+            word64* st = state + sl * 25;
+            sword16* p;
+
+            switch (kind[sl]) {
+            case MLKEM_RISCV_J_J:
+                if (++jt == jBlocks) {
+                    XMEMCPY(ss, st, WC_ML_KEM_SS_SZ);
+                    kind[sl] = MLKEM_RISCV_J_FREE;
+                }
+                break;
+            case MLKEM_RISCV_J_MATRIX:
+                p = a + idx[sl] * MLKEM_N;
+                ctr[sl] = (word16)(ctr[sl] + MLKEM_REJ_UNIFORM_ASM(p + ctr[sl],
+                    MLKEM_N - ctr[sl], (byte*)st, XOF_BLOCK_SIZE));
+                if (ctr[sl] == MLKEM_N) {
+                    kind[sl] = MLKEM_RISCV_J_FREE;
+                }
+                break;
+            case MLKEM_RISCV_J_NOISE:
+                i = idx[sl];
+                p = (i < (unsigned int)k) ? vec1 + i * MLKEM_N :
+                    (i < 2 * (unsigned int)k) ? vec2 + (i - k) * MLKEM_N : poly;
+            #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+                if (i < twoBlk) {
+                    /* eta1 = 3: two blocks. */
+                    if (blk[sl]++ == 0) {
+                        XMEMCPY(rand3 + i * ETA3_RAND_SIZE, st,
+                            SHA3_256_BYTES);
+                        break;
+                    }
+                    XMEMCPY(rand3 + i * ETA3_RAND_SIZE + SHA3_256_BYTES, st,
+                        ETA3_RAND_SIZE - SHA3_256_BYTES);
+                    mlkem_cbd_eta3(p, rand3 + i * ETA3_RAND_SIZE);
+                }
+                else
+            #endif
+                {
+                    mlkem_cbd_eta2(p, (byte*)st);
+                }
+                kind[sl] = MLKEM_RISCV_J_FREE;
+                break;
+            default:
+                break;
+            }
+        }
+
+        /* Fill holes from the end when nothing is waiting to start. J, in
+         * state 0 while it lasts, is never moved. */
+        if ((nextM >= mCnt) && (nextN >= nCnt)) {
+            for (sl = 0; sl < used; sl++) {
+                if (kind[sl] != MLKEM_RISCV_J_FREE) {
+                    continue;
+                }
+                while ((used > sl) && (kind[used - 1] == MLKEM_RISCV_J_FREE)) {
+                    used--;
+                }
+                if (used <= sl + 1) {
+                    break;
+                }
+                used--;
+                XMEMCPY(state + sl * 25, state + used * 25,
+                    25 * sizeof(word64));
+                kind[sl] = kind[used];
+                idx[sl] = idx[used];
+                blk[sl] = blk[used];
+                ctr[sl] = ctr[used];
+                kind[used] = MLKEM_RISCV_J_FREE;
+            }
+        }
+        while ((used > 0) && (kind[used - 1] == MLKEM_RISCV_J_FREE)) {
+            used--;
+        }
+    }
+
+    /* The states hold secret noise and z. */
+    ForceZero(state, most * 25 * sizeof(word64));
+    ForceZero(rW, sizeof(rW));
+#if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+    ForceZero(rand3, sizeof(rand3));
+#endif
+#ifdef WOLFSSL_SMALL_STACK
+    XFREE(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return 0;
+}
+#endif /* MLKEM_RISCV_BLOCKSXN && MLKEM_GEN_NOISE_MATRIX */
+
 #ifndef WOLFSSL_NO_ML_KEM
 #ifndef WOLFSSL_MLKEM_NO_DECAPSULATE
 /* Derive the secret from z and cipher text.
@@ -5059,6 +5557,17 @@ int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
         }
         return ret;
     }
+#elif defined(MLKEM_RISCV_BLOCKSXN)
+    if (MLKEM_PRF_SW_ONLY(prf)) {
+        /* Noise, matrix and J in shared vector Keccak passes. */
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = mlkem_gen_noise_matrix_j_riscv64(a, k, seed, transposed, z,
+                ct, ctSz, ss, vec1, vec2, poly, r);
+            RESTORE_VECTOR_REGISTERS();
+        }
+        return ret;
+    }
 #endif
 
     ret = mlkem_get_noise(prf, k, vec1, vec2, poly, r);
@@ -5115,6 +5624,21 @@ int mlkem_gen_noise_matrix(MLKEM_PRF_T* prf, sword16* vec1, sword16* vec2,
         }
         return ret;
     }
+#elif defined(MLKEM_RISCV_BLOCKSXN)
+    /* ML-KEM-512 key generation's four matrix and four two-block noise
+     * streams fill whole passes of fewer than eight states either way: there
+     * the separate calls, seeding the states in registers, are cheaper. */
+    if (MLKEM_PRF_SW_ONLY(prf) && ((k != WC_ML_KEM_512_K) || (poly != NULL) ||
+            (mlkem_riscv64_xn_lanes() >= 8))) {
+        /* Noise and matrix in shared vector Keccak passes. */
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = mlkem_gen_noise_matrix_j_riscv64(a, k, seed, transposed,
+                NULL, NULL, 0, NULL, vec1, vec2, poly, r);
+            RESTORE_VECTOR_REGISTERS();
+        }
+        return ret;
+    }
 #endif
 
     ret = mlkem_get_noise(prf, k, vec1, vec2, poly, r);
@@ -5125,7 +5649,7 @@ int mlkem_gen_noise_matrix(MLKEM_PRF_T* prf, sword16* vec1, sword16* vec2,
 }
 #endif /* MLKEM_GEN_NOISE_MATRIX */
 
-#if !defined(WOLFSSL_ARMASM) || \
+#if (!defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM)) || \
     (defined(__aarch64__) && defined(MLKEM_HASH_CB_SWITCH))
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
@@ -5742,9 +6266,9 @@ static int mlkem_gen_matrix_i_acc(MLKEM_PRF_T* prf, sword16* r, sword16* a,
     (sword16)(((sword16)(((d) >> ((i) * 4 + 0)) & 0x3)) - \
               ((sword16)(((d) >> ((i) * 4 + 2)) & 0x3)))
 
-#if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
-    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
-    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+#if (!defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
+     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)) && !defined(MLKEM_CBD_ASM)
 /* Compute polynomial with coefficients distributed according to a centered
  * binomial distribution with parameter eta2 from uniform random bytes.
  *
@@ -5863,9 +6387,9 @@ static void mlkem_cbd_eta2(sword16* p, const byte* r)
     (sword16)(((sword16)(((d) >> ((i) * 6 + 0)) & 0x7)) - \
               ((sword16)(((d) >> ((i) * 6 + 3)) & 0x7)))
 
-#if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
-    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
-    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+#if (!defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
+     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)) && !defined(MLKEM_CBD_ASM)
 /* Compute polynomial with coefficients distributed according to a centered
  * binomial distribution with parameter eta3 from uniform random bytes.
  *
@@ -6682,7 +7206,115 @@ static int mlkem_get_noise_k4_avx512(MLKEM_PRF_T* prf, sword16* vec1,
 #endif
 #endif /* USE_INTEL_SPEEDUP */
 
-#if defined(MLKEM_ASM_BLOCKSX3)
+#if defined(MLKEM_RISCV_BLOCKSXN)
+#if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
+    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+/* Get the noise/error by calculating random bytes and sampling to a binomial
+ * distribution.
+ *
+ * All the SHAKE-256 streams are made together, up to MLKEM_RISCV_XN_MAX at a
+ * time: vec1 has nonces 0..k-1, vec2 k..2k-1 and poly 2k. eta1 is 3 for
+ * ML-KEM-512 (two blocks of output) and 2 otherwise; vec2 uses eta1 when
+ * there is no poly (key generation) and eta2 = 2 otherwise.
+ *
+ * @param  [in]   k     Number of polynomials in a vector.
+ * @param  [out]  vec1  First vector of polynomials.
+ * @param  [out]  vec2  Second vector of polynomials.
+ * @param  [out]  poly  Polynomial. May be NULL.
+ * @param  [in]   seed  Seed to use when calculating random.
+ * @return  0 on success.
+ */
+static int mlkem_get_noise_riscv64(int k, sword16* vec1, sword16* vec2,
+    sword16* poly, byte* seed)
+{
+    word64 state[MLKEM_RISCV_XN_MAX * 25];
+#if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+    /* Only ML-KEM-512 has eta = 3: at most 2 * k = 4 such polynomials. */
+    byte rand3[2 * WC_ML_KEM_512_K * ETA3_RAND_SIZE];
+    word32 has3;
+#endif
+    int m = 2 * k + ((poly != NULL) ? 1 : 0);
+    int e;
+    int i;
+    int n;
+
+    for (e = 0; e < m; e += n) {
+        n = m - e;
+        if (n > MLKEM_RISCV_XN_MAX) {
+            n = MLKEM_RISCV_XN_MAX;
+        }
+        for (i = 0; i < n; i++) {
+            state[i * 25 + 4] = 0x1f00 + (word64)(e + i);
+        }
+        sha3_256_blocksxn_seed_riscv64(state, seed, (unsigned int)n);
+
+#if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+        has3 = 0;
+#endif
+        for (i = 0; i < n; i++) {
+            int idx = e + i;
+            sword16* p = (idx < k) ? vec1 + idx * MLKEM_N :
+                         (idx < 2 * k) ? vec2 + (idx - k) * MLKEM_N : poly;
+#if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+            if ((k == WC_ML_KEM_512_K) &&
+                    ((idx < k) || ((idx < 2 * k) && (poly == NULL)))) {
+                /* Needs more than one block - keep the first. */
+                XMEMCPY(rand3 + idx * ETA3_RAND_SIZE, state + i * 25,
+                    SHA3_256_BYTES);
+                has3 |= (word32)1 << i;
+                continue;
+            }
+#endif
+            mlkem_cbd_eta2(p, (byte*)(state + i * 25));
+        }
+#if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+        if (has3) {
+            /* Second block of the streams with eta1 = 3 only. */
+            sha3_blocksxn_mask_riscv64(state, (unsigned int)n, has3);
+            for (i = 0; i < n; i++) {
+                int idx = e + i;
+                if ((idx < k) || ((idx < 2 * k) && (poly == NULL))) {
+                    sword16* p = (idx < k) ? vec1 + idx * MLKEM_N :
+                                             vec2 + (idx - k) * MLKEM_N;
+                    XMEMCPY(rand3 + idx * ETA3_RAND_SIZE + SHA3_256_BYTES,
+                        state + i * 25, ETA3_RAND_SIZE - SHA3_256_BYTES);
+                    mlkem_cbd_eta3(p, rand3 + idx * ETA3_RAND_SIZE);
+                }
+            }
+        }
+#endif
+    }
+
+    /* state and rand3 hold secret noise. */
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("mlkem_poly state", state, sizeof(state));
+#endif
+    ForceZero(state, sizeof(state));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(state, sizeof(state));
+#endif
+#if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("mlkem_poly rand3", rand3, sizeof(rand3));
+#endif
+    ForceZero(rand3, sizeof(rand3));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(rand3, sizeof(rand3));
+#endif
+#endif
+    return 0;
+}
+
+#define mlkem_get_noise_k2_arm(vec1, vec2, poly, seed) \
+    mlkem_get_noise_riscv64(WC_ML_KEM_512_K, vec1, vec2, poly, seed)
+#define mlkem_get_noise_k3_arm(vec1, vec2, poly, seed) \
+    mlkem_get_noise_riscv64(WC_ML_KEM_768_K, vec1, vec2, poly, seed)
+#define mlkem_get_noise_k4_arm(vec1, vec2, poly, seed) \
+    mlkem_get_noise_riscv64(WC_ML_KEM_1024_K, vec1, vec2, poly, seed)
+#endif /* !WOLFSSL_MLKEM_NO_MAKE_KEY || !WOLFSSL_MLKEM_NO_ENCAPSULATE ||
+        * !WOLFSSL_MLKEM_NO_DECAPSULATE */
+#elif defined(MLKEM_ASM_BLOCKSX3)
 
 #define PRF_RAND_SZ   (2 * SHA3_256_BYTES)
 
@@ -7073,8 +7705,9 @@ int mlkem_get_noise(MLKEM_PRF_T* prf, int k, sword16* vec1, sword16* vec2,
     }
 #endif
 #if defined(MLKEM_ASM_BLOCKSX3) && defined(MLKEM_SMALL_MEM_C_PATHS)
-    /* Small-memory key generation and encapsulation ask for vec1 alone and
-     * make the rest a polynomial at a time. The batched lanes below fill every
+    /* Small-memory key generation and encapsulation (also decapsulation's
+     * re-encryption) ask for vec1 alone and make the rest a polynomial at a
+     * time. The batched lanes below fill every
      * vector they are given, so a request without vec2 takes the C path. */
     if (vec2 == NULL) {
         return mlkem_get_noise_c(prf, k, vec1,
@@ -7335,7 +7968,8 @@ int mlkem_cmp(const byte* a, const byte* b, int sz, int* fail)
 
 /* The assembly is compiled out under WOLF_CRYPTO_CB_ONLY_MLKEM, but
  * mlkem_to_bytes_c() stays and calls this, so keep the C version there. */
-#if !defined(WOLFSSL_ARMASM) || defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+#if (!defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM)) || \
+    defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
 
 /* Conditional subtraction of q to each coefficient of a polynomial.
  *
@@ -7364,6 +7998,16 @@ static MLKEM_NOINLINE void mlkem_csubq_c(sword16* p)
  * @param  [in, out]  p  Polynomial.
  */
 #define mlkem_csubq_c   mlkem_csubq_neon
+
+#elif defined(WOLFSSL_RISCV_ASM)
+
+/* Conditional subtraction of q to each coefficient of a polynomial.
+ *
+ * FIPS 203, Section 4.2.1, Compression and decompression
+ *
+ * @param  [in, out]  p  Polynomial.
+ */
+#define mlkem_csubq_c   mlkem_riscv64_csubq
 
 #elif defined(WOLFSSL_ARMASM_THUMB2)
 
@@ -7511,6 +8155,7 @@ static MLKEM_NOINLINE void mlkem_csubq_c(sword16* p)
  */
 #define mlkem_vec_compress_10_c     mlkem_thumb2_vec_compress_10
 #else
+#ifndef MLKEM_PACK_ASM
 /* Compress the vector of polynomials into a byte array with 10 bits each.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -7621,6 +8266,9 @@ static void mlkem_vec_compress_10_c(byte* r, sword16* v, unsigned int k)
     ForceZero(t, sizeof(t));
 #endif
 }
+#else
+#define mlkem_vec_compress_10_c       mlkem_riscv64_vec_compress_10
+#endif /* !MLKEM_PACK_ASM */
 #endif /* WOLFSSL_ARMASM_THUMB2 && WOLFSSL_ARMASM &&
         * !WOLF_CRYPTO_CB_ONLY_MLKEM */
 
@@ -7687,6 +8335,7 @@ int mlkem_vec_compress_10(byte* r, sword16* v, unsigned int k)
  */
 #define mlkem_vec_compress_11_c     mlkem_thumb2_vec_compress_11
 #else
+#ifndef MLKEM_PACK_ASM
 /* Compress the vector of polynomials into a byte array with 11 bits each.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -7765,6 +8414,9 @@ static void mlkem_vec_compress_11_c(byte* r, sword16* v, unsigned int kp)
     ForceZero(t, sizeof(t));
 #endif
 }
+#else
+#define mlkem_vec_compress_11_c       mlkem_riscv64_vec_compress_11
+#endif /* !MLKEM_PACK_ASM */
 #endif /* WOLFSSL_ARMASM_THUMB2 && WOLFSSL_ARMASM &&
         * !WOLF_CRYPTO_CB_ONLY_MLKEM */
 
@@ -7837,6 +8489,7 @@ int mlkem_vec_compress_11(byte* r, sword16* v, unsigned int kp)
 
 #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512) || \
     defined(WOLFSSL_KYBER768) || defined(WOLFSSL_WC_ML_KEM_768)
+#ifndef MLKEM_PACK_ASM
 /* Decompress the byte array of packed 10 bits into vector of polynomials.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -7887,6 +8540,9 @@ static void mlkem_vec_decompress_10_c(sword16* v, const byte* b, unsigned int k)
         }
     }
 }
+#else
+#define mlkem_vec_decompress_10_c     mlkem_riscv64_vec_decompress_10
+#endif /* !MLKEM_PACK_ASM */
 
 /* Decompress the byte array of packed 10 bits into vector of polynomials.
  *
@@ -7936,6 +8592,7 @@ int mlkem_vec_decompress_10(sword16* v, const byte* b, unsigned int k)
 }
 #endif
 #if defined(WOLFSSL_KYBER1024) || defined(WOLFSSL_WC_ML_KEM_1024)
+#ifndef MLKEM_PACK_ASM
 /* Decompress the byte array of packed 11 bits into vector of polynomials.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -8001,6 +8658,9 @@ static void mlkem_vec_decompress_11_c(sword16* v, const byte* b)
         }
     }
 }
+#else
+#define mlkem_vec_decompress_11_c     mlkem_riscv64_vec_decompress_11
+#endif /* !MLKEM_PACK_ASM */
 
 /* Decompress the byte array of packed 11 bits into vector of polynomials.
  *
@@ -8142,6 +8802,7 @@ int mlkem_vec_decompress_11(sword16* v, const byte* b)
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
 #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512) || \
     defined(WOLFSSL_KYBER768) || defined(WOLFSSL_WC_ML_KEM_768)
+#ifndef MLKEM_PACK_ASM
 /* Compress a polynomial into byte array with coefficients of 4 bits.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -8198,6 +8859,9 @@ static void mlkem_compress_4_c(byte* b, sword16* p)
     ForceZero(t, sizeof(t));
 #endif
 }
+#else
+#define mlkem_compress_4_c            mlkem_riscv64_compress_4
+#endif /* !MLKEM_PACK_ASM */
 
 /* Compress a polynomial into byte array with coefficients of 4 bits.
  *
@@ -8246,6 +8910,7 @@ int mlkem_compress_4(byte* b, sword16* p)
 }
 #endif
 #if defined(WOLFSSL_KYBER1024) || defined(WOLFSSL_WC_ML_KEM_1024)
+#ifndef MLKEM_PACK_ASM
 /* Compress a polynomial into byte array with coefficients of 5 bits.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -8304,6 +8969,9 @@ static void mlkem_compress_5_c(byte* b, sword16* p)
     ForceZero(t, sizeof(t));
 #endif
 }
+#else
+#define mlkem_compress_5_c            mlkem_riscv64_compress_5
+#endif /* !MLKEM_PACK_ASM */
 
 /* Compress a polynomial into byte array with coefficients of 5 bits.
  *
@@ -8380,6 +9048,7 @@ int mlkem_compress_5(byte* b, sword16* p)
 
 #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512) || \
     defined(WOLFSSL_KYBER768) || defined(WOLFSSL_WC_ML_KEM_768)
+#ifndef MLKEM_PACK_ASM
 /* Decompress the byte array of packed 4 bits into polynomial.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -8399,6 +9068,9 @@ static void mlkem_decompress_4_c(sword16* p, const byte* b)
         b += 1;
     }
 }
+#else
+#define mlkem_decompress_4_c          mlkem_riscv64_decompress_4
+#endif /* !MLKEM_PACK_ASM */
 
 /* Decompress the byte array of packed 4 bits into polynomial.
  *
@@ -8436,6 +9108,7 @@ int mlkem_decompress_4(sword16* p, const byte* b)
 }
 #endif
 #if defined(WOLFSSL_KYBER1024) || defined(WOLFSSL_WC_ML_KEM_1024)
+#ifndef MLKEM_PACK_ASM
 /* Decompress the byte array of packed 5 bits into polynomial.
  *
  * FIPS 203, Section 4.2.1, Compression and decompression
@@ -8492,6 +9165,9 @@ static void mlkem_decompress_5_c(sword16* p, const byte* b)
     #endif
     }
 }
+#else
+#define mlkem_decompress_5_c          mlkem_riscv64_decompress_5
+#endif /* !MLKEM_PACK_ASM */
 
 /* Decompress the byte array of packed 5 bits into polynomial.
  *
@@ -8552,6 +9228,7 @@ int mlkem_decompress_5(sword16* p, const byte* b)
     ((p)[8 * (i) + (j)] = (((sword16)0 - (sword16)(((msg)[i] >> (j)) & 1)) ^ \
                           wc_mlkem_opt_blocker()) & MLKEM_Q_1_HALF)
 
+#ifndef MLKEM_PACK_ASM
 /* Convert message to polynomial.
  *
  * FIPS 203, Algorithm 6: ByteDecode_d(B)
@@ -8583,6 +9260,9 @@ static void mlkem_from_msg_c(sword16* p, const byte* msg)
     #endif
     }
 }
+#else
+#define mlkem_from_msg_c              mlkem_riscv64_from_msg
+#endif /* !MLKEM_PACK_ASM */
 
 /* Convert message to polynomial.
  *
@@ -8663,6 +9343,7 @@ int mlkem_from_msg(sword16* p, const byte* msg)
 
 #endif /* CONV_WITH_DIV */
 
+#ifndef MLKEM_PACK_ASM
 /* Convert polynomial to message.
  *
  * FIPS 203, Algorithm 5: ByteEncode_d(F)
@@ -8698,6 +9379,9 @@ static void mlkem_to_msg_c(byte* msg, sword16* p)
     #endif
     }
 }
+#else
+#define mlkem_to_msg_c                mlkem_riscv64_to_msg
+#endif /* !MLKEM_PACK_ASM */
 
 /* Convert polynomial to message.
  *
@@ -8771,6 +9455,7 @@ int mlkem_to_msg(byte* msg, sword16* p)
 
 /******************************************************************************/
 
+#ifndef MLKEM_PACK_ASM
 /* Convert bytes to polynomial.
  *
  * Consecutive 12 bits hold each coefficient of polynomial.
@@ -8798,6 +9483,9 @@ static void mlkem_from_bytes_c(sword16* p, const byte* b, int k)
         b += WC_ML_KEM_POLY_SIZE;
     }
 }
+#else
+#define mlkem_from_bytes_c            mlkem_riscv64_from_bytes
+#endif /* !MLKEM_PACK_ASM */
 
 /* Convert bytes to polynomial.
  *
@@ -8870,6 +9558,7 @@ int mlkem_from_bytes(sword16* p, const byte* b, int k)
     return 0;
 }
 
+#ifndef MLKEM_PACK_ASM
 /* Convert polynomial to bytes.
  *
  * Consecutive 12 bits hold each coefficient of polynomial.
@@ -8902,6 +9591,9 @@ static void mlkem_to_bytes_c(byte* b, sword16* p, int k)
         b += WC_ML_KEM_POLY_SIZE;
     }
 }
+#else
+#define mlkem_to_bytes_c              mlkem_riscv64_to_bytes
+#endif /* !MLKEM_PACK_ASM */
 
 /* Convert polynomial to bytes.
  *

@@ -582,6 +582,40 @@ WOLFSSL_LOCAL void BlockSha3(word64 *s);
     WOLFSSL_LOCAL void sha3_128_blocksx3_seed_neon(word64* s, byte* seed);
     WOLFSSL_LOCAL void sha3_256_blocksx3_seed_neon(word64* s, byte* seed);
     WOLFSSL_LOCAL void sha3_256_blocksx3_seed_64_neon(word64* s, byte* seed);
+#elif defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR) && \
+      !defined(WC_SHA3_NO_ASM)
+    /* RISC-V vector: n states, one per 64-bit element - VLEN / 64 states
+     * per pass (riscv-64-sha3-asm). */
+    WOLFSSL_LOCAL void sha3_blocksxn_riscv64(word64* s, unsigned int n);
+    WOLFSSL_LOCAL void sha3_128_blocksxn_seed_riscv64(word64* s, byte* seed,
+        unsigned int n);
+    WOLFSSL_LOCAL void sha3_256_blocksxn_seed_riscv64(word64* s, byte* seed,
+        unsigned int n);
+    WOLFSSL_LOCAL void sha3_256_blocksxn_seed_64_riscv64(word64* s,
+        byte* seed, unsigned int n);
+    /* Permute the states i < n with bit i of mask set (n at most 32). */
+    WOLFSSL_LOCAL void sha3_blocksxn_mask_riscv64(word64* s, unsigned int n,
+        word32 mask);
+    /* States a vector pass holds: VLEN / 64, at least 1. */
+    WOLFSSL_LOCAL unsigned int sha3_riscv64_vlen64(void);
+    #ifdef WOLFSSL_RISCV_SHA3_HYBRID_BATCH
+    /* vn states (at most VLEN / 64) in vector elements and then
+     * SHA3_RISCV64_HYBRID_SCALAR in scalar registers, in one loop. The count
+     * is the generator's HYBRID_K (scripts/sha3/riscv64). */
+    #define SHA3_RISCV64_HYBRID_SCALAR    6
+    WOLFSSL_LOCAL void sha3_blocksxn_hybrid_riscv64(word64* s,
+        unsigned int vn);
+    #endif
+#endif
+/* RISC-V: the single-state BlockSha3 is the vector permutation, so callers
+ * that use it directly claim the vector registers. Must match the selection
+ * in riscv-64-sha3-asm (scripts/sha3/riscv64). */
+#if defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR) && \
+    (defined(WOLFSSL_RISCV_SHA3_VECTOR_BLOCK) || \
+     (defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) && \
+      !defined(WOLFSSL_RISCV_SHA3_SCALAR_BLOCK) && \
+      !defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH)))
+    #define WC_SHA3_RISCV_VECTOR_BLOCK
 #endif
 #endif
 
