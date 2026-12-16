@@ -1,0 +1,78 @@
+name: "NXP S32K3 HSE port"
+
+# Keeps the NXP S32K3 HSE-B crypto callback port compiling across all supported
+# build options, ABI visibility modes, and negative #error guards against the
+# public hal_nxp vendor headers (S32K344 MU/FLASH + HSE-B interface) and minimal
+# RTD header stubs. The port has no autotools option and is not built by any
+# other job: applications compile wolfcrypt/src/port/nxp/s32k3_hse/*.c into
+# their own S32 Design Studio / CMake project.
+#
+# Functional and hardware validation run on S32K344/S32K388 targets; see
+# wolfcrypt/src/port/nxp/README.md.
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'master', 'main', 'release/**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfssl/wolfcrypt/**'
+      - 'wolfcrypt/test/test.c'
+      - 'wolfcrypt/benchmark/benchmark.c'
+      - '.github/workflows/s32k3-hse-compile.yml'
+      - '.github/scripts/s32k3-hse-compile.sh'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfssl/wolfcrypt/**'
+      - 'wolfcrypt/test/test.c'
+      - 'wolfcrypt/benchmark/benchmark.c'
+      - '.github/workflows/s32k3-hse-compile.yml'
+      - '.github/scripts/s32k3-hse-compile.sh'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+env:
+  # Pinned so an upstream hal_nxp change cannot break an unrelated PR.
+  HAL_NXP_REF: 629631dd65e0e4e4b04a3495ef58f878663c33db
+
+jobs:
+  compile:
+    name: Compile configurations (Cortex-M7)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout wolfSSL
+
+      - name: Install the toolchain
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: gcc-arm-none-eabi
+          ghcr-debs-tag: ubuntu-24.04-embedded
+
+      - name: Checkout hal_nxp headers
+        run: |
+          set -e
+          git clone --filter=blob:none --no-checkout --sparse \
+            https://github.com/zephyrproject-rtos/hal_nxp \
+            "$GITHUB_WORKSPACE/hal_nxp"
+          cd "$GITHUB_WORKSPACE/hal_nxp"
+          git sparse-checkout set \
+            s32/drivers/s32k3/BaseNXP \
+            s32/drivers/s32ze/HSE/interface
+          git fetch --depth 1 origin "$HAL_NXP_REF"
+          git checkout "$HAL_NXP_REF"
+
+      - name: Compile S32K3 HSE port configurations
+        run: bash .github/scripts/s32k3-hse-compile.sh
