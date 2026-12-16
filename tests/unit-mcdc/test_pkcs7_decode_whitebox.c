@@ -116,10 +116,6 @@
  *                        sizeof(authTag).
  *       :16313 all    -- :16299 already sets ret for the same condition, and
  *                        the length parse bounds idx by pkiMsgSz.
- *       :7524 cond 1  -- stream->maxLen is set to `length + localIdx` or to
- *                        inSz at :6963/:6965 and forced to defSz by
- *                        wc_PKCS7_SetMaxStream when it computes 0; it is
- *                        never 0 on arrival at VERIFY_STAGE3.
  *
  * Added by the 2026-08-20 streaming-state wave (Sections 18-19 below), both
  * filed in the exclusion record:
