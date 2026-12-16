@@ -3454,6 +3454,17 @@ int test_wolfssl_EVP_chacha_iv_before_key(void)
     ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
                 sizeof(plainText)), WOLFSSL_SUCCESS);
     ExpectBufEQ(cipherText, expected, sizeof(expected));
+    /* An empty update uses no key stream, so a new key may follow it. */
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv2, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText, 0),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key2, NULL, 1),
+                WOLFSSL_SUCCESS);
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectBufEQ(cipherText, newKeyCt, sizeof(newKeyCt));
     EVP_CIPHER_CTX_free(ctx);
     ctx = NULL;
 

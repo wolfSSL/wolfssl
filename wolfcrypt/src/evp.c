@@ -1172,7 +1172,9 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
                 WOLFSSL_MSG("wc_ChaCha_Process failed");
                 return WOLFSSL_FAILURE;
             }
-            ctx->chachaIvUsed = 1;
+            if (inl > 0) {
+                ctx->chachaIvUsed = 1;
+            }
             *outl = inl;
             return WOLFSSL_SUCCESS;
 #endif
