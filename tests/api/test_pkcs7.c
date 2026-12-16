@@ -4130,32 +4130,47 @@ int test_wc_PKCS7_DecodeEnvelopedData_pwriPrf(void)
     static const byte data[] = {
         'P', 'W', 'R', 'I', ' ', 'P', 'R', 'F', ' ', 't', 'e', 's', 't'
     };
-    /* Index of the last byte of the PRF OID. */
-    const word32 prfIdx = 79;
+    static const struct {
+        byte oid[8];
+        int  ret;
+    } prfs[] = {
+        /* hmacWithSHA256 */
+        { { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09 },
+            (int)sizeof(data) },
+        /* hmacWithMD5, which is not supported. */
+        { { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x06 },
+            WC_NO_ERR_TRACE(ALGO_ID_E) },
+        /* Unknown, with a default OID sum of 0. */
+        { { 0x2a, 0x03, 0x04, 0x05, 0x2a, 0x03, 0x04, 0x05 },
+        #ifdef WOLFSSL_OLD_OID_SUM
+            WC_NO_ERR_TRACE(ALGO_ID_E) },
+        #else
+            WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        #endif
+    };
+    /* Index of the PRF OID. */
+    const word32 prfIdx = 72;
     byte   password[] = "wolfssl-pkcs7-password";
     byte   msg[sizeof(pwri)];
     byte   decoded[64];
     PKCS7* pkcs7 = NULL;
+    word32 i;
 
-    XMEMCPY(msg, pwri, sizeof(msg));
-    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
-    ExpectIntEQ(wc_PKCS7_SetPassword(pkcs7, password,
-        (word32)XSTRLEN((char*)password)), 0);
-    ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, msg, (word32)sizeof(msg),
-        decoded, (word32)sizeof(decoded)), (int)sizeof(data));
-    ExpectBufEQ(decoded, data, sizeof(data));
-    wc_PKCS7_Free(pkcs7);
-    pkcs7 = NULL;
-
-    /* hmacWithMD5 is not a supported PRF. */
-    XMEMCPY(msg, pwri, sizeof(msg));
-    msg[prfIdx] = 0x06;
-    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
-    ExpectIntEQ(wc_PKCS7_SetPassword(pkcs7, password,
-        (word32)XSTRLEN((char*)password)), 0);
-    ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, msg, (word32)sizeof(msg),
-        decoded, (word32)sizeof(decoded)), WC_NO_ERR_TRACE(ALGO_ID_E));
-    wc_PKCS7_Free(pkcs7);
+    for (i = 0; i < (word32)XELEM_CNT(prfs); i++) {
+        XMEMCPY(msg, pwri, sizeof(msg));
+        XMEMCPY(msg + prfIdx, prfs[i].oid, sizeof(prfs[i].oid));
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_SetPassword(pkcs7, password,
+            (word32)XSTRLEN((char*)password)), 0);
+        ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, msg,
+            (word32)sizeof(msg), decoded, (word32)sizeof(decoded)),
+            prfs[i].ret);
+        if (prfs[i].ret > 0) {
+            ExpectBufEQ(decoded, data, sizeof(data));
+        }
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
 #endif /* HAVE_PKCS7 && HAVE_AES_CBC && WOLFSSL_AES_128 && HAVE_PBKDF2 ... */
     return EXPECT_RESULT();
 } /* END test_wc_PKCS7_DecodeEnvelopedData_pwriPrf() */
