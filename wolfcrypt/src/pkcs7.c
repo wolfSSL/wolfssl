@@ -9225,10 +9225,18 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkcs7->stream->expected += (word32)pkcs7->stream->cntIdfCnt * 2;
             }
 
-            if (pkcs7->stream->expected > (pkcs7->stream->maxLen -
-                                pkcs7->stream->totalRd) + pkcs7->stream->length)
-                pkcs7->stream->expected = (pkcs7->stream->maxLen -
-                                pkcs7->stream->totalRd) + pkcs7->stream->length;
+            /* Without a definite end maxLen is only the first input's size,
+             * so ask for no more than the signerInfos SET header and ends. */
+            if (!pkcs7->stream->defEnd) {
+                word32 minSz = (word32)(pkcs7->stream->cntIdfCnt +
+                        pkcs7->stream->stage7EndCnt) * ASN_INDEF_END_SZ +
+                        ASN_TAG_SZ + 1;
+                if (pkcs7->stream->expected > minSz)
+                    pkcs7->stream->expected = minSz;
+            }
+            else {
+                wc_PKCS7_CapExpected(pkcs7);
+            }
 
             wc_PKCS7_StreamGetVar(pkcs7, &pkiMsg2Sz,  0, 0);
             wc_PKCS7_StreamStoreVar(pkcs7, pkiMsg2Sz, 0, length);
