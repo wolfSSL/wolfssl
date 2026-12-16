@@ -6778,7 +6778,10 @@ doMessage:
         if (GetRecordHeader(sslFrame, &rh, &rhSize) != 0) {
             /* ignore packet if record header errors */
             SetError(BAD_RECORD_HDR_STR, error, session, 0);
-            return 0;
+            /* Return any data already decoded this segment and clear the
+             * reassembled record so later segments do not re-decode it. */
+            ssl->buffers.inputBuffer.length = 0;
+            return decoded;
         }
     }
     else {
@@ -6895,8 +6898,11 @@ doMessage:
                 SetError(BAD_DECRYPT, error, session, FATAL_ERROR_STATE);
                 return WOLFSSL_FATAL_ERROR;
             }
-            /* do not end session for failures on handshake packets */
-            return 0;
+            /* do not end session for failures on handshake packets, but
+             * return any data already decoded this segment and clear the
+             * reassembled record so later segments do not re-decode it. */
+            ssl->buffers.inputBuffer.length = 0;
+            return decoded;
         }
     }
 
