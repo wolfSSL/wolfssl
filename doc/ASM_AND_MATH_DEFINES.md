@@ -438,7 +438,7 @@ rather than the public key math.
 | Define | Effect | `./configure` |
 | --- | --- | --- |
 | `WOLFSSL_AESNI` | AES-NI for AES-CBC/ECB/CTR, key expansion, GCM, XTS | `--enable-aesni` |
-| `USE_INTEL_SPEEDUP` | **All** Intel speedups: AES-NI plus AVX/AVX2 SHA-2, SHA-3, ChaCha20, Poly1305, X25519, ML-KEM, ML-DSA, FrodoKEM, SM3 | `--enable-intelasm` |
+| `USE_INTEL_SPEEDUP` | **All** Intel speedups: AES-NI plus AVX/AVX2 SHA-2, SHA-3, ChaCha20, Poly1305, X25519, ML-KEM, ML-DSA, FrodoKEM, HQC, SM3 | `--enable-intelasm` |
 | `USE_INTEL_SPEEDUP_FOR_AES` | AVX acceleration for AES only | `--enable-aesni-with-avx` |
 | `AES_GCM_AESNI_NO_UNROLL` | Smaller AES-GCM assembly | `--enable-aesni=small` |
 | `HAVE_INTEL_AVX1` / `HAVE_INTEL_AVX2` | Select instruction set. Auto-defined by the x86_64 SP defines; `NO_AVX2_SUPPORT` suppresses AVX2. | — |

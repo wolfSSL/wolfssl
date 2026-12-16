@@ -496,9 +496,9 @@ Neither uses the big-number math, so none of the SP options affect them. They
 are accelerated through the per-algorithm assembly instead — see
 `doc/ASM_AND_MATH_DEFINES.md` § 6.
 
-### Falcon and FrodoKEM
+### Falcon, FrodoKEM and HQC
 
-Both are native implementations with no liboqs dependency, and both currently
+All are native implementations with no liboqs dependency, and all currently
 require `--enable-experimental`.
 
 | Define | Effect | `./configure` |
@@ -514,10 +514,39 @@ require `--enable-experimental`.
 | `WOLFSSL_FRODOKEM_EPHEMERAL` | eFrodoKEM (ephemeral, salt-less) variants | `--enable-frodokem-ephemeral` |
 | `WOLFSSL_FRODOKEM_SMALL` | Looped rather than unrolled matrix arithmetic | `--enable-frodokem=small` |
 | `WOLFSSL_FRODOKEM_SVE` / `WOLFSSL_FRODOKEM_SME` | Aarch64 SVE and SME matrix acceleration | `--enable-frodokem-sve` / `-sme` |
+| `WOLFSSL_HAVE_HQC` | HQC key encapsulation (HQC v5.1) | `--enable-hqc` |
+| `WOLFSSL_NO_HQC_1` / `_3` / `_5` | Remove a parameter set — at least one must remain. Build any one, two or all three | `--enable-hqc=1,3` (only those named) or `--enable-hqc=no-5`; CMake `-DWOLFSSL_HQC_1/3/5=yes\|no` |
+| `WOLFSSL_HQC_NO_MAKE_KEY` / `_NO_ENCAPSULATE` / `_NO_DECAPSULATE` | Drop an operation — at least one must remain | `--enable-hqc=no-make-key` |
+| `WOLFSSL_HQC_SMALL` | Smallest code: loops not unrolled or restructured (default is the fastest, unrolled code) | `--enable-hqc=small` |
+| `WOLFSSL_HQC_NO_LARGE_CODE` | Smaller code that is not unrolled but keeps faster loop structures | `--enable-hqc=no-large-code` |
+| `WOLFSSL_HQC_MAKEKEY_SMALL_MEM` / `WOLFSSL_HQC_ENCAPSULATE_SMALL_MEM` | Less dynamic memory for key generation / encapsulation and decapsulation (3 or 4 vectors of workspace instead of 6) at a small speed cost | `--enable-hqc=small-mem` |
+| `WOLFSSL_HQC_CACHE_H` | Keep `h` (generated from the public key) in the key object — up to 7.2 KB more per key — so encapsulation and decapsulation don't regenerate it with SHAKE256. Not used with small-mem encapsulation | `--enable-hqc=cache-h` |
+| `WOLFSSL_HQC_NO_CACHE_HEK` | Don't keep H(ek), the 32-byte hash of the public key, in the key object: encapsulation and decapsulation hash the public key (up to 7.2 KB) each time. By default it is kept, calculated when the key is made or decoded | `--enable-hqc=no-cache-hek`; CMake `-DWOLFSSL_HQC_CACHE_HEK=no` |
+| `WOLFSSL_HQC_LAZY_HEK` | Calculate the kept H(ek) on first use by encapsulation or decapsulation instead of when the key is made or decoded: lighter key generation, and nothing for a key that is never used. The first operation updates the key object | `--enable-hqc=lazy-hek`; CMake `-DWOLFSSL_HQC_LAZY_HEK=yes` |
+| `WOLFSSL_HQC_NO_CACHE_Y` | Keep `seed_dk` (32 bytes) in the key object instead of the support of `y` (up to 528 bytes), and sample `y` from it in each decapsulation: less memory per key for an XOF and the sampler in each decapsulation | `--enable-hqc=no-cache-y`; CMake `-DWOLFSSL_HQC_CACHE_Y=no` |
+| `NO_GFNI_SUPPORT` | With `USE_INTEL_SPEEDUP`: drop HQC's GFNI Reed-Solomon assembly (`NO_AVX512_SUPPORT`, `NO_VAES_SUPPORT` and `NO_AVX2_SUPPORT` drop its AVX-512, VPCLMULQDQ on ymm, or all assembly) | `CPPFLAGS=-DNO_GFNI_SUPPORT` |
+| `WOLFSSL_HQC_BENCH_DETERMINISTIC` | Benchmark HQC with all-zero seeds for key generation and encapsulation instead of the RNG, as is always done without an RNG | `CPPFLAGS=-DWOLFSSL_HQC_BENCH_DETERMINISTIC` |
 
 FrodoKEM is conservative by design and its keys and ciphertexts are far larger
 than ML-KEM's, so it is usually chosen for a specific compliance requirement
 rather than for general use. ML-KEM is the better default.
+
+HQC is a code-based KEM selected by NIST as a backup to ML-KEM, but there is no
+NIST standard document for it yet. The implementation follows the HQC v5.1
+specification and is byte-for-byte compatible with the reference
+implementation (v5.1.0) and liboqs. Formats may change when NIST publishes a
+standard.
+
+With `--enable-intelasm` HQC uses x86_64 assembly, chosen at run time from the
+CPU's features: polynomial multiplication with PCLMULQDQ or VPCLMULQDQ (ymm or
+AVX-512), fixed-weight sampling, the sparse vector expansion and Reed-Muller
+decoding with AVX2 or AVX-512, Reed-Solomon encoding and decoding with GFNI,
+and, when `h` is not kept in the key, the hashing of the encryption randomness
+and `h` together with 8-way (AVX-512) Keccak in encapsulation, and of the
+re-encryption randomness, `h` and the implicit rejection secret with 4-way
+(AVX2) or 8-way Keccak in decapsulation. The code is chosen in each operation,
+so a change to the CPU feature flags (for example with `cpuid_select_flags()`)
+takes effect on the next operation.
 
 ### Stateful hash-based signatures
 
