@@ -80378,7 +80378,6 @@ static wc_test_ret_t mldsa_param_test(int param, WC_RNG* rng)
             (word32)sizeof(msg), &res);
         if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-        ret = 0;
     }
 
     /* Empty message passed as (NULL, 0): sign/verify roundtrip. */
@@ -99346,7 +99345,6 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
         ret = wc_PKCS7_VerifySignedData(pkcs7, out, (word32)encodedSz);
         if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
             ERROR_OUT(WC_TEST_RET_ENC_NC, out_lbl);
-        ret = 0;
 
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
@@ -99433,7 +99431,6 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
             out, (word32)encodedSz, NULL, 0);
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         ERROR_OUT(WC_TEST_RET_ENC_NC, out_lbl);
-    ret = 0;
 
     wc_PKCS7_Free(pkcs7);
     pkcs7 = NULL;
