@@ -2049,6 +2049,158 @@ int test_wc_ecc_verify_hash_unreduced_norm(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_verify_hash_unreduced_norm */
 
+/* Testing wc_ecc_shared_secret() on P-256 with peer points for which, while
+ * building the point table, S1 + S2 of an add-sub point operation was in
+ * [p, 2^256). The SP assembly negated it with a plain subtraction from p,
+ * ignoring the borrow, so a table entry and the shared secret were wrong. */
+int test_wc_ecc_shared_secret_add_sub_neg(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(NO_ECC_SECP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
+    defined(TEST_ECC_UNREDUCED_NORM_256)
+    static const byte secret29[] = {
+        0x97, 0x1e, 0xc9, 0x91, 0x91, 0x67, 0x2f, 0x9e, 0x46, 0xa2, 0x3c, 0xcd,
+        0xec, 0x8a, 0x50, 0x01, 0x11, 0x23, 0x8f, 0x1b, 0x93, 0x30, 0xdd, 0xa1,
+        0x7d, 0x2e, 0xe1, 0xa6, 0x16, 0x78, 0xaf, 0xa1
+    };
+    static const byte secret21[] = {
+        0x1d, 0x27, 0x3d, 0x8b, 0x2b, 0xaa, 0xdd, 0xdd, 0xa5, 0xab, 0xc6, 0x33,
+        0x80, 0x03, 0x43, 0x45, 0x18, 0xab, 0x9f, 0x23, 0x1e, 0x73, 0x93, 0x22,
+        0xe0, 0x2c, 0x49, 0xb9, 0x73, 0x4c, 0x45, 0x91
+    };
+    /* Peer point, our public key, our private key and x(d * peer).
+     * The private keys use the corrupted table entry (29 and 21). */
+    static const struct ecc_unreduced_norm_case cases[] = {
+        { ECC_SECP256R1,
+          "1234567890abcdef53504144445355420000000000000009000000000074fae0",
+          "ff6fbd4d8461b2c3b861853c0240f13b41191b4ac0f258cea937c8218749d50e",
+          "bce59450c1e984ba887800a64306d8234a22d8716bb752720d1dcea1463239fb",
+          "f98e6d90656bd4e41a80d83b942427c35397572a101b55e923a5429bb4e64902",
+          "74000000000000000000001d00000000000000000074000000001d",
+          secret29, (word32)sizeof(secret29) },
+        { ECC_SECP256R1,
+          "1234567890abcdef5350414444535542000000000000000800000000052cb3db",
+          "2d02286bd0141e13dc7e407c7fa568a400fc18f5a28b61a9b853acea0c3f279a",
+          "466d20ea1699cab280277af520cb1a7a032b954edd9dc4de147f86820094b610",
+          "e293ca424bbcb1bf51d6ac09ca7e2ac4633bbe4a1b4553b9feab1d0c3c385a26",
+          "540000000000000000000015000000000000000000540000000015",
+          secret21, (word32)sizeof(secret21) },
+    };
+    WC_RNG rng;
+    int    i;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    PRIVATE_KEY_UNLOCK();
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        ExpectIntEQ(ecc_shared_secret_unreduced_norm(&rng, &cases[i]),
+            TEST_SUCCESS);
+    }
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    PRIVATE_KEY_LOCK();
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_shared_secret_add_sub_neg */
+
+/* Testing wc_ecc_verify_hash() on P-256 with public keys for which an add-sub
+ * point operation, building the point table, negated an unreduced S1 + S2.
+ * The valid signatures were rejected. The points are the negations of
+ * those in test_wc_ecc_shared_secret_add_sub_neg so that an FP_ECC cache
+ * entry from that test is not used. */
+int test_wc_ecc_verify_hash_add_sub_neg(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && !defined(NO_ASN) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(NO_ECC_SECP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
+    defined(TEST_ECC_UNREDUCED_NORM_256)
+    static const struct {
+        const char* qx;
+        const char* qy;
+        byte        r[32];
+        byte        s[32];
+        byte        hash[32];
+    } cases[] = {
+        { "1234567890abcdef53504144445355420000000000000009000000000074fae0",
+          "009042b17b9e4d3d479e7ac3fdbf0ec4bee6e4b63f0da73156c837de78b62af1",
+          {
+            0x02, 0x26, 0x90, 0xef, 0xeb, 0x24, 0x40, 0x17, 0xb1, 0x7c,
+            0xbf, 0x4e, 0x8c, 0x40, 0x39, 0xd0, 0x78, 0x03, 0xff, 0xd3,
+            0xa2, 0xe6, 0xd1, 0x51, 0x4f, 0x03, 0x9e, 0x76, 0xb7, 0x6f,
+            0x5a, 0x67
+          },
+          {
+            0xdf, 0xef, 0x3d, 0xfc, 0x1b, 0xc9, 0xe7, 0xdf, 0x33, 0xe5,
+            0x5c, 0x58, 0x0f, 0x45, 0x0a, 0x16, 0xe1, 0xc2, 0x6c, 0x1d,
+            0x0e, 0x4f, 0xbd, 0xe3, 0x72, 0x4b, 0xb7, 0x68, 0x7f, 0x8f,
+            0x24, 0xec
+          },
+          {
+            0x0f, 0xfc, 0x28, 0x0a, 0x62, 0x3e, 0x3c, 0xde, 0xbd, 0xe3,
+            0x89, 0x16, 0x5e, 0xbb, 0xeb, 0x8b, 0xb0, 0x2f, 0x0b, 0x8d,
+            0x17, 0x46, 0x40, 0x6a, 0x32, 0xb8, 0x22, 0xe6, 0xa8, 0x63,
+            0xaf, 0x9a
+          } },
+        { "1234567890abcdef5350414444535542000000000000000800000000052cb3db",
+          "d2fdd7932febe1ed2381bf83805a975bff03e70b5d749e5647ac5315f3c0d865",
+          {
+            0xeb, 0x93, 0x03, 0x71, 0x2a, 0x8b, 0x78, 0x8f, 0x12, 0xfc,
+            0x90, 0x54, 0xca, 0x16, 0x78, 0x6f, 0xf7, 0x46, 0xc1, 0xf7,
+            0x6f, 0xa9, 0x02, 0x37, 0xd1, 0xea, 0x92, 0x7a, 0xbe, 0xe0,
+            0x17, 0xcb
+          },
+          {
+            0x48, 0xb3, 0xf7, 0xe2, 0x6e, 0x40, 0x14, 0x94, 0xa1, 0x03,
+            0xe8, 0x13, 0xd4, 0x78, 0xe8, 0xb5, 0x36, 0x17, 0xa6, 0x6f,
+            0xaf, 0xc9, 0xe4, 0x2f, 0x02, 0xbe, 0x8e, 0x53, 0x4b, 0x28,
+            0x5b, 0xae
+          },
+          {
+            0xad, 0x3c, 0xa5, 0x70, 0xda, 0x60, 0x07, 0xa9, 0xca, 0xb1,
+            0xff, 0xa7, 0x6d, 0x20, 0xc9, 0x29, 0x46, 0x80, 0x5f, 0xf8,
+            0x46, 0x15, 0xd1, 0xe8, 0x79, 0x95, 0xc8, 0xf1, 0xed, 0x27,
+            0xbc, 0xe9
+          } },
+    };
+    ecc_key key;
+    byte    sig[ECC_MAX_SIG_SIZE];
+    word32  sigSz;
+    int     verified;
+    int     i;
+
+    for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_ecc_init(&key), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, cases[i].qx, cases[i].qy, NULL,
+            ECC_SECP256R1), 0);
+        sigSz = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_rs_raw_to_sig(cases[i].r, sizeof(cases[i].r),
+            cases[i].s, sizeof(cases[i].s), sig, &sigSz), 0);
+        verified = 0;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigSz, cases[i].hash,
+            sizeof(cases[i].hash), &verified, &key), 0);
+        ExpectIntEQ(verified, 1);
+        wc_ecc_free(&key);
+    }
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_verify_hash_add_sub_neg */
+
 #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
     (defined(HAVE_ECC384) || defined(HAVE_ECC521) || \
      defined(HAVE_ALL_CURVES)) && \

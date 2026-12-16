@@ -49,6 +49,8 @@ int test_wc_ecc_shared_secret_x_zero(void);
 int test_wc_ecc_shared_secret_p521_carry(void);
 int test_wc_ecc_shared_secret_unreduced_norm(void);
 int test_wc_ecc_verify_hash_unreduced_norm(void);
+int test_wc_ecc_shared_secret_add_sub_neg(void);
+int test_wc_ecc_verify_hash_add_sub_neg(void);
 int test_wc_ecc_shared_secret_ex_peer_point(void);
 int test_wc_ecc_shared_secret_size_bounds(void);
 int test_wc_ecc_export_x963(void);
@@ -137,6 +139,8 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_p521_carry),       \
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_unreduced_norm),   \
     TEST_DECL_GROUP("ecc", test_wc_ecc_verify_hash_unreduced_norm),     \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_add_sub_neg),      \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_verify_hash_add_sub_neg),        \
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_ex_peer_point),    \
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_size_bounds),      \
     TEST_DECL_GROUP("ecc", test_wc_ecc_export_x963),                    \

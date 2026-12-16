@@ -25997,7 +25997,7 @@ static void sp_256_proj_point_add_sub_4(sp_point_256* ra,
     sp_256_mont_sub_4(ys, ya, xs, p256_mod);
     sp_256_mont_sub_4(ya, ya, xa, p256_mod);
     sp_256_mont_mul_4(ya, ya, t4, p256_mod, p256_mp_mod);
-    sp_256_sub_4(t6, p256_mod, t6);
+    sp_256_mont_sub_4(t6, p256_mod, t6, p256_mod);
     sp_256_mont_mul_4(ys, ys, t6, p256_mod, p256_mp_mod);
     sp_256_mont_mul_4(t5, t5, t3, p256_mod, p256_mp_mod);
     sp_256_mont_sub_4(ya, ya, t5, p256_mod);
@@ -61554,7 +61554,7 @@ static void sp_384_proj_point_add_sub_6(sp_point_384* ra,
     sp_384_mont_sub_6(ys, ya, xs, p384_mod);
     sp_384_mont_sub_6(ya, ya, xa, p384_mod);
     sp_384_mont_mul_6(ya, ya, t4, p384_mod, p384_mp_mod);
-    sp_384_sub_6(t6, p384_mod, t6);
+    sp_384_mont_sub_6(t6, p384_mod, t6, p384_mod);
     sp_384_mont_mul_6(ys, ys, t6, p384_mod, p384_mp_mod);
     sp_384_mont_mul_6(t5, t5, t3, p384_mod, p384_mp_mod);
     sp_384_mont_sub_6(ya, ya, t5, p384_mod);
@@ -89928,7 +89928,7 @@ static void sp_521_proj_point_add_sub_9(sp_point_521* ra,
     sp_521_mont_sub_9(ys, ya, xs, p521_mod);
     sp_521_mont_sub_9(ya, ya, xa, p521_mod);
     sp_521_mont_mul_9(ya, ya, t4, p521_mod, p521_mp_mod);
-    sp_521_sub_9(t6, p521_mod, t6);
+    sp_521_mont_sub_9(t6, p521_mod, t6, p521_mod);
     sp_521_mont_mul_9(ys, ys, t6, p521_mod, p521_mp_mod);
     sp_521_mont_mul_9(t5, t5, t3, p521_mod, p521_mp_mod);
     sp_521_mont_sub_9(ya, ya, t5, p521_mod);
