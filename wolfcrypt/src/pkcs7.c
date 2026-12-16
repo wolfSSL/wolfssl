@@ -7726,7 +7726,8 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 pkcs7->stream->currContSz    = 0;
                 pkcs7->stream->expected= ASN_TAG_SZ + MAX_LENGTH_SZ;
 
-                if (pkcs7->stream->maxLen > 0 &&
+                /* without a definite end, maxLen is only the first input */
+                if (pkcs7->stream->defEnd &&
                     (pkcs7->stream->maxLen - pkcs7->stream->totalRd)
                                                 < ASN_TAG_SZ + MAX_LENGTH_SZ) {
                     /* seems reached to end of content */

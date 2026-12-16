@@ -726,6 +726,10 @@ static int StreamOutputCB(PKCS7* pkcs7, const byte* output, word32 outputSz,
 }
 #endif
 
+#if defined(HAVE_PKCS7) && !defined(NO_PKCS7_STREAM)
+static int test_wc_PKCS7_VerifySignedData_ChunkSweep_once(const byte* der,
+        word32 derSz, word32 minChunkSz, int expectRet, word32 expectContentSz);
+#endif
 
 /*
  * Testing wc_PKCS7_EncodeSignedData()
@@ -903,6 +907,10 @@ int test_wc_PKCS7_EncodeSignedData(void)
             (word32)signedSz), 0);
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
+    #ifndef NO_PKCS7_STREAM
+        EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(output,
+            (word32)signedSz, 1, 0, (word32)sizeof(data)));
+    #endif
 
         /* now try with using callbacks for IO */
         ExpectNotNull(content = (byte*)XMALLOC(contentSz, HEAP_HINT,
