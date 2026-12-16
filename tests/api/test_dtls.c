@@ -1233,6 +1233,22 @@ int test_dtls13_new_connection_id_not_negotiated(void)
     return EXPECT_RESULT();
 }
 
+/* A DTLS 1.3 handshake message that fails the early check inside an
+ * encrypted record comes from the authenticated peer, so it stays fatal with
+ * an alert. Only plaintext records are dropped. */
+int test_dtls13_encrypted_bad_hs_msg_fatal(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CID)
+    /* A ServerHello, which DTLS 1.3 never encrypts. */
+    ExpectIntEQ(test_dtls13_post_hs_cid_msg_err(server_hello,
+            (const byte*)"\x00", 1, 0, WC_NO_ERR_TRACE(OUT_OF_ORDER_E),
+            unexpected_message), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_dtls13_request_connection_id(void)
 {
     EXPECT_DECLS;
@@ -2208,11 +2224,10 @@ int test_dtls_drop_invalid_hs_header_when_unverified(void)
     return EXPECT_RESULT();
 }
 
-/* Deliver one datagram to a DTLS endpoint that keeps state for its peer,
- * either mid handshake or right after it, and require that it is dropped
- * without an alert, without moving the expected message number and without
- * breaking the connection. Mid handshake a server is reached right after the
- * cookie check, a client right after it processed the server flight. */
+/* Send one bad datagram to a stateful endpoint, mid handshake or just after,
+ * and check it is dropped with no alert, the expected message number
+ * unchanged, and the connection still working. Mid handshake means a server
+ * just past the cookie check, a client just past the server flight. */
 static int test_dtls_drop_invalid_hs_header_stateful(method_provider method_c,
     method_provider method_s, const byte* dgram, int dgramSz, int toClient,
     int afterHandshake)
@@ -2376,6 +2391,85 @@ int test_dtls_invalid_hs_msg_stays_fatal(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* A dropped record must leave the retransmit timer as it was, or a stream of
+ * forged records would keep a dead handshake retrying. The client waits for
+ * the ServerHello with its timer backed off once. */
+static int test_dtls_drop_keeps_timeout_ex(method_provider method_c,
+    method_provider method_s, const byte* dgram, int dgramSz)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    int timeout = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                method_c, method_s), 0);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_c), WOLFSSL_SUCCESS);
+    timeout = wolfSSL_dtls_get_current_timeout(ssl_c);
+    /* The timer backed off, so a reset would show. */
+    if (EXPECT_SUCCESS())
+        ExpectIntGT(timeout, ssl_c->dtls_timeout_init);
+
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)dgram,
+                dgramSz), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* Dropped, no alert, and the timer kept its backoff. */
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+    ExpectIntNE(h.last_tx.level, alert_fatal);
+    ExpectIntEQ(wolfSSL_dtls_get_current_timeout(ssl_c), timeout);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+int test_dtls_drop_keeps_timeout(void)
+{
+#if !defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_DTLS13)
+    EXPECT_DECLS;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(test_dtls_bad_hs_hdrs); i++) {
+#ifdef WOLFSSL_DTLS13
+        ExpectIntEQ(test_dtls_drop_keeps_timeout_ex(
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method,
+            test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz),
+            TEST_SUCCESS);
+#endif
+#ifndef WOLFSSL_NO_TLS12
+        /* Before the ServerHello, a DTLS 1.2 client processes a plaintext
+         * Finished numbered as the message it waits for as a real message,
+         * and that stays fatal. */
+        if (test_dtls_bad_hs_hdrs[i].dgram !=
+                test_dtls_bad_hs_plaintext_finished) {
+            ExpectIntEQ(test_dtls_drop_keeps_timeout_ex(
+                wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
+                test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz),
+                TEST_SUCCESS);
+        }
+#endif
+    }
 
     return EXPECT_RESULT();
 #else
@@ -2900,6 +2994,10 @@ int test_dtls_drop_invalid_hs_header_after_handshake(void)
     return TEST_SKIPPED;
 }
 int test_dtls_invalid_hs_msg_stays_fatal(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls_drop_keeps_timeout(void)
 {
     return TEST_SKIPPED;
 }

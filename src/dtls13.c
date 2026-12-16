@@ -1859,6 +1859,7 @@ static int Dtls13InvalidRecord(WOLFSSL* ssl, int err, word32 size,
 {
     if (DtlsShouldDropInvalidRecord(ssl)) {
         WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
+        ssl->options.dtlsRecordDropped = 1;
         *processedSize = size;
         return 0;
     }
@@ -2084,6 +2085,7 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
             WOLFSSL_ERROR_VERBOSE(HANDSHAKE_SIZE_ERROR);
             return HANDSHAKE_SIZE_ERROR;
         }
+        ssl->options.dtlsRecordDropped = 1;
         *processedSize = idx + fragLength;
         return 0;
     }
@@ -2096,6 +2098,7 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
             WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
             return LENGTH_ERROR;
         }
+        ssl->options.dtlsRecordDropped = 1;
         *processedSize = idx + fragLength;
         return 0;
     }
@@ -2113,6 +2116,7 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
 #endif
             DtlsShouldDropInvalidRecord(ssl)) {
         WOLFSSL_MSG("Dropping plaintext message: not a ServerHello");
+        ssl->options.dtlsRecordDropped = 1;
         *processedSize = idx + fragLength;
         return 0;
     }
@@ -2122,6 +2126,7 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
      * follows it there. */
     if (!IsEncryptionOn(ssl, 0) && Dtls13HelloDone(ssl)) {
         WOLFSSL_MSG("Dropping plaintext message: after the hello");
+        ssl->options.dtlsRecordDropped = 1;
         *processedSize = idx + fragLength;
         return 0;
     }

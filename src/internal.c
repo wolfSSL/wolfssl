@@ -25041,6 +25041,7 @@ static int Dtls12InvalidRecord(WOLFSSL* ssl, int err, word32* inOutIdx,
 {
     if (DtlsShouldDropInvalidRecord(ssl)) {
         WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
+        ssl->options.dtlsRecordDropped = 1;
         *inOutIdx = totalSz;
         return 0;
     }
@@ -29639,6 +29640,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     if (ssl->options.dtls) {
 #ifdef WOLFSSL_DTLS
                         if (!IsAtLeastTLSv1_3(ssl->version)) {
+                            ssl->options.dtlsRecordDropped = 0;
                             ret = DoDtlsHandShakeMsg(ssl,
                                 ssl->buffers.inputBuffer.buffer,
                                 &ssl->buffers.inputBuffer.idx,
@@ -29650,8 +29652,11 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                             #endif
                                 ) {
                                 /* Reset timeout as we have received a valid
-                                 * DTLS handshake message */
-                                ssl->dtls_timeout = ssl->dtls_timeout_init;
+                                 * DTLS handshake message. A dropped record is
+                                 * not one, so forged records cannot stop the
+                                 * backoff. */
+                                if (!ssl->options.dtlsRecordDropped)
+                                    ssl->dtls_timeout = ssl->dtls_timeout_init;
                             }
                             else if (DtlsShouldDropHandshake(ssl, ret)) {
                                 DropAndRestartProcessReply(ssl);
@@ -29667,6 +29672,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 #endif
 #ifdef WOLFSSL_DTLS13
                         if (IsAtLeastTLSv1_3(ssl->version)) {
+                            ssl->options.dtlsRecordDropped = 0;
                             ret = wolfssl_local_Dtls13HandshakeRecv(ssl,
                                 ssl->buffers.inputBuffer.buffer,
                                 &ssl->buffers.inputBuffer.idx,
@@ -29696,8 +29702,11 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                             #endif
                                 ) {
                                 /* Reset timeout as we have received a valid
-                                 * DTLS handshake message */
-                                ssl->dtls_timeout = ssl->dtls_timeout_init;
+                                 * DTLS handshake message. A dropped record is
+                                 * not one, so forged records cannot stop the
+                                 * backoff. */
+                                if (!ssl->options.dtlsRecordDropped)
+                                    ssl->dtls_timeout = ssl->dtls_timeout_init;
                             }
                             else if (DtlsShouldDropHandshake(ssl, ret)) {
                                 DropAndRestartProcessReply(ssl);
