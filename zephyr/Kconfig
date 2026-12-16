@@ -848,19 +848,20 @@ config WOLFSSL_SMALL_STACK
 	  TLS handshake then needs about 2 KB of stack instead of about 5 KB,
 	  for a little more heap and run time.
 
-# Set when the C library memset() and memcpy() are byte loops and no unaligned
-# access trap or run-time fortification needs the libc calls kept.
+# Set when the C library memset() and memcpy() are byte loops and run-time
+# fortification does not need the libc calls kept.
 config WOLFSSL_WOLF_MEM_DEFAULT
 	bool
 	default y if (PICOLIBC_SIZE_OPTIMIZATIONS || NEWLIB_LIBC_NANO || \
 		      MINIMAL_LIBC_OPTIMIZE_STRING_FOR_SIZE || \
 		      (PICOLIBC_USE_TOOLCHAIN && \
 		       (SIZE_OPTIMIZATIONS || SIZE_OPTIMIZATIONS_AGGRESSIVE))) && \
-		     !TRAP_UNALIGNED_ACCESS && !FORTIFY_SOURCE_RUN_TIME
+		     !FORTIFY_SOURCE_RUN_TIME
 
 config WOLFSSL_USE_WOLF_MEMSET
 	bool "wolfSSL word-store memset for XMEMSET"
 	depends on WOLFSSL_BUILTIN && !WOLFSSL_HAS_SETTINGS_FILE && !WOLFCRYPT_FIPS
+	depends on !TRAP_UNALIGNED_ACCESS
 	default y if WOLFSSL_WOLF_MEM_DEFAULT
 	help
 	  Define USE_WOLF_MEMSET: wolfSSL and wolfCrypt use wc_memset(), which
@@ -871,6 +872,7 @@ config WOLFSSL_USE_WOLF_MEMSET
 config WOLFSSL_USE_WOLF_MEMCPY
 	bool "wolfSSL word-copy memcpy for XMEMCPY"
 	depends on WOLFSSL_BUILTIN && !WOLFSSL_HAS_SETTINGS_FILE && !WOLFCRYPT_FIPS
+	depends on !TRAP_UNALIGNED_ACCESS
 	default y if WOLFSSL_WOLF_MEM_DEFAULT
 	help
 	  Define USE_WOLF_MEMCPY: wolfSSL and wolfCrypt use wc_memcpy(), which
