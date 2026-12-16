@@ -49030,8 +49030,8 @@ static int test_pkcs7_ktri_skid_length_mismatch(void)
 static int test_pkcs7_kari_degenerate_bitstring(void)
 {
     EXPECT_DECLS;
-#if defined(HAVE_PKCS7) && defined(HAVE_ECC) && defined(HAVE_X963_KDF) && \
-    !defined(WOLFSSL_NO_MALLOC)
+#if defined(HAVE_PKCS7) && defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_X963_KDF) && !defined(WOLFSSL_NO_MALLOC)
     wc_PKCS7* p7 = NULL;
     byte out[256];
     byte* eccCert = NULL;

@@ -1855,7 +1855,10 @@ int wc_PKCS7_SetKey(wc_PKCS7* pkcs7, byte* key, word32 keySz);
     \ingroup PKCS7
     \brief Adds KEKRI recipient.
 
-    \return 0 on success
+    \return Size of the encoded RecipientInfo on success
+    \return BAD_FUNC_ARG if pkcs7, kek or keyID is NULL, other is given
+    without otherOID, or otherOID is not one OBJECT IDENTIFIER
+    \return BUFFER_E if keyIdSz, otherOIDSz or otherSz exceeds MAX_RECIP_SZ
     \return negative on error
 
     \param pkcs7 PKCS7 structure
@@ -1865,9 +1868,10 @@ int wc_PKCS7_SetKey(wc_PKCS7* pkcs7, byte* key, word32 keySz);
     \param keyID Key identifier
     \param keyIdSz Key ID size
     \param timePtr Time pointer
-    \param otherOID Other OID
+    \param otherOID DER-encoded OID of the OtherKeyAttribute, tag and length
+    included (optional)
     \param otherOIDSz Other OID size
-    \param other Other data
+    \param other DER-encoded value of the OtherKeyAttribute (optional)
     \param otherSz Other data size
     \param options Options flags
 

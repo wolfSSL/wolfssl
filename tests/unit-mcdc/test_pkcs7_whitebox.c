@@ -1112,7 +1112,7 @@ static void wb_cek_keywrap(void)
  * Section 11: KARI static helper NULL guards [:8622,:8696,:8778,:8857,
  * :9107,:12414,:12418,:12428,:12468,:12510,:12572,:12609,:12739,:12770].
  * ------------------------------------------------------------------------- */
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
 static void wb_kari_guards(void)
 {
     wc_PKCS7 pkcs7;
@@ -1212,7 +1212,7 @@ static void wb_kari_guards(void)
     }
 }
 #else
-static void wb_kari_guards(void) { WB_NOTE("HAVE_ECC off; KARI internals skipped"); }
+static void wb_kari_guards(void) { WB_NOTE("no ECDH; KARI internals skipped"); }
 #endif
 
 /* ------------------------------------------------------------------------- *
