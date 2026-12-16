@@ -122,7 +122,16 @@ testアプリケーションのビルドの準備が整ったので、ビルド�
 
 3．"実行"メニュー > "デバッグ"を選択し、デバッグパースペクティブを開きます。
 
-4．testアプリケーションは標準出力に動作状況を出力します。この標準出力の表示用に、"Renesas Debug Virtual Console"を開いておきます。
+4．testアプリケーションは標準出力に動作状況を出力します。標準出力は"Renesas Debug Virtual Console"ではなく SCI2 の UART に出力されます。Tera Term などのシリアルターミナルを SCI2 に接続し、次の設定で開いておきます。
+
+| 項目 | 設定 |
+| :--- | :--- |
+| ポート | SCI2 (TXD2: P13, RXD2: P12) |
+| ボーレート | 19200 bps |
+| データ / パリティ / ストップ | 8 bit / なし / 1 bit |
+| フロー制御 | なし |
+
+改行は CR+LF で送信されます。"Renesas Debug Virtual Console" に出力したい場合は、スマート・コンフィグレータ (`test.scfg`、r_bsp) で `BSP_CFG_USER_CHARPUT_ENABLED` を 0 に設定してコードを再生成します。
 
 5．実行ボタンを押してtestアプリケーションを動作させます。
 
@@ -145,7 +154,7 @@ $ ./server-tcp
 
 クライアントの対向サーバーのIPアドレスを変更します。IPアドレスは、`SIMPLE_TCPSERVER_IP`と`SIMPLE_TCPSERVER_PORT`という定義名で`test/src/simple_tcp.c`内に定義してあります。変更後、再度コンパイルし実行します。
 
-次のようなメッセージがRenesas Virtual Console に表示されれば、ボード上のクライアントとサーバ間でTCP通信が成功しています。
+次のようなメッセージがシリアルターミナルに表示されれば、ボード上のクライアントとサーバ間でTCP通信が成功しています。
 
 ```
 Received : I hear ya fa shizzle!
@@ -185,7 +194,7 @@ $ make
 ./examples/server/server -v 4 -b -i -c ./certs/server-ecc.pem -k ./certs/ecc-key.pem -A ./certs/client-ecc-cert.pem
 ```
 
-次のようなメッセージがRenesas Virtual Console に表示されれば、ボード上のクライアントとサーバ間でTCP通信が成功しています。
+次のようなメッセージがシリアルターミナルに表示されれば、ボード上のクライアントとサーバ間でTCP通信が成功しています。
 
 ```
 cipher : TLS13-AES128-GCM-SHA256
@@ -237,7 +246,7 @@ $ ./configure CFLAGS="-DWOLFSSL_STATIC_RSA"
 $ ./examples/server/server -b -i
 ```
 
-実行すると、下記のようなメッセージがRenesas Debug Virtual Console に表示されます。
+実行すると、下記のようなメッセージがシリアルターミナルに表示されます。
 
 ```
 cipher : ECDHE-RSA-AES128-GCM-SHA256
@@ -274,14 +283,14 @@ $ gcc client-tcp.c -o client-tcp
 ```
 
 
-次のようなメッセージがRenesas Virtual Console 及びTCPクライアントのターミナルに表示されれば、ボード上のサーバーとサーバ間でTCP通信が成功しています。
+次のようなメッセージがシリアルターミナル及びTCPクライアントのターミナルに表示されれば、ボード上のサーバーとサーバ間でTCP通信が成功しています。
 ```
 [TCP Client terminal]
 $ ./client-tcp 192.168.10.33
 Message for server: hello
 Server: hello
 
-[Renesas Debug Virtual Console]
+[シリアルターミナル (UART)]
 Received: hello
 ```
 
@@ -298,7 +307,7 @@ SSL curve name is SECP256R1
 hello wolfssl!
 ```
 
-Renesas Debug Virtual Console に下記のように表示されていれば、ボード上の TLS サーバーとクライアント間でTLS通信が行われています。
+シリアルターミナルに下記のように表示されていれば、ボード上の TLS サーバーとクライアント間でTLS通信が行われています。
 ```
 Received: hello wolfssl!
 ```

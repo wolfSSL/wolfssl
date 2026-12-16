@@ -105,7 +105,16 @@ Now that the test application is ready to build.
 
 3. Select "Run" menu> "Debug" to open the debug perspective.
 
-4. The test application outputs the operating status to the standard output. Keep the "Renesas Debug Virtual Console" open for viewing this standard output.
+4. The test application outputs the operating status to the standard output, which is routed to the SCI2 UART (not the "Renesas Debug Virtual Console"). Connect a serial terminal such as Tera Term to SCI2 and open it with the following settings.
+
+    | Item | Setting |
+    | :--- | :--- |
+    | Port | SCI2 (TXD2: P13, RXD2: P12) |
+    | Baud rate | 19200 bps |
+    | Data / Parity / Stop | 8 bit / none / 1 bit |
+    | Flow control | none |
+
+    A newline is sent as CR+LF. To send the output to the "Renesas Debug Virtual Console" instead, set `BSP_CFG_USER_CHARPUT_ENABLED` to 0 in the Smart Configurator (`test.scfg`, r_bsp) and regenerate the code.
 
 5. Press the run button to run the test application.
 
@@ -121,7 +130,7 @@ $ ./server-tcp
 ```
 
 If needed, it updates server IP address and port. Those are defined by `SIMPLE_TCPSERVER_IP` and `SIMPLE_TCPSERVER_PORT` in `test/src/simple_tcp.c`
-You will see messages on Reneas Virtual Console when its communication succeeds.
+You will see messages on the serial terminal when its communication succeeds.
 
 ```
 Received : I hear ya fa shizzle!
@@ -159,7 +168,7 @@ Therefore, for an example server, it needs to specify ECC certificate correspond
 ./examples/server/server -v 4 -b -i -c ./certs/server-ecc.pem -k ./certs/ecc-key.pem -A ./certs/client-ecc-cert.pem
 ```
 
-You will see messages on Renesas Debug Virtual Console
+You will see messages on the serial terminal
 ```
 cipher : TLS13-AES128-GCM-SHA256
 Received: I hear you fa shizzle!
@@ -256,7 +265,7 @@ $ ./client-tcp 192.168.10.33
 Message for server: hello
 Server: hello
 
-[Renesas Debug Virtual Console]
+[Serial terminal (UART)]
 Received: hello
 ```
 ### 8.2 Run Server as TLS Server
@@ -273,7 +282,7 @@ SSL curve name is SECP256R1
 hello wolfssl!
 
 
-[Renesas Debug Virtual Console]
+[Serial terminal (UART)]
 Received: hello wolfssl!
 ```
 ## 9. What you need to do to use the RootCA certificate prepared by the user
