@@ -317,21 +317,32 @@ void ge448_to_bytes(byte *s, const ge448_p2 *h)
     s[56] = (byte)(x[0] & 1) << 7;
 }
 
-/* Compress the point to y-ordinate and negative bit.
+/* Compress the point to y-ordinate and negative bit (RFC 8032 encoding).
  *
- * out    [in]  Array of bytes to hold compressed key.
- * xIn    [in]  The x-ordinate.
- * yIn    [in]  The y-ordinate.
+ * out    [in]  Array of bytes to hold compressed key. 57 bytes.
+ * xIn    [in]  The big-endian x-ordinate. 57 bytes, first byte zero.
+ * yIn    [in]  The big-endian y-ordinate. 57 bytes, first byte zero.
  */
 int ge448_compress_key(byte* out, const byte* xIn, const byte* yIn)
 {
-    ge448 x[56];
+    ge448 t[56];
+    byte  sign;
+    int   i;
 
-    fe448_copy(x, xIn);
-    fe448_copy(out, yIn);
-    fe448_norm(x);
-    fe448_norm(out);
-    out[56] = (byte)(x[0] & 1) << 7;
+    /* Field elements are little-endian. xIn[0] and yIn[0] are the zero top
+     * bytes. Stage each ordinate in t so out may alias xIn or yIn. */
+    for (i = 0; i < 56; i++) {
+        t[i] = xIn[56 - i];
+    }
+    fe448_norm(t);
+    sign = (byte)((t[0] & 1) << 7);
+
+    for (i = 0; i < 56; i++) {
+        t[i] = yIn[56 - i];
+    }
+    fe448_norm(t);
+    fe448_copy(out, t);
+    out[56] = sign;
 
     return 0;
 }
@@ -10890,27 +10901,30 @@ static void ge448_p2z1_to_bytes(byte *b, const ge448_p2 *p)
     b[56] = (byte)((byte)fe448_isnegative(p->X) << 7);
 }
 
-/* Compress the point to y-ordinate and negative bit.
+/* Compress the point to y-ordinate and negative bit (RFC 8032 encoding).
  *
- * out    [in]  Array of bytes to hold compressed key.
- * xIn    [in]  The x-ordinate.
- * yIn    [in]  The y-ordinate.
+ * out    [in]  Array of bytes to hold compressed key. 57 bytes.
+ * xIn    [in]  The big-endian x-ordinate. 57 bytes, first byte zero.
+ * yIn    [in]  The big-endian y-ordinate. 57 bytes, first byte zero.
  */
 int ge448_compress_key(byte* out, const byte* xIn, const byte* yIn)
 {
     ge448_p2  g;
-    byte      bArray[ED448_KEY_SIZE];
+    byte      x[56];
+    byte      y[56];
     word32    i;
 
-    fe448_from_bytes(g.X, xIn);
-    fe448_from_bytes(g.Y, yIn);
+    /* Field elements are little-endian. xIn[0] and yIn[0] are the zero top
+     * bytes. */
+    for (i = 0; i < 56; i++) {
+        x[i] = xIn[56 - i];
+        y[i] = yIn[56 - i];
+    }
+    fe448_from_bytes(g.X, x);
+    fe448_from_bytes(g.Y, y);
     fe448_1(g.Z);
 
-    ge448_p2z1_to_bytes(bArray, &g);
-
-    for (i = 0; i < 57; i++) {
-        out[57 - 1 - i] = bArray[i];
-    }
+    ge448_p2z1_to_bytes(out, &g);
 
     return 0;
 }

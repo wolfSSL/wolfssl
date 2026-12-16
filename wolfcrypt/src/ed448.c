@@ -1525,8 +1525,32 @@ int wc_ed448_import_public_ex(const byte* in, word32 inLen, ed448_key* key,
         }
         /* importing uncompressed public key */
         else if (in[0] == 0x04 && inLen > 2*ED448_PUB_KEY_SIZE) {
-            /* pass in (x,y) and store compressed key */
-            ret = ge448_compress_key(key->p, in+1, in+1+ED448_PUB_KEY_SIZE);
+            /* p = 2^448 - 2^224 - 1, big-endian, with the zero top byte. */
+            static const byte ed448_p_be[ED448_PUB_KEY_SIZE] = {
+                0x00,
+                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                0xff, 0xff, 0xff, 0xfe,
+                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                0xff, 0xff, 0xff, 0xff
+            };
+
+            /* x and y are big-endian and must be canonical (less than p): a
+             * value reduced during compression would encode a different
+             * ordinate. Public data, so memcmp timing is not a concern. */
+            if ((XMEMCMP(in + 1, ed448_p_be, ED448_PUB_KEY_SIZE) >= 0) ||
+                (XMEMCMP(in + 1 + ED448_PUB_KEY_SIZE, ed448_p_be,
+                         ED448_PUB_KEY_SIZE) >= 0)) {
+                ret = BAD_FUNC_ARG;
+            }
+            else {
+                /* pass in big-endian (x,y) and store compressed key */
+                ret = ge448_compress_key(key->p, in+1,
+                                         in+1+ED448_PUB_KEY_SIZE);
+            }
         }
         else if (inLen == ED448_PUB_KEY_SIZE) {
             /* if not specified compressed or uncompressed check key size

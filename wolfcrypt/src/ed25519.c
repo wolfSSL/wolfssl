@@ -1655,6 +1655,7 @@ int wc_ed25519_export_public(const ed25519_key* key, byte* out, word32* outLen)
 #ifdef HAVE_ED25519_KEY_IMPORT
 /*
     Imports a compressed/uncompressed public key.
+    The uncompressed form is 0x04 || x || y with x and y big-endian.
     in       the byte array containing the public key
     inLen    the length of the byte array being passed in
     key      ed25519 key struct to put the public key in
@@ -1699,36 +1700,60 @@ int wc_ed25519_import_public_ex(const byte* in, word32 inLen, ed25519_key* key,
     }
     /* importing uncompressed public key */
     else if (in[0] == 0x04 && inLen > 2*ED25519_PUB_KEY_SIZE) {
-#ifdef FREESCALE_LTC_ECC
-        /* reverse bytes for little endian byte order */
-        for (int i = 0; i < ED25519_KEY_SIZE; i++)
-        {
-            key->pointX[i] = *(in + ED25519_KEY_SIZE - i);
-            key->pointY[i] = *(in + 2*ED25519_KEY_SIZE - i);
-        }
-        XMEMCPY(key->p, key->pointY, ED25519_KEY_SIZE);
-#elif defined(WOLF_CRYPTO_CB_ONLY_ED25519)
-        {
-            /* Compress without the stripped curve math: y crosses reversed
-             * with its top bit replaced by the parity of x. Same byte
-             * transform as ge_compress_key minus the canonical reduction
-             * (as in the ED25519_SMALL variant); the key check below
-             * rejects non-canonical keys. This inlined code avoids pulling
-             * in ge_compress_key(), etc. */
-            const byte* xIn = in + 1;
-            const byte* yIn = in + 1 + ED25519_PUB_KEY_SIZE;
-            int i;
+        /* p = 2^255 - 19, big-endian. */
+        static const byte ed25519_p_be[ED25519_PUB_KEY_SIZE] = {
+            0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xed
+        };
 
-            for (i = 0; i < ED25519_PUB_KEY_SIZE; i++) {
-                key->p[i] = yIn[ED25519_PUB_KEY_SIZE - 1 - i];
-            }
-            key->p[0] = (byte)((key->p[0] & 0x7f) | ((xIn[0] & 1) << 7));
+        /* x and y are big-endian and must be canonical (less than p): a
+         * value reduced during compression would encode a different
+         * ordinate. Public data, so memcmp timing is not a concern. */
+        if ((XMEMCMP(in + 1, ed25519_p_be, ED25519_PUB_KEY_SIZE) >= 0) ||
+            (XMEMCMP(in + 1 + ED25519_PUB_KEY_SIZE, ed25519_p_be,
+                     ED25519_PUB_KEY_SIZE) >= 0)) {
+            ret = BAD_FUNC_ARG;
         }
+        else {
+#ifdef FREESCALE_LTC_ECC
+            /* reverse bytes for little endian byte order */
+            for (int i = 0; i < ED25519_KEY_SIZE; i++)
+            {
+                key->pointX[i] = *(in + ED25519_KEY_SIZE - i);
+                key->pointY[i] = *(in + 2*ED25519_KEY_SIZE - i);
+            }
+            XMEMCPY(key->p, key->pointY, ED25519_KEY_SIZE);
+            /* RFC 8032 5.1.2: sign of x in the top bit of the last byte. */
+            key->p[ED25519_KEY_SIZE - 1] |= (byte)((key->pointX[0] & 1) << 7);
+#elif defined(WOLF_CRYPTO_CB_ONLY_ED25519)
+            {
+                /* Compress without the stripped curve math: y little-endian
+                 * (input reversed) with the parity of x (the low bit of x's
+                 * last big-endian byte) in the top bit of the last byte. Same
+                 * byte transform as ge_compress_key minus the canonical
+                 * reduction (as in the ED25519_SMALL variant); the key check
+                 * below rejects non-canonical keys. This inlined code avoids
+                 * pulling in ge_compress_key(), etc. */
+                const byte* xIn = in + 1;
+                const byte* yIn = in + 1 + ED25519_PUB_KEY_SIZE;
+                int i;
+
+                for (i = 0; i < ED25519_PUB_KEY_SIZE; i++) {
+                    key->p[i] = yIn[ED25519_PUB_KEY_SIZE - 1 - i];
+                }
+                key->p[ED25519_PUB_KEY_SIZE - 1] = (byte)(
+                    (key->p[ED25519_PUB_KEY_SIZE - 1] & 0x7f) |
+                    ((xIn[ED25519_PUB_KEY_SIZE - 1] & 1) << 7));
+            }
 #else
-        /* pass in (x,y) and store compressed key */
-        ret = ge_compress_key(key->p, in+1,
-                              in+1+ED25519_PUB_KEY_SIZE, ED25519_PUB_KEY_SIZE);
+            /* pass in big-endian (x,y) and store compressed key */
+            ret = ge_compress_key(key->p, in + 1,
+                                  in + 1 + ED25519_PUB_KEY_SIZE,
+                                  ED25519_PUB_KEY_SIZE);
 #endif /* FREESCALE_LTC_ECC */
+        }
     }
     /* if not specified compressed or uncompressed check key size
        if key size is equal to compressed key size copy in key */
