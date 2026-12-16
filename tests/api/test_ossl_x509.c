@@ -2298,6 +2298,12 @@ int test_wolfSSL_X509_check_host_embedded_nul_san(void)
     static const byte nulSan[] = {
         'l', 'o', 'c', 'a', 'l', 'h', 'o', 's', 't', '\0', 'h'
     };
+    const char ip6Host[] = "2001:db8::1";
+    /* dNSName "2001:db8::1" + embedded NUL + ".example.com", length 24. */
+    static const byte nulIp6San[] = {
+        '2', '0', '0', '1', ':', 'd', 'b', '8', ':', ':', '1', '\0',
+        '.', 'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm'
+    };
     byte* keyPt = NULL;
     const byte* der = NULL;
     int derSz = 0;
@@ -2314,6 +2320,8 @@ int test_wolfSSL_X509_check_host_embedded_nul_san(void)
         WOLFSSL_FILETYPE_PEM));
     ExpectIntEQ(wolfSSL_X509_add_altname_ex(leaf, (const char*)nulSan,
         sizeof(nulSan), ASN_DNS_TYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_add_altname_ex(leaf, (const char*)nulIp6San,
+        sizeof(nulIp6San), ASN_DNS_TYPE), WOLFSSL_SUCCESS);
     ExpectIntGT(wolfSSL_X509_sign(leaf, priv, EVP_sha256()), 0);
 
     /* Regression pin: the signed certificate must parse despite the embedded
@@ -2334,6 +2342,10 @@ int test_wolfSSL_X509_check_host_embedded_nul_san(void)
      * NUL name did not match. The correct CN must not rescue the wrong SAN. */
     ExpectIntEQ(wolfSSL_X509_check_host(leaf, host, XSTRLEN(host), 0, NULL),
         WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    /* The IPv6 text before the NUL must not be matched as an address. */
+    ExpectIntEQ(wolfSSL_X509_check_host(leaf, ip6Host, XSTRLEN(ip6Host), 0,
+        NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
 
     wolfSSL_X509_free(leaf);
     wolfSSL_EVP_PKEY_free(priv);
