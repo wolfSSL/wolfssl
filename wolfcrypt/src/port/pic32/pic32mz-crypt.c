@@ -125,6 +125,9 @@ static int Pic32Crypto(const byte* pIn, int inLen, word32* pOut, int outLen,
     if (in == NULL || inLen <= 0 || out == NULL || blockSize == 0) {
         return BAD_FUNC_ARG;
     }
+    if ((word32)inLen > PIC32MZ_MAX_BD_SZ) {
+        return BAD_LENGTH_E;
+    }
 
     /* Input must be word aligned. Output can't share a cache line, or a write
      * to its neighbor by an interrupt or other task could undo the engine's. */
@@ -864,8 +867,125 @@ static void wc_Pic32HashFree(hashUpdCache* cache, void* stdBuf, void* heap)
         byte* out, const byte* in, word32 sz,
         int dir, int algo, int cryptoalgo)
     {
-        return Pic32Crypto(in, sz, (word32*)out, sz, dir, algo, cryptoalgo,
-            key, keyLen, iv, ivLen);
+        word32 rem = sz;
+        word32 off = 0;
+        word32 chunkIv[WC_AES_BLOCK_SIZE / sizeof(word32)];
+        word32 nextIv[WC_AES_BLOCK_SIZE / sizeof(word32)];
+        word32* curIv = iv;
+        word32 gcmCnt = 0;
+        int chunkAlgo = cryptoalgo;
+        int chunkDir = dir;
+        int ret = 0;
+
+        if (sz <= PIC32MZ_MAX_AES_SZ) {
+            return Pic32Crypto(in, (int)sz, (word32*)out, (int)sz,
+                dir, algo, cryptoalgo, key, keyLen, iv, ivLen);
+        }
+
+        if (in == NULL || out == NULL) {
+            return BAD_FUNC_ARG;
+        }
+        if ((cryptoalgo == PIC32_CRYPTOALGO_RCBC ||
+             cryptoalgo == PIC32_CRYPTOALGO_AES_GCM ||
+             cryptoalgo == PIC32_CRYPTOALGO_RCTR) &&
+            (iv == NULL || ivLen != WC_AES_BLOCK_SIZE)) {
+            return BAD_FUNC_ARG;
+        }
+
+        XMEMSET(chunkIv, 0, sizeof(chunkIv));
+        XMEMSET(nextIv, 0, sizeof(nextIv));
+        if (iv != NULL && ivLen == WC_AES_BLOCK_SIZE) {
+            XMEMCPY(chunkIv, iv, WC_AES_BLOCK_SIZE);
+            curIv = chunkIv;
+        }
+
+        if (cryptoalgo == PIC32_CRYPTOALGO_AES_GCM) {
+            /* PIC32_CRYPTOALGO_AES_GCM always starts at counter 2 from J0;
+             * run chunked GCM GCTR via AES-CTR starting at inc32(J0). */
+            byte* ctr = (byte*)chunkIv;
+            gcmCnt = ((word32)ctr[12] << 24) |
+                     ((word32)ctr[13] << 16) |
+                     ((word32)ctr[14] << 8)  |
+                     ((word32)ctr[15]);
+            gcmCnt += 1U;
+            ctr[12] = (byte)(gcmCnt >> 24);
+            ctr[13] = (byte)(gcmCnt >> 16);
+            ctr[14] = (byte)(gcmCnt >> 8);
+            ctr[15] = (byte)(gcmCnt);
+            chunkAlgo = PIC32_CRYPTOALGO_RCTR;
+            chunkDir = PIC32_ENCRYPTION;
+        }
+
+        while (rem > 0 && ret == 0) {
+            word32 chunk = (rem > PIC32MZ_MAX_AES_SZ) ?
+                PIC32MZ_MAX_AES_SZ : rem;
+
+            if (cryptoalgo == PIC32_CRYPTOALGO_AES_GCM) {
+                /* Clamp before 32-bit counter wrap so RCTR does not carry
+                 * into the 96-bit GCM nonce. */
+                word32 chunkBlocks = chunk / WC_AES_BLOCK_SIZE;
+                word32 remToWrap = 0xFFFFFFFFU - gcmCnt;
+                if (chunkBlocks > remToWrap) {
+                    chunk = (remToWrap + 1U) * WC_AES_BLOCK_SIZE;
+                }
+            }
+
+            if (cryptoalgo == PIC32_CRYPTOALGO_RCBC &&
+                dir == PIC32_DECRYPTION && rem > chunk) {
+                /* save last ciphertext block before in-place overwrite */
+                XMEMCPY(nextIv, in + off + chunk - WC_AES_BLOCK_SIZE,
+                    WC_AES_BLOCK_SIZE);
+            }
+
+            ret = Pic32Crypto(in + off, (int)chunk, (word32*)(out + off),
+                (int)chunk, chunkDir, algo, chunkAlgo, key, keyLen,
+                curIv, ivLen);
+            if (ret != 0) {
+                break;
+            }
+
+            off += chunk;
+            rem -= chunk;
+            if (rem > 0) {
+                if (cryptoalgo == PIC32_CRYPTOALGO_RCBC) {
+                    if (dir == PIC32_ENCRYPTION) {
+                        XMEMCPY(chunkIv, out + off - WC_AES_BLOCK_SIZE,
+                            WC_AES_BLOCK_SIZE);
+                    }
+                    else {
+                        XMEMCPY(chunkIv, nextIv, WC_AES_BLOCK_SIZE);
+                    }
+                }
+                else if (cryptoalgo == PIC32_CRYPTOALGO_AES_GCM) {
+                    /* Advance 32-bit big-endian GCM block counter */
+                    byte* ctr = (byte*)chunkIv;
+                    gcmCnt += (chunk / WC_AES_BLOCK_SIZE);
+                    ctr[12] = (byte)(gcmCnt >> 24);
+                    ctr[13] = (byte)(gcmCnt >> 16);
+                    ctr[14] = (byte)(gcmCnt >> 8);
+                    ctr[15] = (byte)(gcmCnt);
+                }
+                else if (cryptoalgo == PIC32_CRYPTOALGO_RCTR) {
+                    /* Advance 128-bit big-endian CTR counter */
+                    byte* ctr = (byte*)chunkIv;
+                    word32 carry = chunk / WC_AES_BLOCK_SIZE;
+                    int idx;
+                    for (idx = WC_AES_BLOCK_SIZE - 1; idx >= 0 && carry > 0;
+                         idx--) {
+                        word32 sum = (word32)ctr[idx] + (carry & 0xFFU);
+                        ctr[idx] = (byte)sum;
+                        carry = (carry >> 8) + (sum >> 8);
+                    }
+                }
+                else if (cryptoalgo != PIC32_CRYPTOALGO_RECB) {
+                    ret = BAD_LENGTH_E;
+                }
+            }
+        }
+
+        ForceZero(chunkIv, sizeof(chunkIv));
+        ForceZero(nextIv, sizeof(nextIv));
+        return ret;
     }
 #endif /* !NO_AES */
 
@@ -874,8 +994,72 @@ static void wc_Pic32HashFree(hashUpdCache* cache, void* stdBuf, void* heap)
         byte* out, const byte* in, word32 sz,
         int dir, int algo, int cryptoalgo)
     {
-        return Pic32Crypto(in, sz, (word32*)out, sz, dir, algo, cryptoalgo,
-            key, keyLen, iv, ivLen);
+        word32 rem = sz;
+        word32 off = 0;
+        word32 chunkIv[DES_IVLEN / sizeof(word32)];
+        word32 nextIv[DES_IVLEN / sizeof(word32)];
+        word32* curIv = iv;
+        int isCbc = (cryptoalgo == PIC32_CRYPTOALGO_CBC ||
+                     cryptoalgo == PIC32_CRYPTOALGO_TCBC);
+        int ret = 0;
+
+        if (sz <= PIC32MZ_MAX_DES_SZ) {
+            return Pic32Crypto(in, (int)sz, (word32*)out, (int)sz,
+                dir, algo, cryptoalgo, key, keyLen, iv, ivLen);
+        }
+
+        if (in == NULL || out == NULL) {
+            return BAD_FUNC_ARG;
+        }
+        if (isCbc && (iv == NULL || ivLen != DES_IVLEN)) {
+            return BAD_FUNC_ARG;
+        }
+
+        XMEMSET(chunkIv, 0, sizeof(chunkIv));
+        XMEMSET(nextIv, 0, sizeof(nextIv));
+        if (iv != NULL && ivLen == DES_IVLEN) {
+            XMEMCPY(chunkIv, iv, DES_IVLEN);
+            curIv = chunkIv;
+        }
+
+        while (rem > 0 && ret == 0) {
+            word32 chunk = (rem > PIC32MZ_MAX_DES_SZ) ?
+                PIC32MZ_MAX_DES_SZ : rem;
+
+            if (isCbc && dir == PIC32_DECRYPTION && rem > chunk) {
+                /* save last ciphertext block before in-place overwrite */
+                XMEMCPY(nextIv, in + off + chunk - DES_BLOCK_SIZE,
+                    DES_BLOCK_SIZE);
+            }
+
+            ret = Pic32Crypto(in + off, (int)chunk, (word32*)(out + off),
+                (int)chunk, dir, algo, cryptoalgo, key, keyLen, curIv, ivLen);
+            if (ret != 0) {
+                break;
+            }
+
+            off += chunk;
+            rem -= chunk;
+            if (rem > 0) {
+                if (isCbc) {
+                    if (dir == PIC32_ENCRYPTION) {
+                        XMEMCPY(chunkIv, out + off - DES_BLOCK_SIZE,
+                            DES_BLOCK_SIZE);
+                    }
+                    else {
+                        XMEMCPY(chunkIv, nextIv, DES_BLOCK_SIZE);
+                    }
+                }
+                else if (cryptoalgo != PIC32_CRYPTOALGO_ECB &&
+                         cryptoalgo != PIC32_CRYPTOALGO_TECB) {
+                    ret = BAD_LENGTH_E;
+                }
+            }
+        }
+
+        ForceZero(chunkIv, sizeof(chunkIv));
+        ForceZero(nextIv, sizeof(nextIv));
+        return ret;
     }
 #endif /* !NO_DES3 */
 #endif /* WOLFSSL_PIC32MZ_CRYPT */
