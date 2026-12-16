@@ -366,7 +366,8 @@ int wc_PKCS7_EncodeSignedData_ex(wc_PKCS7* pkcs7, const byte* hashBuf,
     \return WC_PKCS7_WANT_READ_E Returned, unless built with NO_PKCS7_STREAM,
     when the input ends before the message does; pass the rest of the
     message in the next call. A caller passing the whole message at once
-    gets this for a truncated message.
+    gets this for a truncated message, and ASN_PARSE_E or BUFFER_E with
+    NO_PKCS7_STREAM.
     \return PKCS7_NO_SIGNER_E Returned if the message has no signers and
     carries non-empty eContent, or has no signers and degenerate messages
     are not allowed (see wc_PKCS7_AllowDegenerate)

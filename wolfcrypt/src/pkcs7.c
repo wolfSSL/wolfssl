@@ -8007,6 +8007,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 #ifndef NO_PKCS7_STREAM
     word32 stateIdx = 0;
     word32 avail = 0;
+    word32 msgEndIdx = 0;
     word32 hashOID = 0;
     static const byte startTlvs[] = {
         WC_PKCS7_TLV_HDR, /* ContentInfo SEQUENCE */
@@ -8256,6 +8257,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkcs7->stream->maxLen = msgEnd;
                 pkcs7->stream->defEnd = 1;
             }
+        #else
+            /* the whole message is in the buffer */
+            if (ret == 0 && !hasFooter && msgEnd > totalSz)
+                ret = BUFFER_E;
         #endif
 
             /* Get the version */
@@ -9442,6 +9447,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 if (pkcs7->stream->length == 0)
                     used -= stateIdx;
                 avail = (left > used) ? left - used : 0;
+                msgEndIdx = idx + avail;
                 if ((word32)length > avail) {
                     ret = ASN_PARSE_E;
                 }
@@ -9559,6 +9565,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             if (ret != 0)
                 break;
         #ifndef NO_PKCS7_STREAM
+            avail = (msgEndIdx > idx) ? msgEndIdx - idx : 0;
+            /* the end-of-contents octets end at the definite end */
+            if (!hasFooter && pkcs7->stream->defEnd &&
+                    pkcs7->stream->stage7EndCnt > 0 &&
+                    (word32)length != avail) {
+                ret = ASN_PARSE_E;
+                break;
+            }
             if (!pkcs7->stream->flagOne) {
                 stateIdx = idx; /* didn't read any from internal buffer */
             }
@@ -9577,8 +9591,19 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             else  {
                 pkcs7->stream->expected = (word32)length;
             }
+            /* a message that ends short of its definite length is incomplete */
+            if (!hasFooter && pkcs7->stream->expected < avail) {
+                pkcs7->stream->expected = avail;
+            }
 
             wc_PKCS7_ChangeState(pkcs7, WC_PKCS7_VERIFY_STAGE7);
+        #else
+            /* the end-of-contents octets end at the definite end */
+            if (!hasFooter && indefEndCnt > 0 &&
+                    idx + (word32)length != msgEnd) {
+                ret = ASN_PARSE_E;
+                break;
+            }
         #endif /* !NO_PKCS7_STREAM */
             FALL_THROUGH;
 
