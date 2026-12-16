@@ -19243,7 +19243,7 @@ out:
          #endif
      #endif
         t = k_uptime_get(); /* returns current uptime in milliseconds */
-        return (double)(t / 1000);
+        return (double)t / 1000.0;
     }
 
 #elif defined(WOLFSSL_NETBURNER)
