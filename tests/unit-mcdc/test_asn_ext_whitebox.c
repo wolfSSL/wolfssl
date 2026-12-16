@@ -1689,7 +1689,9 @@ static void wb_decode_subtree(void)
      * evaluated up to that point) are false. */
     static const byte gsRfc822[]  = { 0x30,0x03, 0x81,0x01, 'e' };
     static const byte gsDir[]     = { 0x30,0x04, 0xA4,0x02, 0x30,0x00 };
-    static const byte gsIp[]      = { 0x30,0x06, 0x87,0x04, 1,2,3,4 };
+    /* An iPAddress base is an address and its mask (RFC 5280 4.2.1.10). */
+    static const byte gsIp[]      = { 0x30,0x0A, 0x87,0x08, 1,2,3,4,
+                                      0xFF,0xFF,0xFF,0x00 };
     static const byte gsUri[]     = { 0x30,0x03, 0x86,0x01, 'u' };
     static const byte gsOther[]   = { 0x30,0x03, 0xA0,0x01, 1 };
     static const byte gsRid[]     = { 0x30,0x03, 0x88,0x01, 0x2A };
