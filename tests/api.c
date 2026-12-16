@@ -40785,6 +40785,12 @@ static int test_wc_CryptoCb(void)
             XMEMSET(&info, 0, sizeof(info));
             info.algo_type = WC_ALGO_TYPE_NONE;
             wc_CryptoCb_InfoString(&info);
+        #ifdef WC_KDF_NIST_SP_800_56C
+            XMEMSET(&info, 0, sizeof(info));
+            info.algo_type = WC_ALGO_TYPE_KDF;
+            info.kdf.type  = WC_KDF_TYPE_ONESTEP_HASH;
+            wc_CryptoCb_InfoString(&info);
+        #endif
         }
     #endif
     }

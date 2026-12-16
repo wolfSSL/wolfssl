@@ -30,6 +30,7 @@ int test_wc_KeyStore_ExportPlain(void);
 int test_wc_KeyStore_ImportWrapped(void);
 int test_wc_KeyStore_ExportWrapped(void);
 int test_wc_KeyStore_Derive(void);
+int test_wc_KeyStore_Copy(void);
 int test_wc_KeyStore_Delete(void);
 int test_wc_KeyStore_GetInfo(void);
 int test_wc_KeyStore_NoDevice(void);
@@ -44,6 +45,7 @@ int test_wc_KeyStore_NoDevice(void);
     TEST_DECL_GROUP("keystore", test_wc_KeyStore_ImportWrapped),         \
     TEST_DECL_GROUP("keystore", test_wc_KeyStore_ExportWrapped),         \
     TEST_DECL_GROUP("keystore", test_wc_KeyStore_Derive),                \
+    TEST_DECL_GROUP("keystore", test_wc_KeyStore_Copy),                  \
     TEST_DECL_GROUP("keystore", test_wc_KeyStore_Delete),                \
     TEST_DECL_GROUP("keystore", test_wc_KeyStore_GetInfo),               \
     TEST_DECL_GROUP("keystore", test_wc_KeyStore_NoDevice)
