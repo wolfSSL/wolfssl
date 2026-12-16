@@ -8374,6 +8374,12 @@ static int GetOID(const byte* input, word32* inOutIdx, word32* oid,
     }
 #endif /* NO_VERIFY_OID */
 
+    /* 0 means no PRF was given. Too long an OID also has an id of 0. */
+    if ((oidType == oidHmacType) && (*oid == 0)) {
+        WOLFSSL_ERROR_VERBOSE(ASN_UNKNOWN_OID_E);
+        ret = ASN_UNKNOWN_OID_E;
+    }
+
     return ret;
 }
 
