@@ -5848,6 +5848,7 @@ static ctx_cb test_cvcb_ready;        /* client ctx setup */
 static const char* test_cvcb_extra_ca;   /* another CA the client trusts */
 static const char* test_cvcb_extra_cert; /* cert the server adds to its chain */
 static const char* test_cvcb_host;    /* host name to verify */
+static const char* test_cvcb_domain;  /* for wolfSSL_check_domain_name() */
 static const char* test_cvcb_ip;      /* IP address to verify */
 static int test_cvcb_verify_ret;      /* verify cb result for the peer cert:
                                        * -1 check it, -2 preverify_ok */
@@ -5860,6 +5861,7 @@ static int test_cvcb_depths;          /* depths seen by the verify cb */
 static int test_cvcb_depth_calls[TEST_CVCB_DEPTHS]; /* calls per depth */
 static int test_cvcb_first_depth;     /* depth of the first call */
 static int test_cvcb_bad_depth;       /* certs seen at the wrong depth */
+static int test_cvcb_err;             /* last error the verify cb rejected */
 static long test_cvcb_verify_result;  /* SSL_get_verify_result() */
 
 /* Like OpenVPN's cert_verify_callback, which returns X509_verify_cert(). */
@@ -5890,6 +5892,8 @@ static int test_cvcb_verify_cb(int preverify_ok, X509_STORE_CTX* ctx)
     }
     if (test_cvcb_depths == 0)
         test_cvcb_first_depth = depth;
+    if (!preverify_ok)
+        test_cvcb_err = X509_STORE_CTX_get_error(ctx);
     test_cvcb_depths |= 1 << depth;
     test_cvcb_depth_calls[depth]++;
     if (depth > 0) {
@@ -5919,6 +5923,16 @@ static int test_cvcb_ctx_ready(WOLFSSL_CTX* ctx)
     SSL_CTX_set_cert_verify_callback(ctx, test_cvcb_cert_verify_cb, NULL);
     return TEST_SUCCESS;
 }
+
+#ifndef NO_RSA
+/* No verify callback, only the cert verify callback. */
+static int test_cvcb_ctx_ready_no_verify_cb(WOLFSSL_CTX* ctx)
+{
+    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+    SSL_CTX_set_cert_verify_callback(ctx, test_cvcb_cert_verify_cb, NULL);
+    return TEST_SUCCESS;
+}
+#endif
 
 #ifdef HAVE_ECC
 static int test_cvcb_ctx_ready_none(WOLFSSL_CTX* ctx)
@@ -5957,8 +5971,37 @@ static int test_cvcb_ctx_ready_cm(WOLFSSL_CTX* ctx)
 #endif
 #endif
 
+#if defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+static const char* test_cvcb_root_crl; /* CRL of the root CA */
+
+/* Both intermediate CAs are trusted, and every CRL up to the root is loaded. */
+static int test_cvcb_ctx_ready_crl(WOLFSSL_CTX* ctx)
+{
+    (void)test_cvcb_ctx_ready(ctx);
+    if (wolfSSL_CTX_load_verify_locations(ctx,
+            "./certs/intermediate/ca-int-cert.pem", NULL) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_load_verify_locations(ctx,
+            "./certs/intermediate/ca-int2-cert.pem", NULL) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECKALL) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_LoadCRLFile(ctx, "./certs/crl/ca-int2.pem",
+            WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_LoadCRLFile(ctx, "./certs/crl/ca-int.pem",
+            WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_LoadCRLFile(ctx, test_cvcb_root_crl,
+            WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS) {
+        return TEST_FAIL;
+    }
+    return TEST_SUCCESS;
+}
+#endif
+
 static int test_cvcb_ssl_ready(WOLFSSL* ssl)
 {
+    if (test_cvcb_domain != NULL && wolfSSL_check_domain_name(ssl,
+            test_cvcb_domain) != WOLFSSL_SUCCESS) {
+        return TEST_FAIL;
+    }
     if (test_cvcb_host != NULL && X509_VERIFY_PARAM_set1_host(
             SSL_get0_param(ssl), test_cvcb_host, 0) != 1) {
         return TEST_FAIL;
@@ -6042,6 +6085,7 @@ static int test_cvcb_run(ctx_cb ready, const char* caFile,
     test_cvcb_leaf_outside = 0;
     test_cvcb_depths = 0;
     test_cvcb_bad_depth = 0;
+    test_cvcb_err = 0;
     test_cvcb_verify_result = -1;
     ret = test_wolfSSL_client_server_nofail_memio(&client_cbs, &server_cbs,
         NULL);
@@ -6189,6 +6233,127 @@ int test_wolfSSL_CTX_set_cert_verify_callback_host(void)
     ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready, NULL, NULL, NULL,
         svrCertFile, -2, -1), -1001);
     test_cvcb_ip = NULL;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A handshake error that X509_verify_cert() does not check itself is reported
+ * to the verify callback, which decides whether to accept it. */
+int test_wolfSSL_CTX_set_cert_verify_callback_handshake_err(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_ALL) && \
+    !defined(NO_RSA)
+#ifndef IGNORE_KEY_EXTENSIONS
+    /* The server cert is for client authentication only. */
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready, NULL,
+        "./certs/intermediate/client-chain.pem", cliKeyFile,
+        "./certs/intermediate/client-int-cert.pem", -2, -1), -1001);
+    ExpectIntEQ(test_cvcb_err, X509_V_ERR_INVALID_PURPOSE);
+    ExpectIntEQ(test_cvcb_bad_depth, 0);
+    /* The verify callback accepts the expected peer cert anyway. */
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready, NULL,
+        "./certs/intermediate/client-chain.pem", cliKeyFile,
+        "./certs/intermediate/client-int-cert.pem", -1, -1), TEST_SUCCESS);
+    ExpectIntEQ(test_cvcb_err, X509_V_ERR_INVALID_PURPOSE);
+    /* A cert verify callback that does not call X509_verify_cert() decides
+     * alone. */
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready, NULL,
+        "./certs/intermediate/client-chain.pem", cliKeyFile,
+        "./certs/intermediate/client-int-cert.pem", 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_cvcb_leaf_calls, 0);
+#endif
+
+    /* An intermediate CA below a CA with a path length of 0. */
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready, NULL,
+        "./certs/test-pathlen/chainF-assembled.pem",
+        "./certs/test-pathlen/chainF-entity-key.pem",
+        "./certs/test-pathlen/chainF-entity.pem", -2, -1), -1001);
+    ExpectIntEQ(test_cvcb_err, X509_V_ERR_PATH_LENGTH_EXCEEDED);
+
+    /* X509_verify_cert() checks only the host name of the verify parameters,
+     * not the one set with wolfSSL_check_domain_name(). */
+    test_cvcb_domain = "wrong.example.com";
+    test_cvcb_host = "example.com";
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready, NULL, NULL, NULL,
+        svrCertFile, -2, -1), -1001);
+    ExpectIntEQ(test_cvcb_err, X509_V_ERR_HOSTNAME_MISMATCH);
+    test_cvcb_host = NULL;
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready, NULL, NULL, NULL,
+        svrCertFile, -2, -1), -1001);
+    ExpectIntEQ(test_cvcb_err, X509_V_ERR_HOSTNAME_MISMATCH);
+    /* Without a verify callback, nothing accepts the error. */
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready_no_verify_cb, NULL, NULL,
+        NULL, svrCertFile, 1, -1), -1001);
+    test_cvcb_domain = NULL;
+
+#if defined(HAVE_CRL) && !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    /* The server sends its cert alone. The root's CRL revokes an
+     * intermediate CA above it, which X509_verify_cert() does not check. */
+    test_cvcb_root_crl = "./certs/crl/crl.pem";
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready_crl, NULL,
+        "./certs/intermediate/server-int-cert.pem", svrKeyFile,
+        "./certs/intermediate/server-int-cert.pem", -2, -1), TEST_SUCCESS);
+    test_cvcb_root_crl = "./certs/crl/extra-crls/ca-int-cert-revoked.pem";
+    ExpectIntEQ(test_cvcb_run(test_cvcb_ctx_ready_crl, NULL,
+        "./certs/intermediate/server-int-cert.pem", svrKeyFile,
+        "./certs/intermediate/server-int-cert.pem", -2, -1), -1001);
+    ExpectIntEQ(test_cvcb_err, X509_V_ERR_CERT_REVOKED);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A client whose ECH is rejected checks the server cert against the ECH public
+ * name, which X509_verify_cert() does not check. A mismatch must fail before
+ * the client takes the server's retry configs. */
+int test_wolfSSL_CTX_set_cert_verify_callback_ech(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_ALL) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_ECH) && \
+    defined(HAVE_SNI) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_cvcb_ctx_ready(ctx_c), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    /* The server keeps its ECHConfig but refuses to use it. */
+    wolfSSL_SetEchEnable(ssl_s, 0);
+
+    test_cvcb_verify_ret = -2;
+    test_cvcb_cert_verify_ret = -1;
+    test_cvcb_in_cert_verify = 0;
+    test_cvcb_err = 0;
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_c), WOLFSSL_ECH_STATUS_REJECTED);
+    ExpectIntEQ(test_cvcb_err, X509_V_ERR_HOSTNAME_MISMATCH);
+    ExpectIntNE(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(ECH_REQUIRED_E));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
