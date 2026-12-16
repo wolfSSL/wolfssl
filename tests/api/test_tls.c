@@ -9828,6 +9828,118 @@ int test_tls_cipher_list_explicit_with_defaults(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12)
+/* Return 1 when the parsed suite list of ssl holds the suite s0/s1. */
+static WC_MAYBE_UNUSED int test_cipher_list_has(WOLFSSL* ssl, byte s0,
+    byte s1)
+{
+    const Suites* suites = (ssl != NULL) ? WOLFSSL_SUITES(ssl) : NULL;
+    int i;
+
+    if (suites == NULL)
+        return 0;
+    for (i = 0; i + 1 < suites->suiteSz; i += 2) {
+        if (suites->suites[i] == s0 && suites->suites[i + 1] == s1)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+/* A suite deleted with "!NAME" must never be offered, wherever "!NAME" is in
+ * the list, also when the list names it explicitly or uses ALL/DEFAULT/HIGH.
+ * OpenSSL ciphers(1): deleted suites can never reappear in the list. */
+int test_tls_cipher_list_delete_named_suite(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    size_t k;
+    /* Lists that must succeed without ECDHE-RSA-AES256-GCM-SHA384. */
+    static const char* const okLists[] = {
+        "ALL:!ECDHE-RSA-AES256-GCM-SHA384",
+        "DEFAULT:!ECDHE-RSA-AES256-GCM-SHA384",
+        "HIGH:!ECDHE-RSA-AES256-GCM-SHA384",
+        "!ECDHE-RSA-AES256-GCM-SHA384:ALL",
+        "ECDHE-RSA-AES256-GCM-SHA384:ALL:!ECDHE-RSA-AES256-GCM-SHA384",
+        "!ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ALL",
+        ("ECDHE-RSA-AES128-GCM-SHA256:!ECDHE-RSA-AES256-GCM-SHA384:"
+            "ECDHE-RSA-AES256-GCM-SHA384"),
+        /* A bare "!" entry and a trailing ':' are ignored. */
+        "ALL:!:!ECDHE-RSA-AES256-GCM-SHA384:",
+    #ifndef NO_ERROR_STRINGS
+        "ALL:!TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    #endif
+    };
+    /* Lists left empty by the deletion fail, as in OpenSSL. On failure the
+     * SSL keeps its previous list. */
+    static const char* const failLists[] = {
+        "!ECDHE-RSA-AES256-GCM-SHA384",
+        "ECDHE-RSA-AES256-GCM-SHA384:!ECDHE-RSA-AES256-GCM-SHA384",
+        "!ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384",
+    };
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+
+    /* Control: ALL does offer the suite, so "absent" below is meaningful. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_cipher_list_has(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384), 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    for (k = 0; k < sizeof(okLists) / sizeof(okLists[0]); k++) {
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl, okLists[k]),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_cipher_list_has(ssl, ECC_BYTE,
+                    TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384), 0);
+        wolfSSL_free(ssl);
+        ssl = NULL;
+    }
+
+    /* The other named suite is kept, first, when one is deleted. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+                "ECDHE-RSA-AES128-GCM-SHA256:!ECDHE-RSA-AES256-GCM-SHA384:"
+                "ALL"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_cipher_list_merged_ok(WOLFSSL_SUITES(ssl), ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_cipher_list_has(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384), 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    for (k = 0; k < sizeof(failLists) / sizeof(failLists[0]); k++) {
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl, failLists[k]),
+                    WOLFSSL_FAILURE);
+        wolfSSL_free(ssl);
+        ssl = NULL;
+    }
+
+#ifdef BUILD_TLS_RSA_WITH_AES_128_CBC_SHA
+    /* Reported case: static-RSA AES128-SHA deleted from HIGH. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "HIGH:!AES128-SHA"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_cipher_list_has(ssl, CIPHER_BYTE,
+                TLS_RSA_WITH_AES_128_CBC_SHA), 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif
+
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_get_shared_ciphers(void)
 {
     EXPECT_DECLS;

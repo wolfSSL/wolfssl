@@ -35834,6 +35834,45 @@ static void RemoveExcludedSuites(byte* suites, int* idx, int anon, int enull)
     *idx = out;
 }
 
+/* Return 1 when the cipher list has an entry "!NAME" where NAME is the name
+ * or IANA name of the suite s0/s1. OpenSSL ciphers(1): suites deleted with
+ * "!" are permanently deleted and can never reappear in the list, even if
+ * they are named explicitly elsewhere in it. */
+static int CipherListDeletesSuite(const char* list, byte s0, byte s1)
+{
+    const char* cur = list;
+
+    while (cur != NULL && *cur != '\0') {
+        const char* end = XSTRSTR(cur, ":");
+        word32 len = (end != NULL) ? (word32)(end - cur) :
+                                     (word32)XSTRLEN(cur);
+
+        if (len > 1 && cur[0] == '!') {
+            int i;
+            const int namesSz = wolfssl_local_GetCipherNamesSize();
+
+            for (i = 0; i < namesSz; i++) {
+                if (cipher_names[i].cipherSuite0 != s0 ||
+                        cipher_names[i].cipherSuite != s1) {
+                    continue;
+                }
+                if ((XSTRLEN(cipher_names[i].name) == len - 1 &&
+                     XSTRNCMP(cur + 1, cipher_names[i].name, len - 1) == 0)
+                #ifndef NO_ERROR_STRINGS
+                    || (XSTRLEN(cipher_names[i].name_iana) == len - 1 &&
+                        XSTRNCMP(cur + 1, cipher_names[i].name_iana,
+                                 len - 1) == 0)
+                #endif
+                    ) {
+                    return 1;
+                }
+            }
+        }
+        cur = (end != NULL) ? end + 1 : NULL;
+    }
+    return 0;
+}
+
 #ifdef HAVE_ANON
 /* Return 1 when suites contains an anonymous (no peer authentication)
  * cipher suite. */
@@ -36220,6 +36259,15 @@ static int ParseCipherList(Suites* suites,
                 }
             #endif /* WOLFSSL_DTLS */
 
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
+                /* "!NAME" deletes the suite, wherever "!NAME" appears in the
+                 * list. This also skips the "!NAME" entry itself. */
+                if (CipherListDeletesSuite(list, cipher_names[i].cipherSuite0,
+                                           cipher_names[i].cipherSuite)) {
+                    break;
+                }
+            #endif
+
                 for (j = 0; j < idx; j += 2) {
                     if ((suites->suites[j+0] == cipher_names[i].cipherSuite0) &&
                         (suites->suites[j+1] == cipher_names[i].cipherSuite)) {
@@ -36390,8 +36438,9 @@ static int ParseCipherList(Suites* suites,
                        (word16)haveSHA1, (word16)haveRC4, side);
 
             /* Drop generated suites that were also named explicitly, so each
-             * suite is listed once, as OpenSSL does. The renegotiation SCSV
-             * is dropped too: it is appended once below for the client. */
+             * suite is listed once, as OpenSSL does, and those deleted with
+             * "!NAME". The renegotiation SCSV is dropped too: it is appended
+             * once below for the client. */
             genSz = 0;
             for (i = 0; i + 1 < (int)suites->suiteSz; i += 2) {
             #ifdef HAVE_RENEGOTIATION_INDICATION
@@ -36401,6 +36450,10 @@ static int ParseCipherList(Suites* suites,
                     continue;
                 }
             #endif
+                if (CipherListDeletesSuite(list, suites->suites[i],
+                                           suites->suites[i+1])) {
+                    continue;
+                }
                 for (j = 0; j < idx; j += 2) {
                     if (userSuites[j] == suites->suites[i] &&
                             userSuites[j+1] == suites->suites[i+1]) {
