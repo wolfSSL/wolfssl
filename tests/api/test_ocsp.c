@@ -1676,6 +1676,110 @@ int test_ocsp_status_request_scr(void)
 }
 #endif
 
+#if defined(HAVE_OCSP) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) &&        \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(WOLFSSL_NO_TLS12) &&  \
+    defined(OPENSSL_ALL) && !defined(WOLFSSL_SMALL_CERT_VERIFY) &&             \
+    defined(WOLFSSL_TLS13)
+/* First and last response sizes tried. The first is the smallest whose TLS 1.3
+ * extension block no longer fits 16 bits; the last is already refused by the
+ * size check. */
+#define TEST_OCSP_TLS13_STAPLE_MIN 65526
+#define TEST_OCSP_TLS13_STAPLE_MAX 65532
+
+static int test_ocsp_tls13_staple_seen = 0;
+
+static int test_ocsp_tls13_staple_seen_cb(WOLFSSL* ssl, int err,
+    byte* staple, word32 stapleSz, word32 idx, void* arg)
+{
+    (void)ssl;
+    (void)staple;
+    (void)stapleSz;
+    (void)idx;
+    (void)arg;
+
+    test_ocsp_tls13_staple_seen++;
+    return err;
+}
+
+/* Runs one TLS 1.3 handshake stapling respSz bytes. Returns the number of
+ * staples the client received, or -1 when the handshake fails. */
+static int test_ocsp_tls13_staple_handshake(
+    struct _test_ocsp_status_callback_ctx* cb_ctx, int respSz)
+{
+    EXPECT_DECLS;
+    struct test_ssl_memio_ctx test_ctx;
+
+    cb_ctx->ocsp_resp_sz = respSz;
+    test_ocsp_tls13_staple_seen = 0;
+    ExpectIntEQ(test_ocsp_status_callback_test_setup(cb_ctx, &test_ctx,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method),
+        TEST_SUCCESS);
+    ExpectIntEQ(SSL_CTX_set_tlsext_status_cb(test_ctx.s_ctx,
+            test_ocsp_status_callback_cb),
+        SSL_SUCCESS);
+    ExpectIntEQ(SSL_CTX_set_tlsext_status_arg(test_ctx.s_ctx, (void*)cb_ctx),
+        SSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(test_ctx.c_ctx),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStapling(test_ctx.c_ssl, WOLFSSL_CSR_OCSP, 0),
+        WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_ocsp_status_verify_cb(test_ctx.c_ctx,
+        test_ocsp_tls13_staple_seen_cb, NULL);
+    ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+        TEST_SUCCESS);
+    ExpectIntEQ(cb_ctx->invoked, 1);
+    test_ssl_memio_cleanup(&test_ctx);
+
+    return EXPECT_SUCCESS() ? test_ocsp_tls13_staple_seen : -1;
+}
+
+/* A TLS 1.3 staple is carried in a 16-bit extensions vector. A response that
+ * would overflow it must be left out, not sent with a wrapped length. */
+int test_ocsp_tls13_staple_too_large(void)
+{
+    EXPECT_DECLS;
+    const char* responseFile = "./certs/ocsp/test-leaf-response.der";
+    struct _test_ocsp_status_callback_ctx cb_ctx;
+    XFILE f = XBADFILE;
+    byte* padded = NULL;
+    int fileSz = 0;
+    int respSz;
+
+    XMEMSET(&cb_ctx, 0, sizeof(cb_ctx));
+    ExpectNotNull(padded = (byte*)XMALLOC(TEST_OCSP_TLS13_STAPLE_MAX, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (padded != NULL) {
+        /* A real response padded with zeros out to each size tried. */
+        XMEMSET(padded, 0, TEST_OCSP_TLS13_STAPLE_MAX);
+        ExpectTrue((f = XFOPEN(responseFile, "rb")) != XBADFILE);
+    }
+    if (f != XBADFILE) {
+        fileSz = (int)XFREAD(padded, 1, TEST_OCSP_TLS13_STAPLE_MAX, f);
+        XFCLOSE(f);
+    }
+    ExpectIntGT(fileSz, 0);
+    cb_ctx.ocsp_resp = padded;
+
+    /* The unpadded response is stapled, so the client counts it. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ocsp_tls13_staple_handshake(&cb_ctx, fileSz), 1);
+    }
+    for (respSz = TEST_OCSP_TLS13_STAPLE_MIN;
+            EXPECT_SUCCESS() && respSz <= TEST_OCSP_TLS13_STAPLE_MAX;
+            respSz++) {
+        ExpectIntEQ(test_ocsp_tls13_staple_handshake(&cb_ctx, respSz), 0);
+    }
+
+    XFREE(padded, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#else
+int test_ocsp_tls13_staple_too_large(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
 #if !defined(NO_SHA) && defined(OPENSSL_ALL) && defined(HAVE_OCSP) &&          \
     !defined(WOLFSSL_SM3) && !defined(WOLFSSL_SM2) && !defined(NO_RSA)
 int test_ocsp_certid_enc_dec(void)
