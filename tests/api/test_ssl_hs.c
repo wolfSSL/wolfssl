@@ -750,7 +750,7 @@ static int test_fatal_alert_in_hs(method_provider method_c,
     ExpectIntEQ(test_hs_ended_by_alert(ssl_c, &test_ctx.s_len), TEST_SUCCESS);
     ExpectIntEQ(test_hs_ended_by_alert(ssl_s, &test_ctx.c_len), TEST_SUCCESS);
 
-    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caCertFile, NULL),
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, TEST_CA_CERT, NULL),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);

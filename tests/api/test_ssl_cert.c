@@ -6711,7 +6711,7 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void)
  * ASN_NO_PEM_HEADER, so there is no DER fixture to fall back to. */
 #if defined(HAVE_CRL) && defined(HAVE_CRL_IO) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
-    !defined(NO_FILESYSTEM) && defined(WOLFSSL_PEM_TO_DER)
+    !defined(NO_FILESYSTEM) && defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA)
 static int g_crlIoCalls;
 static int g_crlIoResult;
 
@@ -6728,7 +6728,7 @@ int test_wolfSSL_crl_io_mock(void)
     EXPECT_DECLS;
 #if defined(HAVE_CRL) && defined(HAVE_CRL_IO) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
-    !defined(NO_FILESYSTEM) && defined(WOLFSSL_PEM_TO_DER)
+    !defined(NO_FILESYSTEM) && defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     int i;
@@ -6820,7 +6820,7 @@ int test_wolfSSL_ocsp_stapling_accessors(void)
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_TLS)
+    !defined(NO_TLS) && defined(TEST_HAVE_DEFAULT_CERTS)
     WOLFSSL_CTX* cctx = NULL;   /* client */
     WOLFSSL_CTX* sctx = NULL;   /* server: the side operand's partner */
     WOLFSSL* cssl = NULL;
@@ -6828,9 +6828,9 @@ int test_wolfSSL_ocsp_stapling_accessors(void)
 
     ExpectNotNull(cctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     ExpectNotNull(sctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(sctx, svrCertFile,
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(sctx, TEST_SVR_CERT,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(sctx, svrKeyFile,
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(sctx, TEST_SVR_KEY,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectNotNull(cssl = wolfSSL_new(cctx));
     ExpectNotNull(sssl = wolfSSL_new(sctx));

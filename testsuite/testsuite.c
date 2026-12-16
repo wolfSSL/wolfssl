@@ -80,7 +80,7 @@ static void simple_test(func_args *args);
 #endif
 static int test_tls(func_args* server_args);
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
-    defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR)
+    defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR) && !defined(NO_RSA)
 static int test_crl_monitor(void);
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
@@ -269,7 +269,7 @@ int testsuite_test(int argc, char** argv)
     }
 
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
-    defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR)
+    defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR) && !defined(NO_RSA)
     ret = test_crl_monitor();
     if (ret != 0) {
         cleanup_output();
@@ -322,7 +322,7 @@ int testsuite_test(int argc, char** argv)
 }
 
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
-    defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR)
+    defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR) && !defined(NO_RSA)
 #define CRL_MONITOR_TEST_ROUNDS 6
 #define CRL_MONITOR_REM_FILE_ATTEMPTS 20
 

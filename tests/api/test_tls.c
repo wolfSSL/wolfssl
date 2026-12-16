@@ -6739,6 +6739,7 @@ int test_tls12_reuse_clears_use_ticket(void)
 #define TEST_CLEAR_BAD_CA  0x40 /* client does not trust the server */
 #define TEST_CLEAR_CA_NAMES 0x80 /* both sides list CA names */
 #define TEST_CLEAR_DHE     0x100 /* DHE-RSA suite */
+#define TEST_CLEAR_ECC     0x200 /* ECDSA server certificate */
 
 /* Compare an object reused with wolfSSL_clear() against one that never
  * connected. Words that differ between two never-connected objects (pointers
@@ -6920,6 +6921,17 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
                         "DHE-RSA-AES128-GCM-SHA256"), WOLFSSL_SUCCESS);
     }
 #endif
+#if defined(TEST_HAVE_ECC_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    if (flags & TEST_CLEAR_ECC) {
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, eccCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, eccKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caEccCertFile,
+            NULL), WOLFSSL_SUCCESS);
+    }
+#endif
     /* So the whole flight, key exchange included, is made before the stop. */
     if (flags & TEST_CLEAR_STOP_S)
         ExpectIntEQ(wolfSSL_CTX_set_group_messages(ctx_s), WOLFSSL_SUCCESS);
@@ -6941,9 +6953,9 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
         /* The server's go in its CertificateRequest, so it asks for one. */
         wolfSSL_CTX_set_verify(ctx_s, WOLFSSL_VERIFY_PEER, NULL);
         wolfSSL_CTX_set_client_CA_list(ctx_s,
-            wolfSSL_load_client_CA_file(caCertFile));
+            wolfSSL_load_client_CA_file(TEST_CA_CERT));
         wolfSSL_CTX_set0_CA_list(ctx_c,
-            wolfSSL_load_client_CA_file(caCertFile));
+            wolfSSL_load_client_CA_file(TEST_CA_CERT));
     }
 #endif
 #if !defined(NO_RSA) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
@@ -7331,6 +7343,11 @@ int test_tls_clear_resets_state(void)
 #endif
     ExpectIntEQ(test_clear_reuse(wolfSSLv23_client_method,
         wolfSSLv23_server_method, TEST_CLEAR_STOP_C), TEST_SUCCESS);
+#if defined(TEST_HAVE_ECC_CERTS) && !defined(NO_RSA)
+    /* Leaves the result of the client's ECDSA signature check. */
+    ExpectIntEQ(test_clear_reuse(wolfSSLv23_client_method,
+        wolfSSLv23_server_method, TEST_CLEAR_ECC), TEST_SUCCESS);
+#endif
 #if !defined(NO_RSA) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
     /* Apple native validation decides trust itself. */
@@ -10966,9 +10983,9 @@ static int test_chain_verify_cb_run(test_chain_verify_cb_ctx* cbCtx, int side,
         peer = *ssl_s;
     }
     else {
-        ExpectIntEQ(wolfSSL_use_certificate_file(*ssl_c, cliCertFile,
+        ExpectIntEQ(wolfSSL_use_certificate_file(*ssl_c, TEST_CLI_CERT,
             WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_use_PrivateKey_file(*ssl_c, cliKeyFile,
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(*ssl_c, TEST_CLI_KEY,
             WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
         wolfSSL_set_verify(*ssl_s,
             WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT,
@@ -11270,7 +11287,8 @@ int test_tls12_chain_verify_cb_bad_der(void)
 int test_tls12_chain_verify_cb_bad_chain(void)
 {
     EXPECT_DECLS;
-#if defined(HAVE_CHAIN_VERIFY_CB_TESTS) && !defined(WOLFSSL_NO_TLS12)
+#if defined(HAVE_CHAIN_VERIFY_CB_TESTS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_RSA)
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
     WOLFSSL* ssl_c = NULL;
@@ -11321,7 +11339,8 @@ int test_tls13_chain_verify_cb_postauth(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_CHAIN_VERIFY_CB_TESTS) && defined(WOLFSSL_TLS13) && \
-    defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
     WOLFSSL* ssl_c = NULL;
@@ -11343,9 +11362,9 @@ int test_tls13_chain_verify_cb_postauth(void)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, TEST_CLI_CERT,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, TEST_CLI_KEY,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);

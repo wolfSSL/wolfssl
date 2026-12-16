@@ -40,6 +40,7 @@
 #endif
 
 #include <wolfssl/wolfcrypt/memory.h> /* for LARGEST_MEM_BUCKET */
+#include <wolfssl/wolfcrypt/asn.h>
 
 #define MAX_ARGS 40
 #define MAX_COMMAND_SZ 240
@@ -369,6 +370,46 @@ static int IsKyberLevelAvailable(const char* line)
 }
 #endif
 
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_PEM_TO_DER)
+/* Returns 0 when the file fails to load or has a key type not compiled in,
+ * checking only the first certificate when leafOnly is set. */
+static int ChainKeysSupported(const char* file, int leafOnly)
+{
+    int ret = 1;
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    long idx = 0;
+    DerBuffer* der = NULL;
+    EncryptedInfo info;
+    DecodedCert cert;
+
+    if (load_file(file, &pem, &pemSz) != 0)
+        ret = 0;
+    while (ret == 1 && idx < (long)pemSz) {
+        XMEMSET(&info, 0, sizeof(info));
+        if (wc_PemToDer(pem + idx, (long)pemSz - idx, CERT_TYPE, &der, NULL,
+                &info, NULL) != 0) {
+            break;
+        }
+        wc_InitDecodedCert(&cert, der->buffer, der->length, NULL);
+        if (wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL) ==
+                WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) {
+            ret = 0;
+        }
+        wc_FreeDecodedCert(&cert);
+        wc_FreeDer(&der);
+        idx += info.consumed;
+        if (leafOnly)
+            break;
+    }
+    wc_FreeDer(&der);
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return ret;
+}
+#endif
+
 static int IsValidCert(const char* line)
 {
     int ret = 1;
@@ -414,6 +455,11 @@ static int IsValidCert(const char* line)
         return 0;
     ret = wolfSSL_CTX_use_certificate_chain_file(ctx, cert) == WOLFSSL_SUCCESS;
     wolfSSL_CTX_free(ctx);
+#ifdef WOLFSSL_PEM_TO_DER
+    /* A case expected to fail still runs when only its chain has such a key. */
+    if (ret)
+        ret = ChainKeysSupported(cert, XSTRSTR(line, exitWithRetFlag) != NULL);
+#endif
 #endif /* !NO_FILESYSTEM && !NO_CERTS */
 
     (void)line;

@@ -581,7 +581,7 @@ int test_tls_ems_clear_reuse(void)
 #ifdef WOLFSSL_BLIND_PRIVATE_KEY
     /* The handshake unloaded the object-owned blinded key: reload it so the
      * object can be reused. */
-    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, svrKeyFile, CERT_FILETYPE),
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, TEST_SVR_KEY, CERT_FILETYPE),
             WOLFSSL_SUCCESS);
 #endif
     ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
@@ -604,7 +604,7 @@ int test_tls_ems_clear_reuse(void)
      * the previous peer's EMS rather than echo it unsolicited. */
     ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
 #ifdef WOLFSSL_BLIND_PRIVATE_KEY
-    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, svrKeyFile, CERT_FILETYPE),
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, TEST_SVR_KEY, CERT_FILETYPE),
             WOLFSSL_SUCCESS);
 #endif
     ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
@@ -2195,7 +2195,7 @@ int test_wolfSSL_RequireExtendedMasterSecret(void)
     defined(OPENSSL_EXTRA_X509_SMALL)) && (defined(OPENSSL_ALL) || \
     defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY)) && \
     (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12)) && \
-    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA)
 struct client_cb_arg {
     WOLF_STACK_OF(X509_NAME) *names1;
     WOLF_STACK_OF(X509_NAME) *names2;
@@ -2222,7 +2222,7 @@ int test_certificate_authorities_certificate_request(void) {
     defined(OPENSSL_EXTRA_X509_SMALL)) && (defined(OPENSSL_ALL) || \
     defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY)) && \
     (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12)) && \
-    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA)
     struct test_params {
         method_provider client_meth;
         method_provider server_meth;
@@ -2371,7 +2371,8 @@ int test_certificate_authorities_certificate_request(void) {
     !defined(NO_CERTS) && (defined(OPENSSL_EXTRA) || \
     defined(OPENSSL_EXTRA_X509_SMALL)) && (defined(OPENSSL_ALL) || \
     defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY)) && \
-    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
 static int certificate_authorities_server_cb(WOLFSSL *ssl, void *_arg) {
     WOLF_STACK_OF(X509_NAME) **names_out = (WOLF_STACK_OF(X509_NAME) **)_arg;
     WOLF_STACK_OF(X509_NAME) *names = wolfSSL_get0_peer_CA_list(ssl);
@@ -2525,7 +2526,8 @@ int test_certificate_authorities_client_hello(void) {
     !defined(NO_CERTS) && (defined(OPENSSL_EXTRA) || \
     defined(OPENSSL_EXTRA_X509_SMALL)) && (defined(OPENSSL_ALL) || \
     defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY)) && \
-    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
 
     struct test_params {
         method_provider client_meth;
@@ -2619,7 +2621,8 @@ int test_certificate_authorities_empty_cert_request(void) {
     !defined(NO_CERTS) && !defined(NO_TLS) && (defined(OPENSSL_EXTRA) || \
     defined(OPENSSL_EXTRA_X509_SMALL)) && (defined(OPENSSL_ALL) || \
     defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY)) && \
-    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_srv = NULL, *ctx_cli = NULL;
     WOLFSSL *ssl_srv = NULL, *ssl_cli = NULL;
@@ -2711,7 +2714,8 @@ int test_certificate_authorities_empty_client_hello(void) {
     !defined(NO_CERTS) && (defined(OPENSSL_EXTRA) || \
     defined(OPENSSL_EXTRA_X509_SMALL)) && (defined(OPENSSL_ALL) || \
     defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY)) && \
-    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
 
     struct test_params {
         method_provider client_meth;
@@ -5510,7 +5514,8 @@ int test_wolfSSL_CertificateAuthority_ctx_handshake(void)
     defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_FILESYSTEM) && \
     defined(USE_CERT_BUFFERS_2048) && \
-    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT))
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT)) && \
+    !defined(NO_RSA)
 
 #define SVR_DN_MAX 1024
 
@@ -5555,7 +5560,8 @@ int test_wolfSSL_CertificateAuthority_cert_cb(void)
     defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_FILESYSTEM) && \
     defined(USE_CERT_BUFFERS_2048) && \
-    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT))
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT)) && \
+    !defined(NO_RSA)
     /* Announce the actual subject DN of the server cert as an acceptable CA,
      * then verify the server's cert_cb sees it via the native getters. */
     struct test_params {
