@@ -28724,6 +28724,39 @@ static void DropAndRestartProcessReply(WOLFSSL* ssl)
         ssl->replayDropCount++;
 #endif /* WOLFSSL_DTLS_DROP_STATS */
 }
+
+#ifdef WOLFSSL_SCTP
+/* Returns 1 for a DTLS 1.2 record in epoch 0 that has to be protected. SCTP
+ * (RFC 6083) turns off replay detection only, not this. */
+static int DtlsSctpDropEpoch0(const WOLFSSL* ssl)
+{
+    int drop = 0;
+
+    if (ssl->options.dtlsSctp) {
+        if (!IsAtLeastTLSv1_3(ssl->version)) {
+            if (ssl->keys.curEpoch == 0) {
+                if (ssl->curRL.type == application_data) {
+                    drop = 1;
+                }
+            #ifdef WOLFSSL_DTLS_CID
+                else if (ssl->curRL.type == dtls12_cid) {
+                    drop = 1;
+                }
+            #endif
+                else if (ssl->curRL.type == alert) {
+                    if (ssl->options.handShakeDone) {
+                        if (ssl->keys.dtls_epoch != 0) {
+                            drop = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return drop;
+}
+#endif /* WOLFSSL_SCTP */
 #endif /* WOLFSSL_DTLS */
 
 #ifndef WOLFSSL_NO_TLS12
@@ -29389,6 +29422,14 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     if ((ret = GetInputData(ssl, ssl->curSize)) < 0)
                         return ret;
                 }
+#ifdef WOLFSSL_SCTP
+                /* SCTP hands over a record in parts: drop it only now that its
+                 * body is read too, or the next read starts inside it. */
+                if (DtlsSctpDropEpoch0(ssl)) {
+                    DropAndRestartProcessReply(ssl);
+                    continue;
+                }
+#endif
 #endif
             }
 

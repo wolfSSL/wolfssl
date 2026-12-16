@@ -20606,6 +20606,77 @@ int test_dtls_sctp_app_data_size(void)
     return EXPECT_RESULT();
 }
 
+int test_dtls_sctp_epoch0_plaintext(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SCTP) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    /* Plaintext epoch-0 DTLS 1.2 records: a forged application_data carrying
+     * "forged", then a close_notify alert. Each header is type, 0xfe 0xfd,
+     * epoch 0, a 6 byte sequence number, and the 2 byte length. */
+    static const byte appData[] = {
+        0x17, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09,
+        0x00, 0x06, 'f', 'o', 'r', 'g', 'e', 'd'
+    };
+    static const byte closeNotify[] = {
+        0x15, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09,
+        0x00, 0x02, 0x01, 0x00
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char msg[] = "hello";
+    byte readBuf[32];
+    const byte* rec;
+    int recLen;
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        rec = (i == 0) ? appData : closeNotify;
+        recLen = (i == 0) ? (int)sizeof(appData) : (int)sizeof(closeNotify);
+
+        ctx_c = NULL;
+        ctx_s = NULL;
+        ssl_c = NULL;
+        ssl_s = NULL;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ctx.sctp = 1;
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_dtls_set_sctp(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_set_sctp(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        /* Deliver the unprotected record straight to the server's inbound
+         * buffer. A plaintext epoch-0 record after the handshake must be
+         * rejected, not returned to wolfSSL_read nor read as a clean
+         * shutdown (ZERO_RETURN), so the read fails. */
+        XMEMCPY(test_ctx.s_buff, rec, (size_t)recLen);
+        test_ctx.s_len = recLen;
+        test_ctx.s_msg_sizes[0] = recLen;
+        test_ctx.s_msg_count = 1;
+        test_ctx.s_msg_pos = 0;
+        ExpectIntLT(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+        /* All of the record was taken, so the next one is read in step. */
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(readBuf, msg, sizeof(msg));
+
+        wolfSSL_free(ssl_s);
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_s);
+        wolfSSL_CTX_free(ctx_c);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Context cookie secret tests. Servers here leave the peer unset: memio has
  * no address, so every server sees the same empty one. */
 #if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \
