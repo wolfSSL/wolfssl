@@ -182,6 +182,38 @@ static int wb_alt_names(void)
     return 0;
 }
 
+/* The subject CN fallback must honour the CN's ASN.1 string type: a
+ * BMPString or UniversalString whose octets equal an ASCII host name is not
+ * that host name and must not match. */
+static int wb_cn_encoding(void)
+{
+    char host[] = "www.example.com";
+    static const char other[] = "other.example.com";
+    DecodedCert cert;
+
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectCN = host;
+    cert.subjectCNLen = (int)XSTRLEN(host);
+    cert.altNames = NULL;
+
+    /* A byte-oriented CN still matches the host name. */
+    cert.subjectCNEnc = ASN_UTF8STRING;
+    if (CheckHostName(&cert, host, (int)XSTRLEN(host), 0, 0) != 0)
+        return 1;
+    if (CheckHostName(&cert, other, (int)sizeof(other) - 1, 0, 0) == 0)
+        return 1;
+
+    cert.subjectCNEnc = ASN_BMPSTRING;
+    if (CheckHostName(&cert, host, (int)XSTRLEN(host), 0, 0) == 0)
+        return 1;
+
+    cert.subjectCNEnc = ASN_UNIVERSALSTRING;
+    if (CheckHostName(&cert, host, (int)XSTRLEN(host), 0, 0) == 0)
+        return 1;
+
+    return 0;
+}
+
 int main(void)
 {
     static const char kHost[]  = "www.example.com";
@@ -260,7 +292,7 @@ int main(void)
         wb_match("*.example.com", 13, "no-dots-here", 12, fl, "no dots");
     }
 
-    failed = wb_domain_policy() || wb_alt_names();
+    failed = wb_domain_policy() || wb_alt_names() || wb_cn_encoding();
     if (failed)
         puts("internal domain white-box: unexpected domain policy result");
 
