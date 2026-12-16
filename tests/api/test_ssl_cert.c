@@ -4854,85 +4854,115 @@ static int test_eku_issuer_policy_cb(int preverify,
 }
 #endif
 
-/* Copy DER from in to out, adding critical TRUE to the Extended Key Usage
- * extension. Descends into SEQUENCE and [3] and re-encodes their lengths.
- * Returns the bytes written, or 0 on error. */
-static word32 test_eku_crit_copy(const byte* in, word32 inSz, byte* out,
-    word32 outMax)
+/* Read the DER header at buf[i]. Returns 0 and sets len and hdr, or -1. */
+static int test_eku_der_hdr(const byte* buf, word32 i, word32 end,
+    word32* len, word32* hdr)
+{
+    word32 n;
+    word32 k;
+
+    if (i + 2 > end)
+        return -1;
+    *len = buf[i + 1];
+    *hdr = 2;
+    if (*len & 0x80) {
+        n = *len & 0x7f;
+        if (n == 0 || n > 2 || i + 2 + n > end)
+            return -1;
+        for (*len = 0, k = 0; k < n; k++)
+            *len = (*len << 8) | buf[i + 2 + k];
+        *hdr += n;
+    }
+    if (i + *hdr + *len > end)
+        return -1;
+    return 0;
+}
+
+/* Add critical TRUE to the Extended Key Usage extension of the DER in buf.
+ * Finds the extension, inserts the BOOLEAN after its OID and fixes the length
+ * of every SEQUENCE and [3] that holds it. Returns the new size, or 0 on
+ * error. */
+static word32 test_eku_set_crit(byte* buf, word32 sz, word32 maxSz)
 {
     static const byte ekuOid[] = { 0x06, 0x03, 0x55, 0x1d, 0x25 };
     static const byte critTrue[] = { 0x01, 0x01, 0xff };
+    word32 start[8];
+    word32 stop[8];
     word32 i = 0;
-    word32 o = 0;
+    word32 end = sz;
+    word32 at = 0;
+    word32 len;
+    word32 hdr;
+    word32 grow;
+    word32 newHdr;
+    int    depth = 0;
+    int    d;
 
-    while (i < inSz) {
-        const byte* c;
-        byte*  dst;
-        byte   tag = in[i];
-        word32 len;
-        word32 hdr = 2;
-        word32 cSz;
-        word32 lenSz;
-
-        if (i + 2 > inSz)
-            return 0;
-        len = in[i + 1];
-        if (len & 0x80) {
-            word32 n = len & 0x7f;
-            word32 k;
-            if (n == 0 || n > 2 || i + 2 + n > inSz)
+    /* Depth-first walk, keeping the start of each enclosing TLV. */
+    while (at == 0) {
+        if (i >= end) {
+            if (depth == 0)
                 return 0;
-            for (len = 0, k = 0; k < n; k++)
-                len = (len << 8) | in[i + 2 + k];
-            hdr += n;
+            depth--;
+            end = (depth == 0) ? sz : stop[depth - 1];
+            continue;
         }
-        if (i + hdr + len > inSz || o + 4 + len + sizeof(critTrue) > outMax)
+        if (test_eku_der_hdr(buf, i, end, &len, &hdr) != 0)
             return 0;
-        c = in + i + hdr;
-        /* Write the content after room for the longest header, then move it
-         * down once its length is known. */
-        dst = out + o + 4;
-
-        if (tag == 0x30 && len > sizeof(ekuOid) &&
-                XMEMCMP(c, ekuOid, sizeof(ekuOid)) == 0) {
-            /* extnID, critical TRUE, then the rest of the extension. */
-            XMEMCPY(dst, ekuOid, sizeof(ekuOid));
-            XMEMCPY(dst + sizeof(ekuOid), critTrue, sizeof(critTrue));
-            XMEMCPY(dst + sizeof(ekuOid) + sizeof(critTrue),
-                c + sizeof(ekuOid), len - sizeof(ekuOid));
-            cSz = len + (word32)sizeof(critTrue);
+        if (buf[i] != 0x30 && buf[i] != 0xa3) {
+            i += hdr + len;
+            continue;
         }
-        else if (tag == 0x30 || tag == 0xa3) {
-            cSz = test_eku_crit_copy(c, len, dst, outMax - o - 4);
-            if (cSz == 0 && len != 0)
-                return 0;
+        if (depth == (int)(sizeof(start) / sizeof(start[0])))
+            return 0;
+        start[depth] = i;
+        stop[depth] = i + hdr + len;
+        depth++;
+        if (buf[i] == 0x30 && len > sizeof(ekuOid) &&
+                XMEMCMP(buf + i + hdr, ekuOid, sizeof(ekuOid)) == 0) {
+            at = i + hdr + (word32)sizeof(ekuOid);
         }
         else {
-            XMEMCPY(dst, c, len);
-            cSz = len;
+            end = i + hdr + len;
+            i += hdr;
         }
-
-        out[o] = tag;
-        if (cSz < 0x80) {
-            out[o + 1] = (byte)cSz;
-            lenSz = 1;
-        }
-        else if (cSz < 0x100) {
-            out[o + 1] = 0x81;
-            out[o + 2] = (byte)cSz;
-            lenSz = 2;
-        }
-        else {
-            out[o + 1] = 0x82;
-            out[o + 2] = (byte)(cSz >> 8);
-            out[o + 3] = (byte)cSz;
-            lenSz = 3;
-        }
-        XMEMMOVE(out + o + 1 + lenSz, dst, cSz);
-        o += 1 + lenSz + cSz;
-        i += hdr + len;
     }
-    return o;
+
+    if (sz + sizeof(critTrue) > maxSz)
+        return 0;
+    XMEMMOVE(buf + at + sizeof(critTrue), buf + at, sz - at);
+    XMEMCPY(buf + at, critTrue, sizeof(critTrue));
+    grow = (word32)sizeof(critTrue);
+    sz += grow;
+
+    /* Innermost first: a header only moves the bytes after it. */
+    for (d = depth - 1; d >= 0; d--) {
+        i = start[d];
+        if (test_eku_der_hdr(buf, i, sz, &len, &hdr) != 0)
+            return 0;
+        len += grow;
+        newHdr = (len < 0x80) ? 2 : (len < 0x100) ? 3 : 4;
+        if (len > 0xffff || sz + newHdr - hdr > maxSz)
+            return 0;
+        if (newHdr != hdr) {
+            XMEMMOVE(buf + i + newHdr, buf + i + hdr, sz - i - hdr);
+            sz += newHdr - hdr;
+            grow += newHdr - hdr;
+        }
+        if (newHdr == 2) {
+            buf[i + 1] = (byte)len;
+        }
+        else if (newHdr == 3) {
+            buf[i + 1] = 0x81;
+            buf[i + 2] = (byte)len;
+        }
+        else {
+            buf[i + 1] = 0x82;
+            buf[i + 2] = (byte)(len >> 8);
+            buf[i + 3] = (byte)len;
+        }
+    }
+    return sz;
 }
 
 /* Build a CA:TRUE certificate for subjKey. A NULL issuerDer makes it
@@ -4994,19 +5024,9 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
         ret = wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng);
     /* wc_SetExtKeyUsage() has no criticality flag: patch the unsigned body. */
     if (ret > 0 && ekuCrit) {
-        byte* body = (byte*)XMALLOC((size_t)ret, NULL,
-            DYNAMIC_TYPE_TMP_BUFFER);
-        if (body == NULL) {
+        ret = (int)test_eku_set_crit(out, (word32)ret, (word32)outMax);
+        if (ret == 0)
             ret = -1;
-        }
-        else {
-            XMEMCPY(body, out, (size_t)ret);
-            ret = (int)test_eku_crit_copy(body, (word32)ret, out,
-                (word32)outMax);
-            XFREE(body, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-            if (ret == 0)
-                ret = -1;
-        }
     }
     if (ret >= 0)
         ret = wc_SignCert(ret, cert.sigType, out, (word32)outMax,
