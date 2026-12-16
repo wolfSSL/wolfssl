@@ -1,0 +1,156 @@
+{
+ "base": {
+  "comment": "RISC-V vector (RVV) asm at several VLENs. Static, so testwolfcrypt is a real binary qemu-riscv64 can run directly with -cpu. See riscv64-vector.yml.",
+  "cc": "ccache riscv64-linux-gnu-gcc-14",
+  "check": false,
+  "configure": [
+   "--host=riscv64-linux-gnu",
+   "--enable-cryptonly",
+   "--enable-static",
+   "--disable-shared",
+   "--disable-examples",
+   "--enable-chacha",
+   "--enable-poly1305",
+   "--enable-xchacha",
+   "--enable-sha512",
+   "--enable-sha3"
+  ],
+  "run": [
+   [
+    "qemu-riscv64",
+    "-cpu",
+    "max,vlen=128",
+    "-L",
+    "/usr/riscv64-linux-gnu",
+    "./wolfcrypt/test/testwolfcrypt"
+   ],
+   [
+    "qemu-riscv64",
+    "-cpu",
+    "max,vlen=256",
+    "-L",
+    "/usr/riscv64-linux-gnu",
+    "./wolfcrypt/test/testwolfcrypt"
+   ],
+   [
+    "qemu-riscv64",
+    "-cpu",
+    "max,vlen=512",
+    "-L",
+    "/usr/riscv64-linux-gnu",
+    "./wolfcrypt/test/testwolfcrypt"
+   ],
+   [
+    "qemu-riscv64",
+    "-cpu",
+    "max,vlen=1024",
+    "-L",
+    "/usr/riscv64-linux-gnu",
+    "./wolfcrypt/test/testwolfcrypt"
+   ],
+   [
+    "qemu-riscv64",
+    "-cpu",
+    "max,vlen=256,rvv_ta_all_1s=true,rvv_ma_all_1s=true",
+    "-L",
+    "/usr/riscv64-linux-gnu",
+    "./wolfcrypt/test/testwolfcrypt"
+   ]
+  ]
+ },
+ "configs": [
+  {
+   "name": "rvv",
+   "minutes": 1,
+   "configure": [
+    "--enable-riscv-asm=zbb,zbkb,zv,zvbb",
+    "CFLAGS=-O2 -march=rv64gcv_zbb_zbkb_zvbb"
+   ]
+  },
+  {
+   "name": "rvv-noua",
+   "minutes": 1,
+   "comment": "The .S files with NO_UNALIGNED: the byte-wise user-buffer paths are generated separately for .S and _c.c, and the -noua inline config only builds the _c.c copy.",
+   "configure": [
+    "--enable-riscv-asm=zbb,zbkb,zv,zvbb",
+    "CFLAGS=-O2 -march=rv64gcv_zbb_zbkb_zvbb -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+   ]
+  },
+  {
+   "name": "rvv-inline-o0-noua",
+   "minutes": 3,
+   "comment": "Inline-asm (_c.c) at -O0 so the compiler does not keep parameters in their ABI registers: catches asm that names a register instead of the operand. NO_UNALIGNED covers the byte-wise user-buffer paths.",
+   "configure": [
+    "--enable-riscv-asm=zv",
+    "CFLAGS=-O0 -march=rv64gcv -DWOLFSSL_RISCV_ASM_INLINE -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+   ]
+  },
+  {
+   "name": "rvv-crypto",
+   "minutes": 1,
+   "configure": [
+    "--enable-riscv-asm=zv,zvkned,zvkg,zvbc,zvbb",
+    "--enable-aesgcm=table",
+    "--enable-aesgcm-stream",
+    "--enable-aesctr",
+    "--enable-aesxts",
+    "--enable-aesecb",
+    "--enable-aesccm",
+    "--enable-aescfb",
+    "--enable-aesofb",
+    "CFLAGS=-O2 -march=rv64gcv_zbb_zvkned_zvknhb_zvkg_zvbc_zvbb"
+   ]
+  },
+  {
+   "name": "rvv-crypto-noua",
+   "minutes": 1,
+   "comment": "As rvv-noua, for the vector-crypto AES/SHA-2 .S (byte-element loads/stores of caller buffers).",
+   "configure": [
+    "--enable-riscv-asm=zv,zvkned,zvkg,zvbc,zvbb",
+    "--enable-aesgcm=table",
+    "--enable-aesgcm-stream",
+    "--enable-aesctr",
+    "--enable-aesxts",
+    "--enable-aesecb",
+    "--enable-aesccm",
+    "--enable-aescfb",
+    "--enable-aesofb",
+    "CFLAGS=-O2 -march=rv64gcv_zbb_zvkned_zvknhb_zvkg_zvbc_zvbb -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+   ]
+  },
+  {
+   "name": "rvv-crypto-inline",
+   "minutes": 1,
+   "configure": [
+    "--enable-riscv-asm=zv,zvkned,zvkg,zvbc,zvbb",
+    "--enable-aesgcm=table",
+    "--enable-aesgcm-stream",
+    "--enable-aesctr",
+    "--enable-aesxts",
+    "--enable-aesecb",
+    "--enable-aesccm",
+    "--enable-aescfb",
+    "--enable-aesofb",
+    "CFLAGS=-O1 -march=rv64gcv_zbb_zvkned_zvknhb_zvkg_zvbc_zvbb -DWOLFSSL_RISCV_ASM_INLINE"
+   ],
+   "comment": "Inline vector crypto at -O1: the register allocation differs from -O0, so operand mistakes can show up in one and not the other."
+  },
+  {
+   "name": "rvv-crypto-inline-o0-noua",
+   "minutes": 3,
+   "comment": "As rvv-inline-o0-noua, for the vector-crypto AES/SHA-2 inline asm (the aligned path is covered at -O1 by rvv-crypto-inline).",
+   "configure": [
+    "--enable-riscv-asm=zv,zvkned,zvkg,zvbc,zvbb",
+    "--enable-aesgcm=table",
+    "--enable-aesgcm-stream",
+    "--enable-aesctr",
+    "--enable-aesxts",
+    "--enable-aesecb",
+    "--enable-aesccm",
+    "--enable-aescfb",
+    "--enable-aesofb",
+    "CFLAGS=-O0 -march=rv64gcv_zbb_zvkned_zvknhb_zvkg_zvbc_zvbb -DWOLFSSL_RISCV_ASM_INLINE -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+   ]
+  }
+ ]
+}
