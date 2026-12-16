@@ -2459,6 +2459,91 @@ int test_wc_ecc_import_compressed_composite(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_import_compressed_composite */
 
+/* Decompressing a point on a custom curve whose prime has no quadratic
+ * non-residue below 23 succeeds. */
+int test_wc_ecc_import_compressed_large_nonresidue(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_ECC_KEY_EXPORT) && \
+    defined(HAVE_COMP_KEY) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(SQRTMOD_USE_MOD_EXP) && !defined(SQRTMOD_MAX_Z) && \
+    !defined(WOLFSSL_SP_MATH) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100)
+    /* y^2 = x^3 + 2 over 53881 = 1 mod 8, whose least non-residue is 23.
+     * The group order is 53739 = 3^2 * 7 * 853, so the order check of
+     * WOLFSSL_VALIDATE_ECC_IMPORT passes. */
+    static const ecc_set_type curve = {
+        2, ECC_CURVE_CUSTOM, "NONRES23", "D279", "0", "2", "D1EB", "0", "2DDC",
+    #ifdef WOLFSSL_ECC_CURVE_STATIC
+        {0},
+    #else
+        NULL,
+    #endif
+        0, 0, 1
+    };
+    /* x = 0: y^2 = 2, y = 11740 (even) or 42141 */
+    static const byte point[] = { ECC_POINT_COMP_EVEN, 0x00, 0x00 };
+    static const byte expected[] = {
+        ECC_POINT_UNCOMP, 0x00, 0x00, 0x2D, 0xDC
+    };
+    byte out[sizeof(expected)];
+    word32 outLen = (word32)sizeof(out);
+    ecc_key key;
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_set_custom_curve(&key, &curve), 0);
+    ExpectIntEQ(wc_ecc_import_x963_ex(point, (word32)sizeof(point), &key,
+        ECC_CURVE_CUSTOM), 0);
+    ExpectIntEQ(wc_ecc_export_x963(&key, out, &outLen), 0);
+    ExpectIntEQ(outLen, (word32)sizeof(expected));
+    ExpectBufEQ(out, expected, sizeof(expected));
+    wc_ecc_free(&key);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_import_compressed_large_nonresidue */
+
+/* Decompressing a point on a custom curve whose modulus is a perfect square
+ * returns an error. */
+int test_wc_ecc_import_compressed_square(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_COMP_KEY) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(SQRTMOD_USE_MOD_EXP) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100)
+    /* y^2 = x^3 + 2 over 841 = 29^2: every Jacobi symbol is 0 or 1. Refused by
+     * the perfect-square check, or by the primality check of
+     * WOLFSSL_VALIDATE_ECC_IMPORT before it. */
+    static const ecc_set_type square = {
+        2, ECC_CURVE_CUSTOM, "SQUARE", "0349", "0", "2", "0349", "1", "1",
+    #ifdef WOLFSSL_ECC_CURVE_STATIC
+        {0},
+    #else
+        NULL,
+    #endif
+        0, 0, 1
+    };
+    static const byte point[] = { ECC_POINT_COMP_EVEN, 0x00, 0x00 };
+    ecc_key key;
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_set_custom_curve(&key, &square), 0);
+    ExpectIntEQ(wc_ecc_import_x963_ex(point, (word32)sizeof(point), &key,
+        ECC_CURVE_CUSTOM), WC_NO_ERR_TRACE(MP_VAL));
+    wc_ecc_free(&key);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_import_compressed_square */
+
 /*
  * testing wc_ecc_import_x963() rejects an off-curve public point.
  *

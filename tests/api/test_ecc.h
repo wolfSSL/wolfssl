@@ -54,6 +54,8 @@ int test_wc_ecc_export_x963_ex(void);
 int test_wc_ecc_import_x963(void);
 int test_wc_ecc_import_compressed_sqrt(void);
 int test_wc_ecc_import_compressed_composite(void);
+int test_wc_ecc_import_compressed_large_nonresidue(void);
+int test_wc_ecc_import_compressed_square(void);
 int test_wc_ecc_import_x963_off_curve(void);
 int test_wc_ecc_import_x963_oversized(void);
 int test_ecc_check_privkey_gen_DecisionCoverage(void);
@@ -141,6 +143,8 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_x963),                    \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_compressed_sqrt),         \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_compressed_composite),    \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_import_compressed_large_nonresidue), \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_import_compressed_square),       \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_x963_off_curve),          \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_x963_oversized),          \
     TEST_DECL_GROUP("ecc", test_ecc_check_privkey_gen_DecisionCoverage), \

@@ -135,6 +135,19 @@ Possible ECC enable options:
  *                      1 mod 8 (P-224) are not supported, and
  *                      5 mod 8 (secp224k1) only with
  *                      HAVE_ECC_KOBLITZ or WOLFSSL_CUSTOM_CURVES.
+ * SQRTMOD_MAX_Z:       Largest Z tried by Tonelli-Shanks when  default: bits^2
+ *                      searching for a quadratic non-residue,
+ *                      with WOLFSSL_CUSTOM_CURVES. Bounds the
+ *                      search when the prime is not prime.
+ *                      Defaults to bits(prime)^2, above the GRH
+ *                      bound on the least non-residue of any
+ *                      prime. With the default only, a modulus
+ *                      that is a perfect square, the only kind
+ *                      for which no Z exists, is refused once Z
+ *                      passes 22. Defining SQRTMOD_MAX_Z removes
+ *                      that check. Built-in curves need at most
+ *                      11 (P-224): minimum 11 with P-224,
+ *                      otherwise 2.
  *
  * ECIES options:
  * WOLFSSL_ECIES_OLD:   Uses original wolfSSL ECIES format      default: off
@@ -17993,6 +18006,60 @@ done:
 
   return res;
 }
+
+#if defined(WOLFSSL_CUSTOM_CURVES) && !defined(SQRTMOD_MAX_Z)
+/* Z at which the search for a quadratic non-residue checks whether the
+ * modulus is a perfect square. Built-in curves never get this far (P-224 needs
+ * Z = 11). */
+#define SQRTMOD_SQUARE_CHECK_Z 23
+
+/* Whether n is a perfect square, using x and y as temporaries.
+ * The Jacobi symbol (Z|n) of a perfect square n is 0 or 1 for every Z, so the
+ * search for a non-residue would only end at its bound. Any other odd n has a Z
+ * with (Z|n) = -1 below the same bound as a prime (GRH).
+ *
+ * @param [in]  n       Odd value greater than 1 to check.
+ * @param [in]  x       Temporary. Holds floor(sqrt(n)) on success.
+ * @param [in]  y       Temporary.
+ * @param [out] square  1 when n is a perfect square, 0 otherwise.
+ * @return  MP_OKAY on success, or an error from the mp functions.
+ */
+static int mp_sqrtmod_is_square(mp_int* n, mp_int* x, mp_int* y, int* square)
+{
+  int res;
+
+  *square = 0;
+
+  /* x = 2^ceil(bits/2), not less than floor(sqrt(n)) */
+  mp_zero(x);
+  res = mp_set_bit(x, (mp_count_bits(n) + 1) / 2);
+
+  /* Newton's method from above: x = (x + n / x) / 2 decreases until it
+   * reaches floor(sqrt(n)). */
+  while (res == MP_OKAY) {
+    res = mp_div(n, x, y, NULL);
+    if (res == MP_OKAY)
+      res = mp_add(y, x, y);
+    if (res == MP_OKAY)
+      res = mp_div_2(y, y);
+    if (res == MP_OKAY) {
+      if (mp_cmp(y, x) != MP_LT)
+        break;
+      res = mp_copy(y, x);
+    }
+  }
+
+  /* square when floor(sqrt(n))^2 == n */
+  if (res == MP_OKAY)
+    res = mp_sqr(x, y);
+  if (res == MP_OKAY) {
+    if (mp_cmp(y, n) == MP_EQ)
+      *square = 1;
+  }
+
+  return res;
+}
+#endif /* WOLFSSL_CUSTOM_CURVES && !SQRTMOD_MAX_Z */
 #endif /* !SQRTMOD_USE_MOD_EXP */
 
 
@@ -18135,6 +18202,13 @@ out:
   int res, legendre, done = 0;
   int even = MP_NO;
   mp_digit i;
+#if defined(WOLFSSL_CUSTOM_CURVES)
+  word32 zVal = 2; /* value of Z, kept as a word32 to compare to zMax */
+  word32 zMax = 0;
+#ifndef SQRTMOD_MAX_Z
+  int square = 0;
+#endif
+#endif
 #ifdef WOLFSSL_SMALL_STACK
   mp_int *t1 = (mp_int *)XMALLOC(sizeof(mp_int), NULL, DYNAMIC_TYPE_ECC_BUFFER);
   mp_int *C = (mp_int *)XMALLOC(sizeof(mp_int), NULL, DYNAMIC_TYPE_ECC_BUFFER);
@@ -18259,18 +18333,53 @@ out:
     if (res == MP_OKAY)
       res = mp_set_int(Z, 2);
 
+#if defined(WOLFSSL_CUSTOM_CURVES)
+    /* Bound the search in case 'prime' is not really prime: Z = 2..zMax.
+     * Under GRH the least quadratic non-residue of an odd prime p is below
+     * 2 * (ln p)^2 (Bach, 1990), which is less than bits(p)^2. A small fixed
+     * bound would refuse genuine primes whose small integers are all
+     * residues. A perfect square, which has no non-residue, is refused once
+     * Z reaches SQRTMOD_SQUARE_CHECK_Z, so it does not run to the bound. */
+  #ifdef SQRTMOD_MAX_Z
+    #if SQRTMOD_MAX_Z < 2
+      #error SQRTMOD_MAX_Z must be at least 2
+    #endif
+    #if defined(ECC224) && !defined(NO_ECC_SECP) && (SQRTMOD_MAX_Z < 11)
+      #error SQRTMOD_MAX_Z must be at least 11 with P-224 (SECP224R1)
+    #endif
+    zMax = (word32)SQRTMOD_MAX_Z;
+  #else
+    if (res == MP_OKAY) {
+      zMax = (word32)mp_count_bits(prime);
+      zMax *= zMax;
+    }
+  #endif
+#endif
+
     while (res == MP_OKAY) {
       res = mp_jacobi(Z, prime, &legendre);
       if (res == MP_OKAY && legendre == -1)
         break;
 
 #if defined(WOLFSSL_CUSTOM_CURVES)
-      /* P224R1 succeeds with a value of 11. */
-      if (mp_cmp_d(Z, 22) == MP_EQ) {
+      if (zVal++ >= zMax) {
         /* This is to clamp the loop in case 'prime' is not really prime */
         res = MP_VAL;
         break;
       }
+  #ifndef SQRTMOD_MAX_Z
+      if (res == MP_OKAY) {
+        if (zVal == SQRTMOD_SQUARE_CHECK_Z) {
+          /* t1 and C are not in use until the search ends. */
+          res = mp_sqrtmod_is_square(prime, t1, C, &square);
+          if (square) {
+            /* A square modulus is not prime and has no non-residue */
+            res = MP_VAL;
+            break;
+          }
+        }
+      }
+  #endif
 #endif
 
       /* Z = Z + 1 */
