@@ -16714,20 +16714,13 @@ int CheckForAltNames(DecodedCert* dCert, const char* domain, word32 domainLen,
             continue;
         }
 
-        /* registeredID entries hold raw OID bytes; they are not eligible
-         * for hostname matching regardless of build flags. */
-        if (altName->type == ASN_RID_TYPE) {
-            WOLFSSL_MSG("\tAltName is registeredID, skipping for hostname");
-            continue;
-        }
-
         /* RFC 9525 Sec. 6.3: a DNS-ID reference identifier is matched only
-         * against dNSName SAN entries, never uniformResourceIdentifier
-         * (even when the URI value resembles a ostname). URI-ID matching
-         * requires scheme and host parsing (RFC 9525 Sec. 6.5, Sec. 7.2). */
-        if (!isIP && altName->type == ASN_URI_TYPE) {
-            WOLFSSL_MSG("\tAltName is uniformResourceIdentifier, "
-                        "skipping for DNS hostname");
+         * against dNSName SAN entries. uniformResourceIdentifier,
+         * registeredID and otherName (UPN, FASC-N, unrecognized OIDs) are
+         * other identifier types, even when their value resembles a
+         * hostname. */
+        if (!isIP && altName->type != ASN_DNS_TYPE) {
+            WOLFSSL_MSG("\tAltName is not a dNSName, skipping for hostname");
             continue;
         }
 

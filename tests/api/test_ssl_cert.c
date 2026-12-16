@@ -7964,3 +7964,237 @@ int test_intermediate_ca_cache_reuse(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_ALT_NAMES) && \
+    defined(USE_CERT_BUFFERS_2048) && defined(OPENSSL_EXTRA)
+
+#define TEST_OTHERNAME_CERT_BUF_SZ  FOURK_BUF
+
+/* Build a leaf issued by the 2048-bit test root whose SAN holds an otherName
+ * UPN, plus a dNSName when dns is not NULL. Returns the DER length, or < 0. */
+static int test_othername_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
+    RsaKey* caKey, WC_RNG* rng, const char* upn, const char* dns)
+{
+    /* UPN type-id 1.3.6.1.4.1.311.20.2.3 */
+    static const byte upnOid[] = {
+        0x06, 0x0A, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03
+    };
+    Cert cert;
+    int upnSz = (int)XSTRLEN(upn);
+    int dnsSz = (dns != NULL) ? (int)XSTRLEN(dns) : 0;
+    int onSz = (int)sizeof(upnOid) + 4 + upnSz;
+    int seqSz = 2 + onSz + ((dns != NULL) ? 2 + dnsSz : 0);
+    int idx = 0;
+    int ret = 0;
+
+    /* Short-form DER lengths only. */
+    if (seqSz > 127)
+        return -1;
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, "OtherName Leaf", CTC_NAME_SIZE - 1);
+
+    cert.altNames[idx++] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+    cert.altNames[idx++] = (byte)seqSz;
+    cert.altNames[idx++] = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED |
+                           ASN_OTHER_TYPE;
+    cert.altNames[idx++] = (byte)onSz;
+    XMEMCPY(cert.altNames + idx, upnOid, sizeof(upnOid));
+    idx += (int)sizeof(upnOid);
+    cert.altNames[idx++] = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 0;
+    cert.altNames[idx++] = (byte)(2 + upnSz);
+    cert.altNames[idx++] = ASN_UTF8STRING;
+    cert.altNames[idx++] = (byte)upnSz;
+    XMEMCPY(cert.altNames + idx, upn, (size_t)upnSz);
+    idx += upnSz;
+    if (dns != NULL) {
+        cert.altNames[idx++] = ASN_CONTEXT_SPECIFIC | ASN_DNS_TYPE;
+        cert.altNames[idx++] = (byte)dnsSz;
+        XMEMCPY(cert.altNames + idx, dns, (size_t)dnsSz);
+        idx += dnsSz;
+    }
+    cert.altNamesSz = idx;
+
+    if (wc_SetIssuerBuffer(&cert, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            caKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+/* Handshake with the client requiring host either through
+ * wolfSSL_check_domain_name() or wolfSSL_set1_host(). hsErr is 0 when the
+ * handshake completes, otherwise the client's error. */
+static int test_othername_handshake(const byte* leafDer, int leafSz,
+    const char* host, int useSet1Host, int* hsErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method,
+        (byte*)ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+        (byte*)leafDer, leafSz,
+        (byte*)server_key_der_2048, (int)sizeof_server_key_der_2048), 0);
+    if (EXPECT_SUCCESS())
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    if (useSet1Host) {
+        ExpectIntEQ(wolfSSL_set1_host(ssl_c, host), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_check_domain_name(ssl_c, host), WOLFSSL_SUCCESS);
+    }
+
+    if (EXPECT_SUCCESS()) {
+        if (test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) == 0)
+            *hsErr = 0;
+        else
+            *hsErr = wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR);
+    }
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+
+    return EXPECT_RESULT();
+}
+#if defined(WOLFSSL_FPKI) || defined(WOLFSSL_SEP)
+/* Return 1 when the parsed leaf carries upn as an ASN_OTHER_TYPE entry on
+ * altNames, the list CheckForAltNames() walks. */
+static int test_othername_upn_in_altnames(const byte* der, int derSz,
+    const char* upn)
+{
+    DecodedCert cert;
+    DNS_entry* entry;
+    int found = 0;
+
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    if (wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL) == 0) {
+        for (entry = cert.altNames; entry != NULL; entry = entry->next) {
+            if ((entry->type == ASN_OTHER_TYPE) &&
+                    (entry->len == (int)XSTRLEN(upn)) &&
+                    (XMEMCMP(entry->name, upn, (size_t)entry->len) == 0)) {
+                found = 1;
+                break;
+            }
+        }
+    }
+    wc_FreeDecodedCert(&cert);
+
+    return found;
+}
+#endif /* WOLFSSL_FPKI || WOLFSSL_SEP */
+#endif /* otherName SAN hostname test dependencies */
+
+/* An otherName SAN (here a UPN) is not a DNS-ID (RFC 9525 Sec. 6.3), so its
+ * value must never satisfy a hostname check. With WOLFSSL_FPKI or WOLFSSL_SEP
+ * (both implied by OPENSSL_ALL) the UPN value is kept on the same list as
+ * dNSName entries for the FPKI accessors, which must not make it a hostname
+ * identity. Other builds never put it there and only check the end result.
+ * Covers wolfSSL_X509_check_host(), wolfSSL_check_domain_name() and
+ * wolfSSL_set1_host().
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_otherName_SAN_not_DNS_match(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_ALT_NAMES) && \
+    defined(USE_CERT_BUFFERS_2048) && defined(OPENSSL_EXTRA)
+    static const struct {
+        const char* upn;
+        const char* dns;
+        const char* host;
+        int match;
+    } cases[] = {
+        /* The UPN value alone names no host. */
+        { "victim.example", NULL, "victim.example", 0 },
+        /* A UPN is not given DNS wildcard semantics. */
+        { "*.victim.example", NULL, "foo.victim.example", 0 },
+        /* A dNSName next to the UPN still matches. */
+        { "victim.example", "victim.example", "victim.example", 1 },
+    };
+    byte* leafDer = NULL;
+    WOLFSSL_X509* x509 = NULL;
+    WC_RNG rng;
+    RsaKey caKey;
+    RsaKey leafKey;
+    int rngInit = 0;
+    int caInit = 0;
+    int leafInit = 0;
+    int leafSz = 0;
+    int hsErr = -1;
+    int useSet1Host;
+    word32 idx;
+    size_t i;
+
+    ExpectNotNull(leafDer = (byte*)XMALLOC(TEST_OTHERNAME_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&caKey, NULL), 0);
+    if (EXPECT_SUCCESS()) caInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &caKey,
+        (word32)sizeof_ca_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &leafKey,
+        (word32)sizeof_server_key_der_2048), 0);
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        ExpectIntGT((leafSz = test_othername_gen_leaf(leafDer,
+            TEST_OTHERNAME_CERT_BUF_SZ, &leafKey, &caKey, &rng,
+            cases[i].upn, cases[i].dns)), 0);
+#if defined(WOLFSSL_FPKI) || defined(WOLFSSL_SEP)
+        /* The hostname checks below must see the UPN entry. */
+        ExpectIntEQ(test_othername_upn_in_altnames(leafDer, leafSz,
+            cases[i].upn), 1);
+#endif
+
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_buffer(leafDer,
+            leafSz, WOLFSSL_FILETYPE_ASN1));
+        ExpectIntEQ(wolfSSL_X509_check_host(x509, cases[i].host,
+            XSTRLEN(cases[i].host), 0, NULL), cases[i].match ?
+            WOLFSSL_SUCCESS : WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+
+        for (useSet1Host = 0; useSet1Host <= 1; useSet1Host++) {
+            hsErr = -1;
+            ExpectIntEQ(test_othername_handshake(leafDer, leafSz,
+                cases[i].host, useSet1Host, &hsErr), TEST_SUCCESS);
+            ExpectIntEQ(hsErr, cases[i].match ? 0 :
+                WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH));
+        }
+    }
+
+    if (rngInit)  wc_FreeRng(&rng);
+    if (caInit)   wc_FreeRsaKey(&caKey);
+    if (leafInit) wc_FreeRsaKey(&leafKey);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
