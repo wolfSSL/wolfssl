@@ -1365,17 +1365,16 @@ static void wb_recipient_optionals(void)
 #endif
 
 #if defined(HAVE_AES_KEYWRAP) && !defined(NO_AES)
-    WB_NOTE("wc_PKCS7_AddRecipient_KEKRI() otherAttribute matrix "
-            "[:11224,:11264]");
-    /* both true: OtherKeyAttribute present */
+    WB_NOTE("wc_PKCS7_AddRecipient_KEKRI() other/otherOID argument check");
+    /* otherOID and other: OtherKeyAttribute with a value */
     (void)wc_PKCS7_AddRecipient_KEKRI(&p, AES256_WRAP, kek, (word32)sizeof(kek),
             keyId, (word32)sizeof(keyId), NULL, otherOid,
             (word32)sizeof(otherOid), other, (word32)sizeof(other), 0);
-    /* 2nd operand false: pointer set, zero length */
+    /* otherOID alone: OtherKeyAttribute without a value */
     (void)wc_PKCS7_AddRecipient_KEKRI(&p, AES256_WRAP, kek, (word32)sizeof(kek),
             keyId, (word32)sizeof(keyId), NULL, otherOid,
             (word32)sizeof(otherOid), other, 0, 0);
-    /* 1st operand false: no OtherKeyAttribute at all */
+    /* neither: no OtherKeyAttribute at all */
     (void)wc_PKCS7_AddRecipient_KEKRI(&p, AES256_WRAP, kek, (word32)sizeof(kek),
             keyId, (word32)sizeof(keyId), NULL, NULL, 0, NULL, 0, 0);
 #endif

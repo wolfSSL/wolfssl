@@ -12526,7 +12526,7 @@ int wc_PKCS7_SetPassword(wc_PKCS7* pkcs7, byte* passwd, word32 pLen)
  * other      - other attribute (OPTIONAL)
  * otherSz    - size of other (OPTIONAL)
  *
- * Returns 0 on success, negative upon error */
+ * Returns the encoded RecipientInfo size on success, negative upon error */
 int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
                                 word32 kekSz, byte* keyId, word32 keyIdSz,
                                 void* timePtr, byte* otherOID,
@@ -12552,6 +12552,8 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
     word32 recipSeqSz = 0, verSz = 0;
     word32 kekIdSeqSz = 0, kekIdOctetStrSz = 0;
     word32 otherAttSeqSz = 0, encAlgoIdSz = 0, encKeyOctetStrSz = 0;
+    word32 oidIdx = 0;
+    int oidLen = 0;
     int encryptedKeySz;
 
     int timeSz = 0;
@@ -12559,7 +12561,19 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
     time_t* tm = NULL;
 #endif
 
-    if (pkcs7 == NULL || kek == NULL || keyId == NULL)
+    if (otherOID == NULL)
+        otherOIDSz = 0;
+    if (other == NULL)
+        otherSz = 0;
+
+    if (pkcs7 == NULL || kek == NULL || keyId == NULL ||
+            (otherSz > 0 && otherOIDSz == 0))
+        return BAD_FUNC_ARG;
+    if (keyIdSz > MAX_RECIP_SZ || otherOIDSz > MAX_RECIP_SZ ||
+            otherSz > MAX_RECIP_SZ)
+        return BUFFER_E;
+    if (otherOIDSz > 0 && (GetASNObjectId(otherOID, &oidIdx, &oidLen,
+            otherOIDSz) != 0 || oidIdx + (word32)oidLen != otherOIDSz))
         return BAD_FUNC_ARG;
 
     recip = (Pkcs7EncodedRecip*)XMALLOC(sizeof(Pkcs7EncodedRecip), pkcs7->heap,
@@ -12641,7 +12655,7 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
 #endif
 
     /* KEKIdentifier: OtherKeyAttribute SEQ (OPTIONAL) */
-    if (other != NULL && otherSz > 0) {
+    if (otherOIDSz > 0) {
         otherAttSeqSz = SetSequence(otherOIDSz + otherSz, otherAttSeq);
         totalSz += otherAttSeqSz + otherOIDSz + otherSz;
     }
@@ -12681,13 +12695,15 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
         XMEMCPY(recip->recip + idx, genTime, (word32)timeSz);
         idx += (word32)timeSz;
     }
-    if (other != NULL && otherSz > 0) {
+    if (otherOIDSz > 0) {
         XMEMCPY(recip->recip + idx, otherAttSeq, otherAttSeqSz);
         idx += otherAttSeqSz;
         XMEMCPY(recip->recip + idx, otherOID, otherOIDSz);
         idx += otherOIDSz;
-        XMEMCPY(recip->recip + idx, other, otherSz);
-        idx += otherSz;
+        if (otherSz > 0) {
+            XMEMCPY(recip->recip + idx, other, otherSz);
+            idx += otherSz;
+        }
     }
     XMEMCPY(recip->recip + idx, encAlgoId, encAlgoIdSz);
     idx += encAlgoIdSz;

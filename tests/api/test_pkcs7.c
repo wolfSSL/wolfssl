@@ -4098,6 +4098,113 @@ int test_wc_PKCS7_DecodeEnvelopedData_pwriShortCek(void)
     return EXPECT_RESULT();
 } /* END test_wc_PKCS7_DecodeEnvelopedData_pwriShortCek() */
 
+/* otherOID round-trips with and without other; other alone is BAD_FUNC_ARG */
+int test_wc_PKCS7_EnvelopedData_KEKRI_OtherAttribute(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_256) && defined(HAVE_AES_KEYWRAP)
+    /* id-data as keyAttrId, an empty OCTET STRING as keyAttr */
+    static const byte attrOid[] = {
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01
+    };
+    static const byte attr[] = { 0x04, 0x00 };
+    static const byte keyId[] = { 0x01, 0x02, 0x03, 0x04 };
+    /* the OtherKeyAttribute each case must encode */
+    static const byte attrSeqOid[] = {
+        0x30, 0x0B,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01
+    };
+    static const byte attrSeqBoth[] = {
+        0x30, 0x0D,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01,
+        0x04, 0x00
+    };
+    const byte* attrSeq;
+    word32 attrSeqSz;
+    PKCS7* pkcs7 = NULL;
+    byte   out[FOURK_BUF];
+    byte   decoded[FOURK_BUF];
+    byte   data[] = "KEKRI OtherKeyAttribute test";
+    int    outSz = 0;
+    int    i;
+
+    /* i == 0: keyAttrId alone, i == 1: keyAttrId and keyAttr */
+    for (i = 0; i < 2; i++) {
+        if (EXPECT_FAIL())
+            break;
+
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        if (pkcs7 != NULL) {
+            pkcs7->content    = data;
+            pkcs7->contentSz  = (word32)sizeof(data);
+            pkcs7->contentOID = DATA;
+            pkcs7->encryptOID = AES256CBCb;
+        }
+        ExpectIntGT(wc_PKCS7_AddRecipient_KEKRI(pkcs7, AES256_WRAP,
+            (byte*)defKey, (word32)sizeof(defKey), (byte*)keyId,
+            (word32)sizeof(keyId), NULL, (byte*)attrOid,
+            (word32)sizeof(attrOid), (i == 1) ? (byte*)attr : NULL,
+            (i == 1) ? (word32)sizeof(attr) : 0, 0), 0);
+        ExpectIntGT(outSz = wc_PKCS7_EncodeEnvelopedData(pkcs7, out,
+            (word32)sizeof(out)), 0);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+
+        attrSeq   = (i == 1) ? attrSeqBoth : attrSeqOid;
+        attrSeqSz = (i == 1) ? (word32)sizeof(attrSeqBoth) :
+                               (word32)sizeof(attrSeqOid);
+        ExpectNotNull(mymemmem(out, (size_t)outSz, attrSeq, attrSeqSz));
+
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_SetKey(pkcs7, (byte*)defKey,
+            (word32)sizeof(defKey)), 0);
+        ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, out, (word32)outSz,
+            decoded, (word32)sizeof(decoded)), (int)sizeof(data));
+        ExpectBufEQ(decoded, data, sizeof(data));
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
+
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    if (pkcs7 != NULL) {
+        pkcs7->encryptOID = AES256CBCb;
+    }
+    ExpectIntEQ(wc_PKCS7_AddRecipient_KEKRI(pkcs7, AES256_WRAP,
+        (byte*)defKey, (word32)sizeof(defKey), (byte*)keyId,
+        (word32)sizeof(keyId), NULL, NULL, 0, (byte*)attr,
+        (word32)sizeof(attr), 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* otherOID without its tag, then with a trailing byte: BAD_FUNC_ARG */
+    ExpectIntEQ(wc_PKCS7_AddRecipient_KEKRI(pkcs7, AES256_WRAP,
+        (byte*)defKey, (word32)sizeof(defKey), (byte*)keyId,
+        (word32)sizeof(keyId), NULL, (byte*)attrOid + 2,
+        (word32)sizeof(attrOid) - 2, NULL, 0, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PKCS7_AddRecipient_KEKRI(pkcs7, AES256_WRAP,
+        (byte*)defKey, (word32)sizeof(defKey), (byte*)keyId,
+        (word32)sizeof(keyId), NULL, (byte*)attrSeqBoth + 2,
+        (word32)sizeof(attrSeqBoth) - 3, NULL, 0, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* lengths above MAX_RECIP_SZ, one big enough to wrap the total */
+    ExpectIntEQ(wc_PKCS7_AddRecipient_KEKRI(pkcs7, AES256_WRAP,
+        (byte*)defKey, (word32)sizeof(defKey), (byte*)keyId,
+        (word32)MAX_RECIP_SZ + 1, NULL, NULL, 0, NULL, 0, 0),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_PKCS7_AddRecipient_KEKRI(pkcs7, AES256_WRAP,
+        (byte*)defKey, (word32)sizeof(defKey), (byte*)keyId,
+        (word32)sizeof(keyId), NULL, (byte*)attrOid, (word32)0xFFFFFFF0,
+        NULL, 0, 0), WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_PKCS7_AddRecipient_KEKRI(pkcs7, AES256_WRAP,
+        (byte*)defKey, (word32)sizeof(defKey), (byte*)keyId,
+        (word32)sizeof(keyId), NULL, (byte*)attrOid,
+        (word32)sizeof(attrOid), (byte*)attr, (word32)MAX_RECIP_SZ + 1, 0),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    wc_PKCS7_Free(pkcs7);
+#endif
+    return EXPECT_RESULT();
+}
+
 
 #if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_AES) && \
     defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)

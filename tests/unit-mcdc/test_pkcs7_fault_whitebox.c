@@ -495,9 +495,8 @@ static void wb_ori_pwri(void)
 }
 
 /* ------------------------------------------------------------------------- *
- * Section 6: wc_PKCS7_AddRecipient_KEKRI top guard [pkcs7,kek,keyId] plus its
- * two `other!=NULL && otherSz>0` branches -- baseline+pairs missing
- * everywhere (the other file only drives this with other==NULL).
+ * Section 6: wc_PKCS7_AddRecipient_KEKRI top guard plus its two
+ * `otherOIDSz > 0` branches.
  * ------------------------------------------------------------------------- */
 #if !defined(NO_AES) && defined(HAVE_AES_KEYWRAP) && defined(WOLFSSL_AES_256)
 static void wb_kekri_other(void)
@@ -505,7 +504,7 @@ static void wb_kekri_other(void)
     wc_PKCS7 pkcs7;
     byte kek[32];
     byte keyId[4] = { 0xAA, 0xBB, 0xCC, 0xDD };
-    byte otherOID[4] = { 0x06, 0x02, 0x01, 0x01 };
+    byte otherOID[5] = { 0x06, 0x03, 0x55, 0x04, 0x03 };
     byte other[4] = { 1,2,3,4 };
     int ret, i;
 
@@ -515,20 +514,19 @@ static void wb_kekri_other(void)
     }
 
     WB_NOTE("wc_PKCS7_AddRecipient_KEKRI(): top OR guard baseline+pairs, plus"
-            " other!=NULL&&otherSz>0 true row [feeds the two gapped OR"
-            " decisions at recip build time and at recip write-out time]");
+            " otherOIDSz>0 true row [feeds the two otherOIDSz>0 decisions"
+            " at recip build time and at recip write-out time]");
     ret = wc_PKCS7_AddRecipient_KEKRI(&pkcs7, AES256_WRAP, kek, sizeof(kek),
             keyId, sizeof(keyId), NULL, otherOID, sizeof(otherOID), other,
             sizeof(other), 0);
     WB_CHECK(ret >= 0,
-            "baseline (top guard false) + other!=NULL&&otherSz>0 true"
-            " (both OR decisions exercised true)");
+            "baseline (top guard false) + otherOIDSz>0 true"
+            " (both otherOIDSz>0 decisions exercised true)");
 
-    /* other==NULL (2nd operand false), otherSz==0 (both false): pairs
-     * against the true row above for both otherAttSeq OR decisions. */
+    /* no otherOID: pairs against the true row above for both decisions */
     ret = wc_PKCS7_AddRecipient_KEKRI(&pkcs7, AES256_WRAP, kek, sizeof(kek),
             keyId, sizeof(keyId), NULL, NULL, 0, NULL, 0, 0);
-    WB_CHECK(ret >= 0, "other==NULL, otherSz==0: both OR decisions false");
+    WB_CHECK(ret >= 0, "no otherOID: both otherOIDSz>0 decisions false");
 
     ret = wc_PKCS7_AddRecipient_KEKRI(NULL, AES256_WRAP, kek, sizeof(kek),
             keyId, sizeof(keyId), NULL, NULL, 0, NULL, 0, 0);
