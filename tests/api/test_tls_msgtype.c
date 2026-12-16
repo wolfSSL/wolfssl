@@ -1424,6 +1424,15 @@ int test_tls_msgtype_sni_parse_cacheonly(void)
     byte buf[32];
     word16 sniLen, len;
     Suites suites;
+#ifndef NO_WOLFSSL_SERVER
+    void* req = NULL;
+    /* host_name "a.example", NUL, ".b.example" */
+    static const byte nulSniBody[] = {
+        0x00, 0x17, WOLFSSL_SNI_HOST_NAME, 0x00, 0x14,
+        'a', '.', 'e', 'x', 'a', 'm', 'p', 'l', 'e', 0x00,
+        '.', 'b', '.', 'e', 'x', 'a', 'm', 'p', 'l', 'e'
+    };
+#endif
 
     /* extension found (wolfSSL_UseSNI was called) but its data was
      * cleared, and a servername callback is registered: cacheOnly is
@@ -1453,7 +1462,25 @@ int test_tls_msgtype_sni_parse_cacheonly(void)
             test_tls_msgtype_free_sni(savedExtData, ssl->heap);
     }
     wolfSSL_free(ssl);
+    ssl = NULL;
     wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+#ifndef NO_WOLFSSL_SERVER
+    /* Only a servername callback, so any name is stored. A host_name with
+     * a NUL is refused rather than stored cut short at the NUL. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    wolfSSL_CTX_set_servername_callback(ctx, sni_recv_cb);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    len = build_ext_with_body(buf, TLSX_SERVER_NAME, nulSniBody,
+            (word16)sizeof(nulSniBody));
+    XMEMSET(&suites, 0, sizeof(suites));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello, &suites),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectIntEQ(wolfSSL_SNI_GetRequest(ssl, WOLFSSL_SNI_HOST_NAME, &req), 0);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
 #endif
     return EXPECT_RESULT();
 }
