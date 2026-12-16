@@ -10580,10 +10580,14 @@ static int WriteCertEntryExts(WOLFSSL* ssl, DerBuffer** certExts,
 #ifdef WOLFSSL_CERT_ENTRY_CSR
         if (csr != NULL) {
             tmpSz = TLSX_CSR_GetSize_ex(csr, 0, (int)extIdx);
-            /* csr extension is not zero */
-            if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
-                if (tmpSz > WOLFSSL_MAX_16BIT)
-                    return BUFFER_E;
+            if (tmpSz + sctSz > WOLFSSL_MAX_16BIT -
+                    (OPAQUE16_LEN + HELLO_EXT_TYPE_SZ + OPAQUE16_LEN)) {
+                /* The block and its 16-bit sizes would wrap, so leave the
+                 * staple out as is done for larger responses. */
+                WOLFSSL_MSG("OCSP response too large to staple in TLS 1.3");
+            }
+            else if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
+                /* csr extension is not zero */
                 csrSz = tmpSz;
             }
         }
