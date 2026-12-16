@@ -10869,6 +10869,7 @@ int test_wc_AesGcmArgMcdc(void)
         byte longIv[AES_IV_FIXED_SZ + 1] = { 0 };
 
         XMEMSET(&aes, 0, sizeof(aes));
+        XMEMSET(&rng, 0, sizeof(rng));
         ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
         ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_InitRng(&rng), 0);
@@ -10929,6 +10930,7 @@ int test_wc_AesGcmArgMcdc(void)
         byte encOut[8];
 
         XMEMSET(&aes, 0, sizeof(aes));
+        XMEMSET(&rng, 0, sizeof(rng));
         ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
         ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_InitRng(&rng), 0);
@@ -11000,6 +11002,7 @@ int test_wc_AesGmacArgMcdc(void)
         byte aad[5] = { 1, 2, 3, 4, 5 };
         byte authTag[WC_AES_BLOCK_SIZE];
 
+        XMEMSET(&rng, 0, sizeof(rng));
         ExpectIntEQ(wc_InitRng(&rng), 0);
 
         /* ---- wc_Gmac(): full OR-chain ---- */
