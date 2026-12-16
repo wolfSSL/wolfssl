@@ -133,17 +133,14 @@ static int wb_check_request(WOLFSSL_OCSP* ocsp, OcspRequest* req,
 }
 #define CheckOcspRequest wb_check_request
 
-/* Another connection changes the CTX just before the wb_race_lock-th lock. */
+/* Another connection caches a request just before the wb_race_lock-th lock. */
 static WOLFSSL_CTX* wb_race_ctx;
-static DerBuffer* wb_race_cert;
 static OcspRequest* wb_race_request;
 static int wb_race_lock;
 
 static int wb_lock_mutex(wolfSSL_Mutex* m)
 {
     if (wb_race_ctx != NULL && --wb_race_lock == 0) {
-        if (wb_race_cert != NULL)
-            wb_race_ctx->certificate = wb_race_cert;
         if (wb_race_request != NULL)
             wb_race_ctx->certOcspRequest = wb_race_request;
         wb_race_ctx = NULL;
@@ -240,13 +237,12 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 #endif
 #include <wolfssl/certs_test.h>
 
-/* Under the lock, the cached request is used only if the CTX still has the
- * certificate, and a new one is cached only if the CTX also has no request. */
+/* Under the lock, a new request is cached only if the CTX has none. */
 static int wb_request_cache(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     static const byte notCert[] = { 0x30, 0x00 };
     DerBuffer* ctxCert = ctx->certificate;
-    DerBuffer cert, other, bad;
+    DerBuffer cert, bad;
     OcspRequest first;
     OcspRequest* cached;
     buffer response;
@@ -255,33 +251,28 @@ static int wb_request_cache(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     XMEMSET(&cert, 0, sizeof(cert));
     cert.buffer = (byte*)server_cert_der_2048;
     cert.length = (word32)sizeof_server_cert_der_2048;
-    other = cert;
     bad = cert;
     bad.buffer = (byte*)notCert;
     bad.length = (word32)sizeof(notCert);
     XMEMSET(&first, 0, sizeof(first));
     XMEMSET(ssl, 0, sizeof(*ssl));
     ssl->ctx = ctx;
-    for (i = 0; i < 5; i++) {
-        /* 0: cached. 1, 2: the CTX swaps its certificate, or another
-         * connection caches first, between the lookup's lock and the caching
-         * one. 3: the certificate does not parse. 4: as 3, as the CTX swaps
-         * its certificate at the lookup's lock, so its cached request is not
-         * used. */
-        ctx->certificate = i >= 3 ? &bad : &cert;
-        ctx->certOcspRequest = i == 4 ? &first : NULL;
+    for (i = 0; i < 3; i++) {
+        /* 0: cached. 1: another connection caches first, between the lookup's
+         * lock and the caching one. 2: the certificate does not parse. */
+        ctx->certificate = i == 2 ? &bad : &cert;
+        ctx->certOcspRequest = NULL;
         ssl->buffers.certificate = ctx->certificate;
-        wb_race_cert = i == 1 || i == 4 ? &other : NULL;
-        wb_race_request = i == 2 ? &first : NULL;
-        wb_race_lock = i == 4 ? 1 : 2;
+        wb_race_request = i == 1 ? &first : NULL;
+        wb_race_lock = 2;
         wb_race_ctx = ctx;
         wb_status_calls = wb_leaf_status = 0;
         ret = CreateOcspResponse(ssl, &response);
         wb_race_ctx = NULL;
         cached = ctx->certOcspRequest;
-        if ((ret != 0) != (i >= 3) || wb_status_calls != (i < 3) ||
+        if ((ret != 0) != (i == 2) || wb_status_calls != (i < 2) ||
                 (i == 0) != (cached != NULL && cached != &first) ||
-                (i == 2 || i == 4) != (cached == &first)) {
+                (i == 1) != (cached == &first)) {
             printf("request cache vector %d returned %d\n", i, ret);
             failed = 1;
         }

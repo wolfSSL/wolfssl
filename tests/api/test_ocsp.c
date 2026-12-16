@@ -6258,7 +6258,8 @@ int test_ocsp_stapling_reuse(void)
         int resumable = 0;
         int conn;
 
-    #ifdef HAVE_SESSION_TICKET
+    #if defined(HAVE_SESSION_TICKET) && \
+        !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
         resumable = 1;
     #endif
     #ifdef WOLFSSL_NO_TLS12
@@ -6299,7 +6300,7 @@ int test_ocsp_stapling_reuse(void)
                 test_memio_clear_buffer(&test_ctx, 0);
                 test_memio_clear_buffer(&test_ctx, 1);
             }
-            if (conn == 2) {
+            if (conn == 2 && resumable) {
                 ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
             }
             XMEMSET(&seen_c, 0, sizeof(seen_c));

@@ -27271,7 +27271,7 @@ static byte MaskPadding(const byte* data, int sz, int macSz)
     if (checkSz > TLS_MAX_PAD_SZ)
         checkSz = TLS_MAX_PAD_SZ;
 
-    for (i = 0; i < checkSz; i++) {
+    for (i = 1; i <= checkSz; i++) {
         volatile byte mask = ctMaskLTE(i, paddingSz);
         good |= mask & (data[sz - 1 - i] ^ paddingSz);
     }
@@ -31538,7 +31538,8 @@ fail:
  * copy (see CopyCtxOcspRequest()).
  *
  * The cache is built from the CTX certificate, so it is only used when the
- * connection shares that certificate.
+ * connection shares that certificate. Replacing the CTX certificate while the
+ * CTX is in use is not supported (see wolfSSL_new()).
  *
  * Returns the copy, or NULL when there is no cached request, the connection has
  * a certificate of its own, or the copy cannot be made. The caller then builds
@@ -31559,9 +31560,7 @@ static OcspRequest* GetCtxOcspRequest(WOLFSSL* ssl)
         WOLFSSL_MSG("Couldn't lock CTX OCSP mutex, skipping the request cache");
     }
     else {
-        /* The CTX may have replaced its certificate since the check above. */
-        if (ssl->ctx->certOcspRequest != NULL &&
-                ssl->buffers.certificate == ssl->ctx->certificate) {
+        if (ssl->ctx->certOcspRequest != NULL) {
             request = CopyCtxOcspRequest(ssl->ctx->certOcspRequest, ssl->heap);
         }
         wc_UnLockMutex(ocspLock);
@@ -31650,11 +31649,7 @@ int CreateOcspResponse(WOLFSSL* ssl, buffer* response)
                             "request");
             }
             else {
-                /* The CTX may have replaced its certificate since the check
-                 * above. wolfssl_local_FreeCtxOcspRequestCache() runs after
-                 * the swap. */
-                if (ssl->ctx->certOcspRequest == NULL &&
-                        ssl->buffers.certificate == ssl->ctx->certificate) {
+                if (ssl->ctx->certOcspRequest == NULL) {
                     ssl->ctx->certOcspRequest = cached;
                     cached = NULL;
                 }

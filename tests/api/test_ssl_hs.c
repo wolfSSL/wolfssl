@@ -3392,14 +3392,16 @@ static int test_verify_mac_cb(WOLFSSL* ssl, const byte* message,
 #endif
 
 /* VerifyMacCb only checks the MAC. wolfSSL must still check the CBC padding
- * and must not hand the callback a length taken from a bad padding byte. */
+ * and must not hand the callback a length taken from a bad padding byte.
+ * Cases 2 and 3 use the maximum padding with a bad first padding byte, with
+ * and without the callback. */
 int test_wolfSSL_VerifyMacCb_padding(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_VERIFY_MAC_CB_PADDING
     int i;
 
-    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+    for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
         struct test_memio_ctx test_ctx;
         WOLFSSL_CTX* ctx_c = NULL;
         WOLFSSL_CTX* ctx_s = NULL;
@@ -3420,7 +3422,8 @@ int test_wolfSSL_VerifyMacCb_padding(void)
     #ifdef HAVE_ENCRYPT_THEN_MAC
         ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, 0), WOLFSSL_SUCCESS);
     #endif
-        wolfSSL_CTX_SetVerifyMacCb(ctx_s, test_verify_mac_cb);
+        if (i != 3)
+            wolfSSL_CTX_SetVerifyMacCb(ctx_s, test_verify_mac_cb);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
         ExpectIntEQ(wolfSSL_write(ssl_c, data, dataSz), dataSz);
@@ -3431,6 +3434,23 @@ int test_wolfSSL_VerifyMacCb_padding(void)
             /* Turn the padding length byte into 255 through the previous
              * ciphertext block. */
             rec[2 * WC_AES_BLOCK_SIZE - 1] ^= (byte)(13 ^ 255);
+        }
+        else if (EXPECT_SUCCESS() && i >= 2) {
+            /* Replace the padding block with 256 bytes of padding of length
+             * 255 whose first byte is wrong. The MAC stays valid. */
+            byte pad[TLS_MAX_PAD_SZ + 1];
+            word32 recSz = WC_AES_BLOCK_SIZE + 3 * WC_AES_BLOCK_SIZE +
+                (word32)sizeof(pad);
+
+            XMEMSET(pad, TLS_MAX_PAD_SZ, sizeof(pad));
+            pad[0] = 0;
+            ExpectIntEQ(test_memio_modify_message_len(&test_ctx, 0, 0,
+                RECORD_HEADER_SZ + (int)recSz), 0);
+            c16toa((word16)recSz, test_ctx.s_buff + 3);
+            ExpectIntEQ(wc_AesSetIV(ssl_c->encrypt.aes,
+                rec + 2 * WC_AES_BLOCK_SIZE), 0);
+            ExpectIntEQ(wc_AesCbcEncrypt(ssl_c->encrypt.aes,
+                rec + 3 * WC_AES_BLOCK_SIZE, pad, sizeof(pad)), 0);
         }
         else if (EXPECT_SUCCESS()) {
             /* Replace the padding block: right length byte, wrong padding
@@ -3450,10 +3470,10 @@ int test_wolfSSL_VerifyMacCb_padding(void)
         ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)),
             WOLFSSL_FATAL_ERROR);
         ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(DECRYPT_ERROR));
-        ExpectIntEQ(test_verify_mac_cb_calls, 1);
+        ExpectIntEQ(test_verify_mac_cb_calls, (i == 3) ? 0 : 1);
         /* Record without MAC and padding length byte, and without the
          * padding only when its length byte is in range. */
-        ExpectIntEQ(test_verify_mac_cb_sz, (i == 0) ? 15 : 16);
+        ExpectIntEQ(test_verify_mac_cb_sz, (i == 0) ? 15 : (i == 3) ? 0 : 16);
 
         wolfSSL_free(ssl_c);
         wolfSSL_free(ssl_s);

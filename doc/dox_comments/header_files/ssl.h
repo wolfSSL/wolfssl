@@ -1954,7 +1954,8 @@ int wolfSSL_is_static_memory(WOLFSSL* ssl,
     for proper usage.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with, see wolfSSL_new().
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE If the function call fails, possible causes might
@@ -2007,7 +2008,8 @@ int wolfSSL_CTX_use_certificate_file(WOLFSSL_CTX* ctx, const char* file,
     wolfSSL_CTX_SetDevId.
 
     WOLFSSL objects already created from this context keep the private key
-    they were created with, see wolfSSL_new().
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE The file is in the wrong format, or the wrong format
@@ -2308,7 +2310,8 @@ int wolfSSL_CTX_trust_peer_cert(WOLFSSL_CTX* ctx, const char* file, int type);
     (default = 9, defined in internal.h) certificates, plus the subject cert.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with, see wolfSSL_new().
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_FAILURE If the function call fails, possible causes might
@@ -2723,6 +2726,10 @@ WOLFSSL_CTX* wolfSSL_CTX_new(WOLFSSL_METHOD*);
     (private key), the object points at those of the context, which must then
     not be replaced while the object exists. With WOLFSSL_BLIND_PRIVATE_KEY
     the object always gets its own copy of the private key.
+
+    Replacing the certificate, chain or private key of a context is not
+    thread safe. Do it only when no other thread uses the context. To change
+    them while connections are running, load them into a new context.
 
     \return * If successful the call will return a pointer to the
     newly-created wolfSSL structure.
@@ -10737,7 +10744,8 @@ int wolfSSL_CTX_load_verify_chain_buffer_format(WOLFSSL_CTX* ctx,
     see the examples for proper usage.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with, see wolfSSL_new().
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10788,7 +10796,8 @@ int wolfSSL_CTX_use_certificate_buffer(WOLFSSL_CTX* ctx,
     examples for proper usage.
 
     WOLFSSL objects already created from this context keep the private key
-    they were created with, see wolfSSL_new().
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10841,7 +10850,8 @@ int wolfSSL_CTX_use_PrivateKey_buffer(WOLFSSL_CTX* ctx,
     the root certificate. Please see the examples for proper usage.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with, see wolfSSL_new().
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -13011,6 +13021,9 @@ int wolfSSL_CertManagerDisableCRL(WOLFSSL_CERT_MANAGER* cm);
     \brief Error checks and passes through to LoadCRL() in order to load the
     cert into the CRL for revocation checking. An updated CRL can be loaded by
     first calling wolfSSL_CertManagerFreeCRL, then loading the new CRL.
+    Setting up monitoring is not thread safe. From one thread, before the
+    object is shared, load every path to monitor, then pass
+    WOLFSSL_CRL_START_MON.
 
     \return SSL_SUCCESS if there is no error in wolfSSL_CertManagerLoadCRL and
     if LoadCRL returns successfully.
@@ -13020,8 +13033,7 @@ int wolfSSL_CertManagerDisableCRL(WOLFSSL_CERT_MANAGER* cm);
     \return BAD_PATH_ERROR if the path is NULL.
     \return MEMORY_E if LoadCRL fails to allocate heap memory.
     \return BAD_STATE_E if the CRL monitor runs and path is not the path it
-    watches for type. Nothing is loaded. Load every path to monitor before
-    WOLFSSL_CRL_START_MON.
+    watches for type. Nothing is loaded.
 
     \param cm a pointer to a WOLFSSL_CERT_MANAGER structure, created using
     wolfSSL_CertManagerNew().
@@ -13491,6 +13503,9 @@ int wolfSSL_DisableCRL(WOLFSSL* ssl);
 /*!
     \brief A wrapper function that ends up calling LoadCRL to load the
     certificate for revocation checking.
+    Setting up monitoring is not thread safe. From one thread, before the
+    object is shared, load every path to monitor, then pass
+    WOLFSSL_CRL_START_MON.
 
     \return WOLFSSL_SUCCESS returned if the function and all of the
     subroutines executed without error.
@@ -13499,8 +13514,7 @@ int wolfSSL_DisableCRL(WOLFSSL* ssl);
     \return BAD_FUNC_ARG if the WOLFSSL_CERT_MANAGER or the WOLFSSL
     structure are NULL.
     \return BAD_STATE_E if the CRL monitor runs and path is not the path it
-    watches for type. Nothing is loaded. Load every path to monitor before
-    WOLFSSL_CRL_START_MON.
+    watches for type. Nothing is loaded.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param path a constant character pointer that holds the path to the
@@ -13754,6 +13768,9 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx);
 /*!
     \brief This function loads CRL into the WOLFSSL_CTX structure through
     wolfSSL_CertManagerLoadCRL().
+    Setting up monitoring is not thread safe. From one thread, before the
+    object is shared, load every path to monitor, then pass
+    WOLFSSL_CRL_START_MON.
 
     \return SSL_SUCCESS - returned if the function and its subroutines
     execute without error.
@@ -13762,8 +13779,7 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx);
     \return BAD_PATH_ERROR - returned if the path variable opens as NULL.
     \return MEMORY_E - returned if an allocation of memory failed.
     \return BAD_STATE_E - returned if the CRL monitor runs and path is not the
-    path it watches for type. Nothing is loaded. Load every path to monitor
-    before WOLFSSL_CRL_START_MON.
+    path it watches for type. Nothing is loaded.
 
     \param ctx a pointer to a WOLFSSL_CTX structure, created using
     wolfSSL_CTX_new().
