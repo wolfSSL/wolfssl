@@ -5771,7 +5771,23 @@ static int _CheckProbablePrime(mp_int* p, mp_int* q, mp_int* e, int nlen,
     /* 4.4,5.5 (186-4) 4.4,5.4 (186-5) -
      * Check that prime >= (2^(1/2))(2^((nlen/2)-1))
      *           This is a comparison against lowerBound */
-    ret = mp_read_unsigned_bin(tmp1, lower_bound, (word32)nlen/16);
+#if RSA_MAX_SIZE > 4096
+    if ((word32)nlen/16 > sizeof(lower_bound)) {
+        ret = mp_read_unsigned_bin(tmp1, lower_bound, sizeof(lower_bound));
+        /* Round up so the scaled bound is not below the true bound. */
+        if (ret == MP_OKAY)
+            ret = mp_add_d(tmp1, 1, tmp1);
+        if (ret == MP_OKAY)
+            ret = mp_2expt(tmp2,
+                (int)(((word32)nlen/16 - sizeof(lower_bound)) * 8));
+        if (ret == MP_OKAY)
+            ret = mp_mul(tmp1, tmp2, tmp1);
+    }
+    else
+#endif
+    {
+        ret = mp_read_unsigned_bin(tmp1, lower_bound, (word32)nlen/16);
+    }
     if (ret != MP_OKAY) goto notOkay;
     ret = mp_cmp(prime, tmp1);
     if (ret == MP_LT) goto exit;
