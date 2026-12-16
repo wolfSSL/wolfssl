@@ -263,6 +263,8 @@ L_AES_XTS_encrypt_aesni_enclast_4:
         movl	32(%esp), %eax
         movdqu	%xmm3, (%eax,%edi,1)
 L_AES_XTS_encrypt_aesni_done:
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%esp)
         addl	$16, %esp
         popl	%ebx
         popl	%edi
@@ -410,6 +412,8 @@ L_AES_XTS_encrypt_update_aesni_enclast_6:
 L_AES_XTS_encrypt_update_aesni_done:
         movl	44(%esp), %eax
         movdqu	%xmm2, (%eax)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%esp)
         addl	$16, %esp
         popl	%ebx
         popl	%edi
@@ -637,6 +641,8 @@ L_AES_XTS_decrypt_aesni_declast_10:
         movl	32(%esp), %eax
         movdqu	%xmm3, (%eax,%edi,1)
 L_AES_XTS_decrypt_aesni_done:
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%esp)
         addl	$16, %esp
         popl	%ebx
         popl	%edi
@@ -832,6 +838,8 @@ L_AES_XTS_decrypt_update_aesni_declast_13:
 L_AES_XTS_decrypt_update_aesni_done:
         movl	44(%esp), %eax
         movdqu	%xmm2, (%eax)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%esp)
         addl	$16, %esp
         popl	%ebx
         popl	%edi

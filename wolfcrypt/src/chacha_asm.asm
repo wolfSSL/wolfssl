@@ -238,6 +238,12 @@ L_chacha_x64_block_crypt_start:
         mov	r8, QWORD PTR [rsp+24]
         mov	r9, QWORD PTR [rsp+40]
         add	DWORD PTR [rcx+48], 1
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
         add	rsp, 48
         sub	r9d, 64
         add	rdx, 64
@@ -408,6 +414,12 @@ L_chacha_x64_partial_crypt_start:
         mov	r8, QWORD PTR [rsp+24]
         mov	r9, QWORD PTR [rsp+40]
         add	DWORD PTR [rcx+48], 1
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
         add	rsp, 48
         mov	edi, r9d
         xor	rbx, rbx
@@ -433,6 +445,15 @@ L_chacha_x64_partial_end64:
         sub	r9d, ebx
         mov	DWORD PTR [rcx+76], r9d
 L_chacha_x64_done:
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
+        mov	QWORD PTR [rsp+48], 0
+        mov	QWORD PTR [rsp+56], 0
+        mov	QWORD PTR [rsp+64], 0
         add	rsp, 72
         pop	rsi
         pop	rdi
@@ -804,6 +825,18 @@ L_chacha20_sse3_last_done:
         movdqu	xmm13, OWORD PTR [rsp+120]
         movdqu	xmm14, OWORD PTR [rsp+136]
         movdqu	xmm15, OWORD PTR [rsp+152]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
+        movdqu	OWORD PTR [rsp+144], xmm0
+        movq	QWORD PTR [rsp+160], xmm0
         add	rsp, 168
         pop	r15
         pop	r14
@@ -1183,6 +1216,33 @@ L_chacha20_avx1_loop128:
 L_chacha20_avx1_done128:
         shl	eax, 2
         add	DWORD PTR [rcx+48], eax
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
+        vmovdqu	OWORD PTR [rsp+320], xmm0
+        vmovdqu	OWORD PTR [rsp+336], xmm0
+        vmovdqu	OWORD PTR [rsp+352], xmm0
+        vmovdqu	OWORD PTR [rsp+368], xmm0
+        vmovdqu	OWORD PTR [rsp+384], xmm0
+        vmovq	QWORD PTR [rsp+400], xmm0
 L_chacha20_avx1_end128:
         cmp	r9d, 64
         jb	L_chacha20_avx1_block_done
@@ -1356,6 +1416,17 @@ L_chacha20_avx1_partial_done:
         vmovdqu	xmm13, OWORD PTR [rsp+520]
         vmovdqu	xmm14, OWORD PTR [rsp+536]
         vmovdqu	xmm15, OWORD PTR [rsp+552]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp+408], xmm0
+        vmovdqu	OWORD PTR [rsp+424], xmm0
+        vmovdqu	OWORD PTR [rsp+440], xmm0
+        vmovdqu	OWORD PTR [rsp+456], xmm0
+        vmovdqu	OWORD PTR [rsp+472], xmm0
+        vmovdqu	OWORD PTR [rsp+488], xmm0
+        vmovdqu	OWORD PTR [rsp+504], xmm0
+        vmovdqu	OWORD PTR [rsp+520], xmm0
+        vmovdqu	OWORD PTR [rsp+536], xmm0
+        vmovdqu	OWORD PTR [rsp+552], xmm0
         add	rsp, 568
         pop	rsi
         pop	rdi
@@ -1756,11 +1827,37 @@ L_chacha20_avx2_loop256:
 L_chacha20_avx2_done256:
         shl	eax, 3
         add	DWORD PTR [rcx+48], eax
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vzeroupper
 L_chacha20_avx2_end256:
         sub	rsp, 32
         call	chacha_encrypt_avx1
         add	rsp, 32
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+800]
         vmovdqu	xmm7, OWORD PTR [rsp+816]
         vmovdqu	xmm8, OWORD PTR [rsp+832]
@@ -1771,6 +1868,13 @@ L_chacha20_avx2_end256:
         vmovdqu	xmm13, OWORD PTR [rsp+912]
         vmovdqu	xmm14, OWORD PTR [rsp+928]
         vmovdqu	xmm15, OWORD PTR [rsp+944]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	YMMWORD PTR [rsp+864], ymm0
+        vmovdqu	YMMWORD PTR [rsp+896], ymm0
+        vmovdqu	YMMWORD PTR [rsp+928], ymm0
+        vzeroupper
         add	rsp, 960
         pop	rdi
         pop	r15
@@ -2380,6 +2484,43 @@ L_chacha20_avx512vl_last_done:
         vmovdqu	xmm13, OWORD PTR [rsp+520]
         vmovdqu	xmm14, OWORD PTR [rsp+536]
         vmovdqu	xmm15, OWORD PTR [rsp+552]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
+        vmovdqu	OWORD PTR [rsp+320], xmm0
+        vmovdqu	OWORD PTR [rsp+336], xmm0
+        vmovdqu	OWORD PTR [rsp+352], xmm0
+        vmovdqu	OWORD PTR [rsp+368], xmm0
+        vmovdqu	OWORD PTR [rsp+384], xmm0
+        vmovdqu	OWORD PTR [rsp+400], xmm0
+        vmovdqu	OWORD PTR [rsp+416], xmm0
+        vmovdqu	OWORD PTR [rsp+432], xmm0
+        vmovdqu	OWORD PTR [rsp+448], xmm0
+        vmovdqu	OWORD PTR [rsp+464], xmm0
+        vmovdqu	OWORD PTR [rsp+480], xmm0
+        vmovdqu	OWORD PTR [rsp+496], xmm0
+        vmovdqu	OWORD PTR [rsp+512], xmm0
+        vmovdqu	OWORD PTR [rsp+528], xmm0
+        vmovdqu	OWORD PTR [rsp+544], xmm0
+        vmovq	QWORD PTR [rsp+560], xmm0
         add	rsp, 568
         pop	r15
         pop	r14
@@ -2657,7 +2798,6 @@ L_chacha20_avx512_end512:
         sub	rsp, 32
         call	chacha_encrypt_avx2
         add	rsp, 32
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -2668,6 +2808,11 @@ L_chacha20_avx512_end512:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp+8], zmm0
+        vmovdqu64	[rsp+72], zmm0
+        vmovdqu	YMMWORD PTR [rsp+136], ymm0
+        vzeroupper
         add	rsp, 168
         ret
 chacha_encrypt_avx512 ENDP
@@ -4833,7 +4978,6 @@ L_chacha20_poly1305_epilogue:
         vmovdqu	YMMWORD PTR [r9+96], ymm3
         vmovdqu	YMMWORD PTR [r9+128], ymm4
         vmovd	DWORD PTR [rdi+48], xmm28
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+728]
         vmovdqu	xmm7, OWORD PTR [rsp+744]
         vmovdqu	xmm8, OWORD PTR [rsp+760]
@@ -4844,6 +4988,37 @@ L_chacha20_poly1305_epilogue:
         vmovdqu	xmm13, OWORD PTR [rsp+840]
         vmovdqu	xmm14, OWORD PTR [rsp+856]
         vmovdqu	xmm15, OWORD PTR [rsp+872]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	OWORD PTR [rsp+864], xmm0
+        vmovq	QWORD PTR [rsp+880], xmm0
+        vzeroupper
         add	rsp, 888
         pop	rbp
         pop	rbx
@@ -8207,7 +8382,6 @@ L_cp512_epi:
         mov	QWORD PTR [rsi+32], r10
         mov	QWORD PTR [rsi+40], r11
         vmovd	DWORD PTR [rdi+48], xmm12
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+1200]
         vmovdqu	xmm7, OWORD PTR [rsp+1216]
         vmovdqu	xmm8, OWORD PTR [rsp+1232]
@@ -8218,6 +8392,30 @@ L_cp512_epi:
         vmovdqu	xmm13, OWORD PTR [rsp+1312]
         vmovdqu	xmm14, OWORD PTR [rsp+1328]
         vmovdqu	xmm15, OWORD PTR [rsp+1344]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu64	[rsp+384], zmm0
+        vmovdqu64	[rsp+448], zmm0
+        vmovdqu64	[rsp+512], zmm0
+        vmovdqu64	[rsp+576], zmm0
+        vmovdqu64	[rsp+640], zmm0
+        vmovdqu64	[rsp+704], zmm0
+        vmovdqu64	[rsp+768], zmm0
+        vmovdqu64	[rsp+832], zmm0
+        vmovdqu64	[rsp+896], zmm0
+        vmovdqu64	[rsp+960], zmm0
+        vmovdqu64	[rsp+1024], zmm0
+        vmovdqu64	[rsp+1088], zmm0
+        vmovdqu64	[rsp+1152], zmm0
+        vmovdqu64	[rsp+1216], zmm0
+        vmovdqu64	[rsp+1280], zmm0
+        vmovdqu	OWORD PTR [rsp+1344], xmm0
+        vzeroupper
         add	rsp, 1360
         pop	r14
         pop	r13
@@ -9970,7 +10168,6 @@ L_cp512_dstart:
         mov	QWORD PTR [rsi+32], r10
         mov	QWORD PTR [rsi+40], r11
         vmovd	DWORD PTR [rdi+48], xmm12
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+1200]
         vmovdqu	xmm7, OWORD PTR [rsp+1216]
         vmovdqu	xmm8, OWORD PTR [rsp+1232]
@@ -9981,6 +10178,30 @@ L_cp512_dstart:
         vmovdqu	xmm13, OWORD PTR [rsp+1312]
         vmovdqu	xmm14, OWORD PTR [rsp+1328]
         vmovdqu	xmm15, OWORD PTR [rsp+1344]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu64	[rsp+384], zmm0
+        vmovdqu64	[rsp+448], zmm0
+        vmovdqu64	[rsp+512], zmm0
+        vmovdqu64	[rsp+576], zmm0
+        vmovdqu64	[rsp+640], zmm0
+        vmovdqu64	[rsp+704], zmm0
+        vmovdqu64	[rsp+768], zmm0
+        vmovdqu64	[rsp+832], zmm0
+        vmovdqu64	[rsp+896], zmm0
+        vmovdqu64	[rsp+960], zmm0
+        vmovdqu64	[rsp+1024], zmm0
+        vmovdqu64	[rsp+1088], zmm0
+        vmovdqu64	[rsp+1152], zmm0
+        vmovdqu64	[rsp+1216], zmm0
+        vmovdqu64	[rsp+1280], zmm0
+        vmovdqu	OWORD PTR [rsp+1344], xmm0
+        vzeroupper
         add	rsp, 1360
         pop	r14
         pop	r13
@@ -10474,13 +10695,6 @@ L_c20p1305_small_ct_done:
         adc	rdi, QWORD PTR [r12+56]
         mov	QWORD PTR [rbx], r15
         mov	QWORD PTR [rbx+8], rdi
-        vpxor	xmm0, xmm0, xmm0
-        vmovdqu	OWORD PTR [rsp], xmm0
-        vmovdqu	OWORD PTR [rsp+16], xmm0
-        vmovdqu	OWORD PTR [rsp+32], xmm0
-        vmovdqu	OWORD PTR [rsp+48], xmm0
-        vmovdqu	OWORD PTR [rsp+64], xmm0
-        vmovdqu	OWORD PTR [rsp+80], xmm0
         vmovdqu	xmm6, OWORD PTR [rsp+200]
         vmovdqu	xmm7, OWORD PTR [rsp+216]
         vmovdqu	xmm8, OWORD PTR [rsp+232]
@@ -10491,6 +10705,20 @@ L_c20p1305_small_ct_done:
         vmovdqu	xmm13, OWORD PTR [rsp+312]
         vmovdqu	xmm14, OWORD PTR [rsp+328]
         vmovdqu	xmm15, OWORD PTR [rsp+344]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovq	QWORD PTR [rsp+352], xmm0
+        vzeroupper
         add	rsp, 360
         pop	rbp
         pop	rbx
@@ -10956,7 +11184,6 @@ L_chacha20_poly1305_small_dec_xdone:
         vmovdqu	OWORD PTR [rsp+48], xmm0
         vmovdqu	OWORD PTR [rsp+64], xmm0
         vmovdqu	OWORD PTR [rsp+80], xmm0
-        vzeroupper
         mov	rbx, QWORD PTR [rsp+144]
         mov	r9, rsi
         and	rsi, 3
@@ -10993,6 +11220,16 @@ L_chacha20_poly1305_small_dec_xdone:
         vmovdqu	xmm13, OWORD PTR [rsp+280]
         vmovdqu	xmm14, OWORD PTR [rsp+296]
         vmovdqu	xmm15, OWORD PTR [rsp+312]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovq	QWORD PTR [rsp+320], xmm0
+        vzeroupper
         add	rsp, 328
         pop	rbp
         pop	rbx

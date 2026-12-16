@@ -1489,6 +1489,12 @@ fe_invert_x64 PROC
         add	rsp, 32
         mov	rdx, QWORD PTR [rsp+136]
         mov	rcx, QWORD PTR [rsp+128]
+        lea	r11, QWORD PTR [rsp+152]
+L_fe_invert_x64_wipe_stack_1:
+        sub	r11, 8
+        mov	QWORD PTR [r11], 0
+        cmp	r11, rsp
+        jne	L_fe_invert_x64_wipe_stack_1
         add	rsp, 152
         ret
 fe_invert_x64 ENDP
@@ -3747,6 +3753,12 @@ L_curve25519_base_x64_3:
         mov	QWORD PTR [r8+16], r11
         mov	QWORD PTR [r8+24], r12
         xor	rax, rax
+        lea	r12, QWORD PTR [rsp+168]
+L_curve25519_base_x64_wipe_stack_1:
+        sub	r12, 8
+        mov	QWORD PTR [r12], 0
+        cmp	r12, rsp
+        jne	L_curve25519_base_x64_wipe_stack_1
         add	rsp, 168
         pop	rbp
         pop	rbx
@@ -6118,6 +6130,12 @@ L_curve25519_x64_3:
         mov	QWORD PTR [r9+16], r12
         mov	QWORD PTR [r9+24], r13
         xor	rax, rax
+        lea	r12, QWORD PTR [rsp+184]
+L_curve25519_x64_wipe_stack_1:
+        sub	r12, 8
+        mov	QWORD PTR [r12], 0
+        cmp	r12, rsp
+        jne	L_curve25519_x64_wipe_stack_1
         add	rsp, 184
         pop	rbp
         pop	rbx
@@ -6311,6 +6329,21 @@ fe_pow22523_x64 PROC
         add	rsp, 32
         mov	rdx, QWORD PTR [rsp+104]
         mov	rcx, QWORD PTR [rsp+96]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
+        mov	QWORD PTR [rsp+48], 0
+        mov	QWORD PTR [rsp+56], 0
+        mov	QWORD PTR [rsp+64], 0
+        mov	QWORD PTR [rsp+72], 0
+        mov	QWORD PTR [rsp+80], 0
+        mov	QWORD PTR [rsp+88], 0
+        mov	QWORD PTR [rsp+96], 0
+        mov	QWORD PTR [rsp+104], 0
+        mov	QWORD PTR [rsp+112], 0
         add	rsp, 120
         ret
 fe_pow22523_x64 ENDP
@@ -6731,6 +6764,8 @@ ge_p1p1_to_p2_x64 PROC
         mov	QWORD PTR [rcx+8], r12
         mov	QWORD PTR [rcx+16], r13
         mov	QWORD PTR [rcx+24], r14
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pop	rbx
         pop	rsi
@@ -7293,6 +7328,8 @@ ge_p1p1_to_p3_x64 PROC
         mov	QWORD PTR [rcx+8], r12
         mov	QWORD PTR [rcx+16], r13
         mov	QWORD PTR [rcx+24], r14
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pop	rbx
         pop	rsi
@@ -7867,6 +7904,8 @@ ge_p2_dbl_x64 PROC
         mov	QWORD PTR [rcx+8], r12
         mov	QWORD PTR [rcx+16], r13
         mov	QWORD PTR [rcx+24], r14
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pop	rbx
         pop	rsi
@@ -8451,6 +8490,9 @@ ge_madd_x64 PROC
         mov	QWORD PTR [r8+8], rsi
         mov	QWORD PTR [r8+16], rbx
         mov	QWORD PTR [r8+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -9036,6 +9078,9 @@ ge_msub_x64 PROC
         mov	QWORD PTR [rcx+8], rsi
         mov	QWORD PTR [rcx+16], rbx
         mov	QWORD PTR [rcx+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -9747,6 +9792,9 @@ ge_add_x64 PROC
         mov	QWORD PTR [r8+8], rsi
         mov	QWORD PTR [r8+16], rbx
         mov	QWORD PTR [r8+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -10457,6 +10505,9 @@ ge_sub_x64 PROC
         mov	QWORD PTR [r8+8], rsi
         mov	QWORD PTR [r8+16], rbx
         mov	QWORD PTR [r8+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -11303,6 +11354,12 @@ L_fe_invert_nct_store_d:
         mov	QWORD PTR [rcx+16], r15
         mov	QWORD PTR [rcx+24], rdi
 L_fe_invert_nct_store_end:
+        lea	r12, QWORD PTR [rsp+520]
+L_fe_invert_nct_x64_wipe_stack_1:
+        sub	r12, 8
+        mov	QWORD PTR [r12], 0
+        cmp	r12, rsp
+        jne	L_fe_invert_nct_x64_wipe_stack_1
         add	rsp, 520
         pop	rsi
         pop	rdi
@@ -11473,11 +11530,14 @@ fe_cmov_table_avx2 PROC
         mov	QWORD PTR [rcx+72], r11
         mov	QWORD PTR [rcx+80], r12
         mov	QWORD PTR [rcx+88], r13
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
         vmovdqu	xmm9, OWORD PTR [rsp+48]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vzeroupper
         add	rsp, 64
         pop	rbx
         pop	rsi
@@ -12058,6 +12118,12 @@ fe_invert_avx2 PROC
         add	rsp, 32
         mov	rdx, QWORD PTR [rsp+136]
         mov	rcx, QWORD PTR [rsp+128]
+        lea	r11, QWORD PTR [rsp+152]
+L_fe_invert_avx2_wipe_stack_1:
+        sub	r11, 8
+        mov	QWORD PTR [r11], 0
+        cmp	r11, rsp
+        jne	L_fe_invert_avx2_wipe_stack_1
         add	rsp, 152
         ret
 fe_invert_avx2 ENDP
@@ -13926,6 +13992,12 @@ L_curve25519_base_avx2_last_3:
         mov	QWORD PTR [r8+16], r12
         mov	QWORD PTR [r8+24], r13
         xor	rax, rax
+        lea	rbx, QWORD PTR [rsp+184]
+L_curve25519_base_avx2_wipe_stack_1:
+        sub	rbx, 8
+        mov	QWORD PTR [rbx], 0
+        cmp	rbx, rsp
+        jne	L_curve25519_base_avx2_wipe_stack_1
         add	rsp, 184
         pop	rbp
         pop	rsi
@@ -15891,6 +15963,12 @@ L_curve25519_avx2_last_3:
         mov	QWORD PTR [r9+16], r13
         mov	QWORD PTR [r9+24], r14
         xor	rax, rax
+        lea	rbx, QWORD PTR [rsp+184]
+L_curve25519_avx2_wipe_stack_1:
+        sub	rbx, 8
+        mov	QWORD PTR [rbx], 0
+        cmp	rbx, rsp
+        jne	L_curve25519_avx2_wipe_stack_1
         add	rsp, 184
         pop	rbp
         pop	rsi
@@ -16084,6 +16162,21 @@ fe_pow22523_avx2 PROC
         add	rsp, 32
         mov	rdx, QWORD PTR [rsp+104]
         mov	rcx, QWORD PTR [rsp+96]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
+        mov	QWORD PTR [rsp+48], 0
+        mov	QWORD PTR [rsp+56], 0
+        mov	QWORD PTR [rsp+64], 0
+        mov	QWORD PTR [rsp+72], 0
+        mov	QWORD PTR [rsp+80], 0
+        mov	QWORD PTR [rsp+88], 0
+        mov	QWORD PTR [rsp+96], 0
+        mov	QWORD PTR [rsp+104], 0
+        mov	QWORD PTR [rsp+112], 0
         add	rsp, 120
         ret
 fe_pow22523_avx2 ENDP
@@ -16416,6 +16509,9 @@ ge_p1p1_to_p2_avx2 PROC
         mov	QWORD PTR [rcx+8], r13
         mov	QWORD PTR [rcx+16], r14
         mov	QWORD PTR [rcx+24], r15
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -16861,6 +16957,9 @@ ge_p1p1_to_p3_avx2 PROC
         mov	QWORD PTR [rcx+8], r13
         mov	QWORD PTR [rcx+16], r14
         mov	QWORD PTR [rcx+24], r15
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -17334,6 +17433,9 @@ ge_p2_dbl_avx2 PROC
         mov	QWORD PTR [rcx+8], r13
         mov	QWORD PTR [rcx+16], r14
         mov	QWORD PTR [rcx+24], r15
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -17832,6 +17934,9 @@ ge_madd_avx2 PROC
         mov	QWORD PTR [rax+8], rsi
         mov	QWORD PTR [rax+16], rbx
         mov	QWORD PTR [rax+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -18331,6 +18436,9 @@ ge_msub_avx2 PROC
         mov	QWORD PTR [rcx+8], rsi
         mov	QWORD PTR [rcx+16], rbx
         mov	QWORD PTR [rcx+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -18934,6 +19042,9 @@ ge_add_avx2 PROC
         mov	QWORD PTR [rax+8], rsi
         mov	QWORD PTR [rax+16], rbx
         mov	QWORD PTR [rax+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -19538,6 +19649,9 @@ ge_sub_avx2 PROC
         mov	QWORD PTR [rax+8], rsi
         mov	QWORD PTR [rax+16], rbx
         mov	QWORD PTR [rax+24], rbp
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
         add	rsp, 24
         pop	rbp
         pop	rbx
@@ -20438,7 +20552,6 @@ L_fe_invert_nct_avx2_uv_start_no_add_prime:
         mov	QWORD PTR [rcx+8], r10
         mov	QWORD PTR [rcx+16], r12
         mov	QWORD PTR [rcx+24], r14
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -20448,6 +20561,13 @@ L_fe_invert_nct_avx2_uv_start_no_add_prime:
         vmovdqu	xmm12, OWORD PTR [rsp+96]
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 144
         pop	rbx
         pop	rsi
@@ -21261,6 +21381,36 @@ L_curve25519_base_avx512_ifma_bits:
         vmovdqu	xmm13, OWORD PTR [rsp+848]
         vmovdqu	xmm14, OWORD PTR [rsp+864]
         vmovdqu	xmm15, OWORD PTR [rsp+880]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	YMMWORD PTR [rsp+864], ymm0
+        vzeroupper
         add	rsp, 896
         pop	rdi
         pop	r15
@@ -22085,6 +22235,37 @@ L_curve25519_avx512_ifma_bits:
         vmovdqu	xmm13, OWORD PTR [rsp+856]
         vmovdqu	xmm14, OWORD PTR [rsp+872]
         vmovdqu	xmm15, OWORD PTR [rsp+888]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	YMMWORD PTR [rsp+864], ymm0
+        vmovq	QWORD PTR [rsp+896], xmm0
+        vzeroupper
         add	rsp, 904
         pop	rsi
         pop	rdi
@@ -22843,6 +23024,36 @@ L_curve25519_base_avx512_ifma_dq_bits:
         vmovdqu	xmm13, OWORD PTR [rsp+848]
         vmovdqu	xmm14, OWORD PTR [rsp+864]
         vmovdqu	xmm15, OWORD PTR [rsp+880]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	YMMWORD PTR [rsp+864], ymm0
+        vzeroupper
         add	rsp, 896
         pop	rdi
         pop	r15
@@ -23622,6 +23833,37 @@ L_curve25519_avx512_ifma_dq_bits:
         vmovdqu	xmm13, OWORD PTR [rsp+856]
         vmovdqu	xmm14, OWORD PTR [rsp+872]
         vmovdqu	xmm15, OWORD PTR [rsp+888]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	YMMWORD PTR [rsp+864], ymm0
+        vmovq	QWORD PTR [rsp+896], xmm0
+        vzeroupper
         add	rsp, 904
         pop	rsi
         pop	rdi
@@ -26478,7 +26720,6 @@ L_ge_dsm_avx512_ifma_skip_b:
         vmovdqu64	YMMWORD PTR [rbp+1664], ymm20
         vmovdqu64	YMMWORD PTR [rbp+1696], ymm21
         vmovdqu64	YMMWORD PTR [rbp+1728], ymm22
-        vzeroupper
         ; Convert X, Y and Z back to 4 x 64-bit field elements
         mov	r10, 2251799813685247
         mov	rdx, QWORD PTR [rbp+1600]
@@ -26645,6 +26886,14 @@ L_ge_dsm_avx512_ifma_skip_b:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rbp
         pop	rbx
@@ -29306,7 +29555,6 @@ L_ge_dsm_dq_avx512_ifma_skip_b:
         vmovdqu64	YMMWORD PTR [rbp+1664], ymm20
         vmovdqu64	YMMWORD PTR [rbp+1696], ymm21
         vmovdqu64	YMMWORD PTR [rbp+1728], ymm22
-        vzeroupper
         ; Convert X, Y and Z back to 4 x 64-bit field elements
         mov	r10, 2251799813685247
         mov	rdx, QWORD PTR [rbp+1600]
@@ -29473,6 +29721,14 @@ L_ge_dsm_dq_avx512_ifma_skip_b:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rbp
         pop	rbx

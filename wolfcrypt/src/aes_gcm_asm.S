@@ -654,6 +654,8 @@ L_AES_GCM_encrypt_aesni_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_aesni_calc_iv_loop
         movdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         pshufb	L_aes_gcm_bswap_mask(%rip), %xmm8
         pxor	%xmm8, %xmm4
@@ -884,6 +886,8 @@ L_AES_GCM_encrypt_aesni_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_aesni_calc_aad_loop
         movdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         pshufb	L_aes_gcm_bswap_mask(%rip), %xmm8
         pxor	%xmm8, %xmm6
@@ -2187,6 +2191,8 @@ L_AES_GCM_encrypt_aesni_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_aesni_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_aesni_aesenc_last15_enc_avx_finish_enc:
         movdqu	(%rsp), %xmm4
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         pshufb	L_aes_gcm_bswap_mask(%rip), %xmm4
         pxor	%xmm4, %xmm6
@@ -2296,6 +2302,17 @@ L_AES_GCM_encrypt_aesni_store_tag_loop:
 L_AES_GCM_encrypt_aesni_store_tag_16:
         movdqu	%xmm0, (%r8)
 L_AES_GCM_encrypt_aesni_store_tag_done:
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
+        movdqu	%xmm0, 16(%rsp)
+        movdqu	%xmm0, 32(%rsp)
+        movdqu	%xmm0, 48(%rsp)
+        movdqu	%xmm0, 64(%rsp)
+        movdqu	%xmm0, 80(%rsp)
+        movdqu	%xmm0, 96(%rsp)
+        movdqu	%xmm0, 112(%rsp)
+        movdqu	%xmm0, 128(%rsp)
+        movdqu	%xmm0, 144(%rsp)
         addq	$0xa0, %rsp
         popq	%r15
         popq	%r14
@@ -2513,6 +2530,8 @@ L_AES_GCM_decrypt_aesni_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_aesni_calc_iv_loop
         movdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         pshufb	L_aes_gcm_bswap_mask(%rip), %xmm8
         pxor	%xmm8, %xmm4
@@ -2743,6 +2762,8 @@ L_AES_GCM_decrypt_aesni_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_aesni_calc_aad_loop
         movdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         pshufb	L_aes_gcm_bswap_mask(%rip), %xmm8
         pxor	%xmm8, %xmm6
@@ -3580,6 +3601,10 @@ L_AES_GCM_decrypt_aesni_aesenc_last15_dec_avx_loop:
         cmpl	%edx, %ebx
         jb	L_AES_GCM_decrypt_aesni_aesenc_last15_dec_avx_loop
         movdqu	16(%rsp), %xmm4
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
         addq	$32, %rsp
         pshufb	L_aes_gcm_bswap_mask(%rip), %xmm4
         pxor	%xmm4, %xmm6
@@ -3690,6 +3715,8 @@ L_AES_GCM_decrypt_aesni_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_aesni_cmp_tag_loop
         cmpb	$0x00, %bl
         sete	%bl
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_aesni_cmp_tag_done
@@ -3703,6 +3730,18 @@ L_AES_GCM_decrypt_aesni_cmp_tag_16:
         sete	%bl
 L_AES_GCM_decrypt_aesni_cmp_tag_done:
         movl	%ebx, (%rbp)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
+        movdqu	%xmm0, 16(%rsp)
+        movdqu	%xmm0, 32(%rsp)
+        movdqu	%xmm0, 48(%rsp)
+        movdqu	%xmm0, 64(%rsp)
+        movdqu	%xmm0, 80(%rsp)
+        movdqu	%xmm0, 96(%rsp)
+        movdqu	%xmm0, 112(%rsp)
+        movdqu	%xmm0, 128(%rsp)
+        movdqu	%xmm0, 144(%rsp)
+        movq	%xmm0, 160(%rsp)
         addq	$0xa8, %rsp
         popq	%rbp
         popq	%r15
@@ -3913,6 +3952,8 @@ L_AES_GCM_init_aesni_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_init_aesni_calc_iv_loop
         movdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         pshufb	L_aes_gcm_bswap_mask(%rip), %xmm7
         pxor	%xmm7, %xmm4
@@ -4063,6 +4104,8 @@ L_AES_GCM_init_aesni_iv_done:
         paddd	L_aes_gcm_one(%rip), %xmm4
         movdqa	%xmm5, (%r8)
         movdqa	%xmm4, (%r9)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r14
         popq	%r13
@@ -5505,6 +5548,17 @@ L_AES_GCM_encrypt_update_aesni_last_block_ghash:
 L_AES_GCM_encrypt_update_aesni_last_block_done:
 L_AES_GCM_encrypt_update_aesni_done_enc:
         movdqa	%xmm6, (%r9)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
+        movdqu	%xmm0, 16(%rsp)
+        movdqu	%xmm0, 32(%rsp)
+        movdqu	%xmm0, 48(%rsp)
+        movdqu	%xmm0, 64(%rsp)
+        movdqu	%xmm0, 80(%rsp)
+        movdqu	%xmm0, 96(%rsp)
+        movdqu	%xmm0, 112(%rsp)
+        movdqu	%xmm0, 128(%rsp)
+        movdqu	%xmm0, 144(%rsp)
         addq	$0xa0, %rsp
         popq	%r14
         popq	%r12
@@ -5610,6 +5664,8 @@ L_AES_GCM_encrypt_final_aesni_store_tag_loop:
 L_AES_GCM_encrypt_final_aesni_store_tag_16:
         movdqu	%xmm0, (%rsi)
 L_AES_GCM_encrypt_final_aesni_store_tag_done:
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r13
         repz retq
@@ -6376,6 +6432,18 @@ L_AES_GCM_decrypt_update_aesni_aesenc_gfmul_last:
 L_AES_GCM_decrypt_update_aesni_last_block_done:
 L_AES_GCM_decrypt_update_aesni_done_dec:
         movdqa	%xmm6, (%r9)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
+        movdqu	%xmm0, 16(%rsp)
+        movdqu	%xmm0, 32(%rsp)
+        movdqu	%xmm0, 48(%rsp)
+        movdqu	%xmm0, 64(%rsp)
+        movdqu	%xmm0, 80(%rsp)
+        movdqu	%xmm0, 96(%rsp)
+        movdqu	%xmm0, 112(%rsp)
+        movdqu	%xmm0, 128(%rsp)
+        movdqu	%xmm0, 144(%rsp)
+        movq	%xmm0, 160(%rsp)
         addq	$0xa8, %rsp
         popq	%r15
         popq	%r14
@@ -6486,6 +6554,8 @@ L_AES_GCM_decrypt_final_aesni_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_aesni_cmp_tag_loop
         cmpb	$0x00, %r12b
         sete	%r12b
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_final_aesni_cmp_tag_done
@@ -6499,6 +6569,8 @@ L_AES_GCM_decrypt_final_aesni_cmp_tag_16:
         sete	%r12b
 L_AES_GCM_decrypt_final_aesni_cmp_tag_done:
         movl	%r12d, (%rbp)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r12
         popq	%rbp
@@ -7638,6 +7710,8 @@ L_AES_GCM_encrypt_avx1_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_avx1_calc_iv_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx1_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm4, %xmm4
@@ -7835,6 +7909,8 @@ L_AES_GCM_encrypt_avx1_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_avx1_calc_aad_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx1_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm6, %xmm6
@@ -8929,6 +9005,8 @@ L_AES_GCM_encrypt_avx1_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_avx1_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_avx1_aesenc_last15_enc_avx_finish_enc:
         vmovdqu	(%rsp), %xmm4
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx1_aes_gcm_bswap_mask(%rip), %xmm4, %xmm4
         vpxor	%xmm4, %xmm6, %xmm6
@@ -9020,6 +9098,17 @@ L_AES_GCM_encrypt_avx1_store_tag_16:
         vmovdqu	%xmm0, (%r8)
 L_AES_GCM_encrypt_avx1_store_tag_done:
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
         addq	$0xa0, %rsp
         popq	%r15
         popq	%r14
@@ -9225,6 +9314,8 @@ L_AES_GCM_decrypt_avx1_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_avx1_calc_iv_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx1_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm4, %xmm4
@@ -9422,6 +9513,8 @@ L_AES_GCM_decrypt_avx1_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_avx1_calc_aad_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx1_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm6, %xmm6
@@ -10093,6 +10186,10 @@ L_AES_GCM_decrypt_avx1_aesenc_last15_dec_avx_loop:
         cmpl	%edx, %ebx
         jb	L_AES_GCM_decrypt_avx1_aesenc_last15_dec_avx_loop
         vmovdqu	16(%rsp), %xmm4
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
         addq	$32, %rsp
         vpshufb	L_avx1_aes_gcm_bswap_mask(%rip), %xmm4, %xmm4
         vpxor	%xmm4, %xmm6, %xmm6
@@ -10184,6 +10281,8 @@ L_AES_GCM_decrypt_avx1_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_avx1_cmp_tag_loop
         cmpb	$0x00, %bl
         sete	%bl
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_avx1_cmp_tag_done
@@ -10198,6 +10297,18 @@ L_AES_GCM_decrypt_avx1_cmp_tag_16:
 L_AES_GCM_decrypt_avx1_cmp_tag_done:
         movl	%ebx, (%rbp)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
+        vmovq	%xmm0, 160(%rsp)
         addq	$0xa8, %rsp
         popq	%rbp
         popq	%r15
@@ -10395,6 +10506,8 @@ L_AES_GCM_init_avx1_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_init_avx1_calc_iv_loop
         vmovdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx1_aes_gcm_bswap_mask(%rip), %xmm7, %xmm7
         vpxor	%xmm7, %xmm4, %xmm4
@@ -10523,6 +10636,9 @@ L_AES_GCM_init_avx1_iv_done:
         vpaddd	L_avx1_aes_gcm_one(%rip), %xmm4, %xmm4
         vmovdqa	%xmm5, (%r8)
         vmovdqa	%xmm4, (%r9)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovq	%xmm0, 16(%rsp)
         addq	$24, %rsp
         popq	%r13
         popq	%r12
@@ -11746,6 +11862,17 @@ L_AES_GCM_encrypt_update_avx1_last_block_done:
 L_AES_GCM_encrypt_update_avx1_done_enc:
         vmovdqa	%xmm6, (%r9)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
         addq	$0xa0, %rsp
         popq	%r14
         popq	%r12
@@ -11840,6 +11967,8 @@ L_AES_GCM_encrypt_final_avx1_store_tag_16:
         vmovdqu	%xmm0, (%rsi)
 L_AES_GCM_encrypt_final_avx1_store_tag_done:
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r13
         repz retq
@@ -12451,6 +12580,18 @@ L_AES_GCM_decrypt_update_avx1_last_block_done:
 L_AES_GCM_decrypt_update_avx1_done_dec:
         vmovdqa	%xmm6, (%r9)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
+        vmovdqu	%xmm0, 160(%rsp)
         addq	$0xb0, %rsp
         popq	%r14
         popq	%r12
@@ -12548,6 +12689,8 @@ L_AES_GCM_decrypt_final_avx1_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_avx1_cmp_tag_loop
         cmpb	$0x00, %r12b
         sete	%r12b
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_final_avx1_cmp_tag_done
@@ -12562,6 +12705,8 @@ L_AES_GCM_decrypt_final_avx1_cmp_tag_16:
 L_AES_GCM_decrypt_final_avx1_cmp_tag_done:
         movl	%r12d, (%rbp)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r12
         popq	%rbp
@@ -14897,6 +15042,19 @@ L_AES_GCM_encrypt_avx2_store_tag_16:
         vmovdqu	%xmm0, (%r15)
 L_AES_GCM_encrypt_avx2_store_tag_done:
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
+        vmovdqu	%xmm0, 160(%rsp)
+        vmovdqu	%xmm0, 176(%rsp)
         addq	$0xc0, %rsp
         popq	%r14
         popq	%rbx
@@ -16046,6 +16204,19 @@ L_AES_GCM_decrypt_avx2_cmp_tag_16:
 L_AES_GCM_decrypt_avx2_cmp_tag_done:
         movl	%eax, (%rbp)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
+        vmovdqu	%xmm0, 160(%rsp)
+        vmovq	%xmm0, 176(%rsp)
         addq	$0xb8, %rsp
         popq	%rbp
         popq	%r15
@@ -16329,6 +16500,9 @@ L_AES_GCM_init_avx2_iv_done:
         vmovdqu	%xmm5, (%r8)
         vmovdqu	%xmm4, (%r9)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovq	%xmm0, 16(%rsp)
         addq	$24, %rsp
         popq	%r12
         popq	%rbx
@@ -16461,6 +16635,17 @@ L_AES_GCM_encrypt_block_avx2_aesenc_block_last:
         vmovdqu	%xmm0, (%r10)
         vmovdqu	%xmm3, (%r8)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovq	%xmm0, 144(%rsp)
         addq	$0x98, %rsp
         repz retq
 #ifndef __APPLE__
@@ -17375,6 +17560,17 @@ L_AES_GCM_encrypt_update_avx2_done_enc:
         vmovdqu	%xmm6, (%r9)
         vmovdqu	%xmm4, (%r12)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
         addq	$0xa0, %rsp
         popq	%r14
         popq	%r13
@@ -17455,6 +17651,9 @@ L_AES_GCM_encrypt_final_avx2_store_tag_16:
         vmovdqu	%xmm0, (%rsi)
 L_AES_GCM_encrypt_final_avx2_store_tag_done:
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovq	%xmm0, 16(%rsp)
         addq	$24, %rsp
         repz retq
 #ifndef __APPLE__
@@ -17967,6 +18166,18 @@ L_AES_GCM_decrypt_update_avx2_done_dec:
         vmovdqu	%xmm6, (%r9)
         vmovdqu	%xmm4, (%r12)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
+        vmovdqu	%xmm0, 160(%rsp)
         addq	$0xb0, %rsp
         popq	%r14
         popq	%r12
@@ -18060,6 +18271,8 @@ L_AES_GCM_decrypt_final_avx2_cmp_tag_16:
 L_AES_GCM_decrypt_final_avx2_cmp_tag_done:
         movl	%r9d, (%r10)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r12
         repz retq
@@ -18680,6 +18893,8 @@ L_AES_GCM_encrypt_vaes_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_vaes_calc_iv_loop
         vmovdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_vaes_aes_gcm_bswap_mask(%rip), %xmm7, %xmm7
         vpxor	%xmm7, %xmm5, %xmm5
@@ -19396,6 +19611,8 @@ L_AES_GCM_encrypt_vaes_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_vaes_calc_aad_loop
         vmovdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_vaes_aes_gcm_bswap_mask(%rip), %xmm7, %xmm7
         vpxor	%xmm7, %xmm15, %xmm15
@@ -20420,6 +20637,8 @@ L_AES_GCM_encrypt_vaes_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_vaes_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_vaes_aesenc_last15_enc_avx_finish_enc:
         vmovdqu	(%rsp), %xmm5
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_vaes_aes_gcm_bswap_mask(%rip), %xmm5, %xmm5
         vpxor	%xmm5, %xmm15, %xmm15
@@ -20482,6 +20701,26 @@ L_AES_GCM_encrypt_vaes_store_tag_loop:
 L_AES_GCM_encrypt_vaes_store_tag_16:
         vmovdqu	%xmm0, (%r8)
 L_AES_GCM_encrypt_vaes_store_tag_done:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%xmm0, 576(%rsp)
         vzeroupper
         addq	$0x250, %rsp
         popq	%r15
@@ -20688,6 +20927,8 @@ L_AES_GCM_decrypt_vaes_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_vaes_calc_iv_loop
         vmovdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_vaes_aes_gcm_bswap_mask(%rip), %xmm7, %xmm7
         vpxor	%xmm7, %xmm5, %xmm5
@@ -21404,6 +21645,8 @@ L_AES_GCM_decrypt_vaes_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_vaes_calc_aad_loop
         vmovdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_vaes_aes_gcm_bswap_mask(%rip), %xmm7, %xmm7
         vpxor	%xmm7, %xmm15, %xmm15
@@ -22366,6 +22609,10 @@ L_AES_GCM_decrypt_vaes_aesenc_last15_dec_avx_loop:
         cmpl	%edx, %ebx
         jb	L_AES_GCM_decrypt_vaes_aesenc_last15_dec_avx_loop
         vmovdqu	16(%rsp), %xmm5
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
         addq	$32, %rsp
         vpshufb	L_vaes_aes_gcm_bswap_mask(%rip), %xmm5, %xmm5
         vpxor	%xmm5, %xmm15, %xmm15
@@ -22429,6 +22676,8 @@ L_AES_GCM_decrypt_vaes_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_vaes_cmp_tag_loop
         cmpb	$0x00, %bl
         sete	%bl
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_vaes_cmp_tag_done
@@ -22442,6 +22691,27 @@ L_AES_GCM_decrypt_vaes_cmp_tag_16:
         sete	%bl
 L_AES_GCM_decrypt_vaes_cmp_tag_done:
         movl	%ebx, (%rbp)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%xmm0, 576(%rsp)
+        vmovq	%xmm0, 592(%rsp)
         vzeroupper
         addq	$0x258, %rsp
         popq	%rbp
@@ -22640,6 +22910,8 @@ L_AES_GCM_init_vaes_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_init_vaes_calc_iv_loop
         vmovdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_vaes_aes_gcm_bswap_mask(%rip), %xmm7, %xmm7
         vpxor	%xmm7, %xmm4, %xmm4
@@ -22768,6 +23040,9 @@ L_AES_GCM_init_vaes_iv_done:
         vpaddd	L_vaes_aes_gcm_one(%rip), %xmm4, %xmm4
         vmovdqa	%xmm5, (%r8)
         vmovdqa	%xmm4, (%r9)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovq	%xmm0, 16(%rsp)
         addq	$24, %rsp
         popq	%r13
         popq	%r12
@@ -23305,6 +23580,24 @@ L_AES_GCM_aad_update_vaes_tail:
         jb	L_AES_GCM_aad_update_vaes_tail
 L_AES_GCM_aad_update_vaes_done:
         vmovdqa	%xmm15, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovq	%xmm0, 512(%rsp)
         vzeroupper
         addq	$0x208, %rsp
         repz retq
@@ -24380,6 +24673,24 @@ L_AES_GCM_encrypt_update_vaes_last_block_ghash:
 L_AES_GCM_encrypt_update_vaes_last_block_done:
 L_AES_GCM_encrypt_update_vaes_done_enc:
         vmovdqa	%xmm15, (%r9)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%xmm0, 512(%rsp)
         vzeroupper
         addq	$0x210, %rsp
         popq	%rbx
@@ -24463,6 +24774,8 @@ L_AES_GCM_encrypt_final_vaes_store_tag_16:
         vmovdqu	%xmm0, (%rsi)
 L_AES_GCM_encrypt_final_vaes_store_tag_done:
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r13
         repz retq
@@ -25366,6 +25679,24 @@ L_AES_GCM_decrypt_update_vaes_aesenc_gfmul_last:
 L_AES_GCM_decrypt_update_vaes_last_block_done:
 L_AES_GCM_decrypt_update_vaes_done_dec:
         vmovdqa	%xmm15, (%r9)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%xmm0, 512(%rsp)
         vzeroupper
         addq	$0x210, %rsp
         popq	%rbx
@@ -25452,6 +25783,8 @@ L_AES_GCM_decrypt_final_vaes_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_vaes_cmp_tag_loop
         cmpb	$0x00, %r12b
         sete	%r12b
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_final_vaes_cmp_tag_done
@@ -25466,6 +25799,8 @@ L_AES_GCM_decrypt_final_vaes_cmp_tag_16:
 L_AES_GCM_decrypt_final_vaes_cmp_tag_done:
         movl	%r12d, (%rbp)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r12
         popq	%rbp
@@ -26915,6 +27250,8 @@ L_AES_GCM_encrypt_avx512_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_avx512_calc_iv_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx512_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm4, %xmm4
@@ -27530,6 +27867,8 @@ L_AES_GCM_encrypt_avx512_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_encrypt_avx512_calc_aad_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx512_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm6, %xmm6
@@ -29352,6 +29691,8 @@ L_AES_GCM_encrypt_avx512_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_avx512_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_avx512_aesenc_last15_enc_avx_finish_enc:
         vmovdqu	(%rsp), %xmm4
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx512_aes_gcm_bswap_mask(%rip), %xmm4, %xmm4
         vpxor	%xmm4, %xmm6, %xmm6
@@ -29416,6 +29757,25 @@ L_AES_GCM_encrypt_avx512_store_tag_loop:
 L_AES_GCM_encrypt_avx512_store_tag_16:
         vmovdqu	%xmm0, (%r8)
 L_AES_GCM_encrypt_avx512_store_tag_done:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
+        vmovdqu64	%zmm0, 512(%rsp)
+        vmovdqu64	%zmm0, 576(%rsp)
+        vmovdqu64	%zmm0, 640(%rsp)
+        vmovdqu64	%zmm0, 704(%rsp)
+        vmovdqu64	%zmm0, 768(%rsp)
+        vmovdqu64	%zmm0, 832(%rsp)
+        vmovdqu64	%zmm0, 896(%rsp)
+        vmovdqu64	%zmm0, 960(%rsp)
+        vmovdqu64	%zmm0, 1024(%rsp)
+        vmovdqu	%ymm0, 1088(%rsp)
         vzeroupper
         addq	$0x460, %rsp
         popq	%r15
@@ -29622,6 +29982,8 @@ L_AES_GCM_decrypt_avx512_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_avx512_calc_iv_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx512_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm4, %xmm4
@@ -30237,6 +30599,8 @@ L_AES_GCM_decrypt_avx512_calc_aad_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_decrypt_avx512_calc_aad_loop
         vmovdqu	(%rsp), %xmm8
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx512_aes_gcm_bswap_mask(%rip), %xmm8, %xmm8
         vpxor	%xmm8, %xmm6, %xmm6
@@ -31842,6 +32206,10 @@ L_AES_GCM_decrypt_avx512_aesenc_last15_dec_avx_loop:
         cmpl	%edx, %ebx
         jb	L_AES_GCM_decrypt_avx512_aesenc_last15_dec_avx_loop
         vmovdqu	16(%rsp), %xmm4
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
         addq	$32, %rsp
         vpshufb	L_avx512_aes_gcm_bswap_mask(%rip), %xmm4, %xmm4
         vpxor	%xmm4, %xmm6, %xmm6
@@ -31907,6 +32275,8 @@ L_AES_GCM_decrypt_avx512_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_avx512_cmp_tag_loop
         cmpb	$0x00, %bl
         sete	%bl
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_avx512_cmp_tag_done
@@ -31920,6 +32290,26 @@ L_AES_GCM_decrypt_avx512_cmp_tag_16:
         sete	%bl
 L_AES_GCM_decrypt_avx512_cmp_tag_done:
         movl	%ebx, (%rbp)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
+        vmovdqu64	%zmm0, 512(%rsp)
+        vmovdqu64	%zmm0, 576(%rsp)
+        vmovdqu64	%zmm0, 640(%rsp)
+        vmovdqu64	%zmm0, 704(%rsp)
+        vmovdqu64	%zmm0, 768(%rsp)
+        vmovdqu64	%zmm0, 832(%rsp)
+        vmovdqu64	%zmm0, 896(%rsp)
+        vmovdqu64	%zmm0, 960(%rsp)
+        vmovdqu64	%zmm0, 1024(%rsp)
+        vmovdqu	%ymm0, 1088(%rsp)
+        vmovq	%xmm0, 1120(%rsp)
         vzeroupper
         addq	$0x468, %rsp
         popq	%rbp
@@ -32118,6 +32508,8 @@ L_AES_GCM_init_avx512_calc_iv_loop:
         cmpl	%edx, %ecx
         jb	L_AES_GCM_init_avx512_calc_iv_loop
         vmovdqu	(%rsp), %xmm7
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         vpshufb	L_avx512_aes_gcm_bswap_mask(%rip), %xmm7, %xmm7
         vpxor	%xmm7, %xmm4, %xmm4
@@ -32246,6 +32638,9 @@ L_AES_GCM_init_avx512_iv_done:
         vpaddd	L_avx512_aes_gcm_one(%rip), %xmm4, %xmm4
         vmovdqa	%xmm5, (%r8)
         vmovdqa	%xmm4, (%r9)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovq	%xmm0, 16(%rsp)
         addq	$24, %rsp
         popq	%r13
         popq	%r12
@@ -32682,6 +33077,12 @@ L_AES_GCM_aad_update_avx512_tail:
         jb	L_AES_GCM_aad_update_avx512_tail
 L_AES_GCM_aad_update_avx512_done:
         vmovdqa	%xmm6, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovq	%xmm0, 256(%rsp)
         vzeroupper
         addq	$0x108, %rsp
         repz retq
@@ -34554,6 +34955,25 @@ L_AES_GCM_encrypt_update_avx512_last_block_ghash:
 L_AES_GCM_encrypt_update_avx512_last_block_done:
 L_AES_GCM_encrypt_update_avx512_done_enc:
         vmovdqa	%xmm6, (%r9)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
+        vmovdqu64	%zmm0, 512(%rsp)
+        vmovdqu64	%zmm0, 576(%rsp)
+        vmovdqu64	%zmm0, 640(%rsp)
+        vmovdqu64	%zmm0, 704(%rsp)
+        vmovdqu64	%zmm0, 768(%rsp)
+        vmovdqu64	%zmm0, 832(%rsp)
+        vmovdqu64	%zmm0, 896(%rsp)
+        vmovdqu64	%zmm0, 960(%rsp)
+        vmovdqu	%xmm0, 1024(%rsp)
+        vmovq	%xmm0, 1040(%rsp)
         vzeroupper
         addq	$0x418, %rsp
         popq	%rbp
@@ -34639,6 +35059,8 @@ L_AES_GCM_encrypt_final_avx512_store_tag_16:
         vmovdqu	%xmm0, (%rsi)
 L_AES_GCM_encrypt_final_avx512_store_tag_done:
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r13
         repz retq
@@ -36185,6 +36607,24 @@ L_AES_GCM_decrypt_update_avx512_aesenc_gfmul_last:
 L_AES_GCM_decrypt_update_avx512_last_block_done:
 L_AES_GCM_decrypt_update_avx512_done_dec:
         vmovdqa	%xmm6, (%r9)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
+        vmovdqu64	%zmm0, 512(%rsp)
+        vmovdqu64	%zmm0, 576(%rsp)
+        vmovdqu64	%zmm0, 640(%rsp)
+        vmovdqu64	%zmm0, 704(%rsp)
+        vmovdqu64	%zmm0, 768(%rsp)
+        vmovdqu64	%zmm0, 832(%rsp)
+        vmovdqu64	%zmm0, 896(%rsp)
+        vmovdqu64	%zmm0, 960(%rsp)
+        vmovdqu	%xmm0, 1024(%rsp)
         vzeroupper
         addq	$0x410, %rsp
         popq	%rbx
@@ -36272,6 +36712,8 @@ L_AES_GCM_decrypt_final_avx512_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_avx512_cmp_tag_loop
         cmpb	$0x00, %r12b
         sete	%r12b
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         xorq	%rcx, %rcx
         jmp	L_AES_GCM_decrypt_final_avx512_cmp_tag_done
@@ -36286,6 +36728,8 @@ L_AES_GCM_decrypt_final_avx512_cmp_tag_16:
 L_AES_GCM_decrypt_final_avx512_cmp_tag_done:
         movl	%r12d, (%rbp)
         vzeroupper
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r12
         popq	%rbp

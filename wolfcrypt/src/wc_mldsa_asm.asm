@@ -1013,13 +1013,18 @@ wc_mldsa_poly_red_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+928], ymm5
         vmovdqu	YMMWORD PTR [rcx+960], ymm6
         vmovdqu	YMMWORD PTR [rcx+992], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         ret
 wc_mldsa_poly_red_avx2 ENDP
@@ -3204,7 +3209,6 @@ wc_mldsa_ntt_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+928], ymm5
         vmovdqu	YMMWORD PTR [rcx+960], ymm6
         vmovdqu	YMMWORD PTR [rcx+992], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -3215,6 +3219,14 @@ wc_mldsa_ntt_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_avx2 ENDP
@@ -5303,7 +5315,6 @@ wc_mldsa_ntt_small_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+928], ymm5
         vmovdqu	YMMWORD PTR [rcx+960], ymm6
         vmovdqu	YMMWORD PTR [rcx+992], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -5314,6 +5325,14 @@ wc_mldsa_ntt_small_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_small_avx2 ENDP
@@ -7562,7 +7581,6 @@ wc_mldsa_ntt_full_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+928], ymm5
         vmovdqu	YMMWORD PTR [rcx+960], ymm6
         vmovdqu	YMMWORD PTR [rcx+992], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -7573,6 +7591,14 @@ wc_mldsa_ntt_full_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_full_avx2 ENDP
@@ -9725,7 +9751,6 @@ wc_mldsa_ntt_small_full_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+928], ymm5
         vmovdqu	YMMWORD PTR [rcx+960], ymm6
         vmovdqu	YMMWORD PTR [rcx+992], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -9736,6 +9761,14 @@ wc_mldsa_ntt_small_full_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_small_full_avx2 ENDP
@@ -11922,7 +11955,6 @@ wc_mldsa_invntt_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+640], ymm5
         vmovdqu	YMMWORD PTR [rcx+768], ymm6
         vmovdqu	YMMWORD PTR [rcx+896], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -11933,6 +11965,14 @@ wc_mldsa_invntt_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_invntt_avx2 ENDP
@@ -14215,7 +14255,6 @@ wc_mldsa_invntt_full_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+640], ymm5
         vmovdqu	YMMWORD PTR [rcx+768], ymm6
         vmovdqu	YMMWORD PTR [rcx+896], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -14226,6 +14265,14 @@ wc_mldsa_invntt_full_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_invntt_full_avx2 ENDP
@@ -14752,11 +14799,15 @@ wc_mldsa_mul_avx2 PROC
         vpor	ymm2, ymm2, ymm3
         vmovdqu	YMMWORD PTR [rcx+960], ymm0
         vmovdqu	YMMWORD PTR [rcx+992], ymm2
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovq	QWORD PTR [rsp+64], xmm0
+        vzeroupper
         add	rsp, 72
         ret
 wc_mldsa_mul_avx2 ENDP
@@ -16087,7 +16138,6 @@ wc_mldsa_mul_vec_4_avx2 PROC
         vpsrlq	ymm0, ymm0, 32
         vpor	ymm0, ymm0, ymm1
         vmovdqu	YMMWORD PTR [rcx+992], ymm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -16096,6 +16146,13 @@ wc_mldsa_mul_vec_4_avx2 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_mul_vec_4_avx2 ENDP
@@ -17682,7 +17739,6 @@ wc_mldsa_mul_vec_5_avx2 PROC
         vpsrlq	ymm0, ymm0, 32
         vpor	ymm0, ymm0, ymm1
         vmovdqu	YMMWORD PTR [rcx+992], ymm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -17691,6 +17747,13 @@ wc_mldsa_mul_vec_5_avx2 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_mul_vec_5_avx2 ENDP
@@ -19789,7 +19852,6 @@ wc_mldsa_mul_vec_7_avx2 PROC
         vpsrlq	ymm0, ymm0, 32
         vpor	ymm0, ymm0, ymm1
         vmovdqu	YMMWORD PTR [rcx+992], ymm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -19798,6 +19860,13 @@ wc_mldsa_mul_vec_7_avx2 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_mul_vec_7_avx2 ENDP
@@ -20870,12 +20939,16 @@ L_mldsa_rej_uniform_0_avx2_rej_large_1:
         cmp	r8d, 0
         jg	L_mldsa_rej_uniform_n_avx2_start_64
 L_mldsa_rej_uniform_n_avx2_done_64:
-        vzeroupper
         sub	eax, r8d
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovq	QWORD PTR [rsp+64], xmm0
+        vzeroupper
         add	rsp, 72
         pop	rdi
         pop	r15
@@ -21821,11 +21894,14 @@ L_mldsa_extract_coeffs_eta2_start_byte:
         jmp	L_mldsa_extract_coeffs_eta2_start_byte
 L_mldsa_extract_coeffs_eta2_done:
         mov	DWORD PTR [r9], r10d
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
         vmovdqu	xmm9, OWORD PTR [rsp+48]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vzeroupper
         add	rsp, 64
         pop	r15
         pop	r14
@@ -22390,10 +22466,13 @@ L_mldsa_extract_coeffs_eta4_start_byte:
         jmp	L_mldsa_extract_coeffs_eta4_start_byte
 L_mldsa_extract_coeffs_eta4_done:
         mov	DWORD PTR [r9], r10d
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vzeroupper
         add	rsp, 48
         pop	r15
         pop	r14
@@ -22507,7 +22586,6 @@ wc_mldsa_redistribute_21_rand_avx2 PROC
         vmovdqu	YMMWORD PTR [rax+96], ymm3
         vmovdqu	YMMWORD PTR [rax+128], ymm7
         mov	QWORD PTR [rax+160], r13
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -22518,6 +22596,14 @@ wc_mldsa_redistribute_21_rand_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	r13
         pop	r12
@@ -22608,13 +22694,18 @@ wc_mldsa_redistribute_17_rand_avx2 PROC
         vmovdqu	YMMWORD PTR [rax+64], ymm3
         vmovdqu	YMMWORD PTR [rax+96], ymm7
         mov	QWORD PTR [rax+128], r13
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         pop	r13
         pop	r12
@@ -22933,13 +23024,18 @@ L_mldsa_encode_eta_2_avx2_loop:
         add	rcx, 1024
         dec	dl
         jnz	L_mldsa_encode_eta_2_avx2_loop
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         ret
 wc_mldsa_vec_encode_eta_2_avx2 ENDP
@@ -23134,11 +23230,15 @@ L_mldsa_encode_eta_4_avx2_loop:
         add	r8, 128
         dec	dl
         jnz	L_mldsa_encode_eta_4_avx2_loop
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovq	QWORD PTR [rsp+64], xmm0
+        vzeroupper
         add	rsp, 72
         ret
 wc_mldsa_vec_encode_eta_4_avx2 ENDP
@@ -23457,7 +23557,6 @@ wc_mldsa_decode_eta_2_avx2 PROC
         vpand	ymm3, ymm3, ymm14
         vpsubd	ymm3, ymm12, ymm3
         vmovdqu	YMMWORD PTR [rdx+992], ymm3
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -23467,6 +23566,14 @@ wc_mldsa_decode_eta_2_avx2 PROC
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovq	QWORD PTR [rsp+144], xmm0
+        vzeroupper
         add	rsp, 152
         ret
 wc_mldsa_decode_eta_2_avx2 ENDP
@@ -23725,12 +23832,17 @@ wc_mldsa_decode_eta_4_avx2 PROC
         vmovdqu	YMMWORD PTR [rdx+928], ymm5
         vmovdqu	YMMWORD PTR [rdx+960], ymm6
         vmovdqu	YMMWORD PTR [rdx+992], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
+        vzeroupper
         add	rsp, 88
         ret
 wc_mldsa_decode_eta_4_avx2 ENDP
@@ -24041,10 +24153,14 @@ wc_mldsa_encode_w1_88_avx2 PROC
         vmovq	QWORD PTR [rdx], xmm0
         vpextrd	DWORD PTR [rdx+8], xmm0, 2
         add	rdx, 12
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovq	QWORD PTR [rsp+48], xmm0
+        vzeroupper
         add	rsp, 56
         ret
 wc_mldsa_encode_w1_88_avx2 ENDP
@@ -24195,10 +24311,14 @@ wc_mldsa_encode_w1_32_avx2 PROC
         vpackuswb	ymm0, ymm0, ymm1
         vpermq	ymm0, ymm0, 216
         vmovdqu	YMMWORD PTR [rdx+96], ymm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovq	QWORD PTR [rsp+48], xmm0
+        vzeroupper
         add	rsp, 56
         ret
 wc_mldsa_encode_w1_32_avx2 ENDP
@@ -24989,7 +25109,6 @@ L_mldsa_encode_t0_t1_avx2_loop:
         add	rcx, 1024
         dec	dl
         jnz	L_mldsa_encode_t0_t1_avx2_loop
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -24998,6 +25117,13 @@ L_mldsa_encode_t0_t1_avx2_loop:
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_vec_encode_t0_t1_avx2 ENDP
@@ -25358,7 +25484,6 @@ wc_mldsa_decode_t0_avx2 PROC
         vpand	ymm4, ymm4, ymm14
         vpsubd	ymm4, ymm15, ymm4
         vmovdqu	YMMWORD PTR [rdx+992], ymm4
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -25369,6 +25494,14 @@ wc_mldsa_decode_t0_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decode_t0_avx2 ENDP
@@ -25674,12 +25807,17 @@ wc_mldsa_decode_t1_avx2 PROC
         vpand	ymm4, ymm4, ymm10
         vpslld	ymm4, ymm4, 13
         vmovdqu	YMMWORD PTR [rdx+992], ymm4
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
+        vzeroupper
         add	rsp, 88
         ret
 wc_mldsa_decode_t1_avx2 ENDP
@@ -26010,7 +26148,6 @@ wc_mldsa_decode_gamma1_17_avx2 PROC
         vpand	ymm6, ymm6, ymm12
         vpsubd	ymm6, ymm13, ymm6
         vmovdqu	YMMWORD PTR [rdx+992], ymm6
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -26019,6 +26156,13 @@ wc_mldsa_decode_gamma1_17_avx2 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_decode_gamma1_17_avx2 ENDP
@@ -26330,12 +26474,17 @@ wc_mldsa_decode_gamma1_19_avx2 PROC
         vpand	ymm5, ymm5, ymm9
         vpsubd	ymm5, ymm10, ymm5
         vmovdqu	YMMWORD PTR [rdx+992], ymm5
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
+        vzeroupper
         add	rsp, 88
         ret
 wc_mldsa_decode_gamma1_19_avx2 ENDP
@@ -26766,13 +26915,18 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         movq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         ret
 wc_mldsa_encode_gamma1_17_avx2 ENDP
@@ -27203,13 +27357,18 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         movq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         ret
 wc_mldsa_encode_gamma1_19_avx2 ENDP
@@ -29435,7 +29594,6 @@ wc_mldsa_decompose_q88_avx2 PROC
         vmovdqu	YMMWORD PTR [r8+4000], ymm9
         vmovdqu	YMMWORD PTR [r8+4032], ymm10
         vmovdqu	YMMWORD PTR [r8+4064], ymm11
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -29446,6 +29604,14 @@ wc_mldsa_decompose_q88_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decompose_q88_avx2 ENDP
@@ -29977,7 +30143,6 @@ L_mldsa_decompose_q32_avx2_start_256:
         add	r9, 1024
         sub	rdx, 1
         jne	L_mldsa_decompose_q32_avx2_start_256
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -29988,6 +30153,14 @@ L_mldsa_decompose_q32_avx2_start_256:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decompose_q32_avx2 ENDP
@@ -35568,7 +35741,6 @@ L_mldsa_use_hint_88_avx2_hints_done_3_15:
         vpaddd	ymm5, ymm5, ymm1
         vmovdqu	YMMWORD PTR [rdx+4032], ymm4
         vmovdqu	YMMWORD PTR [rdx+4064], ymm5
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -35578,6 +35750,14 @@ L_mldsa_use_hint_88_avx2_hints_done_3_15:
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovq	QWORD PTR [rsp+144], xmm0
+        vzeroupper
         add	rsp, 152
         pop	r13
         pop	r12
@@ -36845,7 +37025,6 @@ L_mldsa_use_hint_32_avx2_hints_done__15:
         add	rdx, 1024
         sub	rax, 1
         jne	L_mldsa_use_hint_32_avx2_start_256
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -36855,6 +37034,14 @@ L_mldsa_use_hint_32_avx2_hints_done__15:
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovq	QWORD PTR [rsp+144], xmm0
+        vzeroupper
         add	rsp, 152
         pop	r15
         pop	r14
@@ -37045,10 +37232,14 @@ L_mldsa_vec_check_low_vx2_start_256:
         cmp	eax, 0
         sete	al
         movzx	eax, al
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovq	QWORD PTR [rsp+48], xmm0
+        vzeroupper
         add	rsp, 56
         ret
 wc_mldsa_vec_check_low_avx2 ENDP
@@ -37204,6 +37395,14 @@ wc_mldsa_poly_add_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_poly_add_avx2 ENDP
@@ -37359,6 +37558,14 @@ wc_mldsa_poly_sub_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_poly_sub_avx2 ENDP
@@ -37536,6 +37743,11 @@ wc_mldsa_poly_make_pos_avx2 PROC
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovq	QWORD PTR [rsp+64], xmm0
+        vzeroupper
         add	rsp, 72
         ret
 wc_mldsa_poly_make_pos_avx2 ENDP
@@ -38610,7 +38822,6 @@ wc_mldsa_ntt16_avx2 PROC
         vmovdqu	YMMWORD PTR [rcx+416], ymm5
         vmovdqu	YMMWORD PTR [rcx+448], ymm6
         vmovdqu	YMMWORD PTR [rcx+480], ymm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -38621,6 +38832,14 @@ wc_mldsa_ntt16_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt16_avx2 ENDP
@@ -39942,7 +40161,6 @@ wc_mldsa_mul_invntt16_avx2 PROC
         vpmovsxwd	ymm1, xmm1
         vmovdqu	YMMWORD PTR [rcx], ymm0
         vmovdqu	YMMWORD PTR [rcx+32], ymm1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -39953,6 +40171,14 @@ wc_mldsa_mul_invntt16_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_mul_invntt16_avx2 ENDP
@@ -40462,8 +40688,10 @@ L_mldsa_extract_coeffs_eta2_avx512_start_byte:
         jmp	L_mldsa_extract_coeffs_eta2_avx512_start_byte
 L_mldsa_extract_coeffs_eta2_avx512_done:
         mov	DWORD PTR [r9], r10d
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vzeroupper
         add	rsp, 16
         pop	r13
         pop	r12
@@ -40762,8 +40990,10 @@ L_mldsa_extract_coeffs_eta4_avx512_start_byte:
         jmp	L_mldsa_extract_coeffs_eta4_avx512_start_byte
 L_mldsa_extract_coeffs_eta4_avx512_done:
         mov	DWORD PTR [r9], r10d
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vzeroupper
         add	rsp, 16
         pop	r13
         pop	r12
@@ -41159,8 +41389,10 @@ wc_mldsa_make_hint_88_avx512 PROC
 L_mldsa_make_hint_88_avx512_too_many:
         mov	eax, -1
 L_mldsa_make_hint_88_avx512_done:
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vzeroupper
         add	rsp, 16
         pop	rbx
         ret
@@ -41554,8 +41786,10 @@ wc_mldsa_make_hint_32_avx512 PROC
 L_mldsa_make_hint_32_avx512_too_many:
         mov	eax, -1
 L_mldsa_make_hint_32_avx512_done:
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vzeroupper
         add	rsp, 16
         pop	rbx
         ret
@@ -44604,10 +44838,13 @@ L_mldsa_use_hint_88_avx512_hints_done_3_15:
         vpandd	zmm0, zmm0, zmm7
         vpaddd	zmm2, zmm2, zmm0
         vmovdqu64	[rdx+4032], zmm2
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vzeroupper
         add	rsp, 48
         pop	r14
         pop	r13
@@ -45311,10 +45548,13 @@ L_mldsa_use_hint_32_avx512_hints_done_15:
         add	rdx, 1024
         sub	rax, 1
         jne	L_mldsa_use_hint_32_avx512_start_256
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vzeroupper
         add	rsp, 48
         pop	rdi
         pop	r15
@@ -45518,7 +45758,6 @@ wc_mldsa_redistribute_21_rand_x8_avx512 PROC
         mov	QWORD PTR [r13+160], rdi
         mov	rdi, QWORD PTR [rcx+1336]
         mov	QWORD PTR [r14+160], rdi
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -45529,6 +45768,11 @@ wc_mldsa_redistribute_21_rand_x8_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	rdi
         pop	r15
@@ -45668,7 +45912,6 @@ wc_mldsa_redistribute_17_rand_x8_avx512 PROC
         mov	QWORD PTR [r13+128], rdi
         mov	rdi, QWORD PTR [rcx+1080]
         mov	QWORD PTR [r14+128], rdi
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -45679,6 +45922,11 @@ wc_mldsa_redistribute_17_rand_x8_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	rdi
         pop	r15
@@ -46083,7 +46331,6 @@ wc_mldsa_decode_gamma1_17_x2_avx512 PROC
         vpsubd	zmm6, zmm13, zmm6
         vmovdqu64	YMMWORD PTR [r8+992], ymm6
         vextracti64x4	YMMWORD PTR [r9+992], zmm6, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -46094,6 +46341,12 @@ wc_mldsa_decode_gamma1_17_x2_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decode_gamma1_17_x2_avx512 ENDP
@@ -46476,7 +46729,6 @@ wc_mldsa_decode_gamma1_19_x2_avx512 PROC
         vpsubd	zmm5, zmm10, zmm5
         vmovdqu64	YMMWORD PTR [r8+992], ymm5
         vextracti64x4	YMMWORD PTR [r9+992], zmm5, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -46484,6 +46736,12 @@ wc_mldsa_decode_gamma1_19_x2_avx512 PROC
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovq	QWORD PTR [rsp+112], xmm0
+        vzeroupper
         add	rsp, 120
         ret
 wc_mldsa_decode_gamma1_19_x2_avx512 ENDP
@@ -46913,7 +47171,6 @@ wc_mldsa_decode_t0_x2_avx512 PROC
         vpsubd	zmm4, zmm15, zmm4
         vmovdqu64	YMMWORD PTR [r8+992], ymm4
         vextracti64x4	YMMWORD PTR [r9+992], zmm4, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -46924,6 +47181,12 @@ wc_mldsa_decode_t0_x2_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decode_t0_x2_avx512 ENDP
@@ -47289,7 +47552,6 @@ wc_mldsa_decode_t1_x2_avx512 PROC
         vpslld	zmm4, zmm4, 13
         vmovdqu64	YMMWORD PTR [r8+992], ymm4
         vextracti64x4	YMMWORD PTR [r9+992], zmm4, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -47297,6 +47559,12 @@ wc_mldsa_decode_t1_x2_avx512 PROC
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovq	QWORD PTR [rsp+112], xmm0
+        vzeroupper
         add	rsp, 120
         ret
 wc_mldsa_decode_t1_x2_avx512 ENDP
@@ -47655,7 +47923,6 @@ wc_mldsa_decode_eta_2_x2_avx512 PROC
         vpsubd	zmm3, zmm12, zmm3
         vmovdqu64	YMMWORD PTR [r8+992], ymm3
         vextracti64x4	YMMWORD PTR [r9+992], zmm3, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -47666,6 +47933,12 @@ wc_mldsa_decode_eta_2_x2_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decode_eta_2_x2_avx512 ENDP
@@ -47925,12 +48198,16 @@ wc_mldsa_decode_eta_4_x2_avx512 PROC
         vextracti64x4	YMMWORD PTR [r9+960], zmm6, 1
         vmovdqu64	YMMWORD PTR [r8+992], ymm7
         vextracti64x4	YMMWORD PTR [r9+992], zmm7, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
+        vzeroupper
         add	rsp, 88
         ret
 wc_mldsa_decode_eta_4_x2_avx512 ENDP
@@ -48184,12 +48461,16 @@ wc_mldsa_encode_gamma1_17_avx512 PROC
         vpord	zmm1, zmm1, zmm2
         vpord	zmm1, zmm1, zmm3
         vmovdqu32	[rdx+540]{k1}, zmm1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
+        vzeroupper
         add	rsp, 88
         ret
 wc_mldsa_encode_gamma1_17_avx512 ENDP
@@ -48443,12 +48724,16 @@ wc_mldsa_encode_gamma1_19_avx512 PROC
         vpord	zmm1, zmm1, zmm2
         vpord	zmm1, zmm1, zmm3
         vmovdqu32	[rdx+600]{k1}, zmm1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
+        vzeroupper
         add	rsp, 88
         ret
 wc_mldsa_encode_gamma1_19_avx512 ENDP
@@ -48854,10 +49139,14 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovq	QWORD PTR [rsp+48], xmm0
+        vzeroupper
         add	rsp, 56
         ret
 wc_mldsa_encode_w1_88_x2_avx512 ENDP
@@ -49297,13 +49586,17 @@ wc_mldsa_encode_eta_2_x2_avx512 PROC
         vpextrd	DWORD PTR [r9+8], xmm4, 2
         add	r8, 12
         add	r9, 12
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         ret
 wc_mldsa_encode_eta_2_x2_avx512 ENDP
@@ -50414,7 +50707,6 @@ wc_mldsa_encode_t0_t1_x2_avx512 PROC
         vpextrw	WORD PTR [r10+8], xmm1, 4
         add	rax, 10
         add	r10, 10
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -50423,6 +50715,11 @@ wc_mldsa_encode_t0_t1_x2_avx512 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_encode_t0_t1_x2_avx512 ENDP
@@ -52369,7 +52666,6 @@ wc_mldsa_ntt_1p_avx512 PROC
         vmovdqu64	[rcx+832], zmm13
         vmovdqu64	[rcx+896], zmm14
         vmovdqu64	[rcx+960], zmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -52380,6 +52676,12 @@ wc_mldsa_ntt_1p_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_1p_avx512 ENDP
@@ -53486,7 +53788,6 @@ wc_mldsa_ntt_small_1p_avx512 PROC
         vmovdqu64	[rcx+832], zmm13
         vmovdqu64	[rcx+896], zmm14
         vmovdqu64	[rcx+960], zmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -53497,6 +53798,12 @@ wc_mldsa_ntt_small_1p_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_small_1p_avx512 ENDP
@@ -54685,7 +54992,6 @@ wc_mldsa_ntt_full_1p_avx512 PROC
         vmovdqu64	[rcx+832], zmm13
         vmovdqu64	[rcx+896], zmm14
         vmovdqu64	[rcx+960], zmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -54696,6 +55002,12 @@ wc_mldsa_ntt_full_1p_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_full_1p_avx512 ENDP
@@ -55836,7 +56148,6 @@ wc_mldsa_ntt_small_full_1p_avx512 PROC
         vmovdqu64	[rcx+832], zmm13
         vmovdqu64	[rcx+896], zmm14
         vmovdqu64	[rcx+960], zmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -55847,6 +56158,12 @@ wc_mldsa_ntt_small_full_1p_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt_small_full_1p_avx512 ENDP
@@ -57091,7 +57408,6 @@ wc_mldsa_invntt_1p_avx512 PROC
         vmovdqu64	[rcx+832], zmm13
         vmovdqu64	[rcx+896], zmm14
         vmovdqu64	[rcx+960], zmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -57102,6 +57418,12 @@ wc_mldsa_invntt_1p_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_invntt_1p_avx512 ENDP
@@ -58450,7 +58772,6 @@ wc_mldsa_invntt_full_1p_avx512 PROC
         vmovdqu64	[rcx+832], zmm13
         vmovdqu64	[rcx+896], zmm14
         vmovdqu64	[rcx+960], zmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -58461,6 +58782,12 @@ wc_mldsa_invntt_full_1p_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_invntt_full_1p_avx512 ENDP
@@ -58576,13 +58903,17 @@ wc_mldsa_poly_red_avx512 PROC
         vmovdqu64	[rcx+832], zmm5
         vmovdqu64	[rcx+896], zmm6
         vmovdqu64	[rcx+960], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         ret
 wc_mldsa_poly_red_avx512 ENDP
@@ -58856,11 +59187,14 @@ wc_mldsa_mul_avx512 PROC
         vpord	zmm2, zmm2, zmm3
         vmovdqu64	[rcx+896], zmm0
         vmovdqu64	[rcx+960], zmm2
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovq	QWORD PTR [rsp+64], xmm0
+        vzeroupper
         add	rsp, 72
         ret
 wc_mldsa_mul_avx512 ENDP
@@ -59538,7 +59872,6 @@ wc_mldsa_mul_vec_4_avx512 PROC
         vpsrlq	zmm0, zmm0, 32
         vpord	zmm0, zmm0, zmm1
         vmovdqu64	[rcx+960], zmm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -59547,6 +59880,11 @@ wc_mldsa_mul_vec_4_avx512 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_mul_vec_4_avx512 ENDP
@@ -60352,7 +60690,6 @@ wc_mldsa_mul_vec_5_avx512 PROC
         vpsrlq	zmm0, zmm0, 32
         vpord	zmm0, zmm0, zmm1
         vmovdqu64	[rcx+960], zmm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -60361,6 +60698,11 @@ wc_mldsa_mul_vec_5_avx512 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_mul_vec_5_avx512 ENDP
@@ -61422,7 +61764,6 @@ wc_mldsa_mul_vec_7_avx512 PROC
         vpsrlq	zmm0, zmm0, 32
         vpord	zmm0, zmm0, zmm1
         vmovdqu64	[rcx+960], zmm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -61431,6 +61772,11 @@ wc_mldsa_mul_vec_7_avx512 PROC
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
         vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovq	QWORD PTR [rsp+128], xmm0
+        vzeroupper
         add	rsp, 136
         ret
 wc_mldsa_mul_vec_7_avx512 ENDP
@@ -62555,7 +62901,6 @@ wc_mldsa_decompose_q88_avx512 PROC
         vmovdqu64	[r8+3904], zmm9
         vmovdqu64	[r8+3968], zmm10
         vmovdqu64	[r8+4032], zmm11
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -62566,6 +62911,12 @@ wc_mldsa_decompose_q88_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decompose_q88_avx512 ENDP
@@ -62841,7 +63192,6 @@ L_mldsa_decompose_q32_avx512_start_256:
         add	r9, 1024
         sub	rdx, 1
         jne	L_mldsa_decompose_q32_avx512_start_256
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -62852,6 +63202,12 @@ L_mldsa_decompose_q32_avx512_start_256:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_decompose_q32_avx512 ENDP
@@ -63034,7 +63390,6 @@ wc_mldsa_poly_add_avx512 PROC
         vmovdqu64	[rcx+832], zmm5
         vmovdqu64	[rcx+896], zmm6
         vmovdqu64	[rcx+960], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -63045,6 +63400,12 @@ wc_mldsa_poly_add_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_poly_add_avx512 ENDP
@@ -63126,7 +63487,6 @@ wc_mldsa_poly_sub_avx512 PROC
         vmovdqu64	[rcx+832], zmm5
         vmovdqu64	[rcx+896], zmm6
         vmovdqu64	[rcx+960], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -63137,6 +63497,12 @@ wc_mldsa_poly_sub_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_poly_sub_avx512 ENDP
@@ -63237,7 +63603,6 @@ wc_mldsa_poly_make_pos_avx512 PROC
         vmovdqu64	[rcx+832], zmm5
         vmovdqu64	[rcx+896], zmm6
         vmovdqu64	[rcx+960], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -63248,6 +63613,12 @@ wc_mldsa_poly_make_pos_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_poly_make_pos_avx512 ENDP
@@ -64322,7 +64693,6 @@ wc_mldsa_ntt16_avx512 PROC
         vextracti64x4	YMMWORD PTR [rcx+448], zmm25, 1
         vmovdqu64	YMMWORD PTR [rcx+480], ymm26
         vextracti64x4	YMMWORD PTR [rcx+480], zmm26, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -64333,6 +64703,12 @@ wc_mldsa_ntt16_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt16_avx512 ENDP
@@ -65063,7 +65439,6 @@ wc_mldsa_ntt16_x2_avx512 PROC
         vextracti64x4	YMMWORD PTR [r8+448], zmm25, 1
         vmovdqu64	YMMWORD PTR [rcx+480], ymm26
         vextracti64x4	YMMWORD PTR [r8+480], zmm26, 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -65074,6 +65449,12 @@ wc_mldsa_ntt16_x2_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_ntt16_x2_avx512 ENDP
@@ -66196,7 +66577,6 @@ wc_mldsa_mul_invntt16_avx512 PROC
         vpmovsxwd	zmm1, ymm1
         vmovdqu64	[rcx], zmm0
         vmovdqu64	[rcx+64], zmm1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -66207,6 +66587,12 @@ wc_mldsa_mul_invntt16_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_mul_invntt16_avx512 ENDP
@@ -67619,7 +68005,6 @@ wc_mldsa_mul_invntt16_x2_avx512 PROC
         vpmovsxwd	zmm1, ymm1
         vmovdqu64	[rdx], zmm0
         vmovdqu64	[rdx+64], zmm1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -67630,6 +68015,12 @@ wc_mldsa_mul_invntt16_x2_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 wc_mldsa_mul_invntt16_x2_avx512 ENDP
@@ -68148,13 +68539,17 @@ wc_mldsa_encode_t0_t1_avx512_vbmi PROC
         vpermb	zmm3, zmm11, zmm2
         vpord	zmm0, zmm0, zmm3
         vmovdqu8	[r8+300]{k2}, zmm0
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovq	QWORD PTR [rsp+96], xmm0
+        vzeroupper
         add	rsp, 104
         ret
 wc_mldsa_encode_t0_t1_avx512_vbmi ENDP
