@@ -1976,9 +1976,9 @@ static int test_async_tls_read_pending_write(method_provider method_c,
     return EXPECT_RESULT();
 }
 
-/* A read's decrypt done but not yet taken leaves its event to the next record
- * built: a write that submits its own encrypt then is suspended, so a longer
- * retry resumes it, not builds again over it. */
+/* A read's decrypt done but not yet taken holds the event: a write then
+ * builds nothing and is not suspended, so a longer retry after the read is
+ * sent whole and once. */
 static int test_async_tls_read_done_write(method_provider method_c,
     method_provider method_s, const char* ciphers)
 {
@@ -2014,9 +2014,11 @@ static int test_async_tls_read_done_write(method_provider method_c,
         ExpectIntEQ(wolfSSL_get_error(p.ssl_c,
             WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
             WC_NO_ERR_TRACE(WC_PENDING_E));
-        ExpectIntEQ(p.hsm.submits, submits + 1);
+        ExpectIntEQ(p.hsm.submits, submits);
         if (p.ssl_c != NULL)
-            ExpectIntNE(AsyncRecordSuspended(p.ssl_c), 0);
+            ExpectIntEQ(AsyncRecordSuspended(p.ssl_c), 0);
+        ExpectIntEQ(wolfSSL_read(p.ssl_c, buf, (int)sizeof(buf)), 300);
+        ExpectBufEQ(buf, msg, 300);
         ExpectIntEQ(test_async_write_all(p.ssl_c, msg, (int)sizeof(msg)),
             (int)sizeof(msg));
 
@@ -2188,6 +2190,10 @@ int test_wc_CryptoCb_AsyncPollTlsSuspendedRecord(void)
 #endif
     ExpectIntNE(test_async_tls_read_done_write(wolfTLSv1_3_client_method,
         wolfTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntNE(test_async_tls_read_done_write(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, TEST_ASYNC_TLS12_GCM), TEST_FAIL);
+#endif
 #ifdef OPENSSL_EXTRA
     ExpectIntNE(test_async_tls_resume_lower_frag(wolfTLSv1_3_client_method,
         wolfTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
