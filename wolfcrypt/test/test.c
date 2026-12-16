@@ -25804,6 +25804,24 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
         65520U, 65535U, 65536U, 65552U, 65553U,
         262144U, 262160U, 262161U
     };
+    /* Independent known-answer tags for boundary-crossing lengths so symmetric
+     * encrypt/decrypt bugs cannot pass round-trip checks. */
+    WOLFSSL_SMALL_STACK_STATIC const byte katTag273[WC_AES_BLOCK_SIZE] = {
+        0x27,0xcc,0xef,0x58,0xbc,0x1d,0xf1,0xa9,
+        0xf7,0xd4,0xc8,0x6f,0x67,0xdd,0x61,0x88
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte katTag65535[WC_AES_BLOCK_SIZE] = {
+        0x04,0x69,0x01,0x4c,0x3b,0xf4,0x9d,0x7d,
+        0x6f,0x66,0x36,0xfe,0xc3,0xba,0x5f,0x6b
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte katTag65553[WC_AES_BLOCK_SIZE] = {
+        0x30,0xd0,0x6c,0x2b,0x0d,0x8b,0xac,0xc5,
+        0x53,0xec,0xd1,0xac,0x14,0x46,0x18,0x3a
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte katTag262161[WC_AES_BLOCK_SIZE] = {
+        0xb7,0x28,0x43,0x0d,0x4c,0xea,0x8b,0x60,
+        0x88,0x34,0x76,0x13,0x91,0x31,0x02,0x94
+    };
     static const word32 appendBounds[] = { 256U, 65536U, 262144U };
     byte tag[WC_AES_BLOCK_SIZE];
     byte tag2[WC_AES_BLOCK_SIZE];
@@ -25888,6 +25906,15 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
     #endif
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        if ((sz == 273U &&
+             XMEMCMP(tag, katTag273, WC_AES_BLOCK_SIZE) != 0) ||
+            (sz == 65535U &&
+             XMEMCMP(tag, katTag65535, WC_AES_BLOCK_SIZE) != 0) ||
+            (sz == 65553U &&
+             XMEMCMP(tag, katTag65553, WC_AES_BLOCK_SIZE) != 0) ||
+            (sz == 262161U &&
+             XMEMCMP(tag, katTag262161, WC_AES_BLOCK_SIZE) != 0))
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         if (XMEMCMP(buf + sz - WC_AES_BLOCK_SIZE, pt + sz - WC_AES_BLOCK_SIZE,
                     WC_AES_BLOCK_SIZE) == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
