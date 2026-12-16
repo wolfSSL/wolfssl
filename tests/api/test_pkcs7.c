@@ -5615,7 +5615,7 @@ int test_wc_PKCS7_EncodeDecodeEnvelopedData(void)
     #endif /* NO_AES && HAVE_AES_CBC */
 
 #endif /* NO_RSA */
-#if defined(HAVE_ECC) && defined(HAVE_X963_KDF)
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && defined(HAVE_X963_KDF)
     #if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(HAVE_AES_KEYWRAP)
         #if !defined(NO_SHA) && defined(WOLFSSL_AES_128)
             {(byte*)input, (word32)(sizeof(input)/sizeof(char)), DATA,
@@ -5794,8 +5794,8 @@ int test_wc_PKCS7_EncodeDecodeEnvelopedData(void)
     ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, output, 0, decoded,
         (word32)sizeof(decoded)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     /* Should get a return of BAD_FUNC_ARG with structure data. Order matters.*/
-#if defined(HAVE_ECC) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
-    defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF)
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(NO_AES) && \
+    defined(HAVE_AES_CBC) && defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF)
     /* only a failure for KARI test cases */
     if (pkcs7 != NULL) {
         tempWrd32 = pkcs7->singleCertSz;
@@ -6051,8 +6051,9 @@ int test_wc_PKCS7_stream_encode_chunk_boundary(void)
 } /* END test_wc_PKCS7_stream_encode_chunk_boundary() */
 
 
-#if defined(HAVE_PKCS7) && defined(HAVE_ECC) && defined(HAVE_X963_KDF) && \
-    !defined(NO_SHA256) && defined(WOLFSSL_AES_256) && defined(HAVE_AES_CBC)
+#if defined(HAVE_PKCS7) && defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_X963_KDF) && !defined(NO_SHA256) && \
+    defined(WOLFSSL_AES_256) && defined(HAVE_AES_CBC)
 static int wasAESKeyWrapCbCalled = 0;
 static int wasAESKeyUnwrapCbCalled = 0;
 
@@ -6081,8 +6082,9 @@ static int testAESKeyWrapUnwrapCb(const byte* key, word32 keySz,
 int test_wc_PKCS7_SetAESKeyWrapUnwrapCb(void)
 {
     EXPECT_DECLS;
-#if defined(HAVE_PKCS7) && defined(HAVE_ECC) && defined(HAVE_X963_KDF) && \
-    !defined(NO_SHA256) && defined(WOLFSSL_AES_256) && defined(HAVE_AES_CBC)
+#if defined(HAVE_PKCS7) && defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_X963_KDF) && !defined(NO_SHA256) && \
+    defined(WOLFSSL_AES_256) && defined(HAVE_AES_CBC)
     static const char input[] = "Test input for AES key wrapping";
     PKCS7 * pkcs7 = NULL;
     byte * eccCert = NULL;

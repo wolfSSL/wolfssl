@@ -646,7 +646,7 @@ static void wb_ktri_recipinfos(void)
  * baseline (guard false, fails deeper in the parse -- fine, only the
  * guard's own decision is under test).
  * ------------------------------------------------------------------------- */
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
 static void wb_kari_full(void)
 {
     wc_PKCS7 pkcs7;
@@ -946,9 +946,9 @@ static void wb_kari_full(void)
 #else
 static void wb_kari_full(void)
 {
-    WB_NOTE("HAVE_ECC off; KARI family baseline section skipped");
+    WB_NOTE("HAVE_ECC or HAVE_ECC_DHE off; KARI family section skipped");
 }
-#endif /* HAVE_ECC */
+#endif /* HAVE_ECC && HAVE_ECC_DHE */
 
 /* ------------------------------------------------------------------------- *
  * Section 9: allocation-fault MC/DC pair for wc_PKCS7_EncodeContentStream's

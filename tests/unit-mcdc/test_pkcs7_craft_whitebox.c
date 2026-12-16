@@ -2317,7 +2317,7 @@ static int wb_parse_signer_info(byte* in, word32 inSz)
     return ret;
 }
 
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
 /* [0] OriginatorIdentifierOrKey of length zero, so the [1] OriginatorPublicKey
  * probe that follows starts at the end of the buffer */
 static byte wbKariOriEmpty[] = { 0xA0, 0x00 };
@@ -2345,7 +2345,7 @@ static int wb_kari_originator_call(byte* in, word32 inSz)
     wc_PKCS7_Free(&pkcs7);
     return ret;
 }
-#endif /* HAVE_ECC */
+#endif /* HAVE_ECC && HAVE_ECC_DHE */
 
 /* ---- SignerInfo signatureAlgorithm parameters [:6566] --------------------
  * `(word32)sigOID == CTC_RSASSAPSS && paramTag == (ASN_SEQUENCE |
@@ -2411,7 +2411,7 @@ static void wb_short_buffer_probes(void)
      * itself is read by the caller, so a SignerInfo that ends here parses. */
     WB_CHECK(ret == 0, ":6566 cond 1 false (NULL parameters, no PSS decode)");
 
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
     WB_NOTE("wc_PKCS7_KariGetOriginatorIdentifierOrKey(): empty buffer, so the"
             " OriginatorIdentifierOrKey tag read runs out of input [:12422"
             " cond 0 false]");

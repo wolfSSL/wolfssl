@@ -1379,7 +1379,8 @@ static void wb_recipient_optionals(void)
             keyId, (word32)sizeof(keyId), NULL, NULL, 0, NULL, 0, 0);
 #endif
 
-#if defined(HAVE_ECC) && defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF)
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF)
     WB_NOTE("wc_PKCS7_AddRecipient_KARI() ukm matrix [:9111] "
             "(+ KariGenerateEphemeralKey/KEK all-false [:8700,:8861])");
     /* both true: user keying material supplied */
@@ -1440,7 +1441,7 @@ static void wb_recipient_optionals(void)
             wc_FreeRng(&rng);
         }
     }
-#endif /* HAVE_ECC && HAVE_AES_KEYWRAP && HAVE_X963_KDF */
+#endif /* HAVE_ECC && HAVE_ECC_DHE && HAVE_AES_KEYWRAP && HAVE_X963_KDF */
 
     wc_PKCS7_Free(&p);
 }

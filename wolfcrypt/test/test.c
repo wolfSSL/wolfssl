@@ -93083,7 +93083,7 @@ static wc_test_ret_t pkcs7enveloped_run_vectors(byte* rsaCert, word32 rsaCertSz,
 #if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
     defined(HAVE_ECC) && defined(WOLFSSL_SHA512) && \
     defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF) && \
-    !defined(WOLFSSL_NO_ECC_SW)
+    defined(HAVE_ECC_DHE) && !defined(WOLFSSL_NO_ECC_SW)
     byte optionalUkm[] = {
         0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07
     };
@@ -93195,7 +93195,8 @@ static wc_test_ret_t pkcs7enveloped_run_vectors(byte* rsaCert, word32 rsaCertSz,
 /* KARI derives with a private key decoded from DER, so it needs the software
  * ECDH that WOLFSSL_NO_ECC_SW leaves out. */
 #if defined(HAVE_ECC) && defined(HAVE_AES_KEYWRAP) && \
-    defined(HAVE_X963_KDF) && !defined(WOLFSSL_NO_ECC_SW)
+    defined(HAVE_X963_KDF) && defined(HAVE_ECC_DHE) && \
+    !defined(WOLFSSL_NO_ECC_SW)
     #if !defined(NO_AES) && defined(HAVE_AES_CBC)
         #if !defined(NO_SHA) && defined(WOLFSSL_AES_128)
         ADD_PKCS7ENVELOPEDVECTOR(
@@ -93710,7 +93711,7 @@ static wc_test_ret_t pkcs7authenveloped_run_vectors(byte* rsaCert, word32 rsaCer
     };
     byte senderNonce[PKCS7_NONCE_SZ + 2];
 /* Only the KARI vectors below use these, and WOLFSSL_NO_ECC_SW drops them. */
-#if defined(HAVE_ECC) && !defined(WOLFSSL_NO_ECC_SW)
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WOLFSSL_NO_ECC_SW)
     #if !defined(NO_AES) && defined(HAVE_AESGCM) && \
     defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF)
     #if !defined(NO_SHA256) && defined(WOLFSSL_AES_256)
@@ -93730,7 +93731,7 @@ static wc_test_ret_t pkcs7authenveloped_run_vectors(byte* rsaCert, word32 rsaCer
 #if !defined(NO_AES) && defined(WOLFSSL_AES_256) && defined(HAVE_ECC) && \
     defined(WOLFSSL_SHA512) && defined(HAVE_AESGCM) && \
     defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF) && \
-    !defined(WOLFSSL_NO_ECC_SW)
+    defined(HAVE_ECC_DHE) && !defined(WOLFSSL_NO_ECC_SW)
     WOLFSSL_SMALL_STACK_STATIC const byte optionalUkm[] = {
         0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07
     };
@@ -93847,7 +93848,7 @@ static wc_test_ret_t pkcs7authenveloped_run_vectors(byte* rsaCert, word32 rsaCer
 
         /* key agreement key encryption technique*/
 /* See the KARI note in pkcs7enveloped_test(). */
-#if defined(HAVE_ECC) && !defined(WOLFSSL_NO_ECC_SW)
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WOLFSSL_NO_ECC_SW)
     #if !defined(NO_AES) && defined(HAVE_AESGCM) && \
     defined(HAVE_AES_KEYWRAP) && defined(HAVE_X963_KDF)
         #if !defined(NO_SHA) && defined(WOLFSSL_AES_128)
