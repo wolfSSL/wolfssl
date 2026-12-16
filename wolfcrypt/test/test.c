@@ -15969,16 +15969,20 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t ascon_aead128_test(void)
 /* Allocate three boundary buffers; step down or skip on OOM unless
  * WC_TEST_CIPHER_BOUNDARY_STRICT is defined. */
 static WC_MAYBE_UNUSED wc_test_ret_t wc_test_alloc_boundary_bufs(
-    const word32* sizes, size_t count, word32* maxSzOut,
+    const char* name, const word32* sizes, size_t count, word32* maxSzOut,
     byte** ptOut, byte** bufOut, byte** decOut)
 {
     word32 limit = WC_TEST_CIPHER_BOUNDARY_MAX;
     wc_test_ret_t ret = 0;
+#ifndef WC_TEST_CIPHER_BOUNDARY_STRICT
+    int steppedDown = 0;
+#endif
 
     *maxSzOut = 0;
     *ptOut = NULL;
     *bufOut = NULL;
     *decOut = NULL;
+    (void)name;
 
     while (limit > 0 && ret == 0) {
         word32 maxSz = 0;
@@ -16007,6 +16011,12 @@ static WC_MAYBE_UNUSED wc_test_ret_t wc_test_alloc_boundary_bufs(
             decBuf = (byte*)XMALLOC((size_t)maxSz, HEAP_HINT,
                                     DYNAMIC_TYPE_TMP_BUFFER);
         if (decBuf != NULL) {
+        #ifndef WC_TEST_CIPHER_BOUNDARY_STRICT
+            if (steppedDown) {
+                printf("%s boundary test stepped down to max %u bytes\n",
+                       name, (unsigned int)maxSz);
+            }
+        #endif
             *maxSzOut = maxSz;
             *ptOut = pt;
             *bufOut = buf;
@@ -16022,6 +16032,7 @@ static WC_MAYBE_UNUSED wc_test_ret_t wc_test_alloc_boundary_bufs(
     #ifdef WC_TEST_CIPHER_BOUNDARY_STRICT
         ret = WC_TEST_RET_ENC_EC(MEMORY_E);
     #else
+        steppedDown = 1;
         if (limit > 65568U) {
             limit = 65568U;
         }
@@ -16034,6 +16045,11 @@ static WC_MAYBE_UNUSED wc_test_ret_t wc_test_alloc_boundary_bufs(
     #endif
     }
 
+#ifndef WC_TEST_CIPHER_BOUNDARY_STRICT
+    if (ret == 0 && *maxSzOut == 0 && steppedDown) {
+        printf("%s boundary test skipped (allocation failed)\n", name);
+    }
+#endif
     return ret;
 }
 #endif /* wc_test_alloc_boundary_bufs */
@@ -16706,6 +16722,22 @@ static wc_test_ret_t des3_boundary_test(Des3* enc, Des3* dec)
     static const word32 sizes[] = {
         248U, 256U, 264U, 65528U, 65536U, 65544U, 262144U, 262152U
     };
+    /* Independent known-answer final CBC blocks across chunk boundaries. */
+    WOLFSSL_SMALL_STACK_STATIC const byte katLast264[DES_BLOCK_SIZE] = {
+        0x44,0xb5,0xae,0x6c,0xa5,0xee,0x0b,0x72
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte katLast65528[DES_BLOCK_SIZE] = {
+        0x1d,0x27,0x69,0x59,0x2e,0x34,0x86,0xa1
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte katLast65536[DES_BLOCK_SIZE] = {
+        0xbd,0x3b,0xa9,0xd5,0x17,0xd3,0x58,0x95
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte katLast65544[DES_BLOCK_SIZE] = {
+        0x0d,0x70,0xee,0x27,0x34,0x4f,0xb2,0xf5
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte katLast262152[DES_BLOCK_SIZE] = {
+        0xe0,0x70,0x68,0xfe,0x08,0x27,0xed,0xe0
+    };
 #ifdef DES3_CBC_SPLIT_TEST
     const word32 chunkSz = 240U; /* multiple of 8, < 256 */
 #endif
@@ -16716,7 +16748,8 @@ static wc_test_ret_t des3_boundary_test(Des3* enc, Des3* dec)
     size_t idx;
     wc_test_ret_t ret = 0;
 
-    ret = wc_test_alloc_boundary_bufs(sizes, sizeof(sizes) / sizeof(sizes[0]),
+    ret = wc_test_alloc_boundary_bufs("DES3", sizes,
+                                      sizeof(sizes) / sizeof(sizes[0]),
                                       &maxSz, &pt, &buf, &decBuf);
     if (ret != 0 || maxSz == 0) {
         return ret;
@@ -16725,12 +16758,23 @@ static wc_test_ret_t des3_boundary_test(Des3* enc, Des3* dec)
     for (idx = 0; idx < sizeof(sizes) / sizeof(sizes[0]); idx++) {
         word32 sz = sizes[idx];
         word32 i;
+        const byte* katLast = NULL;
     #ifdef DES3_CBC_SPLIT_TEST
         word32 off;
     #endif
         if (sz > maxSz) {
             continue;
         }
+        if (sz == 264U)
+            katLast = katLast264;
+        else if (sz == 65528U)
+            katLast = katLast65528;
+        else if (sz == 65536U)
+            katLast = katLast65536;
+        else if (sz == 65544U)
+            katLast = katLast65544;
+        else if (sz == 262152U)
+            katLast = katLast262152;
         for (i = 0; i < sz; i++) {
             pt[i] = (byte)((i * 29U + 11U) & 0xFFU);
         }
@@ -16748,6 +16792,9 @@ static wc_test_ret_t des3_boundary_test(Des3* enc, Des3* dec)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         if (XMEMCMP(buf + sz - DES_BLOCK_SIZE, pt + sz - DES_BLOCK_SIZE,
                     DES_BLOCK_SIZE) == 0)
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+        if (katLast != NULL &&
+            XMEMCMP(buf + sz - DES_BLOCK_SIZE, katLast, DES_BLOCK_SIZE) != 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
 
         XMEMSET(decBuf, 0x55, sz);
@@ -16787,6 +16834,9 @@ static wc_test_ret_t des3_boundary_test(Des3* enc, Des3* dec)
     #endif
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        if (katLast != NULL &&
+            XMEMCMP(buf + sz - DES_BLOCK_SIZE, katLast, DES_BLOCK_SIZE) != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         ret = wc_Des3_SetKey(dec, key3, iv, DES_DECRYPTION);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -20703,7 +20753,8 @@ static wc_test_ret_t aes_cbc_boundary_test(void)
     size_t idx;
     wc_test_ret_t ret = 0;
 
-    ret = wc_test_alloc_boundary_bufs(sizes, sizeof(sizes) / sizeof(sizes[0]),
+    ret = wc_test_alloc_boundary_bufs("AES-CBC", sizes,
+                                      sizeof(sizes) / sizeof(sizes[0]),
                                       &maxSz, &pt, &buf, &decBuf);
     if (ret != 0 || maxSz == 0) {
         return ret;
@@ -25891,7 +25942,8 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
     int gcmMax16Bit = 0;
 #endif
 
-    ret = wc_test_alloc_boundary_bufs(sizes, sizeof(sizes) / sizeof(sizes[0]),
+    ret = wc_test_alloc_boundary_bufs("AES-GCM", sizes,
+                                      sizeof(sizes) / sizeof(sizes[0]),
                                       &maxSz, &pt, &buf, &decBuf);
     if (ret != 0 || maxSz == 0) {
         return ret;
