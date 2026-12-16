@@ -4168,7 +4168,11 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     them itself. With OPENSSL_EXTRA or WOLFSSL_VERIFY_CB_ALL_CERTS the
     verify callback is called for every certificate the peer sends,
     including ones that verified, so it can reject an intermediate by its
-    Extended Key Usage. Check CAs before loading them. An intermediate CA
+    Extended Key Usage. An intermediate CA that verified is cached in the
+    CertManager, and a later peer may then omit it. Without
+    WOLFSSL_SIGNER_DER_CERT the verify callback does not see such a cached
+    issuer, so connections with different issuer policies must use separate
+    CertManagers. Check CAs before loading them. An intermediate CA
     that the peer sends and that is not loaded must assert keyCertSign if it
     has a Key Usage extension (RFC 5280 6.1.4 (n)).
 
