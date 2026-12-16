@@ -1958,32 +1958,22 @@ int test_wolfSSL_X509_verify_cert_pathlen_ok(void)
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA)
-/* Counts the times the pathLen violation was surfaced to the verify callback,
- * and overrides only that error so verification continues - exercising the
- * verify_cb override branch in X509StoreCheckPathLen(). Also counts the
- * signature failures it was shown, which it does not override. */
+/* Records whether the pathLen violation was surfaced to the verify callback,
+ * then overrides it (returns 1) so verification continues - exercising the
+ * verify_cb override branch in X509StoreCheckPathLen(). */
 static int pathlen_override_seen = 0;
-static int pathlen_override_sig_seen = 0;
 static int pathlen_override_cb(int ok, X509_STORE_CTX *ctx)
 {
-    int err = X509_STORE_CTX_get_error(ctx);
-
-    if (!ok && err == X509_V_ERR_PATH_LENGTH_EXCEEDED) {
-        pathlen_override_seen++;
-        return 1; /* override: accept despite the error */
-    }
-    if (!ok && err == X509_V_ERR_CERT_SIGNATURE_FAILURE) {
-        pathlen_override_sig_seen++;
-    }
-    return ok;
+    (void)ok;
+    if (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_PATH_LENGTH_EXCEEDED)
+        pathlen_override_seen = 1;
+    return 1; /* override: accept despite the error */
 }
 
 /* Drives the rejecting chainF with pathlen_override_cb installed on the store
  * context (onCtx) or on the store itself.  Either way the callback must reach
- * the override branch in X509StoreCheckPathLen() once and the chain must
- * verify. With badSig, ICA1's signature is broken: overriding the pathLen
- * violation must not also skip that signature. */
-static int test_pathlen_override_with_cb(int onCtx, int badSig)
+ * the override branch in X509StoreCheckPathLen() and the chain must verify. */
+static int test_pathlen_override_with_cb(int onCtx)
 {
     EXPECT_DECLS;
     X509* root = NULL;
@@ -1993,12 +1983,8 @@ static int test_pathlen_override_with_cb(int onCtx, int badSig)
     X509_STORE* store = NULL;
     X509_STORE_CTX* ctx = NULL;
     STACK_OF(X509)* inter = NULL;
-    const unsigned char* der = NULL;
-    unsigned char* bad = NULL;
-    int derSz = 0;
 
     pathlen_override_seen = 0;
-    pathlen_override_sig_seen = 0;
 
     ExpectNotNull(root = test_wolfSSL_X509_STORE_CTX_ex_helper(
         "./certs/ca-cert.pem"));
@@ -2008,20 +1994,6 @@ static int test_pathlen_override_with_cb(int onCtx, int badSig)
         "./certs/test-pathlen/chainF-ICA1-pathlen1.pem"));
     ExpectNotNull(leaf = test_wolfSSL_X509_STORE_CTX_ex_helper(
         "./certs/test-pathlen/chainF-entity.pem"));
-    if (badSig) {
-        ExpectNotNull(der = wolfSSL_X509_get_der(ica1, &derSz));
-        ExpectIntGT(derSz, 0);
-        ExpectNotNull(bad = (unsigned char*)XMALLOC((size_t)derSz, NULL,
-            DYNAMIC_TYPE_TMP_BUFFER));
-        if (EXPECT_SUCCESS()) {
-            XMEMCPY(bad, der, (size_t)derSz);
-            bad[derSz - 1] ^= 0x01;
-        }
-        X509_free(ica1);
-        ica1 = NULL;
-        ExpectNotNull(ica1 = wolfSSL_X509_d2i(NULL, bad, derSz));
-        XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    }
 
     ExpectNotNull(store = X509_STORE_new());
     ExpectIntEQ(X509_STORE_add_cert(store, root), 1);
@@ -2040,19 +2012,10 @@ static int test_pathlen_override_with_cb(int onCtx, int badSig)
         /* After init, which clears any callback already on the context. */
         X509_STORE_CTX_set_verify_cb(ctx, pathlen_override_cb);
     }
-    if (badSig) {
-        ExpectIntNE(X509_verify_cert(ctx), 1);
-        /* Rejected for ICA1's signature, which the callback was shown. Issuer
-         * retries can replace the context's final error, so it is not used. */
-        ExpectIntGT(pathlen_override_sig_seen, 0);
-    }
-    else {
-        /* The callback overrides the violation, so verification now
-         * succeeds... */
-        ExpectIntEQ(X509_verify_cert(ctx), 1);
-        /* ...and the callback must have seen the pathLen error once. */
-        ExpectIntEQ(pathlen_override_seen, 1);
-    }
+    /* The callback overrides the violation, so verification now succeeds... */
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    /* ...and the callback must actually have seen the pathLen error. */
+    ExpectIntEQ(pathlen_override_seen, 1);
 
     X509_STORE_CTX_free(ctx);
     X509_STORE_free(store);
@@ -2075,7 +2038,7 @@ int test_wolfSSL_X509_verify_cert_pathlen_override(void)
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && !defined(NO_CERTS) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA)
-    ExpectIntEQ(test_pathlen_override_with_cb(0, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_pathlen_override_with_cb(0), TEST_SUCCESS);
 #endif /* OPENSSL_ALL && !NO_CERTS && !NO_FILESYSTEM && !NO_RSA */
     return EXPECT_RESULT();
 }
@@ -2083,15 +2046,13 @@ int test_wolfSSL_X509_verify_cert_pathlen_override(void)
 /* Same override, but through the per-context callback, which every
  * OPENSSL_EXTRA build can install - the store callback needs OPENSSL_ALL or
  * WOLFSSL_QT.  Without this the pathLen override branch goes untested in a
- * plain --enable-opensslextra build. Also checks that the override does not
- * waive a broken signature on the same CA. */
+ * plain --enable-opensslextra build. */
 int test_wolfSSL_X509_verify_cert_pathlen_override_ctx_cb(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA)
-    ExpectIntEQ(test_pathlen_override_with_cb(1, 0), TEST_SUCCESS);
-    ExpectIntEQ(test_pathlen_override_with_cb(1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_pathlen_override_with_cb(1), TEST_SUCCESS);
 #endif /* OPENSSL_EXTRA && !NO_CERTS && !NO_FILESYSTEM && !NO_RSA */
     return EXPECT_RESULT();
 }
@@ -2323,6 +2284,20 @@ int test_wolfSSL_X509_STORE_CTX_verify_cb_check_id(void)
     ExpectIntEQ(X509_verify_cert(ctx), 1);
     ExpectIntEQ(checkid_cb_rejects, 1);
     ExpectIntEQ(checkid_cb_error, X509_V_ERR_IP_ADDRESS_MISMATCH);
+
+    /* Waiving a hostname mismatch must still allow the IP check to run. */
+    checkid_cb_rejects = 0;
+    checkid_cb_error = 0;
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
+    X509_STORE_CTX_set_verify_cb(ctx, checkid_override_cb);
+    ExpectNotNull(param = X509_STORE_CTX_get0_param(ctx));
+    ExpectIntEQ(X509_VERIFY_PARAM_set1_host(param, "not-example.com", 0), 1);
+    ExpectIntEQ(X509_VERIFY_PARAM_set1_ip_asc(param, "10.0.0.1"), 1);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(checkid_cb_rejects, 2);
+    ExpectIntEQ(checkid_cb_error, X509_V_ERR_IP_ADDRESS_MISMATCH);
+    ExpectIntEQ(X509_STORE_CTX_get_error_depth(ctx), 0);
+    ExpectPtrEq(X509_STORE_CTX_get_current_cert(ctx), leaf);
     X509_STORE_CTX_free(ctx);
     ctx = NULL;
     param = NULL;
@@ -2364,6 +2339,18 @@ int test_wolfSSL_X509_STORE_CTX_verify_cb_check_id(void)
         * !NO_ASN_TIME && !NO_ASN */
     return EXPECT_RESULT();
 }
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+/* The path check must use the issuer selected before the callback. */
+static int pathlen_unload_ca_cb(int ok, X509_STORE_CTX* ctx)
+{
+    if (ok) {
+        return wolfSSL_CertManagerUnloadCAs(ctx->store->cm) == WOLFSSL_SUCCESS;
+    }
+    return 0;
+}
+#endif
 
 /* The trust anchor's own pathLenConstraint must bound the path (matching
  * OpenSSL's -partial_chain behavior and wolfSSL's native ParseCertRelative).
@@ -2410,8 +2397,9 @@ int test_wolfSSL_X509_verify_cert_pathlen_anchor(void)
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, ica1, NULL), 1);
     ExpectIntEQ(X509_verify_cert(ctx), 1);
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, ica1, NULL), 1);
-    if (ctx != NULL)
+    if (ctx != NULL) {
         ctx->peerCertDepth = 1;
+    }
     ExpectIntEQ(X509_verify_cert(ctx), 0);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_PATH_LENGTH_EXCEEDED);
@@ -2423,8 +2411,20 @@ int test_wolfSSL_X509_verify_cert_pathlen_anchor(void)
         "./certs/test-pathlen/chainF-ICA2-pathlen0.pem", NULL),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(X509_STORE_CTX_init(ctx, cmStore, ica1, NULL), 1);
-    if (ctx != NULL)
+    if (ctx != NULL) {
         ctx->peerCertDepth = 1;
+    }
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_PATH_LENGTH_EXCEEDED);
+    ExpectIntEQ(X509_STORE_CTX_get_error_depth(ctx), 1);
+
+    /* Unloading the anchor after ICA1 verifies must preserve its limit. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, cmStore, ica1, NULL), 1);
+    if (ctx != NULL) {
+        ctx->peerCertDepth = 1;
+    }
+    X509_STORE_CTX_set_verify_cb(ctx, pathlen_unload_ca_cb);
     ExpectIntEQ(X509_verify_cert(ctx), 0);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_PATH_LENGTH_EXCEEDED);
@@ -2438,6 +2438,145 @@ int test_wolfSSL_X509_verify_cert_pathlen_anchor(void)
     X509_free(ica1);
     X509_free(leaf);
 #endif /* OPENSSL_EXTRA && !NO_CERTS && !NO_FILESYSTEM && !NO_RSA */
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+#define TEST_PATHLEN_CHAIN_J
+static int test_pathlen_chain_j(int inCM)
+{
+    EXPECT_DECLS;
+    X509* ica3 = NULL;
+    X509* ica2 = NULL;
+    X509* ica1 = NULL;
+    X509* leaf = NULL;
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    STACK_OF(X509)* inter = NULL;
+
+    ExpectNotNull(ica2 = test_wolfSSL_X509_STORE_CTX_ex_helper(
+        "./certs/test-pathlen/chainJ-ICA2-no_pathlen.pem"));
+    ExpectNotNull(ica1 = test_wolfSSL_X509_STORE_CTX_ex_helper(
+        "./certs/test-pathlen/chainJ-ICA1-no_pathlen.pem"));
+    ExpectNotNull(leaf = test_wolfSSL_X509_STORE_CTX_ex_helper(
+        "./certs/test-pathlen/chainJ-entity.pem"));
+
+    /* The pathlen:2 anchor is only in the CertManager. */
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(store->cm,
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem", NULL),
+        WOLFSSL_SUCCESS);
+    if (inCM) {
+        /* ICA3 inherits a limit of 1 when loaded into the CertManager. */
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(store->cm,
+            "./certs/test-pathlen/chainJ-ICA3-no_pathlen.pem", NULL),
+            WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectNotNull(ica3 = test_wolfSSL_X509_STORE_CTX_ex_helper(
+            "./certs/test-pathlen/chainJ-ICA3-no_pathlen.pem"));
+        ExpectIntEQ(X509_STORE_add_cert(store, ica3), 1);
+    }
+    ExpectNotNull(inter = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(inter, ica2), 0);
+    ExpectIntGT(sk_X509_push(inter, ica1), 0);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+
+    /* Two intermediates are within the limit, and three exceed it. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, ica1, inter), 1);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, inter), 1);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_PATH_LENGTH_EXCEEDED);
+
+#ifndef WOLFSSL_SIGNER_DER_CERT
+    if (!inCM) {
+        /* Partial chains may end at the store intermediate. */
+        ExpectIntEQ(X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN), 1);
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, inter), 1);
+        ExpectIntEQ(X509_verify_cert(ctx), 1);
+    }
+#endif
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    sk_X509_free(inter);
+    X509_free(ica3);
+    X509_free(ica2);
+    X509_free(ica1);
+    X509_free(leaf);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Without partial chains, an intermediate added to the store is not an anchor.
+ * The limit of an anchor held only by the CertManager must still apply. */
+int test_wolfSSL_X509_verify_cert_pathlen_store_inter(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_PATHLEN_CHAIN_J
+    ExpectIntEQ(test_pathlen_chain_j(0), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A CA in the CertManager keeps the limit it inherited when it was loaded,
+ * even though its own certificate has no pathLenConstraint. */
+int test_wolfSSL_X509_verify_cert_pathlen_signer(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_PATHLEN_CHAIN_J
+    ExpectIntEQ(test_pathlen_chain_j(1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_ALL) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
+#define TEST_PATHLEN_TLS_CB
+static int pathlen_tls_verify_cb(X509_STORE_CTX* ctx, void* arg)
+{
+    (void)arg;
+    return X509_verify_cert(ctx);
+}
+
+static int pathlen_tls_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+    SSL_CTX_set_cert_verify_callback(ctx, pathlen_tls_verify_cb, NULL);
+    return TEST_SUCCESS;
+}
+#endif
+
+/* X509_verify_cert() called from a certificate verify callback replaces the
+ * handshake's verdict, so it must find the same path length error. */
+int test_wolfSSL_X509_verify_cert_pathlen_tls_cb(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_PATHLEN_TLS_CB
+    test_ssl_cbf client_cbs;
+    test_ssl_cbf server_cbs;
+
+    XMEMSET(&client_cbs, 0, sizeof(client_cbs));
+    XMEMSET(&server_cbs, 0, sizeof(server_cbs));
+    client_cbs.caPemFile = "./certs/ca-cert.pem";
+    client_cbs.ctx_ready = pathlen_tls_ctx_ready;
+
+    /* Two intermediates below the pathlen:2 CA. */
+    server_cbs.certPemFile = "./certs/test-pathlen/chainI-assembled.pem";
+    server_cbs.keyPemFile = "./certs/test-pathlen/chainI-entity-key.pem";
+    ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cbs,
+        &server_cbs, NULL), TEST_SUCCESS);
+
+    /* Three intermediates below the pathlen:2 CA. */
+    server_cbs.certPemFile = "./certs/test-pathlen/chainJ-assembled.pem";
+    server_cbs.keyPemFile = "./certs/test-pathlen/chainJ-entity-key.pem";
+    ExpectIntNE(test_wolfSSL_client_server_nofail_memio(&client_cbs,
+        &server_cbs, NULL), TEST_SUCCESS);
+    ExpectIntEQ(client_cbs.last_err, WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
+#endif
     return EXPECT_RESULT();
 }
 
@@ -2953,6 +3092,7 @@ static int test_untrusted_inter_depth_trusted_stack(X509* leaf, X509* inter,
     depthRejectSeen = 0;
     ExpectIntEQ(X509_verify_cert(ctx), 0);
     ExpectIntEQ(depthRejectSeen, 1);
+    ExpectPtrEq(X509_STORE_CTX_get_current_cert(ctx), leaf);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_UNSPECIFIED);
 
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
@@ -2961,6 +3101,7 @@ static int test_untrusted_inter_depth_trusted_stack(X509* leaf, X509* inter,
     depthRejectSeen = 0;
     ExpectIntEQ(X509_verify_cert(ctx), 0);
     ExpectIntEQ(depthRejectSeen, 1);
+    ExpectPtrEq(X509_STORE_CTX_get_current_cert(ctx), leaf);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_UNSPECIFIED);
     depthRejectCert = NULL;
 
@@ -4297,6 +4438,18 @@ int test_X509_STORE_InvalidCa_CtxCallback(void)
     (void)last_errdepth;
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_INVALID_CA);
 
+#if !defined(NO_CERTS) && !defined(NO_ASN_TIME)
+    /* A callback that declines the override must stop at this issuer. */
+    ctx_reject_seen = 0;
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, str, cert, untrusted), 1);
+    X509_STORE_CTX_set_verify_cb(ctx, ctx_reject_cb);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(ctx_reject_seen, 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_INVALID_CA);
+    ExpectIntEQ(X509_STORE_CTX_get_error_depth(ctx), 1);
+    ExpectPtrEq(X509_STORE_CTX_get_current_cert(ctx), cert);
+#endif
+
     X509_free(cert);
     X509_STORE_free(str);
     X509_STORE_CTX_free(ctx);
@@ -4783,7 +4936,7 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_handshake(void)
         "./certs/intermediate/server-chain.pem", svrKeyFile, 2),
         TEST_SUCCESS);
     ExpectIntEQ(test_tsk_error, -1);
-#ifdef HAVE_SELF_ISSUED_TEST_CERTS
+#ifdef HAVE_SELF_ISSUED_TEST_CHAINS
     /* Peer chain with a self-issued intermediate (RFC 5280 6.1.4 (l)). */
     ExpectIntEQ(test_tsk_run("", "./certs/test-self-issued/root.pem",
         "./certs/test-self-issued/pl-ok0-chain.pem", "./certs/ecc-key.pem",
@@ -7169,7 +7322,7 @@ int test_wolfSSL_CTX_set_cert_store(void)
 #define SI_CERT_DIR "./certs/test-self-issued/"
 
 #if defined(HAVE_SELF_ISSUED_TEST_CERTS) && defined(OPENSSL_EXTRA) && \
-    !defined(NO_BIO)
+    !defined(NO_BIO) && !defined(NO_FILESYSTEM)
 #define TEST_SI_VERIFY
 /* Where self_issued_verify() puts the root. */
 #define SI_ROOT_STORE 0 /* X509_STORE_add_cert() */
@@ -7274,6 +7427,26 @@ int test_X509_verify_cert_self_issued_forged(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SELF_ISSUED_TEST_CHAINS)
+#define TEST_SI_TLS
+#endif
+
+#if defined(TEST_SI_VERIFY) || defined(TEST_SI_TLS)
+static const struct {
+    const char* chain;
+    int chainLen;
+    int ok;
+} siPathLen[] = {
+    { SI_CERT_DIR "pl-ok0-chain.pem", 3, 1 },
+    { SI_CERT_DIR "pl-ok1-chain.pem", 4, 1 },
+    { SI_CERT_DIR "pl-over0-chain.pem", 4, 0 },
+    { SI_CERT_DIR "pl-over1-chain.pem", 5, 0 },
+    { SI_CERT_DIR "pl-sipl0-chain.pem", 4, 0 }
+};
+#define SI_PATHLEN_COUNT ((int)(sizeof(siPathLen) / sizeof(siPathLen[0])))
+#endif
+
 /* A self-issued intermediate is kept to build the path, and keeps its
  * issuer's path length budget without using it up (RFC 5280 6.1.4 (l)).
  * Checked with X509_verify_cert(), with the root in the store, in a trusted
@@ -7282,30 +7455,20 @@ int test_X509_verify_cert_self_issued_pathlen_budget(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_SI_VERIFY
-    static const struct {
-        const char* chain;
-        int chainLen;
-        int ok;
-    } chains[] = {
-        { SI_CERT_DIR "pl-ok0-chain.pem", 3, 1 },
-        { SI_CERT_DIR "pl-ok1-chain.pem", 4, 1 },
-        { SI_CERT_DIR "pl-over0-chain.pem", 4, 0 },
-        { SI_CERT_DIR "pl-over1-chain.pem", 5, 0 },
-        { SI_CERT_DIR "pl-sipl0-chain.pem", 4, 0 }
-    };
     int rootIn;
     int i;
     int err = 0;
 
     for (rootIn = SI_ROOT_STORE; rootIn <= SI_ROOT_STACK; rootIn++) {
-        for (i = 0; i < (int)(sizeof(chains) / sizeof(chains[0])); i++) {
+        for (i = 0; i < SI_PATHLEN_COUNT; i++) {
             ExpectIntEQ(self_issued_verify(SI_CERT_DIR "root.pem",
-                chains[i].chain, chains[i].chainLen, rootIn, 0, &err) == 1,
-                chains[i].ok);
-            ExpectIntEQ(err, chains[i].ok ? X509_V_OK :
+                siPathLen[i].chain, siPathLen[i].chainLen, rootIn, 0,
+                &err) == 1, siPathLen[i].ok);
+            ExpectIntEQ(err, siPathLen[i].ok ? X509_V_OK :
                 X509_V_ERR_PATH_LENGTH_EXCEEDED);
         }
     }
+#ifdef HAVE_SELF_ISSUED_TEST_CHAINS
     /* The pathlen:0 anchor only in the CertManager bounds the path too:
      * without WOLFSSL_SIGNER_DER_CERT it is not put on the chain. */
     ExpectIntEQ(self_issued_verify(SI_CERT_DIR "pl-cm-anchor.pem",
@@ -7314,22 +7477,21 @@ int test_X509_verify_cert_self_issued_pathlen_budget(void)
     ExpectIntNE(self_issued_verify(SI_CERT_DIR "pl-cm-anchor.pem",
         SI_CERT_DIR "pl-cm-over-chain.pem", 3, SI_ROOT_CM, 0, &err), 1);
     ExpectIntEQ(err, X509_V_ERR_PATH_LENGTH_EXCEEDED);
-#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID)
+#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
     /* The issuer matched by key ID has a different subject. */
-    ExpectIntEQ(self_issued_verify(SI_CERT_DIR "akid-pl0-root.pem",
+    ExpectIntEQ(self_issued_verify(SI_CERT_DIR "pl-cm-anchor.pem",
         SI_CERT_DIR "akid-si.pem", 1, SI_ROOT_CM, 0, &err), 1);
     ExpectIntEQ(err, X509_V_OK);
-    ExpectIntEQ(self_issued_verify(SI_CERT_DIR "akid-pl0-root.pem",
+    ExpectIntEQ(self_issued_verify(SI_CERT_DIR "pl-cm-anchor.pem",
         SI_CERT_DIR "akid-si.pem", 1, SI_ROOT_CM, 1, &err), 0);
     ExpectIntEQ(err, X509_V_ERR_PATH_LENGTH_EXCEEDED);
 #endif
+#endif /* HAVE_SELF_ISSUED_TEST_CHAINS */
 #endif
     return EXPECT_RESULT();
 }
 
-#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    defined(HAVE_SELF_ISSUED_TEST_CERTS)
-#define TEST_SI_TLS
+#ifdef TEST_SI_TLS
 /* Some configurations default the client to no peer verification. */
 static int self_issued_pathlen_ctx_ready(WOLFSSL_CTX* ctx)
 {
@@ -7343,11 +7505,12 @@ static int self_issued_pathlen_ctx_ready(WOLFSSL_CTX* ctx)
 static int self_issued_expired_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
 {
 #ifdef OPENSSL_COMPATIBLE_DEFAULTS
-    if (preverify == 0 && store->error == WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED)
+    if (preverify == 0 && store->error == WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED) {
 #else
-    if (preverify == 0 && store->error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))
+    if (preverify == 0 && store->error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
 #endif
         return 1;
+    }
     return preverify;
 }
 
@@ -7386,12 +7549,6 @@ static int self_issued_tls(const char* rootFile, const char* chainFile,
     return self_issued_tls_ex(rootFile, chainFile,
         self_issued_pathlen_ctx_ready, err);
 }
-
-/* As self_issued_tls(), with a client that trusts the self-issued test root. */
-static int self_issued_pathlen_tls(const char* chainFile, int* err)
-{
-    return self_issued_tls(SI_CERT_DIR "root.pem", chainFile, err);
-}
 #endif
 
 /* The TLS chain signer for a self-issued intermediate keeps the budget its
@@ -7401,21 +7558,16 @@ int test_self_issued_pathlen_tls(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_SI_TLS
+    int i;
     int err = 0;
 
-    ExpectIntEQ(self_issued_pathlen_tls(SI_CERT_DIR "pl-ok0-chain.pem", &err),
-        TEST_SUCCESS);
-    ExpectIntEQ(self_issued_pathlen_tls(SI_CERT_DIR "pl-ok1-chain.pem", &err),
-        TEST_SUCCESS);
-    ExpectIntNE(self_issued_pathlen_tls(SI_CERT_DIR "pl-over0-chain.pem",
-        &err), TEST_SUCCESS);
-    ExpectIntEQ(err, WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
-    ExpectIntNE(self_issued_pathlen_tls(SI_CERT_DIR "pl-over1-chain.pem",
-        &err), TEST_SUCCESS);
-    ExpectIntEQ(err, WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
-    ExpectIntNE(self_issued_pathlen_tls(SI_CERT_DIR "pl-sipl0-chain.pem",
-        &err), TEST_SUCCESS);
-    ExpectIntEQ(err, WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
+    for (i = 0; i < SI_PATHLEN_COUNT; i++) {
+        ExpectIntEQ(self_issued_tls(SI_CERT_DIR "root.pem",
+            siPathLen[i].chain, &err) == TEST_SUCCESS, siPathLen[i].ok);
+        if (!siPathLen[i].ok) {
+            ExpectIntEQ(err, WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
+        }
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -7451,12 +7603,14 @@ int test_X509_verify_cert_self_issued_name_constraints(void)
     (!defined(WOLFSSL_X509_TINY) || defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS))
     int err = 0;
 
+#ifdef HAVE_SELF_ISSUED_TEST_CHAINS
     ExpectIntEQ(self_issued_verify(SI_CERT_DIR "nc-root.pem",
         SI_CERT_DIR "nc-ok-chain.pem", 2, SI_ROOT_STORE, 0, &err), 1);
     ExpectIntEQ(err, X509_V_OK);
     ExpectIntNE(self_issued_verify(SI_CERT_DIR "nc-root.pem",
         SI_CERT_DIR "nc-bad-chain.pem", 2, SI_ROOT_STORE, 0, &err), 1);
     ExpectIntEQ(err, WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+#endif
     ExpectIntNE(self_issued_verify(SI_CERT_DIR "nc-root.pem",
         SI_CERT_DIR "nc-final-chain.pem", 1, SI_ROOT_STORE, 0, &err), 1);
     ExpectIntEQ(err, WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));

@@ -101,6 +101,11 @@
     defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && !defined(NO_ECC_SECP) && \
     (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
     #define HAVE_SELF_ISSUED_TEST_CERTS
+    /* Rollover chains need key IDs to distinguish CAs with the same name. */
+    #if !defined(NO_SKID) && (!defined(WOLFSSL_X509_TINY) || \
+        (defined(WOLFSSL_X509_TINY_AKI) && defined(WOLFSSL_X509_TINY_SKI)))
+        #define HAVE_SELF_ISSUED_TEST_CHAINS
+    #endif
 #endif
 
 #ifndef NO_RSA

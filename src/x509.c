@@ -14509,8 +14509,14 @@ cleanup:
 
     #ifdef OPENSSL_EXTRA
         /* Re-signing can change the names, public key or signer. */
-        if (!req && (x509SetSelfFlagsFromDer(x509) != 0)) {
-            WOLFSSL_MSG("Re-signed certificate does not decode");
+        if (!req) {
+            int err = x509SetSelfFlagsFromDer(x509);
+            if (err == WC_NO_ERR_TRACE(MEMORY_E)) {
+                return WOLFSSL_FATAL_ERROR;
+            }
+            if (err != 0) {
+                WOLFSSL_MSG("Re-signed certificate does not decode");
+            }
         }
     #endif
 

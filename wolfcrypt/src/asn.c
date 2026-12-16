@@ -27036,6 +27036,13 @@ static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert, int type,
     return ret;
 }
 
+/* A key ID can select a CA with a different name. Requires a resolved CA. */
+int wc_local_IsSelfIssuedByCA(const DecodedCert* cert)
+{
+    return cert->selfIssued && XMEMCMP(cert->subjectHash,
+        cert->ca->subjectNameHash, KEYID_SIZE) == 0;
+}
+
 int ParseCertRelative(DecodedCert* cert, int type, int verify,
                       WOLFSSL_CERT_MANAGER* cm, Signer *extraCAList)
 {
@@ -27066,8 +27073,9 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     int skipPathLen = (verify == VERIFY_SKIP_PATHLEN);
 
     /* Keep all other checks identical to VERIFY. */
-    if (skipPathLen)
+    if (skipPathLen) {
         verify = VERIFY;
+    }
     (void)extraCAList;
 
     if (cert == NULL) {
@@ -27617,10 +27625,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             cert->ca &&
             (!cert->extKeyUsageSet ||
              (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) != 0)) {
-            /* Self-issued by its own names and with respect to the CA found. */
-            if (!cert->selfIssued ||
-                    XMEMCMP(cert->subjectHash, cert->ca->subjectNameHash,
-                        KEYID_SIZE) != 0) {
+            if (!wc_local_IsSelfIssuedByCA(cert)) {
                 /* RFC 5280 6.1.4(l): Non-self-issued cert decrements and
                  * checks the issuer's max_path_length. */
                 if (cert->ca->maxPathLen == 0) {
@@ -27883,9 +27888,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
          type != TRUSTED_PEER_TYPE && cert->ca != NULL &&
          /* RFC 5280 6.1.4: a self-issued cert that is not the last of the
           * path is not checked. What it issues still is. */
-         !(type == CHAIN_CERT_TYPE && cert->selfIssued &&
-           XMEMCMP(cert->subjectHash, cert->ca->subjectNameHash,
-                   KEYID_SIZE) == 0)) {
+         !(type == CHAIN_CERT_TYPE && wc_local_IsSelfIssuedByCA(cert))) {
         ncSigner = cert->ca;
         while (ncSigner != NULL) {
             if (!ConfirmNameConstraints(ncSigner, cert)) {
