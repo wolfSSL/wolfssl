@@ -6840,7 +6840,8 @@ int test_wolfSSL_CrlDeferredNextUpdate(void)
     EXPECT_DECLS;
 #if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_RSA) && !defined(NO_ASN_TIME) && \
-    !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+    !defined(WOLFSSL_NO_CRL_DATE_CHECK) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
     WOLFSSL_CERT_MANAGER* cm = NULL;
 
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
@@ -6864,6 +6865,41 @@ int test_wolfSSL_CrlDeferredNextUpdate(void)
         }
     }
     wolfSSL_CertManagerFree(cm);
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL) && !defined(NO_WOLFSSL_CM_VERIFY) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && defined(WOLFSSL_PEM_TO_DER)
+    /* TLS must report the malformed date even to an accepting callback. */
+    {
+        test_ssl_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        verifyDetail.accept = 1;
+        ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+        if (test_ctx.c_ssl != NULL && test_ctx.s_ssl != NULL) {
+            wolfSSL_set_verify(test_ctx.c_ssl, WOLFSSL_VERIFY_PEER,
+                verifyDetailCb);
+            wolfSSL_set_verify(test_ctx.s_ssl, WOLFSSL_VERIFY_NONE, NULL);
+            ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(test_ctx.c_ctx));
+            ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+                "./certs/crl/crl.der", WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            if (EXPECT_SUCCESS() && cm->crl->crlList != NULL) {
+                XMEMSET(cm->crl->crlList->nextDate, 'A', 13);
+                cm->crl->crlList->nextDateFormat = ASN_UTC_TIME;
+                ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+                    TEST_SUCCESS);
+                ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
+                    WC_NO_ERR_TRACE(ASN_PARSE_E));
+                ExpectIntGT(verifyDetail.calls, 0);
+                ExpectIntEQ(verifyDetail.ok, 0);
+                ExpectIntEQ(verifyDetail.overridable, 0);
+            }
+        }
+        test_ssl_memio_cleanup(&test_ctx);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 }
@@ -6997,6 +7033,27 @@ int test_wolfSSL_CrlLoadWaiver(void)
             WOLFSSL_SUCCESS);
         XMEMSET(&crlDetail, 0, sizeof(crlDetail));
         crlDetail.accept = 1;
+        /* Replace the final RSA-2048 BIT STRING with an empty one.
+         * The outer SEQUENCE still needs two length octets. */
+        if (crlSz > 261 && crlSz <= (long)sizeof(crlBuf)) {
+            long pos = crlSz - 261;
+            long len = pos + 3 - 4;
+            byte saved[3];
+
+            ExpectIntEQ(crlBuf[pos], ASN_BIT_STRING);
+            XMEMCPY(saved, crlBuf + pos, sizeof(saved));
+            crlBuf[2] = (byte)(len >> 8);
+            crlBuf[3] = (byte)len;
+            crlBuf[pos + 1] = 1;
+            crlBuf[pos + 2] = 0;
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, crlBuf,
+                (int)pos + 3, WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_PARSE_E));
+            XMEMCPY(crlBuf + pos, saved, sizeof(saved));
+            crlBuf[2] = (byte)((crlSz - 4) >> 8);
+            crlBuf[3] = (byte)(crlSz - 4);
+            crlDetail.calls = 0;
+        }
         ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, crlBuf, (int)crlSz,
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
         ExpectIntEQ(crlDetail.calls, 1);

@@ -18601,10 +18601,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
         if (setupRet != 0)
             return setupRet;
 
-        /* The alert stays bad_certificate. A return of 1 leaves a
-         * signature algorithm that does not fit the issuer key in place,
-         * in every build. */
-        if (cert_err == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
+        /* Structural errors can also arrive from a deferred CRL check,
+         * outside the report-only certificate parsing path. */
+        if (WOLFSSL_CERT_STRUCT_ERR(cert_err) ||
+                cert_err == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
             acceptErr = 0;
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         /* A report-only call shows the failure. The return stays unused. */

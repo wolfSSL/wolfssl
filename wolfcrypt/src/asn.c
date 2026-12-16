@@ -40900,7 +40900,7 @@ int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
 #endif /* IGNORE_KEY_EXTENSIONS */
 
     if (signature == NULL || sigSz == 0)
-        return ASN_CRL_CONFIRM_E;
+        return ASN_PARSE_E;
 
     InitSignatureCtx(sigCtx, heap, INVALID_DEVID);
     ret = ConfirmSignature(sigCtx, toBeSigned, tbsSz, ca->publicKey,
@@ -41435,6 +41435,9 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         /* Store address and length of signature data. */
         GetASN_GetRef(&dataASN[CRLASN_IDX_SIGNATURE], &dcrl->signature,
                 &dcrl->sigLength);
+        /* An empty BIT STRING is malformed even with a deferred signer. */
+        if (dcrl->sigLength == 0)
+            ret = ASN_PARSE_E;
         /* Get the signature OID. */
         dcrl->signatureOID = dataASN[CRLASN_IDX_SIGALGO_OID].data.oid.sum;
 

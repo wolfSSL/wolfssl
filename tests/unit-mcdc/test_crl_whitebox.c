@@ -607,9 +607,9 @@ static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
 
     /* An all-zero key ID hashes to bucket zero. Candidates are permitted to
      * sign CRLs but the entry has no signature, so a selected candidate
-     * reaches ASN_CRL_CONFIRM_E. No selected candidate gives NO_SIGNER. */
+     * reaches ASN_PARSE_E. No selected candidate gives NO_SIGNER. */
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        int expected = cases[i].found ? WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E) :
+        int expected = cases[i].found ? WC_NO_ERR_TRACE(ASN_PARSE_E) :
                                        WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E);
         int ret;
 

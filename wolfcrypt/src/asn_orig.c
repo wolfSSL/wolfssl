@@ -9889,6 +9889,8 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
 
     if (GetCRL_Signature(buff, &idx, dcrl, sz) < 0)
         return ASN_PARSE_E;
+    if (dcrl->sigLength == 0)
+        return ASN_PARSE_E;
 
     /* openssl doesn't add skid by default for CRLs cause firefox chokes
        if experiencing issues uncomment NO_SKID define in CRL section of

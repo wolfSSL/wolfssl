@@ -33847,12 +33847,21 @@ static int crl_sign_verify_ex2(const byte* caCertDer, word32 caCertDerSz,
         if (keyType == ED448_TYPE)
             offset = ED448_SIG_SIZE / 2;
     #endif
-        crlBuf[crlSz - offset] ^= 0x01;
         ExpectNotNull(cm2 = wolfSSL_CertManagerNew());
         ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm2, caCertDer,
             caCertDerSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm2, WOLFSSL_CRL_CHECKALL),
             WOLFSSL_SUCCESS);
+        /* A non-canonical EdDSA scalar fails before comparison. Do not
+         * make that error eligible for a signature waiver. */
+        if (offset != 1) {
+            byte saved = crlBuf[crlSz - 1];
+            crlBuf[crlSz - 1] = 0xff;
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm2, crlBuf, crlSz,
+                WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            crlBuf[crlSz - 1] = saved;
+        }
+        crlBuf[crlSz - offset] ^= 0x01;
         ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm2, crlBuf, crlSz,
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
         wolfSSL_CertManagerFree(cm2);
@@ -44182,8 +44191,10 @@ static int test_override_alt_cert_chain_cert_cb(int preverify,
     }
 #ifndef WOLFSSL_ALT_CERT_CHAINS
     else if ((store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-              store->error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
               store->error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+            || store->error == WOLFSSL_X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT
+#endif
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
     defined(HAVE_WEBSERVER)
             || store->error == WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY
