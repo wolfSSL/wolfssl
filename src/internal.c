@@ -35834,6 +35834,45 @@ static void RemoveExcludedSuites(byte* suites, int* idx, int anon, int enull)
     *idx = out;
 }
 
+/* Return 1 when the cipher list has an entry "!NAME" where NAME is the name
+ * or IANA name of the suite s0/s1. OpenSSL ciphers(1): suites deleted with
+ * "!" are permanently deleted and can never reappear in the list, even if
+ * they are named explicitly elsewhere in it. */
+static int CipherListDeletesSuite(const char* list, byte s0, byte s1)
+{
+    const char* cur = list;
+
+    while (cur != NULL && *cur != '\0') {
+        const char* end = XSTRSTR(cur, ":");
+        word32 len = (end != NULL) ? (word32)(end - cur) :
+                                     (word32)XSTRLEN(cur);
+
+        if (len > 1 && cur[0] == '!') {
+            int i;
+            const int namesSz = wolfssl_local_GetCipherNamesSize();
+
+            for (i = 0; i < namesSz; i++) {
+                if (cipher_names[i].cipherSuite0 != s0 ||
+                        cipher_names[i].cipherSuite != s1) {
+                    continue;
+                }
+                if ((XSTRLEN(cipher_names[i].name) == len - 1 &&
+                     XSTRNCMP(cur + 1, cipher_names[i].name, len - 1) == 0)
+                #ifndef NO_ERROR_STRINGS
+                    || (XSTRLEN(cipher_names[i].name_iana) == len - 1 &&
+                        XSTRNCMP(cur + 1, cipher_names[i].name_iana,
+                                 len - 1) == 0)
+                #endif
+                    ) {
+                    return 1;
+                }
+            }
+        }
+        cur = (end != NULL) ? end + 1 : NULL;
+    }
+    return 0;
+}
+
 #ifdef HAVE_ANON
 /* Return 1 when suites contains an anonymous (no peer authentication)
  * cipher suite. */
@@ -35869,7 +35908,8 @@ ciphersuites introduced through the "bulk" ciphersuites.
 @return true on success, else false.
 */
 static int ParseCipherList(Suites* suites,
-        const char* list, ProtocolVersion version, int privateKeySz, byte side)
+        const char* list, ProtocolVersion version, int privateKeySz, byte side,
+        void* heap)
 {
     int       ret              = 0;
     int       idx              = 0;
@@ -36219,6 +36259,15 @@ static int ParseCipherList(Suites* suites,
                 }
             #endif /* WOLFSSL_DTLS */
 
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
+                /* "!NAME" deletes the suite, wherever "!NAME" appears in the
+                 * list. This also skips the "!NAME" entry itself. */
+                if (CipherListDeletesSuite(list, cipher_names[i].cipherSuite0,
+                                           cipher_names[i].cipherSuite)) {
+                    break;
+                }
+            #endif
+
                 for (j = 0; j < idx; j += 2) {
                     if ((suites->suites[j+0] == cipher_names[i].cipherSuite0) &&
                         (suites->suites[j+1] == cipher_names[i].cipherSuite)) {
@@ -36363,6 +36412,20 @@ static int ParseCipherList(Suites* suites,
     #endif
     #ifdef OPENSSL_EXTRA
         if (callInitSuites) {
+            int i;
+            int j;
+            int genSz;
+            int room;
+            WC_DECLARE_VAR(userSuites, byte, WOLFSSL_MAX_SUITE_SZ, heap);
+
+            /* InitSuites() writes the generated suites from offset 0, which
+             * would overwrite the explicitly named suites. Save them first. */
+            if (idx > 0) {
+                WC_ALLOC_VAR_EX(userSuites, byte, WOLFSSL_MAX_SUITE_SZ, heap,
+                    DYNAMIC_TYPE_TMP_BUFFER, return 0);
+                XMEMCPY(userSuites, suites->suites, (size_t)idx);
+            }
+
             suites->setSuites = 0; /* Force InitSuites */
             suites->hashSigAlgoSz = 0; /* Force InitSuitesHashSigAlgo call
                                         * inside InitSuites */
@@ -36374,13 +36437,54 @@ static int ParseCipherList(Suites* suites,
                        (word16)((haveSig & SIG_ANON) != 0),
                        (word16)haveNull, (word16)haveAES128,
                        (word16)haveSHA1, (word16)haveRC4, side);
-            /* Restore user ciphers ahead of defaults */
-            XMEMMOVE(suites->suites + idx, suites->suites,
-                    min(suites->suiteSz, WOLFSSL_MAX_SUITE_SZ-idx));
-            if ((word32)suites->suiteSz + idx > WOLFSSL_MAX_SUITE_SZ)
-                suites->suiteSz = WOLFSSL_MAX_SUITE_SZ;
-            else
-                suites->suiteSz += (word16)idx;
+
+            /* Drop generated suites that were also named explicitly, so each
+             * suite is listed once, as OpenSSL does, and those deleted with
+             * "!NAME". The renegotiation SCSV is dropped too: it is appended
+             * once below for the client. */
+            genSz = 0;
+            for (i = 0; i + 1 < (int)suites->suiteSz; i += 2) {
+            #ifdef HAVE_RENEGOTIATION_INDICATION
+                if (suites->suites[i] == CIPHER_BYTE &&
+                        suites->suites[i+1] ==
+                            TLS_EMPTY_RENEGOTIATION_INFO_SCSV) {
+                    continue;
+                }
+            #endif
+                if (CipherListDeletesSuite(list, suites->suites[i],
+                                           suites->suites[i+1])) {
+                    continue;
+                }
+                for (j = 0; j < idx; j += 2) {
+                    if (userSuites[j] == suites->suites[i] &&
+                            userSuites[j+1] == suites->suites[i+1]) {
+                        break;
+                    }
+                }
+                if (j != idx)
+                    continue;
+                suites->suites[genSz++] = suites->suites[i];
+                suites->suites[genSz++] = suites->suites[i+1];
+            }
+
+            /* Explicit suites first, in configured order, then as many of the
+             * generated suites as fit. On the client, leave room for the
+             * renegotiation SCSV appended below. */
+            room = WOLFSSL_MAX_SUITE_SZ - idx;
+        #ifdef HAVE_RENEGOTIATION_INDICATION
+            if (side == WOLFSSL_CLIENT_END)
+                room -= 2;
+        #endif
+            if (room < 0)
+                room = 0;
+            if (genSz > room)
+                genSz = room;
+            if (idx > 0) {
+                XMEMMOVE(suites->suites + idx, suites->suites, (size_t)genSz);
+                XMEMCPY(suites->suites, userSuites, (size_t)idx);
+                WC_FREE_VAR_EX(userSuites, heap, DYNAMIC_TYPE_TMP_BUFFER);
+            }
+            suites->suiteSz = (word16)(idx + genSz);
         }
         else
     #endif
@@ -36408,6 +36512,7 @@ static int ParseCipherList(Suites* suites,
 #ifdef NO_CERTS
     (void)privateKeySz;
 #endif
+    (void)heap;
 
     return ret;
 }
@@ -36418,6 +36523,7 @@ int SetCipherList_ex(const WOLFSSL_CTX* ctx, const WOLFSSL* ssl,
     ProtocolVersion version;
     int privateKeySz = 0;
     byte side;
+    void* heap;
 
     if (ctx != NULL) {
         version = ctx->method->version;
@@ -36439,7 +36545,10 @@ int SetCipherList_ex(const WOLFSSL_CTX* ctx, const WOLFSSL* ssl,
         return 0;
     }
 
-    return ParseCipherList(suites, list, version, privateKeySz, side);
+    /* Allocate from the heap of the object that owns the suites. */
+    heap = (ssl != NULL) ? ssl->heap : ctx->heap;
+
+    return ParseCipherList(suites, list, version, privateKeySz, side, heap);
 }
 
 int SetCipherList(const WOLFSSL_CTX* ctx, Suites* suites,
