@@ -141,6 +141,16 @@ enum {
     #include "cy_crypto_core.h"
 #endif
 
+/* Number of 64-bit words in the temporary state n used by the generic C
+ * Keccak permutation: 25 hold the state part way through the rounds.  CPUs
+ * without 64-bit registers use 6 more for the column values and a temporary,
+ * so that the compiler does not spill them to the stack. */
+#ifdef WC_64BIT_CPU
+    #define WC_SHA3_N_WORDS     25
+#else
+    #define WC_SHA3_N_WORDS     31
+#endif
+
 /* WC_SHA3_HAVE_N: the wc_Sha3 object carries the temporary state n used by
  * the generic C Keccak permutation.  Only defined when that permutation is
  * called directly on the object by sha3.c - not for WOLFSSL_SHA3_SMALL,
@@ -176,7 +186,7 @@ struct wc_Sha3 {
     byte   t[200];
 #ifdef WC_SHA3_HAVE_N
     /* Temporary state used part way through the block operation. */
-    word64 n[25];
+    word64 n[WC_SHA3_N_WORDS];
 #endif
     /* Index into unprocessed data to place next message byte. */
     word32 i;

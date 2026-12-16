@@ -35,6 +35,7 @@ int test_wc_Sha3_other(void);
 int test_wc_Sha3_Copy(void);
 int test_wc_Sha3_GetHash(void);
 int test_wc_Sha3_Flags(void);
+int test_wc_Sha3_ClearN(void);
 
 int test_wc_InitShake128(void);
 int test_wc_Shake128_Update(void);
@@ -81,7 +82,8 @@ int test_wc_Cshake_Copy(void);
     TEST_DECL_GROUP("sha3", test_wc_Sha3_other),    \
     TEST_DECL_GROUP("sha3", test_wc_Sha3_Copy),     \
     TEST_DECL_GROUP("sha3", test_wc_Sha3_GetHash),  \
-    TEST_DECL_GROUP("sha3", test_wc_Sha3_Flags)
+    TEST_DECL_GROUP("sha3", test_wc_Sha3_Flags),    \
+    TEST_DECL_GROUP("sha3", test_wc_Sha3_ClearN)
 
 #define TEST_SHAKE128_DECLS                                         \
     TEST_DECL_GROUP("shake128", test_wc_InitShake128),              \
