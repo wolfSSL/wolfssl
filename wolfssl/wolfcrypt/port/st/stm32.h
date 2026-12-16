@@ -1006,6 +1006,27 @@ struct Aes;
     #endif /* WOLFSSL_STM32_BARE / WOLFSSL_STM32_CUBEMX / StdPeriph */
 #endif /* !NO_AES */
 
+#ifdef WOLFSSL_STM32_CUBEMX
+    /* CubeMX HAL CRYP Encrypt/Decrypt take a uint16_t Size in bytes; chunk
+     * block calls to the largest block-aligned size fitting in uint16_t. */
+    #ifndef STM32_HAL_CRYP_MAX_AES_SZ
+        #define STM32_HAL_CRYP_MAX_AES_SZ 65520U /* 0xFFF0: 4095 * 16 */
+    #endif
+    #if (STM32_HAL_CRYP_MAX_AES_SZ == 0) || \
+        (STM32_HAL_CRYP_MAX_AES_SZ > 0xFFFFU) || \
+        ((STM32_HAL_CRYP_MAX_AES_SZ % 16U) != 0)
+        #error "STM32_HAL_CRYP_MAX_AES_SZ must be 16..65520 (mult of 16)"
+    #endif
+    #ifndef STM32_HAL_CRYP_MAX_DES_SZ
+        #define STM32_HAL_CRYP_MAX_DES_SZ 65528U /* 0xFFF8: 8191 * 8 */
+    #endif
+    #if (STM32_HAL_CRYP_MAX_DES_SZ == 0) || \
+        (STM32_HAL_CRYP_MAX_DES_SZ > 0xFFFFU) || \
+        ((STM32_HAL_CRYP_MAX_DES_SZ % 8U) != 0)
+        #error "STM32_HAL_CRYP_MAX_DES_SZ must be 8..65528 (mult of 8)"
+    #endif
+#endif /* WOLFSSL_STM32_CUBEMX */
+
 #endif /* STM32_CRYPTO */
 
 /* DHUK (Device Hardware Unique Key) -- SAES key wrap / unwrap using a

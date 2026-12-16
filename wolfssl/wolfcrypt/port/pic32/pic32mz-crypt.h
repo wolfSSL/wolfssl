@@ -181,6 +181,24 @@ typedef struct hashUpdCache {
 /* Data cache line size in bytes */
 #define PIC32MZ_CACHE_LINE      16
 
+/* BD_CTRL.BUFLEN is a 16-bit field rounded up to a 4-byte multiple, so a
+ * single Buffer Descriptor can transfer at most 65532 bytes (0xFFFC). */
+#define PIC32MZ_MAX_BD_SZ       65532U
+#ifndef PIC32MZ_MAX_AES_SZ
+    #define PIC32MZ_MAX_AES_SZ  65520U /* 0xFFF0: 4095 * 16 */
+#endif
+#if (PIC32MZ_MAX_AES_SZ == 0) || (PIC32MZ_MAX_AES_SZ > PIC32MZ_MAX_BD_SZ) || \
+    ((PIC32MZ_MAX_AES_SZ % 16U) != 0)
+    #error "PIC32MZ_MAX_AES_SZ must be a non-zero multiple of 16 <= 65532"
+#endif
+#ifndef PIC32MZ_MAX_DES_SZ
+    #define PIC32MZ_MAX_DES_SZ  65528U /* 0xFFF8: 8191 * 8 */
+#endif
+#if (PIC32MZ_MAX_DES_SZ == 0) || (PIC32MZ_MAX_DES_SZ > PIC32MZ_MAX_BD_SZ) || \
+    ((PIC32MZ_MAX_DES_SZ % 8U) != 0)
+    #error "PIC32MZ_MAX_DES_SZ must be a non-zero multiple of 8 <= 65532"
+#endif
+
 /* Helper Macros */
 #define PIC32MZ_IF_RAM(addr) (KVA_TO_PA(addr) < 0x1D000000)
 
