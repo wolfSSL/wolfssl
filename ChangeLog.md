@@ -99,6 +99,15 @@
   dimensions is rejected with `CACHE_MATCH_ERROR` instead of being copied in.
   A saved cache from an older release cannot be restored by this one.
 
+* **Behavioral change (SE050 Ed25519 sign requires both key halves)**:
+  `se050_ed25519_sign_msg()` now returns `BAD_FUNC_ARG` for a software key
+  (`keyIdSet == 0`) that is missing its public or its private half, matching
+  the host sign path.  Such a key previously reached the hardware, where a
+  missing public half surfaced as `WC_HW_E` from
+  `sss_se05x_key_store_set_ecc_keypair()`.  `wolfcrypt/test/test.c` drops its
+  SE050 `WC_HW_E` arm accordingly and expects `BAD_FUNC_ARG` on every build.
+  by @MarkAtwood (PR 12649)
+
 * **Behavioral change (CryptoCell RSA honours the padding scheme)**: the
   CryptoCell arms in `RsaPublicEncryptEx()`/`RsaPrivateDecryptEx()` chose the
   hardware on the operation direction and block type alone, so an OAEP, PSS or
