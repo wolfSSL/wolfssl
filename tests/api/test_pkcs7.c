@@ -11183,6 +11183,7 @@ int test_wc_PKCS7_VerifySignedData_ShortDegenerate(void)
     defined(USE_CERT_BUFFERS_2048)
 static int pkcs7_sign_data(byte* out, word32 outSz, byte* data, word32 dataSz,
     int flags, WC_RNG* rng);
+static int pkcs7_grow_outer(byte* msg, int delta);
 #endif
 
 /* A SignedData with a 200-byte crls field verifies whole and fed in chunks,
@@ -11294,6 +11295,53 @@ int test_wc_PKCS7_VerifySignedData_Crls(void)
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     XFREE(der[0], HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(der[1], HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A signed message one byte short of its definite length wants more input,
+ * whole and fed in chunks, or fails with BUFFER_E without streaming. */
+int test_wc_PKCS7_VerifySignedData_Truncated(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+    defined(USE_CERT_BUFFERS_2048)
+    static byte data[] = { 0x01, 0x02, 0x03 };
+    PKCS7* pkcs7 = NULL;
+    WC_RNG rng;
+    byte*  der = NULL;
+    word32 derMax = sizeof_client_cert_der_2048 + FOURK_BUF;
+    int    derSz = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectNotNull(der = (byte*)XMALLOC(derMax, HEAP_HINT,
+            DYNAMIC_TYPE_TMP_BUFFER));
+    if (der != NULL) {
+        ExpectIntGT(derSz = pkcs7_sign_data(der, derMax, data,
+                (word32)sizeof(data), 0, &rng), 0);
+        ExpectIntEQ(pkcs7_grow_outer(der, 1), 0);
+    }
+
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+#ifndef NO_PKCS7_STREAM
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, (word32)derSz),
+            WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E));
+#else
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, (word32)derSz),
+            WC_NO_ERR_TRACE(BUFFER_E));
+#endif
+    wc_PKCS7_Free(pkcs7);
+#ifndef NO_PKCS7_STREAM
+    if (EXPECT_SUCCESS()) {
+        EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(der,
+                (word32)derSz, 1, WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E), 0));
+    }
+#endif
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }
