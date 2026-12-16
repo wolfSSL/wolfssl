@@ -1290,7 +1290,7 @@ static WC_INLINE int cm_get_signer_memory(Signer* signer)
 {
     int sz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID)
            + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash)
-           + sizeof(signer->selfOnly)   + sizeof(signer->selfOnlySigHash)
+           + sizeof(signer->selfOnly)   + sizeof(signer->sigHash)
            + sizeof(signer->extKeyUsage) + 1;
 
 #if !defined(NO_SKID)
@@ -1420,7 +1420,7 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
                 minSz += (int)sizeof(signer->subjectKeyIdHash);
         #endif
                 minSz += (int)(sizeof(signer->selfOnly) +
-                               sizeof(signer->selfOnlySigHash) +
+                               sizeof(signer->sigHash) +
                                sizeof(signer->extKeyUsage) + 1);
 
         /* Check minimal size of bytes available. */
@@ -1503,7 +1503,7 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             /* Copy in whether it verifies only its own certificate. */
             signer->selfOnly = current[idx];
             idx += (int)sizeof(signer->selfOnly);
-            XMEMCPY(signer->selfOnlySigHash, current + idx, SIGNER_DIGEST_SIZE);
+            XMEMCPY(signer->sigHash, current + idx, SIGNER_DIGEST_SIZE);
             idx += SIGNER_DIGEST_SIZE;
 
             /* Copy in its extendedKeyUsage and whether it has one. */
@@ -1587,7 +1587,7 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         /* Whether it verifies only its own certificate. */
         current[added] = list->selfOnly;
         added += (int)sizeof(list->selfOnly);
-        XMEMCPY(current + added, list->selfOnlySigHash, SIGNER_DIGEST_SIZE);
+        XMEMCPY(current + added, list->sigHash, SIGNER_DIGEST_SIZE);
         added += SIGNER_DIGEST_SIZE;
 
         /* Its extendedKeyUsage and whether it has one. */
@@ -2907,7 +2907,7 @@ static int SignerCovers(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
 
         if ((XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) &&
                 (!signers->selfOnly || ((sigHash != NULL) &&
-                (XMEMCMP(sigHash, signers->selfOnlySigHash,
+                (XMEMCMP(sigHash, signers->sigHash,
                     SIGNER_DIGEST_SIZE) == 0)))) {
             ret = 1; /* success */
             break;
@@ -3008,7 +3008,7 @@ static int SignerStandsIn(const Signer* s, const Signer* ca,
 
     if (s->selfOnly) {
         ret = ((ca != NULL) || named) && (sigHash != NULL) &&
-            (XMEMCMP(s->selfOnlySigHash, sigHash, SIGNER_DIGEST_SIZE) == 0);
+            (XMEMCMP(s->sigHash, sigHash, SIGNER_DIGEST_SIZE) == 0);
     }
     else {
         ret = (ca != NULL) && named;
@@ -3394,7 +3394,7 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     word32      row = 0;
     byte*       subjectHash = NULL;
     int         selfOnly = 0;
-    byte        selfOnlySigHash[SIGNER_DIGEST_SIZE];
+    byte        caSigHash[SIGNER_DIGEST_SIZE];
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
     DerBuffer*   der = *pDer;
 
@@ -3565,9 +3565,10 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
         }
     }
 
-    if (ret == 0 && type == WOLFSSL_USER_CA && UserAnchorIsSelfOnly(cert)) {
-        selfOnly = 1;
-        ret = CalcHashId_ex(cert->signature, cert->sigLength, selfOnlySigHash,
+    if (ret == 0) {
+        selfOnly = (type == WOLFSSL_USER_CA) && UserAnchorIsSelfOnly(cert);
+        /* Tells this cert from another with its name, key and purposes. */
+        ret = CalcHashId_ex(cert->signature, cert->sigLength, caSigHash,
             HashIdAlg(cert->signatureOID));
     }
 
@@ -3586,7 +3587,7 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     }
 #endif
     else if (ret == 0 && SignerCovers(cm, subjectHash,
-            selfOnly ? selfOnlySigHash : NULL)) {
+            selfOnly ? caSigHash : NULL)) {
         WOLFSSL_MSG("\tAlready have this CA, not adding again");
         (void)ret;
     }
@@ -3599,10 +3600,9 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     if (ret == 0 && signer != NULL) {
         ret = wc_local_FillSigner(signer, cert, type, der);
 
-        if (ret == 0 && selfOnly) {
-            signer->selfOnly = 1;
-            XMEMCPY(signer->selfOnlySigHash, selfOnlySigHash,
-                SIGNER_DIGEST_SIZE);
+        if (ret == 0) {
+            signer->selfOnly = (byte)selfOnly;
+            XMEMCPY(signer->sigHash, caSigHash, SIGNER_DIGEST_SIZE);
         }
 
         if (ret == 0){
@@ -3749,7 +3749,7 @@ int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, const byte* sigHash,
                 if (found == NULL)
                     found = current;
             }
-            else if (XMEMCMP(sigHash, current->selfOnlySigHash,
+            else if (XMEMCMP(sigHash, current->sigHash,
                     SIGNER_DIGEST_SIZE) == 0) {
                 found = current;
                 break;

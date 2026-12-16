@@ -2452,8 +2452,7 @@ struct Signer {
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
     byte type;
     byte selfOnly;                   /* verifies only its own certificate */
-    byte selfOnlySigHash[SIGNER_DIGEST_SIZE];
-                                     /* hash of that certificate's signature */
+    byte sigHash[SIGNER_DIGEST_SIZE]; /* hash of its certificate's signature */
 
     Signer* next;
 };

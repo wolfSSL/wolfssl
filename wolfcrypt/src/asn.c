@@ -25960,7 +25960,7 @@ static int SignerMayVerify(WOLFSSL_CERT_MANAGER* cm, Signer** ca, int byName,
     if ((*ca)->selfOnly || byName) {
         ret = CalcHashId_ex(sig, sigSz, hash, HashIdAlg(sigOID));
         if ((ret == 0) && (!(*ca)->selfOnly || (XMEMCMP(hash,
-                (*ca)->selfOnlySigHash, SIGNER_DIGEST_SIZE) != 0))) {
+                (*ca)->sigHash, SIGNER_DIGEST_SIZE) != 0))) {
             /* Found by name, *ca may hold another key than the anchor that is
              * this certificate. */
             if (byName) {
