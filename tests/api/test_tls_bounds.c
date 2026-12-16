@@ -2565,6 +2565,91 @@ int test_TLSX_WriteResponse_bounds(void)
 }
 
 /* ---------------------------------------------------------------------- */
+/* TLSX_GetResponseSize() adds the 2-byte extensions length prefix and the
+ * caller's running total to an extensions block that TLSX_GetSize() bounds at
+ * 0xFFFF. A QUIC transport parameter blob is the one response extension an
+ * application can size freely, so use it to push the body across the edge. */
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(WOLFSSL_QUIC) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_TLS_EXTENSIONS) && \
+    defined(TEST_TLS_BOUNDS_SERVER_CERT)
+    #define TEST_TLS_BOUNDS_RESPONSE_SIZE
+#endif
+
+#ifdef TEST_TLS_BOUNDS_RESPONSE_SIZE
+static int test_response_size_with_quic_tp(WOLFSSL* ssl, const byte* data,
+    word32 sz, word16* len)
+{
+    int ret = 0;
+
+    if (wolfSSL_set_quic_transport_params(ssl, data, sz) != WOLFSSL_SUCCESS)
+        ret = WOLFSSL_FATAL_ERROR;
+    if (ret == 0)
+        ret = TLSX_QuicTP_Use(ssl, TLSX_KEY_QUIC_TP_PARAMS, 1);
+    if (ret == 0)
+        ret = TLSX_GetResponseSize(ssl, encrypted_extensions, len);
+    return ret;
+}
+#endif
+
+int test_TLSX_GetResponseSize_bounds(void)
+{
+#ifdef TEST_TLS_BOUNDS_RESPONSE_SIZE
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    byte* data = NULL;
+    word16 len = 0;
+    word32 edge = 0;
+    word32 sz;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(test_tls_bounds_load_server_cert(ctx), TEST_SUCCESS);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectNotNull(data = (byte*)XMALLOC(WOLFSSL_MAX_16BIT, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (data != NULL)
+        XMEMSET(data, 0, WOLFSSL_MAX_16BIT);
+
+    /* The rest of the body is a fixed size, so find the largest blob whose
+     * body, prefix included, still fits 0xFFFF. */
+    ExpectIntEQ(test_response_size_with_quic_tp(ssl, data, 32, &len), 0);
+    ExpectIntGT(len, 32);
+    if (EXPECT_SUCCESS())
+        edge = WOLFSSL_MAX_16BIT - (len - 32);
+
+    len = 0;
+    ExpectIntEQ(test_response_size_with_quic_tp(ssl, data, edge, &len), 0);
+    ExpectIntEQ(len, WOLFSSL_MAX_16BIT);
+
+    /* The next two sizes still fit the extensions block but not its prefix,
+     * and used to wrap len to 0 and 1. Past them TLSX_GetSize() refuses. */
+    for (sz = edge + 1; EXPECT_SUCCESS() && sz <= edge + 3; sz++) {
+        len = 0;
+        ExpectIntEQ(test_response_size_with_quic_tp(ssl, data, sz, &len),
+            WC_NO_ERR_TRACE(BUFFER_E));
+        ExpectIntEQ(len, 0);
+    }
+
+    /* The caller's running total counts against the same limit. */
+    len = 1;
+    ExpectIntEQ(test_response_size_with_quic_tp(ssl, data, edge, &len),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(len, 1);
+    len = 1;
+    ExpectIntEQ(test_response_size_with_quic_tp(ssl, data, edge - 1, &len), 0);
+    ExpectIntEQ(len, WOLFSSL_MAX_16BIT);
+
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* ---------------------------------------------------------------------- */
 /* The msgType splits shared by TLSX_SupportedVersions_GetSize()/_Write(),
  * TLSX_EncryptThenMac_GetSize()/_Write(), TLSX_ClientCertificateType_GetSize()/
  * _Write() and TLSX_ServerCertificateType_GetSize()/_Write() - all static-

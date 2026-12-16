@@ -49,6 +49,7 @@ int test_TLSX_WriteRequest_ems_bounds(void);
 int test_TLSX_GetRequestSize_total_bounds(void);
 int test_TLSX_WriteRequest_length_prefix_bounds(void);
 int test_TLSX_WriteResponse_bounds(void);
+int test_TLSX_GetResponseSize_bounds(void);
 int test_TLSX_ext_msgtype_dispatch_bounds(void);
 int test_TLSX_SecureRenegotiation_Write_bounds(void);
 int test_TLSX_SessionTicket_Parse_falsefalse_bounds(void);
@@ -83,6 +84,7 @@ int test_TLSX_SessionTicket_Parse_falsefalse_bounds(void);
         TEST_DECL_GROUP("tls", test_TLSX_GetRequestSize_total_bounds),      \
         TEST_DECL_GROUP("tls", test_TLSX_WriteRequest_length_prefix_bounds),\
         TEST_DECL_GROUP("tls", test_TLSX_WriteResponse_bounds),             \
+        TEST_DECL_GROUP("tls", test_TLSX_GetResponseSize_bounds),           \
         TEST_DECL_GROUP("tls", test_TLSX_ext_msgtype_dispatch_bounds),      \
         TEST_DECL_GROUP("tls", test_TLSX_SecureRenegotiation_Write_bounds),  \
         TEST_DECL_GROUP("tls", test_TLSX_SessionTicket_Parse_falsefalse_bounds)
