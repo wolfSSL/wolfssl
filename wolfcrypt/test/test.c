@@ -15952,15 +15952,29 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t ascon_aead128_test(void)
     #ifndef NO_DES3
         #define WC_TEST_DES3_BOUNDARY
     #endif
-    #if !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
-        defined(HAVE_AES_DECRYPT)
-        #if defined(HAVE_AES_CBC) && !defined(HAVE_RENESAS_SYNC)
-            #define WC_TEST_AES_CBC_BOUNDARY
+    #if !defined(NO_AES) && defined(HAVE_AES_DECRYPT)
+        #ifdef WOLFSSL_AES_128
+            #define WC_TEST_AES_BOUNDARY_128
         #endif
-        #if defined(HAVE_AESGCM) && !defined(WOLFSSL_AFALG_XILINX_AES) && \
-            !defined(WOLFSSL_XILINX_CRYPT) && \
-            !defined(WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY)
-            #define WC_TEST_AES_GCM_BOUNDARY
+        #if defined(WOLFSSL_AES_192) && \
+            !defined(WOLFSSL_RENESAS_FSPSM_CRYPTONLY)
+            #define WC_TEST_AES_BOUNDARY_192
+        #endif
+        #ifdef WOLFSSL_AES_256
+            #define WC_TEST_AES_BOUNDARY_256
+        #endif
+        #if defined(WC_TEST_AES_BOUNDARY_128) || \
+            defined(WC_TEST_AES_BOUNDARY_192) || \
+            defined(WC_TEST_AES_BOUNDARY_256)
+            #if defined(HAVE_AES_CBC) && !defined(HAVE_RENESAS_SYNC)
+                #define WC_TEST_AES_CBC_BOUNDARY
+            #endif
+            #if defined(HAVE_AESGCM) && \
+                !defined(WOLFSSL_AFALG_XILINX_AES) && \
+                !defined(WOLFSSL_XILINX_CRYPT) && \
+                !defined(WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY)
+                #define WC_TEST_AES_GCM_BOUNDARY
+            #endif
         #endif
     #endif
 #endif
@@ -20733,11 +20747,91 @@ static wc_test_ret_t aes_no_key_set_test(void)
 #endif /* any AES mode for aes_no_key_set_test */
 
 #ifdef WC_TEST_AES_CBC_BOUNDARY
+static wc_test_ret_t aes_cbc_boundary_key_test(Aes* enc, Aes* dec,
+    const byte* key, word32 keySz, const byte* iv, const word32* sizes,
+    size_t count, word32 maxSz, byte* pt, byte* buf, byte* decBuf)
+{
+    const word32 chunkSz = 240U; /* multiple of 16, < 256 */
+    size_t idx;
+    wc_test_ret_t ret = 0;
+
+    for (idx = 0; idx < count; idx++) {
+        word32 sz = sizes[idx];
+        word32 i, off;
+        if (sz > maxSz) {
+            continue;
+        }
+        for (i = 0; i < sz; i++) {
+            pt[i] = (byte)((i * 37U + 13U) & 0xFFU);
+        }
+
+        /* 1. In-place one-shot encrypt + chunked decrypt cross-check */
+        XMEMCPY(buf, pt, sz);
+        ret = wc_AesSetKey(enc, key, keySz, iv, AES_ENCRYPTION);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wc_AesCbcEncrypt(enc, buf, buf, sz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        if (XMEMCMP(buf + sz - WC_AES_BLOCK_SIZE, pt + sz - WC_AES_BLOCK_SIZE,
+                    WC_AES_BLOCK_SIZE) == 0)
+            return WC_TEST_RET_ENC_NC;
+
+        XMEMSET(decBuf, 0x55, sz);
+        ret = wc_AesSetKey(dec, key, keySz, iv, AES_DECRYPTION);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        for (off = 0; off < sz; ) {
+            word32 step = (sz - off > chunkSz) ? chunkSz : (sz - off);
+            ret = wc_AesCbcDecrypt(dec, decBuf + off, buf + off, step);
+        #if defined(WOLFSSL_ASYNC_CRYPT)
+            ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
+        #endif
+            if (ret != 0)
+                return WC_TEST_RET_ENC_EC(ret);
+            off += step;
+        }
+        if (XMEMCMP(decBuf, pt, sz) != 0)
+            return WC_TEST_RET_ENC_NC;
+
+        /* 2. Out-of-place one-shot encrypt + in-place one-shot decrypt */
+        XMEMSET(buf, 0xAA, sz);
+        ret = wc_AesSetKey(enc, key, keySz, iv, AES_ENCRYPTION);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wc_AesCbcEncrypt(enc, buf, pt, sz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+
+        ret = wc_AesSetKey(dec, key, keySz, iv, AES_DECRYPTION);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wc_AesCbcDecrypt(dec, buf, buf, sz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        if (XMEMCMP(buf, pt, sz) != 0)
+            return WC_TEST_RET_ENC_NC;
+    }
+
+    return 0;
+}
+
 static wc_test_ret_t aes_cbc_boundary_test(void)
 {
-    WOLFSSL_SMALL_STACK_STATIC const byte key[16] = {
+    WOLFSSL_SMALL_STACK_STATIC const byte key[32] = {
         0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
-        0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f
+        0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,
+        0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,
+        0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f
     };
     WOLFSSL_SMALL_STACK_STATIC const byte iv[16] = {
         0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,
@@ -20746,7 +20840,7 @@ static wc_test_ret_t aes_cbc_boundary_test(void)
     static const word32 sizes[] = {
         240U, 256U, 272U, 65520U, 65536U, 65552U, 262144U, 262160U
     };
-    const word32 chunkSz = 240U; /* multiple of 16, < 256 */
+    const size_t nSizes = sizeof(sizes) / sizeof(sizes[0]);
 #if defined(WOLFSSL_SMALL_STACK)
     Aes* enc = NULL;
     Aes* dec = NULL;
@@ -20760,11 +20854,9 @@ static wc_test_ret_t aes_cbc_boundary_test(void)
     byte* buf = NULL;
     byte* decBuf = NULL;
     word32 maxSz = 0;
-    size_t idx;
     wc_test_ret_t ret = 0;
 
-    ret = wc_test_alloc_boundary_bufs("AES-CBC", sizes,
-                                      sizeof(sizes) / sizeof(sizes[0]),
+    ret = wc_test_alloc_boundary_bufs("AES-CBC", sizes, nSizes,
                                       &maxSz, &pt, &buf, &decBuf);
     if (ret != 0 || maxSz == 0) {
         return ret;
@@ -20788,72 +20880,24 @@ static wc_test_ret_t aes_cbc_boundary_test(void)
     decInit = 1;
 #endif
 
-    for (idx = 0; idx < sizeof(sizes) / sizeof(sizes[0]); idx++) {
-        word32 sz = sizes[idx];
-        word32 i, off;
-        if (sz > maxSz) {
-            continue;
-        }
-        for (i = 0; i < sz; i++) {
-            pt[i] = (byte)((i * 37U + 13U) & 0xFFU);
-        }
-
-        /* 1. In-place one-shot encrypt + chunked decrypt cross-check */
-        XMEMCPY(buf, pt, sz);
-        ret = wc_AesSetKey(enc, key, (word32)sizeof(key), iv, AES_ENCRYPTION);
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        ret = wc_AesCbcEncrypt(enc, buf, buf, sz);
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        if (XMEMCMP(buf + sz - WC_AES_BLOCK_SIZE, pt + sz - WC_AES_BLOCK_SIZE,
-                    WC_AES_BLOCK_SIZE) == 0)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-
-        XMEMSET(decBuf, 0x55, sz);
-        ret = wc_AesSetKey(dec, key, (word32)sizeof(key), iv, AES_DECRYPTION);
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        for (off = 0; off < sz; ) {
-            word32 step = (sz - off > chunkSz) ? chunkSz : (sz - off);
-            ret = wc_AesCbcDecrypt(dec, decBuf + off, buf + off, step);
-        #if defined(WOLFSSL_ASYNC_CRYPT)
-            ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
-        #endif
-            if (ret != 0)
-                ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-            off += step;
-        }
-        if (XMEMCMP(decBuf, pt, sz) != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-
-        /* 2. Out-of-place one-shot encrypt + in-place one-shot decrypt */
-        XMEMSET(buf, 0xAA, sz);
-        ret = wc_AesSetKey(enc, key, (word32)sizeof(key), iv, AES_ENCRYPTION);
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        ret = wc_AesCbcEncrypt(enc, buf, pt, sz);
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-
-        ret = wc_AesSetKey(dec, key, (word32)sizeof(key), iv, AES_DECRYPTION);
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        ret = wc_AesCbcDecrypt(dec, buf, buf, sz);
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        if (XMEMCMP(buf, pt, sz) != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-    }
+#ifdef WC_TEST_AES_BOUNDARY_128
+    ret = aes_cbc_boundary_key_test(enc, dec, key, AES_128_KEY_SIZE, iv,
+                                    sizes, nSizes, maxSz, pt, buf, decBuf);
+    if (ret != 0)
+        goto out;
+#endif
+#ifdef WC_TEST_AES_BOUNDARY_192
+    ret = aes_cbc_boundary_key_test(enc, dec, key, AES_192_KEY_SIZE, iv,
+                                    sizes, nSizes, maxSz, pt, buf, decBuf);
+    if (ret != 0)
+        goto out;
+#endif
+#ifdef WC_TEST_AES_BOUNDARY_256
+    ret = aes_cbc_boundary_key_test(enc, dec, key, AES_256_KEY_SIZE, iv,
+                                    sizes, nSizes, maxSz, pt, buf, decBuf);
+    if (ret != 0)
+        goto out;
+#endif
 
     ret = 0;
   out:
@@ -25895,11 +25939,173 @@ out:
         * !WOLFSSL_XILINX_CRYPT && !WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY */
 
 #ifdef WC_TEST_AES_GCM_BOUNDARY
+static wc_test_ret_t aesgcm_boundary_key_test(Aes* enc, Aes* dec,
+    const byte* k, word32 keySz, const byte* iv, word32 ivSz,
+    const byte* aad, word32 aadSz,
+    const byte katTags[4][WC_AES_BLOCK_SIZE],
+    const word32* sizes, size_t count, word32 maxSz,
+    byte* pt, byte* buf, byte* decBuf)
+{
+    static const word32 appendBounds[] = { 256U, 65536U, 262144U };
+    byte tag[WC_AES_BLOCK_SIZE];
+    byte tag2[WC_AES_BLOCK_SIZE];
+    size_t idx;
+    wc_test_ret_t ret = 0;
+#if defined(STM32_CRYPTO_AES_GCM) && defined(WOLFSSL_STM32_CUBEMX) && \
+    defined(STM32_HAL_V2) && !defined(CRYP_KEYIVCONFIG_ONCE)
+    int gcmMax16Bit = 0;
+#endif
+
+    ret = wc_AesGcmSetKey(enc, k, keySz);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_AesGcmSetKey(dec, k, keySz);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+    for (idx = 0; idx < count; idx++) {
+        word32 sz = sizes[idx];
+        word32 i;
+        if (sz > maxSz) {
+            continue;
+        }
+        for (i = 0; i < sz; i++) {
+            pt[i] = (byte)((i * 53U + 7U) & 0xFFU);
+        }
+
+        /* 1. In-place encrypt + out-of-place decrypt + tail check */
+        XMEMCPY(buf, pt, sz);
+        ret = wc_AesGcmEncrypt(enc, buf, buf, sz, iv, ivSz,
+                               tag, WC_AES_BLOCK_SIZE, aad, aadSz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+    #if defined(STM32_CRYPTO_AES_GCM) && defined(WOLFSSL_STM32_CUBEMX) && \
+        defined(STM32_HAL_V2) && !defined(CRYP_KEYIVCONFIG_ONCE)
+        if (sz > 0xFFFFU) {
+            if (ret == WC_NO_ERR_TRACE(BAD_LENGTH_E)) {
+                gcmMax16Bit = 1;
+                XMEMSET(tag, 0, sizeof(tag));
+                ret = wc_AesGcmDecrypt(dec, decBuf, pt, sz, iv, ivSz,
+                                       tag, WC_AES_BLOCK_SIZE, aad, aadSz);
+            #if defined(WOLFSSL_ASYNC_CRYPT)
+                ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
+            #endif
+                if (ret != WC_NO_ERR_TRACE(BAD_LENGTH_E))
+                    return WC_TEST_RET_ENC_NC;
+                continue;
+            }
+        #if !defined(WOLF_CRYPTO_CB)
+            return WC_TEST_RET_ENC_NC;
+        #elif !defined(WOLF_CRYPTO_CB_FIND)
+            if (enc->devId == INVALID_DEVID)
+                return WC_TEST_RET_ENC_NC;
+        #endif
+        }
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        if ((sz == 273U &&
+             XMEMCMP(tag, katTags[0], WC_AES_BLOCK_SIZE) != 0) ||
+            (sz == 65535U &&
+             XMEMCMP(tag, katTags[1], WC_AES_BLOCK_SIZE) != 0) ||
+            (sz == 65553U &&
+             XMEMCMP(tag, katTags[2], WC_AES_BLOCK_SIZE) != 0) ||
+            (sz == 262161U &&
+             XMEMCMP(tag, katTags[3], WC_AES_BLOCK_SIZE) != 0))
+            return WC_TEST_RET_ENC_NC;
+        if (XMEMCMP(buf + sz - WC_AES_BLOCK_SIZE, pt + sz - WC_AES_BLOCK_SIZE,
+                    WC_AES_BLOCK_SIZE) == 0)
+            return WC_TEST_RET_ENC_NC;
+
+        XMEMSET(decBuf, 0x55, sz);
+        ret = wc_AesGcmDecrypt(dec, decBuf, buf, sz, iv, ivSz,
+                               tag, WC_AES_BLOCK_SIZE, aad, aadSz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        if (XMEMCMP(decBuf, pt, sz) != 0)
+            return WC_TEST_RET_ENC_NC;
+
+        /* Flip last byte and confirm tag fails */
+        buf[sz - 1] ^= 0x01;
+        ret = wc_AesGcmDecrypt(dec, decBuf, buf, sz, iv, ivSz,
+                               tag, WC_AES_BLOCK_SIZE, aad, aadSz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != WC_NO_ERR_TRACE(AES_GCM_AUTH_E))
+            return WC_TEST_RET_ENC_NC;
+
+        /* 2. Out-of-place encrypt + in-place decrypt */
+        XMEMSET(buf, 0xAA, sz);
+        ret = wc_AesGcmEncrypt(enc, buf, pt, sz, iv, ivSz,
+                               tag2, WC_AES_BLOCK_SIZE, aad, aadSz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        if (XMEMCMP(tag, tag2, WC_AES_BLOCK_SIZE) != 0)
+            return WC_TEST_RET_ENC_NC;
+
+        ret = wc_AesGcmDecrypt(dec, buf, buf, sz, iv, ivSz,
+                               tag2, WC_AES_BLOCK_SIZE, aad, aadSz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        if (XMEMCMP(buf, pt, sz) != 0)
+            return WC_TEST_RET_ENC_NC;
+    }
+
+    /* 3. Appended boundary-multiple bytes must not verify under original tag */
+    for (idx = 0; idx < sizeof(appendBounds) / sizeof(appendBounds[0]); idx++) {
+        word32 baseSz = WC_AES_BLOCK_SIZE;
+        word32 extSz = baseSz + appendBounds[idx];
+        if (extSz > maxSz) {
+            continue;
+        }
+        XMEMSET(pt, 0x42, baseSz);
+        ret = wc_AesGcmEncrypt(enc, buf, pt, baseSz, iv, ivSz,
+                               tag, WC_AES_BLOCK_SIZE, aad, aadSz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+
+        XMEMSET(buf + baseSz, 0x58, appendBounds[idx]);
+        ret = wc_AesGcmDecrypt(dec, buf, buf, extSz, iv, ivSz,
+                               tag, WC_AES_BLOCK_SIZE, aad, aadSz);
+    #if defined(WOLFSSL_ASYNC_CRYPT)
+        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+    #if defined(STM32_CRYPTO_AES_GCM) && defined(WOLFSSL_STM32_CUBEMX) && \
+        defined(STM32_HAL_V2) && !defined(CRYP_KEYIVCONFIG_ONCE)
+        if (gcmMax16Bit && extSz > 0xFFFFU) {
+            if (ret != WC_NO_ERR_TRACE(BAD_LENGTH_E))
+                return WC_TEST_RET_ENC_NC;
+        }
+        else
+    #endif
+        if (ret != WC_NO_ERR_TRACE(AES_GCM_AUTH_E))
+            return WC_TEST_RET_ENC_NC;
+    }
+
+    return 0;
+}
+
 static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
 {
-    WOLFSSL_SMALL_STACK_STATIC const byte k[16] = {
+    WOLFSSL_SMALL_STACK_STATIC const byte k[32] = {
         0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
-        0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f
+        0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,
+        0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,
+        0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f
     };
     WOLFSSL_SMALL_STACK_STATIC const byte iv[12] = {
         0xa0,0xa1,0xa2,0xa3,0xa4,0xa5,0xa6,0xa7,
@@ -25914,193 +26120,80 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
         65520U, 65535U, 65536U, 65552U, 65553U,
         262144U, 262160U, 262161U
     };
-    /* Independent known-answer tags for boundary-crossing lengths so symmetric
-     * encrypt/decrypt bugs cannot pass round-trip checks. */
-    WOLFSSL_SMALL_STACK_STATIC const byte katTag273[WC_AES_BLOCK_SIZE] = {
-        0x27,0xcc,0xef,0x58,0xbc,0x1d,0xf1,0xa9,
-        0xf7,0xd4,0xc8,0x6f,0x67,0xdd,0x61,0x88
+    const size_t nSizes = sizeof(sizes) / sizeof(sizes[0]);
+    /* Independent known-answer tags for 273, 65535, 65553, 262161 bytes. */
+#ifdef WC_TEST_AES_BOUNDARY_128
+    WOLFSSL_SMALL_STACK_STATIC const byte kat128[4][WC_AES_BLOCK_SIZE] = {
+        { 0x27,0xcc,0xef,0x58,0xbc,0x1d,0xf1,0xa9,
+          0xf7,0xd4,0xc8,0x6f,0x67,0xdd,0x61,0x88 },
+        { 0x04,0x69,0x01,0x4c,0x3b,0xf4,0x9d,0x7d,
+          0x6f,0x66,0x36,0xfe,0xc3,0xba,0x5f,0x6b },
+        { 0x30,0xd0,0x6c,0x2b,0x0d,0x8b,0xac,0xc5,
+          0x53,0xec,0xd1,0xac,0x14,0x46,0x18,0x3a },
+        { 0xb7,0x28,0x43,0x0d,0x4c,0xea,0x8b,0x60,
+          0x88,0x34,0x76,0x13,0x91,0x31,0x02,0x94 }
     };
-    WOLFSSL_SMALL_STACK_STATIC const byte katTag65535[WC_AES_BLOCK_SIZE] = {
-        0x04,0x69,0x01,0x4c,0x3b,0xf4,0x9d,0x7d,
-        0x6f,0x66,0x36,0xfe,0xc3,0xba,0x5f,0x6b
+#endif
+#ifdef WC_TEST_AES_BOUNDARY_192
+    WOLFSSL_SMALL_STACK_STATIC const byte kat192[4][WC_AES_BLOCK_SIZE] = {
+        { 0xb8,0x0a,0xee,0xb5,0x83,0xa6,0xa3,0xad,
+          0xab,0xb3,0x50,0x02,0x1e,0x88,0xe6,0xde },
+        { 0x4c,0xe6,0x7a,0xef,0x37,0x00,0x9c,0xe1,
+          0x5e,0x44,0x7a,0x29,0x99,0x68,0xc6,0x19 },
+        { 0xee,0x20,0xc8,0xc4,0x48,0xcc,0xc4,0x56,
+          0x70,0x7c,0xd8,0xdb,0x19,0xce,0x80,0x53 },
+        { 0x54,0x9f,0xac,0x6f,0x44,0x90,0xe5,0x2c,
+          0x30,0x2e,0xbe,0xf9,0x7b,0x0d,0xdd,0x75 }
     };
-    WOLFSSL_SMALL_STACK_STATIC const byte katTag65553[WC_AES_BLOCK_SIZE] = {
-        0x30,0xd0,0x6c,0x2b,0x0d,0x8b,0xac,0xc5,
-        0x53,0xec,0xd1,0xac,0x14,0x46,0x18,0x3a
+#endif
+#ifdef WC_TEST_AES_BOUNDARY_256
+    WOLFSSL_SMALL_STACK_STATIC const byte kat256[4][WC_AES_BLOCK_SIZE] = {
+        { 0x08,0x66,0xfe,0x0e,0xb7,0x5f,0x91,0x3b,
+          0xb3,0xf2,0x75,0x93,0x70,0x56,0x1f,0xf4 },
+        { 0x16,0xcc,0xf9,0x28,0xa4,0x08,0x48,0x7b,
+          0xce,0x7e,0xa8,0xbd,0x9d,0xd0,0xc8,0x69 },
+        { 0x20,0x18,0x96,0x28,0xee,0xe7,0xc6,0xeb,
+          0xaf,0xc6,0x9b,0x55,0x0d,0xcf,0xbf,0xf5 },
+        { 0xa2,0x59,0xb3,0xc3,0x5d,0x59,0x90,0x56,
+          0xc0,0xf2,0xaf,0xe1,0x43,0xa2,0x0b,0x4c }
     };
-    WOLFSSL_SMALL_STACK_STATIC const byte katTag262161[WC_AES_BLOCK_SIZE] = {
-        0xb7,0x28,0x43,0x0d,0x4c,0xea,0x8b,0x60,
-        0x88,0x34,0x76,0x13,0x91,0x31,0x02,0x94
-    };
-    static const word32 appendBounds[] = { 256U, 65536U, 262144U };
-    byte tag[WC_AES_BLOCK_SIZE];
-    byte tag2[WC_AES_BLOCK_SIZE];
+#endif
     byte* pt = NULL;
     byte* buf = NULL;
     byte* decBuf = NULL;
     word32 maxSz = 0;
-    size_t idx;
     wc_test_ret_t ret = 0;
-#if defined(STM32_CRYPTO_AES_GCM) && defined(WOLFSSL_STM32_CUBEMX) && \
-    defined(STM32_HAL_V2) && !defined(CRYP_KEYIVCONFIG_ONCE)
-    int gcmMax16Bit = 0;
-#endif
 
-    ret = wc_test_alloc_boundary_bufs("AES-GCM", sizes,
-                                      sizeof(sizes) / sizeof(sizes[0]),
+    ret = wc_test_alloc_boundary_bufs("AES-GCM", sizes, nSizes,
                                       &maxSz, &pt, &buf, &decBuf);
     if (ret != 0 || maxSz == 0) {
         return ret;
     }
 
-    ret = wc_AesGcmSetKey(enc, k, (word32)sizeof(k));
+#ifdef WC_TEST_AES_BOUNDARY_128
+    ret = aesgcm_boundary_key_test(enc, dec, k, AES_128_KEY_SIZE, iv,
+                                   (word32)sizeof(iv), aad,
+                                   (word32)sizeof(aad), kat128,
+                                   sizes, nSizes, maxSz, pt, buf, decBuf);
     if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    ret = wc_AesGcmSetKey(dec, k, (word32)sizeof(k));
+        goto out;
+#endif
+#ifdef WC_TEST_AES_BOUNDARY_192
+    ret = aesgcm_boundary_key_test(enc, dec, k, AES_192_KEY_SIZE, iv,
+                                   (word32)sizeof(iv), aad,
+                                   (word32)sizeof(aad), kat192,
+                                   sizes, nSizes, maxSz, pt, buf, decBuf);
     if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-
-    for (idx = 0; idx < sizeof(sizes) / sizeof(sizes[0]); idx++) {
-        word32 sz = sizes[idx];
-        word32 i;
-        if (sz > maxSz) {
-            continue;
-        }
-        for (i = 0; i < sz; i++) {
-            pt[i] = (byte)((i * 53U + 7U) & 0xFFU);
-        }
-
-        /* 1. In-place encrypt + out-of-place decrypt + tail check */
-        XMEMCPY(buf, pt, sz);
-        ret = wc_AesGcmEncrypt(enc, buf, buf, sz, iv, (word32)sizeof(iv),
-                               tag, WC_AES_BLOCK_SIZE, aad,
-                               (word32)sizeof(aad));
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-    #if defined(STM32_CRYPTO_AES_GCM) && defined(WOLFSSL_STM32_CUBEMX) && \
-        defined(STM32_HAL_V2) && !defined(CRYP_KEYIVCONFIG_ONCE)
-        if (sz > 0xFFFFU) {
-            if (ret == WC_NO_ERR_TRACE(BAD_LENGTH_E)) {
-                gcmMax16Bit = 1;
-                XMEMSET(tag, 0, sizeof(tag));
-                ret = wc_AesGcmDecrypt(dec, decBuf, pt, sz, iv,
-                                       (word32)sizeof(iv), tag,
-                                       WC_AES_BLOCK_SIZE, aad,
-                                       (word32)sizeof(aad));
-            #if defined(WOLFSSL_ASYNC_CRYPT)
-                ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
-            #endif
-                if (ret != WC_NO_ERR_TRACE(BAD_LENGTH_E))
-                    ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-                continue;
-            }
-        #if !defined(WOLF_CRYPTO_CB)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-        #elif !defined(WOLF_CRYPTO_CB_FIND)
-            if (enc->devId == INVALID_DEVID)
-                ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-        #endif
-        }
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        if ((sz == 273U &&
-             XMEMCMP(tag, katTag273, WC_AES_BLOCK_SIZE) != 0) ||
-            (sz == 65535U &&
-             XMEMCMP(tag, katTag65535, WC_AES_BLOCK_SIZE) != 0) ||
-            (sz == 65553U &&
-             XMEMCMP(tag, katTag65553, WC_AES_BLOCK_SIZE) != 0) ||
-            (sz == 262161U &&
-             XMEMCMP(tag, katTag262161, WC_AES_BLOCK_SIZE) != 0))
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-        if (XMEMCMP(buf + sz - WC_AES_BLOCK_SIZE, pt + sz - WC_AES_BLOCK_SIZE,
-                    WC_AES_BLOCK_SIZE) == 0)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-
-        XMEMSET(decBuf, 0x55, sz);
-        ret = wc_AesGcmDecrypt(dec, decBuf, buf, sz, iv, (word32)sizeof(iv),
-                               tag, WC_AES_BLOCK_SIZE, aad,
-                               (word32)sizeof(aad));
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        if (XMEMCMP(decBuf, pt, sz) != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-
-        /* Flip last byte and confirm tag fails */
-        buf[sz - 1] ^= 0x01;
-        ret = wc_AesGcmDecrypt(dec, decBuf, buf, sz, iv, (word32)sizeof(iv),
-                               tag, WC_AES_BLOCK_SIZE, aad,
-                               (word32)sizeof(aad));
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != WC_NO_ERR_TRACE(AES_GCM_AUTH_E))
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-
-        /* 2. Out-of-place encrypt + in-place decrypt */
-        XMEMSET(buf, 0xAA, sz);
-        ret = wc_AesGcmEncrypt(enc, buf, pt, sz, iv, (word32)sizeof(iv),
-                               tag2, WC_AES_BLOCK_SIZE, aad,
-                               (word32)sizeof(aad));
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        if (XMEMCMP(tag, tag2, WC_AES_BLOCK_SIZE) != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-
-        ret = wc_AesGcmDecrypt(dec, buf, buf, sz, iv, (word32)sizeof(iv),
-                               tag2, WC_AES_BLOCK_SIZE, aad,
-                               (word32)sizeof(aad));
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-        if (XMEMCMP(buf, pt, sz) != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-    }
-
-    /* 3. Appended boundary-multiple bytes must not verify under original tag */
-    for (idx = 0; idx < sizeof(appendBounds) / sizeof(appendBounds[0]); idx++) {
-        word32 baseSz = WC_AES_BLOCK_SIZE;
-        word32 extSz = baseSz + appendBounds[idx];
-        if (extSz > maxSz) {
-            continue;
-        }
-        XMEMSET(pt, 0x42, baseSz);
-        ret = wc_AesGcmEncrypt(enc, buf, pt, baseSz, iv, (word32)sizeof(iv),
-                               tag, WC_AES_BLOCK_SIZE, aad,
-                               (word32)sizeof(aad));
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-        if (ret != 0)
-            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-
-        XMEMSET(buf + baseSz, 0x58, appendBounds[idx]);
-        ret = wc_AesGcmDecrypt(dec, buf, buf, extSz, iv, (word32)sizeof(iv),
-                               tag, WC_AES_BLOCK_SIZE, aad,
-                               (word32)sizeof(aad));
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-        ret = wc_AsyncWait(ret, &dec->asyncDev, WC_ASYNC_FLAG_NONE);
-    #endif
-    #if defined(STM32_CRYPTO_AES_GCM) && defined(WOLFSSL_STM32_CUBEMX) && \
-        defined(STM32_HAL_V2) && !defined(CRYP_KEYIVCONFIG_ONCE)
-        if (gcmMax16Bit && extSz > 0xFFFFU) {
-            if (ret != WC_NO_ERR_TRACE(BAD_LENGTH_E))
-                ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-        }
-        else
-    #endif
-        if (ret != WC_NO_ERR_TRACE(AES_GCM_AUTH_E))
-            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-    }
+        goto out;
+#endif
+#ifdef WC_TEST_AES_BOUNDARY_256
+    ret = aesgcm_boundary_key_test(enc, dec, k, AES_256_KEY_SIZE, iv,
+                                   (word32)sizeof(iv), aad,
+                                   (word32)sizeof(aad), kat256,
+                                   sizes, nSizes, maxSz, pt, buf, decBuf);
+    if (ret != 0)
+        goto out;
+#endif
 
     ret = 0;
   out:
@@ -26109,7 +26202,7 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
     XFREE(decBuf, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
 }
-#endif /* aesgcm_boundary_test */
+#endif /* WC_TEST_AES_GCM_BOUNDARY */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aesgcm_test(void)
 {
