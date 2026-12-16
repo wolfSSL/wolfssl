@@ -1057,25 +1057,36 @@ void sc_muladd(byte* s, const byte* a, const byte* b, const byte* c)
 #endif /* !CURVED25519_ASM */
 #endif /* !HAVE___UINT128_T || NO_CURVED25519_128BIT */
 
+/* Compress an affine point to the RFC 8032 encoding: y little-endian with the
+ * sign (parity) of x in the top bit of the last byte.
+ *
+ * out    [out]  Encoded point. keySz bytes.
+ * xIn    [in]   Big-endian x-ordinate. keySz bytes.
+ * yIn    [in]   Big-endian y-ordinate. keySz bytes.
+ * keySz  [in]   Size of each ordinate. Must be ED25519_PUB_KEY_SIZE.
+ * returns BAD_FUNC_ARG when keySz is wrong, 0 otherwise.
+ */
 int ge_compress_key(byte* out, const byte* xIn, const byte* yIn, word32 keySz)
 {
     ge_p2  g;
-    ALIGN16 byte bArray[ED25519_KEY_SIZE];
     ALIGN16 byte x[ED25519_PUB_KEY_SIZE];
     ALIGN16 byte y[ED25519_PUB_KEY_SIZE];
     word32 i;
 
-    XMEMCPY(x, xIn, ED25519_PUB_KEY_SIZE);
-    XMEMCPY(y, yIn, ED25519_PUB_KEY_SIZE);
+    if (keySz != ED25519_PUB_KEY_SIZE) {
+        return BAD_FUNC_ARG;
+    }
+
+    /* Field elements are little-endian. */
+    for (i = 0; i < ED25519_PUB_KEY_SIZE; i++) {
+        x[i] = xIn[ED25519_PUB_KEY_SIZE - 1 - i];
+        y[i] = yIn[ED25519_PUB_KEY_SIZE - 1 - i];
+    }
     fe_frombytes(g.X, x);
     fe_frombytes(g.Y, y);
     fe_1(g.Z);
 
-    ge_tobytes(bArray, &g);
-
-    for (i = 0; i < keySz; i++) {
-        out[keySz - 1 - i] = bArray[i];
-    }
+    ge_tobytes(out, &g);
 
     return 0;
 }

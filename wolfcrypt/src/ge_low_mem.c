@@ -65,24 +65,41 @@ static const word32 mu[33] = {
 };
 
 
+/* Compress an affine point to the RFC 8032 encoding: y little-endian with the
+ * sign (parity) of x in the top bit of the last byte.
+ *
+ * out    [out]  Encoded point. 32 bytes.
+ * xIn    [in]   Big-endian x-ordinate. 32 bytes.
+ * yIn    [in]   Big-endian y-ordinate. 32 bytes.
+ * keySz  [in]   Size of each ordinate. Must be F25519_SIZE.
+ * returns BAD_FUNC_ARG when keySz is wrong, 0 otherwise.
+ */
 int ge_compress_key(byte* out, const byte* xIn, const byte* yIn,
                         word32 keySz)
 {
-    byte tmp[F25519_SIZE];
-    byte parity;
-    byte pt[32];
-    int     i;
+    byte t[F25519_SIZE];
+    byte sign;
+    int  i;
 
-    lm_copy(tmp, xIn);
-    parity = (tmp[0] & 1) << 7;
-
-    lm_copy(pt, yIn);
-    pt[31] |= parity;
-
-    for(i = 0; i < 32; i++) {
-        out[32-i-1] = pt[i];
+    if (keySz != F25519_SIZE) {
+        return BAD_FUNC_ARG;
     }
-    (void)keySz;
+
+    /* Field elements are little-endian. Stage each ordinate in t so out may
+     * alias xIn or yIn. */
+    for (i = 0; i < F25519_SIZE; i++) {
+        t[i] = xIn[F25519_SIZE - 1 - i];
+    }
+    fe_normalize(t);
+    sign = (byte)((t[0] & 1) << 7);
+
+    for (i = 0; i < F25519_SIZE; i++) {
+        t[i] = yIn[F25519_SIZE - 1 - i];
+    }
+    fe_normalize(t);
+    lm_copy(out, t);
+    out[F25519_SIZE - 1] |= sign;
+
     return 0;
 }
 
