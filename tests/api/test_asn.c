@@ -8271,12 +8271,22 @@ int test_ParseCert_nc_malformed_base(void)
         NC_CASE(NC_EXCLUDE, NC_DNS, "", 1),
         NC_CASE(NC_EXCLUDE, NC_DNS, "example.com:443", 0),
         NC_CASE(NC_PERMIT,  NC_DNS, "example.com:443", 0),
+        /* No empty label, but a lone dot or one trailing dot is fine. */
+        NC_CASE(NC_EXCLUDE, NC_DNS, ".", 1),
+        NC_CASE(NC_EXCLUDE, NC_DNS, ".example.com.", 1),
+        NC_CASE(NC_EXCLUDE, NC_DNS, "example..com", 0),
+        NC_CASE(NC_EXCLUDE, NC_DNS, "..example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_DNS, "example.com..", 0),
+        NC_CASE(NC_EXCLUDE, NC_DNS, "..", 0),
         /* URI: a host or a domain. */
         NC_CASE(NC_EXCLUDE, NC_URI, "example.com", 1),
         NC_CASE(NC_EXCLUDE, NC_URI, ".example.com", 1),
         NC_CASE(NC_EXCLUDE, NC_URI, "", 0),
         NC_CASE(NC_EXCLUDE, NC_URI, "example.com:443", 0),
         NC_CASE(NC_EXCLUDE, NC_URI, "https://example.com/", 0),
+        NC_CASE(NC_EXCLUDE, NC_URI, "example..com", 0),
+        NC_CASE(NC_EXCLUDE, NC_URI, "..example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_URI, "example.com..", 0),
         /* rfc822Name: a mailbox, a host or a domain. */
         NC_CASE(NC_EXCLUDE, NC_RFC822, "user@example.com", 1),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a@b\"@example.com", 1),
@@ -8289,6 +8299,8 @@ int test_ParseCert_nc_malformed_base(void)
         NC_CASE(NC_EXCLUDE, NC_RFC822, "a@b@example.com", 0),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "user@example.com:25", 0),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "example.com:443", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "..example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@example..com", 0),
         /* The domain of a mailbox may be an address-literal. */
         NC_CASE(NC_EXCLUDE, NC_RFC822, "user@[192.0.2.1]", 1),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "user@[IPv6:2001:db8::1]", 1),

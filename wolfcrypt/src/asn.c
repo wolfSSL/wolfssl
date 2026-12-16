@@ -20342,7 +20342,9 @@ static int Rfc822LocalPartOk(const char* local, int localSz)
 }
 
 /* Return 1 if every character of a name-constraint host or domain is one
- * that a host name can hold: a letter, a digit, '-', '.' or '_'. */
+ * that a host name can hold: a letter, a digit, '-', '.' or '_', and no two
+ * dots are adjacent. An empty label matches no host name, the trailing dot
+ * of an absolute name excepted, which a single dot already gives. */
 WC_MAYBE_UNUSED static int NameConstraintHostOk(const byte* host,
     word32 hostSz)
 {
@@ -20353,6 +20355,9 @@ WC_MAYBE_UNUSED static int NameConstraintHostOk(const byte* host,
         if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
               ((c >= '0') && (c <= '9')) ||
               (c == '-') || (c == '.') || (c == '_'))) {
+            return 0;
+        }
+        if ((c == '.') && (i > 0) && (host[i - 1] == '.')) {
             return 0;
         }
     }
