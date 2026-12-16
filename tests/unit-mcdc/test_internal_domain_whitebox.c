@@ -182,6 +182,52 @@ static int wb_alt_names(void)
     return 0;
 }
 
+/* The subject CN fallback must honour the CN's ASN.1 string type: only
+ * PrintableString, UTF8String, IA5String and T61String can hold a host name.
+ * A BMPString, a UniversalString or any other type whose octets equal an ASCII
+ * host name is not that host name and must not match. */
+static int wb_cn_encoding(void)
+{
+    static const char matched[] = {
+        ASN_PRINTABLE_STRING, ASN_UTF8STRING, ASN_IA5_STRING, ASN_T61STRING
+    };
+    static const char refused[] = {
+        ASN_BMPSTRING, ASN_UNIVERSALSTRING, ASN_BIT_STRING, ASN_NUMERICSTRING,
+        ASN_ISO646STRING, ASN_GENERALSTRING, ASN_OCTET_STRING
+    };
+    char host[] = "www.example.com";
+    static const char other[] = "other.example.com";
+#ifdef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
+    const int cnChecked = 0;
+#else
+    const int cnChecked = 1;
+#endif
+    DecodedCert cert;
+    size_t i;
+
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectCN = host;
+    cert.subjectCNLen = (int)XSTRLEN(host);
+    cert.altNames = NULL;
+
+    for (i = 0; i < sizeof(matched); i++) {
+        cert.subjectCNEnc = matched[i];
+        if ((CheckHostName(&cert, host, (int)XSTRLEN(host), 0, 0) == 0) !=
+                cnChecked)
+            return 1;
+        if (CheckHostName(&cert, other, (int)sizeof(other) - 1, 0, 0) == 0)
+            return 1;
+    }
+
+    for (i = 0; i < sizeof(refused); i++) {
+        cert.subjectCNEnc = refused[i];
+        if (CheckHostName(&cert, host, (int)XSTRLEN(host), 0, 0) == 0)
+            return 1;
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     static const char kHost[]  = "www.example.com";
@@ -260,7 +306,7 @@ int main(void)
         wb_match("*.example.com", 13, "no-dots-here", 12, fl, "no dots");
     }
 
-    failed = wb_domain_policy() || wb_alt_names();
+    failed = wb_domain_policy() || wb_alt_names() || wb_cn_encoding();
     if (failed)
         puts("internal domain white-box: unexpected domain policy result");
 

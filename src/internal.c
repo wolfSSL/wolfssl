@@ -17161,6 +17161,33 @@ int wolfssl_local_MatchDomainName(const char* pattern, int patternLen,
 }
 
 
+#ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
+/* Returns 1 when the subject CN matches the host name. Only string types whose
+ * octets are the characters of an ASCII host name can match: T61String stays
+ * for older certificates, and any other type is rejected. */
+static int MatchSubjectCN(const DecodedCert* dCert, const char* name,
+    word32 nameLen, unsigned int flags)
+{
+    int ret = 0;
+
+    switch (dCert->subjectCNEnc) {
+        case ASN_PRINTABLE_STRING:
+        case ASN_UTF8STRING:
+        case ASN_IA5_STRING:
+        case ASN_T61STRING:
+            ret = wolfssl_local_MatchDomainName(dCert->subjectCN,
+                dCert->subjectCNLen, name, nameLen, flags);
+            break;
+        default:
+            WOLFSSL_MSG("Subject CN string type can't hold a host name");
+            break;
+    }
+
+    return ret;
+}
+#endif /* !WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY */
+
+
 /* Check that alternative names, if they exists, match the domain.
  * Fail if there are wild patterns and they didn't match.
  * Check the common name if no alternative names matched.
@@ -17295,9 +17322,8 @@ int CheckHostName(DecodedCert* dCert, const char *domainName,
      * must never be matched against the Subject Common Name. Skip the CN
      * fallback when verifying an IP address. */
     if (checkCN == 1 && !isIP) {
-        if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
-                                          domainName, (word32)domainNameLen,
-                                          flags) == 1) {
+        if (MatchSubjectCN(dCert, domainName, (word32)domainNameLen,
+                           flags) == 1) {
             ret = 0;
         }
         else {
@@ -21462,8 +21488,7 @@ static int CheckPeerHostName(DecodedCert* dCert, const char* name,
         return 0;
     }
 #ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-    if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
-            name, nameLen, flags) == 0)
+    if (MatchSubjectCN(dCert, name, nameLen, flags) == 0)
 #endif
     {
         return DOMAIN_NAME_MISMATCH;
@@ -21471,8 +21496,7 @@ static int CheckPeerHostName(DecodedCert* dCert, const char* name,
     return 0;
 #else /* WOLFSSL_ALLOW_NO_CN_IN_SAN */
 #ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-    if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
-            name, nameLen, flags) == 0)
+    if (MatchSubjectCN(dCert, name, nameLen, flags) == 0)
 #endif
     {
         if (CheckForAltNames(dCert, name, nameLen, NULL, flags, 0) != 1) {
@@ -23129,10 +23153,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                     else {
                     #ifndef  WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-                        if (wolfssl_local_MatchDomainName(
-                                args->dCert->subjectCN,
-                                args->dCert->subjectCNLen,
-                                domainName,
+                        if (MatchSubjectCN(args->dCert, domainName,
                                 (word32)XSTRLEN((const char *)domainName),
                                 hostFlags) == 0)
                     #endif
@@ -23145,10 +23166,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #else /* WOLFSSL_ALL_NO_CN_IN_SAN */
                     /* Old behavior. */
                 #ifndef  WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-                    if (wolfssl_local_MatchDomainName(
-                                args->dCert->subjectCN,
-                                args->dCert->subjectCNLen,
-                                domainName,
+                    if (MatchSubjectCN(args->dCert, domainName,
                                 (word32)XSTRLEN((const char *)domainName),
                                 hostFlags) == 0)
                 #endif
