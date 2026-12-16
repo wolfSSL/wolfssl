@@ -32,6 +32,7 @@ int test_wc_ecc_get_curve_id_from_dp_params(void);
 int test_wc_ecc_make_key(void);
 int test_wc_ecc_init(void);
 int test_wc_ecc_check_key(void);
+int test_wc_ecc_check_key_zeroizes_priv(void);
 int test_wc_ecc_check_key_invalid_pubkey(void);
 int test_wc_ecc_sp_pubkey_range(void);
 int test_wc_ecc_get_generator(void);
@@ -119,6 +120,7 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_make_key),                       \
     TEST_DECL_GROUP("ecc", test_wc_ecc_init),                           \
     TEST_DECL_GROUP("ecc", test_wc_ecc_check_key),                      \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_check_key_zeroizes_priv),        \
     TEST_DECL_GROUP("ecc", test_wc_ecc_check_key_invalid_pubkey),       \
     TEST_DECL_GROUP("ecc", test_wc_ecc_sp_pubkey_range),               \
     TEST_DECL_GROUP("ecc", test_wc_ecc_get_generator),                  \

@@ -388,6 +388,394 @@ int test_wc_ecc_check_key(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_check_key */
 
+/* wc_ecc_check_key() with a private key reaches sp_ecc_check_key_*(), which
+ * copies the scalar into a digit buffer. With WOLFSSL_SMALL_STACK that buffer
+ * is heap allocated, so check that no block freed during the call still holds
+ * the scalar. The digit width differs between the SP implementations (25 to 58
+ * bits in the C code, full words in the assembly code), so the freed blocks
+ * are searched for the scalar in every width from 24 to 64 bits.
+ * Platforms where XMALLOC()/XFREE() bypass the hooks are detected at run time
+ * and the test is reported as skipped. WOLFSSL_CHECK_MEM_ZERO and
+ * WOLFSSL_MEMORY_LOG put a header in front of each allocation, so the hooks
+ * would not see the pointers the library uses; NO_ECC_SECP removes the curves
+ * tested. Hardware ports that check keys themselves (see the
+ * HAVE_ECC_CHECK_PUBKEY_ORDER guard in ecc.c) never reach the SP code, and the
+ * CAAM ports, which use the check to detect black keys, are left out too.
+ * KCAPI keeps the private key in the kernel, so there is no scalar to look
+ * for. */
+#if defined(HAVE_ECC) && defined(WOLFSSL_HAVE_SP_ECC) && \
+    !defined(NO_ECC_SECP) && defined(WOLFSSL_SMALL_STACK) && \
+    !defined(WOLFSSL_SP_NO_MALLOC) && \
+    !defined(NO_ECC_CHECK_PUBKEY_ORDER) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(WOLFSSL_KCAPI_ECC) && \
+    !defined(WOLFSSL_IMXRT1170_CAAM) && !defined(WOLFSSL_QNX_CAAM) && \
+    !defined(WC_NO_RNG) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_MEMORY_LOG) && \
+    !defined(WOLFSSL_CHECK_MEM_ZERO)
+#define TEST_ECC_CHECK_KEY_ZEROIZE
+
+#ifdef WOLFSSL_DEBUG_MEMORY
+    #define ECC_ZERO_CB_TAIL   , const char* func, unsigned int line
+    #define ECC_ZERO_CB_ARGS   , func, line
+#else
+    #define ECC_ZERO_CB_TAIL
+    #define ECC_ZERO_CB_ARGS
+#endif
+
+#define ECC_ZERO_MIN_BITS   24
+#define ECC_ZERO_MAX_BITS   64
+#define ECC_ZERO_WIDTHS     (ECC_ZERO_MAX_BITS - ECC_ZERO_MIN_BITS + 1)
+/* Largest pattern: a 521-bit scalar in 33-bit digits, each stored in a 64-bit
+ * word (16 words). Widths up to 32 bits use 32-bit words and need less. */
+#define ECC_ZERO_PAT_MAX    (((521 + 33 - 1) / 33) * 8)
+#define ECC_ZERO_MAX_BLOCKS 512
+
+static wolfSSL_Malloc_cb  ecc_zero_prev_mc;
+static wolfSSL_Free_cb    ecc_zero_prev_fc;
+static wolfSSL_Realloc_cb ecc_zero_prev_rc;
+
+/* The scalar in each digit width. */
+static byte   ecc_zero_pat[ECC_ZERO_WIDTHS][ECC_ZERO_PAT_MAX];
+static size_t ecc_zero_patSz[ECC_ZERO_WIDTHS];
+static size_t ecc_zero_patAlign[ECC_ZERO_WIDTHS];
+
+/* Blocks allocated while watching, so their size is known when freed. */
+static int         ecc_zero_watching;
+static const void* ecc_zero_blk[ECC_ZERO_MAX_BLOCKS];
+static size_t      ecc_zero_blkSz[ECC_ZERO_MAX_BLOCKS];
+static int         ecc_zero_blkCnt;
+static int         ecc_zero_overflow;
+static int         ecc_zero_allocs;
+static int         ecc_zero_leaks;
+
+static const void* ecc_zero_probe_alloc;
+static int         ecc_zero_probe_freed;
+static int         ecc_zero_probing;
+
+/* Store the big-endian scalar as little-endian digits of each width, each
+ * digit in a 32-bit word (width up to 32) or a 64-bit word, native order.
+ * bits is the curve's order size, not dSz * 8: the SP code sizes its digit
+ * arrays for that (P-521 is 521 bits in 66 bytes), so a pattern built for
+ * dSz * 8 bits can be a digit longer than the buffer and never match. */
+static void ecc_zero_set_scalar(const byte* d, word32 dSz, word32 bits)
+{
+    int w;
+
+    for (w = ECC_ZERO_MIN_BITS; w <= ECC_ZERO_MAX_BITS; w++) {
+        int idx = w - ECC_ZERO_MIN_BITS;
+        size_t ds = (w <= 32) ? sizeof(word32) : sizeof(word64);
+        word32 n = (bits + (word32)w - 1) / (word32)w;
+        word32 i;
+        word32 b;
+
+        XMEMSET(ecc_zero_pat[idx], 0, sizeof(ecc_zero_pat[idx]));
+        if ((size_t)n * ds > sizeof(ecc_zero_pat[idx])) {
+            /* Cannot happen with ECC_ZERO_PAT_MAX sized as above. Leave a
+             * pattern that no block can hold rather than an empty one, which
+             * would match everything. */
+            ecc_zero_patSz[idx] = (size_t)-1;
+            ecc_zero_patAlign[idx] = ds;
+            continue;
+        }
+        for (i = 0; i < n; i++) {
+            word64 v = 0;
+            for (b = 0; (b < (word32)w) && (i * (word32)w + b < bits); b++) {
+                word32 bit = i * (word32)w + b;
+                if ((d[dSz - 1 - bit / 8] >> (bit % 8)) & 1) {
+                    v |= (word64)1 << b;
+                }
+            }
+            if (ds == sizeof(word32)) {
+                word32 v32 = (word32)v;
+                XMEMCPY(ecc_zero_pat[idx] + i * ds, &v32, ds);
+            }
+            else {
+                XMEMCPY(ecc_zero_pat[idx] + i * ds, &v, ds);
+            }
+        }
+        ecc_zero_patSz[idx] = n * ds;
+        ecc_zero_patAlign[idx] = ds;
+    }
+}
+
+static void ecc_zero_scan(const void* ptr, size_t sz)
+{
+    int idx;
+
+    for (idx = 0; idx < ECC_ZERO_WIDTHS; idx++) {
+        size_t o;
+        if (ecc_zero_patSz[idx] > sz) {
+            continue;
+        }
+        for (o = 0; o + ecc_zero_patSz[idx] <= sz;
+                o += ecc_zero_patAlign[idx]) {
+            if (XMEMCMP((const byte*)ptr + o, ecc_zero_pat[idx],
+                    ecc_zero_patSz[idx]) == 0) {
+                ecc_zero_leaks++;
+            }
+        }
+    }
+}
+
+static void ecc_zero_track(const void* p, size_t size)
+{
+    if (ecc_zero_blkCnt < ECC_ZERO_MAX_BLOCKS) {
+        ecc_zero_blk[ecc_zero_blkCnt] = p;
+        ecc_zero_blkSz[ecc_zero_blkCnt] = size;
+        ecc_zero_blkCnt++;
+    }
+    else {
+        ecc_zero_overflow = 1;
+    }
+}
+
+/* Forgets the block if it was allocated while watching, scanning it first
+ * when scan is set. Returns the block's size, or 0 when it was not tracked. */
+static size_t ecc_zero_untrack(const void* p, int scan)
+{
+    int i;
+    size_t sz = 0;
+
+    for (i = 0; i < ecc_zero_blkCnt; i++) {
+        if (ecc_zero_blk[i] == p) {
+            sz = ecc_zero_blkSz[i];
+            if (scan) {
+                ecc_zero_scan(p, sz);
+            }
+            ecc_zero_blkCnt--;
+            ecc_zero_blk[i] = ecc_zero_blk[ecc_zero_blkCnt];
+            ecc_zero_blkSz[i] = ecc_zero_blkSz[ecc_zero_blkCnt];
+            break;
+        }
+    }
+    return sz;
+}
+
+static void* ecc_zero_malloc_cb(size_t size ECC_ZERO_CB_TAIL)
+{
+    void* p;
+
+    if (ecc_zero_prev_mc != NULL) {
+        p = ecc_zero_prev_mc(size ECC_ZERO_CB_ARGS);
+    }
+    else {
+        p = malloc(size);
+    }
+    if (ecc_zero_probing && (ecc_zero_probe_alloc == NULL)) {
+        ecc_zero_probe_alloc = p;
+    }
+    if (ecc_zero_watching && (p != NULL)) {
+        /* Zero the block so the scan at free never reads bytes the library
+         * left uninitialized (memory checkers report those). */
+        XMEMSET(p, 0, size);
+        ecc_zero_allocs++;
+        ecc_zero_track(p, size);
+    }
+    return p;
+}
+
+static void ecc_zero_free_cb(void* ptr ECC_ZERO_CB_TAIL)
+{
+    if (ecc_zero_probing && (ptr != NULL) && (ptr == ecc_zero_probe_alloc)) {
+        ecc_zero_probe_freed = 1;
+    }
+    if (ptr != NULL) {
+        (void)ecc_zero_untrack(ptr, 1);
+    }
+    if (ecc_zero_prev_fc != NULL) {
+        ecc_zero_prev_fc(ptr ECC_ZERO_CB_ARGS);
+    }
+    else {
+        free(ptr);
+    }
+}
+
+static void* ecc_zero_realloc_cb(void* ptr, size_t size ECC_ZERO_CB_TAIL)
+{
+    void* p;
+    size_t oldSz = 0;
+    /* Decide before the call: ptr may be dangling afterwards. */
+    int isNew = (ptr == NULL);
+
+    /* A block being resized is still live, so it is not scanned. */
+    if (ptr != NULL) {
+        oldSz = ecc_zero_untrack(ptr, 0);
+    }
+    if (ecc_zero_prev_rc != NULL) {
+        p = ecc_zero_prev_rc(ptr, size ECC_ZERO_CB_ARGS);
+    }
+    else {
+        p = realloc(ptr, size);
+    }
+    if (p == NULL) {
+        /* The original block is unchanged and still live. */
+        if (oldSz != 0) {
+            ecc_zero_track(ptr, oldSz);
+        }
+    }
+    else if (isNew && ecc_zero_watching) {
+        /* Same as malloc. */
+        XMEMSET(p, 0, size);
+        ecc_zero_allocs++;
+        ecc_zero_track(p, size);
+    }
+    else if (oldSz != 0) {
+        /* A tracked block is fully initialized: zero any new tail. Blocks
+         * allocated before watching may hold uninitialized bytes, so they
+         * stay untracked. */
+        if (size > oldSz) {
+            XMEMSET((byte*)p + oldSz, 0, size - oldSz);
+        }
+        ecc_zero_track(p, size);
+    }
+    return p;
+}
+
+/* Returns 1 when XMALLOC()/XFREE() reach the hooks with the pointer
+ * unchanged, 0 when both bypass them and -1 otherwise (a failure). */
+static int ecc_zero_probe(void)
+{
+    void* probe;
+    int ret;
+
+    ecc_zero_probe_alloc = NULL;
+    ecc_zero_probe_freed = 0;
+    ecc_zero_probing = 1;
+    probe = XMALLOC(8, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (probe == NULL) {
+        ret = -1;
+    }
+    else {
+        ret = (ecc_zero_probe_alloc == probe) ? 1 :
+              (ecc_zero_probe_alloc == NULL) ? 0 : -1;
+        XFREE(probe, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        if (ecc_zero_probe_freed != ret) {
+            ret = -1;
+        }
+    }
+    ecc_zero_probing = 0;
+    return ret;
+}
+
+/* Makes a key on the curve and checks it, watching the frees.
+ * expAlloc: the SP code is expected to allocate during the check. */
+static int ecc_zero_check_curve(WC_RNG* rng, int curveId, int keySz,
+    word32 bits, int hooked, int expAlloc)
+{
+    EXPECT_DECLS;
+    ecc_key key;
+    byte d[MAX_ECC_BYTES];
+    word32 dSz = sizeof(d);
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(rng, keySz, &key, curveId), 0);
+    ExpectIntEQ(wc_ecc_export_private_only(&key, d, &dSz), 0);
+    ExpectIntEQ(dSz, keySz);
+    if (EXPECT_SUCCESS()) {
+        ecc_zero_set_scalar(d, dSz, bits);
+    }
+
+    ecc_zero_blkCnt = 0;
+    ecc_zero_overflow = 0;
+    ecc_zero_allocs = 0;
+    ecc_zero_leaks = 0;
+    ecc_zero_watching = 1;
+    ExpectIntEQ(wc_ecc_check_key(&key), 0);
+    ecc_zero_watching = 0;
+    /* Blocks allocated during the check and still live are not scanned. */
+    ecc_zero_blkCnt = 0;
+
+    if (hooked == 1) {
+        ExpectIntEQ(ecc_zero_overflow, 0);
+        if (expAlloc) {
+            ExpectIntGT(ecc_zero_allocs, 0);
+        }
+        ExpectIntEQ(ecc_zero_leaks, 0);
+    }
+
+    ForceZero(d, sizeof(d));
+    wc_ecc_free(&key);
+    return EXPECT_RESULT();
+}
+#endif /* TEST_ECC_CHECK_KEY_ZEROIZE */
+
+int test_wc_ecc_check_key_zeroizes_priv(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_ECC_CHECK_KEY_ZEROIZE) && defined(USE_WOLFSSL_MEMORY)
+    WC_RNG rng;
+    int hooked = 0;
+    int saved;
+    int installed = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ecc_zero_prev_mc = NULL;
+    ecc_zero_prev_fc = NULL;
+    ecc_zero_prev_rc = NULL;
+    ecc_zero_watching = 0;
+
+    /* Save the current allocators before anything else can fail, so they are
+     * only ever put back when they were read. */
+    saved = (wolfSSL_GetAllocators(&ecc_zero_prev_mc, &ecc_zero_prev_fc,
+        &ecc_zero_prev_rc) == 0);
+    ExpectTrue(saved);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) {
+        installed = (wolfSSL_SetAllocators(ecc_zero_malloc_cb,
+            ecc_zero_free_cb, ecc_zero_realloc_cb) == 0);
+        ExpectTrue(installed);
+    }
+    if (EXPECT_SUCCESS()) {
+        hooked = ecc_zero_probe();
+        ExpectIntGE(hooked, 0);
+    }
+
+#if !defined(WOLFSSL_SP_NO_256) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 256)
+    /* The tiny P-256 code keeps all of its state on the stack. */
+    #ifdef WOLFSSL_SP_TINY
+    ExpectIntEQ(ecc_zero_check_curve(&rng, ECC_SECP256R1, 32, 256, hooked,
+        0), TEST_SUCCESS);
+    #else
+    ExpectIntEQ(ecc_zero_check_curve(&rng, ECC_SECP256R1, 32, 256, hooked,
+        1), TEST_SUCCESS);
+    #endif
+#endif
+#if defined(WOLFSSL_SP_384) && \
+    (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 384)
+    ExpectIntEQ(ecc_zero_check_curve(&rng, ECC_SECP384R1, 48, 384, hooked, 1),
+        TEST_SUCCESS);
+#endif
+#if defined(WOLFSSL_SP_521) && \
+    (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 521)
+    ExpectIntEQ(ecc_zero_check_curve(&rng, ECC_SECP521R1, 66, 521, hooked, 1),
+        TEST_SUCCESS);
+#endif
+
+    if (installed) {
+        (void)wolfSSL_SetAllocators(ecc_zero_prev_mc, ecc_zero_prev_fc,
+            ecc_zero_prev_rc);
+    }
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    if ((hooked == 0) && EXPECT_SUCCESS()) {
+        return TEST_SKIPPED;
+    }
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_check_key_zeroizes_priv */
+
 /*
  * Negative coverage for the public-key checks in wc_ecc_check_key. A point off
  * the curve must be rejected with IS_POINT_E, and a coordinate outside
