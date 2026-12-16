@@ -5414,7 +5414,10 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input,
             if (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_ccm ||
                 ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm) {
                 if (ssl->decrypt.nonce == NULL)
-                    ssl->decrypt.nonce = (byte*)XMALLOC(AESGCM_NONCE_SZ,
+                    /* Size for the largest nonce any later record can reuse
+                     * this buffer for: a TLS 1.3 integrity-only suite builds
+                     * an iv_size nonce here, which exceeds AESGCM_NONCE_SZ. */
+                    ssl->decrypt.nonce = (byte*)XMALLOC(AEAD_MAX_IMP_SZ,
                                             ssl->heap, DYNAMIC_TYPE_AES_BUFFER);
                 if (ssl->decrypt.nonce == NULL) {
                     return MEMORY_E;
