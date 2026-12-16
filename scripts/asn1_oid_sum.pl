@@ -461,6 +461,7 @@ my @kdfs = (
 print_sum_enum("KDF", "_OID", \@kdfs);
 
 
+my @hmac_sha1   = ( 1, 2, 840, 113549, 2, 7 );
 my @hmac_sha224 = ( 1, 2, 840, 113549, 2, 8 );
 my @hmac_sha256 = ( 1, 2, 840, 113549, 2, 9 );
 my @hmac_sha384 = ( 1, 2, 840, 113549, 2, 10 );
@@ -471,6 +472,7 @@ my @hmac_sha3_384 = ( 2, 16, 840, 1, 101, 3, 4, 2, 15 );
 my @hmac_sha3_512 = ( 2, 16, 840, 1, 101, 3, 4, 2, 16 );
 
 my @hmacs = (
+    { name => "HMAC_SHA1",     oid => \@hmac_sha1 },
     { name => "HMAC_SHA224",   oid => \@hmac_sha224 },
     { name => "HMAC_SHA256",   oid => \@hmac_sha256 },
     { name => "HMAC_SHA384",   oid => \@hmac_sha384 },
