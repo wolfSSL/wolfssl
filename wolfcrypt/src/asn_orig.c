@@ -541,9 +541,6 @@ int DecryptContent(byte* input, word32 sz, const char* password, int passwordSz)
             ERROR_OUT(ASN_PARSE_E, exit_dc); /* PKCS v2 algo id error */
         }
 
-        if (shaOid == 0)
-            shaOid = oid;
-
         ret = GetOctetString(input, &inOutIdx, &length, seqPkcs5End);
         if (ret < 0)
             goto exit_dc;

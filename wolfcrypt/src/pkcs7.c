@@ -14472,23 +14472,10 @@ static int wc_PKCS7_DecryptPwri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                     XFREE(salt, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
                     return ASN_PARSE_E;
                 }
-                switch ((int)prfOid) {
-                #ifdef WOLFSSL_SHA224
-                    case HMAC_SHA224_OID: hashOID = WC_SHA224; break;
-                #endif
-                #ifndef NO_SHA256
-                    case HMAC_SHA256_OID: hashOID = WC_SHA256; break;
-                #endif
-                #ifdef WOLFSSL_SHA384
-                    case HMAC_SHA384_OID: hashOID = WC_SHA384; break;
-                #endif
-                #ifdef WOLFSSL_SHA512
-                    case HMAC_SHA512_OID: hashOID = WC_SHA512; break;
-                #endif
-                    default:
-                        /* unknown id (incl. explicit hmacWithSHA1) - keep
-                         * default WC_SHA; MAC unwrap fails if mismatched */
-                        break;
+                ret = wc_PrfOidToHashType((int)prfOid, &hashOID);
+                if (ret != 0) {
+                    XFREE(salt, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+                    return ret;
                 }
             }
 

@@ -29,6 +29,8 @@ int test_wc_Des_CbcEncryptDecryptWithKey(void);
 int test_wc_AesCbcEncryptDecryptWithKey(void);
 int test_wc_BufferKeyEncryptDecryptDecisionCoverage(void);
 int test_wc_BufferKeyEncryptDecryptUnknownCipher(void);
+int test_wc_DecryptPKCS8Key_Pbes2Prf(void);
+int test_wc_EncryptPKCS8Key_ex_Prf(void);
 
 #define TEST_WC_ENCRYPT_DECLS                                                   \
     TEST_DECL_GROUP("wc_encrypt", test_wc_Des3_CbcEncryptDecryptWithKey),       \
@@ -37,6 +39,8 @@ int test_wc_BufferKeyEncryptDecryptUnknownCipher(void);
     TEST_DECL_GROUP("wc_encrypt",                                               \
         test_wc_BufferKeyEncryptDecryptDecisionCoverage),                       \
     TEST_DECL_GROUP("wc_encrypt",                                               \
-        test_wc_BufferKeyEncryptDecryptUnknownCipher)
+        test_wc_BufferKeyEncryptDecryptUnknownCipher),                          \
+    TEST_DECL_GROUP("wc_encrypt", test_wc_DecryptPKCS8Key_Pbes2Prf),            \
+    TEST_DECL_GROUP("wc_encrypt", test_wc_EncryptPKCS8Key_ex_Prf)
 
 #endif /* WOLFCRYPT_TEST_WC_ENCRYPT_H */

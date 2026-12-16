@@ -4790,6 +4790,9 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf, word32* inOutI
 
 /* hmacType */
 #ifndef NO_HMAC
+    #ifndef NO_SHA
+    static const byte hmacSha1Oid[] = {42, 134, 72, 134, 247, 13, 2, 7};
+    #endif
     #ifdef WOLFSSL_SHA224
     static const byte hmacSha224Oid[] = {42, 134, 72, 134, 247, 13, 2, 8};
     #endif
@@ -7392,6 +7395,12 @@ const byte* OidFromId(word32 id, word32 type, word32* oidSz)
 #ifndef NO_HMAC
         case oidHmacType:
             switch (id) {
+        #ifndef NO_SHA
+                case HMAC_SHA1_OID:
+                    oid = hmacSha1Oid;
+                    *oidSz = sizeof(hmacSha1Oid);
+                    break;
+        #endif
         #ifdef WOLFSSL_SHA224
                 case HMAC_SHA224_OID:
                     oid = hmacSha224Oid;
@@ -10509,6 +10518,56 @@ int wc_CheckPrivateKeyCert(const byte* key, word32 keySz, DecodedCert* der,
 
 #ifndef NO_PWDBASED
 
+/* Get the hash type of a PBKDF2 PRF.
+ *
+ * @param [in]  prfOid    HMAC OID id. 0 for the default PRF, HMAC-SHA1.
+ * @param [out] hashType  Hash type to use with HMAC.
+ * @return  0 on success.
+ * @return  ALGO_ID_E when the PRF is not supported.
+ */
+int wc_PrfOidToHashType(int prfOid, int* hashType)
+{
+    int ret = 0;
+
+    (void)hashType;
+
+    switch (prfOid) {
+#ifndef NO_SHA
+    case 0:
+    case HMAC_SHA1_OID:
+        *hashType = WC_SHA;
+        break;
+#endif
+#ifdef WOLFSSL_SHA224
+    case HMAC_SHA224_OID:
+        *hashType = WC_SHA224;
+        break;
+#endif
+#ifndef NO_SHA256
+    case HMAC_SHA256_OID:
+        *hashType = WC_SHA256;
+        break;
+#endif
+#ifdef WOLFSSL_SHA384
+    case HMAC_SHA384_OID:
+        *hashType = WC_SHA384;
+        break;
+#endif
+#ifdef WOLFSSL_SHA512
+    case HMAC_SHA512_OID:
+        *hashType = WC_SHA512;
+        break;
+#endif
+    default:
+        WOLFSSL_MSG("Unknown/Unsupported PRF");
+        ret = ALGO_ID_E;
+        WOLFSSL_ERROR_VERBOSE(ret);
+        break;
+    }
+
+    return ret;
+}
+
 #if defined(HAVE_PKCS8) || defined(HAVE_PKCS12)
 /* Check the PBE algorithm is supported and return wolfSSL id, version and block
  * size of encryption algorithm.
@@ -10639,7 +10698,7 @@ static int CheckAlgoV2(int oid, int* id, int* blockSz)
     (void)blockSz;
 
     switch (oid) {
-#if !defined(NO_DES3) && !defined(NO_SHA)
+#ifndef NO_DES3
     case DESb:
         *id = PBE_SHA1_DES;
         if (blockSz != NULL) {
@@ -11166,7 +11225,7 @@ static int GetAlgoV2(int encAlgId, const byte** oid, int *len, int* id,
     int ret = 0;
 
     switch (encAlgId) {
-#if !defined(NO_DES3) && !defined(NO_SHA)
+#ifndef NO_DES3
     case DESb:
         *len = sizeof(blkDesCbcOid);
         *oid = blkDesCbcOid;

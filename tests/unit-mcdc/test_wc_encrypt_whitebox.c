@@ -147,16 +147,16 @@ static void wb_crypt_key(void)
 
     (void)wc_CryptKey(NULL, (int)sizeof(pw) - 1, salt, (int)sizeof(salt), 1000,
         PBE_AES256_CBC, input, (int)sizeof(input), PKCS5v2, cbcIv, 1,
-        WC_SHA256);
+        HMAC_SHA256_OID);
     (void)wc_CryptKey(pw, (int)sizeof(pw) - 1, NULL, (int)sizeof(salt), 1000,
         PBE_AES256_CBC, input, (int)sizeof(input), PKCS5v2, cbcIv, 1,
-        WC_SHA256);
+        HMAC_SHA256_OID);
     (void)wc_CryptKey(pw, (int)sizeof(pw) - 1, salt, (int)sizeof(salt), 1000,
         PBE_AES256_CBC, NULL, (int)sizeof(input), PKCS5v2, cbcIv, 1,
-        WC_SHA256);
+        HMAC_SHA256_OID);
     (void)wc_CryptKey(pw, (int)sizeof(pw) - 1, salt, (int)sizeof(salt), 1000,
         PBE_AES256_CBC, input, (int)sizeof(input), PKCS5v2, cbcIv, 1,
-        WC_SHA256);
+        HMAC_SHA256_OID);
 }
 #else
 static void wb_crypt_key(void)

@@ -389,30 +389,12 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
             derivedLen = 16;           /* may need iv for v1.5 */
             break;
         #endif
-        #ifndef NO_SHA
         case PBE_SHA1_DES:
-            typeH = WC_SHA;
             derivedLen = 16;           /* may need iv for v1.5 */
             break;
-        #endif /* !NO_SHA */
-        #if !defined(NO_SHA) || !defined(NO_SHA256)
         case PBE_SHA1_DES3:
-            switch (shaOid) {
-            #ifndef NO_SHA256
-                case HMAC_SHA256_OID:
-                    typeH = WC_SHA256;
-                    derivedLen = 32;
-                    break;
-            #endif
-            #ifndef NO_SHA
-                default:
-                    typeH = WC_SHA;
-                    derivedLen = 32;           /* may need iv for v1.5 */
-                    break;
-            #endif
-            }
-        break;
-        #endif
+            derivedLen = 32;           /* may need iv for v1.5 */
+            break;
     #endif /* !NO_DES3 */
     #if !defined(NO_SHA) && !defined(NO_RC4)
         case PBE_SHA1_RC4_128:
@@ -422,40 +404,14 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
     #endif
     #if defined(WOLFSSL_AES_256)
         case PBE_AES256_CBC:
-            switch(shaOid) {
-            #ifndef NO_SHA256
-                case HMAC_SHA256_OID:
-                    typeH = WC_SHA256;
-                    derivedLen = 32;
-                    break;
-            #endif
-            #ifndef NO_SHA
-                default:
-                    typeH = WC_SHA;
-                    derivedLen = 32;
-                    break;
-            #endif
-            }
+            derivedLen = 32;
             break;
-    #endif /* WOLFSSL_AES_256 && !NO_SHA */
+    #endif /* WOLFSSL_AES_256 */
     #if defined(WOLFSSL_AES_128)
         case PBE_AES128_CBC:
-            switch(shaOid) {
-            #ifndef NO_SHA256
-                case HMAC_SHA256_OID:
-                    typeH = WC_SHA256;
-                    derivedLen = 16;
-                    break;
-            #endif
-            #ifndef NO_SHA
-                default:
-                    typeH = WC_SHA;
-                    derivedLen = 16;
-                    break;
-            #endif
-            }
+            derivedLen = 16;
             break;
-    #endif /* WOLFSSL_AES_128 && !NO_SHA */
+    #endif /* WOLFSSL_AES_128 */
     #ifdef WC_RC2
         case PBE_SHA1_40RC2_CBC:
             typeH = WC_SHA;
@@ -464,9 +420,13 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
     #endif
         default:
             WOLFSSL_MSG("Unknown/Unsupported encrypt/decrypt id");
-            (void)shaOid;
             ret = ALGO_ID_E;
             WOLFSSL_ERROR_VERBOSE(ret);
+    }
+
+    if ((ret == 0) && (typeH == WC_HASH_TYPE_NONE)) {
+        /* Only PBES2 has a PRF, the other schemes use SHA-1. */
+        ret = wc_PrfOidToHashType((version == PKCS5v2) ? shaOid : 0, &typeH);
     }
 
     #ifdef WOLFSSL_SMALL_STACK
@@ -560,7 +520,6 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
     if (ret == 0) {
         switch (id) {
     #ifndef NO_DES3
-        #if !defined(NO_SHA) || !defined(NO_MD5)
             case PBE_MD5_DES:
             case PBE_SHA1_DES:
             {
@@ -589,9 +548,6 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
                 ForceZero(&des, sizeof(Des));
                 break;
             }
-        #endif /* !NO_SHA || !NO_MD5 */
-
-        #ifndef NO_SHA
             case PBE_SHA1_DES3:
             {
                 Des3   des;
@@ -621,8 +577,7 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
                 wc_Des3Free(&des);
                 break;
             }
-        #endif /* !NO_SHA */
-    #endif
+    #endif /* !NO_DES3 */
     #if !defined(NO_RC4) && !defined(NO_SHA)
             case PBE_SHA1_RC4_128:
             {
