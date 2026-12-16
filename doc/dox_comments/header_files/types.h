@@ -215,11 +215,14 @@ char* wc_strsep(char **stringp, const char *delim);
 /*!
     \ingroup String
     \brief Sets len bytes at dst to (byte)c using word stores, for C libraries
-    whose memset() stores one byte at a time. Built with USE_WOLF_MEMSET, which
-    also maps XMEMSET to it unless the build defines XMEMSET itself; under GCC
-    and clang that XMEMSET keeps calls with a constant value and a constant
-    length up to WC_MEMSET_INLINE_MAX on __builtin_memset(). The default limits
-    match GCC on ARM; clang inlines less. Calls through it do not get the
+    whose memset() stores one byte at a time. On 32-bit ARM with unaligned
+    access and a 64-bit type under GCC or clang, it stores unaligned words,
+    which fault when alignment traps are enabled. Built with USE_WOLF_MEMSET,
+    which also maps XMEMSET to it unless the build defines XMEMSET itself;
+    under GCC and clang that XMEMSET keeps calls with a constant value and a
+    constant length up to WC_MEMSET_INLINE_MAX on __builtin_memset(). The limit
+    defaults to 12 when optimizing for size and 28 otherwise, and to 0 except
+    on x86 and on ARM with unaligned access. Calls through it do not get the
     _FORTIFY_SOURCE checks of the C library memset(). Not available in FIPS or
     CAVP selftest builds.
 
@@ -244,12 +247,16 @@ void* wc_memset(void* dst, int c, size_t len);
     \brief Copies len bytes from src to dst using word loads and stores, for C
     libraries whose memcpy() copies one byte at a time. Except on 32-bit ARM
     with unaligned access and a 64-bit type under GCC or clang, buffers that
-    differ in word alignment are copied a byte at a time. The buffers must not
-    overlap. Built with USE_WOLF_MEMCPY, which also maps XMEMCPY to it unless
-    the build defines XMEMCPY itself; under GCC and clang that XMEMCPY keeps
-    constant lengths up to WC_MEMCPY_INLINE_MAX on __builtin_memcpy(), with the
-    same defaults. Calls through it do not get the _FORTIFY_SOURCE checks of
-    the C library memcpy(). Not available in FIPS or CAVP selftest builds.
+    differ in word alignment are copied a byte at a time; on that target it
+    uses unaligned words, which fault when alignment traps are enabled. The
+    buffers must not overlap. Built with USE_WOLF_MEMCPY, which also maps
+    XMEMCPY to it unless the build defines XMEMCPY itself; under GCC and clang
+    that XMEMCPY keeps constant lengths up to WC_MEMCPY_INLINE_MAX on
+    __builtin_memcpy(). The limit defaults to 64, to 8 when optimizing for size
+    and 16 otherwise under clang on 32-bit ARM, and to 0 except on x86 and on
+    ARM with unaligned access. Calls through it do not get the _FORTIFY_SOURCE
+    checks of the C library memcpy(). Not available in FIPS or CAVP selftest
+    builds.
 
     \return dst
 

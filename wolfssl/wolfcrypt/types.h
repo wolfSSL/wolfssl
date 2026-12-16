@@ -1163,10 +1163,17 @@ enum {
 #endif
 #if defined(USE_WOLF_MEMCPY) && !defined(XMEMCPY)
     #ifndef WC_MEMCPY_INLINE_MAX
-        #ifdef WC_MEM_INLINE_OK
-            #define WC_MEMCPY_INLINE_MAX 64
-        #else
+        #ifndef WC_MEM_INLINE_OK
             #define WC_MEMCPY_INLINE_MAX 0
+        #elif defined(__clang__) && defined(__arm__)
+            /* clang on 32-bit ARM can call memcpy() above these lengths. */
+            #ifdef __OPTIMIZE_SIZE__
+                #define WC_MEMCPY_INLINE_MAX 8
+            #else
+                #define WC_MEMCPY_INLINE_MAX 16
+            #endif
+        #else
+            #define WC_MEMCPY_INLINE_MAX 64
         #endif
     #endif
     #if defined(__GNUC__) && (WC_MEMCPY_INLINE_MAX > 0)
