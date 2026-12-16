@@ -6812,16 +6812,21 @@ static struct {
     int calls;
     int err;
     int accept;
+    int signatureOnly;
+    int unregister;
 } crlDetail;
 
 static int crlDetailCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
     void* ctx)
 {
     (void)crl;
-    (void)cm;
     (void)ctx;
+    if (crlDetail.unregister)
+        (void)wolfSSL_CertManagerSetCRL_ErrorCb(cm, NULL, NULL);
     crlDetail.calls++;
     crlDetail.err = ret;
+    if (crlDetail.signatureOnly)
+        return ret == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E);
     return crlDetail.accept ? 1 : 0;
 }
 
@@ -7007,6 +7012,37 @@ int test_wolfSSL_CrlLoadWaiver(void)
             sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_MISSING));
         ExpectIntEQ(crlDetail.calls, 3);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
+
+        /* Let the cached CRL expire while the peer certificate stays valid.
+         * A signature waiver must leave nextUpdate for a separate decision. */
+        ExpectNotNull(cm->crl != NULL ? cm->crl->crlList : NULL);
+        if (cm->crl != NULL && cm->crl->crlList != NULL) {
+            CRL_Entry* entry = cm->crl->crlList;
+            XMEMCPY(entry->nextDate, "010101000000Z", 13);
+            entry->nextDateFormat = ASN_UTC_TIME;
+            crlDetail.calls = 0;
+            crlDetail.signatureOnly = 1;
+            ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+                sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+            ExpectIntEQ(crlDetail.calls, 2);
+            ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+
+            crlDetail.calls = 0;
+            crlDetail.signatureOnly = 0;
+            crlDetail.accept = 1;
+            ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+                sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+            ExpectIntEQ(crlDetail.calls, 2);
+            ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+
+            /* A callback that unregisters itself cannot waive expiration. */
+            crlDetail.calls = 0;
+            crlDetail.unregister = 1;
+            ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+                sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+            ExpectIntEQ(crlDetail.calls, 1);
+            ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
+        }
     }
     wolfSSL_CertManagerFree(cm);
     cm = NULL;

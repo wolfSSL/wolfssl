@@ -586,8 +586,30 @@ static int CrlUseCanWaive(int error)
            (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
 }
 
+/* Results needed after the callback accepts a CRL verification error. */
+typedef struct CrlWaiverResult {
+    int expired;
+    int serialRet;
+} CrlWaiverResult;
+
+static int CrlNextDateValid(const CRL_Entry* entry)
+{
+#if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+    #ifdef WOLFSSL_NO_CRL_NEXT_DATE
+    if (entry->nextDateFormat == ASN_OTHER_TYPE)
+        return 1;
+    #endif
+    return XVALIDATE_DATE(entry->nextDate, entry->nextDateFormat, ASN_AFTER,
+                          MAX_DATE_SIZE);
+#else
+    (void)entry;
+    return 1;
+#endif
+}
+
 static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
-        int serialSz, byte* serialHash, int *pFoundEntry, int* serialRet,
+        int serialSz, byte* serialHash, int *pFoundEntry,
+        CrlWaiverResult* waiver,
         WOLFSSL_CERT_MANAGER* cm, Signer* extraCa)
 {
     CRL_Entry* crle;
@@ -595,7 +617,8 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     int        foundEntry = 0;
     int        ret = 0;
 
-    *serialRet = 0;
+    waiver->expired = 0;
+    waiver->serialRet = 0;
     if (wc_LockRwLock_Rd(&crl->crlLock) != 0) {
         WOLFSSL_MSG("wc_LockRwLock_Rd failed");
         return BAD_MUTEX_E;
@@ -603,8 +626,6 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 
     for (crle = crl->crlList; crle != NULL; crle = crle->next) {
         if (XMEMCMP(crle->issuerHash, issuerHash, CRL_DIGEST_SIZE) == 0) {
-            int nextDateValid = 1;
-
             WOLFSSL_MSG("Found CRL Entry on list");
 
         #if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
@@ -660,21 +681,7 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                 }
             }
 
-            WOLFSSL_MSG("Checking next date validity");
-
-        #ifdef WOLFSSL_NO_CRL_NEXT_DATE
-            if (crle->nextDateFormat != ASN_OTHER_TYPE)
-        #endif
-            {
-            #if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
-                if (!XVALIDATE_DATE(crle->nextDate, crle->nextDateFormat,
-                                   ASN_AFTER, MAX_DATE_SIZE)) {
-                    WOLFSSL_MSG("CRL next date is no longer valid");
-                    nextDateValid = 0;
-                }
-            #endif
-            }
-            if (nextDateValid) {
+            if (CrlNextDateValid(crle)) {
                 foundEntry = 1;
                 ret = FindRevokedSerial(crle->certs, serial, serialSz,
                         serialHash, crle->totalCerts);
@@ -688,14 +695,17 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         }
     }
 
-    /* Keep the serial verdict for a possible waiver. The callback runs
-     * after unlocking, when the entry may no longer exist. */
+    /* The callback runs after unlocking. Save checks skipped by a failed
+     * signature or signer lookup while the matching entry is still valid. */
     if (!foundEntry && CrlUseCanWaive(ret) && cm != NULL && cm->crlCb != NULL) {
         if (crle == NULL)
             crle = expired;
-        if (crle != NULL)
-            *serialRet = FindRevokedSerial(crle->certs, serial, serialSz,
-                    serialHash, crle->totalCerts);
+        if (crle != NULL) {
+            if (ret != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))
+                waiver->expired = !CrlNextDateValid(crle);
+            waiver->serialRet = FindRevokedSerial(crle->certs, serial,
+                    serialSz, serialHash, crle->totalCerts);
+        }
     }
 
     wc_UnLockRwLock(&crl->crlLock);
@@ -737,7 +747,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 {
     int        foundEntry = 0;
     int        ret = 0;
-    int        serialRet = 0;
+    CrlWaiverResult waiver = {0, 0};
 
     WOLFSSL_ENTER("CheckCertCRL");
     (void)issuerName;
@@ -760,7 +770,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 
     if (crl != NULL) {
         ret = CheckCertCRLList(crl, issuerHash, serial, serialSz, serialHash,
-                &foundEntry, &serialRet, cm, extraCa);
+                &foundEntry, &waiver, cm, extraCa);
     }
 
 #ifdef HAVE_CRL_IO
@@ -779,7 +789,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             if (cbRet >= 0) {
                 /* try again */
                 ret = CheckCertCRLList(crl, issuerHash, serial, serialSz,
-                        serialHash, &foundEntry, &serialRet, cm, extraCa);
+                        serialHash, &foundEntry, &waiver, cm, extraCa);
             }
         }
     }
@@ -798,7 +808,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             if (loadRet == WOLFSSL_SUCCESS) {
                 /* try again */
                 ret = CheckCertCRLList(crl, issuerHash, serial, serialSz,
-                        serialHash, &foundEntry, &serialRet, cm, extraCa);
+                        serialHash, &foundEntry, &waiver, cm, extraCa);
             }
         }
     }
@@ -855,7 +865,11 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             if (cm->crlCb(cbErr, crl, cm, cm->crlCbCtx) &&
                     CrlUseCanWaive(cbErr)) {
                 WOLFSSL_MSG("Overriding CRL error");
-                ret = serialRet;
+                ret = waiver.serialRet;
+                if (waiver.expired && (cm->crlCb == NULL ||
+                        !cm->crlCb(CRL_CERT_DATE_ERR, crl, cm, cm->crlCbCtx))) {
+                    ret = CRL_CERT_DATE_ERR;
+                }
             }
         }
     }
