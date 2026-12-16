@@ -11021,12 +11021,8 @@ int test_wc_PKCS7_VerifySignedData_IndefCertSet(void)
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
     #ifndef NO_PKCS7_STREAM
-        /* the indefinite tail of a BER message stalls a chunked feed in a
-         * later stage, so only the definite enclosure is fed in chunks */
-        if (definite) {
-            EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_ex(der,
-                    (word32)derSz, 1, 0, 0, certs, certsSz));
-        }
+        EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_ex(der,
+                (word32)derSz, 1, 0, 0, certs, certsSz));
     #endif
     }
 
