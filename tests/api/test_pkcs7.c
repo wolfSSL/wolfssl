@@ -1845,6 +1845,7 @@ int test_wc_PKCS7_EncodeSignedData_ex(void)
     byte       outputFoot[FOURK_BUF/2];
     word32     outputHeadSz = (word32)sizeof(outputHead);
     word32     outputFootSz = (word32)sizeof(outputFoot);
+    byte*      head = NULL;
     byte       data[FOURK_BUF];
     wc_HashAlg hash;
 #ifdef NO_SHA
@@ -1984,8 +1985,15 @@ int test_wc_PKCS7_EncodeSignedData_ex(void)
     if (pkcs7 != NULL) {
         pkcs7->contentSz = (word32)sizeof(data);
     }
+    /* an exact-size header, so a read past its end is caught */
+    ExpectNotNull(head = (byte*)XMALLOC(outputHeadSz, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (head != NULL) {
+        XMEMCPY(head, outputHead, outputHeadSz);
+    }
     ExpectIntEQ(wc_PKCS7_VerifySignedData_ex(pkcs7, hashBuf, hashSz,
-        outputHead, outputHeadSz, outputFoot, outputFootSz), 0);
+        head, outputHeadSz, outputFoot, outputFootSz), 0);
+    XFREE(head, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 
     wc_PKCS7_Free(pkcs7);
     pkcs7 = NULL;
@@ -11105,6 +11113,53 @@ int test_wc_PKCS7_VerifySignedData_IndefCertSet(void)
     return EXPECT_RESULT();
 }
 
+/* A certs-only SignedData without certificates, shorter than the fixed reads
+ * of the first stages, verifies whole and fed in chunks, in definite and
+ * indefinite-length form. */
+int test_wc_PKCS7_VerifySignedData_ShortDegenerate(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7)
+    PKCS7* pkcs7 = NULL;
+    /* as written by openssl crl2pkcs7 -nocrl */
+    WOLFSSL_SMALL_STACK_STATIC byte def[] = {
+        0x30, 0x23, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01,
+        0x07, 0x02, 0xA0, 0x16, 0x30, 0x14, 0x02, 0x01, 0x01, 0x31, 0x00,
+        0x30, 0x0B, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01,
+        0x07, 0x01, 0x31, 0x00
+    };
+#if !defined(NO_PKCS7_STREAM) || defined(ASN_BER_TO_DER)
+    WOLFSSL_SMALL_STACK_STATIC byte indef[] = {
+        0x30, 0x80, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01,
+        0x07, 0x02, 0xA0, 0x80, 0x30, 0x80, 0x02, 0x01, 0x01, 0x31, 0x00,
+        0x30, 0x0B, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01,
+        0x07, 0x01, 0x31, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+#endif
+
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, def,
+            (word32)sizeof(def)), 0);
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+#if !defined(NO_PKCS7_STREAM) || defined(ASN_BER_TO_DER)
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, indef,
+            (word32)sizeof(indef)), 0);
+    wc_PKCS7_Free(pkcs7);
+#endif
+#ifndef NO_PKCS7_STREAM
+    EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(def,
+            (word32)sizeof(def), 1, 0, 0));
+    EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(indef,
+            (word32)sizeof(indef), 1, 0, 0));
+#endif
+#endif /* HAVE_PKCS7 */
+    return EXPECT_RESULT();
+}
+
 /* A certs-only bundle with an empty eContent, the form wolfSSL encoded before
  * omitting it, must still verify. */
 int test_wc_PKCS7_VerifySignedData_DegenerateEmptyEContent(void)
@@ -13688,7 +13743,6 @@ int test_wc_PKCS7_VerifySignedData_DegenerateClearsVerifyCert(void)
     EXPECT_DECLS;
 #if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
     defined(USE_CERT_BUFFERS_2048)
-#ifdef NO_PKCS7_STREAM
     static const byte degen[] = {
         0x30, 0x32,
           0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02,
@@ -13705,7 +13759,6 @@ int test_wc_PKCS7_VerifySignedData_DegenerateClearsVerifyCert(void)
                 0x01,
               0x31, 0x00
     };
-#endif
     byte   data[] = { 0x01, 0x02, 0x03 };
     PKCS7* pkcs7 = NULL;
     WC_RNG rng;
@@ -13743,7 +13796,6 @@ int test_wc_PKCS7_VerifySignedData_DegenerateClearsVerifyCert(void)
         ExpectIntEQ(pkcs7->verifyCertSz, 0);
     }
 
-#ifdef NO_PKCS7_STREAM
     if (pkcs7 != NULL) {
         pkcs7->content   = NULL;
         pkcs7->contentSz = 0;
@@ -13758,7 +13810,6 @@ int test_wc_PKCS7_VerifySignedData_DegenerateClearsVerifyCert(void)
         ExpectNull(pkcs7->verifyCert);
         ExpectIntEQ(pkcs7->verifyCertSz, 0);
     }
-#endif
 
     wc_PKCS7_Free(pkcs7);
     XFREE(other, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
