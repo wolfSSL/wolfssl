@@ -8117,6 +8117,229 @@ int test_ParseCert_nc_before_basic_constraints(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_ASN) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && \
+    (!defined(WOLFSSL_X509_TINY) || defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS))
+/* Largest base nc_malformed_base_cert() can put in a certificate while
+ * keeping every length it changes in short form. */
+#define NC_MALFORMED_BASE_MAX 40
+
+/* Build into out a copy of nc_before_bc_ca_cert whose critical
+ * NameConstraints holds one GeneralSubtree: field is 0xa0 for
+ * permittedSubtrees and 0xa1 for excludedSubtrees, tag is the GeneralName's
+ * context tag and base its content. The signature no longer matches, so the
+ * result is only for parsing with NO_VERIFY.
+ * Returns the size of the certificate, or -1 on error. */
+static int nc_malformed_base_cert(byte* out, word32 outSz, byte field,
+    byte tag, const byte* base, word32 baseSz)
+{
+    static const byte ncExtStart[] = {
+        0x30, 0x1e, 0x06, 0x03, 0x55, 0x1d, 0x1e
+    };
+    const byte* t = nc_before_bc_ca_cert;
+    word32 tSz = (word32)sizeof(nc_before_bc_ca_cert);
+    byte ext[NC_MALFORMED_BASE_MAX + 20];
+    word32 off;
+    word32 oldLen;
+    word32 newLen;
+    word32 n = 0;
+    word32 len;
+    int delta;
+
+    if (baseSz > NC_MALFORMED_BASE_MAX) {
+        return -1;
+    }
+    for (off = 4; off + sizeof(ncExtStart) <= tSz; off++) {
+        if (XMEMCMP(t + off, ncExtStart, sizeof(ncExtStart)) == 0) {
+            break;
+        }
+    }
+    /* Certificate and TBSCertificate have 2-byte lengths; the extensions
+     * ([3] then SEQUENCE) have short lengths and start with this one. */
+    if ((off + sizeof(ncExtStart) > tSz) || (t[0] != 0x30) ||
+            (t[1] != 0x82) || (t[4] != 0x30) || (t[5] != 0x82) ||
+            (t[off - 4] != 0xa3) || (t[off - 2] != 0x30)) {
+        return -1;
+    }
+    oldLen = 2 + (word32)t[off + 1];
+
+    /* Extension { OID, critical TRUE, OCTET STRING { NameConstraints {
+     *     [field] { GeneralSubtree { [tag] base } } } } } */
+    ext[n++] = 0x30; ext[n++] = (byte)(baseSz + 18);
+    ext[n++] = 0x06; ext[n++] = 0x03;
+    ext[n++] = 0x55; ext[n++] = 0x1d; ext[n++] = 0x1e;
+    ext[n++] = 0x01; ext[n++] = 0x01; ext[n++] = 0xff;
+    ext[n++] = 0x04; ext[n++] = (byte)(baseSz + 8);
+    ext[n++] = 0x30; ext[n++] = (byte)(baseSz + 6);
+    ext[n++] = field; ext[n++] = (byte)(baseSz + 4);
+    ext[n++] = 0x30; ext[n++] = (byte)(baseSz + 2);
+    ext[n++] = tag; ext[n++] = (byte)baseSz;
+    if (baseSz > 0) {
+        XMEMCPY(ext + n, base, baseSz);
+    }
+    n += baseSz;
+    newLen = n;
+    delta = (int)newLen - (int)oldLen;
+
+    if ((tSz - oldLen + newLen) > outSz) {
+        return -1;
+    }
+    XMEMCPY(out, t, off);
+    XMEMCPY(out + off, ext, newLen);
+    XMEMCPY(out + off + newLen, t + off + oldLen, tSz - off - oldLen);
+
+    out[off - 1] = (byte)(out[off - 1] + delta);
+    out[off - 3] = (byte)(out[off - 3] + delta);
+    len = ((word32)out[2] << 8) + out[3] + (word32)delta;
+    out[2] = (byte)(len >> 8);
+    out[3] = (byte)len;
+    len = ((word32)out[6] << 8) + out[7] + (word32)delta;
+    out[6] = (byte)(len >> 8);
+    out[7] = (byte)len;
+
+    return (int)(tSz - oldLen + newLen);
+}
+
+/* Parse a certificate made by nc_malformed_base_cert().
+ * Returns the result of wc_ParseCert(), or -1 when it cannot be made. */
+static int nc_malformed_base_parse(byte field, byte tag, const byte* base,
+    word32 baseSz)
+{
+    byte der[sizeof(nc_before_bc_ca_cert) + NC_MALFORMED_BASE_MAX];
+    DecodedCert cert;
+    int derSz;
+    int ret;
+
+    derSz = nc_malformed_base_cert(der, (word32)sizeof(der), field, tag, base,
+        baseSz);
+    if (derSz < 0) {
+        return -1;
+    }
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL);
+    wc_FreeDecodedCert(&cert);
+
+    return ret;
+}
+#endif
+
+/*
+ * RFC 5280 4.2.1.10 fixes the form of each GeneralSubtree base. A base
+ * without that form matches no name, so in excludedSubtrees it would let
+ * through the names it was meant to exclude. Such a certificate must fail to
+ * parse rather than have its constraint ignored.
+ */
+int test_ParseCert_nc_malformed_base(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_ASN) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && \
+    (!defined(WOLFSSL_X509_TINY) || defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS))
+#define NC_PERMIT  0xa0
+#define NC_EXCLUDE 0xa1
+#define NC_RFC822  0x81
+#define NC_DNS     0x82
+#define NC_URI     0x86
+#define NC_IP      0x87
+#define NC_DIR     0xa4
+#define NC_CASE(field, tag, base, ok) \
+    { field, tag, base, (word32)sizeof(base) - 1, ok }
+    static const struct {
+        byte field;
+        byte tag;
+        const char* base;
+        word32 baseSz;
+        int ok;
+    } cases[] = {
+        /* iPAddress: an address and a mask, 8 or 32 octets. */
+        NC_CASE(NC_EXCLUDE, NC_IP, "\x0a\x42\x63\x00\xff\xff\xff\x00", 1),
+        NC_CASE(NC_EXCLUDE, NC_IP,
+            "\x20\x01\x0d\xb8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+            "\xff\xff\xff\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+            1),
+        NC_CASE(NC_EXCLUDE, NC_IP, "", 0),
+        NC_CASE(NC_EXCLUDE, NC_IP, "\x0a\x42\x63\x00", 0),
+        NC_CASE(NC_EXCLUDE, NC_IP, "\x0a\x42\x63\x00\xff", 0),
+        NC_CASE(NC_EXCLUDE, NC_IP,
+            "\x0a\x42\x63\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff",
+            0),
+        NC_CASE(NC_PERMIT,  NC_IP, "\x0a\x42\x63\x00\xff", 0),
+        /* dNSName: a host or domain, possibly empty. */
+        NC_CASE(NC_EXCLUDE, NC_DNS, "example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_DNS, ".example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_DNS, "Ex-am_ple9.com.", 1),
+        NC_CASE(NC_EXCLUDE, NC_DNS, "", 1),
+        NC_CASE(NC_EXCLUDE, NC_DNS, "example.com:443", 0),
+        NC_CASE(NC_PERMIT,  NC_DNS, "example.com:443", 0),
+        /* URI: a host or a domain. */
+        NC_CASE(NC_EXCLUDE, NC_URI, "example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_URI, ".example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_URI, "", 0),
+        NC_CASE(NC_EXCLUDE, NC_URI, "example.com:443", 0),
+        NC_CASE(NC_EXCLUDE, NC_URI, "https://example.com/", 0),
+        /* rfc822Name: a mailbox, a host or a domain. */
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a@b\"@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, ".example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@.example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "a@b@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@example.com:25", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "example.com:443", 0),
+        /* directoryName: the content must be a Name, which is a SEQUENCE. */
+        NC_CASE(NC_EXCLUDE, NC_DIR, "\x04\x00", 0),
+    };
+    size_t i;
+    int c;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int ret = nc_malformed_base_parse(cases[i].field, cases[i].tag,
+            (const byte*)cases[i].base, cases[i].baseSz);
+        if (cases[i].ok) {
+            ExpectIntEQ(ret, 0);
+        }
+        else {
+            ExpectIntEQ(ret, WC_NO_ERR_TRACE(ASN_PARSE_E));
+        }
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "name constraint base case %d failed\n", (int)i);
+            break;
+        }
+    }
+
+    /* Every octet in the middle of a dNSName base: only a letter, a digit,
+     * '-', '.' and '_' are allowed. */
+    for (c = 0; (c < 256) && EXPECT_SUCCESS(); c++) {
+        byte base[3];
+        int ok = ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+            ((c >= '0') && (c <= '9')) || (c == '-') || (c == '.') ||
+            (c == '_');
+
+        base[0] = 'a';
+        base[1] = (byte)c;
+        base[2] = 'b';
+        ExpectIntEQ(nc_malformed_base_parse(NC_EXCLUDE, NC_DNS, base,
+            (word32)sizeof(base)), ok ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E));
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "dNSName base octet 0x%02x failed\n", c);
+        }
+    }
+#undef NC_CASE
+#undef NC_DIR
+#undef NC_IP
+#undef NC_URI
+#undef NC_DNS
+#undef NC_RFC822
+#undef NC_EXCLUDE
+#undef NC_PERMIT
+#endif
+
+    return EXPECT_RESULT();
+}
+
 /*
  * A certificate with a critical qcStatements extension (1.3.6.1.5.5.7.1.3,
  * RFC 3739 3.2.6). The statements are not processed, and RFC 5280 4.2

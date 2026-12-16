@@ -20341,6 +20341,71 @@ static int Rfc822LocalPartOk(const char* local, int localSz)
     return 1;
 }
 
+/* Return 1 if every character of a name-constraint host or domain is one
+ * that a host name can hold: a letter, a digit, '-', '.' or '_'. */
+WC_MAYBE_UNUSED static int NameConstraintHostOk(const byte* host,
+    word32 hostSz)
+{
+    word32 i;
+
+    for (i = 0; i < hostSz; i++) {
+        byte c = host[i];
+        if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+              ((c >= '0') && (c <= '9')) ||
+              (c == '-') || (c == '.') || (c == '_'))) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* Return 1 if the base of a GeneralSubtree has the form RFC 5280 4.2.1.10
+ * gives for its GeneralName type, and 0 otherwise.
+ *
+ * A base without that form cannot be compared with a name, and the matching
+ * code would report it as matching no name. In excludedSubtrees that would
+ * let through the names the subtree was meant to exclude, so a certificate
+ * holding such a base must be rejected instead.
+ *
+ * iPAddress:  an IPv4 or IPv6 address followed by a mask, 8 or 32 octets.
+ * dNSName:    a host or domain name, which may be empty.
+ * URI:        a host or a domain name starting with '.'.
+ * rfc822Name: a mailbox, a host or a domain name starting with '.'.
+ * Other types are checked when they are matched. */
+WC_MAYBE_UNUSED static int NameConstraintBaseOk(byte type, const byte* base,
+    word32 baseSz)
+{
+    word32 i;
+
+    switch (type) {
+        case ASN_IP_TYPE:
+            return (baseSz == 8) || (baseSz == 32);
+        case ASN_DNS_TYPE:
+            return NameConstraintHostOk(base, baseSz);
+        case ASN_URI_TYPE:
+            return (baseSz > 0) && NameConstraintHostOk(base, baseSz);
+        case ASN_RFC822_TYPE:
+            /* Find the last '@', which ends the local-part of a mailbox. */
+            for (i = baseSz; i > 0; i--) {
+                if (base[i - 1] == '@') {
+                    break;
+                }
+            }
+            if (i == 0) {
+                /* A host or a domain. */
+                return (baseSz > 0) && NameConstraintHostOk(base, baseSz);
+            }
+            /* A mailbox needs a local-part and a host-part not starting with
+             * '.'. i is one past the '@'. */
+            return (i > 1) && (i < baseSz) && (base[i] != '.') &&
+                Rfc822LocalPartOk((const char*)base, (int)(i - 1)) &&
+                NameConstraintHostOk(base + i, baseSz - i);
+        default:
+            return 1;
+    }
+}
+
 /* Match a name against a name-constraint subtree of the same GeneralName
  * type.
  *
@@ -23260,6 +23325,8 @@ enum {
  * @return  0 on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  ASN_PARSE_E when SEQUENCE is not found as expected.
+ * @return  ASN_NAME_INVALID_E when the base does not have the form of its
+ *          GeneralName type.
  */
 static int DecodeSubtreeGeneralName(const byte* input, word32 sz, byte tag,
                                     Base_entry** head, void* heap)
@@ -23288,6 +23355,12 @@ static int DecodeSubtreeGeneralName(const byte* input, word32 sz, byte tag,
             len = (word32)strLen;
             ret = 0;
         }
+    }
+    if ((ret == 0) &&
+            !NameConstraintBaseOk((byte)(tag & ASN_TYPE_MASK), &input[nameIdx],
+                len)) {
+        WOLFSSL_MSG("malformed name constraint base");
+        ret = ASN_NAME_INVALID_E;
     }
     if (ret == 0) {
         /* TODO: consider one malloc. */
