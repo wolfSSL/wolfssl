@@ -6378,6 +6378,76 @@ int wc_OBJ_sn2nid(const char *sn)
         return WC_NID_undef;
     }
 
+    /* OIDs of the name attribute types that OBJ_nid2obj has no encoding
+     * for. */
+    static const struct {
+        int  nid;
+        byte sz;
+        byte oid[11];
+    } wolfssl_name_oid[] = {
+        { WC_NID_commonName,             3, { 0x55, 0x04, 0x03 } },
+        { WC_NID_surname,                3, { 0x55, 0x04, 0x04 } },
+        { WC_NID_serialNumber,           3, { 0x55, 0x04, 0x05 } },
+        { WC_NID_countryName,            3, { 0x55, 0x04, 0x06 } },
+        { WC_NID_localityName,           3, { 0x55, 0x04, 0x07 } },
+        { WC_NID_stateOrProvinceName,    3, { 0x55, 0x04, 0x08 } },
+        { WC_NID_streetAddress,          3, { 0x55, 0x04, 0x09 } },
+        { WC_NID_organizationName,       3, { 0x55, 0x04, 0x0a } },
+        { WC_NID_organizationalUnitName, 3, { 0x55, 0x04, 0x0b } },
+        { WC_NID_title,                  3, { 0x55, 0x04, 0x0c } },
+        { WC_NID_description,            3, { 0x55, 0x04, 0x0d } },
+        { WC_NID_businessCategory,       3, { 0x55, 0x04, 0x0f } },
+        { WC_NID_postalCode,             3, { 0x55, 0x04, 0x11 } },
+        { WC_NID_x500UniqueIdentifier,   3, { 0x55, 0x04, 0x2d } },
+        /* 1.2.840.113549.1.9.1 */
+        { WC_NID_emailAddress, 9,
+          { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x01 } },
+        /* 0.9.2342.19200300.100.1.x */
+        { WC_NID_userId, 10,
+          { 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x01 } },
+        { WC_NID_rfc822Mailbox, 10,
+          { 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x03 } },
+        { WC_NID_favouriteDrink, 10,
+          { 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x05 } },
+        { WC_NID_domainComponent, 10,
+          { 0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x19 } },
+        /* 1.3.6.1.4.1.311.60.2.1.x */
+        { WC_NID_jurisdictionStateOrProvinceName, 11,
+          { 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x3c, 0x02, 0x01,
+            0x02 } },
+        { WC_NID_jurisdictionCountryName, 11,
+          { 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x3c, 0x02, 0x01,
+            0x03 } },
+        /* 2.16.840.1.113730.1.1 */
+        { WC_NID_netscape_cert_type, 9,
+          { 0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x01 } },
+    };
+
+    /* Get the DER of an object, filling in the OID of a name attribute type
+     * the object has no encoding for. */
+    static void wolfssl_obj_der(const WOLFSSL_ASN1_OBJECT* o, byte* buf,
+        const byte** der, word32* derSz)
+    {
+        *der = o->obj;
+        *derSz = o->objSz;
+        if (o->objSz <= 2) {
+            int nid = wolfSSL_OBJ_obj2nid(o);
+            size_t i;
+
+            for (i = 0; i < XELEM_CNT(wolfssl_name_oid); i++) {
+                if (wolfssl_name_oid[i].nid == nid) {
+                    buf[0] = ASN_OBJECT_ID;
+                    buf[1] = wolfssl_name_oid[i].sz;
+                    XMEMCPY(buf + 2, wolfssl_name_oid[i].oid,
+                        wolfssl_name_oid[i].sz);
+                    *der = buf;
+                    *derSz = (word32)wolfssl_name_oid[i].sz + 2;
+                    break;
+                }
+            }
+        }
+    }
+
     /* compares two objects, return 0 if equal */
     int wolfSSL_OBJ_cmp(const WOLFSSL_ASN1_OBJECT* a,
                         const WOLFSSL_ASN1_OBJECT* b)
@@ -6385,10 +6455,19 @@ int wc_OBJ_sn2nid(const char *sn)
         WOLFSSL_ENTER("wolfSSL_OBJ_cmp");
 
         if (a && b && a->obj && b->obj) {
-            /* An object made from a NID that has no OID encoding here, as for
-             * name attribute types, is only the tag and a zero length:
-             * compare NIDs. */
-            if (a->objSz <= 2 || b->objSz <= 2) {
+            byte bufA[2 + sizeof(wolfssl_name_oid[0].oid)];
+            byte bufB[2 + sizeof(wolfssl_name_oid[0].oid)];
+            const byte* derA;
+            const byte* derB;
+            word32 szA;
+            word32 szB;
+
+            /* Compare the OID encodings, whether an object was made from a
+             * NID or from the OID. */
+            wolfssl_obj_der(a, bufA, &derA, &szA);
+            wolfssl_obj_der(b, bufB, &derB, &szB);
+            /* No encoding known for a NID: compare NIDs. */
+            if (szA <= 2 || szB <= 2) {
                 int nidA = wolfSSL_OBJ_obj2nid(a);
                 int nidB = wolfSSL_OBJ_obj2nid(b);
 
@@ -6398,8 +6477,8 @@ int wc_OBJ_sn2nid(const char *sn)
                     return (nidA < nidB) ? -1 : 1;
                 }
             }
-            if (a->objSz == b->objSz) {
-                return XMEMCMP(a->obj, b->obj, a->objSz);
+            if (szA == szB) {
+                return XMEMCMP(derA, derB, szA);
             }
             else if (a->type == EXT_KEY_USAGE_OID ||
                      b->type == EXT_KEY_USAGE_OID) {
@@ -6412,13 +6491,13 @@ int wc_OBJ_sn2nid(const char *sn)
                 unsigned int sLen;
                 const byte* l; /* longer */
                 unsigned int lLen;
-                if (a->objSz > b->objSz) {
-                    s = b->obj; sLen = b->objSz;
-                    l = a->obj; lLen = a->objSz;
+                if (szA > szB) {
+                    s = derB; sLen = szB;
+                    l = derA; lLen = szA;
                 }
                 else {
-                    s = a->obj; sLen = a->objSz;
-                    l = b->obj; lLen = b->objSz;
+                    s = derA; sLen = szA;
+                    l = derB; lLen = szB;
                 }
                 for (idx = 0; idx <= lLen - sLen; idx++) {
                     if (XMEMCMP(l + idx, s, sLen) == 0) {

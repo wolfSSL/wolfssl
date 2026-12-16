@@ -284,6 +284,33 @@ int test_wolfSSL_OBJ_cmp(void)
     obj2 = NULL;
     ExpectNotNull(obj2 = OBJ_txt2obj("2.5.4.10", 1));
     ExpectIntNE(OBJ_cmp(obj, obj2), 0);
+    /* Order by OID whether made from the NID or the OID: CN < O < email. */
+    ExpectIntLT(OBJ_cmp(obj, obj2), 0);
+    ExpectIntGT(OBJ_cmp(obj2, obj), 0);
+    {
+        ASN1_OBJECT* cnTxt = NULL;
+        ASN1_OBJECT* oNid = NULL;
+        ASN1_OBJECT* emailNid = NULL;
+        ASN1_OBJECT* emailTxt = NULL;
+
+        ExpectNotNull(cnTxt = OBJ_txt2obj("2.5.4.3", 1));
+        ExpectNotNull(oNid = OBJ_nid2obj(NID_organizationName));
+        ExpectNotNull(emailNid = OBJ_nid2obj(NID_emailAddress));
+        ExpectNotNull(emailTxt = OBJ_txt2obj("1.2.840.113549.1.9.1", 1));
+        ExpectIntLT(OBJ_cmp(cnTxt, obj2), 0);
+        ExpectIntLT(OBJ_cmp(cnTxt, oNid), 0);
+        ExpectIntLT(OBJ_cmp(obj, oNid), 0);
+        ExpectIntEQ(OBJ_cmp(oNid, obj2), 0);
+        ExpectIntEQ(OBJ_cmp(emailNid, emailTxt), 0);
+        ExpectIntEQ(OBJ_cmp(emailTxt, emailNid), 0);
+        ExpectIntNE(OBJ_cmp(emailNid, obj), 0);
+        ExpectIntEQ(OBJ_cmp(emailNid, cnTxt), OBJ_cmp(emailTxt, cnTxt));
+        ExpectIntEQ(OBJ_cmp(emailNid, obj), OBJ_cmp(emailTxt, cnTxt));
+        ASN1_OBJECT_free(emailTxt);
+        ASN1_OBJECT_free(emailNid);
+        ASN1_OBJECT_free(oNid);
+        ASN1_OBJECT_free(cnTxt);
+    }
 #endif
 
     ASN1_OBJECT_free(obj);
