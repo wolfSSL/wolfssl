@@ -1488,17 +1488,64 @@ int wc_ed448_export_public(const ed448_key* key, byte* out, word32* outLen)
 
 
 #ifdef HAVE_ED448_KEY_IMPORT
-/* Import a compressed or uncompressed ed448 public key from a byte array.
- * Public key encoded in big-endian.
+/* Check a big-endian field element is less than p = 2^448 - 2^224 - 1.
  *
- * in       [in]  Array holding public key.
- * inLen    [in]  Number of bytes of data in array.
- * key      [in]  Ed448 public key.
- * trusted  [in]  Indicates whether the public key data is trusted.
- *                When 0, checks public key matches private key.
- *                When 1, doesn't check public key matches private key.
- * returns BAD_FUNC_ARG when a parameter is NULL or key format is not supported,
- *         0 otherwise.
+ * Compares bytes from the most significant. The sign of XMEMCMP is not used
+ * as some ports only return zero or non-zero.
+ *
+ * @param [in] a  Big-endian field element. ED448_PUB_KEY_SIZE bytes, the
+ *                first being the top byte.
+ *
+ * @return  1 when a is less than p.
+ * @return  0 when a is greater than or equal to p.
+ */
+static int ed448_be_lt_p(const byte* a)
+{
+    /* p = 2^448 - 2^224 - 1, big-endian, with the zero top byte. */
+    static const byte ed448_p_be[ED448_PUB_KEY_SIZE] = {
+        0x00,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xfe,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff
+    };
+    int lt = 0;
+    int i;
+
+    /* The most significant byte that differs from p decides. */
+    for (i = 0; i < ED448_PUB_KEY_SIZE; i++) {
+        if (a[i] != ed448_p_be[i]) {
+            lt = (a[i] < ed448_p_be[i]);
+            break;
+        }
+    }
+
+    return lt;
+}
+
+/* Import a compressed or uncompressed Ed448 public key from a byte array.
+ *
+ * Accepted formats:
+ *   - RFC 8032 encoding: ED448_PUB_KEY_SIZE bytes.
+ *   - 0x40 || RFC 8032 encoding: ED448_PUB_KEY_SIZE + 1 bytes.
+ *   - Uncompressed 0x04 || x || y: 2 * ED448_PUB_KEY_SIZE + 1 bytes. x and y
+ *     are ED448_PUB_KEY_SIZE bytes each, big-endian (first byte zero) and
+ *     less than p = 2^448 - 2^224 - 1. Stored as the RFC 8032 encoding.
+ *
+ * @param [in]      in       Array holding public key.
+ * @param [in]      inLen    Number of bytes of data in array.
+ * @param [in, out] key      Ed448 key to hold public key.
+ * @param [in]      trusted  When 0, checks the public key is valid and
+ *                           matches the private key, when set.
+ *
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when in or key is NULL, the format is not supported
+ *          or an uncompressed ordinate is not less than p.
+ * @return  Other negative when not trusted and the key check fails.
  */
 int wc_ed448_import_public_ex(const byte* in, word32 inLen, ed448_key* key,
     int trusted)
@@ -1525,8 +1572,18 @@ int wc_ed448_import_public_ex(const byte* in, word32 inLen, ed448_key* key,
         }
         /* importing uncompressed public key */
         else if (in[0] == 0x04 && inLen > 2*ED448_PUB_KEY_SIZE) {
-            /* pass in (x,y) and store compressed key */
-            ret = ge448_compress_key(key->p, in+1, in+1+ED448_PUB_KEY_SIZE);
+            /* x and y are big-endian and must be canonical (less than p): a
+             * value reduced during compression would encode a different
+             * ordinate. */
+            if ((!ed448_be_lt_p(in + 1)) ||
+                    (!ed448_be_lt_p(in + 1 + ED448_PUB_KEY_SIZE))) {
+                ret = BAD_FUNC_ARG;
+            }
+            else {
+                /* pass in big-endian (x,y) and store compressed key */
+                ret = ge448_compress_key(key->p, in + 1,
+                    in + 1 + ED448_PUB_KEY_SIZE);
+            }
         }
         else if (inLen == ED448_PUB_KEY_SIZE) {
             /* if not specified compressed or uncompressed check key size

@@ -521,9 +521,16 @@ void wc_ed448_free(ed448_key* key);
     uncompressed keys. The public key is checked that it matches the private
     key when one is present.
 
+    The accepted formats are the 57-byte RFC 8032 encoding, 0x40 followed by
+    the 57-byte encoding, and the uncompressed form 0x04 || x || y (115 bytes).
+    In the uncompressed form x and y are each 57 bytes, big-endian (first byte
+    zero) and less than p = 2^448 - 2^224 - 1. The key is stored as the
+    RFC 8032 encoding of (x, y).
+
     \return 0 Returned on successfully importing the ed448_key.
-    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, or inLen is
-    less than the size of an Ed448 key.
+    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, inLen is
+    less than the size of an Ed448 key, the format is not supported or an
+    uncompressed x or y is not less than p.
 
     \param [in] in Pointer to the buffer containing the public key.
     \param [in] inLen Length of the buffer containing the public key.
@@ -559,9 +566,16 @@ int wc_ed448_import_public(const byte* in, word32 inLen, ed448_key* key);
     uncompressed keys. Check public key matches private key, when present,
     when not trusted.
 
+    The accepted formats are the 57-byte RFC 8032 encoding, 0x40 followed by
+    the 57-byte encoding, and the uncompressed form 0x04 || x || y (115 bytes).
+    In the uncompressed form x and y are each 57 bytes, big-endian (first byte
+    zero) and less than p = 2^448 - 2^224 - 1. The key is stored as the
+    RFC 8032 encoding of (x, y).
+
     \return 0 Returned on successfully importing the ed448_key.
-    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, or inLen is
-    less than the size of an Ed448 key.
+    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, inLen is
+    less than the size of an Ed448 key, the format is not supported or an
+    uncompressed x or y is not less than p.
 
     \param [in] in Pointer to the buffer containing the public key.
     \param [in] inLen Length of the buffer containing the public key.

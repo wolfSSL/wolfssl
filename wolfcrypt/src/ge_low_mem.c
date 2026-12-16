@@ -65,24 +65,49 @@ static const word32 mu[33] = {
 };
 
 
+/* Compress an affine point to its RFC 8032 encoding.
+ *
+ * The encoding is y little-endian with the sign (parity) of x in the top bit
+ * of the last byte. x and y are reduced modulo p. out may alias xIn or yIn.
+ *
+ * Algorithm:
+ *   1. Reverse x into t, reduce and keep its parity as the sign.
+ *   2. Reverse y into t, reduce, copy to out and add the sign.
+ *
+ * @param [out] out    Encoded point. F25519_SIZE bytes.
+ * @param [in]  xIn    Big-endian x-ordinate. F25519_SIZE bytes.
+ * @param [in]  yIn    Big-endian y-ordinate. F25519_SIZE bytes.
+ * @param [in]  keySz  Size of each ordinate. Must be F25519_SIZE.
+ *
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when keySz is not F25519_SIZE.
+ */
 int ge_compress_key(byte* out, const byte* xIn, const byte* yIn,
-                        word32 keySz)
+    word32 keySz)
 {
-    byte tmp[F25519_SIZE];
-    byte parity;
-    byte pt[32];
-    int     i;
+    byte t[F25519_SIZE];
+    byte sign;
+    int  i;
 
-    lm_copy(tmp, xIn);
-    parity = (tmp[0] & 1) << 7;
-
-    lm_copy(pt, yIn);
-    pt[31] |= parity;
-
-    for(i = 0; i < 32; i++) {
-        out[32-i-1] = pt[i];
+    if (keySz != F25519_SIZE) {
+        return BAD_FUNC_ARG;
     }
-    (void)keySz;
+
+    /* 1. Reverse x into t, reduce and keep its parity as the sign. */
+    for (i = 0; i < F25519_SIZE; i++) {
+        t[i] = xIn[F25519_SIZE - 1 - i];
+    }
+    fe_normalize(t);
+    sign = (byte)((t[0] & 1) << 7);
+
+    /* 2. Reverse y into t, reduce, copy to out and add the sign. */
+    for (i = 0; i < F25519_SIZE; i++) {
+        t[i] = yIn[F25519_SIZE - 1 - i];
+    }
+    fe_normalize(t);
+    lm_copy(out, t);
+    out[F25519_SIZE - 1] |= sign;
+
     return 0;
 }
 
