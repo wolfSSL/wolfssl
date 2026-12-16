@@ -1195,6 +1195,10 @@ static int test_pkcs7_signer_empty_eku = 0;
 /* Name the signer its own issuer: only its authorityKeyIdentifier names the
  * CA. */
 static int test_pkcs7_signer_akid_only = 0;
+/* Give the twin CA the CA's key, under another subjectKeyIdentifier. */
+static int test_pkcs7_twin_same_key = 0;
+/* Sign with the CA's own cert. */
+static int test_pkcs7_signer_is_ca = 0;
 #if defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
     !defined(WOLFSSL_STATIC_MEMORY)
 #define TEST_P7_VERIFY_OOM
@@ -1350,6 +1354,16 @@ static int test_pkcs7_waive_purpose_cb(int ok, X509_STORE_CTX* ctx)
     return ok;
 }
 
+/* Waive a purpose error at the signer only. */
+static int test_pkcs7_waive_signer_purpose_cb(int ok, X509_STORE_CTX* ctx)
+{
+    if (!ok && (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_INVALID_PURPOSE) &&
+            (X509_STORE_CTX_get_error_depth(ctx) == 0)) {
+        ok = 1;
+    }
+    return ok;
+}
+
 /* Set extendedKeyUsage by names, or to one dotted OID none of them name. */
 static int test_pkcs7_set_eku(Cert* cert, const char* eku)
 {
@@ -1404,7 +1418,8 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
 #endif
     RsaKey caKey;
     RsaKey leafKey;
-    RsaKey* twinKey = test_pkcs7_twin_ca ? &leafKey : &caKey;
+    RsaKey* twinKey = (test_pkcs7_twin_ca && !test_pkcs7_twin_same_key) ?
+        &leafKey : &caKey;
     WC_RNG rng;
     Cert caCert;
     Cert twinCert;
@@ -1487,7 +1502,16 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
         XSTRNCPY(twinCert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
         XSTRNCPY(twinCert.subject.commonName, test_pkcs7_twin_ca ?
             "PKCS7 CA" : "PKCS7 Twin", CTC_NAME_SIZE - 1);
-        if ((wc_SetSubjectKeyIdFromPublicKey(&twinCert, twinKey, NULL) != 0) ||
+        if (test_pkcs7_twin_same_key) {
+            /* All zero: the twin is in the first row of the CA table. */
+            XMEMSET(twinCert.skid, 0, KEYID_SIZE);
+            twinCert.skidSz = KEYID_SIZE;
+        }
+        else if (wc_SetSubjectKeyIdFromPublicKey(&twinCert, twinKey, NULL) !=
+                0) {
+            ret = -1;
+        }
+        if ((ret == 0) &&
                 (test_pkcs7_set_eku(&twinCert, test_pkcs7_twin_eku) != 0)) {
             ret = -1;
         }
@@ -1554,13 +1578,15 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
 #endif
 
     if (ret == 0) {
-        p = leafDer;
-        leaf = d2i_X509(NULL, &p, leafSz);
+        p = test_pkcs7_signer_is_ca ? caDer : leafDer;
+        leaf = d2i_X509(NULL, &p, test_pkcs7_signer_is_ca ? caSz : leafSz);
         p = caDer;
         ca = d2i_X509(NULL, &p, caSz);
-        p = test_pkcs7_signer_is_twin ? ca_key_der_2048 : client_key_der_2048;
+        p = (test_pkcs7_signer_is_twin || test_pkcs7_signer_is_ca) ?
+            ca_key_der_2048 : client_key_der_2048;
         pkey = d2i_PrivateKey(EVP_PKEY_RSA, NULL, &p,
-            test_pkcs7_signer_is_twin ? (long)sizeof_ca_key_der_2048 :
+            (test_pkcs7_signer_is_twin || test_pkcs7_signer_is_ca) ?
+                (long)sizeof_ca_key_der_2048 :
                 (long)sizeof_client_key_der_2048);
     #ifndef NO_TLS
         if (test_pkcs7_ctx_store)
@@ -1771,6 +1797,13 @@ int test_wolfSSL_PKCS7_verify_signer_usage(void)
         PKCS7_BINARY, NULL), 1);
     ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth,clientAuth", NULL,
         "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    /* And which cert it is: the anchor's own cert has no issuer to check. */
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_signer_is_ca = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, test_pkcs7_waive_signer_purpose_cb), 1);
+    test_pkcs7_signer_is_ca = 0;
+    test_pkcs7_cm_only = 0;
     test_pkcs7_ctx_cache = 0;
 #endif
 
@@ -1807,7 +1840,44 @@ int test_wolfSSL_PKCS7_verify_signer_usage(void)
     test_pkcs7_twin_ca = 0;
     test_pkcs7_cm_only = 0;
     test_pkcs7_signer_self_issued = 0;
+
+    /* Of two CAs with one name and key, the one the signer's
+     * authorityKeyIdentifier names issued it, whichever is found first. */
+    test_pkcs7_signer_self_issued = 1;
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_twin_ca = 1;
+    test_pkcs7_twin_same_key = 1;
+    for (i = 0; i < 2; i++) {
+        test_pkcs7_twin_first = i;
+        test_pkcs7_twin_eku = "emailProtection";
+        ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+        test_pkcs7_twin_eku = "serverAuth";
+        ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), 1);
+    }
+    test_pkcs7_twin_first = 0;
+    test_pkcs7_twin_eku = NULL;
+    test_pkcs7_twin_same_key = 0;
+    test_pkcs7_twin_ca = 0;
+    test_pkcs7_cm_only = 0;
+    test_pkcs7_signer_self_issued = 0;
 #endif
+
+    /* A cert with the anchor's name, key and extendedKeyUsage is not the
+     * anchor: waiving the signer's purpose leaves the anchor's to check. */
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_signer_is_twin = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, "serverAuth",
+        PKCS7_BINARY, test_pkcs7_waive_signer_purpose_cb),
+        TEST_P7_USAGE_REJECTED);
+    test_pkcs7_signer_is_twin = 0;
+    /* The anchor's own cert has no issuer to check. */
+    test_pkcs7_signer_is_ca = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, test_pkcs7_waive_signer_purpose_cb), 1);
+    test_pkcs7_signer_is_ca = 0;
+    test_pkcs7_cm_only = 0;
 
 #if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID)
     /* Nor is a CA left out that only the authorityKeyIdentifier names. */

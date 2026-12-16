@@ -915,18 +915,23 @@ static int wolfssl_pkcs7_read_bio(WOLFSSL_BIO* bio, void* heap, byte** data,
 }
 
 #ifndef IGNORE_KEY_EXTENSIONS
-/* Whether s may have issued cert: by name, or, where verification allows it,
- * by the key identifier cert names. */
+/* Whether s may have issued cert as verification finds issuers: by name, and
+ * by the key identifier cert names, which may stand for the name if allowed. */
 static int wolfssl_pkcs7_may_issue(const Signer* s, const DecodedCert* cert)
 {
     int ret = (XMEMCMP(s->subjectNameHash, cert->issuerHash,
         SIGNER_DIGEST_SIZE) == 0);
 
-#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID)
-    if (!ret && cert->extAuthKeyIdSet &&
-            (cert->extAuthKeyIdSz == (word32)sizeof(s->subjectKeyIdHash))) {
-        ret = (XMEMCMP(cert->extAuthKeyId, s->subjectKeyIdHash,
-            cert->extAuthKeyIdSz) == 0);
+#ifndef NO_SKID
+    if (cert->extAuthKeyIdSet) {
+    #ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+        if (cert->extAuthKeyIdSz == (word32)sizeof(s->subjectKeyIdHash))
+            ret = 1;
+    #endif
+        if (XMEMCMP(cert->extAuthKeyId, s->subjectKeyIdHash,
+                SIGNER_DIGEST_SIZE) != 0) {
+            ret = 0;
+        }
     }
 #endif
     return ret;
@@ -958,23 +963,12 @@ static int wolfssl_pkcs7_self_issued_ca(WOLFSSL_CERT_MANAGER* cm,
             if ((s->publicKey == NULL) || !wolfssl_pkcs7_may_issue(s, cert)) {
                 continue;
             }
-            if (s->selfOnly) {
-                isAnchor = (XMEMCMP(s->selfOnlySigHash, sigHash,
-                    SIGNER_DIGEST_SIZE) == 0);
+            /* Only the very cert is the anchor: another with its name, key
+             * and extendedKeyUsage has the anchor as its issuer. */
+            if (XMEMCMP(s->sigHash, sigHash, SIGNER_DIGEST_SIZE) == 0) {
+                isAnchor = 1;
             }
-            /* Its key alone does not make a CA the cert: another cert with
-             * that key may hold a different extendedKeyUsage, and one that
-             * key did not sign has an issuer of its own. */
-            else if ((s->pubKeySize == cert->pubKeySize) &&
-                    (XMEMCMP(s->publicKey, cert->publicKey,
-                        cert->pubKeySize) == 0) &&
-                    (s->extExtKeyUsageSet == cert->extExtKeyUsageSet) &&
-                    (s->extKeyUsage == cert->extExtKeyUsage)) {
-                isAnchor = (wc_CheckCertSigPubKey(x->derCert->buffer,
-                    x->derCert->length, cm->heap, s->publicKey, s->pubKeySize,
-                    (int)s->keyOID) == 0);
-            }
-            else if (*ca == NULL) {
+            else if (!s->selfOnly && (*ca == NULL)) {
                 if (wc_CheckCertSigPubKey(x->derCert->buffer,
                         x->derCert->length, cm->heap, s->publicKey,
                         s->pubKeySize, (int)s->keyOID) == 0) {
@@ -1076,7 +1070,7 @@ static int wolfssl_pkcs7_chain_purpose_ok(WOLFSSL_X509_STORE_CTX* ctx,
                 topDepth = depth;
             }
             /* An empty extendedKeyUsage allows no purpose at all. */
-            bad = (cert->extKeyUsageSet || (cert->extKeyUsageSz > 0)) &&
+            bad = cert->extKeyUsageSet &&
                 ((cert->extKeyUsage & EXTKEYUSE_EMAILPROT) == 0);
             if ((depth == 0) && cert->keyUsageSet && ((cert->keyUsage &
                     (KEYUSE_DIGITAL_SIG | KEYUSE_CONTENT_COMMIT)) == 0)) {
