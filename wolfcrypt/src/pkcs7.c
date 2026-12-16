@@ -171,6 +171,7 @@ struct PKCS7State {
     enum wc_HashType hashType;
     int   cntIdfCnt; /* count of in-definite length in content info */
     int   stage7EndCnt; /* enclosing indefinite wrappers left at stage 7 */
+    word32 certSetScan; /* bytes of an indefinite certificate set sized */
 
     /* stack variables to store for when returning */
     word32 varOne;
@@ -320,6 +321,7 @@ static void wc_PKCS7_ResetStream(wc_PKCS7* pkcs7)
         pkcs7->stream->hashCopied   = 0;
         pkcs7->stream->cntIdfCnt    = 0;
         pkcs7->stream->stage7EndCnt = 0;
+        pkcs7->stream->certSetScan  = 0;
         pkcs7->stream->emptyMismatch = 0;
         pkcs7->stream->defEnd       = 0;
         pkcs7->stream->currContIdx  = 0;
@@ -7797,6 +7799,81 @@ static int wc_PKCS7_SignedDataEnd(const byte* msg, word32 idx, int length,
     return 0;
 }
 
+/* Sizes the elements of an indefinite-length SET up to its end-of-contents.
+ *
+ * msg   - message holding the SET
+ * idx   - index into msg of the first element
+ * msgSz - bytes of msg available
+ * scan  - [IN/OUT] bytes from idx already sized, where sizing resumes
+ * setSz - [OUT] size of the elements, without the end-of-contents octets
+ * need  - [OUT] bytes from idx needed to continue, on WC_PKCS7_WANT_READ_E
+ *
+ * returns 0 on success, WC_PKCS7_WANT_READ_E when msg ends first, or
+ * ASN_PARSE_E on an element of tag 0, or of indefinite or bad length */
+static int wc_PKCS7_IndefSetSize(const byte* msg, word32 idx, word32 msgSz,
+                                 word32* scan, word32* setSz, word32* need)
+{
+    word32 i = idx + *scan;
+    word32 hdrSz;
+    word32 lenIdx;
+    int len;
+
+    while (1) {
+        *scan = i - idx;
+        if (i > msgSz || msgSz - i < ASN_INDEF_END_SZ) {
+            *need = i - idx + ASN_INDEF_END_SZ;
+            return WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E);
+        }
+        if (msg[i] == 0) {
+            /* tag 0 is reserved for the end-of-contents octets */
+            if (msg[i + 1] != 0)
+                return ASN_PARSE_E;
+            *setSz = i - idx;
+            return 0;
+        }
+        if (msg[i + 1] == ASN_INDEF_LENGTH)
+            return ASN_PARSE_E;
+        hdrSz = ASN_TAG_SZ + 1;
+        if ((msg[i + 1] & ASN_LONG_LENGTH) != 0)
+            hdrSz += msg[i + 1] & 0x7F;
+        if (hdrSz > ASN_TAG_SZ + 1 + sizeof(word32))
+            return ASN_PARSE_E;
+        if (msgSz - i < hdrSz) {
+            *need = i - idx + hdrSz;
+            return WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E);
+        }
+        lenIdx = i + ASN_TAG_SZ;
+        if (GetLength_ex(msg, &lenIdx, &len, msgSz, NO_USER_CHECK) < 0 ||
+                !WC_SAFE_SUM_WORD32(lenIdx, (word32)len, i)) {
+            return ASN_PARSE_E;
+        }
+    }
+}
+
+#ifndef NO_PKCS7_STREAM
+/* Returns the bytes buffered and still to come before the end of a
+ * definite-length SignedData, or WOLFSSL_MAX_32BIT without such an end. */
+static word32 wc_PKCS7_StreamLeft(const wc_PKCS7* pkcs7)
+{
+    word32 left = pkcs7->stream->length;
+
+    if (!pkcs7->stream->defEnd)
+        return WOLFSSL_MAX_32BIT;
+    if (pkcs7->stream->totalRd < pkcs7->stream->maxLen)
+        left += pkcs7->stream->maxLen - pkcs7->stream->totalRd;
+    return left;
+}
+
+/* Caps stream->expected at wc_PKCS7_StreamLeft(). */
+static void wc_PKCS7_CapExpected(wc_PKCS7* pkcs7)
+{
+    word32 left = wc_PKCS7_StreamLeft(pkcs7);
+
+    if (pkcs7->stream->expected > left)
+        pkcs7->stream->expected = left;
+}
+#endif /* !NO_PKCS7_STREAM */
+
 /* Finds the certificates in the message and saves it. By default allows
  * degenerate cases which can have no signer, as long as eContent is omitted
  * or empty.
@@ -7837,6 +7914,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     int hasFooter, hashedFooter;
     int contentLen = 0;
 #ifdef NO_PKCS7_STREAM
+    byte certSetIndef = 0;
     byte hashCopy[WC_MAX_DIGEST_SIZE];
 #endif
 
@@ -8585,27 +8663,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
              * malformed fails there with a real parse error.
              */
             pkcs7->stream->expected = (ASN_TAG_SZ + MAX_LENGTH_SZ) * 2;
-            if (pkcs7->stream->defEnd) {
-                /* cap to what can actually still show up: bytes already
-                 * buffered (stream->length) plus whatever the outer
-                 * length still allows past totalRd. Matches the same
-                 * (maxLen - totalRd) + length expression used at every
-                 * other stage in this function. Without a definite length
-                 * around the SignedData fields maxLen is only a running
-                 * estimate, so this cap does not apply. */
-                if (pkcs7->stream->totalRd >= pkcs7->stream->maxLen) {
-                    if (pkcs7->stream->expected > pkcs7->stream->length) {
-                        pkcs7->stream->expected = pkcs7->stream->length;
-                    }
-                }
-                else if (pkcs7->stream->expected >
-                        (pkcs7->stream->maxLen - pkcs7->stream->totalRd) +
-                            pkcs7->stream->length) {
-                    pkcs7->stream->expected =
-                        (pkcs7->stream->maxLen - pkcs7->stream->totalRd) +
-                            pkcs7->stream->length;
-                }
-            }
+            wc_PKCS7_CapExpected(pkcs7);
 
         #else
             /* Break out before content because it can be optional in degenerate
@@ -8796,32 +8854,71 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     ret = BUFFER_E;
                 }
 
-                /* if certificates set has indefinite length, try to get
-                 * the first certificate length of the set.
+                /* if certificates set has indefinite length, get the length
+                 * of all its elements.
                  */
                 if (ret == 0 && pkiMsg2[localIdx] == ASN_INDEF_LENGTH) {
+                    word32 setSz = 0;
+                    word32 need = 0;
+                    word32 scan = 0;
+                #ifndef NO_PKCS7_STREAM
+                    word32 setOff;
+                #endif
 
-                    localIdx++;
-                    certIdx = localIdx;
+                    certIdx = localIdx + 1;
                 #ifndef NO_PKCS7_STREAM
                 /* set indef-length count. used for skipping trailing zeros */
                     pkcs7->stream->cntIdfCnt = 1;
+                    scan = pkcs7->stream->certSetScan;
+                #else
+                    certSetIndef = 1;
                 #endif
-                    ret = GetASNTag(pkiMsg2, &localIdx, &tag, pkiMsg2Sz);
-                    if (ret == 0 && tag == (ASN_CONSTRUCTED | ASN_SEQUENCE)) {
-                        if (GetLength_ex(pkiMsg2, &localIdx, &length, maxIdx,
-                                                NO_USER_CHECK) < 0)
-                    ret = ASN_PARSE_E;
-
-                        WOLFSSL_MSG("certificate set found");
-
-                        if (!WC_SAFE_SUM_SIGNED(int, length,
-                                    (int)(localIdx - certIdx), length)) {
+                    ret = wc_PKCS7_IndefSetSize(pkiMsg2, certIdx, pkiMsg2Sz,
+                                                &scan, &setSz, &need);
+                #ifndef NO_PKCS7_STREAM
+                    /* buffer the whole set, the next stage reads it at once */
+                    while (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E)) {
+                        setOff = certIdx - stateIdx;
+                        if (setOff + need > wc_PKCS7_StreamLeft(pkcs7)) {
+                            /* no end of the set before the definite end */
                             ret = ASN_PARSE_E;
+                            break;
                         }
-                        else {
-                            idx = certIdx;
+                        pkcs7->stream->expected = setOff + need;
+                        /* take what input there is in one copy, up to the
+                         * definite end */
+                        if (srcSz > pkcs7->stream->idx &&
+                                pkcs7->stream->length + (srcSz -
+                                pkcs7->stream->idx) > setOff + need) {
+                            pkcs7->stream->expected = min(
+                                pkcs7->stream->length +
+                                (srcSz - pkcs7->stream->idx),
+                                wc_PKCS7_StreamLeft(pkcs7));
                         }
+                        ret = wc_PKCS7_AddDataToStream(pkcs7, src, srcSz,
+                                pkcs7->stream->expected, &pkiMsg2, &idx);
+                        if (ret != 0)
+                            break;
+                        pkiMsg2Sz = (pkcs7->stream->length > 0) ?
+                                pkcs7->stream->length : srcSz;
+                        stateIdx = idx;
+                        certIdx = idx + setOff;
+                        ret = wc_PKCS7_IndefSetSize(pkiMsg2, certIdx,
+                                pkiMsg2Sz, &scan, &setSz, &need);
+                    }
+                    pkcs7->stream->certSetScan = 0;
+                    if (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E))
+                        pkcs7->stream->certSetScan = scan;
+                #else
+                    if (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E))
+                        ret = BUFFER_E;
+                #endif
+                    if (ret == 0 && setSz > (word32)WC_MAX_SINT_OF(int))
+                        ret = ASN_PARSE_E;
+                    if (ret == 0) {
+                        WOLFSSL_MSG("certificate set found");
+                        length = (int)setSz;
+                        idx = certIdx;
                     }
                 }
                 /* in case certificates set has definite length  */
@@ -9205,6 +9302,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     idx += (word32)pkcs7->stream->cntIdfCnt * ASN_INDEF_END_SZ;
                 }
             }
+        #else
+            /* wc_PKCS7_IndefSetSize() found the set's end-of-contents here */
+            if (ret == 0 && certSetIndef)
+                idx += ASN_INDEF_END_SZ;
         #endif /* !NO_PKCS7_STREAM */
             /* Get the implicit[1] set of crls */
             if (ret == 0 && idx >= maxIdx)
