@@ -36415,6 +36415,7 @@ static int ParseCipherList(Suites* suites,
             int i;
             int j;
             int genSz;
+            int room;
             WC_DECLARE_VAR(userSuites, byte, WOLFSSL_MAX_SUITE_SZ, heap);
 
             /* InitSuites() writes the generated suites from offset 0, which
@@ -36467,9 +36468,17 @@ static int ParseCipherList(Suites* suites,
             }
 
             /* Explicit suites first, in configured order, then as many of the
-             * generated suites as fit. */
-            if (genSz > WOLFSSL_MAX_SUITE_SZ - idx)
-                genSz = WOLFSSL_MAX_SUITE_SZ - idx;
+             * generated suites as fit. On the client, leave room for the
+             * renegotiation SCSV appended below. */
+            room = WOLFSSL_MAX_SUITE_SZ - idx;
+        #ifdef HAVE_RENEGOTIATION_INDICATION
+            if (side == WOLFSSL_CLIENT_END)
+                room -= 2;
+        #endif
+            if (room < 0)
+                room = 0;
+            if (genSz > room)
+                genSz = room;
             if (idx > 0) {
                 XMEMMOVE(suites->suites + idx, suites->suites, (size_t)genSz);
                 XMEMCPY(suites->suites, userSuites, (size_t)idx);
