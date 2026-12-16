@@ -20381,6 +20381,78 @@ WC_MAYBE_UNUSED static int NameConstraintAddressLiteralOk(const byte* host,
     return 1;
 }
 
+/* Return 1 if c is an atext character (RFC 5322 3.2.3), which the atoms of
+ * a dot-string local-part are made of: a letter, a digit or one of
+ * !#$%&'*+-/=?^_`{|}~ */
+WC_MAYBE_UNUSED static int NameConstraintAtextOk(byte c)
+{
+    static const char specials[] = "!#$%&'*+-/=?^_`{|}~";
+    word32 i;
+
+    if (((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+            ((c >= '0') && (c <= '9'))) {
+        return 1;
+    }
+    for (i = 0; i < (word32)sizeof(specials) - 1; i++) {
+        if (c == (byte)specials[i]) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Return 1 if the local-part of a mailbox name-constraint has the syntax of
+ * RFC 5321 4.1.2, and 0 otherwise. It is either a dot-string, atoms of atext
+ * joined by single dots, or a quoted-string, a '"', printable US-ASCII or
+ * space with '"' and backslash escaped by a backslash, then a '"'. */
+WC_MAYBE_UNUSED static int NameConstraintLocalPartOk(const byte* local,
+    word32 localSz)
+{
+    word32 i;
+
+    if (localSz == 0) {
+        return 0;
+    }
+
+    if (local[0] == '"') {
+        if ((localSz < 2) || (local[localSz - 1] != '"')) {
+            return 0;
+        }
+        for (i = 1; i < localSz - 1; i++) {
+            byte c = local[i];
+            if (c == '\\') {
+                i++;
+                if (i >= localSz - 1) {
+                    return 0; /* the closing quote is escaped */
+                }
+                c = local[i];
+                if ((c < 32) || (c > 126)) {
+                    return 0;
+                }
+            }
+            else if ((c < 32) || (c > 126) || (c == '"')) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+
+    for (i = 0; i < localSz; i++) {
+        if (local[i] == '.') {
+            /* No empty atom before or after a dot. */
+            if ((i == 0) || (i == localSz - 1) || (local[i - 1] == '.')) {
+                return 0;
+            }
+        }
+        else if (!NameConstraintAtextOk(local[i])) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 /* Return 1 if the base of a GeneralSubtree has the form RFC 5280 4.2.1.10
  * gives for its GeneralName type, and 0 otherwise.
  *
@@ -20418,14 +20490,16 @@ WC_MAYBE_UNUSED static int NameConstraintBaseOk(byte type, const byte* base,
                 /* A host or a domain. */
                 return (baseSz > 0) && NameConstraintHostOk(base, baseSz);
             }
-            /* A mailbox needs a local-part and a host-part not starting with
-             * '.'. i is one past the '@'. The matching code compares a
+            /* A mailbox needs a local-part of RFC 5321 syntax and a
+             * host-part not starting with '.'. i is one past the '@'. An
+             * unquoted '@' is not atext, so a local-part holding one fails,
+             * while a quoted one may hold it. The matching code compares a
              * mailbox base with a name as a whole, so its host-part may also
              * be an address-literal (RFC 2821 4.1.2). One holding an '@'
              * fails, as its last '@' is taken as the end of the local-part,
              * the same split the matching code makes for a name. */
             return (i > 1) && (i < baseSz) && (base[i] != '.') &&
-                Rfc822LocalPartOk((const char*)base, (int)(i - 1)) &&
+                NameConstraintLocalPartOk(base, i - 1) &&
                 (NameConstraintHostOk(base + i, baseSz - i) ||
                  NameConstraintAddressLiteralOk(base + i, baseSz - i));
         default:

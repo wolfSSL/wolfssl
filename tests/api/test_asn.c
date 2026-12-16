@@ -8297,6 +8297,26 @@ int test_ParseCert_nc_malformed_base(void)
         NC_CASE(NC_EXCLUDE, NC_RFC822, "user@[192.0.2.1", 0),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "user@192.0.2.1]", 0),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "[192.0.2.1]", 0),
+        /* The local-part of a mailbox: a dot-string or a quoted-string. */
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "first.last@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "a!#$%&'*+-/=?^_`{|}~z@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"\"@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a b\"@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a\\\"b\"@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a\\\\b\"@example.com", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, ".user@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user.@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "us..er@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "us er@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "us\0er@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "us\303\251r@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"user@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"us\"er\"@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a\\\"@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a\001b\"@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a\\\001\"@example.com", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a\303\251\"@example.com", 0),
         /* directoryName: the content must be a Name, which is a SEQUENCE. */
         NC_CASE(NC_EXCLUDE, NC_DIR, "\x04\x00", 0),
     };
@@ -8350,6 +8370,61 @@ int test_ParseCert_nc_malformed_base(void)
             (word32)sizeof(base)), ok ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E));
         if (!EXPECT_SUCCESS()) {
             fprintf(stderr, "address-literal octet 0x%02x failed\n", c);
+        }
+    }
+
+    /* Every octet in the middle of a dot-string local-part: only atext and
+     * '.' are allowed. */
+    for (c = 0; (c < 256) && EXPECT_SUCCESS(); c++) {
+        static const char atextSpecials[] = "!#$%&'*+-/=?^_`{|}~";
+        byte base[7];
+        size_t j;
+        int ok = ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+            ((c >= '0') && (c <= '9')) || (c == '.');
+
+        for (j = 0; j < sizeof(atextSpecials) - 1; j++) {
+            if (c == atextSpecials[j]) {
+                ok = 1;
+            }
+        }
+
+        XMEMCPY(base, "a b@x.y", sizeof(base));
+        base[1] = (byte)c;
+        ExpectIntEQ(nc_malformed_base_parse(NC_EXCLUDE, NC_RFC822, base,
+            (word32)sizeof(base)), ok ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E));
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "dot-string octet 0x%02x failed\n", c);
+        }
+    }
+
+    /* Every octet in the middle of a quoted-string local-part: printable
+     * US-ASCII and space, with a '"' only when escaped. A backslash there
+     * escapes the 'b' after it. */
+    for (c = 0; (c < 256) && EXPECT_SUCCESS(); c++) {
+        byte base[9];
+        int ok = (c >= 32) && (c <= 126) && (c != '"');
+
+        XMEMCPY(base, "\"a b\"@x.y", sizeof(base));
+        base[2] = (byte)c;
+        ExpectIntEQ(nc_malformed_base_parse(NC_EXCLUDE, NC_RFC822, base,
+            (word32)sizeof(base)), ok ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E));
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "quoted-string octet 0x%02x failed\n", c);
+        }
+    }
+
+    /* Every octet after a backslash in a quoted-string local-part: printable
+     * US-ASCII and space. */
+    for (c = 0; (c < 256) && EXPECT_SUCCESS(); c++) {
+        byte base[9];
+        int ok = (c >= 32) && (c <= 126);
+
+        XMEMCPY(base, "\"a\\ \"@x.y", sizeof(base));
+        base[3] = (byte)c;
+        ExpectIntEQ(nc_malformed_base_parse(NC_EXCLUDE, NC_RFC822, base,
+            (word32)sizeof(base)), ok ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E));
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "quoted-pair octet 0x%02x failed\n", c);
         }
     }
 
