@@ -22293,7 +22293,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                  * 6.1) does not pass a CA's EKU down to the certificates it
                  * issues. Issuer EKU rules need an explicit application
                  * policy, e.g. a verify callback with
-                 * WOLFSSL_VERIFY_CB_ALL_CERTS. */
+                 * WOLFSSL_VERIFY_CB_ALL_CERTS. Verified chain CAs are cached
+                 * in the CertManager, so the callback sees a cached issuer
+                 * only with WOLFSSL_SIGNER_DER_CERT. */
                 #if defined(OPENSSL_EXTRA)
                     /* when compatibility layer is turned on and no verify is
                      * set then ignore the certificate key extension */

@@ -4845,7 +4845,7 @@ static int test_eku_issuer_policy_cb(int preverify,
 
     if (preverify && wolfSSL_X509_STORE_CTX_get_error_depth(store) > 0 &&
             x509 != NULL &&
-            wolfSSL_X509_get_ext_by_NID(x509, NID_ext_key_usage, -1) >= 0 &&
+            wolfSSL_X509_get_ext_by_NID(x509, WC_NID_ext_key_usage, -1) >= 0 &&
             (wolfSSL_X509_get_extended_key_usage(x509) &
              (WOLFSSL_XKU_SSL_SERVER | WOLFSSL_XKU_ANYEKU)) == 0) {
         return 0;
