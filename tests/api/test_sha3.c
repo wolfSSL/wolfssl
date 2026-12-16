@@ -600,6 +600,52 @@ int test_wc_Sha3_Flags(void)
     return EXPECT_RESULT();
 }
 
+/* The temporary state n holds the state part way through the rounds. Check it
+ * is cleared on initialization, Final, Reset and Free. */
+int test_wc_Sha3_ClearN(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SHA3) && defined(WC_SHA3_HAVE_N) && \
+    !defined(WOLFSSL_NOSHA3_256)
+    wc_Sha3 sha3;
+    byte data[WC_SHA3_256_BLOCK_SIZE];
+    byte hash[WC_SHA3_256_DIGEST_SIZE];
+    byte zero[sizeof(sha3.n)];
+
+    XMEMSET(&sha3, 0, sizeof(sha3));
+    XMEMSET(data, 0xa5, sizeof(data));
+    XMEMSET(zero, 0, sizeof(zero));
+
+    /* Initialization clears n. */
+    XMEMSET(sha3.n, 0xff, sizeof(sha3.n));
+    ExpectIntEQ(wc_InitSha3_256(&sha3, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectBufEQ(sha3.n, zero, sizeof(zero));
+
+    /* A full block runs the block operation, which writes n. With
+     * STM32_HASH_SHA3, n is only for software SHAKE: SHA-3 is done by the
+     * hash peripheral and n is not written. */
+    ExpectIntEQ(wc_Sha3_256_Update(&sha3, data, sizeof(data)), 0);
+#ifndef STM32_HASH_SHA3
+    ExpectBufNE(sha3.n, zero, sizeof(zero));
+#endif
+
+    /* Final resets the state, including n. */
+    ExpectIntEQ(wc_Sha3_256_Final(&sha3, hash), 0);
+    ExpectBufEQ(sha3.n, zero, sizeof(zero));
+
+    /* Reset clears n. */
+    XMEMSET(sha3.n, 0xff, sizeof(sha3.n));
+    ExpectIntEQ(wc_Sha3_256_Reset(&sha3), 0);
+    ExpectBufEQ(sha3.n, zero, sizeof(zero));
+
+    /* Free clears n. */
+    XMEMSET(sha3.n, 0xff, sizeof(sha3.n));
+    wc_Sha3_256_Free(&sha3);
+    ExpectBufEQ(sha3.n, zero, sizeof(zero));
+#endif
+    return EXPECT_RESULT();
+}
+
 /*******************************************************************************
  * SHAKE-128
  ******************************************************************************/
