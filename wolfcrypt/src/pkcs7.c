@@ -8325,7 +8325,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
         case WC_PKCS7_VERIFY_STAGE2:
         #ifndef NO_PKCS7_STREAM
             if (hasFooter) {
-                ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz + in2Sz,
+                /* in holds the whole header, the content is not in it */
+                pkcs7->stream->expected = min(pkcs7->stream->expected,
+                        pkcs7->stream->length + inSz - pkcs7->stream->idx);
+                ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                         pkcs7->stream->expected, &pkiMsg, &idx);
             }
             else {

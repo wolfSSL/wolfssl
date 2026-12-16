@@ -2001,6 +2001,17 @@ int test_wc_PKCS7_EncodeSignedData_ex(void)
     }
     ExpectIntEQ(wc_PKCS7_VerifySignedData_ex(pkcs7, hashBuf, hashSz,
         head, outputHeadSz, outputFoot, outputFootSz), 0);
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+    /* a footer shorter than the header read fails without reading past head */
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+    if (pkcs7 != NULL) {
+        pkcs7->contentSz = (word32)sizeof(data);
+    }
+    ExpectIntLT(wc_PKCS7_VerifySignedData_ex(pkcs7, hashBuf, hashSz,
+        head, outputHeadSz, outputFoot, 10), 0);
     XFREE(head, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 
     wc_PKCS7_Free(pkcs7);
