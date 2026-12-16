@@ -39,6 +39,7 @@ int test_wolfSSL_dtls_pending_peer_app_data_pending(void);
 int test_dtls13_new_connection_id(void);
 int test_dtls13_new_connection_id_long_cid(void);
 int test_dtls13_new_connection_id_not_negotiated(void);
+int test_dtls13_encrypted_bad_hs_msg_fatal(void);
 int test_dtls13_request_connection_id(void);
 int test_dtls13_cid_msg_malformed(void);
 int test_dtls_cid_negotiate_oversize(void);
@@ -51,6 +52,7 @@ int test_dtls_drop_invalid_hs_header_when_unverified(void);
 int test_dtls_drop_invalid_hs_header_when_stateful(void);
 int test_dtls_drop_invalid_hs_header_after_handshake(void);
 int test_dtls_invalid_hs_msg_stays_fatal(void);
+int test_dtls_drop_keeps_timeout(void);
 int test_dtls_short_ciphertext(void);
 int test_dtls12_record_length_mismatch(void);
 int test_dtls12_short_read(void);
@@ -314,6 +316,7 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_dtls13_new_connection_id),                \
         TEST_DECL_GROUP("dtls", test_dtls13_new_connection_id_long_cid),       \
         TEST_DECL_GROUP("dtls", test_dtls13_new_connection_id_not_negotiated), \
+        TEST_DECL_GROUP("dtls", test_dtls13_encrypted_bad_hs_msg_fatal),       \
         TEST_DECL_GROUP("dtls", test_dtls13_request_connection_id),            \
         TEST_DECL_GROUP("dtls", test_dtls13_cid_msg_malformed),                \
         TEST_DECL_GROUP("dtls", test_dtls_cid_negotiate_oversize),             \
@@ -332,6 +335,7 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
             test_dtls_drop_invalid_hs_header_after_handshake),                 \
         TEST_DECL_GROUP("dtls",                                                \
             test_dtls_invalid_hs_msg_stays_fatal),                             \
+        TEST_DECL_GROUP("dtls", test_dtls_drop_keeps_timeout),                 \
         TEST_DECL_GROUP("dtls", test_dtls_short_ciphertext),                   \
         TEST_DECL_GROUP("dtls", test_dtls12_record_length_mismatch),           \
         TEST_DECL_GROUP("dtls", test_dtls12_short_read),                       \
