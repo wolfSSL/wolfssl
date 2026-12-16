@@ -623,6 +623,43 @@ static int wb_early_data_budget(WOLFSSL* ssl)
 }
 #endif
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA)
+/* Without read keys, a TLS 1.3 server allows TLSCiphertext overhead on
+ * application data, which can only be rejected early data it skips unread.
+ * Every other unprotected record is held to the plaintext limit. The first row
+ * is the baseline; each later row flips one operand. */
+static int wb_unprotected_record_length(WOLFSSL* ssl)
+{
+    static const struct {
+        byte type, tls13, side;
+        word32 expected;
+    } rows[] = {
+        { application_data, 1, WOLFSSL_SERVER_END,
+          MAX_RECORD_SIZE + (MAX_TLS13_ENC_SZ - MAX_PLAINTEXT_SZ) },
+        { handshake, 1, WOLFSSL_SERVER_END, MAX_RECORD_SIZE },
+        { application_data, 0, WOLFSSL_SERVER_END, MAX_RECORD_SIZE },
+        { application_data, 1, WOLFSSL_CLIENT_END, MAX_RECORD_SIZE }
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(rows); ++i) {
+        word32 got;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+#ifdef HAVE_MAX_FRAGMENT
+        ssl->max_fragment = MAX_RECORD_SIZE;
+#endif
+        ssl->options.tls1_3 = rows[i].tls13;
+        ssl->options.side = rows[i].side;
+        got = MaxRecordLength(ssl, rows[i].type);
+        if (got != rows[i].expected) {
+            printf("unprotected record length row %u: %u, expected %u\n",
+                   (unsigned)i, (unsigned)got, (unsigned)rows[i].expected);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA)
 static int wb_application_epochs(WOLFSSL* ssl)
 {
@@ -885,6 +922,12 @@ int main(void)
 #ifdef WOLFSSL_EARLY_DATA
     if (wb_early_data_budget(ssl)) {
         puts("early data byte budget failed");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA)
+    if (wb_unprotected_record_length(ssl)) {
+        puts("unprotected record length limit failed");
         failed = 1;
     }
 #endif
