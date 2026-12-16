@@ -621,6 +621,13 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
     #define WOLFSSL_HAVE_ECC_KEY_GET_PRIV
 #endif
 
+#ifndef NO_AES
+    /* Older FIPS/selftest aes.h headers omit AES_*_KEY_SIZE. */
+    #define WC_TEST_AES_128_KEY_SZ 16U
+    #define WC_TEST_AES_192_KEY_SZ 24U
+    #define WC_TEST_AES_256_KEY_SZ 32U
+#endif
+
 #ifdef WOLFSSL_STATIC_MEMORY
     static WOLFSSL_HEAP_HINT* HEAP_HINT;
 #else
@@ -20881,19 +20888,19 @@ static wc_test_ret_t aes_cbc_boundary_test(void)
 #endif
 
 #ifdef WC_TEST_AES_BOUNDARY_128
-    ret = aes_cbc_boundary_key_test(enc, dec, key, AES_128_KEY_SIZE, iv,
+    ret = aes_cbc_boundary_key_test(enc, dec, key, WC_TEST_AES_128_KEY_SZ, iv,
                                     sizes, nSizes, maxSz, pt, buf, decBuf);
     if (ret != 0)
         goto out;
 #endif
 #ifdef WC_TEST_AES_BOUNDARY_192
-    ret = aes_cbc_boundary_key_test(enc, dec, key, AES_192_KEY_SIZE, iv,
+    ret = aes_cbc_boundary_key_test(enc, dec, key, WC_TEST_AES_192_KEY_SZ, iv,
                                     sizes, nSizes, maxSz, pt, buf, decBuf);
     if (ret != 0)
         goto out;
 #endif
 #ifdef WC_TEST_AES_BOUNDARY_256
-    ret = aes_cbc_boundary_key_test(enc, dec, key, AES_256_KEY_SIZE, iv,
+    ret = aes_cbc_boundary_key_test(enc, dec, key, WC_TEST_AES_256_KEY_SZ, iv,
                                     sizes, nSizes, maxSz, pt, buf, decBuf);
     if (ret != 0)
         goto out;
@@ -26171,7 +26178,7 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
     }
 
 #ifdef WC_TEST_AES_BOUNDARY_128
-    ret = aesgcm_boundary_key_test(enc, dec, k, AES_128_KEY_SIZE, iv,
+    ret = aesgcm_boundary_key_test(enc, dec, k, WC_TEST_AES_128_KEY_SZ, iv,
                                    (word32)sizeof(iv), aad,
                                    (word32)sizeof(aad), kat128,
                                    sizes, nSizes, maxSz, pt, buf, decBuf);
@@ -26179,7 +26186,7 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
         goto out;
 #endif
 #ifdef WC_TEST_AES_BOUNDARY_192
-    ret = aesgcm_boundary_key_test(enc, dec, k, AES_192_KEY_SIZE, iv,
+    ret = aesgcm_boundary_key_test(enc, dec, k, WC_TEST_AES_192_KEY_SZ, iv,
                                    (word32)sizeof(iv), aad,
                                    (word32)sizeof(aad), kat192,
                                    sizes, nSizes, maxSz, pt, buf, decBuf);
@@ -26187,7 +26194,7 @@ static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
         goto out;
 #endif
 #ifdef WC_TEST_AES_BOUNDARY_256
-    ret = aesgcm_boundary_key_test(enc, dec, k, AES_256_KEY_SIZE, iv,
+    ret = aesgcm_boundary_key_test(enc, dec, k, WC_TEST_AES_256_KEY_SZ, iv,
                                    (word32)sizeof(iv), aad,
                                    (word32)sizeof(aad), kat256,
                                    sizes, nSizes, maxSz, pt, buf, decBuf);
