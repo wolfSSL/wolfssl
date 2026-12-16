@@ -363,6 +363,10 @@ int wc_PKCS7_EncodeSignedData_ex(wc_PKCS7* pkcs7, const byte* hashBuf,
     from the message
     \return BAD_FUNC_ARG Returned if one of the input parameters is invalid
     \return ASN_PARSE_E Returned if there is an error parsing the given pkiMsg
+    \return WC_PKCS7_WANT_READ_E Returned, unless built with NO_PKCS7_STREAM,
+    when the input ends before the message does; pass the rest of the
+    message in the next call. A caller passing the whole message at once
+    gets this for a truncated message.
     \return PKCS7_NO_SIGNER_E Returned if the message has no signers and
     carries non-empty eContent, or has no signers and degenerate messages
     are not allowed (see wc_PKCS7_AllowDegenerate)
@@ -450,6 +454,8 @@ int  wc_PKCS7_VerifySignedData(wc_PKCS7* pkcs7,
     from the message
     \return BAD_FUNC_ARG Returned if one of the input parameters is invalid
     \return ASN_PARSE_E Returned if there is an error parsing the given pkiMsg
+    \return WC_PKCS7_WANT_READ_E Returned, unless built with NO_PKCS7_STREAM,
+    when the header or footer is truncated, as for wc_PKCS7_VerifySignedData()
     \return PKCS7_NO_SIGNER_E Returned if the message has no signers and
     carries non-empty eContent, or has no signers and degenerate messages
     are not allowed (see wc_PKCS7_AllowDegenerate)
