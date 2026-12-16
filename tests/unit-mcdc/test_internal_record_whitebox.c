@@ -1082,29 +1082,30 @@ int main(void)
         failed = 1;
 #endif
 #ifdef WOLFSSL_DTLS
-    /* An initial alert may carry the peer's DTLS record version. Once the
-     * session is established a plaintext alert from an old epoch is dropped;
-     * a protected record is compared with the negotiated version instead. */
+    /* An initial alert may carry the peer's DTLS record version. A plaintext
+     * record that must be protected passes the header checks, whatever its
+     * version, and is dropped once read; others meet the negotiated version. */
     {
         static const struct {
             byte type, major, minor, finishedHs, epoch, localEpoch;
             int expected;
+            int drop;
         } rows[] = {
-            { alert, DTLS_MAJOR, DTLS_MINOR, 0, 0, 0, 0 },
+            { alert, DTLS_MAJOR, DTLS_MINOR, 0, 0, 0, 0, 0 },
             { alert, DTLS_MAJOR, DTLS_MINOR, 1, 0, 0,
-              WC_NO_ERR_TRACE(VERSION_ERROR) },
-            { alert, DTLS_MAJOR, DTLS_MINOR, 1, 0, 1,
-              WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
-            { alert, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 0, 1,
-              WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
-            { alert, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 1, 1, 0 },
+              WC_NO_ERR_TRACE(VERSION_ERROR), 0 },
+            { alert, DTLS_MAJOR, DTLS_MINOR, 1, 0, 1, 0, 1 },
+            { alert, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 0, 1, 0, 1 },
+            { alert, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 1, 1, 0, 0 },
             { alert, DTLS_MAJOR, DTLS_MINOR, 1, 1, 1,
-              WC_NO_ERR_TRACE(VERSION_ERROR) },
+              WC_NO_ERR_TRACE(VERSION_ERROR), 0 },
             { alert, SSLv3_MAJOR, DTLS_MINOR, 0, 0, 0,
-              WC_NO_ERR_TRACE(VERSION_ERROR) },
-            { handshake, DTLS_MAJOR, DTLS_MINOR, 0, 0, 0, 0 },
-            { application_data, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 0, 1,
-              WC_NO_ERR_TRACE(SEQUENCE_ERROR) }
+              WC_NO_ERR_TRACE(VERSION_ERROR), 0 },
+            { handshake, DTLS_MAJOR, DTLS_MINOR, 0, 0, 0, 0, 0 },
+            { application_data, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 0, 1, 0, 1 },
+            { application_data, DTLS_MAJOR, DTLS_MINOR, 0, 0, 0, 0, 1 },
+            { application_data, DTLS_MAJOR, DTLS_MINOR, 0, 1, 1,
+              WC_NO_ERR_TRACE(VERSION_ERROR), 0 }
         };
         Rec row = base;
         row.dtls = 1;
@@ -1120,7 +1121,9 @@ int main(void)
             row.handShakeDone = rows[i].finishedHs;
             row.curEpoch = rows[i].epoch;
             row.dtlsEpoch = rows[i].localEpoch;
-            if (wb_record(&row, ssl) != rows[i].expected) {
+            if (wb_record(&row, ssl) != rows[i].expected ||
+                    DtlsEpoch0RecordDropped(ssl, rows[i].type) !=
+                        rows[i].drop) {
                 printf("DTLS record header row %u failed\n", (unsigned)i);
                 failed = 1;
             }

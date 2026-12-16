@@ -994,6 +994,32 @@ int IsDtlsNotSctpMode(WOLFSSL* ssl)
     return ssl->options.dtls;
 #endif
 }
+
+/* Returns 1 for a DTLS 1.2 record in epoch 0 of a type that must be
+ * protected, over UDP and SCTP (RFC 6083) alike. */
+static int DtlsEpoch0RecordDropped(const WOLFSSL* ssl, byte type)
+{
+    int drop = 0;
+
+    if (ssl->options.dtls && !IsAtLeastTLSv1_3(ssl->version) &&
+            ssl->keys.curEpoch == 0) {
+        if (type == application_data) {
+            drop = 1;
+        }
+    #ifdef WOLFSSL_DTLS_CID
+        else if (type == dtls12_cid) {
+            drop = 1;
+        }
+    #endif
+        else if (type == alert) {
+            if (ssl->options.handShakeDone && ssl->keys.dtls_epoch != 0) {
+                drop = 1;
+            }
+        }
+    }
+
+    return drop;
+}
 #endif /* WOLFSSL_DTLS */
 
 
@@ -15771,17 +15797,10 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
     /* DTLSv1.3 MUST check window after deprotecting to avoid timing channel
        (RFC9147 Section 4.5.1) */
     if (IsDtlsNotSctpMode(ssl) && !IsAtLeastTLSv1_3(ssl->version)) {
-        byte needsEnc = rh->type == application_data; /* can't be epoch 0 */
-#ifdef WOLFSSL_DTLS_CID
-        needsEnc = needsEnc || rh->type == dtls12_cid;
-#endif
         /* Epoch 0 records are not protected, so they are neither checked
          * against nor counted in the replay window (RFC 9147 Section 4.5.1).
          * Duplicate handshake messages are caught by their message_seq. */
-        if ((ssl->keys.curEpoch != 0 && !_DtlsCheckWindow(ssl)) ||
-                (needsEnc && ssl->keys.curEpoch == 0) ||
-                (rh->type == alert && ssl->options.handShakeDone &&
-                        ssl->keys.curEpoch == 0 && ssl->keys.dtls_epoch != 0)) {
+        if (ssl->keys.curEpoch != 0 && !_DtlsCheckWindow(ssl)) {
             WOLFSSL_LEAVE("GetRecordHeader()", SEQUENCE_ERROR);
             return SEQUENCE_ERROR;
         }
@@ -15816,6 +15835,9 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
                  !ssl->options.handShakeDone &&
                  rh->pvMajor == ssl->version.major)
             WOLFSSL_MSG("DTLS alert during handshake, skip RH version check");
+        /* Dropped once read, so it must not end the handshake instead. */
+        else if (DtlsEpoch0RecordDropped(ssl, rh->type))
+            WOLFSSL_MSG("DTLS epoch 0 record to drop, skip RH version check");
 #endif
         /* Don't care about protocol version being lower than expected on alerts
          * sent back before version negotiation. */
@@ -29904,6 +29926,23 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     }
                     if ((ret = GetInputData(ssl, ssl->curSize)) < 0)
                         return ret;
+                }
+                /* Dropped only now that its body is read too: SCTP hands over
+                 * a record in parts, and the next read must not start inside
+                 * it. */
+                if (DtlsEpoch0RecordDropped(ssl, ssl->curRL.type)) {
+                    WOLFSSL_MSG("Dropping unprotected DTLS epoch 0 record");
+                    if (IsDtlsNotSctpMode(ssl)) {
+                        DropAndRestartProcessReply(ssl);
+                        continue;
+                    }
+                    /* SCTP keeps the records queued after this one. */
+                    ssl->buffers.inputBuffer.idx += ssl->curSize;
+                    ssl->options.processReply = doProcessInit;
+#ifdef WOLFSSL_DTLS_DROP_STATS
+                    ssl->replayDropCount++;
+#endif
+                    continue;
                 }
 #endif
             }
