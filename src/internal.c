@@ -8656,6 +8656,11 @@ int SetSSL_CTX_CertsAndKeys(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     ssl->buffers.certChain = ctx->certChain;
 #endif
     ssl->buffers.certChainCnt = ctx->certChainCnt;
+#ifdef HAVE_RPK
+    /* Keep the loaded credential type in step with the certificate, also
+     * when wolfSSL_set_SSL_CTX() swaps in another CTX's certificate. */
+    ssl->options.rpkState.isRPKLoaded = ctx->rpkState.isRPKLoaded;
+#endif
 #ifndef WOLFSSL_BLIND_PRIVATE_KEY
 #ifdef WOLFSSL_COPY_KEY
     if (ctx->privateKey != NULL) {

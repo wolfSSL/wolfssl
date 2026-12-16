@@ -4171,6 +4171,12 @@ int test_tls13_rpk_handshake(void)
     ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_s, certType_s, typeCnt_s),
                                                         WOLFSSL_SUCCESS);
 
+    /* The server's own check would refuse to send its RPK as X.509. Hide the
+     * RPK from it so it sends the mismatch anyway, like a peer without that
+     * check, and the client's receive-side check is exercised. */
+    if (ssl_s != NULL)
+        ssl_s->options.rpkState.isRPKLoaded = 0;
+
     /* expect client detect cert type mismatch then send Alert */
     ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
     if (ret != -1)
@@ -4244,8 +4250,8 @@ int test_tls13_rpk_handshake(void)
     ExpectIntEQ(wolfSSL_set_client_cert_type(ssl_s, certType_c, typeCnt_c),
                                                         WOLFSSL_SUCCESS);
 
-    /* have server tell to use x509 cert intentionally. This will bring
-     * certificate type mismatch in client side.
+    /* have server tell to use x509 cert intentionally. The server holds an
+     * RPK, so it has no certificate of the selected type.
      */
     certType_s[0] = WOLFSSL_CERT_TYPE_X509;
     certType_s[1] = -1;
@@ -4258,7 +4264,7 @@ int test_tls13_rpk_handshake(void)
 
     /* expect server detect cert type mismatch then send Alert */
     ExpectIntNE(ret, 0);
-    err = wolfSSL_get_error(ssl_c, ret);
+    err = wolfSSL_get_error(ssl_s, ret);
     ExpectIntEQ(err, WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE));
 
     /* client did not load RPK cert actually, so negotiation did not happen */
@@ -4266,9 +4272,11 @@ int test_tls13_rpk_handshake(void)
                                                         WOLFSSL_SUCCESS);
     ExpectIntEQ(tp, WOLFSSL_CERT_TYPE_UNKNOWN);
 
+    /* The server fails in the flight that carries EncryptedExtensions, so the
+     * client may not have seen its selection. */
     ExpectIntEQ(wolfSSL_get_negotiated_server_cert_type(ssl_c, &tp),
                                                         WOLFSSL_SUCCESS);
-    ExpectIntEQ(tp, WOLFSSL_CERT_TYPE_X509);
+    ExpectIntNE(tp, WOLFSSL_CERT_TYPE_RPK);
 
     /* client did not load RPK cert actually, so negotiation did not happen */
     ExpectIntEQ(wolfSSL_get_negotiated_client_cert_type(ssl_s, &tp),
@@ -4421,6 +4429,11 @@ int test_tls13_rpk_unnegotiated_not_overridable(void)
 
     wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, rpk_waive_issuer_cb);
 
+    /* Make the server send its RPK as X.509 despite its own type check, like
+     * a peer without that check, to exercise the client's receive side. */
+    if (ssl_s != NULL)
+        ssl_s->options.rpkState.isRPKLoaded = 0;
+
     ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
     ExpectIntNE(ret, 0);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
@@ -4456,6 +4469,11 @@ int test_tls13_rpk_handshake_no_negotiation(void)
             svrKeyFile,      CERT_FILETYPE)
         , 0);
 
+    /* Make the server send its RPK despite its own type check, like a peer
+     * without that check, so the client's receive side is exercised. */
+    if (ssl_s != NULL)
+        ssl_s->options.rpkState.isRPKLoaded = 0;
+
     /* Handshake must fail and the client must not record RPK as negotiated. */
     ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_get_negotiated_server_cert_type(ssl_c, &tp),
@@ -4482,6 +4500,11 @@ int test_tls13_rpk_handshake_no_negotiation(void)
             cliKeyFile,      CERT_FILETYPE,
             svrKeyFile,      CERT_FILETYPE)
         , 0);
+
+    /* Make the client send its RPK despite its own type check, like a peer
+     * without that check, so the server's receive side is exercised. */
+    if (ssl_c != NULL)
+        ssl_c->options.rpkState.isRPKLoaded = 0;
 
     /* Handshake must fail and the server must not record RPK as negotiated. */
     ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -5854,6 +5877,238 @@ int test_tls13_rpk_multiple_certs(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
 #endif /* HAVE_RPK && WOLFSSL_TLS13 && memio && !NO_SHA256 && client+server */
+    return EXPECT_RESULT();
+}
+
+/* RFC 8446 Section 4.4.2: unless RawPublicKey was negotiated each
+ * CertificateEntry is an X.509 certificate, and when it was negotiated the
+ * entry is a SubjectPublicKeyInfo. The sender must not put a credential of the
+ * other kind in the Certificate message:
+ *  - a server whose RPK was not negotiated aborts with unsupported_certificate;
+ *  - a server that selected RPK but holds an X.509 certificate aborts too;
+ *  - a client whose RPK was not negotiated has no suitable certificate and
+ *    sends an empty Certificate (RFC 8446 Section 4.4.2.3);
+ *  - a server switched by wolfSSL_set_SSL_CTX() from an RPK CTX to an X.509
+ *    CTX sends its X.509 certificate. */
+int test_tls13_rpk_send_type_mismatch(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_RPK) && defined(WOLFSSL_TLS13) && !defined(NO_TLS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    char rpkOnly[] = { WOLFSSL_CERT_TYPE_RPK };
+    char rpkX509[] = { WOLFSSL_CERT_TYPE_RPK, WOLFSSL_CERT_TYPE_X509 };
+    int ret;
+    int tp = 0;
+#if (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)) && !defined(NO_CERTS)
+    WOLFSSL_CTX *ctx_x = NULL;
+#endif
+
+    /* Server holds an RPK, client asks for no certificate type: X.509. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(
+        test_rpk_memio_setup(
+            &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            cliCertFile,     CERT_FILETYPE,
+            svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
+            cliKeyFile,      CERT_FILETYPE,
+            svrKeyFile,      CERT_FILETYPE)
+        , 0);
+    ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+    ExpectIntNE(ret, 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+        WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE));
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, unsupported_certificate);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ssl_c = ssl_s = NULL;
+    ctx_c = ctx_s = NULL;
+
+    /* Server holds an X.509 certificate but selects RPK. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(
+        test_rpk_memio_setup(
+            &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            cliCertFile,     CERT_FILETYPE,
+            svrCertFile,     CERT_FILETYPE,
+            cliKeyFile,      CERT_FILETYPE,
+            svrKeyFile,      CERT_FILETYPE)
+        , 0);
+    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_c, rpkX509, 2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_s, rpkOnly, 1),
+        WOLFSSL_SUCCESS);
+    ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+    ExpectIntNE(ret, 0);
+    ExpectIntEQ(wolfSSL_get_negotiated_server_cert_type(ssl_s, &tp),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(tp, WOLFSSL_CERT_TYPE_RPK);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+        WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE));
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, unsupported_certificate);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ssl_c = ssl_s = NULL;
+    ctx_c = ctx_s = NULL;
+
+    /* Client holds an RPK but offers no client certificate type: X.509. The
+     * server requests a certificate without requiring one. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(
+        test_rpk_memio_setup(
+            &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            clntRpkCertFile, WOLFSSL_FILETYPE_ASN1,
+            svrCertFile,     CERT_FILETYPE,
+            cliKeyFile,      CERT_FILETYPE,
+            svrKeyFile,      CERT_FILETYPE)
+        , 0);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+#ifndef WOLFSSL_NO_CLIENT_CERT_ERROR
+    /* The client sends no certificate and the handshake completes. */
+    ExpectIntEQ(ret, 0);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.havePeerCert, 0);
+    }
+#else
+    ExpectIntNE(ret, 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+        WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE));
+#endif
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ssl_c = ssl_s = NULL;
+    ctx_c = ctx_s = NULL;
+
+#if (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)) && !defined(NO_CERTS)
+    /* Server SSL made from an RPK CTX, then switched to an X.509 CTX as an SNI
+     * callback would: the X.509 certificate is what it sends. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(
+        test_rpk_memio_setup(
+            &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            cliCertFile,     CERT_FILETYPE,
+            svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
+            cliKeyFile,      CERT_FILETYPE,
+            svrKeyFile,      CERT_FILETYPE)
+        , 0);
+    ExpectNotNull(ctx_x = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_x, svrCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_x, svrKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_x, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_set_SSL_CTX(ssl_s, ctx_x), ctx_x);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_x);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_RPK) && defined(WOLFSSL_TLS13) && !defined(NO_TLS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+/* Replace the server CTX's certificate with the one in file through
+ * wolfSSL_CTX_use_certificate(), then make a new server SSL from it and run a
+ * handshake in which no certificate type is negotiated (X.509 expected).
+ * Returns the server's error, 0 when the handshake completed. */
+static int test_rpk_replace_cert_handshake(const char* certfile_s,
+    int fmt_cs, const char* newfile_s, int fmt_ns)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_X509* x509 = NULL;
+    int ret = -1;
+    int err = -1;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(
+        test_rpk_memio_setup(
+            &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            cliCertFile,     CERT_FILETYPE,
+            certfile_s,      fmt_cs,
+            cliKeyFile,      CERT_FILETYPE,
+            svrKeyFile,      CERT_FILETYPE)
+        , 0);
+    /* Drop the SSL made from the original certificate. */
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(newfile_s,
+        fmt_ns));
+    ExpectIntEQ(wolfSSL_CTX_use_certificate(ctx_s, x509), WOLFSSL_SUCCESS);
+
+    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+    wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+#if !defined(NO_DH)
+    SetDH(ssl_s);
+#endif
+    if (EXPECT_SUCCESS()) {
+        ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+        err = (ret == 0) ? 0 : wolfSSL_get_error(ssl_s, ret);
+    }
+
+    wolfSSL_X509_free(x509);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_SUCCESS() ? err : -1;
+}
+#endif
+
+/* wolfSSL_CTX_use_certificate() must keep the CTX's record of whether its
+ * certificate is a Raw Public Key in step with the certificate it installs:
+ *  - an RPK replaced with an X.509 certificate is sent as X.509 when no type
+ *    is negotiated;
+ *  - an X.509 certificate replaced with an RPK (a WOLFSSL_X509 can hold one)
+ *    is refused when X.509 is expected. */
+int test_tls13_rpk_ctx_use_certificate(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_RPK) && defined(WOLFSSL_TLS13) && !defined(NO_TLS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    ExpectIntEQ(test_rpk_replace_cert_handshake(
+        svrRpkCertFile, WOLFSSL_FILETYPE_ASN1,
+        svrCertFile,    WOLFSSL_FILETYPE_PEM), 0);
+    ExpectIntEQ(test_rpk_replace_cert_handshake(
+        svrCertFile,    CERT_FILETYPE,
+        svrRpkCertFile, WOLFSSL_FILETYPE_ASN1),
+        WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE));
+#endif
     return EXPECT_RESULT();
 }
 
