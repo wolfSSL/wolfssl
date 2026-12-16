@@ -3610,6 +3610,9 @@
     #define NO_WRITEV
     #define NO_MAIN_DRIVER
     #define SINGLE_THREADED
+    #ifndef WOLFSSL_NO_GETPID
+        #define WOLFSSL_NO_GETPID
+    #endif
     /* The only wall clock a trusted application can reach belongs to the
      * normal world, so certificate dates are off by default. A project that
      * accepts that clock defines WOLFSSL_OPTEE_ASN_TIME, which turns on XTIME
