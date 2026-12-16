@@ -15946,26 +15946,38 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t ascon_aead128_test(void)
 }
 #endif /* HAVE_ASCON */
 
-/* Integer-width length boundary tests around 8-bit (256 B), 16-bit (64 KiB),
- * and optional 256 KiB limits; static-memory builds default to 512 B. */
-#ifndef WC_TEST_CIPHER_BOUNDARY_MAX
-    #if defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)
-        #define WC_TEST_CIPHER_BOUNDARY_MAX 512U
-    #elif defined(WOLFSSL_TEST_LARGE_BUFFERS)
-        #define WC_TEST_CIPHER_BOUNDARY_MAX (262144U + 32U)
-    #else
-        #define WC_TEST_CIPHER_BOUNDARY_MAX (65536U + 32U)
+/* Enable cipher length-boundary tests per algorithm. Skip Cavium (DMA),
+ * Renesas (wrapped keys), and Xilinx GCM (alignment / extra tag space). */
+#if !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_CAVIUM)
+    #ifndef NO_DES3
+        #define WC_TEST_DES3_BOUNDARY
+    #endif
+    #if !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+        defined(HAVE_AES_DECRYPT)
+        #if defined(HAVE_AES_CBC) && !defined(HAVE_RENESAS_SYNC)
+            #define WC_TEST_AES_CBC_BOUNDARY
+        #endif
+        #if defined(HAVE_AESGCM) && !defined(WOLFSSL_AFALG_XILINX_AES) && \
+            !defined(WOLFSSL_XILINX_CRYPT) && \
+            !defined(WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY)
+            #define WC_TEST_AES_GCM_BOUNDARY
+        #endif
     #endif
 #endif
 
-#if !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_CAVIUM) && \
-    (!defined(NO_DES3) || \
-     (!defined(NO_AES) && defined(WOLFSSL_AES_128) && \
-      defined(HAVE_AES_DECRYPT) && \
-      ((defined(HAVE_AES_CBC) && !defined(HAVE_RENESAS_SYNC)) || \
-       (defined(HAVE_AESGCM) && !defined(WOLFSSL_AFALG_XILINX_AES) && \
-        !defined(WOLFSSL_XILINX_CRYPT) && \
-        !defined(WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY)))))
+#if defined(WC_TEST_DES3_BOUNDARY) || defined(WC_TEST_AES_CBC_BOUNDARY) || \
+    defined(WC_TEST_AES_GCM_BOUNDARY)
+    /* Integer-width length boundary tests around 8-bit (256 B), 16-bit
+     * (64 KiB), and optional 256 KiB limits; static memory defaults to 512. */
+    #ifndef WC_TEST_CIPHER_BOUNDARY_MAX
+        #if defined(WOLFSSL_STATIC_MEMORY)
+            #define WC_TEST_CIPHER_BOUNDARY_MAX 512U
+        #elif defined(WOLFSSL_TEST_LARGE_BUFFERS)
+            #define WC_TEST_CIPHER_BOUNDARY_MAX (262144U + 32U)
+        #else
+            #define WC_TEST_CIPHER_BOUNDARY_MAX (65536U + 32U)
+        #endif
+    #endif
 /* Allocate three boundary buffers; step down or skip on OOM unless
  * WC_TEST_CIPHER_BOUNDARY_STRICT is defined. */
 static WC_MAYBE_UNUSED wc_test_ret_t wc_test_alloc_boundary_bufs(
@@ -16708,7 +16720,7 @@ static wc_test_ret_t des3_key_wrap_test(void)
 }
 #endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_SHA */
 
-#if !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_CAVIUM)
+#ifdef WC_TEST_DES3_BOUNDARY
 static wc_test_ret_t des3_boundary_test(Des3* enc, Des3* dec)
 {
     WOLFSSL_SMALL_STACK_STATIC const byte key3[] = {
@@ -16857,7 +16869,7 @@ static wc_test_ret_t des3_boundary_test(Des3* enc, Des3* dec)
     XFREE(decBuf, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
 }
-#endif /* !WOLFSSL_NO_MALLOC && !HAVE_CAVIUM */
+#endif /* WC_TEST_DES3_BOUNDARY */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t des3_test(void)
 {
@@ -16878,7 +16890,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t des3_test(void)
     ret = des3_cbc_test(&enc, &dec);
     if (ret != 0)
         goto out;
-#if !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_CAVIUM)
+#ifdef WC_TEST_DES3_BOUNDARY
     ret = des3_boundary_test(&enc, &dec);
     if (ret != 0)
         goto out;
@@ -20720,9 +20732,7 @@ static wc_test_ret_t aes_no_key_set_test(void)
 }
 #endif /* any AES mode for aes_no_key_set_test */
 
-#if defined(HAVE_AES_CBC) && defined(HAVE_AES_DECRYPT) && \
-    defined(WOLFSSL_AES_128) && !defined(WOLFSSL_NO_MALLOC) && \
-    !defined(HAVE_RENESAS_SYNC) && !defined(HAVE_CAVIUM)
+#ifdef WC_TEST_AES_CBC_BOUNDARY
 static wc_test_ret_t aes_cbc_boundary_test(void)
 {
     WOLFSSL_SMALL_STACK_STATIC const byte key[16] = {
@@ -20861,8 +20871,7 @@ static wc_test_ret_t aes_cbc_boundary_test(void)
 #endif
     return ret;
 }
-#endif /* HAVE_AES_CBC && HAVE_AES_DECRYPT && WOLFSSL_AES_128 &&
-        * !WOLFSSL_NO_MALLOC && !HAVE_RENESAS_SYNC && !HAVE_CAVIUM */
+#endif /* WC_TEST_AES_CBC_BOUNDARY */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aes_test(void)
 {
@@ -20888,9 +20897,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aes_test(void)
         return ret;
 #endif
 
-#if defined(HAVE_AES_CBC) && defined(HAVE_AES_DECRYPT) && \
-    defined(WOLFSSL_AES_128) && !defined(WOLFSSL_NO_MALLOC) && \
-    !defined(HAVE_RENESAS_SYNC) && !defined(HAVE_CAVIUM)
+#ifdef WC_TEST_AES_CBC_BOUNDARY
     ret = aes_cbc_boundary_test();
     if (ret != 0)
         return ret;
@@ -25887,10 +25894,7 @@ out:
 #endif /* WOLFSSL_AES_128 && !WOLFSSL_AFALG_XILINX_AES &&
         * !WOLFSSL_XILINX_CRYPT && !WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY */
 
-#if defined(WOLFSSL_AES_128) && defined(HAVE_AES_DECRYPT) && \
-    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_AFALG_XILINX_AES) && \
-    !defined(WOLFSSL_XILINX_CRYPT) && \
-    !defined(WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY) && !defined(HAVE_CAVIUM)
+#ifdef WC_TEST_AES_GCM_BOUNDARY
 static wc_test_ret_t aesgcm_boundary_test(Aes* enc, Aes* dec)
 {
     WOLFSSL_SMALL_STACK_STATIC const byte k[16] = {
@@ -26168,10 +26172,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aesgcm_test(void)
         ERROR_OUT(ret, out);
 #endif
 
-#if defined(WOLFSSL_AES_128) && defined(HAVE_AES_DECRYPT) && \
-    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_AFALG_XILINX_AES) && \
-    !defined(WOLFSSL_XILINX_CRYPT) && \
-    !defined(WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY) && !defined(HAVE_CAVIUM)
+#ifdef WC_TEST_AES_GCM_BOUNDARY
     ret = aesgcm_boundary_test(enc, dec);
     if (ret != 0)
         ERROR_OUT(ret, out);
