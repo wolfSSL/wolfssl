@@ -17,8 +17,6 @@ EXTRA_DIST += certs/test-self-issued/generate_certs.sh \
              certs/test-self-issued/nc-ok-chain.pem \
              certs/test-self-issued/nc-bad-chain.pem \
              certs/test-self-issued/nc-final-chain.pem \
-             certs/test-self-issued/akid-pl0-root.pem \
-             certs/test-self-issued/akid-nc-root.pem \
              certs/test-self-issued/akid-si.pem \
              certs/test-self-issued/akid-sub.pem \
              certs/test-self-issued/pl-cm-anchor.pem \

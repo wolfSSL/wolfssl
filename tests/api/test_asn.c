@@ -9472,9 +9472,8 @@ int test_dual_alg_alt_sig_pending_msg(void)
         defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS))
         #define TEST_NC_SELF_ISSUED
     #endif
-    #if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID) && \
-        (!defined(WOLFSSL_X509_TINY) || (defined(WOLFSSL_X509_TINY_AKI) && \
-         defined(WOLFSSL_X509_TINY_SKI)))
+    #if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && \
+        defined(HAVE_SELF_ISSUED_TEST_CHAINS)
         #define TEST_AKID_SELF_ISSUED
     #endif
 #endif
@@ -9517,7 +9516,7 @@ static int test_si_parse_file(const char* file, int type,
 int test_ParseCert_nc_self_issued(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_NC_SELF_ISSUED
+#if defined(TEST_NC_SELF_ISSUED) && !defined(NO_FILESYSTEM)
     WOLFSSL_CERT_MANAGER* cm = NULL;
 
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
@@ -9546,13 +9545,13 @@ int test_ParseCert_nc_self_issued(void)
 int test_ParseCert_self_issued_akid_match(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_AKID_SELF_ISSUED
+#if defined(TEST_AKID_SELF_ISSUED) && !defined(NO_FILESYSTEM)
     WOLFSSL_CERT_MANAGER* cm = NULL;
 
     /* A pathlen:0 CA allows no CA below it. */
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
     ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
-        TEST_SI_DIR "akid-pl0-root.pem", NULL), WOLFSSL_SUCCESS);
+        TEST_SI_DIR "pl-cm-anchor.pem", NULL), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "akid-si.pem",
         CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
     /* Named as the CA, but its issuer names another: not self-issued. */
@@ -9565,7 +9564,7 @@ int test_ParseCert_self_issued_akid_match(void)
     /* other.test is outside the CA's permitted example.com. */
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
     ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
-        TEST_SI_DIR "akid-nc-root.pem", NULL), WOLFSSL_SUCCESS);
+        TEST_SI_DIR "nc-root.pem", NULL), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "akid-si.pem",
         CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
     ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "akid-sub.pem",

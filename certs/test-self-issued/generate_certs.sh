@@ -27,7 +27,8 @@
 #                              (invalid)
 #     pl-sipl0-chain.pem     - ICA -> SI pathlen:0 -> CA -> leaf (invalid)
 #   nc-root.pem              - Trusted root that permits only the dNSName
-#                              example.com
+#                              example.com, same key and subject as
+#                              pl-cm-anchor.pem
 #   nc-sub.pem               - CA for other.test, issued by nc-root.pem
 #   nc-*-chain.pem           - Server chains (leaf first) under nc-root.pem
 #                              whose leaf key is ../ecc-key.pem. "SI" is a
@@ -39,10 +40,6 @@
 #     nc-bad-chain.pem       - SI -> leaf for other.test (invalid)
 #     nc-final-chain.pem     - Self-issued CA for other.test as the last
 #                              cert (invalid)
-#   akid-pl0-root.pem        - Root, pathlen:0
-#   akid-nc-root.pem         - Root that permits only the dNSName
-#                              example.com, with the name and key of
-#                              akid-pl0-root.pem
 #   akid-si.pem              - CA for other.test whose issuer and subject are
 #                              its own name, signed by the key of both roots
 #                              and found by AKID only (with
@@ -148,132 +145,85 @@ cat "$TMP/untrusted-leaf.pem" "$TMP/untrusted-root.pem" > untrusted-chain.pem
 
 echo "[4/7] Path length chains with self-issued intermediates"
 cp "$SCRIPT_DIR/../ecc-key.pem" "$TMP/plleaf.key"
-PL="/O=wolfSSL Test/CN=Self-Issued PL"
-for k in plica0 plica1 plica plsi0 plsi1 plsipl0 plsub0 plsub1 plsub2 plsubd; do
-    genkey $k
+PL="/O=wolfSSL Test/CN=Rollover CA"
+for k in plica plsi sub1 sub2; do
+    genkey "$k"
 done
-issue "$TMP/plica0.pem" "$PL ICA0" plica0 root.pem root 18 "$CA_PL0\n$KID_EXT"
-issue "$TMP/plsi0.pem" "$PL ICA0" plsi0 "$TMP/plica0.pem" plica0 19 \
+# Use the same name and key to vary path length with the same lower chain.
+issue "$TMP/ica0.pem" "$PL" plica root.pem root 18 "$CA_PL0\n$KID_EXT"
+issue "$TMP/ica1.pem" "$PL" plica root.pem root 21 "$CA_PL1\n$KID_EXT"
+issue "$TMP/ica.pem" "$PL" plica root.pem root 25 "$CA_EXT\n$KID_EXT"
+issue "$TMP/si.pem" "$PL" plsi "$TMP/ica.pem" plica 19 "$CA_EXT\n$KID_EXT"
+issue "$TMP/si0.pem" "$PL" plsi "$TMP/ica.pem" plica 26 "$CA_PL0\n$KID_EXT"
+issue "$TMP/sub1.pem" "$PL Sub1" sub1 "$TMP/si.pem" plsi 23 "$CA_EXT\n$KID_EXT"
+issue "$TMP/sub2.pem" "$PL Sub2" sub2 "$TMP/sub1.pem" sub1 24 \
     "$CA_EXT\n$KID_EXT"
-issue "$TMP/plsub0.pem" "$PL Sub0" plsub0 "$TMP/plsi0.pem" plsi0 20 \
-    "$CA_EXT\n$KID_EXT"
-issue "$TMP/plica1.pem" "$PL ICA1" plica1 root.pem root 21 "$CA_PL1\n$KID_EXT"
-issue "$TMP/plsi1.pem" "$PL ICA1" plsi1 "$TMP/plica1.pem" plica1 22 \
-    "$CA_EXT\n$KID_EXT"
-issue "$TMP/plsub1.pem" "$PL Sub1" plsub1 "$TMP/plsi1.pem" plsi1 23 \
-    "$CA_EXT\n$KID_EXT"
-issue "$TMP/plsub2.pem" "$PL Sub2" plsub2 "$TMP/plsub1.pem" plsub1 24 \
-    "$CA_EXT\n$KID_EXT"
-issue "$TMP/plica.pem" "$PL ICA" plica root.pem root 25 "$CA_EXT\n$KID_EXT"
-issue "$TMP/plsipl0.pem" "$PL ICA" plsipl0 "$TMP/plica.pem" plica 26 \
-    "$CA_PL0\n$KID_EXT"
-issue "$TMP/plsubd.pem" "$PL SubD" plsubd "$TMP/plsipl0.pem" plsipl0 27 \
-    "$CA_EXT\n$KID_EXT"
-# $1 chain name, $2 issuer name, $3 serial, $4... intermediates
-plchain() {
-    local name=$1 ica=$2 serial=$3
-    shift 3
-    issue "$TMP/$name-leaf.pem" "/O=wolfSSL Test/CN=example.com" plleaf \
-        "$TMP/$ica.pem" "$ica" "$serial" "$EE_EXT\n$KID_EXT"
-    cat "$TMP/$name-leaf.pem" "$@" > "pl-$name-chain.pem"
-}
-plchain ok0 plsi0 28 "$TMP/plsi0.pem" "$TMP/plica0.pem"
-plchain ok1 plsub1 29 "$TMP/plsub1.pem" "$TMP/plsi1.pem" "$TMP/plica1.pem"
-plchain over0 plsub0 30 "$TMP/plsub0.pem" "$TMP/plsi0.pem" "$TMP/plica0.pem"
-plchain over1 plsub2 31 "$TMP/plsub2.pem" "$TMP/plsub1.pem" "$TMP/plsi1.pem" \
-    "$TMP/plica1.pem"
-plchain sipl0 plsubd 32 "$TMP/plsubd.pem" "$TMP/plsipl0.pem" "$TMP/plica.pem"
+EE="/O=wolfSSL Test/CN=example.com"
+issue "$TMP/l0.pem" "$EE" plleaf "$TMP/si.pem" plsi 28 "$EE_EXT\n$KID_EXT"
+issue "$TMP/l1.pem" "$EE" plleaf "$TMP/sub1.pem" sub1 29 "$EE_EXT\n$KID_EXT"
+issue "$TMP/l2.pem" "$EE" plleaf "$TMP/sub2.pem" sub2 31 "$EE_EXT\n$KID_EXT"
+cat "$TMP/l0.pem" "$TMP/si.pem" > pl-cm-ok-chain.pem
+cat "$TMP/l1.pem" "$TMP/sub1.pem" "$TMP/si.pem" > pl-cm-over-chain.pem
+cat pl-cm-ok-chain.pem "$TMP/ica0.pem" > pl-ok0-chain.pem
+cat pl-cm-over-chain.pem "$TMP/ica0.pem" > pl-over0-chain.pem
+cat pl-cm-over-chain.pem "$TMP/ica1.pem" > pl-ok1-chain.pem
+cat "$TMP/l2.pem" "$TMP/sub2.pem" "$TMP/sub1.pem" "$TMP/si.pem" \
+    "$TMP/ica1.pem" > pl-over1-chain.pem
+cat "$TMP/l1.pem" "$TMP/sub1.pem" "$TMP/si0.pem" "$TMP/ica.pem" \
+    > pl-sipl0-chain.pem
 
-echo "[5/7] Name constraints with self-issued certs"
-NC="/O=wolfSSL Test/CN=Self-Issued NC Root"
+echo "[5/7] Path length under a CertManager anchor"
+openssl req -x509 -new -key "$TMP/plica.key" -days "$DAYS" -sha256 \
+    -subj "$PL" -set_serial 43 \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "subjectKeyIdentifier=hash" -out pl-cm-anchor.pem
+issue "$TMP/expired.pem" "$PL" plsi pl-cm-anchor.pem plica 51 \
+    "$CA_EXT\n$KID_EXT" -not_before 20200101000000Z -not_after 20210101000000Z
+cat "$TMP/l1.pem" "$TMP/sub1.pem" "$TMP/expired.pem" > pl-cm-exp-over-chain.pem
+
+echo "[6/7] Name constraints"
 NC_SAN="subjectAltName=DNS:other.test"
-genkey ncroot
 genkey ncsi
 genkey ncsub
-openssl req -x509 -new -key "$TMP/ncroot.key" -days "$DAYS" -sha256 \
-    -subj "$NC" -set_serial 33 \
+openssl req -x509 -new -key "$TMP/plica.key" -days "$DAYS" -sha256 \
+    -subj "$PL" -set_serial 33 \
     -addext "basicConstraints=critical,CA:TRUE" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -addext "nameConstraints=critical,permitted;DNS:example.com" \
-    -out nc-root.pem
-issue "$TMP/ncsi.pem" "$NC" ncsi nc-root.pem ncroot 34 \
+    -addext "subjectKeyIdentifier=hash" -out nc-root.pem
+issue "$TMP/ncsi.pem" "$PL" ncsi nc-root.pem plica 34 \
     "$CA_EXT\n$KID_EXT\n$NC_SAN"
 issue nc-sub.pem "/O=wolfSSL Test/CN=Self-Issued NC Sub" ncsub nc-root.pem \
-    ncroot 35 "$CA_EXT\n$KID_EXT\n$NC_SAN"
+    plica 35 "$CA_EXT\n$KID_EXT\n$NC_SAN"
 issue "$TMP/ncok.pem" "/O=wolfSSL Test/CN=example.com" plleaf "$TMP/ncsi.pem" \
     ncsi 36 "$EE_EXT\n$KID_EXT"
 issue "$TMP/ncbad.pem" "/O=wolfSSL Test/CN=other.test" plleaf \
     "$TMP/ncsi.pem" ncsi 37 \
     "basicConstraints=CA:FALSE\n$KID_EXT\n$NC_SAN"
-issue nc-final-chain.pem "$NC" plleaf nc-root.pem ncroot 38 \
+issue nc-final-chain.pem "$PL" plleaf nc-root.pem plica 38 \
     "$CA_EXT\n$KID_EXT\n$NC_SAN"
 cat "$TMP/ncok.pem" "$TMP/ncsi.pem" > nc-ok-chain.pem
 cat "$TMP/ncbad.pem" "$TMP/ncsi.pem" > nc-bad-chain.pem
 
-echo "[6/7] Self-issued names under a CA found by key id"
+echo "[7/7] Self-issued names under a CA found by key id"
 AKID_SI="/O=wolfSSL Test/CN=AKID Matched Self-Issued CA"
-AKID_ROOT="/O=wolfSSL Test/CN=AKID Root"
-genkey akidroot
 genkey akidsi
-openssl req -x509 -new -key "$TMP/akidroot.key" -days "$DAYS" -sha256 \
-    -subj "$AKID_ROOT" -set_serial 39 \
-    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -addext "subjectKeyIdentifier=hash" -out akid-pl0-root.pem
-openssl req -x509 -new -key "$TMP/akidroot.key" -days "$DAYS" -sha256 \
-    -subj "$AKID_ROOT" -set_serial 40 \
-    -addext "basicConstraints=critical,CA:TRUE" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -addext "subjectKeyIdentifier=hash" \
-    -addext "nameConstraints=critical,permitted;DNS:example.com" \
-    -out akid-nc-root.pem
 # Only gives akid-si.pem its issuer name and the roots' key id.
-openssl req -x509 -new -key "$TMP/akidroot.key" -days "$DAYS" -sha256 \
+openssl req -x509 -new -key "$TMP/plica.key" -days "$DAYS" -sha256 \
     -subj "$AKID_SI" -set_serial 41 \
     -addext "basicConstraints=critical,CA:TRUE" \
     -addext "subjectKeyIdentifier=hash" -out "$TMP/akidname.pem"
-issue akid-si.pem "$AKID_SI" akidsi "$TMP/akidname.pem" akidroot 42 \
+issue akid-si.pem "$AKID_SI" akidsi "$TMP/akidname.pem" plica 42 \
     "$CA_EXT\n$KID_EXT\n$NC_SAN"
 # Only gives akid-sub.pem another issuer name and the roots' key id.
 genkey akidsub
-openssl req -x509 -new -key "$TMP/akidroot.key" -days "$DAYS" -sha256 \
+openssl req -x509 -new -key "$TMP/plica.key" -days "$DAYS" -sha256 \
     -subj "/O=wolfSSL Test/CN=AKID Other Name" -set_serial 48 \
     -addext "basicConstraints=critical,CA:TRUE" \
     -addext "subjectKeyIdentifier=hash" -out "$TMP/akidother.pem"
-issue akid-sub.pem "$AKID_ROOT" akidsub "$TMP/akidother.pem" akidroot 49 \
+issue akid-sub.pem "$PL" akidsub "$TMP/akidother.pem" plica 49 \
     "$CA_EXT\n$KID_EXT\n$NC_SAN"
-
-echo "[7/7] Path length under an anchor only in the CertManager"
-PLCM="/O=wolfSSL Test/CN=Self-Issued PL CM Anchor"
-genkey plcm
-genkey plcmsi
-genkey plcmsub
-openssl req -x509 -new -key "$TMP/plcm.key" -days "$DAYS" -sha256 \
-    -subj "$PLCM" -set_serial 43 \
-    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -addext "subjectKeyIdentifier=hash" -out pl-cm-anchor.pem
-issue "$TMP/plcmsi.pem" "$PLCM" plcmsi pl-cm-anchor.pem plcm 44 \
-    "$CA_EXT\n$KID_EXT"
-issue "$TMP/plcmsub.pem" "/O=wolfSSL Test/CN=Self-Issued PL CM Sub" plcmsub \
-    "$TMP/plcmsi.pem" plcmsi 45 "$CA_EXT\n$KID_EXT"
-issue "$TMP/plcmok.pem" "/O=wolfSSL Test/CN=example.com" plleaf \
-    "$TMP/plcmsi.pem" plcmsi 46 "$EE_EXT\n$KID_EXT"
-issue "$TMP/plcmover.pem" "/O=wolfSSL Test/CN=example.com" plleaf \
-    "$TMP/plcmsub.pem" plcmsub 47 "$EE_EXT\n$KID_EXT"
-cat "$TMP/plcmok.pem" "$TMP/plcmsi.pem" > pl-cm-ok-chain.pem
-cat "$TMP/plcmover.pem" "$TMP/plcmsub.pem" "$TMP/plcmsi.pem" \
-    > pl-cm-over-chain.pem
-genkey plcmsix
-genkey plcmsubx
-issue "$TMP/plcmsix.pem" "$PLCM" plcmsix pl-cm-anchor.pem plcm 51 \
-    "$CA_EXT\n$KID_EXT" -not_before 20200101000000Z -not_after 20210101000000Z
-issue "$TMP/plcmsubx.pem" "/O=wolfSSL Test/CN=Self-Issued PL CM Sub X" \
-    plcmsubx "$TMP/plcmsix.pem" plcmsix 52 "$CA_EXT\n$KID_EXT"
-issue "$TMP/plcmexpover.pem" "/O=wolfSSL Test/CN=example.com" plleaf \
-    "$TMP/plcmsubx.pem" plcmsubx 54 "$EE_EXT\n$KID_EXT"
-cat "$TMP/plcmexpover.pem" "$TMP/plcmsubx.pem" "$TMP/plcmsix.pem" \
-    > pl-cm-exp-over-chain.pem
 
 cp ./*.pem "$SCRIPT_DIR/"
 echo "Done"

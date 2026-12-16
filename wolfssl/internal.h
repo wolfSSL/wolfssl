@@ -3060,9 +3060,18 @@ WOLFSSL_LOCAL int CM_MemSaveCertCache(WOLFSSL_CERT_MANAGER* cm, void* mem,
 WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
                                          const void* mem, int sz);
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
+
+/* Path limit of the CertManager signer that ends the assembled chain. */
+typedef struct X509IssuerInfo {
+    const WOLFSSL_X509* issuedCert; /* Borrowed. NULL without such a signer. */
+    word16 maxPathLen;
+    byte selfIssued; /* issuedCert is self-issued relative to its signer. */
+} X509IssuerInfo;
+
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr, int type);
+                                     int prev_err, int* crlErr, int type,
+                                     X509IssuerInfo* issuerInfo);
 
 
 #ifndef NO_CERTS
