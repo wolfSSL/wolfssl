@@ -238,6 +238,9 @@ Threading/Mutex options:
 #if defined(WOLFSSL_VERSAL_GEN2_ASU)
     #include <wolfssl/wolfcrypt/port/xilinx/versal_gen2_asu/asu_cryptocb.h>
 #endif
+#if defined(WOLFSSL_S32K3) && defined(WOLF_CRYPTO_CB)
+    #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_cryptocb.h>
+#endif
 #if defined(WOLFSSL_ALTERA_FCS) && defined(WOLF_CRYPTO_CB)
 #include <wolfssl/wolfcrypt/port/altera/altera_fcs.h>
 #endif
@@ -1034,6 +1037,15 @@ int wolfCrypt_Init(void)
         }
     #endif
 
+    /* Optional S32K3 HSE auto-registration: best-effort so software crypto
+     * stays usable if HSE firmware has not raised INIT_OK yet. */
+    #if defined(WOLFSSL_S32K3) && defined(WOLF_CRYPTO_CB) && \
+        defined(WOLFSSL_S32K3_AUTO_REGISTER)
+        if (wc_S32K3_CryptoCb_RegisterDevice(WOLFSSL_S32_DEVID) != 0) {
+            WOLFSSL_MSG("S32K3 HSE unavailable; auto-register skipped");
+        }
+    #endif
+
     /* Register the Silicon Labs Secure Element device so wolfCrypt operations
      * route to the SE. sl_se_init() runs further down in this function. */
     #if defined(WOLFSSL_SILABS_CRYPTOCB) && defined(WOLF_CRYPTO_CB)
@@ -1388,6 +1400,9 @@ int wolfCrypt_Cleanup(void)
     #endif
     #if defined(WOLFSSL_SEC_QORIQ)
         wc_SecQoriqFree();
+    #endif
+    #if defined(WOLFSSL_S32K3) && defined(WOLF_CRYPTO_CB)
+        wc_HSE_TransportDeInit();
     #endif
     #if defined(WOLFSSL_TI_AM64X_R5)
         ti_sa2ul_port_cleanup();
