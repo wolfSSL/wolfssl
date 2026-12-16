@@ -33393,6 +33393,11 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
                 ssl->buffers.prevSent = sent;
                 ssl->buffers.plainSz = 0;
             }
+            else if (ret != 0) {
+                /* As at the top: a pending key derivation is not resumed, so a
+                 * retry must not resend the records already out. */
+                ret = BUILD_MSG_ERROR;
+            }
             if (ret != 0) {
                 ssl->error = ret;
                 return WOLFSSL_FATAL_ERROR;

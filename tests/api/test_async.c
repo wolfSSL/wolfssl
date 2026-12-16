@@ -95,6 +95,7 @@ typedef struct TestHsm {
     int        decSubmits;   /* offloaded decrypt op count */
     int        polls;
     int        syncEnc;      /* encrypts left to run in software first */
+    int        pendKdf;      /* key derivations to report pending, never done */
 } TestHsm;
 
 /* Run the software cipher into the saved output, with routing disabled so the
@@ -181,6 +182,11 @@ static int test_hsm_cb(int devId, wc_CryptoInfo* info, void* ctx)
         return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 
     hsm->invocations++;
+
+    if ((info->algo_type == WC_ALGO_TYPE_KDF) && (hsm->pendKdf > 0)) {
+        hsm->pendKdf--;
+        return WC_NO_ERR_TRACE(WC_PENDING_E);
+    }
 
     if (info->algo_type == WC_ALGO_TYPE_CIPHER) {
         TestHsmJob* j = &hsm->job;
@@ -1588,10 +1594,11 @@ static int test_async_tls13_server_suspended_fatal(void)
 typedef struct TestKeyUpdateIo {
     struct test_memio_ctx* memio;
     int sends;
+    int block; /* the send to block once, 0 for none */
 } TestKeyUpdateIo;
 
 /* Ask for a KeyUpdate response once the first record is out, as a reader in
- * another thread does, and block the send that follows it. */
+ * another thread does, and block the send io->block. */
 static int test_async_key_update_send_cb(WOLFSSL* ssl, char* data, int sz,
     void* ctx)
 {
@@ -1600,7 +1607,7 @@ static int test_async_key_update_send_cb(WOLFSSL* ssl, char* data, int sz,
     io->sends++;
     if (io->sends == 1)
         ssl->options.sendKeyUpdate = 1;
-    if (io->sends == 2)
+    if (io->sends == io->block)
         return WOLFSSL_CBIO_ERR_WANT_WRITE;
     return test_memio_write_cb(ssl, data, sz, io->memio);
 }
@@ -1632,6 +1639,7 @@ static int test_async_tls13_write_key_update(void)
     XMEMSET(&hsm, 0, sizeof(hsm));
     io.memio = &test_ctx;
     io.sends = 0;
+    io.block = 2;
     ExpectNotNull(msg = (byte*)XMALLOC((size_t)msgSz, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
     ExpectNotNull(buf = (byte*)XMALLOC((size_t)msgSz, NULL,
@@ -1703,6 +1711,70 @@ static int test_async_tls13_write_key_update(void)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
     XFREE(msg, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+
+/* A KeyUpdate response whose key derivation pends between two records of one
+ * write fails the write for good: WC_PENDING_E would have the caller retry and
+ * send the first record again. */
+static int test_async_tls13_write_key_update_kdf(void)
+{
+    EXPECT_DECLS;
+    const int msgSz = 16384 + 300; /* two records */
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    TestKeyUpdateIo io;
+    TestHsm hsm;
+    int registered = 0;
+    byte* msg = NULL;
+    int first = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&hsm, 0, sizeof(hsm));
+    io.memio = &test_ctx;
+    io.sends = 0;
+    io.block = 0;
+    ExpectNotNull(msg = (byte*)XMALLOC((size_t)msgSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (msg != NULL)
+        XMEMSET(msg, 0x5a, (size_t)msgSz);
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID, test_hsm_cb,
+        &hsm), 0);
+    if (EXPECT_SUCCESS())
+        registered = 1;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, TEST_ASYNC_TLS13_GCM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_ASYNC_HSM_DEVID), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL) {
+        wolfSSL_SSLSetIOSend(ssl_c, test_async_key_update_send_cb);
+        wolfSSL_SetIOWriteCtx(ssl_c, &io);
+    }
+    first = test_ctx.s_msg_count;
+
+    /* The first record and the KeyUpdate go out, then the new key pends. */
+    hsm.syncEnc = 2;
+    hsm.pendKdf = 1;
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, msgSz),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(hsm.pendKdf, 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(BUILD_MSG_ERROR));
+    ExpectIntEQ(test_ctx.s_msg_count, first + 2);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    if (registered)
+        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+    XFREE(msg, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return EXPECT_RESULT();
 }
 #endif /* WOLFSSL_TLS13 */
@@ -2103,6 +2175,7 @@ int test_wc_CryptoCb_AsyncPollTlsSuspendedRecord(void)
 #endif
 #if defined(WOLFSSL_RW_THREADED) && defined(WOLFSSL_TLS13)
     ExpectIntNE(test_async_tls13_write_key_update(), TEST_FAIL);
+    ExpectIntNE(test_async_tls13_write_key_update_kdf(), TEST_FAIL);
 #endif
 #if defined(WOLFSSL_RW_THREADED) && defined(WOLFSSL_DTLS13)
     ExpectIntNE(test_async_dtls13_suspended_pump(), TEST_FAIL);
