@@ -988,6 +988,50 @@ WOLFSSL_LOCAL void mlkem_arm32_basemul_mont_add(sword16* r, const sword16* a,
 WOLFSSL_LOCAL void mlkem_arm32_csubq(sword16* p);
 WOLFSSL_LOCAL unsigned int mlkem_arm32_rej_uniform(sword16* p, unsigned int len,
     const byte* r, unsigned int rLen);
+#elif defined(WOLFSSL_RISCV_ASM)
+/* RISC-V 64-bit: base (RV64GC) implementation, or vector (RVV 1.0) with
+ * WOLFSSL_RISCV_VECTOR - selected when the assembly is compiled. */
+#define mlkem_ntt                   mlkem_riscv64_ntt
+#define mlkem_invntt                mlkem_riscv64_invntt
+#define mlkem_basemul_mont          mlkem_riscv64_basemul_mont
+#define mlkem_basemul_mont_add      mlkem_riscv64_basemul_mont_add
+#define mlkem_rej_uniform_c         mlkem_riscv64_rej_uniform
+
+WOLFSSL_LOCAL void mlkem_riscv64_ntt(sword16* r);
+WOLFSSL_LOCAL void mlkem_riscv64_invntt(sword16* r);
+WOLFSSL_LOCAL void mlkem_riscv64_basemul_mont(sword16* r, const sword16* a,
+    const sword16* b);
+WOLFSSL_LOCAL void mlkem_riscv64_basemul_mont_add(sword16* r, const sword16* a,
+    const sword16* b);
+WOLFSSL_LOCAL void mlkem_riscv64_csubq(sword16* p);
+WOLFSSL_LOCAL unsigned int mlkem_riscv64_rej_uniform(sword16* p,
+    unsigned int len, const byte* r, unsigned int rLen);
+/* Polynomial glue: r = BARRETT_RED(r + a), BARRETT_RED(r + a + b),
+ * BARRETT_RED(a - r); p = MONT_RED(p * (2^32 mod q)). */
+WOLFSSL_LOCAL void mlkem_riscv64_add_reduce(sword16* r, const sword16* a);
+WOLFSSL_LOCAL void mlkem_riscv64_add3_reduce(sword16* r, const sword16* a,
+    const sword16* b);
+WOLFSSL_LOCAL void mlkem_riscv64_rsub_reduce(sword16* r, const sword16* a);
+WOLFSSL_LOCAL void mlkem_riscv64_to_mont(sword16* r);
+#ifdef WOLFSSL_RISCV_VECTOR
+WOLFSSL_LOCAL void mlkem_riscv64_cbd_eta2(sword16* p, const byte* r);
+WOLFSSL_LOCAL void mlkem_riscv64_cbd_eta3(sword16* p, const byte* r);
+WOLFSSL_LOCAL void mlkem_riscv64_vec_compress_10(byte* b, sword16* p,
+    unsigned int k);
+WOLFSSL_LOCAL void mlkem_riscv64_vec_compress_11(byte* b, sword16* p,
+    unsigned int k);
+WOLFSSL_LOCAL void mlkem_riscv64_compress_4(byte* b, sword16* p);
+WOLFSSL_LOCAL void mlkem_riscv64_compress_5(byte* b, sword16* p);
+WOLFSSL_LOCAL void mlkem_riscv64_to_msg(byte* b, sword16* p);
+WOLFSSL_LOCAL void mlkem_riscv64_to_bytes(byte* b, sword16* p, int k);
+WOLFSSL_LOCAL void mlkem_riscv64_vec_decompress_10(sword16* p, const byte* b,
+    unsigned int k);
+WOLFSSL_LOCAL void mlkem_riscv64_vec_decompress_11(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_riscv64_decompress_4(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_riscv64_decompress_5(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_riscv64_from_msg(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_riscv64_from_bytes(sword16* p, const byte* b, int k);
+#endif
 #endif
 
 #ifdef __cplusplus

@@ -1296,6 +1296,17 @@ if (WOLFSSL_MLDSA OR WOLFSSL_DILITHIUM)
     set_wolfssl_definitions("WOLFSSL_SHAKE256"   RESULT)
 endif()
 
+# Keep tr = H(pk) in the ML-DSA key (65 bytes): repeat verifications with a
+# key skip hashing the public key.
+add_option(WOLFSSL_MLDSA_CACHE_TR
+    "Cache tr = H(pk) in the ML-DSA key (default: disabled)"
+    "no" "yes;no")
+
+if (WOLFSSL_MLDSA_CACHE_TR AND (WOLFSSL_MLDSA OR WOLFSSL_DILITHIUM))
+    list(APPEND WOLFSSL_DEFINITIONS "-DWC_MLDSA_CACHE_TR")
+    set_wolfssl_definitions("WC_MLDSA_CACHE_TR" RESULT)
+endif()
+
 # Native Falcon. Native implementation: no liboqs dependency. Needs SHA-3 /
 # SHAKE256 for hash-to-point.
 add_option(WOLFSSL_FALCON
@@ -5134,10 +5145,84 @@ endif()
 # Assembly acceleration options (parity with configure.ac)
 ####################################################
 
-# RISC-V assembly
-add_option("WOLFSSL_RISCV_ASM" "Enable RISC-V assembly acceleration (default: disabled)" "no" "yes;no")
-if(WOLFSSL_RISCV_ASM AND WOLFSSL_ASM)
+# RISC-V assembly: yes, or a comma separated list as for --enable-riscv-asm.
+# Raw cache STRING as for WOLFSSL_HARDEN_TLS: add_option() would reduce a list
+# to yes. Each token turns on its macros below, recorded in options.h as
+# configure records them; set -march to match.
+set(WOLFSSL_RISCV_ASM "no" CACHE STRING
+    "Enable RISC-V assembly acceleration: no, yes, or a comma separated list of extensions (zba, zbb, zbc, zbkb, zbkc, zbt, zkned, zv, zvbb, zvkb, zvbc, zvkg, zvkned) and options (sha3-scalar-batch: ML-KEM/ML-DSA batched Keccak in scalar, for slow vector units; sha3-hybrid-batch: scalar batch plus passes interleaving scalar and vector states, for cores issuing both together) (default: disabled)")
+set(WOLFSSL_RISCV_ASM_MACROS
+    WOLFSSL_RISCV_BASE_BIT_MANIPULATION WOLFSSL_RISCV_BASE_ADDRESS
+    WOLFSSL_RISCV_CARRYLESS WOLFSSL_RISCV_BIT_MANIPULATION
+    WOLFSSL_RISCV_BIT_MANIPULATION_TERNARY WOLFSSL_RISCV_SCALAR_CRYPTO_ASM
+    WOLFSSL_RISCV_VECTOR WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION
+    WOLFSSL_RISCV_VECTOR_CARRYLESS WOLFSSL_RISCV_VECTOR_GCM
+    WOLFSSL_RISCV_VECTOR_CRYPTO_ASM WOLFSSL_RISCV_SHA3_SCALAR_BATCH
+    WOLFSSL_RISCV_SHA3_HYBRID_BATCH)
+foreach(_wolfssl_riscv_macro IN LISTS WOLFSSL_RISCV_ASM_MACROS)
+    set(${_wolfssl_riscv_macro} OFF)  # keeps options.h in step
+endforeach()
+string(TOLOWER "${WOLFSSL_RISCV_ASM}" _wolfssl_riscv_asm)
+if(_wolfssl_riscv_asm MATCHES "^(no|off|false|0|)$")
+    set(WOLFSSL_RISCV_ASM "no")
+elseif(NOT WOLFSSL_ASM)
+    message(WARNING "WOLFSSL_RISCV_ASM ignored: WOLFSSL_ASM is disabled.")
+    set(WOLFSSL_RISCV_ASM "no")
+else()
+    set(WOLFSSL_RISCV_ASM "yes")
+    string(REPLACE "," ";" _wolfssl_riscv_tokens "${_wolfssl_riscv_asm}")
+    foreach(_wolfssl_riscv_token IN LISTS _wolfssl_riscv_tokens)
+        string(STRIP "${_wolfssl_riscv_token}" _wolfssl_riscv_token)
+        if(_wolfssl_riscv_token MATCHES "^(yes|on|true|1)$")
+        elseif(_wolfssl_riscv_token STREQUAL "zbb")
+            set(WOLFSSL_RISCV_BASE_BIT_MANIPULATION ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zba")
+            set(WOLFSSL_RISCV_BASE_ADDRESS ON)
+        elseif(_wolfssl_riscv_token MATCHES "^(zbc|zbkc)$")
+            set(WOLFSSL_RISCV_CARRYLESS ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zbkb")
+            set(WOLFSSL_RISCV_BIT_MANIPULATION ON)
+            set(WOLFSSL_RISCV_BASE_BIT_MANIPULATION ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zbt")
+            set(WOLFSSL_RISCV_BIT_MANIPULATION_TERNARY ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zkned")
+            set(WOLFSSL_RISCV_SCALAR_CRYPTO_ASM ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zv")
+            set(WOLFSSL_RISCV_VECTOR ON)
+        elseif(_wolfssl_riscv_token MATCHES "^(zvbb|zvkb)$")
+            set(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zvbc")
+            set(WOLFSSL_RISCV_VECTOR_CARRYLESS ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zvkg")
+            set(WOLFSSL_RISCV_VECTOR_GCM ON)
+        elseif(_wolfssl_riscv_token STREQUAL "zvkned")
+            set(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM ON)
+        elseif(_wolfssl_riscv_token STREQUAL "sha3-scalar-batch")
+            # With zv: ML-KEM/ML-DSA batched Keccak permutes one state at a
+            # time with the scalar code instead of in the vector unit.
+            set(WOLFSSL_RISCV_SHA3_SCALAR_BATCH ON)
+        elseif(_wolfssl_riscv_token STREQUAL "sha3-hybrid-batch")
+            # Scalar batch plus passes running scalar and vector states
+            # together (needs VLEN of 256 or more to be used).
+            set(WOLFSSL_RISCV_SHA3_SCALAR_BATCH ON)
+            set(WOLFSSL_RISCV_SHA3_HYBRID_BATCH ON)
+        else()
+            message(FATAL_ERROR "Invalid WOLFSSL_RISCV_ASM option "
+                "[yes,zba,zbkb,zbb,zbc,zbkc,zbt,zkned,zv,zvkg,zvbc,zvbb,zvkb,"
+                "zvkned,sha3-scalar-batch,sha3-hybrid-batch]: "
+                "${_wolfssl_riscv_token}")
+        endif()
+    endforeach()
+    if(WOLFSSL_RISCV_SHA3_SCALAR_BATCH AND NOT WOLFSSL_RISCV_VECTOR)
+        message(WARNING "sha3-scalar-batch and sha3-hybrid-batch only apply "
+            "with zv: ignored.")
+    endif()
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_RISCV_ASM")
+    foreach(_wolfssl_riscv_macro IN LISTS WOLFSSL_RISCV_ASM_MACROS)
+        if(${_wolfssl_riscv_macro})
+            list(APPEND WOLFSSL_DEFINITIONS "-D${_wolfssl_riscv_macro}")
+        endif()
+    endforeach()
 endif()
 
 # PowerPC 32-bit assembly
@@ -5854,8 +5939,10 @@ if(WOLFSSL_EXAMPLES)
     if(WOLFSSL_CRYPT_TESTS)
         set(UNIT_TEST_ARGS --no-wc)
     endif()
+    # Named by target so a cross build runs it under
+    # CMAKE_CROSSCOMPILING_EMULATOR.
     add_test(NAME unit_test
-             COMMAND $<TARGET_FILE:unit_test> ${UNIT_TEST_ARGS}
+             COMMAND unit_test ${UNIT_TEST_ARGS}
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 
@@ -5899,8 +5986,10 @@ if(WOLFSSL_CRYPT_TESTS)
     if(WOLFSSL_CRYPT_TESTS_HELP)
         target_compile_options(wolfcrypttest PRIVATE "-DHAVE_WOLFCRYPT_TEST_OPTIONS")
     endif()
+    # Named by target so a cross build runs it under
+    # CMAKE_CROSSCOMPILING_EMULATOR.
     add_test(NAME wolfcrypttest
-             COMMAND $<TARGET_FILE:wolfcrypttest>
+             COMMAND wolfcrypttest
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
     # Build wolfCrypt benchmark executable.

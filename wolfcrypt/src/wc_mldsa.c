@@ -142,6 +142,33 @@
  *   Enable caching of public key vectors on import.
  *   Enables WC_MLDSA_CACHE_MATRIX_A.
  *   Less work is required in sign operations.
+ * WC_MLDSA_CACHE_TR                                      Default: OFF
+ *   Keep tr = H(pk) in the key (65 bytes more of key): key generation or the
+ *   first verification computes it and later verifications with the key
+ *   skip hashing the public key.
+ *   Ignored with WOLFSSL_MLDSA_ASSIGN_KEY.
+ * WC_MLDSA_RISCV_NO_SIGN_NTT16                           Default: OFF
+ *   With the RISC-V vector assembly, sign with c*s1 and c*s2 calculated by
+ *   the 32-bit NTT instead of a 16-bit NTT modulo 769.
+ * WC_MLDSA_RISCV_NO_SIGN_SPEC                            Default: OFF
+ *   With the RISC-V vector assembly, do not generate the next attempt's
+ *   mask y alongside each signing attempt's commitment hash. When on (the
+ *   default), signing allocates one more vector of l polynomials.
+ *   Never on with WOLFSSL_RISCV_SHA3_SCALAR_BATCH.
+ * WOLFSSL_RISCV_SHA3_SCALAR_BATCH                        Default: OFF
+ *   With the RISC-V vector assembly, permute the Keccak states of ML-KEM and
+ *   ML-DSA one at a time with the scalar permutation (and use it for single
+ *   states too, unless WOLFSSL_RISCV_SHA3_VECTOR_BLOCK), instead of one state
+ *   per 64-bit vector element. Faster on cores whose vector logic, shift and
+ *   rotate operations are slow, such as two-cycle units without Zvkb.
+ *   configure: --enable-riscv-asm=zv,...,sha3-scalar-batch
+ * WOLFSSL_RISCV_SHA3_HYBRID_BATCH                        Default: OFF
+ *   Adds to WOLFSSL_RISCV_SHA3_SCALAR_BATCH (which it needs): batches with
+ *   enough states go through a kernel holding VLEN / 64 states in vector
+ *   elements and 6 in scalar registers, the instructions interleaved, for
+ *   cores that issue a scalar and a vector instruction together. Used from
+ *   VLEN 256 (SHA3_RISCV64_HYBRID_MIN_V vector states, default 4).
+ *   configure: --enable-riscv-asm=zv,...,sha3-hybrid-batch
  * WC_MLDSA_FIXED_ARRAY                                   Default: OFF
  *   Make the matrix and vectors of cached data fixed arrays that have
  *   maximumal sizes for the configured parameters.
@@ -804,24 +831,111 @@ static void mlkem_shake256_blocksx3_seed_64(word64* state, byte* seed)
     #define MLDSA_ASM_ARM32
 #endif
 
+/* RISC-V 64-bit: the transforms and multiplies are in assembly
+ * (riscv-64-mldsa-asm), scalar or vector; the transforms take and leave
+ * natural order. With the vector extension the other operations below are
+ * too. */
+#if defined(WOLFSSL_RISCV_ASM)
+    #define MLDSA_RISCV_NTT
+    #define MLDSA_ASM_NTT
+    #define MLDSA_ASM_INVNTT
+    #define MLDSA_ASM_MUL
+#endif
+#if defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR)
+    #define MLDSA_RISCV_VECTOR
+    #define MLDSA_ASM_DECOMPOSE
+    #define MLDSA_ASM_POLY_OPS
+    #define MLDSA_ASM_DECODE
+    #define MLDSA_ASM_ENCODE
+    #define MLDSA_ASM_EXTRACT
+    #define MLDSA_ASM_MAKE_HINT
+
+    /* The rest of the RISC-V operations have the interfaces of the AArch32
+     * NEON ones, so the call sites the two share name them that way. */
+    #define mldsa_decompose_q88_neon        mldsa_riscv64_decompose_q88
+    #define mldsa_decompose_q32_neon        mldsa_riscv64_decompose_q32
+    #define mldsa_use_hint_q88_neon         mldsa_riscv64_use_hint_q88
+    #define mldsa_use_hint_q32_neon         mldsa_riscv64_use_hint_q32
+    #define mldsa_poly_add_neon             mldsa_riscv64_poly_add
+    #define mldsa_poly_sub_neon             mldsa_riscv64_poly_sub
+    #define mldsa_poly_make_pos_neon        mldsa_riscv64_poly_make_pos
+    #define mldsa_poly_red_neon             mldsa_riscv64_poly_red
+    #define mldsa_vec_check_low_neon        mldsa_riscv64_vec_check_low
+    #define mldsa_decode_eta_2_neon         mldsa_riscv64_decode_eta_2
+    #define mldsa_decode_eta_4_neon         mldsa_riscv64_decode_eta_4
+    #define mldsa_decode_t1_neon            mldsa_riscv64_decode_t1
+    #define mldsa_decode_t0_neon            mldsa_riscv64_decode_t0
+    #define mldsa_decode_gamma1_17_neon     mldsa_riscv64_decode_gamma1_17
+    #define mldsa_decode_gamma1_19_neon     mldsa_riscv64_decode_gamma1_19
+    #define mldsa_encode_w1_88_neon         mldsa_riscv64_encode_w1_88
+    #define mldsa_encode_w1_32_neon         mldsa_riscv64_encode_w1_32
+    #define mldsa_encode_gamma1_17_neon     mldsa_riscv64_encode_gamma1_17
+    #define mldsa_encode_gamma1_19_neon     mldsa_riscv64_encode_gamma1_19
+    #define mldsa_extract_coeffs_eta2_neon  mldsa_riscv64_extract_coeffs_eta2
+    #define mldsa_extract_coeffs_eta4_neon  mldsa_riscv64_extract_coeffs_eta4
+    #define mldsa_make_hint_neon            mldsa_riscv64_make_hint
+#endif
+/* RISC-V vector: the n-way Keccak of riscv-64-sha3-asm permutes VLEN / 64
+ * states a pass. Matrix A and vectors s1, s2 are expanded up to
+ * MLDSA_RISCV_XN_MAX SHAKE streams at a time: 16 fills a pass up to VLEN 1024.
+ * Small-stack builds keep 8 (1600 bytes of state rather than 3200). The mask y
+ * has at most 7 streams, plus the commitment state when signing, so it is
+ * made up to MLDSA_RISCV_Y_XN_MAX at a time. */
+#if defined(MLDSA_RISCV_VECTOR) && !defined(WC_SHA3_NO_ASM)
+    #define MLDSA_RISCV_BLOCKSXN
+    #ifndef MLDSA_RISCV_XN_MAX
+        #ifdef WOLFSSL_SMALL_STACK
+            #define MLDSA_RISCV_XN_MAX      8
+        #elif defined(WOLFSSL_RISCV_SHA3_HYBRID_BATCH)
+            /* Hybrid passes take VLEN / 64 + 6 states (10 at VLEN 256):
+             * batches of 32 fill more of them (6400 bytes of state). */
+            #define MLDSA_RISCV_XN_MAX      32
+        #else
+            #define MLDSA_RISCV_XN_MAX      16
+        #endif
+    #endif
+    #define MLDSA_RISCV_Y_XN_MAX            8
+    /* Batches track their streams in a 32-bit mask. */
+    #if MLDSA_RISCV_XN_MAX > 32
+        #error "MLDSA_RISCV_XN_MAX must be at most 32"
+    #endif
+#endif
+/* Signing (default memory use): while attempt i's commitment hash is
+ * computed, attempt i + 1's mask y is generated speculatively and the hash
+ * rides in the lanes the l mask streams leave idle. Taken only when the
+ * vector length leaves a lane idle. WC_MLDSA_RISCV_NO_SIGN_SPEC turns it off,
+ * as does WOLFSSL_SMALL_STACK (its buffers and the second y) and
+ * WOLFSSL_RISCV_SHA3_SCALAR_BATCH (one state at a time: no idle lanes).
+ */
+#if defined(MLDSA_RISCV_BLOCKSXN) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) && !defined(WOLFSSL_SMALL_STACK) && \
+    !defined(WC_MLDSA_RISCV_NO_SIGN_SPEC) && \
+    !defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH)
+    #define MLDSA_RISCV_SIGN_SPEC
+#endif
+
 /* Targets that drive the Keccak state directly instead of going through the
  * SHAKE-256 API. There is no run-time instruction-set choice to make on Arm,
  * so the absorb can be written straight into the state and BlockSha3() called
  * on it - which also lets sample_in_ball refill its block in place. Thumb-2 is
  * left on the generic path, as is AArch32 without NEON when the SHAKE object
  * holds sha3.c's bit-interleaved state (WC_SHA3_IL): there the state words are
- * not standard lanes, so only the wc_Shake API may touch them. */
-#if defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_ARMASM_THUMB2) && \
-    !defined(WC_SHA3_IL)
+ * not standard lanes, so only the wc_Shake API may touch them. RISC-V has a
+ * single permutation too. */
+#if (defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_ARMASM_THUMB2) && \
+     !defined(WC_SHA3_IL)) || defined(WOLFSSL_RISCV_ASM)
 #define MLDSA_SHAKE_DIRECT
 #endif
 
 #ifdef MLDSA_SHAKE_DIRECT
-#if (defined(__aarch64__) && defined(WOLFSSL_ARMASM_CRYPTO_SHA3)) || \
-    (!defined(__aarch64__) && !defined(WOLFSSL_ARMASM_SHA3_NO_NEON))
+#if (defined(WOLFSSL_ARMASM) && \
+     ((defined(__aarch64__) && defined(WOLFSSL_ARMASM_CRYPTO_SHA3)) || \
+      (!defined(__aarch64__) && !defined(WOLFSSL_ARMASM_SHA3_NO_NEON)))) || \
+    defined(WC_SHA3_RISCV_VECTOR_BLOCK)
 /* The direct path calls BlockSha3() without going through sha3.c, so it takes
- * the claim sha3.c would: the AArch32 NEON permutation and the AArch64
- * crypto-extension one use the vector registers.
+ * the claim sha3.c would: the AArch32 NEON permutation, the AArch64
+ * crypto-extension one and the RISC-V vector one use the vector
+ * registers.
  *
  * @return  0 on success, or the error from a refused vector-register save.
  */
@@ -1132,6 +1246,13 @@ static int mldsa_alloc_priv_buf(wc_MlDsaKey* key)
 }
 #endif
 
+/* Forget the cached tr: the public key is changing or going away. */
+#ifdef WC_MLDSA_CACHE_TR
+    #define MLDSA_TR_CLEAR(key)     (key)->trSet = 0
+#else
+    #define MLDSA_TR_CLEAR(key)     WC_DO_NOTHING
+#endif
+
 #if defined(WOLFSSL_MLDSA_DYNAMIC_KEYS) && \
     defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 /* Allocate the public key buffer for the current level if not already
@@ -1348,6 +1469,39 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
 
     return ret;
 }
+
+#if !defined(WOLFSSL_MLDSA_NO_VERIFY) || !defined(WOLFSSL_MLDSA_NO_SIGN) || \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+/* Get tr = H(pk) for the public key in the key: from the cache when it holds
+ * it, hashing the public key - and caching the result - when not.
+ *
+ * @param [in, out] key  ML-DSA key with a public key.
+ * @param [out]     tr   Buffer to hold tr. MLDSA_TR_SZ bytes.
+ * @return  0 on success.
+ * @return  Negative on hash error.
+ */
+static int mldsa_key_tr(wc_MlDsaKey* key, byte* tr)
+{
+    int ret;
+
+#ifdef WC_MLDSA_CACHE_TR
+    if (key->trSet) {
+        XMEMCPY(tr, key->tr, MLDSA_TR_SZ);
+        return 0;
+    }
+#endif
+    ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, tr,
+        MLDSA_TR_SZ);
+#ifdef WC_MLDSA_CACHE_TR
+    if (ret == 0) {
+        XMEMCPY(key->tr, tr, MLDSA_TR_SZ);
+        key->trSet = 1;
+    }
+#endif
+
+    return ret;
+}
+#endif
 
 #if !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLDSA_NO_SIGN) || \
@@ -1901,6 +2055,8 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
  ******************************************************************************/
 
 #ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+/* Unreferenced when the RISC-V vector assembly is in use. */
+#ifndef MLDSA_RISCV_VECTOR
 /* Encode vector of polynomials with range -ETA..ETA.
  *
  * FIPS 204 Section 7.2, Algorithm 24 skEncode(rho, K, tr, s1, s2, t0)
@@ -2005,6 +2161,7 @@ static void mldsa_vec_encode_eta_bits_c(const sword32* s, byte d, byte eta,
     }
 #endif
 }
+#endif /* !MLDSA_RISCV_VECTOR */
 
 /* Encode vector of polynomials with range -ETA..ETA.
  *
@@ -2017,7 +2174,31 @@ static int mldsa_vec_encode_eta_bits(const sword32* s, byte d, byte eta,
     byte* p)
 {
     int ret = 0;
-#ifdef USE_INTEL_SPEEDUP
+#if defined(MLDSA_RISCV_VECTOR)
+    {
+        unsigned int i;
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+
+        if (svr_ret != 0)
+            return svr_ret;
+        for (i = 0; i < d; i++) {
+        #if !defined(WOLFSSL_NO_ML_DSA_44) || !defined(WOLFSSL_NO_ML_DSA_87)
+            if (eta == MLDSA_ETA_2) {
+                mldsa_riscv64_encode_eta_2(s, p);
+                p += MLDSA_ETA_2_BITS * MLDSA_N / 8;
+            }
+        #endif
+        #ifndef WOLFSSL_NO_ML_DSA_65
+            if (eta == MLDSA_ETA_4) {
+                mldsa_riscv64_encode_eta_4(s, p);
+                p += MLDSA_ETA_4_BITS * MLDSA_N / 8;
+            }
+        #endif
+            s += MLDSA_N;
+        }
+        RESTORE_VECTOR_REGISTERS();
+    }
+#elif defined(USE_INTEL_SPEEDUP)
 #if defined(USE_INTEL_SPEEDUP) && defined(WOLFSSL_MLDSA_HAVE_INTEL_AVX512)
     /* eta = 4 packs one polynomial per call - vpmovqb needs no lane pairing.
      * eta = 2 still pairs, so an odd trailing polynomial is left to the C
@@ -2071,9 +2252,11 @@ static int mldsa_vec_encode_eta_bits(const sword32* s, byte d, byte eta,
     }
     else
 #endif
+#ifndef MLDSA_RISCV_VECTOR
     {
         mldsa_vec_encode_eta_bits_c(s, d, eta, p);
     }
+#endif
     return ret;
 }
 
@@ -2358,6 +2541,8 @@ static int mldsa_vec_decode_eta_bits(const byte* p, byte eta, sword32* s,
         * WC_MLDSA_HAVE_MAKE_PUBLIC_KEY */
 
 #ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
+/* Unreferenced when the RISC-V vector assembly is in use. */
+#ifndef MLDSA_RISCV_VECTOR
 /* Encode t into t0 and t1.
  *
  * FIPS 204 Section 7.4, Algorithm 35 Power2Round(r)
@@ -2482,6 +2667,7 @@ static void mldsa_vec_encode_t0_t1_c(const sword32* t, byte d, byte* t0,
         t += MLDSA_N;
     }
 }
+#endif /* !MLDSA_RISCV_VECTOR */
 
 /* Encode t into t0 and t1.
  *
@@ -2494,7 +2680,23 @@ static int mldsa_vec_encode_t0_t1(const sword32* t, byte d, byte* t0,
     byte* t1)
 {
     int ret = 0;
-#ifdef USE_INTEL_SPEEDUP
+#if defined(MLDSA_RISCV_VECTOR)
+    {
+        unsigned int i;
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+
+        if (svr_ret != 0)
+            return svr_ret;
+        for (i = 0; i < d; i++) {
+            mldsa_riscv64_encode_t0(t, t0);
+            mldsa_riscv64_encode_t1(t, t1);
+            t += MLDSA_N;
+            t0 += MLDSA_D * MLDSA_N / 8;
+            t1 += MLDSA_U * MLDSA_N / 8;
+        }
+        RESTORE_VECTOR_REGISTERS();
+    }
+#elif defined(USE_INTEL_SPEEDUP)
 #if defined(USE_INTEL_SPEEDUP) && defined(WOLFSSL_MLDSA_HAVE_INTEL_AVX512)
 #ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512_VBMI
     /* vpermb gathers a whole register's encoded bytes, so this needs no
@@ -2547,9 +2749,11 @@ static int mldsa_vec_encode_t0_t1(const sword32* t, byte d, byte* t0,
     }
     else
 #endif
+#ifndef MLDSA_RISCV_VECTOR
     {
         mldsa_vec_encode_t0_t1_c(t, d, t0, t1);
     }
+#endif
     return ret;
 }
 
@@ -3891,6 +4095,28 @@ static int mldsa_rej_ntt_fail_tick(void)
     defined(MLDSA_SIGN_VEC_HELPERS) || \
     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
      !defined(MLDSA_VERIFY_FUSED_A))
+#if defined(MLDSA_RISCV_NTT)
+/* Sample up to len values from hLen bytes of h into a, adding the number to
+ * *cnt. a[0..len-1] may be written past the values sampled.
+ *
+ * @return  0 on success, or the error from a refused vector-register save.
+ */
+static int mldsa_riscv64_rej(sword32* a, unsigned int len, const byte* h,
+    unsigned int hLen, unsigned int* cnt)
+{
+#ifdef MLDSA_RISCV_VECTOR
+    int svr_ret = SAVE_VECTOR_REGISTERS2();
+    if (svr_ret != 0)
+        return svr_ret;
+#endif
+    *cnt += mldsa_riscv64_rej_uniform(a, len, h, hLen);
+#ifdef MLDSA_RISCV_VECTOR
+    RESTORE_VECTOR_REGISTERS();
+#endif
+    return 0;
+}
+#endif
+
 /* Generate a random polynomial by rejection.
  *
  * FIPS 204 Section 7.3, Algorithm 30 RejNTTPoly(rho)
@@ -3926,7 +4152,34 @@ static int mldsa_rej_ntt_poly_ex(wc_Shake* shake128, byte* seed, sword32* a,
     byte* h)
 {
     int ret = 0;
+#if defined(MLDSA_RISCV_NTT)
+    /* RISC-V: the sampling in assembly (mldsa_riscv64_rej_uniform). */
+    unsigned int j = 0;
+
 #ifdef WOLFSSL_MLDSA_SMALL
+    /* h holds one block. */
+    ret = wc_Shake128_Reset(shake128);
+    if (ret == 0) {
+        ret = wc_Shake128_Absorb(shake128, seed, MLDSA_GEN_A_SEED_SZ);
+    }
+#else
+    /* Enough blocks to give 256 values with high probability. */
+    ret = mldsa_squeeze128(shake128, seed, MLDSA_GEN_A_SEED_SZ, h,
+        MLDSA_GEN_A_NBLOCKS);
+    if (ret == 0) {
+        ret = mldsa_riscv64_rej(a, MLDSA_N, h, MLDSA_GEN_A_BYTES, &j);
+    }
+#endif
+    /* Keep generating more blocks and sampling until we have enough. */
+    while ((ret == 0) && (j < MLDSA_N)) {
+        /* Squeeze out a block - 168 bytes = 56 values. */
+        ret = wc_Shake128_SqueezeBlocks(shake128, h, 1);
+        if (ret == 0) {
+            ret = mldsa_riscv64_rej(a + j, MLDSA_N - j, h,
+                MLDSA_GEN_A_BLOCK_BYTES, &j);
+        }
+    }
+#elif defined(WOLFSSL_MLDSA_SMALL)
     int j = 0;
 
 #if defined(LITTLE_ENDIAN_ORDER) && (WOLFSSL_MLDSA_ALIGNMENT == 0)
@@ -4713,6 +4966,68 @@ static int wc_mldsa_gen_matrix_avx512(sword32* a, byte* seed, byte k,
 }
 #endif /* WOLFSSL_MLDSA_HAVE_INTEL_AVX512 */
 
+#elif defined(MLDSA_RISCV_BLOCKSXN)
+/* Deterministically generate a matrix of uniform integers mod q.
+ *
+ * The k * l SHAKE-128 streams are made up to MLDSA_RISCV_XN_MAX at a time, in
+ * row-major order (entry e is row e / l, column e % l), and all permuted
+ * together until every polynomial of the batch is full.
+ *
+ * @param  [out]  a     Matrix of uniform integers.
+ * @param  [in]   seed  Bytes to seed XOF generation.
+ * @param  [in]   k     First dimension of matrix.
+ * @param  [in]   l     Second dimension of matrix.
+ * @return  0 on success.
+ */
+static int wc_mldsa_gen_matrix_riscv64(sword32* a, byte* seed, byte k, byte l)
+{
+    unsigned int ctr[MLDSA_RISCV_XN_MAX];
+    unsigned int entries = (unsigned int)k * l;
+    unsigned int e;
+    unsigned int i;
+    unsigned int n;
+    word32 more;
+    WC_DECLARE_VAR(state, word64, MLDSA_RISCV_XN_MAX * 25, NULL);
+
+    WC_ALLOC_VAR_EX(state, word64, MLDSA_RISCV_XN_MAX * 25, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER, return MEMORY_E);
+
+    for (e = 0; e < entries; e += n) {
+        n = entries - e;
+        if (n > MLDSA_RISCV_XN_MAX) {
+            n = MLDSA_RISCV_XN_MAX;
+        }
+        for (i = 0; i < n; i++) {
+            state[i * 25 + 4] = 0x1f0000U + ((word32)((e + i) / l) << 8) +
+                (word32)((e + i) % l);
+            ctr[i] = 0;
+        }
+
+        sha3_128_blocksxn_seed_riscv64(state, seed, n);
+        for (;;) {
+            /* Sample random bytes to fill each polynomial. */
+            more = 0;
+            for (i = 0; i < n; i++) {
+                if (ctr[i] < MLDSA_N) {
+                    ctr[i] += mldsa_riscv64_rej_uniform(
+                        a + (e + i) * MLDSA_N + ctr[i], MLDSA_N - ctr[i],
+                        (byte*)(state + i * 25), WC_SHA3_128_COUNT * 8);
+                    if (ctr[i] < MLDSA_N) {
+                        more |= (word32)1 << i;
+                    }
+                }
+            }
+            if (!more) {
+                break;
+            }
+            /* Squeeze the next block of the streams not yet full. */
+            sha3_blocksxn_mask_riscv64(state, n, more);
+        }
+    }
+
+    WC_FREE_VAR_EX(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return 0;
+}
 #elif defined(MLDSA_ASM_BLOCKSX3)
 #ifndef WOLFSSL_NO_ML_DSA_44
 /* Deterministically generate a matrix (or transpose) of uniform integers mod q.
@@ -5016,7 +5331,7 @@ static int mldsa_expand_a(wc_Shake* shake128, const byte* pub_seed,
 {
     int ret;
 #if (defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM)) || \
-    defined(MLDSA_ASM_BLOCKSX3)
+    defined(MLDSA_ASM_BLOCKSX3) || defined(MLDSA_RISCV_BLOCKSXN)
     byte seed[MLDSA_GEN_A_SEED_SZ];
 #endif
 
@@ -5026,7 +5341,18 @@ static int mldsa_expand_a(wc_Shake* shake128, const byte* pub_seed,
     }
     else
 #endif
-#if defined(MLDSA_ASM_BLOCKSX3)
+#if defined(MLDSA_RISCV_BLOCKSXN)
+    /* Any k x l: always taken. */
+    if (1) {
+        XMEMCPY(seed, pub_seed, MLDSA_PUB_SEED_SZ);
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = wc_mldsa_gen_matrix_riscv64(a, seed, k, l);
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+    else
+#elif defined(MLDSA_ASM_BLOCKSX3)
 #ifndef WOLFSSL_NO_ML_DSA_44
     if ((k == 4) && (l == 4)) {
         XMEMCPY(seed, pub_seed, MLDSA_PUB_SEED_SZ);
@@ -6111,6 +6437,75 @@ static int wc_mldsa_gen_s_avx512(sword32* s1, byte s1Len, sword32* s2,
     return 0;
 }
 #endif /* WOLFSSL_MLDSA_HAVE_INTEL_AVX512 */
+#elif defined(MLDSA_RISCV_BLOCKSXN)
+/* Deterministically generate the vectors s1 and s2 with small coefficients.
+ *
+ * The s1Len + s2Len SHAKE-256 streams (nonce = vector index) are made up to
+ * MLDSA_RISCV_XN_MAX at a time and all permuted together until every
+ * polynomial of the batch is full.
+ *
+ * @param  [out]  s1     First vector of polynomials.
+ * @param  [in]   s1Len  Dimension of first vector.
+ * @param  [out]  s2     Second vector of polynomials.
+ * @param  [in]   s2Len  Dimension of second vector.
+ * @param  [in]   eta    Range specifier of each value.
+ * @param  [in]   seed   64-byte private seed.
+ * @return  0 on success.
+ */
+static int wc_mldsa_gen_s_riscv64(sword32* s1, byte s1Len, sword32* s2,
+    byte s2Len, byte eta, byte* seed)
+{
+    unsigned int ctr[MLDSA_RISCV_XN_MAX];
+    unsigned int entries = (unsigned int)s1Len + s2Len;
+    unsigned int e;
+    unsigned int i;
+    unsigned int n;
+    word32 more;
+    WC_DECLARE_VAR(state, word64, MLDSA_RISCV_XN_MAX * 25, NULL);
+
+    WC_ALLOC_VAR_EX(state, word64, MLDSA_RISCV_XN_MAX * 25, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER, return MEMORY_E);
+
+    for (e = 0; e < entries; e += n) {
+        n = entries - e;
+        if (n > MLDSA_RISCV_XN_MAX) {
+            n = MLDSA_RISCV_XN_MAX;
+        }
+        for (i = 0; i < n; i++) {
+            state[i * 25 + 8] = 0x1f0000U + e + i;
+            ctr[i] = 0;
+        }
+
+        sha3_256_blocksxn_seed_64_riscv64(state, seed, n);
+        for (;;) {
+            /* Extract coefficients to fill each polynomial. */
+            more = 0;
+            for (i = 0; i < n; i++) {
+                if (ctr[i] < MLDSA_N) {
+                    unsigned int v = e + i;
+                    sword32* poly = (v < s1Len) ? (s1 + v * MLDSA_N) :
+                        (s2 + (v - s1Len) * MLDSA_N);
+                    mldsa_extract_coeffs((byte*)(state + i * 25),
+                        MLDSA_GEN_S_BLOCK_BYTES, eta, poly, &ctr[i]);
+                    if (ctr[i] < MLDSA_N) {
+                        more |= (word32)1 << i;
+                    }
+                }
+            }
+            if (!more) {
+                break;
+            }
+            /* Squeeze the next block of the streams not yet full. */
+            sha3_blocksxn_mask_riscv64(state, n, more);
+        }
+    }
+
+    /* state holds secret s-vector material. */
+    ForceZero(state, sizeof(word64) * MLDSA_RISCV_XN_MAX * 25);
+    WC_FREE_VAR_EX(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return 0;
+}
 #elif defined(MLDSA_ASM_BLOCKSX3)
 #ifndef WOLFSSL_NO_ML_DSA_44
 /* Deterministically generate a matrix (or transpose) of uniform integers mod q.
@@ -6515,7 +6910,18 @@ static int mldsa_expand_s(wc_Shake* shake256, byte* priv_seed, byte eta,
     }
     else
 #endif
-#if defined(MLDSA_ASM_BLOCKSX3)
+#if defined(MLDSA_RISCV_BLOCKSXN)
+    /* Any dimensions: always taken. */
+    if (1) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = wc_mldsa_gen_s_riscv64(s1, s1Len, s2, s2Len, eta,
+                priv_seed);
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+    else
+#elif defined(MLDSA_ASM_BLOCKSX3)
     #ifndef WOLFSSL_NO_ML_DSA_44
     if (s1Len == 4) {
         sword32* s[2] = { s1, s2 };
@@ -6964,6 +7370,223 @@ static int wc_mldsa_gen_y_avx512(sword32* y, byte* seed, word16 kappa,
     return 0;
 }
 #endif /* WOLFSSL_MLDSA_HAVE_INTEL_AVX512 */
+#elif defined(MLDSA_RISCV_BLOCKSXN) && \
+      !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
+/* Deterministically generate the mask vector y.
+ *
+ * The l SHAKE-256 streams (nonce = kappa + index) are made up to
+ * MLDSA_RISCV_Y_XN_MAX at a time, MLDSA_MAX_V_BLOCKS blocks each, then each
+ * polynomial is decoded from its stream.
+ *
+ * @param  [out]  y            Vector of polynomials.
+ * @param  [in]   seed         64-byte seed.
+ * @param  [in]   kappa        Base value of the nonce.
+ * @param  [in]   gamma1_bits  Number of bits per value.
+ * @param  [in]   l            Dimension of vector.
+ * @param  [in]   heap         Dynamic memory allocation hint.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails. Only possible when
+ * WOLFSSL_SMALL_STACK is defined.
+ */
+static int wc_mldsa_gen_y_riscv64(sword32* y, byte* seed, word16 kappa,
+    byte gamma1_bits, byte l, void* heap)
+{
+    unsigned int i;
+    unsigned int j;
+    unsigned int n;
+    unsigned int e;
+    WC_DECLARE_VAR(rand, byte, MLDSA_RISCV_Y_XN_MAX * MLDSA_MAX_V, heap);
+    WC_DECLARE_VAR(state, word64, MLDSA_RISCV_Y_XN_MAX * 25, heap);
+
+    (void)heap;
+
+    WC_ALLOC_VAR_EX(rand, byte, MLDSA_RISCV_Y_XN_MAX * MLDSA_MAX_V, heap,
+        DYNAMIC_TYPE_TMP_BUFFER, return MEMORY_E);
+    WC_ALLOC_VAR_EX(state, word64, MLDSA_RISCV_Y_XN_MAX * 25, heap,
+        DYNAMIC_TYPE_TMP_BUFFER,
+        WC_FREE_VAR_EX(rand, heap, DYNAMIC_TYPE_TMP_BUFFER); return MEMORY_E);
+
+    for (e = 0; e < l; e += n) {
+        n = (unsigned int)l - e;
+        if (n > MLDSA_RISCV_Y_XN_MAX) {
+            n = MLDSA_RISCV_Y_XN_MAX;
+        }
+        for (i = 0; i < n; i++) {
+            state[i * 25 + 8] = 0x1f0000U + (word16)(kappa + e + i);
+        }
+
+        sha3_256_blocksxn_seed_64_riscv64(state, seed, n);
+        for (j = 0; ; ) {
+            for (i = 0; i < n; i++) {
+                XMEMCPY(rand + i * MLDSA_MAX_V + j * SHA3_256_BYTES,
+                    state + i * 25, SHA3_256_BYTES);
+            }
+            if (++j == MLDSA_MAX_V_BLOCKS) {
+                break;
+            }
+            sha3_blocksxn_riscv64(state, n);
+        }
+
+        for (i = 0; i < n; i++) {
+        #if defined(MLDSA_ASM_DECODE)
+            /* The caller holds the vector registers for the whole lane. */
+            if (gamma1_bits == MLDSA_GAMMA1_BITS_17) {
+                mldsa_riscv64_decode_gamma1_17(rand + i * MLDSA_MAX_V,
+                    y + (e + i) * MLDSA_N);
+            }
+            else {
+                mldsa_riscv64_decode_gamma1_19(rand + i * MLDSA_MAX_V,
+                    y + (e + i) * MLDSA_N);
+            }
+        #else
+            mldsa_decode_gamma1_c(rand + i * MLDSA_MAX_V, gamma1_bits,
+                y + (e + i) * MLDSA_N);
+        #endif
+        }
+    }
+
+    /* rand/state hold the secret mask y. */
+    ForceZero(rand, MLDSA_RISCV_Y_XN_MAX * MLDSA_MAX_V);
+    ForceZero(state, sizeof(word64) * MLDSA_RISCV_Y_XN_MAX * 25);
+    WC_FREE_VAR_EX(state, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    WC_FREE_VAR_EX(rand, heap, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return 0;
+}
+
+#ifdef MLDSA_RISCV_SIGN_SPEC
+/* Most SHAKE-256 blocks absorbed for the commitment: 64-byte mu, the
+ * largest encoded w1 and at least one byte of padding. */
+#define MLDSA_RISCV_COMMIT_BLOCKS \
+    ((MLDSA_MU_SZ + MLDSA_MAX_W1_ENC_SZ) / (WC_SHA3_256_COUNT * 8) + 1)
+
+/* Whether a sign attempt's commitment hash rides along with the next
+ * attempt's mask: only when the l mask streams leave a lane idle in their
+ * last pass of VLEN / 64 states, and take at most three passes a round. The
+ * hash saves about five single-state permutations an attempt; the mask made
+ * after the last attempt is wasted, and at four passes a round (ML-DSA-87,
+ * VLEN 128) that costs more than the saving at the expected attempt count.
+ *
+ * @param [in]  l  Dimension of vector y.
+ * @return  1 when the speculative mask is worth generating, 0 otherwise.
+ */
+static int mldsa_riscv64_sign_spec(byte l)
+{
+    unsigned int lanes = sha3_riscv64_vlen64();
+
+    return ((l + 1 <= MLDSA_RISCV_Y_XN_MAX) && ((l % lanes) != 0) &&
+            (l <= 3 * lanes));
+}
+
+/* Generate the mask vector y and, in the same batched permutations,
+ * commit = SHAKE256(mu || w1e) truncated to commitSz bytes.
+ *
+ * The commitment state is state l: one message block is absorbed before each
+ * of the mask's MLDSA_MAX_V_BLOCKS rounds; any blocks left are absorbed and
+ * permuted on their own afterwards. The caller holds the vector registers.
+ *
+ * @param  [out]  y            Vector of polynomials.
+ * @param  [in]   seed         64-byte seed.
+ * @param  [in]   kappa        Base value of the nonce.
+ * @param  [in]   gamma1_bits  Number of bits per value.
+ * @param  [in]   l            Dimension of vector.
+ * @param  [in]   mu           64-byte message representative.
+ * @param  [in]   w1e          Encoded w1.
+ * @param  [in]   w1eSz        Size of encoded w1 in bytes.
+ * @param  [out]  commit       Commitment hash.
+ * @param  [in]   commitSz     Size of commitment in bytes.
+ * @param  [in]   heap         Dynamic memory allocation hint.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails. Only possible when
+ * WOLFSSL_SMALL_STACK is defined.
+ */
+static int wc_mldsa_gen_y_commit_riscv64(sword32* y, const byte* seed,
+    word16 kappa, byte gamma1_bits, byte l, const byte* mu, const byte* w1e,
+    word32 w1eSz, byte* commit, word32 commitSz, void* heap)
+{
+    word64 state[MLDSA_RISCV_Y_XN_MAX * 25];
+    word64 msg[MLDSA_RISCV_COMMIT_BLOCKS * WC_SHA3_256_COUNT];
+    word64* cs = state + (unsigned int)l * 25;
+    byte* m8 = (byte*)msg;
+    word32 len = MLDSA_MU_SZ + w1eSz;
+    unsigned int blocks = len / (WC_SHA3_256_COUNT * 8) + 1;
+    unsigned int i;
+    unsigned int j;
+    WC_DECLARE_VAR(rand, byte, MLDSA_RISCV_Y_XN_MAX * MLDSA_MAX_V, heap);
+
+    (void)heap;
+
+    if ((l + 1 > MLDSA_RISCV_Y_XN_MAX) ||
+            (blocks > MLDSA_RISCV_COMMIT_BLOCKS) ||
+            (commitSz > WC_SHA3_256_COUNT * 8)) {
+        return BAD_FUNC_ARG;
+    }
+    WC_ALLOC_VAR_EX(rand, byte, MLDSA_RISCV_Y_XN_MAX * MLDSA_MAX_V, heap,
+        DYNAMIC_TYPE_TMP_BUFFER, return MEMORY_E);
+
+    /* Padded message mu || w1e || 0x1f 0..0 0x80. */
+    XMEMCPY(m8, mu, MLDSA_MU_SZ);
+    XMEMCPY(m8 + MLDSA_MU_SZ, w1e, w1eSz);
+    XMEMSET(m8 + len, 0, blocks * WC_SHA3_256_COUNT * 8 - len);
+    m8[len] ^= 0x1f;
+    m8[blocks * WC_SHA3_256_COUNT * 8 - 1] ^= 0x80;
+
+    /* Mask states: seed || kappa + i, SHAKE-256 padded (one block). */
+    XMEMSET(state, 0, sizeof(word64) * 25 * ((unsigned int)l + 1));
+    for (i = 0; i < l; i++) {
+        XMEMCPY(state + i * 25, seed, 64);
+        state[i * 25 + 8] = 0x1f0000U + (word16)(kappa + i);
+        state[i * 25 + WC_SHA3_256_COUNT - 1] = W64LIT(0x8000000000000000);
+    }
+
+    for (j = 0; j < MLDSA_MAX_V_BLOCKS; j++) {
+        unsigned int n = l;
+        if (j < blocks) {
+            for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                cs[i] ^= msg[j * WC_SHA3_256_COUNT + i];
+            }
+            n++;
+        }
+        sha3_blocksxn_riscv64(state, n);
+        for (i = 0; i < l; i++) {
+            XMEMCPY(rand + i * MLDSA_MAX_V + j * SHA3_256_BYTES,
+                state + i * 25, SHA3_256_BYTES);
+        }
+    }
+    for (; j < blocks; j++) {
+        for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+            cs[i] ^= msg[j * WC_SHA3_256_COUNT + i];
+        }
+        BlockSha3(cs);
+    }
+    XMEMCPY(commit, cs, commitSz);
+
+    for (i = 0; i < l; i++) {
+    #if defined(MLDSA_ASM_DECODE)
+        if (gamma1_bits == MLDSA_GAMMA1_BITS_17) {
+            mldsa_riscv64_decode_gamma1_17(rand + i * MLDSA_MAX_V,
+                y + i * MLDSA_N);
+        }
+        else {
+            mldsa_riscv64_decode_gamma1_19(rand + i * MLDSA_MAX_V,
+                y + i * MLDSA_N);
+        }
+    #else
+        mldsa_decode_gamma1_c(rand + i * MLDSA_MAX_V, gamma1_bits,
+            y + i * MLDSA_N);
+    #endif
+    }
+
+    /* rand/state hold the secret mask y. */
+    ForceZero(rand, MLDSA_RISCV_Y_XN_MAX * MLDSA_MAX_V);
+    ForceZero(state, sizeof(state));
+    /* msg holds mu || w1e: w1 of a rejected attempt is never published. */
+    ForceZero(msg, sizeof(msg));
+    WC_FREE_VAR_EX(rand, heap, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return 0;
+}
+#endif /* MLDSA_RISCV_SIGN_SPEC */
 #elif defined(MLDSA_ASM_BLOCKSX3) && !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
 /* Decode polynomial with range -(GAMMA1-1)..GAMMA1 inside a gen_y lane.
  *
@@ -7353,7 +7976,18 @@ static int mldsa_vec_expand_mask(wc_Shake* shake256, byte* seed,
     }
     else
 #endif
-#if defined(MLDSA_ASM_BLOCKSX3)
+#if defined(MLDSA_RISCV_BLOCKSXN)
+    /* Any dimension: always taken. */
+    if (1) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = wc_mldsa_gen_y_riscv64(y, seed, kappa, gamma1_bits, l,
+                heap);
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+    else
+#elif defined(MLDSA_ASM_BLOCKSX3)
     #ifndef WOLFSSL_NO_ML_DSA_44
     if (l == 4) {
         /* NEON throughout this lane. */
@@ -9479,6 +10113,14 @@ static int mldsa_ntt(sword32* r)
         MLDSA_NTT_NEON(r);
         RESTORE_VECTOR_REGISTERS();
     }
+#elif defined(MLDSA_RISCV_NTT)
+    {
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+        if (svr_ret != 0)
+            return svr_ret;
+        mldsa_riscv64_ntt(r);
+        RESTORE_VECTOR_REGISTERS();
+    }
 #elif defined(MLDSA_ASM_ARM32)
     /* AArch32 transforms in place and leaves the coefficients in their natural
      * order, which is what the C inverse transform expects. It therefore
@@ -9538,6 +10180,14 @@ static int mldsa_ntt_full(sword32* r)
         if (svr_ret != 0)
             return svr_ret;
         MLDSA_NTT_FULL_NEON(r);
+        RESTORE_VECTOR_REGISTERS();
+    }
+#elif defined(MLDSA_RISCV_NTT)
+    {
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+        if (svr_ret != 0)
+            return svr_ret;
+        mldsa_riscv64_ntt(r);
         RESTORE_VECTOR_REGISTERS();
     }
 #elif defined(MLDSA_ASM_ARM32)
@@ -10571,6 +11221,14 @@ static int mldsa_invntt(sword32* r)
         MLDSA_INVNTT_NEON(r);
         RESTORE_VECTOR_REGISTERS();
     }
+#elif defined(MLDSA_RISCV_NTT)
+    {
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+        if (svr_ret != 0)
+            return svr_ret;
+        mldsa_riscv64_invntt(r);
+        RESTORE_VECTOR_REGISTERS();
+    }
 #elif defined(MLDSA_ASM_ARM32)
     /* AArch32 takes and leaves natural order, so serves both entry points. */
     {
@@ -10660,6 +11318,14 @@ static int mldsa_invntt_full(sword32* r)
         if (svr_ret != 0)
             return svr_ret;
         MLDSA_INVNTT_FULL_NEON(r);
+        RESTORE_VECTOR_REGISTERS();
+    }
+#elif defined(MLDSA_RISCV_NTT)
+    {
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+        if (svr_ret != 0)
+            return svr_ret;
+        mldsa_riscv64_invntt(r);
         RESTORE_VECTOR_REGISTERS();
     }
 #elif defined(MLDSA_ASM_ARM32)
@@ -10928,6 +11594,9 @@ static int mldsa_matrix_mul(sword32* r, const sword32* m, const sword32* v,
         {
             int i;
             for (i = 0; i < (int)k; i++) {
+            #ifdef MLDSA_RISCV_NTT
+                mldsa_riscv64_mul_vec(r, m, v, l);
+            #else
                 if (l == 4) {
                     MLDSA_ASM_FN(mldsa_mul_vec_4)(r, m, v);
                 }
@@ -10937,6 +11606,7 @@ static int mldsa_matrix_mul(sword32* r, const sword32* m, const sword32* v,
                 else {
                     MLDSA_ASM_FN(mldsa_mul_vec_7)(r, m, v);
                 }
+            #endif
                 m += (unsigned int)l * MLDSA_N;
                 r += MLDSA_N;
             }
@@ -11086,6 +11756,14 @@ static int mldsa_mul(sword32* r, sword32* a, sword32* b)
         MLDSA_MUL_NEON(r, a, b);
         RESTORE_VECTOR_REGISTERS();
     }
+#elif defined(MLDSA_RISCV_NTT)
+    {
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+        if (svr_ret != 0)
+            return svr_ret;
+        mldsa_riscv64_mul(r, a, b);
+        RESTORE_VECTOR_REGISTERS();
+    }
 #elif defined(MLDSA_ASM_ARM32)
     /* AArch32 has one implementation - no run-time choice to make. */
     {
@@ -11202,6 +11880,21 @@ static int mldsa_vec_mul(sword32* r, sword32* a, sword32* b, byte l)
             int i;
             for (i = 0; i < l; i++) {
                 MLDSA_MUL_NEON(r, a, b);
+                r += MLDSA_N;
+                b += MLDSA_N;
+            }
+        }
+        RESTORE_VECTOR_REGISTERS();
+    }
+#elif defined(MLDSA_RISCV_NTT)
+    {
+        int svr_ret = SAVE_VECTOR_REGISTERS2();
+        if (svr_ret != 0)
+            return svr_ret;
+        {
+            int i;
+            for (i = 0; i < l; i++) {
+                mldsa_riscv64_mul(r, a, b);
                 r += MLDSA_N;
                 b += MLDSA_N;
             }
@@ -12364,6 +13057,7 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
     }
     if (ret == 0) {
         /* Step 7; Alg 22 Step 1: Copy public seed into public key. */
+        MLDSA_TR_CLEAR(key);
         XMEMCPY(key->p, pub_seed, MLDSA_PUB_SEED_SZ);
 
         /* Step 3: Expand public seed into a matrix of polynomials. */
@@ -12423,9 +13117,11 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
             ret = mldsa_vec_encode_t0_t1(t, params->k, t0, t1);
         }
         if (ret == 0) {
-            /* Step 8. Alg 24, Step 1: Hash public key into private key. */
-            ret = mldsa_shake256(&key->shake, key->p, params->pkSz, tr,
-                MLDSA_TR_SZ);
+            /* Step 8. Alg 24, Step 1: Hash public key into private key.
+             * Always the finished public key: a tr cached while it was
+             * being written (a call between non-blocking steps) is stale. */
+            MLDSA_TR_CLEAR(key);
+            ret = mldsa_key_tr(key, tr);
         }
     #ifdef WOLFSSL_CHECK_MEM_ZERO
         wc_MemZero_Check(kBuf, sizeof(kBuf));
@@ -12584,6 +13280,7 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
         byte sseed[MLDSA_GEN_S_SEED_SZ];
 
         /* Step 7; Alg 22 Step 1: Copy public seed into public key. */
+        MLDSA_TR_CLEAR(key);
         XMEMCPY(key->p, pub_seed, MLDSA_PUB_SEED_SZ);
 
         /* Step 4: Expand private seed into vector s1. */
@@ -12707,9 +13404,11 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
     case 4:
     if (ret == 0) {
         byte* tr = pub_seed + MLDSA_PUB_SEED_SZ + MLDSA_K_SZ;
-        /* Step 8. Alg 24, Step 1: Hash public key into private key. */
-        ret = mldsa_shake256(&key->shake, key->p, params->pkSz, tr,
-            MLDSA_TR_SZ);
+        /* Step 8. Alg 24, Step 1: Hash public key into private key.
+         * Always the finished public key: a tr cached while it was being
+         * written (a call between non-blocking steps) is stale. */
+        MLDSA_TR_CLEAR(key);
+        ret = mldsa_key_tr(key, tr);
     }
     if (ret == 0) {
         /* Public key and private key are available. */
@@ -13043,6 +13742,91 @@ static int mldsa_vec_mul_invntt16(sword32* r, const sword16* c,
     }
     return ret;
 }
+#elif defined(MLDSA_RISCV_VECTOR) && \
+    !defined(WC_MLDSA_RISCV_NO_SIGN_NTT16) && \
+    !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) && !defined(WOLFSSL_MLDSA_NO_SIGN)
+/* Sign with c*s1 and c*s2 calculated by a 16-bit NTT modulo 769: the ML-KEM
+ * vector NTT generated for that modulus, 16 coefficients an instruction. See
+ * the x86 version above for why the product modulo 769, centered, is the
+ * product itself. */
+#define WC_MLDSA_SIGN_NTT16
+
+/* Whether to sign with the 16-bit NTT: always, with the vector extension.
+ *
+ * @return  1.
+ */
+static WC_INLINE int mldsa_sign_ntt16(void)
+{
+    return 1;
+}
+
+/* Transform the challenge polynomial to the 16-bit NTT domain.
+ *
+ * @param [out] r      c in the 16-bit NTT domain. May be c.
+ * @param [in]  c      Challenge polynomial.
+ * @param [in]  use16  Unused.
+ * @return  0 on success.
+ */
+static int mldsa_ntt16(sword16* r, const sword32* c, int use16)
+{
+    int ret = SAVE_VECTOR_REGISTERS2();
+
+    (void)use16;
+    if (ret == 0) {
+        mldsa_riscv64_ntt16_pack(r, c);
+        mldsa_riscv64_ntt16_ntt(r);
+        RESTORE_VECTOR_REGISTERS();
+    }
+    return ret;
+}
+
+/* Transform polynomial i of a vector with small coefficients to the 16-bit
+ * NTT domain, its 16-bit form left in the first half of its space.
+ *
+ * @param [in, out] r      Polynomial i of the vector.
+ * @param [in]      i      Unused.
+ * @param [in]      n      Unused.
+ * @param [in]      use16  Unused.
+ * @return  0 on success.
+ */
+static int mldsa_vec_ntt16(sword32* r, byte i, byte n, int use16)
+{
+    (void)i;
+    (void)n;
+    return mldsa_ntt16((sword16*)r, r, use16);
+}
+
+/* Multiply in the 16-bit NTT domain and transform back: r[i] = c * s[i].
+ *
+ * The 16-bit product is formed in the second half of polynomial i of r, then
+ * centered and widened into the whole of it.
+ *
+ * @param [out] r      Vector of products, centered, with 32-bit coefficients.
+ * @param [in]  c      Challenge polynomial in the 16-bit NTT domain.
+ * @param [in]  s      Vector in the 16-bit NTT domain (first halves).
+ * @param [in]  i      Index of the product wanted.
+ * @param [in]  n      Unused.
+ * @param [in]  use16  Unused.
+ * @return  0 on success.
+ */
+static int mldsa_vec_mul_invntt16(sword32* r, const sword16* c,
+    const sword32* s, byte i, byte n, int use16)
+{
+    int ret = SAVE_VECTOR_REGISTERS2();
+
+    (void)n;
+    (void)use16;
+    if (ret == 0) {
+        sword32* ri = r + i * MLDSA_N;
+        sword16* p = (sword16*)ri + MLDSA_N;
+
+        mldsa_riscv64_ntt16_basemul(p, c, (const sword16*)(s + i * MLDSA_N));
+        mldsa_riscv64_ntt16_invntt(p);
+        mldsa_riscv64_ntt16_widen(ri, p);
+        RESTORE_VECTOR_REGISTERS();
+    }
+    return ret;
+}
 #endif
 
 #ifndef MLDSA_SIGN_SMALL_MOD
@@ -13258,6 +14042,12 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
 #ifdef WC_MLDSA_FAULT_HARDEN
    sword32* y_check;
 #endif
+#ifdef MLDSA_RISCV_SIGN_SPEC
+    /* The next attempt's mask, made with this attempt's commitment. */
+    sword32* yNext = NULL;
+    int spec = 0;
+    int haveNext = 0;
+#endif
 
     /* priv_rand_seed will hold the secret signing seed (rho'') derived below;
      * baseline-zero and register it up front (single-exit function) so any
@@ -13340,6 +14130,17 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
         /* A - last, as the final wipe leaves it out. */
         allocSz += params->aSz;
 #endif
+#ifdef MLDSA_RISCV_SIGN_SPEC
+        /* The fused path makes both the mask and the commitment hash in
+         * software: only when neither would go to a device. */
+        spec = mldsa_riscv64_sign_spec(params->l) &&
+            MLDSA_XOF_SW_ONLY(&key->shake) &&
+            MLDSA_SHAKE_SW_ONLY(&key->shake);
+        if (spec) {
+            /* Next y-l, at the end. */
+            allocSz += (unsigned int)params->s1Sz;
+        }
+#endif
         y = (sword32*)XMALLOC(allocSz, key->heap, DYNAMIC_TYPE_MLDSA);
         if (y == NULL) {
             ret = MEMORY_E;
@@ -13369,6 +14170,11 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
 #endif
 #ifndef WC_MLDSA_CACHE_MATRIX_A
             a   = t0  + params->s2Sz / sizeof(*s2);
+#endif
+#ifdef MLDSA_RISCV_SIGN_SPEC
+            if (spec) {
+                yNext = (sword32*)((byte*)y + allocSz - params->s1Sz);
+            }
 #endif
         }
     }
@@ -13419,8 +14225,18 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
             byte* commit = sig;
 
             /* Step 12: Compute vector y from private random seed and kappa. */
-            ret = mldsa_vec_expand_mask(&key->shake, priv_rand_seed, kappa,
-                params->gamma1_bits, y, params->l, key->heap);
+        #ifdef MLDSA_RISCV_SIGN_SPEC
+            if (haveNext) {
+                /* Made by the previous attempt with its commitment. */
+                XMEMCPY(y, yNext, params->s1Sz);
+                haveNext = 0;
+            }
+            else
+        #endif
+            {
+                ret = mldsa_vec_expand_mask(&key->shake, priv_rand_seed, kappa,
+                    params->gamma1_bits, y, params->l, key->heap);
+            }
             if (ret != 0) {
                 break;
             }
@@ -13483,6 +14299,23 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                         ret = mldsa_vec_encode_w1(w1, params->k,
                             params->gamma2, w1e);
                     }
+                #ifdef MLDSA_RISCV_SIGN_SPEC
+                    if ((ret == 0) && spec) {
+                        /* Step 15, Step 32: as below, with the next
+                         * attempt's y (Step 12) generated alongside. */
+                        ret = SAVE_VECTOR_REGISTERS2();
+                        if (ret == 0) {
+                            ret = wc_mldsa_gen_y_commit_riscv64(yNext,
+                                priv_rand_seed, (word16)(kappa + params->l),
+                                params->gamma1_bits, params->l, mu, w1e,
+                                params->w1EncSz, commit, params->lambda / 4,
+                                key->heap);
+                            RESTORE_VECTOR_REGISTERS();
+                        }
+                        haveNext = (ret == 0);
+                    }
+                    else
+                #endif
                     if (ret == 0) {
                         /* Step 15: Hash mu and encoded w1.
                          * Step 32: Hash is stored in signature. */
@@ -13680,6 +14513,13 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
          * expanded from the public seed - it need not be zeroized. The
          * preceding vectors (y, w0, s1, s2, t0, ...) are secret dependent. */
         zeroSz -= (word32)params->aSz;
+#endif
+#ifdef MLDSA_RISCV_SIGN_SPEC
+        if (yNext != NULL) {
+            /* The unused next mask follows A. */
+            zeroSz -= (word32)params->s1Sz;
+            ForceZero(yNext, params->s1Sz);
+        }
 #endif
         ForceZero(y, zeroSz);
     }
@@ -16468,8 +17308,7 @@ static int mldsa_verify_ctx_msg(wc_MlDsaKey* key, const byte* ctx,
     {
         if (ret == 0) {
             /* Step 6: Hash public key. */
-            ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, tr,
-                MLDSA_TR_SZ);
+            ret = mldsa_key_tr(key, tr);
         }
         if (ret == 0) {
             /* Step 6. Calculate mu. */
@@ -16483,8 +17322,7 @@ static int mldsa_verify_ctx_msg(wc_MlDsaKey* key, const byte* ctx,
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
         /* Resumed on the stored mu: the message must still hash to it. */
-        ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, muChk,
-            MLDSA_TR_SZ);
+        ret = mldsa_key_tr(key, muChk);
         if (ret == 0) {
             ret = mldsa_hash256_ctx_msg(&key->shake, muChk, MLDSA_TR_SZ, 0,
                 ctx, (byte)ctxLen, msg, msgLen, muChk, MLDSA_MU_SZ);
@@ -16543,8 +17381,7 @@ static int mldsa_verify_msg(wc_MlDsaKey* key, const byte* msg,
     {
         if (ret == 0) {
             /* Step 6: Hash public key. */
-            ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, tr,
-                MLDSA_TR_SZ);
+            ret = mldsa_key_tr(key, tr);
         }
         if (ret == 0) {
             /* Step 6. Calculate mu. */
@@ -16558,8 +17395,7 @@ static int mldsa_verify_msg(wc_MlDsaKey* key, const byte* msg,
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
         /* Resumed on the stored mu: the message must still hash to it. */
-        ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, muChk,
-            MLDSA_TR_SZ);
+        ret = mldsa_key_tr(key, muChk);
         if (ret == 0) {
             ret = mldsa_hash256(&key->shake, muChk, MLDSA_TR_SZ, msg, msgLen,
                 muChk, MLDSA_MU_SZ);
@@ -16640,8 +17476,7 @@ static int mldsa_verify_ctx_hash(wc_MlDsaKey* key, const byte* ctx,
     {
         if (ret == 0) {
             /* Step 6: Hash public key. */
-            ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, tr,
-                MLDSA_TR_SZ);
+            ret = mldsa_key_tr(key, tr);
         }
         if (ret == 0) {
             /* Step 6. Calculate mu. */
@@ -16656,8 +17491,7 @@ static int mldsa_verify_ctx_hash(wc_MlDsaKey* key, const byte* ctx,
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
         /* Resumed on the stored mu: the message must still hash to it. */
-        ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, muChk,
-            MLDSA_TR_SZ);
+        ret = mldsa_key_tr(key, muChk);
         if (ret == 0) {
             ret = mldsa_hash256_ctx_msg(&key->shake, muChk, MLDSA_TR_SZ, 1,
                 ctx, (byte)ctxLen, oidMsgHash, oidMsgHashLen, muChk,
@@ -17062,6 +17896,7 @@ static int mldsa_make_pub_key(wc_MlDsaKey* key)
         const byte* t0p = s2p + params->s2EncSz;
         byte* t1 = key->p + MLDSA_PUB_SEED_SZ;
 
+        MLDSA_TR_CLEAR(key);
         XMEMCPY(key->p, rho, MLDSA_PUB_SEED_SZ);
 #ifdef WC_MLDSA_CACHE_PUB_VECTORS
         /* Clear cached NTT(t1) since key->p is being rewritten,
@@ -17147,6 +17982,7 @@ static int mldsa_make_pub_key(wc_MlDsaKey* key)
         else {
             /* Don't leave a partial or mismatched public key behind. */
             XMEMSET(key->p, 0, params->pkSz);
+            MLDSA_TR_CLEAR(key);
         }
     }
 
@@ -17285,6 +18121,7 @@ static int mldsa_make_pub_key_dev(wc_MlDsaKey* key)
             {
                 XMEMSET(key->p, 0, key->params->pkSz);
             }
+            MLDSA_TR_CLEAR(key);
         #ifdef WOLF_PRIVATE_KEY_ID
             if (levelTaken) {
                 (void)wc_MlDsaKey_SetParams(key, params->level);
@@ -18254,8 +19091,7 @@ int wc_MlDsaKey_GenMu(wc_MlDsaKey* key, const byte* ctx, byte ctxLen,
     #endif
         {
             /* tr <- H(pk, 64) */
-            ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, trBuf,
-                MLDSA_TR_SZ);
+            ret = mldsa_key_tr(key, trBuf);
         }
         if (ret == 0) {
             ret = mldsa_hash256_ctx_msg(&key->shake, tr, MLDSA_TR_SZ, 0, ctx,
@@ -18556,6 +19392,8 @@ int wc_MlDsaKey_SetParams(wc_MlDsaKey* key, byte level)
 #endif
         /* Get the parameters for level into key. */
         ret = mldsa_get_params(level, &key->params);
+        /* tr hashes the public key of the old parameters, if any. */
+        MLDSA_TR_CLEAR(key);
     }
     if (ret == 0) {
         /* Clear any cached items. */
@@ -19335,6 +20173,7 @@ int wc_MlDsaKey_ImportPubRaw(wc_MlDsaKey* key, const byte* in, word32 inLen)
     if (ret == 0) {
         /* A failed rebuild below must not leave the old key usable. */
         key->pubKeySet = 0;
+        MLDSA_TR_CLEAR(key);
     #ifdef WC_MLDSA_CACHE_PUB_VECTORS
         key->pubVecSet = 0;
     #endif
