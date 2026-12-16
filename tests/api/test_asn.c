@@ -8289,6 +8289,14 @@ int test_ParseCert_nc_malformed_base(void)
         NC_CASE(NC_EXCLUDE, NC_RFC822, "a@b@example.com", 0),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "user@example.com:25", 0),
         NC_CASE(NC_EXCLUDE, NC_RFC822, "example.com:443", 0),
+        /* The domain of a mailbox may be an address-literal. */
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@[192.0.2.1]", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@[IPv6:2001:db8::1]", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "\"a@b\"@[192.0.2.1]", 1),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@[]", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@[192.0.2.1", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "user@192.0.2.1]", 0),
+        NC_CASE(NC_EXCLUDE, NC_RFC822, "[192.0.2.1]", 0),
         /* directoryName: the content must be a Name, which is a SEQUENCE. */
         NC_CASE(NC_EXCLUDE, NC_DIR, "\x04\x00", 0),
     };
@@ -8327,6 +8335,29 @@ int test_ParseCert_nc_malformed_base(void)
             fprintf(stderr, "dNSName base octet 0x%02x failed\n", c);
         }
     }
+
+    /* Every octet inside the address-literal of a mailbox base: only
+     * printable US-ASCII other than '[', backslash and ']' is allowed. A
+     * mailbox is split at its last '@', so an '@' there is not. */
+    for (c = 0; (c < 256) && EXPECT_SUCCESS(); c++) {
+        byte base[7];
+        int ok = (((c >= 33) && (c <= 90)) || ((c >= 94) && (c <= 126))) &&
+            (c != '@');
+
+        XMEMCPY(base, "u@[a b]", sizeof(base));
+        base[4] = (byte)c;
+        ExpectIntEQ(nc_malformed_base_parse(NC_EXCLUDE, NC_RFC822, base,
+            (word32)sizeof(base)), ok ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E));
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "address-literal octet 0x%02x failed\n", c);
+        }
+    }
+
+    /* Such a base is compared with a mailbox as a whole. */
+    ExpectIntEQ(wolfssl_local_MatchBaseName(ASN_RFC822_TYPE,
+        "user@[192.0.2.1]", 16, "user@[192.0.2.1]", 16), 1);
+    ExpectIntEQ(wolfssl_local_MatchBaseName(ASN_RFC822_TYPE,
+        "user@[192.0.2.2]", 16, "user@[192.0.2.1]", 16), 0);
 #undef NC_CASE
 #undef NC_DIR
 #undef NC_IP

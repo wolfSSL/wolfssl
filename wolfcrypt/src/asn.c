@@ -20360,6 +20360,27 @@ WC_MAYBE_UNUSED static int NameConstraintHostOk(const byte* host,
     return 1;
 }
 
+/* Return 1 if the domain of a mailbox name-constraint is an address-literal
+ * (RFC 2821 4.1.2 and 4.1.3): "[", one or more dcontent characters, then
+ * "]". dcontent is printable US-ASCII other than "[", "\" and "]". */
+WC_MAYBE_UNUSED static int NameConstraintAddressLiteralOk(const byte* host,
+    word32 hostSz)
+{
+    word32 i;
+
+    if ((hostSz < 3) || (host[0] != '[') || (host[hostSz - 1] != ']')) {
+        return 0;
+    }
+    for (i = 1; i < hostSz - 1; i++) {
+        byte c = host[i];
+        if (!(((c >= 33) && (c <= 90)) || ((c >= 94) && (c <= 126)))) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 /* Return 1 if the base of a GeneralSubtree has the form RFC 5280 4.2.1.10
  * gives for its GeneralName type, and 0 otherwise.
  *
@@ -20371,7 +20392,8 @@ WC_MAYBE_UNUSED static int NameConstraintHostOk(const byte* host,
  * iPAddress:  an IPv4 or IPv6 address followed by a mask, 8 or 32 octets.
  * dNSName:    a host or domain name, which may be empty.
  * URI:        a host or a domain name starting with '.'.
- * rfc822Name: a mailbox, a host or a domain name starting with '.'.
+ * rfc822Name: a mailbox, a host or a domain name starting with '.'. The
+ *             domain of a mailbox may also be an address-literal.
  * Other types are checked when they are matched. */
 WC_MAYBE_UNUSED static int NameConstraintBaseOk(byte type, const byte* base,
     word32 baseSz)
@@ -20397,10 +20419,15 @@ WC_MAYBE_UNUSED static int NameConstraintBaseOk(byte type, const byte* base,
                 return (baseSz > 0) && NameConstraintHostOk(base, baseSz);
             }
             /* A mailbox needs a local-part and a host-part not starting with
-             * '.'. i is one past the '@'. */
+             * '.'. i is one past the '@'. The matching code compares a
+             * mailbox base with a name as a whole, so its host-part may also
+             * be an address-literal (RFC 2821 4.1.2). One holding an '@'
+             * fails, as its last '@' is taken as the end of the local-part,
+             * the same split the matching code makes for a name. */
             return (i > 1) && (i < baseSz) && (base[i] != '.') &&
                 Rfc822LocalPartOk((const char*)base, (int)(i - 1)) &&
-                NameConstraintHostOk(base + i, baseSz - i);
+                (NameConstraintHostOk(base + i, baseSz - i) ||
+                 NameConstraintAddressLiteralOk(base + i, baseSz - i));
         default:
             return 1;
     }
