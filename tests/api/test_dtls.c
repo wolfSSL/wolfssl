@@ -3284,6 +3284,218 @@ int test_dtls_replay(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+/* Append a record that is ignored to the last pending datagram. */
+static int test_dtls_add_ignored_record(struct test_memio_ctx* test_ctx,
+        int client, int trailer)
+{
+    EXPECT_DECLS;
+    char buf[4096];
+    int len = (int)sizeof(buf) / 2;
+    int trailerLen = 0;
+    int pos = (client ? test_ctx->c_msg_count : test_ctx->s_msg_count) - 1;
+
+    ExpectIntEQ(test_memio_copy_message(test_ctx, client, buf, &len, pos), 0);
+    ExpectIntGT(len, 10);
+    if (EXPECT_SUCCESS()) {
+        switch (trailer) {
+            case 0: /* truncated copy */
+                trailerLen = len - 10;
+                XMEMCPY(buf + len, buf, (size_t)trailerLen);
+                break;
+            case 1: /* replayed copy */
+                trailerLen = len;
+                XMEMCPY(buf + len, buf, (size_t)trailerLen);
+                break;
+            case 2: /* shorter than a record header */
+                trailerLen = 1;
+                XMEMSET(buf + len, 0xff, (size_t)trailerLen);
+                break;
+            case 3: /* invalid record header */
+                trailerLen = DTLS_RECORD_HEADER_SZ + 3;
+                XMEMSET(buf + len, 0xff, (size_t)trailerLen);
+                break;
+            default: /* Finished with a fragment longer than the message */
+                trailerLen = len;
+                XMEMCPY(buf + len, buf, (size_t)trailerLen);
+                buf[len + DTLS_RECORD_HEADER_SZ] = finished;
+                XMEMSET(buf + len + DTLS_RECORD_HEADER_SZ + ENUM_LEN, 0,
+                        OPAQUE24_LEN);
+                break;
+        }
+    }
+    ExpectIntEQ(test_memio_drop_message(test_ctx, client, pos), 0);
+    ExpectIntEQ(test_memio_inject_message(test_ctx, client, buf,
+            len + trailerLen), 0);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A dropped record must not hide the records before it in the same datagram
+ * (RFC 6347 4.1.1 and 4.1.2.7). */
+int test_dtls_dropped_record_after_valid(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+    size_t i;
+    int trailer;
+    struct {
+        method_provider client_meth;
+        method_provider server_meth;
+    } params[] = {
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DTLS13)
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method },
+#endif
+#if !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS)
+        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method },
+#endif
+    };
+
+    for (i = 0; i < XELEM_CNT(params) && !EXPECT_FAIL(); i++) {
+        for (trailer = 0; trailer < 4 && !EXPECT_FAIL(); trailer++) {
+            WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+            WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+            struct test_memio_ctx test_ctx;
+
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                    &ssl_s, params[i].client_meth, params[i].server_meth), 0);
+
+            /* ClientHello */
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+            /* Cookie request */
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+
+            /* The client must answer the cookie request */
+            ExpectIntEQ(test_dtls_add_ignored_record(&test_ctx, 1, trailer),
+                    TEST_SUCCESS);
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(test_ctx.c_len, 0);
+            ExpectIntGT(test_ctx.s_len, 0);
+
+            /* The server must answer the ClientHello with the cookie */
+            ExpectIntEQ(test_dtls_add_ignored_record(&test_ctx, 0, trailer),
+                    TEST_SUCCESS);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+            ExpectIntEQ(test_ctx.s_len, 0);
+            ExpectIntGT(test_ctx.c_len, 0);
+
+#ifndef WOLFSSL_DTLS_RECORDS_CAN_SPAN_DATAGRAMS
+            /* Otherwise a partial record is joined with the next datagram */
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+#endif
+
+            wolfSSL_free(ssl_c);
+            wolfSSL_CTX_free(ctx_c);
+            wolfSSL_free(ssl_s);
+            wolfSSL_CTX_free(ctx_s);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A stateless server drops a bad handshake message that follows a ClientHello
+ * and still asks for a cookie. */
+int test_dtls_stateless_bad_hs_after_ch(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+    size_t i;
+    struct {
+        method_provider client_meth;
+        method_provider server_meth;
+    } params[] = {
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DTLS13)
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method },
+#endif
+#if !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS)
+        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method },
+#endif
+    };
+
+    for (i = 0; i < XELEM_CNT(params) && !EXPECT_FAIL(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                params[i].client_meth, params[i].server_meth), 0);
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_dtls_add_ignored_record(&test_ctx, 0, 4),
+                TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+        ExpectIntEQ(test_ctx.s_len, 0);
+        ExpectIntGT(test_ctx.c_len, 0);
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A replayed record must not hide the records before it in the same
+ * datagram. */
+int test_dtls13_replayed_record_after_valid(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(WOLFSSL_DTLS13)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+
+    /* Run until the client has sent its Finished */
+    for (i = 0; i < 10 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        if (EXPECT_SUCCESS() &&
+                ssl_c->options.connectState == WAIT_FINISHED_ACK)
+            break;
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    }
+    ExpectIntLT(i, 10);
+
+    /* The replay window rejects the copy of the Finished */
+    ExpectIntEQ(test_dtls_add_ignored_record(&test_ctx, 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.s_len, 0);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
 
 int test_dtls_timeout(void)
 {
