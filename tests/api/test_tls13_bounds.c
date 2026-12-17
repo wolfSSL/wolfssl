@@ -741,13 +741,18 @@ static int test_tls13b_cert_ext_split_round(int extBytes)
     ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
 
-    /* No record may carry more than maxFrag bytes of plaintext. */
+    /* No encrypted record may carry more than maxFrag bytes of plaintext.
+     * The plaintext ServerHello is not checked: a large key share (ML-KEM-1024)
+     * can exceed this small maxFrag on its own. */
     while (EXPECT_SUCCESS() && off < test_ctx.c_len) {
         ExpectIntLE(off + TLS13B_REC_HDR_SZ, test_ctx.c_len);
         if (EXPECT_SUCCESS()) {
             recSz = ((int)test_ctx.c_buff[off + 3] << 8) |
                     (int)test_ctx.c_buff[off + 4];
-            ExpectIntLE(recSz, maxFrag + OPAQUE8_LEN + WC_MAX_DIGEST_SIZE);
+            if (test_ctx.c_buff[off] == application_data) {
+                ExpectIntLE(recSz,
+                    maxFrag + OPAQUE8_LEN + WC_MAX_DIGEST_SIZE);
+            }
             off += TLS13B_REC_HDR_SZ + recSz;
         }
     }
