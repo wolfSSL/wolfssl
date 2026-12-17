@@ -2862,9 +2862,11 @@ int wolfSSL_BIO_flush(WOLFSSL_BIO* bio)
 
         if (b->ptr.ssl != NULL) {
             int rc = wolfSSL_shutdown(b->ptr.ssl);
-            if (rc == WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE)) {
-                /* In this case, call again to give us a chance to read the
-                 * close notify alert from the other end. */
+            /* A second wolfSSL_shutdown() reads the peer's close notify but
+             * discards unread application data, so skip it while any is left.
+             * A later call discards that data, as wolfSSL_shutdown() does. */
+            if (rc == WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE) &&
+                    wolfSSL_pending(b->ptr.ssl) == 0) {
                 wolfSSL_shutdown(b->ptr.ssl);
             }
         }
