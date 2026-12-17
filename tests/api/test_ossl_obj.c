@@ -31,6 +31,7 @@
 #include <wolfssl/openssl/objects.h>
 #include <wolfssl/openssl/evp.h>
 #include <wolfssl/openssl/pkcs12.h>
+#include <wolfssl/openssl/x509v3.h>
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_obj.h>
 
@@ -246,6 +247,30 @@ int test_wolfSSL_OBJ_cmp(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && !defined(NO_SHA256)
+    /* id-kp-cmcRA: 1.3.6.1.5.5.7.3.28 */
+    static const unsigned char cmcRA[] = {
+        0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x1c
+    };
+    /* 1.3.6.1.4.1.32473.6.8.43.6.1.5.5.7.3.28: its last ten arcs are the
+     * bytes of cmcRA. */
+    static const unsigned char embedded[] = {
+        0x06, 0x12, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xfd, 0x59,
+        0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x1c
+    };
+#if defined(OPENSSL_ALL) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
+    static const char* usages[] = {
+        "1.3.6.1.5.5.7.3.2",                        /* clientAuth */
+        "1.3.6.1.5.5.7.3.28",                       /* id-kp-cmcRA */
+        "1.3.6.1.4.1.32473.6.8.43.6.1.5.5.7.3.28"   /* embedded */
+    };
+    X509* x509 = NULL;
+    WOLFSSL_STACK* sk = NULL;
+    WOLFSSL_STACK* eku = NULL;
+    ASN1_OBJECT* usage = NULL;
+    int i;
+#endif
+    const unsigned char* p;
     ASN1_OBJECT *obj = NULL;
     ASN1_OBJECT *obj2 = NULL;
 
@@ -260,7 +285,53 @@ int test_wolfSSL_OBJ_cmp(void)
     ExpectIntEQ(OBJ_cmp(obj2, obj2), 0);
 
     ASN1_OBJECT_free(obj);
+    obj = NULL;
     ASN1_OBJECT_free(obj2);
+    obj2 = NULL;
+
+    /* An extended key usage that contains the bytes of another OID is not
+     * that OID. */
+    p = cmcRA;
+    ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(cmcRA)));
+    p = embedded;
+    ExpectNotNull(obj2 = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(embedded)));
+    if (obj2 != NULL) {
+        obj2->type = EXT_KEY_USAGE_OID;
+    }
+    ExpectIntEQ(OBJ_cmp(obj, obj2), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(OBJ_cmp(obj2, obj), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ASN1_OBJECT_free(obj2);
+    obj2 = NULL;
+
+#if defined(OPENSSL_ALL) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
+    /* Look for id-kp-cmcRA in a certificate's extended key usages the way
+     * libest does: only the real one matches. */
+    ExpectNotNull(x509 = X509_new());
+    ExpectNotNull(sk = wolfSSL_sk_new_asn1_obj());
+    for (i = 0; EXPECT_SUCCESS() && (i < (int)XELEM_CNT(usages)); i++) {
+        ExpectNotNull(usage = OBJ_txt2obj(usages[i], 1));
+        ExpectIntEQ(wolfSSL_sk_ASN1_OBJECT_push(sk, usage), i + 1);
+        if (EXPECT_FAIL()) {
+            ASN1_OBJECT_free(usage);
+        }
+        usage = NULL;
+    }
+    ExpectIntEQ(X509_add1_ext_i2d(x509, NID_ext_key_usage, sk, 0,
+        X509V3_ADD_DEFAULT), WOLFSSL_SUCCESS);
+    ExpectNotNull(eku = (WOLFSSL_STACK*)X509_get_ext_d2i(x509,
+        NID_ext_key_usage, NULL, NULL));
+    ExpectIntEQ(sk_ASN1_OBJECT_num(eku), (int)XELEM_CNT(usages));
+    for (i = 0; EXPECT_SUCCESS() && (i < sk_ASN1_OBJECT_num(eku)); i++) {
+        ExpectIntEQ(OBJ_cmp((ASN1_OBJECT*)sk_ASN1_OBJECT_value(eku, i),
+            obj) == 0, i == 1);
+    }
+    sk_ASN1_OBJECT_pop_free(eku, NULL);
+    sk_ASN1_OBJECT_pop_free(sk, NULL);
+    X509_free(x509);
+#endif
+
+    ASN1_OBJECT_free(obj);
 #endif
     return EXPECT_RESULT();
 }
