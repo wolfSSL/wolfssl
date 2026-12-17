@@ -616,7 +616,8 @@ static int X509StoreCheckCtxCrls(WOLFSSL_X509_STORE_CTX* ctx, Signer* issuer,
 
 /* Get the verification callback that applies to this context, or NULL when
  * none is installed. A callback set with wolfSSL_X509_STORE_CTX_set_verify_cb
- * takes precedence over one set on the store, matching OpenSSL.
+ * takes precedence over one set on the store or its CertManager, matching
+ * OpenSSL.
  *
  * The context callback is settable in every OPENSSL_EXTRA build, so the
  * pathLen and INVALID_CA overrides driven from here are now reachable there
@@ -627,21 +628,16 @@ static WOLFSSL_X509_STORE_CTX_verify_cb X509StoreGetVerifyCb(
     if (ctx == NULL)
         return NULL;
 
-#if defined(SESSION_CERTS) && defined(KEEP_PEER_CERT)
-    /* An internal callback, as of SSL_get0_verified_chain, comes first. */
-    if (ctx->verify_cb == VerifiedChainCb)
+    if (ctx->verify_cb != NULL)
         return ctx->verify_cb;
-#endif
 
 #ifndef NO_WOLFSSL_CM_VERIFY
-    /* A CertManager callback, as of an SSL_CTX's store, is used instead. */
+    /* A CertManager callback, as of an SSL_CTX's store, is used instead of
+     * the store's. */
     if (ctx->store != NULL && ctx->store->cm != NULL &&
             ctx->store->cm->verifyCallback != NULL)
         return ctx->store->cm->verifyCallback;
 #endif
-
-    if (ctx->verify_cb != NULL)
-        return ctx->verify_cb;
 
 #if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
     if (ctx->store != NULL)
@@ -1184,12 +1180,21 @@ static int X509StoreCheckChainKeys(WOLFSSL_X509_STORE_CTX* ctx,
         }
         ret = CheckCAKeySize(ctx->store->cm, (word32)x509->pubKeyOID,
             x509->pubKey.buffer, x509->pubKey.length);
-        if (ret == WC_NO_ERR_TRACE(MEMORY_E)) {
-            return X509StoreFatal(ctx, ret);
-        }
-        if (ret != 0 && !X509StoreReport(ctx, verifyCb, x509,
-                WOLFSSL_X509_V_ERR_CA_KEY_TOO_SMALL, i)) {
-            return WOLFSSL_FAILURE;
+        switch (ret) {
+            case 0:
+                break;
+            case WC_NO_ERR_TRACE(RSA_KEY_SIZE_E):
+            case WC_NO_ERR_TRACE(ECC_KEY_SIZE_E):
+            case WC_NO_ERR_TRACE(FALCON_KEY_SIZE_E):
+            case WC_NO_ERR_TRACE(MLDSA_KEY_SIZE_E):
+                if (!X509StoreReport(ctx, verifyCb, x509,
+                        WOLFSSL_X509_V_ERR_CA_KEY_TOO_SMALL, i)) {
+                    return WOLFSSL_FAILURE;
+                }
+                break;
+            default:
+                /* The size could not be found: not a key too small. */
+                return X509StoreFatal(ctx, ret);
         }
     }
     return WOLFSSL_SUCCESS;
@@ -2914,6 +2919,26 @@ WOLFSSL_LOCAL int X509StorePushCertsToCM(WOLFSSL_X509_STORE* store)
     return WOLFSSL_SUCCESS;
 }
 
+/* Put a cert on a stack of the store, with a reference, and on the stack of
+ * the order certs were added in: OpenSSL picks among certs of a name in that
+ * order. The cert is on both stacks or on neither. */
+static int X509StoreStackAdd(WOLFSSL_X509_STORE* store,
+        WOLF_STACK_OF(WOLFSSL_X509)* sk, WOLFSSL_X509* x509)
+{
+    if (wolfSSL_X509_up_ref(x509) != WOLFSSL_SUCCESS)
+        return WOLFSSL_FATAL_ERROR;
+    if (wolfSSL_sk_X509_push(sk, x509) <= 0) {
+        wolfSSL_X509_free(x509);
+        return WOLFSSL_FATAL_ERROR;
+    }
+    if (wolfSSL_sk_X509_push(store->added, x509) <= 0) {
+        (void)wolfSSL_sk_X509_pop(sk);
+        wolfSSL_X509_free(x509);
+        return WOLFSSL_FATAL_ERROR;
+    }
+    return WOLFSSL_SUCCESS;
+}
+
 int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
 {
     int result = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
@@ -2937,42 +2962,12 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
             /* As OpenSSL, adding a cert already there is a no-op */
             if (result == WOLFSSL_SUCCESS && store->trusted != NULL &&
                     !X509StoreCertIsTrusted(store, x509, NULL)) {
-                result = wolfSSL_X509_up_ref(x509);
-                if (result == WOLFSSL_SUCCESS) {
-                    result = wolfSSL_sk_X509_push(store->trusted, x509);
-                    if (result > 0) {
-                        /* OpenSSL picks among certs of a name in the order
-                         * they were added. */
-                        if (wolfSSL_sk_X509_push(store->added, x509) > 0)
-                            result = WOLFSSL_SUCCESS;
-                        else
-                            result = WOLFSSL_FATAL_ERROR;
-                    }
-                    else {
-                        result = WOLFSSL_FATAL_ERROR;
-                        wolfSSL_X509_free(x509);
-                        x509 = NULL;
-                    }
-                }
+                result = X509StoreStackAdd(store, store->trusted, x509);
             }
         }
         else {
             if (store->certs != NULL) {
-                result = wolfSSL_X509_up_ref(x509);
-                if (result == WOLFSSL_SUCCESS) {
-                    result = wolfSSL_sk_X509_push(store->certs, x509);
-                    if (result > 0) {
-                        if (wolfSSL_sk_X509_push(store->added, x509) > 0)
-                            result = WOLFSSL_SUCCESS;
-                        else
-                            result = WOLFSSL_FATAL_ERROR;
-                    }
-                    else {
-                        result = WOLFSSL_FATAL_ERROR;
-                        wolfSSL_X509_free(x509);
-                        x509 = NULL;
-                    }
-                }
+                result = X509StoreStackAdd(store, store->certs, x509);
             }
             else {
                 /* If store->certs is NULL, this is an X509_STORE managed by an

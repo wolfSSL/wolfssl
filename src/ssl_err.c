@@ -198,9 +198,24 @@ void wolfSSL_ERR_print_errors_cb (int (*cb)(const char *str, size_t len,
     /* First library number given to the application, as in OpenSSL. */
     #define WOLFSSL_ERR_LIB_FIRST_DYNAMIC   128
 
+    #if !defined(SINGLE_THREADED) && !(defined(WOLFSSL_ATOMIC_OPS) && \
+        defined(WOLFSSL_ATOMIC_INITIALIZER))
+    /* Guards the next library number. */
+    #define WOLFSSL_ERR_LIB_MUTEX
+    static wolfSSL_Mutex errLibMutex
+        WOLFSSL_MUTEX_INITIALIZER_CLAUSE(errLibMutex);
+    #ifndef WOLFSSL_MUTEX_INITIALIZER
+    /* Set by wolfSSL_Init(): the mutex cannot be set up safely on first
+     * use. */
+    static int errLibMutex_valid = 0;
+    #endif
+    #endif
+
     /* Get a new error library number for the application.
      *
      * @return  Library number.
+     * @return  0 when the number could not be locked: without a static mutex
+     *          initializer, before wolfSSL_Init().
      */
     int wolfSSL_ERR_get_next_error_library(void)
     {
@@ -218,20 +233,12 @@ void wolfSSL_ERR_print_errors_cb (int (*cb)(const char *str, size_t len,
         return errLibNext++;
     #else
         static int errLibNext = WOLFSSL_ERR_LIB_FIRST_DYNAMIC;
-        static wolfSSL_Mutex errLibMutex
-            WOLFSSL_MUTEX_INITIALIZER_CLAUSE(errLibMutex);
-        #ifndef WOLFSSL_MUTEX_INITIALIZER
-        static int errLibMutexInit = 0;
-        #endif
         int lib = 0;
 
         WOLFSSL_ENTER("wolfSSL_ERR_get_next_error_library");
         #ifndef WOLFSSL_MUTEX_INITIALIZER
-        if (errLibMutexInit == 0) {
-            if (wc_InitMutex(&errLibMutex) != 0) {
-                return 0;
-            }
-            errLibMutexInit = 1;
+        if (errLibMutex_valid == 0) {
+            return 0;
         }
         #endif
         if (wc_LockMutex(&errLibMutex) == 0) {

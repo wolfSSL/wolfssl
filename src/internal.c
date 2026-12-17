@@ -36085,6 +36085,16 @@ static int ParseCipherList(Suites* suites,
             idx = 0;
             callInitSuites = 0;
             ret = 0;
+            /* Forget what keywords selected, or a later keyword has
+             * InitSuites() put the deleted suites back. */
+            haveSig = 0;
+            haveRSA = 0;
+            haveDH = 0;
+            haveECC = 0;
+            haveStaticECC = 0;
+            havePSK = 0;
+            if (haveNull != SUITES_NULL_EXPLICIT)
+                haveNull = 1;
             continue;
         }
         /* "+" only moves suites. */

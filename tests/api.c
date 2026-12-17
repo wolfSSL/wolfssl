@@ -3896,6 +3896,35 @@ static int test_wolfSSL_set_cipher_list_remove_all(void)
         ctx = NULL;
     }
 
+#ifndef NO_RSA
+    /* "-ALL" also deletes what earlier keywords selected. */
+    {
+        Suites* want = NULL;
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        ExpectNotNull(want = (Suites*)XMALLOC(sizeof(Suites), NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "-ALL:RSA"),
+            WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS())
+            XMEMCPY(want, ssl->suites, sizeof(Suites));
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:-ALL:RSA"),
+            WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl->suites->suiteSz, want->suiteSz);
+            ExpectBufEQ(ssl->suites->suites, want->suites, want->suiteSz);
+        }
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:RSA"), WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS())
+            ExpectIntGT(ssl->suites->suiteSz, want->suiteSz);
+        XFREE(want, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        wolfSSL_free(ssl);
+        ssl = NULL;
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
 #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
     /* A suite named after "-ALL" is added back. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
