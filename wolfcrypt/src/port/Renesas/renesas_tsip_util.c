@@ -2114,6 +2114,15 @@ static int tsip_ServerKeyExVerify(
     WOLFSSL_LEAVE("tsip_ServerKeyExVerify", ret);
     return ret;
 }
+/* HW verifies SHA-256 signatures over a P-256 ephemeral key only */
+static int tsip_SkeVerifyUsable(const WOLFSSL* ssl)
+{
+    return tsip_usable(ssl, 0) &&
+           ssl->options.peerHashAlgo == sha256_mac &&
+           ssl->peerEccKeyPresent && ssl->peerEccKey != NULL &&
+           ssl->peerEccKey->dp != NULL &&
+           ssl->peerEccKey->dp->id == ECC_SECP256R1;
+}
 /*
  *  return 0 on success
  */
@@ -2129,9 +2138,7 @@ int wc_tsip_RsaVerify(
 
     WOLFSSL_ENTER("tsip_RsaVerify");
 
-    /* HW verifies SHA-256 only; other hashes go to software */
-    if (tsip_usable(ssl, 0) &&
-            ssl->options.peerHashAlgo == sha256_mac)
+    if (tsip_SkeVerifyUsable(ssl))
         ret = tsip_ServerKeyExVerify(0, ssl, sig, sigSz, ctx);
     else
         ret = CRYPTOCB_UNAVAILABLE;
@@ -2168,8 +2175,8 @@ int wc_tsip_EccVerify(
 
     WOLFSSL_ENTER("wc_tsip_EccVerify");
 
-    /* check if TSIP can handle given cipher suite */
-    if (!tsip_usable(ssl, 0)) {
+    /* check if TSIP can handle given cipher suite, hash and group */
+    if (!tsip_SkeVerifyUsable(ssl)) {
         WOLFSSL_MSG("Cannot handle cipher suite by TSIP");
         WOLFSSL_LEAVE("wc_tsip_EccVerify", CRYPTOCB_UNAVAILABLE);
         return CRYPTOCB_UNAVAILABLE;

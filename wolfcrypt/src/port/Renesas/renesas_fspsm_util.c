@@ -289,6 +289,15 @@ static int fspsm_ServerKeyExVerify(uint32_t type, WOLFSSL* ssl,
     XFREE(peerkey, 0, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
 }
+/* HW verifies SHA-256 signatures over a P-256 ephemeral key only */
+static int fspsm_SkeVerifyUsable(const WOLFSSL* ssl)
+{
+    return wc_fspsm_usable(ssl, 0) &&
+           ssl->options.peerHashAlgo == sha256_mac &&
+           ssl->peerEccKeyPresent && ssl->peerEccKey != NULL &&
+           ssl->peerEccKey->dp != NULL &&
+           ssl->peerEccKey->dp->id == ECC_SECP256R1;
+}
 /* Callback for Rsa Verify */
 int wc_fspsm_RsaVerifyTLS(WOLFSSL* ssl, byte* sig, uint32_t sigSz,
         uint8_t** out, const byte* key, uint32_t keySz, void* ctx)
@@ -300,9 +309,7 @@ int wc_fspsm_RsaVerifyTLS(WOLFSSL* ssl, byte* sig, uint32_t sigSz,
 
     WOLFSSL_PKMSG("SCE RSA Verify: sigSz %d, keySz %d\n", sigSz, keySz);
 
-    /* HW verifies SHA-256 only; other hashes go to software */
-    if (wc_fspsm_usable(ssl, 0) &&
-            ssl->options.peerHashAlgo == sha256_mac)
+    if (fspsm_SkeVerifyUsable(ssl))
       ret = fspsm_ServerKeyExVerify(0, ssl, sig, sigSz, ctx);
     else
       ret = CRYPTOCB_UNAVAILABLE;
@@ -334,7 +341,7 @@ int wc_fspsm_EccVerifyTLS(WOLFSSL* ssl, const uint8_t* sig,
     WOLFSSL_PKMSG("SCE ECC Verify: ssl->options.serverState = %d sigSz %d, hashSz %d, keySz %d\n",
                     ssl->options.serverState, sigSz, hashSz, keySz);
 
-    if (!wc_fspsm_usable(ssl, 0)) {
+    if (!fspsm_SkeVerifyUsable(ssl)) {
       WOLFSSL_PKMSG("Cannot handle cipher suite by SCE");
       return CRYPTOCB_UNAVAILABLE;
     }
