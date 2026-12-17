@@ -4058,6 +4058,10 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
     session->flags.etmUnsupported = 0;
 #endif
 
+#ifdef WOLFSSL_TLS13
+    XMEMSET(&session->srvKs, 0, sizeof(session->srvKs));
+#endif
+
     /* extensions */
     if ((initialBytes - *sslBytes) < msgSz) {
         word16 len;
