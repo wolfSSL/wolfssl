@@ -1229,9 +1229,9 @@ void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13)
     ssl->options.dtls13ChVerified = !!isTls13;
     if (isTls13) {
         Dtls13Epoch* e;
-        /* Cannot fail: a ClientHello's record is in epoch 0, whose window
-         * is not updated */
-        (void)Dtls13UpdateWindowRecordRecvd(ssl);
+        /* The record of a ClientHello is in epoch 0, whose window is not
+         * updated. It only counts as received. */
+        (void)Dtls13RecordRecvd(ssl);
         e = Dtls13GetEpoch(ssl, ssl->keys.curEpoch64);
         if (e != NULL)
             XMEMSET(e->window, 0xFF, sizeof(e->window));
