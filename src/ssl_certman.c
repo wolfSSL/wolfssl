@@ -3226,30 +3226,35 @@ static word32 CAKeyRsaSize(const byte* pubKey, word32 pubKeySz)
 #endif /* !NO_RSA */
 
 #ifdef HAVE_ECC
-/* Returns the size in bytes of the curve of an ECC public key, 0 when it
- * does not decode. */
-static word32 CAKeyEccSize(const byte* pubKey, word32 pubKeySz, void* heap)
+/* Gets the size in bytes of the curve of an ECC public key in keySz, 0 when
+ * it does not decode.
+ * Returns 0, or an error when the key could not be set up. */
+static int CAKeyEccSize(const byte* pubKey, word32 pubKeySz, void* heap,
+    word32* keySz)
 {
-    word32 sz = 0;
+    int ret;
     word32 idx = 0;
     WC_DECLARE_VAR(key, ecc_key, 1, 0);
 
-    WC_ALLOC_VAR_EX(key, ecc_key, 1, heap, DYNAMIC_TYPE_ECC, return 0);
-    if (wc_ecc_init_ex(key, heap, INVALID_DEVID) == 0) {
+    *keySz = 0;
+    WC_ALLOC_VAR_EX(key, ecc_key, 1, heap, DYNAMIC_TYPE_ECC, return MEMORY_E);
+    ret = wc_ecc_init_ex(key, heap, INVALID_DEVID);
+    if (ret == 0) {
         if (wc_EccPublicKeyDecode(pubKey, &idx, key, pubKeySz) == 0) {
-            sz = (word32)wc_ecc_size(key);
+            *keySz = (word32)wc_ecc_size(key);
         }
         wc_ecc_free(key);
     }
     WC_FREE_VAR_EX(key, heap, DYNAMIC_TYPE_ECC);
-    return sz;
+    return ret;
 }
 #endif /* HAVE_ECC */
 
 /* Checks a CA's key against the cert manager's minimum key sizes, in bytes:
  * of the modulus for RSA, of the curve for ECC. pubKey is the key as a
  * DecodedCert stores it.
- * Returns 0, or a key size error when the key is too small. */
+ * Returns 0, a key size error when the key is too small, or another error
+ * when the size could not be found. */
 int CheckCAKeySize(WOLFSSL_CERT_MANAGER* cm, word32 keyOID,
     const byte* pubKey, word32 pubKeySize)
 {
@@ -3277,8 +3282,12 @@ int CheckCAKeySize(WOLFSSL_CERT_MANAGER* cm, word32 keyOID,
     #endif /* !NO_RSA */
         #ifdef HAVE_ECC
         case ECDSAk:
-            keySz = CAKeyEccSize(pubKey, pubKeySize, cm->heap);
-            if (cm->minEccKeySz < 0 || keySz < (word32)cm->minEccKeySz) {
+            ret = CAKeyEccSize(pubKey, pubKeySize, cm->heap, &keySz);
+            if (ret != 0) {
+                WOLFSSL_MSG("\tCA ECC key setup error");
+            }
+            else if (cm->minEccKeySz < 0 ||
+                    keySz < (word32)cm->minEccKeySz) {
                 ret = ECC_KEY_SIZE_E;
                 WOLFSSL_MSG_CERT_LOG("\tCA ECC key size error");
                 WOLFSSL_MSG_CERT_EX("\tCA ECC key size = %d; "

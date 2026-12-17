@@ -1177,11 +1177,18 @@ static int X509StoreCheckChainKeys(WOLFSSL_X509_STORE_CTX* ctx,
     for (i = 1; i < num; i++) {
         WOLFSSL_X509* x509 = wolfSSL_sk_X509_value(ctx->chain, i);
 
-        if (x509 != NULL && CheckCAKeySize(ctx->store->cm,
-                (word32)x509->pubKeyOID, x509->pubKey.buffer,
-                x509->pubKey.length) != 0 &&
-                !X509StoreReport(ctx, verifyCb, x509,
-                    WOLFSSL_X509_V_ERR_CA_KEY_TOO_SMALL, i)) {
+        int ret;
+
+        if (x509 == NULL) {
+            continue;
+        }
+        ret = CheckCAKeySize(ctx->store->cm, (word32)x509->pubKeyOID,
+            x509->pubKey.buffer, x509->pubKey.length);
+        if (ret == WC_NO_ERR_TRACE(MEMORY_E)) {
+            return X509StoreFatal(ctx, ret);
+        }
+        if (ret != 0 && !X509StoreReport(ctx, verifyCb, x509,
+                WOLFSSL_X509_V_ERR_CA_KEY_TOO_SMALL, i)) {
             return WOLFSSL_FAILURE;
         }
     }
