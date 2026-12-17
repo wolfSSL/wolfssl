@@ -3966,8 +3966,7 @@ static const VerifyModeCase verifyModeCases[] = {
       0, 1, 1, 0 },
     { "FAIL_EXCEPT_PSK", WOLFSSL_VERIFY_FAIL_EXCEPT_PSK,
       0, 1, 0, 1 },
-    /* VERIFY_DEFAULT clears every option instead of setting one. That is
-     * why it does not round-trip through get_verify_mode(). */
+    /* VERIFY_DEFAULT clears every option. */
     { "DEFAULT", WOLFSSL_VERIFY_DEFAULT, 0, 0, 0, 0 },
     /* VERIFY_NONE is matched by equality, not as a bit: OR-ing anything else
      * in means the peer IS verified. */
@@ -4134,16 +4133,122 @@ int test_wolfSSL_verify_client_once_ignored(void)
         WOLFSSL_VERIFY_CLIENT_ONCE, NULL);
     ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx), WOLFSSL_VERIFY_PEER);
 
-    /* WOLFSSL_VERIFY_DEFAULT does not round-trip either: it clears every
-     * option, so the mode reads back as 0. */
     wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_DEFAULT, NULL);
-    ExpectIntEQ(wolfSSL_get_verify_mode(ssl), 0);
+    ExpectIntEQ(wolfSSL_get_verify_mode(ssl), WOLFSSL_VERIFY_PEER);
     wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_DEFAULT, NULL);
-    ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx), 0);
+    ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx), WOLFSSL_VERIFY_PEER);
 #endif
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if (defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA) || defined(HAVE_STUNNEL) || \
+     defined(WOLFSSL_MYSQL_COMPATIBLE) || defined(WOLFSSL_NGINX)) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+static int verify_round_trip_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+    if (store->userCtx != NULL && preverify == 0)
+        *(int*)store->userCtx = 1;
+    return preverify;
+}
+
+static int verify_default_handshake(int useCtx)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int sawError = 0;
+    int mode = 0;
+
+    /* Supply the client context so memio skips loading the test CA. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    if (ctx_c != NULL) {
+        wolfSSL_SetIORecv(ctx_c, test_memio_read_cb);
+        wolfSSL_SetIOSend(ctx_c, test_memio_write_cb);
+        wolfSSL_CTX_SetCertCbCtx(ctx_c, &sawError);
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+        ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx_c), WOLFSSL_VERIFY_NONE);
+#endif
+        if (useCtx) {
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+            wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_DEFAULT, NULL);
+#endif
+            mode = wolfSSL_CTX_get_verify_mode(ctx_c);
+            wolfSSL_CTX_set_verify(ctx_c, mode, verify_round_trip_cb);
+        }
+    }
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    if (!useCtx && ssl_c != NULL) {
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+        ExpectIntEQ(wolfSSL_get_verify_mode(ssl_c), WOLFSSL_VERIFY_NONE);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_DEFAULT, NULL);
+#endif
+        mode = wolfSSL_get_verify_mode(ssl_c);
+        wolfSSL_set_verify(ssl_c, mode, verify_round_trip_cb);
+    }
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+    ExpectIntEQ(sawError, 1);
+    ExpectIntEQ(mode, WOLFSSL_VERIFY_PEER);
+    ExpectIntEQ(ssl_c->options.verifyNone, 0);
+    ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx_s), WOLFSSL_VERIFY_NONE);
+    wolfSSL_CTX_set_verify(ctx_s, WOLFSSL_VERIFY_DEFAULT, NULL);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_DEFAULT, NULL);
+    ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx_s), WOLFSSL_VERIFY_NONE);
+    ExpectIntEQ(wolfSSL_get_verify_mode(ssl_s), WOLFSSL_VERIFY_NONE);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_wolfSSL_verify_mode_default_round_trip(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_DEFAULT, NULL);
+    ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx), WOLFSSL_VERIFY_DEFAULT);
+    wolfSSL_CTX_set_verify(ctx, wolfSSL_CTX_get_verify_mode(ctx), NULL);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_get_verify_mode(ssl), WOLFSSL_VERIFY_DEFAULT);
+    wolfSSL_set_verify(ssl, wolfSSL_get_verify_mode(ssl), NULL);
+    ExpectIntEQ(ssl->options.verifyNone, 0);
+    ExpectIntEQ(ssl->options.verifyPeer, 0);
+    wolfSSL_set_connect_state(ssl);
+    ExpectIntEQ(wolfSSL_get_verify_mode(ssl), WOLFSSL_VERIFY_PEER);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    wolfSSL_set_accept_state(ssl);
+    ExpectIntEQ(wolfSSL_get_verify_mode(ssl), WOLFSSL_VERIFY_NONE);
+    ExpectIntEQ(wolfSSL_CTX_get_verify_mode(ctx), WOLFSSL_VERIFY_DEFAULT);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+#if (defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA) || defined(HAVE_STUNNEL) || \
+     defined(WOLFSSL_MYSQL_COMPATIBLE) || defined(WOLFSSL_NGINX)) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    ExpectIntEQ(verify_default_handshake(0), TEST_SUCCESS);
+    ExpectIntEQ(verify_default_handshake(1), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }
