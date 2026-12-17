@@ -3459,6 +3459,14 @@ static int test_wolfSSL_set_cipher_list_exclusions(void)
     defined(TEST_CIPHER_NEGATE_SUITE)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
+#ifdef TEST_CIPHER_EXCLUDE_ANON
+    /* Each list asks for "ALL" and then excludes the anonymous suites. */
+    static const char* const anonExcluded[] = {
+        "ALL:!ADH", "ALL:!DH", "ALL:!kDHE", "ALL:!kEDH", "ALL:-aNULL",
+        "HIGH:!ALL"
+    };
+    size_t i;
+#endif
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
 
@@ -3551,6 +3559,25 @@ static int test_wolfSSL_set_cipher_list_exclusions(void)
     wolfSSL_free(ssl);
     ssl = NULL;
 #endif /* BUILD_TLS_DH_anon_WITH_AES_256_GCM_SHA384 */
+
+    /* Control: "ALL" next to another token generates the anonymous suites,
+     * and "ADH" without "!" enables nothing of its own. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:ADH"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, CIPHER_BYTE,
+                TLS_DH_anon_WITH_AES_128_CBC_SHA), 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    for (i = 0; i < sizeof(anonExcluded) / sizeof(anonExcluded[0]); i++) {
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl, anonExcluded[i]),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_suites_contains(ssl, CIPHER_BYTE,
+                    TLS_DH_anon_WITH_AES_128_CBC_SHA), 0);
+        wolfSSL_free(ssl);
+        ssl = NULL;
+    }
 #endif /* TEST_CIPHER_EXCLUDE_ANON */
 
 #ifdef TEST_CIPHER_NEGATE_SUITE
@@ -3592,6 +3619,15 @@ static int test_wolfSSL_set_cipher_list_exclusions(void)
                 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
     ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
                 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384), 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    /* "-" excludes like "!". */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:-ECDHE-RSA-AES128-SHA"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
     wolfSSL_free(ssl);
     ssl = NULL;
 

@@ -35853,7 +35853,7 @@ static void RemoveNegatedSuites(byte* suites, int* sz, const char* list)
                 break;
             ++next;
         }
-        if (*current != '!')
+        if (*current != '!' && *current != '-')
             continue;
         current++;
         length--;
@@ -36001,7 +36001,7 @@ static int ParseCipherList(Suites* suites,
 
     #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
         if (length > 1) {
-            if (*current == '!') {
+            if (*current == '!' || *current == '-') {
                 allowing = 0;
                 current++;
                 length--;
@@ -36050,6 +36050,8 @@ static int ParseCipherList(Suites* suites,
         }
 
         if (XSTRCMP(name, "DEFAULT") == 0 || XSTRCMP(name, "ALL") == 0) {
+            if (!allowing)
+                continue;
             if (XSTRCMP(name, "ALL") == 0) {
                 /* OpenSSL "ALL" includes anonymous suites and is "all but
                  * eNULL" (haveNull=0 below stops eNULL generation), but it is
@@ -36096,6 +36098,14 @@ static int ParseCipherList(Suites* suites,
 
             callInitSuites = 1;
             ret = 1;
+            continue;
+        }
+
+        if (!allowing && (XSTRCMP(name, "ADH") == 0 ||
+                XSTRCMP(name, "DH") == 0 || XSTRCMP(name, "kDHE") == 0 ||
+                XSTRCMP(name, "kEDH") == 0)) {
+            /* Each of these classes holds all of the DH_anon suites. */
+            excludeAnon = 1;
             continue;
         }
 
