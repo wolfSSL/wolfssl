@@ -14159,15 +14159,24 @@ static int TLSX_EarlyData_Parse(WOLFSSL* ssl, const byte* input, word16 length,
         if (length != 0)
             return BUFFER_E;
 
-        if (ssl->earlyData == expecting_early_data) {
+        /* RFC 8446 Section 4.2.10 forbids early_data after an HRR. */
+        if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
+            WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+            return EXT_NOT_ALLOWED;
+        }
 
-            if (ssl->options.maxEarlyDataSz != 0)
+        if (ssl->earlyData == expecting_early_data) {
+            /* QUIC accepts only when the server releases the read secret. */
+            if (ssl->options.maxEarlyDataSz != 0 && !WOLFSSL_IS_QUIC(ssl))
                 ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_ACCEPTED;
             else
                 ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_REJECTED;
 
             return TLSX_EarlyData_Use(ssl, 0, 0);
         }
+        /* A QUIC server with 0-RTT disabled skips the early read. */
+        if (WOLFSSL_IS_QUIC(ssl))
+            ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_REJECTED;
         ssl->earlyData = early_data_ext;
 
         return 0;
