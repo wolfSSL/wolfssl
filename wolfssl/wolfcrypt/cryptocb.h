@@ -725,6 +725,10 @@ typedef struct wc_CryptoInfo {
                 void*       key;
                 int         type; /* enum wc_PqcStatefulSignatureType */
             } pqc_stateful_sig_sign;
+            /* For a multi-level LMS key, sigSz is only bounded by
+             * HSS_MAX_SIG_LEN: the levels below the root may use other
+             * parameter sets, so the callback must check that sigSz is the
+             * length given by the typecodes of each level. */
             struct {
                 const byte* sig;
                 word32      sigSz;

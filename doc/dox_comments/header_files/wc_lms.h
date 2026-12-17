@@ -431,7 +431,11 @@ int wc_LmsKey_GetPubLen(const LmsKey* key, word32* len);
     \ingroup LMS
 
     \brief Returns the LMS/HSS signature size in bytes for the
-    parameter set selected on this key.
+    parameter set selected on this key. This is the size of the
+    signatures wc_LmsKey_Sign() makes, where every level uses the key's
+    parameter set. A multi-level signature from another signer may use
+    other parameter sets below the root (RFC 8554, Section 6) and so have
+    another size, up to HSS_MAX_SIG_LEN; wc_LmsKey_Verify() accepts it.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if key or len is NULL.
@@ -598,9 +602,24 @@ int wc_LmsKey_ImportPubRaw(LmsKey* key, const byte* in, word32 inLen);
     key held in key. The function returns 0 only when the signature
     is valid; any other value indicates the signature was rejected.
 
+    When a crypto callback device handles the verification, only the
+    one-level signature length and the HSS_MAX_SIG_LEN bound are checked
+    before the callback is called. For a multi-level key, the exact length
+    and typecode checks that give BUFFER_E, PUBLIC_KEY_E and SIG_TYPE_E
+    below are then up to the callback.
+
     \return 0 on a valid signature.
     \return BAD_FUNC_ARG if any required pointer is NULL.
     \return BAD_STATE_E if key holds no public key.
+    \return BUFFER_E if sigSz is not the signature length of a one-level
+    key, is more than HSS_MAX_SIG_LEN, or is not exactly the length given
+    by the parameter sets of the signature's levels (trailing bytes are
+    rejected).
+    \return PUBLIC_KEY_E if a signed public key in the signature has an
+    unknown or not compiled in parameter set, or uses another hash
+    function than the root (NIST SP 800-208, Section 4).
+    \return SIG_TYPE_E if a typecode in an LMS signature differs from its
+    public key's.
     \return SIG_VERIFY_E (or similar) if the signature is invalid or
     malformed.
 

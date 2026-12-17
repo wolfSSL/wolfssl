@@ -807,12 +807,14 @@ static void wb_importpubraw(void)
 /*******************************************************************
  * wc_LmsKey_Verify: 1888-1889 (only the key->params==NULL row is
  * uncovered), 1896-1897 (3-operand AND: ret==0 && state!=OK &&
- * state!=VERIFYONLY -- all 3 rows), 1904 (sigSz != sig_len). No real
- * signing is needed: OK/VERIFYONLY/PARMSET states are forced directly, and
- * the sigSz check runs before any hashing; a "correct length" row proceeds
- * into wc_hss_verify() on an all-zero signature, which safely reports
- * SIG_VERIFY_E (no crash) -- that is all those decisions' FALSE sides need
- * to demonstrate.
+ * state!=VERIFYONLY -- all 3 rows), and the one-level length check
+ * (ret==0 && levels==1 && sigSz != sig_len). No real signing is needed:
+ * OK/VERIFYONLY/PARMSET states are forced directly or set by importing an
+ * all-zero public key, and the sigSz check runs before any hashing and before
+ * the pubSet check; a "correct length" row proceeds into wc_hss_verify() on an
+ * all-zero signature, whose LM-OTS typecode (0) is not the public key's, so
+ * the typecode check reports SIG_TYPE_E before any hashing -- that is all
+ * those decisions' FALSE sides need to demonstrate.
  *
  * 1896-1897 independence: baseline all-true is state==PARMSET (neither OK
  * nor VERIFYONLY); state==OK flips the middle operand false (masks the
@@ -825,6 +827,7 @@ static void wb_verify_checks(void)
     LmsKey key, key2, key3;
     byte sig[2048];
     byte msg[4] = { 1, 2, 3, 4 };
+    byte pub[HSS_PUBLIC_KEY_LEN(WC_SHA256_DIGEST_SIZE)];
     word32 wrongSigSz;
     int ret;
 
@@ -860,12 +863,23 @@ static void wb_verify_checks(void)
         wb_fail = 1;
     }
 
-    /* 1904: sigSz mismatch, key forced to VERIFYONLY with real params --
-     * also flips 1896-1897's "state!=VERIFYONLY" operand false. */
+    /* Key made VERIFYONLY by importing a public key for its params -- flips
+     * 1896-1897's "state!=VERIFYONLY" operand false. A one-level key has one
+     * signature length, so a wrong sigSz is BUFFER_E (the all-true row of
+     * the one-level length check). */
     XMEMSET(&key2, 0, sizeof(key2));
     wc_LmsKey_Init(&key2, NULL, INVALID_DEVID);
     wc_LmsKey_SetParameters(&key2, 1, 5, 8);
-    key2.state = WC_LMS_STATE_VERIFYONLY;
+    XMEMSET(pub, 0, sizeof(pub));
+    c32toa(1, pub);
+    c32toa(LMS_SHA256_M32_H5 & LMS_H_W_MASK, pub + LMS_L_LEN);
+    c32toa(LMOTS_SHA256_N32_W8 & LMS_H_W_MASK,
+        pub + LMS_L_LEN + LMS_TYPE_LEN);
+    ret = wc_LmsKey_ImportPubRaw(&key2, pub, (word32)sizeof(pub));
+    if ((ret != 0) || (key2.state != WC_LMS_STATE_VERIFYONLY)) {
+        WB_NOTE("ImportPubRaw(all-zero L1_H5_W8 key) failed");
+        wb_fail = 1;
+    }
 
     wrongSigSz = key2.params->sig_len + 1U;
     ret = wc_LmsKey_Verify(&key2, sig, wrongSigSz, msg, (int)sizeof(msg));
@@ -874,14 +888,15 @@ static void wb_verify_checks(void)
         wb_fail = 1;
     }
 
+    /* Correct length: the all-zero signature fails the typecode check. */
     ret = wc_LmsKey_Verify(&key2, sig, key2.params->sig_len, msg,
         (int)sizeof(msg));
-    if (ret == 0) {
-        WB_NOTE("Verify unexpectedly accepted an all-zero signature");
+    if (ret != WC_NO_ERR_TRACE(SIG_TYPE_E)) {
+        WB_NOTE("Verify(all-zero sig) did not report SIG_TYPE_E");
         wb_fail = 1;
     }
 
-    WB_NOTE("1888-1889/1896-1897/1904 Verify leaves closed");
+    WB_NOTE("1888-1889/1896-1897/levels==1 sigSz Verify leaves closed");
 }
 
 /*******************************************************************

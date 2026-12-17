@@ -333,7 +333,7 @@ int wc_LmsKey_GetPubLen(const LmsKey* key, word32* len);
 /*!
     \ingroup LMS
 
-    \brief この鍵に設定されているパラメータセットにおける、LMS/HSS署名のサイズをバイト単位で返します。
+    \brief この鍵に設定されているパラメータセットにおける、LMS/HSS署名のサイズをバイト単位で返します。これはwc_LmsKey_Sign()が作成する、すべてのレベルが鍵のパラメータセットを使用する署名のサイズです。他の署名者による複数レベルの署名は、ルートより下のレベルで別のパラメータセットを使用することがあり(RFC 8554 セクション6)、その場合はHSS_MAX_SIG_LEN以下の別のサイズになります。wc_LmsKey_Verify()はそれを受け付けます。
 
     \return 0 成功した場合に返されます。
     \return BAD_FUNC_ARG keyまたはlenがNULLの場合に返されます。
@@ -470,8 +470,13 @@ int wc_LmsKey_ImportPubRaw(LmsKey* key, const byte* in, word32 inLen);
 
     \brief keyが保持する公開鍵を使用して、msgに対するLMS/HSS署名を検証します。この関数は署名が有効な場合にのみ0を返します。それ以外の値は署名が拒否されたことを示します。
 
+    暗号コールバックデバイスが検証を処理する場合、コールバックの呼び出し前にチェックされるのは1レベルの鍵の署名長とHSS_MAX_SIG_LENの上限のみです。複数レベルの鍵では、以下のBUFFER_E、PUBLIC_KEY_E、SIG_TYPE_Eを返す正確な長さとタイプコードのチェックはコールバック側の責任となります。
+
     \return 0 署名が有効な場合に返されます。
     \return BAD_FUNC_ARG 必要なポインタのいずれかがNULLの場合に返されます。
+    \return BUFFER_E sigSzが1レベルの鍵の署名長と異なる場合、HSS_MAX_SIG_LENを超える場合、または署名の各レベルのパラメータセットから決まる長さと正確に一致しない場合(末尾の余分なバイトは拒否されます)に返されます。
+    \return PUBLIC_KEY_E 署名内の署名済み公開鍵のパラメータセットが不明またはコンパイルされていない場合、またはルートと異なるハッシュ関数を使用する場合(NIST SP 800-208 セクション4)に返されます。
+    \return SIG_TYPE_E LMS署名内のタイプコードがその公開鍵のものと異なる場合に返されます。
     \return SIG_VERIFY_E (または類似のコード)署名が無効または形式が不正な場合に返されます。
 
     \param [in,out] key 公開鍵が設定されたLmsKeyへのポインタ。
