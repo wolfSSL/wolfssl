@@ -989,8 +989,11 @@ static int ElsAesCipher(Aes* aes, byte* out, const byte* in, word32 sz,
                               : MCUXCLELS_CIPHER_EXTERNAL_KEY;
     if (useIv && mode == MCUXCLELS_CIPHERPARAM_ALGORITHM_AES_CTR) {
         /* cphsoe writes the counter back. Not for CBC, where it made ELS treat
-         * pIV as a state blob. */
+         * pIV as a state blob. MCX N has no cphsie and always reads the
+         * counter from pIV. */
+#ifndef MCUXCL_FEATURE_ELS_NO_INTERNAL_STATE_FLAGS
         opt.bits.cphsie = MCUXCLELS_CIPHER_STATE_IN_ENABLE;
+#endif
         opt.bits.cphsoe = MCUXCLELS_CIPHER_STATE_OUT_ENABLE;
     }
 
@@ -1949,13 +1952,36 @@ static int ElsEccCheckPrivKey(ecc_key* key, const byte* pubKey,
     #include <mcuxClRsa.h>
 #endif
 
-/* Fixed PKC RAM window on rw61x, mirrored from the vendor platform header so a
- * build that does not export ip_platform.h still gets the right region. */
+/* The PKC instance is PKC on rw61x and PKC0 on MCX N. */
+#if defined(PKC)
+    #define ELS_PKC_PERIPH PKC
+#elif defined(PKC0)
+    #define ELS_PKC_PERIPH PKC0
+#else
+    #error "WOLFSSL_ELS_PKC: no PKC peripheral in the device header"
+#endif
+
+/* The fixed PKC RAM window comes from the els_pkc platform header that
+ * mcux_pkc.h includes: 8 KB at 0x5015A000 on rw61x, 4 KB at 0x500B3000 on
+ * MCX N. CLNS addresses at most 4 KB of it either way. The fallbacks only
+ * apply to a platform layer that does not define the window. */
 #ifndef WOLFSSL_ELS_PKC_RAM_ADDR
-    #define WOLFSSL_ELS_PKC_RAM_ADDR 0x5015A000u
+    #if defined(PKC_RAM_ADDR)
+        #define WOLFSSL_ELS_PKC_RAM_ADDR PKC_RAM_ADDR
+    #elif defined(MCUXCL_FEATURE_PLATFORM_MCXN)
+        #define WOLFSSL_ELS_PKC_RAM_ADDR 0x500B3000u
+    #else
+        #define WOLFSSL_ELS_PKC_RAM_ADDR 0x5015A000u
+    #endif
 #endif
 #ifndef WOLFSSL_ELS_PKC_RAM_SIZE
-    #define WOLFSSL_ELS_PKC_RAM_SIZE 0x2000u
+    #if defined(PKC_RAM_SIZE)
+        #define WOLFSSL_ELS_PKC_RAM_SIZE PKC_RAM_SIZE
+    #elif defined(MCUXCL_FEATURE_PLATFORM_MCXN)
+        #define WOLFSSL_ELS_PKC_RAM_SIZE 0x1000u
+    #else
+        #define WOLFSSL_ELS_PKC_RAM_SIZE 0x2000u
+    #endif
 #endif
 
 /* CLNS CPU workarea, sized for RSA-4096. */
@@ -2099,7 +2125,7 @@ static void ElsPkcSessionDown(void)
     elsPkcSessUp   = 0;
     elsPkcRng256Up = 0;
     /* The error exits that keep work area claimed also leave the PKC set up. */
-    (void)PKC_PowerDownWakeupInit(PKC);
+    (void)PKC_PowerDownWakeupInit(ELS_PKC_PERIPH);
 }
 
 static int ElsPkcSessionOpen(mcuxClSession_Descriptor_t** sess, int need256)
@@ -2161,7 +2187,7 @@ static void ElsPkcSessionClose(mcuxClSession_Descriptor_t* sess, int failed)
 /* ELS_PowerDownWakeupInit() leaves the PKC alone. */
 static int ElsPkcEnable(void)
 {
-    if (PKC_PowerDownWakeupInit(PKC) != kStatus_Success) {
+    if (PKC_PowerDownWakeupInit(ELS_PKC_PERIPH) != kStatus_Success) {
         return WC_NO_ERR_TRACE(WC_HW_E);
     }
     /* A session that a failed cleanup left open would not survive the reset. */
@@ -3413,16 +3439,37 @@ static int ElsPkcEccVerify(const byte* sigDer, word32 sigLen,
 #define ELS_KS_KEY_128_SZ 16u
 #define ELS_KS_KEY_256_SZ 32u
 
-/* NXP_DIE_INT_MK_SK, the die unique key the ROM leaves in slots 0 and 1. */
+/* The die unique key the ROM leaves in slots 0 and 1: NXP_DIE_INT_MK_SK on
+ * rw61x, NXP_DIE_MK_SK on MCX N. */
 #define ELS_DIE_INT_MK_SLOT 0
 #define ELS_DIE_INT_MK_PROPS (MCUXCLELS_KEYPROPERTY_VALUE_ACTIVE | \
                               MCUXCLELS_KEYPROPERTY_VALUE_CKDF | \
                               MCUXCLELS_KEYPROPERTY_VALUE_DUK)
 
-/* SP800-108 derivation data for NXP_DIE_KEK_SK, published by NXP. */
+/* SP800-108 derivation data for the die KEK, as NXP's own els_pkc PSA driver
+ * derives it (mcuxClPsaDriver_Oracle_KeyRecipes.h). The parent and the
+ * property word are the same on both parts; the constant is not. On MCX N
+ * NXP derives NXP_DIE_EL2GOIMPORT_KEK_SK here and uses it as the die KEK. */
 static const byte elsDieKekDeriv[ELS_KS_DERIV_SZ] = {
+#if defined(MCUXCL_FEATURE_PLATFORM_MCXN)
+    0x94, 0xf2, 0x84, 0x46, 0x62, 0x09, 0x4e, 0x64, 0x59, 0xd0, 0x4d, 0x9f
+#else
     0x94, 0xbe, 0x03, 0xac, 0x8b, 0x59, 0x32, 0x45, 0x11, 0x7f, 0xf8, 0x3f
+#endif
 };
+
+/* MCX N feeds the CKDF property word through SYSCON ELS_KDF_MASK. NXP's PSA
+ * driver writes this value before every derivation, so the port does too,
+ * or derived keys would not match the ones NXP's key chains produce. */
+#if defined(MCUXCL_FEATURE_PLATFORM_MCXN)
+    #ifndef WOLFSSL_ELS_PKC_KDF_MASK
+        #define WOLFSSL_ELS_PKC_KDF_MASK 0x07001FCFu
+    #endif
+    #define ElsKsSetKdfMask() \
+        (SYSCON->ELS_KDF_MASK = (uint32_t)WOLFSSL_ELS_PKC_KDF_MASK)
+#else
+    #define ElsKsSetKdfMask() WC_DO_NOTHING
+#endif
 
 /* Map a stored key's ELS properties onto the facility's vocabulary. */
 static word32 ElsKsTypeFromProp(const mcuxClEls_KeyProp_t* prop)
@@ -3548,7 +3595,7 @@ int wc_ElsPkc_ReserveSlot(byte keyClass, word32 keySz, wc_ElsPkc_KeyRef* ref)
             run = 0;
             continue;
         }
-        /* Slots 0 and 1 are retention and slot 2 is hardware-out. */
+        /* Retention and hardware-out slots hold the ROM's keys. */
         if ((prop.word.value &
              MCUXCLELS_KEYPROPERTY_VALUE_GENERAL_PURPOSE_SLOT) == 0) {
             run = 0;
@@ -3644,6 +3691,8 @@ static int ElsKsExportRun(byte wrapSlot, byte keySlot, byte* out)
 static int ElsKsDeriveRun(byte srcSlot, byte targetSlot,
                           mcuxClEls_KeyProp_t prop, const byte* deriv)
 {
+    ElsKsSetKdfMask();
+
     MCUX_CSSL_FP_FUNCTION_CALL_BEGIN(r, t, mcuxClEls_Ckdf_Sp800108_Async(
         (mcuxClEls_KeyIndex_t)srcSlot, (mcuxClEls_KeyIndex_t)targetSlot,
         prop, deriv));
