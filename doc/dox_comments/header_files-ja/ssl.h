@@ -2886,7 +2886,7 @@ int  wolfSSL_CTX_get_cert_cache_memsize(WOLFSSL_CTX* ctx);
 
     2. OpenSSL 互換のキーワード（下表参照）。スイート群を一括で選択したり、特定クラスを on/off するために使用します。一部のキーワードには OPENSSL_EXTRA または OPENSSL_ALL の定義が必要です。
 
-    3. 否定キーワード "!keyword"（OPENSSL_EXTRA または OPENSSL_ALL が必要）。例: "HIGH:!aNULL"。
+    3. クラスを除外する否定キーワード "!keyword"、またはそのスイートを除外する否定スイート名 "!SUITE-NAME"（OPENSSL_EXTRA または OPENSSL_ALL が必要）。例: "HIGH:!aNULL"、"HIGH:!ECDHE-RSA-AES128-SHA"。先頭の "-" は "!" と同じに扱われます。否定スイート名と、匿名および NULL 暗号のクラス（"aNULL"、"ADH"、"DH"、"kDHE"、"kEDH"、"eNULL"、"NULL"）の否定は、リスト中の位置に関係なく適用され、OpenSSL の "-" と異なり後続のトークンでそれらのスイートが再び追加されることはありません。その他の否定キーワードは後続のキーワードで取り消されることがあります。たとえば "!kRSA:ALL" には静的 RSA スイートが含まれます。
 
     "+" 演算子（例: "ECDHE+AESGCM"）は、先頭の公開鍵ファミリトークン（"ECDHE", "RSA", "DHE"）の抽出にのみ使用されます。"+" の後の部分は wolfSSL では無視されます。特定のスイートを指定したい場合は完全なスイート名を直接指定してください。
 
@@ -2898,6 +2898,7 @@ int  wolfSSL_CTX_get_cert_cache_memsize(WOLFSSL_CTX* ctx);
     | HIGH              | 静的・匿名・NULL を除く全スイート                            | OPENSSL_EXTRA / OPENSSL_ALL（単独指定も可） |
     | LOW / MEDIUM      | 受理されるが鍵長による制限はかからず "RSA" 相当として扱われる | OPENSSL_EXTRA / OPENSSL_ALL |
     | aNULL             | 匿名（認証なし）スイート                                     | OPENSSL_EXTRA / OPENSSL_ALL（スイート自体は HAVE_ANON が必要） |
+    | ADH / DH / kDHE / kEDH | 否定時のみ（"!ADH" など）: "!aNULL" と同じ               | OPENSSL_EXTRA / OPENSSL_ALL |
     | eNULL / NULL      | NULL 暗号化スイート                                          | OPENSSL_EXTRA / OPENSSL_ALL（スイート自体は HAVE_NULL_CIPHER が必要） |
     | kDH               | 静的 DH 鍵交換                                               | OPENSSL_EXTRA / OPENSSL_ALL |
     | DHE / EDH         | エフェメラル DH 鍵交換                                       | OPENSSL_EXTRA / OPENSSL_ALL（スイート自体は !NO_DH が必要） |

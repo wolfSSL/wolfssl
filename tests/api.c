@@ -3421,10 +3421,14 @@ static int test_wolfSSL_set_cipher_list_no_range(void)
     #if defined(BUILD_TLS_ECDHE_ECDSA_WITH_NULL_SHA)
         #define TEST_CIPHER_EXCLUDE_NULL
     #endif
+    #if defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA) && \
+        defined(BUILD_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+        #define TEST_CIPHER_NEGATE_SUITE
+    #endif
 #endif
 
 #if defined(TEST_CIPHER_EXCLUDE_ANON) || defined(TEST_CIPHER_EXCLUDE_NULL) || \
-    defined(BUILD_TLS_SHA256_SHA256)
+    defined(TEST_CIPHER_NEGATE_SUITE) || defined(BUILD_TLS_SHA256_SHA256)
 /* Does the parsed suite list on ssl contain the given suite bytes?
  * WC_MAYBE_UNUSED: the TLS 1.3 null-cipher tests gate further inside their
  * bodies, so some builds compile this helper without a caller. */
@@ -3452,9 +3456,18 @@ static WC_MAYBE_UNUSED int test_suites_contains(WOLFSSL* ssl, byte s0, byte s1)
 static int test_wolfSSL_set_cipher_list_exclusions(void)
 {
     EXPECT_DECLS;
-#if defined(TEST_CIPHER_EXCLUDE_ANON) || defined(TEST_CIPHER_EXCLUDE_NULL)
+#if defined(TEST_CIPHER_EXCLUDE_ANON) || defined(TEST_CIPHER_EXCLUDE_NULL) || \
+    defined(TEST_CIPHER_NEGATE_SUITE)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
+#ifdef TEST_CIPHER_EXCLUDE_ANON
+    /* Each list asks for "ALL" and then excludes the anonymous suites. */
+    static const char* const anonExcluded[] = {
+        "ALL:!ADH", "ALL:!DH", "ALL:!kDHE", "ALL:!kEDH", "ALL:-aNULL",
+        "HIGH:!ALL"
+    };
+    size_t i;
+#endif
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
 
@@ -3536,7 +3549,114 @@ static int test_wolfSSL_set_cipher_list_exclusions(void)
                 TLS_DH_anon_WITH_AES_128_CBC_SHA), 0);
     wolfSSL_free(ssl);
     ssl = NULL;
+
+#ifdef BUILD_TLS_DH_anon_WITH_AES_256_GCM_SHA384
+    /* A negated anonymous suite name must not enable the other ones. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "HIGH:!ADH-AES128-SHA"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, CIPHER_BYTE,
+                TLS_DH_anon_WITH_AES_256_GCM_SHA384), 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif /* BUILD_TLS_DH_anon_WITH_AES_256_GCM_SHA384 */
+
+    /* Control: "ALL" next to another token generates the anonymous suites,
+     * and "ADH" without "!" enables nothing of its own. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:ADH"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, CIPHER_BYTE,
+                TLS_DH_anon_WITH_AES_128_CBC_SHA), 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    for (i = 0; i < sizeof(anonExcluded) / sizeof(anonExcluded[0]); i++) {
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl, anonExcluded[i]),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_suites_contains(ssl, CIPHER_BYTE,
+                    TLS_DH_anon_WITH_AES_128_CBC_SHA), 0);
+        wolfSSL_free(ssl);
+        ssl = NULL;
+    }
 #endif /* TEST_CIPHER_EXCLUDE_ANON */
+
+#ifdef TEST_CIPHER_NEGATE_SUITE
+    /* Control: the suite is added when it is not negated. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+        "ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-SHA"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    /* "!SUITE-NAME" must not add the suite. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+        "ECDHE-RSA-AES256-GCM-SHA384:!ECDHE-RSA-AES128-SHA"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384), 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    /* "!" is permanent: naming the suite again later does not bring it back. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+        "!ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-GCM-SHA384:"
+        "ECDHE-RSA-AES128-SHA"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    /* The suite is also removed from the suites "ALL" generates. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:!ECDHE-RSA-AES128-SHA"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384), 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    /* "-" excludes like "!". */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:-ECDHE-RSA-AES128-SHA"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+#ifndef NO_ERROR_STRINGS
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+        "ALL:!TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif /* NO_ERROR_STRINGS */
+
+    /* A list that selects nothing fails. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+        "ECDHE-RSA-AES128-SHA:!ECDHE-RSA-AES128-SHA"), WOLFSSL_FAILURE);
+    ExpectIntEQ(test_suites_contains(ssl, ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA), 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "!ECDHE-RSA-AES128-SHA"),
+                WOLFSSL_FAILURE);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif /* TEST_CIPHER_NEGATE_SUITE */
 
 #ifdef TEST_CIPHER_EXCLUDE_NULL
     /* eNULL: a NULL-cipher suite must likewise be removed by "!eNULL". This
@@ -3617,7 +3737,8 @@ static int test_wolfSSL_set_cipher_list_exclusions(void)
 #endif /* TEST_CIPHER_EXCLUDE_NULL */
 
     wolfSSL_CTX_free(ctx);
-#endif /* TEST_CIPHER_EXCLUDE_ANON || TEST_CIPHER_EXCLUDE_NULL */
+#endif /* TEST_CIPHER_EXCLUDE_ANON || TEST_CIPHER_EXCLUDE_NULL ||
+        * TEST_CIPHER_NEGATE_SUITE */
     return EXPECT_RESULT();
 }
 
@@ -3760,6 +3881,9 @@ static int test_wolfSSL_set_cipher_list_anon(void)
 #endif
 #ifdef TEST_CIPHER_EXCLUDE_NULL
     #undef TEST_CIPHER_EXCLUDE_NULL
+#endif
+#ifdef TEST_CIPHER_NEGATE_SUITE
+    #undef TEST_CIPHER_NEGATE_SUITE
 #endif
 
 /* A client using the default cipher list must not offer the RFC 9150

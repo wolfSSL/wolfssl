@@ -5011,8 +5011,15 @@ int  wolfSSL_CTX_get_cert_cache_memsize(WOLFSSL_CTX* ctx);
        toggles a class on/off (see the keyword table below). Some keywords
        require OPENSSL_EXTRA or OPENSSL_ALL to be defined.
 
-    3. A negated keyword "!keyword" to disallow a class (requires
-       OPENSSL_EXTRA or OPENSSL_ALL). For example "HIGH:!aNULL".
+    3. A negated keyword "!keyword" to disallow a class, or a negated suite
+       name "!SUITE-NAME" to disallow that suite (requires OPENSSL_EXTRA or
+       OPENSSL_ALL). For example "HIGH:!aNULL" or
+       "HIGH:!ECDHE-RSA-AES128-SHA". A leading "-" is treated the same as
+       "!". A negated suite name, and a negated anonymous or NULL-cipher class
+       ("aNULL", "ADH", "DH", "kDHE", "kEDH", "eNULL", "NULL"), applies
+       wherever it appears in the list; unlike OpenSSL's "-", a later token
+       does not add those suites back. Other negated keywords can be undone
+       by a later keyword: "!kRSA:ALL" still includes static RSA suites.
 
     A "+" operator (e.g. "ECDHE+AESGCM") is recognized only to extract the
     leading public-key family token ("ECDHE", "RSA" or "DHE"); trailing parts
@@ -5027,6 +5034,7 @@ int  wolfSSL_CTX_get_cert_cache_memsize(WOLFSSL_CTX* ctx);
     | HIGH              | All suites except static, anonymous, and NULL ciphers        | OPENSSL_EXTRA / OPENSSL_ALL (also accepted as the entire string with no other tokens) |
     | LOW / MEDIUM      | Accepted but do not restrict by bit size; behave as "RSA"    | OPENSSL_EXTRA / OPENSSL_ALL |
     | aNULL             | Anonymous (no authentication) suites                         | OPENSSL_EXTRA / OPENSSL_ALL; suites require HAVE_ANON |
+    | ADH / DH / kDHE / kEDH | Only when negated ("!ADH", etc.): same as "!aNULL"      | OPENSSL_EXTRA / OPENSSL_ALL |
     | eNULL / NULL      | Null encryption suites                                       | OPENSSL_EXTRA / OPENSSL_ALL; suites require HAVE_NULL_CIPHER |
     | kDH               | Static DH key exchange                                       | OPENSSL_EXTRA / OPENSSL_ALL |
     | DHE / EDH         | Ephemeral DH key exchange                                    | OPENSSL_EXTRA / OPENSSL_ALL; suites require !NO_DH |
