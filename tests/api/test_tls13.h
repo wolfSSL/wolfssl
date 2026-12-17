@@ -68,6 +68,8 @@ int test_tls13_ech_hrr_coalesced_server_hello(void);
 int test_tls13_ech_fragmented_server_hello(void);
 int test_tls13_ech_second_client_hello(void);
 int test_tls13_quic_hrr_transport_params(void);
+int test_tls13_quic_early_data_secrets(void);
+int test_tls13_hrr_reject_early_data(void);
 int test_tls13_ech_hrr_tls11_server_hello(void);
 int test_key_share_mismatch(void);
 int test_key_share_mismatch_psk_dhe(void);
@@ -310,6 +312,8 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_ech_fragmented_server_hello), \
     TEST_DECL_GROUP("tls13", test_tls13_ech_second_client_hello), \
     TEST_DECL_GROUP("tls13", test_tls13_quic_hrr_transport_params), \
+    TEST_DECL_GROUP("tls13", test_tls13_quic_early_data_secrets), \
+    TEST_DECL_GROUP("tls13", test_tls13_hrr_reject_early_data), \
     TEST_DECL_GROUP("tls13", test_tls13_ech_hrr_tls11_server_hello), \
     TEST_DECL_GROUP("tls13", test_key_share_mismatch),          \
     TEST_DECL_GROUP("tls13", test_key_share_mismatch_psk_dhe),  \

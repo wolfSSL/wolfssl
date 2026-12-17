@@ -10850,6 +10850,7 @@ int test_tls13_early_data_write_retry(void)
     WOLFSSL_SESSION *sess = NULL;
     const char msg[] = "blocked during early data";
     char buf[64];
+    int written = 0;
     int rd = 0;
     int hrr;
 
@@ -10882,6 +10883,8 @@ int test_tls13_early_data_write_retry(void)
     ExpectIntEQ(test_tls13_early_data_read_until_write_ok(ssl_s, buf,
         sizeof(buf), &rd), 0);
     ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+        WOLFSSL_EARLY_DATA_ACCEPTED);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
         WOLFSSL_EARLY_DATA_ACCEPTED);
     ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
     ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), WOLFSSL_FATAL_ERROR);
@@ -10918,6 +10921,21 @@ int test_tls13_early_data_write_retry(void)
         wolfSSL_free(ssl_s);
         ssl_s = NULL;
     }
+
+    /* With a zero limit the server rejects even an empty offer. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 0), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntGE(test_tls13_early_data_write_until_write_ok(ssl_c, msg, 0,
+        &written), 0);
+    ExpectIntEQ(written, 0);
+    (void)test_tls13_early_data_read_until_write_ok(ssl_s, buf, sizeof(buf),
+        &rd);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
+        WOLFSSL_EARLY_DATA_REJECTED);
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
@@ -13831,6 +13849,37 @@ int test_tls13_hrr_cookie_handshake(void)
 int test_tls13_hrr_cookie_only_handshake(void)
 {
     return test_tls13_hrr_cookie_handshake_once(0);
+}
+
+/* The early read API can re-enter expecting_early_data while waiting for CH2. */
+int test_tls13_hrr_reject_early_data(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_ECC) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+    static const byte ext[] = { 0, TLSX_EARLY_DATA, 0, 0 };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, eccCertFile,
+        CERT_FILETYPE));
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, eccKeyFile,
+        CERT_FILETYPE));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (EXPECT_SUCCESS()) {
+        ssl->options.serverState = SERVER_HELLO_RETRY_REQUEST_COMPLETE;
+        ssl->earlyData = expecting_early_data;
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, (word16)sizeof(ext),
+            client_hello, (Suites*)WOLFSSL_SUITES(ssl)),
+            WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+        ExpectNull(TLSX_Find(ssl->extensions, TLSX_EARLY_DATA));
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
 }
 
 /* Test that a client stores a cookie received in a HelloRetryRequest and

@@ -874,6 +874,7 @@ typedef struct {
     OutputBuffer output;
     byte rx_secret[4][1024];
     size_t rx_secret_len[4];
+    int early_rx_count;
     byte tx_secret[4][1024];
     size_t tx_secret_len[4];
     int handshake_done;
@@ -1007,6 +1008,8 @@ static int ctx_set_encryption_secrets(WOLFSSL *ssl, WOLFSSL_ENCRYPTION_LEVEL lev
     AssertNotNull(ctx);
     AssertTrue(secret_len <= sizeof(ctx->rx_secret[0]));
     if (read_secret) {
+        if (level == wolfssl_encryption_early_data)
+            ctx->early_rx_count++;
         memcpy(ctx->rx_secret[level], read_secret, secret_len);
         ctx->rx_secret_len[level] = secret_len;
     }
@@ -1383,6 +1386,13 @@ static void check_crypto_records(QuicTestContext *from, OutputBuffer *out,
             case encrypted_extensions:
                 rec_name = "EncryptedExtension";
                 check_rec = check_ee;
+#ifdef WOLFSSL_EARLY_DATA
+                /* Advertise acceptance only if QUIC received the read key. */
+                AssertTrue(rec_len >= HANDSHAKE_HEADER_SZ + OPAQUE16_LEN);
+                AssertIntEQ(ext_has(data + HANDSHAKE_HEADER_SZ + OPAQUE16_LEN,
+                    rec_len - HANDSHAKE_HEADER_SZ - OPAQUE16_LEN,
+                    TLSX_EARLY_DATA), from->early_rx_count);
+#endif
                 break;
             case certificate:
                 rec_name = "Certificate";
@@ -2841,6 +2851,143 @@ static int test_quic_session_export(int verbose)
 #endif /* !NO_WOLFSSL_CLIENT && !NO_WOLFSSL_SERVER */
 
 #endif /* WOLFSSL_QUIC */
+
+#if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_SESSION_TICKET) && defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(NO_SESSION_CACHE)
+static int check_quic_early_data_offer(QuicTestContext* client,
+    QuicTestContext* server, int hrr, int accept)
+{
+    EXPECT_DECLS;
+    QuicConversation conv;
+    int written = 0;
+    int status = accept ? WOLFSSL_EARLY_DATA_ACCEPTED :
+                          WOLFSSL_EARLY_DATA_REJECTED;
+
+    QuicConversation_init(&conv, client, server);
+    /* QUIC carries the payload outside TLS. */
+    ExpectIntGE(wolfSSL_write_early_data(client->ssl, "", 0, &written), 0);
+    conv.started = 1;
+    ExpectIntGT(client->tx_secret_len[wolfssl_encryption_early_data], 0);
+    if (hrr) {
+        /* Check the server before it processes the second ClientHello. */
+        ExpectIntEQ(QuicConversation_step(&conv, 0), 1);
+        ExpectIntEQ(server->ssl->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+        ExpectIntEQ(server->early_rx_count, 0);
+        ExpectNull(TLSX_Find(server->ssl->extensions, TLSX_EARLY_DATA));
+    }
+    if (EXPECT_SUCCESS())
+        QuicConversation_do(&conv);
+    ExpectIntEQ(client->ssl->msgsReceived.got_hello_retry_request, hrr);
+    ExpectIntEQ(server->early_rx_count, accept);
+    ExpectIntEQ(wolfSSL_get_early_data_status(server->ssl), status);
+    ExpectIntEQ(wolfSSL_get_early_data_status(client->ssl), status);
+    if (accept && EXPECT_SUCCESS())
+        assert_secrets_EQ(client, server, wolfssl_encryption_early_data);
+    return EXPECT_RESULT();
+}
+
+static int test_quic_early_data_secrets(int noKeyShares, int cookie)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL_SESSION* session = NULL;
+    QuicTestContext client, server;
+    QuicConversation conv;
+    int hrr = noKeyShares || cookie;
+    int round;
+    /* Reusing an accepted ticket must reject 0-RTT without HRR. */
+    int rounds = hrr ? 1 : 2;
+
+    ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+#ifdef HAVE_TEST_SESSION_TICKET
+    ExpectIntEQ(TicketInit(), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, myTicketEncCb),
+        WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+
+    /* Each HRR case needs a fresh ticket eligible for 0-RTT. */
+    QuicTestContext_init(&client, ctx_c, "client", 0);
+    QuicTestContext_init(&server, ctx_s, "server", 0);
+    wolfSSL_set_quic_early_data_enabled(server.ssl, 1);
+    QuicConversation_init(&conv, &client, &server);
+    QuicConversation_do(&conv);
+    ExpectNotNull(session = wolfSSL_get1_session(client.ssl));
+    QuicTestContext_free(&client);
+    QuicTestContext_free(&server);
+
+    for (round = 0; round < rounds && EXPECT_SUCCESS(); round++) {
+        int accept = !hrr && round == 0;
+
+        QuicTestContext_init(&client, ctx_c, "client", 0);
+        QuicTestContext_init(&server, ctx_s, "server", 0);
+        wolfSSL_set_quic_early_data_enabled(server.ssl, 1);
+        ExpectIntEQ(wolfSSL_set_session(client.ssl, session), WOLFSSL_SUCCESS);
+        if (noKeyShares)
+            ExpectIntEQ(wolfSSL_NoKeyShares(client.ssl), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+        if (cookie) {
+            ExpectIntEQ(wolfSSL_send_hrr_cookie(server.ssl, NULL, 0),
+                WOLFSSL_SUCCESS);
+        }
+#endif
+        ExpectIntEQ(check_quic_early_data_offer(&client, &server, hrr, accept),
+            TEST_SUCCESS);
+        if (accept && EXPECT_SUCCESS()) {
+            WOLFSSL_SESSION* next = NULL;
+
+            ExpectNotNull(next = wolfSSL_get1_session(client.ssl));
+
+            /* Reuse the accepting server with 0-RTT disabled. */
+            ExpectIntEQ(wolfSSL_clear(server.ssl), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_get_early_data_status(server.ssl),
+                WOLFSSL_EARLY_DATA_NOT_SENT);
+            wolfSSL_set_quic_early_data_enabled(server.ssl, 0);
+            server.early_rx_count = 0;
+            QuicTestContext_free(&client);
+            QuicTestContext_init(&client, ctx_c, "client", 0);
+            ExpectIntEQ(wolfSSL_set_session(client.ssl, next), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_NoKeyShares(client.ssl), WOLFSSL_SUCCESS);
+            ExpectIntEQ(check_quic_early_data_offer(&client, &server, 1, 0),
+                TEST_SUCCESS);
+            wolfSSL_SESSION_free(next);
+        }
+        QuicTestContext_free(&client);
+        QuicTestContext_free(&server);
+    }
+    wolfSSL_SESSION_free(session);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#ifdef HAVE_TEST_SESSION_TICKET
+    TicketCleanup();
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls13_quic_early_data_secrets(void)
+{
+    EXPECT_DECLS;
+    ExpectIntEQ(test_quic_early_data_secrets(1, 0), TEST_SUCCESS);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    ExpectIntEQ(test_quic_early_data_secrets(0, 1), TEST_SUCCESS);
+#endif
+    ExpectIntEQ(test_quic_early_data_secrets(0, 0), TEST_SUCCESS);
+    return EXPECT_RESULT();
+}
+#else
+int test_tls13_quic_early_data_secrets(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
 
 /* The transport parameters in CH2 and EncryptedExtensions must still agree
  * on a codepoint after a key_share retry. */

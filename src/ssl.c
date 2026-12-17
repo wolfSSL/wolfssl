@@ -6596,6 +6596,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
             }
 
             ResetAlertHistory(ssl);
+        #ifdef WOLFSSL_EARLY_DATA
+            ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_NOT_SENT;
+        #endif
             /* A kept session is offered only once the application sets it. */
             ssl->options.resuming = 0;
         #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \

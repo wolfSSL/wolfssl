@@ -2065,7 +2065,12 @@ int DeriveTls13Keys(WOLFSSL* ssl, int secret, int side, int store)
     }
 
 #ifdef WOLFSSL_QUIC
-    if (WOLFSSL_IS_QUIC(ssl)) {
+    if (WOLFSSL_IS_QUIC(ssl)
+    #ifdef WOLFSSL_EARLY_DATA
+            /* Defer the server's 0-RTT read secret until HRR is ruled out. */
+            && (secret != early_data_key || side == ENCRYPT_SIDE_ONLY)
+    #endif
+            ) {
         ret = wolfSSL_quic_forward_secrets(ssl, secret, side);
         if (ret != 0)
             goto end;
@@ -18707,12 +18712,32 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
         case TLS13_ACCEPT_CLIENT_HELLO_DONE :
             if (ssl->options.serverState ==
                                           SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
+            #if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA)
+                /* RFC 9001 Section 4.6.2: HRR always rejects 0-RTT. */
+                if (WOLFSSL_IS_QUIC(ssl)) {
+                    ssl->earlyData = no_early_data;
+                    TLSX_Remove(&ssl->extensions, TLSX_EARLY_DATA, ssl->heap);
+                }
+            #endif
                 if ((ssl->error = SendTls13ServerHello(ssl,
                                                    hello_retry_request)) != 0) {
                     WOLFSSL_ERROR(ssl->error);
                     return WOLFSSL_FATAL_ERROR;
                 }
             }
+        #if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA)
+            else if (WOLFSSL_IS_QUIC(ssl) &&
+                     ssl->earlyData == process_early_data) {
+                /* Handshake key derivation will overwrite clientSecret. */
+                ssl->error = wolfSSL_quic_forward_secrets(ssl, early_data_key,
+                                                         DECRYPT_SIDE_ONLY);
+                if (ssl->error != 0) {
+                    WOLFSSL_ERROR(ssl->error);
+                    return WOLFSSL_FATAL_ERROR;
+                }
+                ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_ACCEPTED;
+            }
+        #endif
 
             ssl->options.acceptState = TLS13_ACCEPT_HELLO_RETRY_REQUEST_DONE;
             WOLFSSL_MSG("accept state ACCEPT_HELLO_RETRY_REQUEST_DONE");
