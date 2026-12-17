@@ -42,6 +42,13 @@ has_x25519=no
 if [ $? -eq 0 ]; then
     has_x25519=yes
 fi
+# The X25519 pcaps were recorded with certs/statickeys/x25519.pem read in
+# RFC 8410 byte order. A legacy DER build reads a different private key from
+# it, so it cannot decrypt them.
+./sslSniffer/sslSnifferTest/snifftest -? 2>&1 | grep -- 'x25519_x448_legacy_der '
+if [ $? -eq 0 ]; then
+    has_x25519=no
+fi
 has_dh=no
 ./sslSniffer/sslSnifferTest/snifftest -? 2>&1 | grep -- 'dh '
 if [ $? -eq 0 ]; then

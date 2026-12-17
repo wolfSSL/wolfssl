@@ -512,6 +512,179 @@ int test_wc_Curve448PrivateKeyToDer_oneasymkey_version(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_IMPORT) && \
+    defined(HAVE_CURVE448_KEY_EXPORT) && !defined(NO_ASN)
+/* Copy DER, putting its trailing key value in the byte order this build uses
+ * for DER: as is (RFC 8410), or reversed with WOLFSSL_X25519_X448_LEGACY_DER
+ * as stored by releases before 7.0.0. */
+static void test_curve448_der_order(byte* out, const byte* der, word32 derSz)
+{
+    XMEMCPY(out, der, derSz);
+#ifdef WOLFSSL_X25519_X448_LEGACY_DER
+    {
+        byte* key = out + derSz - CURVE448_KEY_SIZE;
+        word32 i;
+
+        for (i = 0; i < CURVE448_KEY_SIZE / 2; i++) {
+            byte t = key[i];
+            key[i] = key[CURVE448_KEY_SIZE - 1 - i];
+            key[CURVE448_KEY_SIZE - 1 - i] = t;
+        }
+    }
+#endif
+}
+#endif
+
+/*
+ * RFC 8410 carries the RFC 7748 (little-endian) encoding of the key values.
+ * Known answers from RFC 7748 section 6.2, encoded as RFC 8410 DER and
+ * checked against OpenSSL. Round-tripping DER through wolfSSL alone cannot
+ * catch a byte-order error, so compare against independent values.
+ *
+ * With WOLFSSL_X25519_X448_LEGACY_DER the DER holds the key values byte
+ * reversed, as releases before 7.0.0 stored them, and must give the same keys.
+ */
+int test_wc_Curve448KeyDecode_rfc8410(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_IMPORT) && \
+    defined(HAVE_CURVE448_KEY_EXPORT) && !defined(NO_ASN)
+    /* Alice: PKCS#8 private key. */
+    static const byte kAlicePrivDer[] = {
+        0x30, 0x46, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
+        0x03, 0x2b, 0x65, 0x6f, 0x04, 0x3a, 0x04, 0x38,
+        0x9a, 0x8f, 0x49, 0x25, 0xd1, 0x51, 0x9f, 0x57,
+        0x75, 0xcf, 0x46, 0xb0, 0x4b, 0x58, 0x00, 0xd4,
+        0xee, 0x9e, 0xe8, 0xba, 0xe8, 0xbc, 0x55, 0x65,
+        0xd4, 0x98, 0xc2, 0x8d, 0xd9, 0xc9, 0xba, 0xf5,
+        0x74, 0xa9, 0x41, 0x97, 0x44, 0x89, 0x73, 0x91,
+        0x00, 0x63, 0x82, 0xa6, 0xf1, 0x27, 0xab, 0x1d,
+        0x9a, 0xc2, 0xd8, 0xc0, 0xa5, 0x98, 0x72, 0x6b
+    };
+    /* Alice: SubjectPublicKeyInfo. */
+    static const byte kAlicePubDer[] = {
+        0x30, 0x42, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
+        0x6f, 0x03, 0x39, 0x00, 0x9b, 0x08, 0xf7, 0xcc,
+        0x31, 0xb7, 0xe3, 0xe6, 0x7d, 0x22, 0xd5, 0xae,
+        0xa1, 0x21, 0x07, 0x4a, 0x27, 0x3b, 0xd2, 0xb8,
+        0x3d, 0xe0, 0x9c, 0x63, 0xfa, 0xa7, 0x3d, 0x2c,
+        0x22, 0xc5, 0xd9, 0xbb, 0xc8, 0x36, 0x64, 0x72,
+        0x41, 0xd9, 0x53, 0xd4, 0x0c, 0x5b, 0x12, 0xda,
+        0x88, 0x12, 0x0d, 0x53, 0x17, 0x7f, 0x80, 0xe5,
+        0x32, 0xc4, 0x1f, 0xa0
+    };
+    /* Bob: SubjectPublicKeyInfo. */
+    static const byte kBobPubDer[] = {
+        0x30, 0x42, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
+        0x6f, 0x03, 0x39, 0x00, 0x3e, 0xb7, 0xa8, 0x29,
+        0xb0, 0xcd, 0x20, 0xf5, 0xbc, 0xfc, 0x0b, 0x59,
+        0x9b, 0x6f, 0xec, 0xcf, 0x6d, 0xa4, 0x62, 0x71,
+        0x07, 0xbd, 0xb0, 0xd4, 0xf3, 0x45, 0xb4, 0x30,
+        0x27, 0xd8, 0xb9, 0x72, 0xfc, 0x3e, 0x34, 0xfb,
+        0x42, 0x32, 0xa1, 0x3c, 0xa7, 0x06, 0xdc, 0xb5,
+        0x7a, 0xec, 0x3d, 0xae, 0x07, 0xbd, 0xc1, 0xc6,
+        0x7b, 0xf3, 0x36, 0x09
+    };
+#ifdef HAVE_CURVE448_SHARED_SECRET
+    /* Alice and Bob's shared secret. */
+    static const byte kShared[CURVE448_KEY_SIZE] = {
+        0x07, 0xff, 0xf4, 0x18, 0x1a, 0xc6, 0xcc, 0x95,
+        0xec, 0x1c, 0x16, 0xa9, 0x4a, 0x0f, 0x74, 0xd1,
+        0x2d, 0xa2, 0x32, 0xce, 0x40, 0xa7, 0x75, 0x52,
+        0x28, 0x1d, 0x28, 0x2b, 0xb6, 0x0c, 0x0b, 0x56,
+        0xfd, 0x24, 0x64, 0xc3, 0x35, 0x54, 0x39, 0x36,
+        0x52, 0x1c, 0x24, 0x40, 0x30, 0x85, 0xd5, 0x9a,
+        0x44, 0x9a, 0x50, 0x37, 0x51, 0x4a, 0x87, 0x9d
+    };
+#endif
+    const word32 privOff = (word32)sizeof(kAlicePrivDer) - CURVE448_KEY_SIZE;
+    const word32 pubOff = (word32)sizeof(kAlicePubDer) - CURVE448_KEY_SIZE;
+    /* The DER as this build reads and writes it. */
+    byte alicePrivDer[sizeof(kAlicePrivDer)];
+    byte alicePubDer[sizeof(kAlicePubDer)];
+    byte bobPubDer[sizeof(kBobPubDer)];
+    /* Import clamps the private scalar, so export gives it clamped. */
+    byte alicePrivClamped[CURVE448_KEY_SIZE];
+    byte alicePrivClampedDer[sizeof(kAlicePrivDer)];
+    byte der[sizeof(kAlicePrivDer)];
+    byte out[CURVE448_KEY_SIZE];
+    curve448_key alice;
+    curve448_key bob;
+    word32 outSz;
+    word32 idx;
+
+    test_curve448_der_order(alicePrivDer, kAlicePrivDer,
+        (word32)sizeof(kAlicePrivDer));
+    test_curve448_der_order(alicePubDer, kAlicePubDer,
+        (word32)sizeof(kAlicePubDer));
+    test_curve448_der_order(bobPubDer, kBobPubDer, (word32)sizeof(kBobPubDer));
+    XMEMCPY(alicePrivClamped, kAlicePrivDer + privOff, CURVE448_KEY_SIZE);
+    alicePrivClamped[0] &= 0xfc;
+    alicePrivClamped[CURVE448_KEY_SIZE - 1] |= 0x80;
+    XMEMCPY(der, kAlicePrivDer, privOff);
+    XMEMCPY(der + privOff, alicePrivClamped, CURVE448_KEY_SIZE);
+    test_curve448_der_order(alicePrivClampedDer, der,
+        (word32)sizeof(kAlicePrivDer));
+
+    XMEMSET(&alice, 0, sizeof(alice));
+    XMEMSET(&bob, 0, sizeof(bob));
+    ExpectIntEQ(wc_curve448_init(&alice), 0);
+    ExpectIntEQ(wc_curve448_init(&bob), 0);
+
+    /* Public key: SubjectPublicKeyInfo -> key value. */
+    idx = 0;
+    ExpectIntEQ(wc_Curve448PublicKeyDecode(alicePubDer, &idx, &alice,
+        (word32)sizeof(alicePubDer)), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve448_export_public_ex(&alice, out, &outSz,
+        EC448_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(outSz, CURVE448_KEY_SIZE);
+    ExpectBufEQ(out, kAlicePubDer + pubOff, CURVE448_KEY_SIZE);
+
+    /* Public key: key value -> SubjectPublicKeyInfo. */
+    wc_curve448_free(&alice);
+    ExpectIntEQ(wc_curve448_init(&alice), 0);
+    ExpectIntEQ(wc_curve448_import_public_ex(kAlicePubDer + pubOff,
+        CURVE448_KEY_SIZE, &alice, EC448_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(wc_Curve448PublicKeyToDer(&alice, der, (word32)sizeof(der),
+        1), (int)sizeof(alicePubDer));
+    ExpectBufEQ(der, alicePubDer, sizeof(alicePubDer));
+
+    /* Private key: PKCS#8 -> key value. */
+    wc_curve448_free(&alice);
+    ExpectIntEQ(wc_curve448_init(&alice), 0);
+    idx = 0;
+    ExpectIntEQ(wc_Curve448PrivateKeyDecode(alicePrivDer, &idx, &alice,
+        (word32)sizeof(alicePrivDer)), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve448_export_private_raw_ex(&alice, out, &outSz,
+        EC448_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(outSz, CURVE448_KEY_SIZE);
+    ExpectBufEQ(out, alicePrivClamped, CURVE448_KEY_SIZE);
+
+    /* Private key: key value -> PKCS#8. */
+    ExpectIntEQ(wc_Curve448PrivateKeyToDer(&alice, der, (word32)sizeof(der)),
+        (int)sizeof(alicePrivClampedDer));
+    ExpectBufEQ(der, alicePrivClampedDer, sizeof(alicePrivClampedDer));
+
+#ifdef HAVE_CURVE448_SHARED_SECRET
+    /* Shared secret from Alice's PKCS#8 and Bob's SubjectPublicKeyInfo. */
+    idx = 0;
+    ExpectIntEQ(wc_Curve448PublicKeyDecode(bobPubDer, &idx, &bob,
+        (word32)sizeof(bobPubDer)), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve448_shared_secret_ex(&alice, &bob, out, &outSz,
+        EC448_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(outSz, CURVE448_KEY_SIZE);
+    ExpectBufEQ(out, kShared, CURVE448_KEY_SIZE);
+#endif
+
+    wc_curve448_free(&alice);
+    wc_curve448_free(&bob);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * MC/DC decision coverage for wolfcrypt/src/curve448.c. Split into several
  * small functions (rather than one large one) to keep each function's own
