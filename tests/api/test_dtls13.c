@@ -1604,6 +1604,61 @@ int test_dtls13_send_ch1_fragmented(void)
     return EXPECT_RESULT();
 }
 
+/* A first ClientHello that exactly fills the client's MTU keeps its key share.
+ * With the MTU one byte smaller it goes out with an empty key share. */
+int test_dtls13_send_ch1_mtu_boundary(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_DTLS_MTU)
+    int group = WOLFSSL_ECC_SECP256R1;
+    int chSz = 0;
+    int i;
+
+    /* Run 0 measures the ClientHello datagram */
+    for (i = 0; i < 3 && EXPECT_SUCCESS(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int isHrr = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+#ifdef HAVE_ECH
+        /* A GREASE ECH extension has a random size */
+        wolfSSL_SetEchEnable(ssl_c, 0);
+#endif
+        if (i > 0) {
+            ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c,
+                (unsigned short)(chSz - (i - 1))), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s,
+                (unsigned short)(chSz - (i - 1))), WOLFSSL_SUCCESS);
+        }
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_ctx.s_msg_count, 1);
+        if (i == 0)
+            chSz = test_ctx.s_len;
+        else if (i == 1)
+            ExpectIntEQ(test_ctx.s_len, chSz);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+        ExpectIntEQ(isHrr, i == 2);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_dtls13_frag_ch1_reassemble(void)
 {
     EXPECT_DECLS;
