@@ -9868,29 +9868,34 @@ out:
 
 static wc_test_ret_t sha3_256_test(void)
 {
-    wc_Sha3 sha;
+    WC_DECLARE_VAR(sha, wc_Sha3, 1, HEAP_HINT);
     WC_DECLARE_VAR(shaCopy, wc_Sha3, 1, HEAP_HINT);
     wc_test_ret_t ret;
 
-    WC_ALLOC_VAR(shaCopy, wc_Sha3, 1, HEAP_HINT);
-    if (!WC_VAR_OK(shaCopy))
+    WC_ALLOC_VAR(sha, wc_Sha3, 1, HEAP_HINT);
+    if (!WC_VAR_OK(sha))
         return WC_TEST_RET_ENC_EC(MEMORY_E);
+    WC_ALLOC_VAR(shaCopy, wc_Sha3, 1, HEAP_HINT);
+    if (!WC_VAR_OK(shaCopy)) {
+        WC_FREE_VAR(sha, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
     XMEMSET(shaCopy, 0, sizeof(*shaCopy));
 
-    if ((ret = sha3_256_kat_test(&sha, shaCopy)) != 0)
+    if ((ret = sha3_256_kat_test(sha, shaCopy)) != 0)
         goto out;
 #ifndef NO_LARGE_HASH_TEST
-    if ((ret = sha3_256_large_hash_test(&sha)) != 0)
+    if ((ret = sha3_256_large_hash_test(sha)) != 0)
         goto out;
 #endif
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7, 0))
-    if ((ret = sha3_256_copy_test(&sha, shaCopy)) != 0)
+    if ((ret = sha3_256_copy_test(sha, shaCopy)) != 0)
         goto out;
 #endif
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST) && \
     !defined(WOLFSSL_XILINX_CRYPT) && !defined(WOLFSSL_AFALG_XILINX_SHA3)
-    if ((ret = sha3_256_reset_test(&sha)) != 0)
+    if ((ret = sha3_256_reset_test(sha)) != 0)
         goto out;
 #endif
 #ifdef SHA3_256_NO_SWITCH_TO_C
@@ -9900,6 +9905,7 @@ static wc_test_ret_t sha3_256_test(void)
     ret = 0;
 out:
     WC_FREE_VAR(shaCopy, HEAP_HINT);
+    WC_FREE_VAR(sha, HEAP_HINT);
     return ret;
 }
 #endif /* WOLFSSL_NOSHA3_256 */

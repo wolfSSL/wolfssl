@@ -88,6 +88,10 @@
     #endif
 #endif
 
+/* Include sha3.h before undefining the assembly macros: the wc_Sha3 layout
+ * (WC_SHA3_HAVE_N) must match the rest of the library. */
+#include <wolfssl/wolfcrypt/sha3.h>
+
 #ifdef WC_MLKEM_NO_ASM
     #undef USE_INTEL_SPEEDUP
     #undef WOLFSSL_ARMASM
@@ -838,6 +842,10 @@ static void mlkemkey_hash_memzero_add(MlKemKey* key)
     wc_MemZero_Add("mlkem key hash t", key->hash.t, sizeof(key->hash.t));
     wc_MemZero_Add("mlkem key prf s", key->prf.s, sizeof(key->prf.s));
     wc_MemZero_Add("mlkem key prf t", key->prf.t, sizeof(key->prf.t));
+#ifdef WC_SHA3_HAVE_N
+    wc_MemZero_Add("mlkem key hash n", key->hash.n, sizeof(key->hash.n));
+    wc_MemZero_Add("mlkem key prf n", key->prf.n, sizeof(key->prf.n));
+#endif
 #else
     (void)key;
 #endif
@@ -850,6 +858,10 @@ static void mlkemkey_hash_memzero_check(MlKemKey* key)
     wc_MemZero_Check(key->hash.t, sizeof(key->hash.t));
     wc_MemZero_Check(key->prf.s, sizeof(key->prf.s));
     wc_MemZero_Check(key->prf.t, sizeof(key->prf.t));
+#ifdef WC_SHA3_HAVE_N
+    wc_MemZero_Check(key->hash.n, sizeof(key->hash.n));
+    wc_MemZero_Check(key->prf.n, sizeof(key->prf.n));
+#endif
 #else
     (void)key;
 #endif
