@@ -1,8 +1,8 @@
 #!/bin/bash
 
 # example usage
-# ./generate_SignedCA.sh rsa_private.pem rsa_public.pem ../../../../../../../wolfssl/certs/ca-cert.der ../../../../../../../wolfssl
-# ./generate_SignedCA.sh rsa_private.pem rsa_public.pem ../../../../../../../wolfssl/certs/ca-ecc-cert.der ../../../../../../../wolfssl
+# ./generate_SignedCA.sh rsa_private.pem rsa_public.pem ../../../../../../certs/ca-cert.der ../../../../../..
+# ./generate_SignedCA.sh rsa_private.pem rsa_public.pem ../../../../../../certs/ca-ecc-cert.der ../../../../../..
 #
 SIGOPT=rsa_padding_mode:pss
 SIGOPT2=rsa_pss_saltlen:-1
