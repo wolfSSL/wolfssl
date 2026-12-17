@@ -2227,6 +2227,7 @@ typedef struct test_verified_chain_case {
     const char* trustCerts[3];  /* trusted by the client besides caCertFile */
     const char* expected[5];    /* the verified chain, leaf first */
     int trustUnverified;        /* load trustCerts with verification off */
+    int limitRoot;              /* system trust limits caCertFile to servers */
 } test_verified_chain_case;
 
 /* Run one handshake and compare the verified chain with the expected one. */
@@ -2245,10 +2246,21 @@ static int test_verified_chain_case_run(const test_verified_chain_case* tc)
     int derSz = 0;
     int sent;
     int i;
+#ifdef WOLFSSL_SYS_CA_CERTS
+    Signer* s;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* Only the CAs of the setup are held yet. */
+    for (i = 0; tc->limitRoot && (ctx_c != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (s = ctx_c->cm->caTable[i]; s != NULL; s = s->next) {
+            WOLFSSL_ATOMIC_STORE(s->sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+        }
+    }
+#endif
 
     /* The server's certificates as one DER chain, its own first. */
     ExpectNotNull(chainDer = (byte*)XMALLOC((size_t)chainMax, NULL,
@@ -2320,13 +2332,13 @@ int test_wolfSSL_get0_verified_chain_path(void)
         { "unrelated CA sent, trusted", "./certs/server-key.pem",
           { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
           { "./certs/ca-ecc-cert.pem", NULL },
-          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0, 0 },
     #ifdef WOLFSSL_ALT_CERT_CHAINS
         /* The handshake skips the CA it cannot verify. */
         { "unrelated CA sent, untrusted", "./certs/server-key.pem",
           { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
           { NULL },
-          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0, 0 },
     #endif
     #endif
         { "path ends at a trusted intermediate", "./certs/server-key.pem",
@@ -2336,7 +2348,18 @@ int test_wolfSSL_get0_verified_chain_path(void)
           { "./certs/intermediate/server-int-cert.pem",
             "./certs/intermediate/ca-int2-cert.pem",
             "./certs/intermediate/ca-int-cert.pem",
-            "./certs/ca-cert.pem", NULL }, 0 },
+            "./certs/ca-cert.pem", NULL }, 0, 0 },
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        /* The client may not use the root, so it is not added above. */
+        { "trusted intermediate under a root limited to servers",
+          "./certs/server-key.pem",
+          { "./certs/intermediate/server-int-cert.pem", NULL },
+          { "./certs/intermediate/ca-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem", NULL },
+          { "./certs/intermediate/server-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem",
+            "./certs/intermediate/ca-int-cert.pem", NULL }, 0, 1 },
+    #endif
     #ifdef HAVE_ECC
         /* ca-ecc-same-dn has the name of ca-int-ecc's issuer, another key. */
         { "root with the issuer's name but another key",
@@ -2347,7 +2370,7 @@ int test_wolfSSL_get0_verified_chain_path(void)
             "./certs/intermediate/ca-ecc-same-dn-cert.pem", NULL },
           { "./certs/intermediate/server-int-ecc-cert.pem",
             "./certs/intermediate/ca-int2-ecc-cert.pem",
-            "./certs/intermediate/ca-int-ecc-cert.pem", NULL }, 1 },
+            "./certs/intermediate/ca-int-ecc-cert.pem", NULL }, 1, 0 },
     #endif
     };
     size_t i;
@@ -5628,6 +5651,177 @@ int test_wolfSSL_small_cert_verify_sig_error(void)
     if (attackerInit) wc_FreeRsaKey(&attackerKey);
     if (leafInit)     wc_FreeRsaKey(&leafKey);
     XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) && defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS)
+/* Waive the errors of the CAs the peer sent, never the leaf's. */
+static int test_scv_side_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+    return (store->error_depth > 0) ? 1 : preverify;
+}
+
+/* Build a cert for key, signed by signKey. A CA takes the 2048-bit test
+ * root's name with an issuer no one holds; a leaf names that root as its
+ * issuer and has no authority key id. Returns the DER length, or < 0. */
+static int test_scv_side_gen(byte* out, int outMax, RsaKey* key,
+    RsaKey* signKey, WC_RNG* rng, int isCA)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = isCA;
+    cert.sigType = CTC_SHA256wRSA;
+    if (isCA) {
+        cert.selfSigned = 0;
+        XSTRNCPY(cert.issuer.country, "US", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.issuer.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.issuer.commonName, "SCV Unknown Root",
+            CTC_NAME_SIZE - 1);
+        if (wc_SetSubjectBuffer(&cert, ca_cert_der_2048,
+                (int)sizeof_ca_cert_der_2048) != 0)
+            ret = -1;
+        if (ret == 0 && wc_SetAuthKeyIdFromPublicKey(&cert, key, NULL) != 0)
+            ret = -1;
+        if (ret == 0 && wc_SetKeyUsage(&cert, "keyCertSign,cRLSign") != 0)
+            ret = -1;
+    }
+    else {
+        XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.subject.commonName, "SCV Leaf", CTC_NAME_SIZE - 1);
+        if (wc_SetIssuerBuffer(&cert, ca_cert_der_2048,
+                (int)sizeof_ca_cert_der_2048) != 0)
+            ret = -1;
+        if (ret == 0 && wc_SetKeyUsage(&cert,
+                "digitalSignature,keyEncipherment") != 0)
+            ret = -1;
+    }
+    if (ret == 0 && wc_SetSubjectKeyIdFromPublicKey(&cert, key, NULL) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, key, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            signKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif
+
+/* Test that under WOLFSSL_SMALL_CERT_VERIFY a leaf signed by a root not
+ * trusted for this side is not taken as signed by another CA of the same
+ * name, one whose own error the verify callback waived.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_small_cert_verify_side_signer(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) && defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte* chainDer = NULL;
+    WC_RNG rng;
+    RsaKey caKey;
+    RsaKey otherKey;
+    RsaKey leafKey;
+    Signer* s;
+    int rngInit = 0;
+    int caInit = 0;
+    int otherInit = 0;
+    int leafInit = 0;
+    int leafSz = 0;
+    int otherSz = 0;
+    int limited;
+    int i;
+    word32 idx;
+
+    ExpectNotNull(chainDer = (byte*)XMALLOC(TEST_SCV_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&caKey, NULL), 0);
+    if (EXPECT_SUCCESS()) caInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &caKey,
+        (word32)sizeof_ca_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&otherKey, NULL), 0);
+    if (EXPECT_SUCCESS()) otherInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &otherKey,
+        (word32)sizeof_server_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &leafKey,
+        (word32)sizeof_client_key_der_2048), 0);
+
+    /* The root issues the leaf; the CA sent after it only shares its name. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT((leafSz = test_scv_side_gen(chainDer, TEST_SCV_CERT_BUF_SZ,
+            &leafKey, &caKey, &rng, 0)), 0);
+    }
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT((otherSz = test_scv_side_gen(chainDer + leafSz,
+            TEST_SCV_CERT_BUF_SZ - leafSz, &otherKey, &otherKey, &rng, 1)), 0);
+    }
+
+    for (limited = 0; (limited <= 1) && EXPECT_SUCCESS(); limited++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfSSLv23_client_method, wolfSSLv23_server_method,
+            (byte*)ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+            chainDer, leafSz + otherSz,
+            (byte*)client_key_der_2048, (int)sizeof_client_key_der_2048), 0);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, test_scv_side_cb);
+        /* A root trusted only to verify clients. */
+        for (i = 0; limited && (ctx_c != NULL) && (i < CA_TABLE_SIZE); i++) {
+            for (s = ctx_c->cm->caTable[i]; s != NULL; s = s->next) {
+                WOLFSSL_ATOMIC_STORE(s->sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+            }
+        }
+        if (limited) {
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+
+        wolfSSL_free(ssl_s);
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_s);
+        wolfSSL_CTX_free(ctx_c);
+        ssl_s = NULL;
+        ssl_c = NULL;
+        ctx_s = NULL;
+        ctx_c = NULL;
+    }
+
+    if (rngInit)   wc_FreeRng(&rng);
+    if (caInit)    wc_FreeRsaKey(&caKey);
+    if (otherInit) wc_FreeRsaKey(&otherKey);
+    if (leafInit)  wc_FreeRsaKey(&leafKey);
+    XFREE(chainDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }

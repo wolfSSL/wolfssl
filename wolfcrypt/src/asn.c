@@ -25896,6 +25896,18 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 
     return NULL;
 }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side);
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+{
+    (void)cm;
+    (void)hash;
+    (void)side;
+
+    return NULL;
+}
+#endif
 #endif /* NO_SKID */
 
 #ifdef WOLFSSL_AKID_NAME
@@ -26896,11 +26908,26 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     Signer* ncParent = NULL;
     Signer* ncPrev = NULL;
 #endif
+#ifdef WOLFSSL_SYS_CA_CERTS
+    byte sysCaSide = 0;
+#endif
     (void)extraCAList;
 
     if (cert == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+    sysCaSide = cert->sysCaSide;
+    /* A CA being added is not verified here, a revocation check only looks the
+     * issuer up, and the issuer of an OCSP responder was already checked. */
+    if ((sysCaSide == 0) && (verify != NO_VERIFY) &&
+            (verify != VERIFY_OCSP_CERT) && (verify != VERIFY_CRL) &&
+            (verify != VERIFY_OCSP) && (type != CA_TYPE) &&
+            (type != TRUSTED_PEER_TYPE)) {
+        sysCaSide = WOLFSSL_CA_NO_SIDE;
+    }
+#endif
 
     /* TRUSTED CERTIFICATE blobs (RFC/OpenSSL "TRUSTED CERTIFICATE") carry
      * auxiliary trust data after the certificate. Permit that trailing data and
@@ -27371,7 +27398,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             }
             if (cert->ca == NULL) {
+            #ifdef WOLFSSL_SYS_CA_CERTS
+                /* Another CA of the same name may be usable for this side. */
+                cert->ca = GetCAByNameSide(cm, cert->issuerHash, sysCaSide);
+            #else
                 cert->ca = GetCAByName(cm, cert->issuerHash);
+            #endif
                 /* If AKID is available then this CA doesn't have the public
                  * key required */
                 if (cert->ca && cert->extAuthKeyIdSet) {
@@ -27395,6 +27427,14 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 cert->ca = GetCA(cm, cert->issuerHash);
     #endif /* !NO_SKID */
 
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            /* A CA trusted for the other side only is not a signer here. */
+            if ((cert->ca != NULL) &&
+                    ((WOLFSSL_ATOMIC_LOAD(cert->ca->sysCaNoSides) &
+                        sysCaSide) != 0)) {
+                cert->ca = NULL;
+            }
+        #endif
             if (cert->ca == NULL && extraCAList != NULL) {
         #ifndef NO_SKID
                 if (cert->extAuthKeyIdSet) {
@@ -27420,6 +27460,14 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             }
 
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            if ((cert->ca != NULL) &&
+                    ((WOLFSSL_ATOMIC_LOAD(cert->ca->sysCaNoSides) &
+                        sysCaSide) != 0)) {
+                WOLFSSL_MSG("CA not trusted for this side");
+                cert->ca = NULL;
+            }
+        #endif
             if (cert->ca) {
                 WOLFSSL_MSG("CA found");
             }

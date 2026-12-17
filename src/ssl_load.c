@@ -47,6 +47,12 @@
 #if defined(__APPLE__)
 #if defined(HAVE_SECURITY_SECTRUSTSETTINGS_H)
 #include <Security/SecTrustSettings.h>
+#include <Security/SecPolicy.h>
+#include <AvailabilityMacros.h>
+/* The use of a policy can be read from OS X 10.7. */
+#if MAC_OS_X_VERSION_MIN_REQUIRED >= 1070
+    #define WOLFSSL_MAC_POLICY_PROPERTIES
+#endif
 #endif /* HAVE_SECURITY_SECTRUSTSETTINGS_H */
 #ifdef WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION
 #include <CoreFoundation/CoreFoundation.h>
@@ -2593,7 +2599,7 @@ static int ProcessBufferCertTypes(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
                 (ctx->cm->verifyCallback != NULL)) {
             /* Verify and use callback. */
             ret = CM_VerifyBuffer_ex(ctx->cm, buff, NULL, sz, format, ret,
-                NULL);
+                NULL, 0);
             /* Convert error. */
             if (ret == 0) {
                 ret = WOLFSSL_FATAL_ERROR;
@@ -3661,7 +3667,177 @@ int wolfSSL_CTX_use_certificate_chain_file_format(WOLFSSL_CTX* ctx,
 
 #ifdef WOLFSSL_SYS_CA_CERTS
 
+#if defined(USE_WINDOWS_API) || (defined(__APPLE__) && \
+    defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION))
+/* Load a system root certificate for the sides of a connection that the
+ * system trusts it for.
+ *
+ * @param [in, out] ctx    SSL context object.
+ * @param [in]      der    DER encoding of the certificate.
+ * @param [in]      derSz  Size of the encoding in bytes.
+ * @param [in]      sides  Sides, as WOLFSSL_CA_*_SIDE bits, it is trusted for.
+ * @return  1 when loaded for a side of the context.
+ * @return  0 when not trusted for a side of the context, or not loaded.
+ */
+static int SysCaLoad(WOLFSSL_CTX* ctx, const byte* der, word32 derSz,
+    int sides)
+{
+    int ret = 0;
+    int want = WOLFSSL_CA_BOTH_SIDES;
+    int noSides = WOLFSSL_CA_BOTH_SIDES & ~sides;
+    DerBuffer* buf = NULL;
+
+    if (ctx->method->side == WOLFSSL_CLIENT_END) {
+        want = WOLFSSL_CA_CLIENT_SIDE;
+    }
+    else if (ctx->method->side == WOLFSSL_SERVER_END) {
+        want = WOLFSSL_CA_SERVER_SIDE;
+    }
+    if ((noSides & want) != 0) {
+        /* Nor may a verifier with no side tell which peers it is for. */
+        noSides |= WOLFSSL_CA_NO_SIDE;
+    }
+
+    if (sides == 0) {
+        WOLFSSL_MSG("Skipping system root not trusted for TLS.");
+    }
+    else if (AllocDer(&buf, derSz, CA_TYPE, ctx->heap) == 0) {
+        XMEMCPY(buf->buffer, der, derSz);
+        /* Kept for issuer lookups, such as for OCSP, when this context's
+         * connections can't anchor to it. */
+        ret = (wolfSSL_local_AddCA_ex(ctx->cm, &buf, WOLFSSL_USER_CA,
+            GET_VERIFY_SETTING_CTX(ctx), (byte)noSides) == WOLFSSL_SUCCESS) &&
+            ((sides & want) != 0);
+    }
+
+    return ret;
+}
+#endif
+
 #ifdef USE_WINDOWS_API
+
+/* Get the sides of a connection that Windows lets use a root certificate to
+ * verify their TLS peers.
+ *
+ * @param [in] cert  Certificate of the root store.
+ * @param [in] heap  Heap hint for dynamic memory allocation.
+ * @return  Sides as WOLFSSL_CA_*_SIDE bits. 0 for none.
+ */
+static int WinCertRootSides(PCCERT_CONTEXT cert, void* heap)
+{
+    int ret = 0;
+    int serverAuth = 0;
+    int clientAuth = 0;
+    DWORD sz = 0;
+    DWORD i;
+    PCERT_ENHKEY_USAGE usage = NULL;
+
+    if (CertGetEnhancedKeyUsage(cert, 0, NULL, &sz) && (sz > 0)) {
+        usage = (PCERT_ENHKEY_USAGE)XMALLOC(sz, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    if (usage != NULL) {
+        SetLastError(0);
+        if (CertGetEnhancedKeyUsage(cert, 0, usage, &sz)) {
+            if (usage->cUsageIdentifier == 0) {
+                /* Not found means any use; otherwise no use is allowed. */
+                if (GetLastError() == (DWORD)CRYPT_E_NOT_FOUND) {
+                    ret = WOLFSSL_CA_BOTH_SIDES;
+                }
+            }
+            else {
+                for (i = 0; i < usage->cUsageIdentifier; i++) {
+                    if (XSTRCMP(usage->rgpszUsageIdentifier[i],
+                            szOID_ANY_ENHANCED_KEY_USAGE) == 0) {
+                        serverAuth = 1;
+                        clientAuth = 1;
+                    }
+                    else if (XSTRCMP(usage->rgpszUsageIdentifier[i],
+                            szOID_PKIX_KP_SERVER_AUTH) == 0) {
+                        serverAuth = 1;
+                    }
+                    else if (XSTRCMP(usage->rgpszUsageIdentifier[i],
+                            szOID_PKIX_KP_CLIENT_AUTH) == 0) {
+                        clientAuth = 1;
+                    }
+                }
+                /* A client verifies servers and a server verifies clients. */
+                if (serverAuth) {
+                    ret |= WOLFSSL_CA_CLIENT_SIDE;
+                }
+                if (clientAuth) {
+                    ret |= WOLFSSL_CA_SERVER_SIDE;
+                }
+            }
+        }
+        XFREE(usage, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+
+    return ret;
+}
+
+/* Load the CA certificates of a Windows store that are not distrusted.
+ *
+ * Assumes loaded is 0.
+ *
+ * @param [in, out] ctx         SSL context object.
+ * @param [in]      roots       Certificate store that holds trust anchors.
+ * @param [in]      disallowed  Certificate store that holds distrusted
+ *                              certificates. NULL when there is none.
+ * @param [out]     loaded      Whether CA certificates were loaded.
+ * @return  1 on success.
+ * @return  0 on failure.
+ */
+int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx, void* roots,
+    void* disallowed, byte* loaded)
+{
+    int ret = 1;
+    DWORD err;
+    PCCERT_CONTEXT certCtx = NULL;
+    PCCERT_CONTEXT distrusted = NULL;
+
+    if ((ctx == NULL) || (roots == NULL) || (loaded == NULL)) {
+        ret = 0;
+    }
+
+    while ((ret == 1) &&
+           ((certCtx = CertEnumCertificatesInStore((HCERTSTORE)roots,
+                certCtx)) != NULL)) {
+        distrusted = NULL;
+        if (disallowed != NULL) {
+            distrusted = CertFindCertificateInStore((HCERTSTORE)disallowed,
+                X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, certCtx, NULL);
+            if (distrusted == NULL) {
+                err = GetLastError();
+                /* Any other error does not tell whether it is distrusted. */
+                if ((err != (DWORD)CRYPT_E_NOT_FOUND) &&
+                        (err != ERROR_NO_MORE_FILES)) {
+                    WOLFSSL_MSG("Failed to search cert store Disallowed.");
+                    ret = 0;
+                }
+            }
+        }
+
+        if (distrusted != NULL) {
+            WOLFSSL_MSG("Skipping distrusted cert in store ROOT.");
+            (void)CertFreeCertificateContext(distrusted);
+        }
+        else if ((ret == 1) &&
+                 (certCtx->dwCertEncodingType == X509_ASN_ENCODING) &&
+                 SysCaLoad(ctx, certCtx->pbCertEncoded,
+                     (word32)certCtx->cbCertEncoded,
+                     WinCertRootSides(certCtx, ctx->heap))) {
+            /* Set "loaded" as long as we've loaded one CA cert. */
+            *loaded = 1;
+        }
+    }
+    /* Only held when the enumeration stopped early. */
+    if (certCtx != NULL) {
+        (void)CertFreeCertificateContext(certCtx);
+    }
+
+    return ret;
+}
 
 /* Load CA certificate from Windows store.
  *
@@ -3675,45 +3851,43 @@ int wolfSSL_CTX_use_certificate_chain_file_format(WOLFSSL_CTX* ctx,
 static int LoadSystemCaCertsWindows(WOLFSSL_CTX* ctx, byte* loaded)
 {
     int ret = 1;
-    word32 i;
-    HANDLE handle = NULL;
-    PCCERT_CONTEXT certCtx = NULL;
-    LPCSTR storeNames[2] = {"ROOT", "CA"};
+    HCERTSTORE roots = NULL;
+    HCERTSTORE disallowed = NULL;
     HCRYPTPROV_LEGACY hProv = (HCRYPTPROV_LEGACY)NULL;
 
     if ((ctx == NULL) || (loaded == NULL)) {
         ret = 0;
     }
 
-    for (i = 0; (ret == 1) && (i < sizeof(storeNames)/sizeof(*storeNames));
-         ++i) {
-        handle = CertOpenSystemStoreA(hProv, storeNames[i]);
-        if (handle != NULL) {
-            while ((certCtx = CertEnumCertificatesInStore(handle, certCtx))
-                   != NULL) {
-                if (certCtx->dwCertEncodingType == X509_ASN_ENCODING) {
-                    if (ProcessBuffer(ctx, certCtx->pbCertEncoded,
-                          certCtx->cbCertEncoded, WOLFSSL_FILETYPE_ASN1,
-                          CA_TYPE, NULL, NULL, 0,
-                          GET_VERIFY_SETTING_CTX(ctx),
-                          storeNames[i]) == 1) {
-                        /*
-                         * Set "loaded" as long as we've loaded one CA
-                         * cert.
-                         */
-                        *loaded = 1;
-                    }
-                }
-            }
+    if (ret == 1) {
+        /* Only the root store holds trust anchors. */
+        roots = CertOpenSystemStoreA(hProv, "ROOT");
+        if (roots == NULL) {
+            WOLFSSL_MSG("Failed to open cert store ROOT.");
         }
-        else {
-            WOLFSSL_MSG_EX("Failed to open cert store %s.", storeNames[i]);
-        }
-
-        if (handle != NULL && !CertCloseStore(handle, 0)) {
-            WOLFSSL_MSG_EX("Failed to close cert store %s.", storeNames[i]);
+    }
+    if (roots != NULL) {
+        /* CertOpenSystemStoreA() would create a store that does not exist. */
+        disallowed = CertOpenStore(CERT_STORE_PROV_SYSTEM_A, 0, hProv,
+            CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG |
+            CERT_STORE_READONLY_FLAG, "Disallowed");
+        if ((disallowed == NULL) && (GetLastError() != ERROR_FILE_NOT_FOUND)) {
+            WOLFSSL_MSG("Failed to open cert store Disallowed.");
             ret = 0;
         }
+    }
+
+    if ((ret == 1) && (roots != NULL)) {
+        ret = wolfSSL_local_WinLoadStoreCerts(ctx, roots, disallowed, loaded);
+    }
+
+    if ((disallowed != NULL) && !CertCloseStore(disallowed, 0)) {
+        WOLFSSL_MSG("Failed to close cert store Disallowed.");
+        ret = 0;
+    }
+    if ((roots != NULL) && !CertCloseStore(roots, 0)) {
+        WOLFSSL_MSG("Failed to close cert store ROOT.");
+        ret = 0;
     }
 
     return ret;
@@ -3723,6 +3897,314 @@ static int LoadSystemCaCertsWindows(WOLFSSL_CTX* ctx, byte* loaded)
 
 #if defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) \
   && !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+
+/* No trust setting of a domain applies to using a certificate for TLS. */
+#define MAC_TRUST_NONE  0
+/* A trust setting of a domain makes the certificate a root for TLS. */
+#define MAC_TRUST_ROOT  1
+/* A trust setting of a domain denies the certificate. */
+#define MAC_TRUST_DENY  2
+
+/* Read a number of a trust setting.
+ *
+ * @param [in]      setting  Usage constraints dictionary of a trust setting.
+ * @param [in]      key      Key of the number.
+ * @param [in, out] val      Value of the number. Unchanged when not present.
+ * @return  1 when not present or read.
+ * @return  0 when the value is not a number.
+ */
+static int MacTrustSettingNum(CFDictionaryRef setting, CFStringRef key,
+    SInt64* val)
+{
+    int ret = 1;
+    CFTypeRef num = CFDictionaryGetValue(setting, key);
+
+    if (num != NULL) {
+        ret = (CFGetTypeID(num) == CFNumberGetTypeID()) &&
+            CFNumberGetValue((CFNumberRef)num, kCFNumberSInt64Type, val);
+    }
+
+    return ret;
+}
+
+/* The use of a policy, when not to verify the TLS peers of one side. */
+#define MAC_POLICY_NOT_TLS  (-1)
+#define MAC_POLICY_UNKNOWN  (-2)
+
+/* Identifiers of the TLS policy of one side, known from macOS 15.4. */
+#define MAC_POLICY_OID_SSL_SERVER  CFSTR("1.2.840.113635.100.1.3.1")
+#define MAC_POLICY_OID_SSL_CLIENT  CFSTR("1.2.840.113635.100.1.3.2")
+
+/* Get the side of a connection that verifies its peer with a policy.
+ *
+ * @param [in] policy  Policy of a trust setting.
+ * @return  WOLFSSL_CLIENT_END or WOLFSSL_SERVER_END for a TLS policy.
+ * @return  MAC_POLICY_NOT_TLS for a policy that is for another use.
+ * @return  MAC_POLICY_UNKNOWN when the use of the policy can't be read.
+ */
+static int MacPolicyVerifier(CFTypeRef policy)
+{
+    int ret = MAC_POLICY_UNKNOWN;
+#ifdef WOLFSSL_MAC_POLICY_PROPERTIES
+    CFDictionaryRef props = NULL;
+    CFTypeRef oid = NULL;
+
+    if (CFGetTypeID(policy) == SecPolicyGetTypeID()) {
+        props = SecPolicyCopyProperties((SecPolicyRef)policy);
+    }
+    if (props != NULL) {
+        oid = CFDictionaryGetValue(props, kSecPolicyOid);
+    }
+    if (oid != NULL) {
+        ret = MAC_POLICY_NOT_TLS;
+        /* Server and client policies can have the one identifier. */
+        if (CFEqual(oid, kSecPolicyAppleSSL)) {
+            /* A policy for client certificates is the server's to use. */
+            ret = (CFDictionaryGetValue(props, kSecPolicyClient) ==
+                kCFBooleanTrue) ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+        }
+        else if (CFEqual(oid, MAC_POLICY_OID_SSL_SERVER)) {
+            ret = WOLFSSL_CLIENT_END;
+        }
+        else if (CFEqual(oid, MAC_POLICY_OID_SSL_CLIENT)) {
+            ret = WOLFSSL_SERVER_END;
+        }
+    }
+    if (props != NULL) {
+        CFRelease(props);
+    }
+#else
+    (void)policy;
+#endif
+
+    return ret;
+}
+
+/* Get the trust that one trust setting gives a certificate for TLS.
+ *
+ * @param [in] setting  Usage constraints dictionary of a trust setting.
+ * @param [in] side     Side of the connection that verifies the peer.
+ * @return  MAC_TRUST_ROOT when it applies and makes the certificate a root.
+ * @return  MAC_TRUST_DENY when it applies and denies, or it can't be read.
+ * @return  MAC_TRUST_NONE otherwise.
+ */
+static int MacTrustSettingTrust(CFTypeRef setting, int side)
+{
+    int ret = MAC_TRUST_NONE;
+    int applies = 1;
+    int scoped = 0;
+    int verifier;
+    /* A setting without a result is a root, and without a key use is for
+     * any use. */
+    SInt64 result = kSecTrustSettingsResultTrustRoot;
+    SInt64 keyUse = kSecTrustSettingsKeyUseAny;
+    CFTypeRef policy = NULL;
+
+    if ((CFGetTypeID(setting) != CFDictionaryGetTypeID()) ||
+            !MacTrustSettingNum((CFDictionaryRef)setting,
+                kSecTrustSettingsResult, &result) ||
+            !MacTrustSettingNum((CFDictionaryRef)setting,
+                kSecTrustSettingsKeyUsage, &keyUse)) {
+        ret = MAC_TRUST_DENY;
+    }
+    else {
+        /* A host name or application can't be matched for the anchors of a
+         * context: a denial for one is taken for all, a root for one for
+         * none. */
+        if (CFDictionaryContainsKey((CFDictionaryRef)setting,
+                kSecTrustSettingsPolicyString) ||
+                CFDictionaryContainsKey((CFDictionaryRef)setting,
+                kSecTrustSettingsApplication)) {
+            scoped = 1;
+        }
+        if ((keyUse & kSecTrustSettingsKeyUseSignCert) == 0) {
+            applies = 0;
+        }
+        policy = CFDictionaryGetValue((CFDictionaryRef)setting,
+            kSecTrustSettingsPolicy);
+    }
+
+    if (policy != NULL) {
+        verifier = MacPolicyVerifier(policy);
+        if (verifier == MAC_POLICY_UNKNOWN) {
+            /* It may be for this use, so the certificate is not trusted. */
+            ret = MAC_TRUST_DENY;
+        }
+        else if (verifier != side) {
+            applies = 0;
+        }
+    }
+
+    if ((ret != MAC_TRUST_DENY) && applies) {
+        if (result == kSecTrustSettingsResultDeny) {
+            ret = MAC_TRUST_DENY;
+        }
+        else if (!scoped &&
+                 ((result == kSecTrustSettingsResultTrustRoot) ||
+                  (result == kSecTrustSettingsResultTrustAsRoot))) {
+            ret = MAC_TRUST_ROOT;
+        }
+    }
+
+    return ret;
+}
+
+/* Get the trust the settings of one domain give a certificate for TLS.
+ *
+ * The settings that apply are combined: any that denies wins, and otherwise
+ * any that makes the certificate a root does.
+ *
+ * @param [in] settings  Trust settings of a certificate in one domain.
+ * @param [in] side      Side of the connection that verifies the peer.
+ * @return  MAC_TRUST_ROOT when trusted as a root for any TLS peer.
+ * @return  MAC_TRUST_DENY when denied or a setting can't be read.
+ * @return  MAC_TRUST_NONE otherwise.
+ */
+static int MacTrustSettingsTrust(CFTypeRef settings, int side)
+{
+    int ret = MAC_TRUST_NONE;
+    int trust;
+    CFIndex cnt = 0;
+    CFIndex i;
+
+    if (CFGetTypeID(settings) != CFArrayGetTypeID()) {
+        ret = MAC_TRUST_DENY;
+    }
+    else {
+        cnt = CFArrayGetCount((CFArrayRef)settings);
+        if (cnt == 0) {
+            /* No usage constraints means a root for every use. */
+            ret = MAC_TRUST_ROOT;
+        }
+    }
+
+    for (i = 0; (ret != MAC_TRUST_DENY) && (i < cnt); i++) {
+        trust = MacTrustSettingTrust(
+            CFArrayGetValueAtIndex((CFArrayRef)settings, i), side);
+        if (trust != MAC_TRUST_NONE) {
+            ret = trust;
+        }
+    }
+
+    return ret;
+}
+
+/* Check whether trust settings make a certificate a root for one side.
+ *
+ * @param [in] settings  Trust settings of each domain, or NULL for none.
+ * @param [in] cnt       Number of domains.
+ * @param [in] side      Side of the connection that verifies the peer.
+ * @return  1 when trusted.
+ * @return  0 otherwise.
+ */
+static int MacTrustSettingsSideIsRoot(const void* const* settings, int cnt,
+    int side)
+{
+    int trust = MAC_TRUST_NONE;
+    int i;
+
+    /* The first domain with a setting that applies overrides the rest. */
+    for (i = 0; (trust == MAC_TRUST_NONE) && (i < cnt); i++) {
+        if (settings[i] != NULL) {
+            trust = MacTrustSettingsTrust((CFTypeRef)settings[i], side);
+        }
+    }
+
+    return trust == MAC_TRUST_ROOT;
+}
+
+/* Check whether trust settings make a certificate a root for the TLS peers
+ * that a context verifies.
+ *
+ * @param [in] settings  Trust settings of each domain, most specific domain
+ *                       first: a CFArrayRef, or NULL when the domain has none
+ *                       for the certificate.
+ * @param [in] cnt       Number of domains.
+ * @param [in] side      Side of the connection the context is for.
+ * @return  1 when trusted.
+ * @return  0 otherwise.
+ */
+int wolfSSL_local_MacTrustSettingsIsRoot(const void* const* settings, int cnt,
+    int side)
+{
+    int ret = 0;
+
+    if ((settings != NULL) && (cnt > 0)) {
+        if (side == WOLFSSL_NEITHER_END) {
+            /* The anchors are shared by the connections of both sides. */
+            ret = MacTrustSettingsSideIsRoot(settings, cnt,
+                      WOLFSSL_CLIENT_END) &&
+                  MacTrustSettingsSideIsRoot(settings, cnt,
+                      WOLFSSL_SERVER_END);
+        }
+        else {
+            ret = MacTrustSettingsSideIsRoot(settings, cnt, side);
+        }
+    }
+
+    return ret;
+}
+
+#define MAC_TRUST_DOMAINS  3
+
+/* Get the sides of a connection that the trust settings of a certificate
+ * make it a root for.
+ *
+ * @param [in] cert  Certificate with trust settings.
+ * @return  Sides as WOLFSSL_CA_*_SIDE bits. 0 for none or when the settings
+ *          can't be read.
+ */
+static int MacCertRootSides(SecCertificateRef cert)
+{
+    int ret = 1;
+    int i;
+    OSStatus stat;
+    CFArrayRef domainSettings;
+    const void* settings[MAC_TRUST_DOMAINS];
+    /* User settings override admin settings, which override the system's. */
+    const SecTrustSettingsDomain trustDomains[MAC_TRUST_DOMAINS] = {
+        kSecTrustSettingsDomainUser,
+        kSecTrustSettingsDomainAdmin,
+        kSecTrustSettingsDomainSystem
+    };
+
+    for (i = 0; i < MAC_TRUST_DOMAINS; i++) {
+        settings[i] = NULL;
+        domainSettings = NULL;
+        stat = SecTrustSettingsCopyTrustSettings(cert, trustDomains[i],
+            &domainSettings);
+        if ((stat == errSecSuccess) && (domainSettings != NULL)) {
+            settings[i] = domainSettings;
+        }
+        /* Neither the certificate nor the domain having no settings is an
+         * error. */
+        else if ((stat != errSecItemNotFound) &&
+                 (stat != errSecNoTrustSettings)) {
+            ret = 0;
+        }
+    }
+
+    if (ret == 1) {
+        ret = 0;
+        if (wolfSSL_local_MacTrustSettingsIsRoot(settings, MAC_TRUST_DOMAINS,
+                WOLFSSL_CLIENT_END)) {
+            ret |= WOLFSSL_CA_CLIENT_SIDE;
+        }
+        if (wolfSSL_local_MacTrustSettingsIsRoot(settings, MAC_TRUST_DOMAINS,
+                WOLFSSL_SERVER_END)) {
+            ret |= WOLFSSL_CA_SERVER_SIDE;
+        }
+    }
+
+    for (i = 0; i < MAC_TRUST_DOMAINS; i++) {
+        if (settings[i] != NULL) {
+            CFRelease((CFTypeRef)settings[i]);
+        }
+    }
+
+    return ret;
+}
+
 /* Manually obtains certificates from the system trust store and loads them
  * directly into wolfSSL "the old way".
  *
@@ -3753,6 +4235,8 @@ static int LoadSystemCaCertsMac(WOLFSSL_CTX* ctx, byte* loaded)
     CFIndex numCerts;
     CFDataRef der;
     CFIndex j;
+    SecCertificateRef cert;
+    int sides;
 
     if ((ctx == NULL) || (loaded == NULL)) {
         ret = 0;
@@ -3765,14 +4249,13 @@ static int LoadSystemCaCertsMac(WOLFSSL_CTX* ctx, byte* loaded)
         if (stat == errSecSuccess) {
             numCerts = CFArrayGetCount(certs);
             for (j = 0; j < numCerts; ++j) {
-                der = SecCertificateCopyData((SecCertificateRef)
-                          CFArrayGetValueAtIndex(certs, j));
+                cert = (SecCertificateRef)CFArrayGetValueAtIndex(certs, j);
+                /* The list has every certificate with a trust setting. */
+                sides = MacCertRootSides(cert);
+                der = (sides != 0) ? SecCertificateCopyData(cert) : NULL;
                 if (der != NULL) {
-                    if (ProcessBuffer(ctx, CFDataGetBytePtr(der),
-                          CFDataGetLength(der), WOLFSSL_FILETYPE_ASN1,
-                          CA_TYPE, NULL, NULL, 0,
-                          GET_VERIFY_SETTING_CTX(ctx),
-                          "MacOSX trustDomains") == 1) {
+                    if (SysCaLoad(ctx, CFDataGetBytePtr(der),
+                            (word32)CFDataGetLength(der), sides)) {
                         /*
                          * Set "loaded" as long as we've loaded one CA
                          * cert.
