@@ -704,7 +704,7 @@ int test_tls13_sh_legacy_version_major_mismatch(void)
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_PEM_TO_DER)
 /* Handshake with the first Certificate record ending extBytes into the leaf's
  * two byte empty extensions field. */
 static int test_tls13b_cert_ext_split_round(int extBytes)
@@ -771,7 +771,7 @@ int test_tls13_cert_empty_ext_split(void)
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_PEM_TO_DER)
     EXPECT_DECLS;
     int extBytes;
 
