@@ -6974,6 +6974,12 @@ doPart:
                 word32 inOutIdx = 0;
                 int    ivExtra  = 0;
 
+                if (!decrypted) {
+                    SetError(BAD_APP_DATA_STR, error, session,
+                             FATAL_ERROR_STATE);
+                    return WOLFSSL_FATAL_ERROR;
+                }
+
                 ret = DoApplicationData(ssl, (byte*)sslFrame, &inOutIdx, SNIFF);
                 if (ret == 0) {
                     ret = ssl->buffers.clearOutputBuffer.length;
@@ -6994,11 +7000,8 @@ doPart:
 
                     /* padSz covers the AEAD tag or record MAC, any block
                      * padding and the TLS 1.3 inner content type, matching what
-                     * the non-sniffer read path removes from ssl->curSize.
-                     * Only valid when this record went through
-                     * DecryptMessage(), as in the handshake case above. */
-                    if (decrypted)
-                        ret -= (int)ssl->keys.padSz;
+                     * the non-sniffer read path removes from ssl->curSize. */
+                    ret -= (int)ssl->keys.padSz;
 
                     TraceGotData(ret);
                     if (ret > 0) {  /* may be blank message */

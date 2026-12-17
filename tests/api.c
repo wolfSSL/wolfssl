@@ -48505,6 +48505,171 @@ static int test_sniffer_hello_session_id_len(void)
 
     return EXPECT_RESULT();
 }
+
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_HAVE_PRF) && \
+    !defined(WC_NO_RNG) && !defined(NO_SHA256) && \
+    defined(BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256)
+
+/* Feed one segment carrying the given records and drop any decoded data. */
+static int SnifferTestData(word16 cliPort, word32 seq, int toServer,
+                           const byte* payload, int payloadSz, char* err)
+{
+    byte* pkt;
+    byte* data = NULL;
+    int   pktSz;
+    int   ret;
+
+    /* Sized to the packet exactly, so a read past the end of the payload
+     * lands outside the allocation where a sanitizer can see it. */
+    pkt = (byte*)XMALLOC((size_t)(SNIFFER_TEST_HDR_SZ + payloadSz), NULL,
+                         DYNAMIC_TYPE_TMP_BUFFER);
+    if (pkt == NULL)
+        return MEMORY_E;
+
+    pktSz = SnifferTestPacket(pkt, toServer, seq, 0, cliPort, payload,
+                              payloadSz);
+
+    ret = ssl_DecodePacket(pkt, pktSz, &data, err);
+    if (data != NULL)
+        ssl_FreeDecodeBuffer(&data, err);
+    XFREE(pkt, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return ret;
+}
+
+#define SNIFFER_TEST_RSA_SZ 256    /* server_key_der_2048 modulus size */
+
+/* An application_data record that was not decrypted must not be sized by the
+ * last record that was. The client turns decryption back off with a
+ * ServerHello of its own that reads as a TLS 1.3 HelloRetryRequest. */
+static int test_sniffer_plaintext_app_data(void)
+{
+    EXPECT_DECLS;
+    /* TLS_RSA_WITH_AES_128_GCM_SHA256 and the null compression method, as
+     * offered and selected */
+    static const byte cliTail[6] = { 0x00, 0x02, 0x00, 0x9c, 0x01, 0x00 };
+    static const byte srvTail[3] = { 0x00, 0x9c, 0x00 };
+    static const byte ccs[] = { 0x14, 0x03, 0x03, 0x00, 0x01, 0x01 };
+    /* SnifferTestHello() sends all zero randoms */
+    static const byte zeroRandom[RAN_LEN] = { 0 };
+    /* ServerHello with TLS 1.3 in supported_versions and no key_share */
+    static const byte hello[] = {
+        0x02, 0x00, 0x00, 0x2e,
+        0x03, 0x03,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00,
+        0x13, 0x01,
+        0x00,
+        0x00, 0x06,
+        0x00, 0x2b, 0x00, 0x02, 0x03, 0x04
+    };
+    /* one byte of application data, not encrypted */
+    static const byte appData[] = { 0x17, 0x03, 0x03, 0x00, 0x01, 0x41 };
+    char   err[WOLFSSL_MAX_ERROR_SZ];
+    byte   pms[SECRET_LEN];
+    byte   ms[SECRET_LEN];
+    /* client and server write key, then client and server implicit IV */
+    byte   keys[2 * AES_128_KEY_SIZE + 2 * AESGCM_IMP_IV_SZ];
+    byte   cke[RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE16_LEN +
+               SNIFFER_TEST_RSA_SZ];
+    /* the ServerHello as the client's first record, explicit IV all zero */
+    byte   enc[RECORD_HEADER_SZ + AESGCM_EXP_IV_SZ + sizeof(hello) +
+               AES_GCM_AUTH_SZ];
+    byte   nonce[AESGCM_NONCE_SZ];
+    byte   aad[AEAD_LEN_OFFSET + LENGTH_SZ];
+    byte*  p = cke + RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
+    byte*  encBody = enc + RECORD_HEADER_SZ + AESGCM_EXP_IV_SZ;
+    RsaKey rsa;
+    WC_RNG rng;
+    Aes    aes;
+    word32 idx = 0;
+    word32 seq = 1001 + RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + VERSION_SZ +
+                 RAN_LEN + ENUM_LEN + (word32)sizeof(cliTail);
+
+    XMEMSET(err, 0, sizeof(err));
+    XMEMSET(keys, 0, sizeof(keys));
+    XMEMSET(&rsa, 0, sizeof(rsa));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&aes, 0, sizeof(aes));
+
+    /* a pre-master secret of the client's choosing, sent to the server key */
+    XMEMSET(pms, 0x42, sizeof(pms));
+    pms[0] = SSLv3_MAJOR;
+    pms[1] = TLSv1_2_MINOR;
+    XMEMSET(cke, 0, sizeof(cke));
+    cke[0] = handshake;
+    cke[1] = SSLv3_MAJOR;
+    cke[2] = TLSv1_2_MINOR;
+    c16toa(HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + SNIFFER_TEST_RSA_SZ, cke + 3);
+    cke[RECORD_HEADER_SZ] = client_key_exchange;
+    c32to24(OPAQUE16_LEN + SNIFFER_TEST_RSA_SZ, cke + RECORD_HEADER_SZ + 1);
+    c16toa(SNIFFER_TEST_RSA_SZ, p);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_InitRsaKey(&rsa, NULL), 0);
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &rsa,
+        sizeof_server_key_der_2048), 0);
+    ExpectIntEQ(wc_RsaPublicEncrypt(pms, sizeof(pms), p + OPAQUE16_LEN,
+        SNIFFER_TEST_RSA_SZ, &rsa, &rng), SNIFFER_TEST_RSA_SZ);
+    ExpectIntEQ(wolfSSL_MakeTlsMasterSecret(ms, sizeof(ms), pms, sizeof(pms),
+        zeroRandom, zeroRandom, 1, sha256_mac), 0);
+    ExpectIntEQ(wolfSSL_DeriveTlsKeys(keys, sizeof(keys), ms, sizeof(ms),
+        zeroRandom, zeroRandom, 1, sha256_mac), 0);
+
+    /* the ServerHello encrypted under the client write key */
+    enc[0] = handshake;
+    enc[1] = SSLv3_MAJOR;
+    enc[2] = TLSv1_2_MINOR;
+    c16toa((word16)(sizeof(enc) - RECORD_HEADER_SZ), enc + 3);
+    XMEMSET(enc + RECORD_HEADER_SZ, 0, AESGCM_EXP_IV_SZ);
+    XMEMSET(nonce, 0, sizeof(nonce));
+    XMEMCPY(nonce, keys + 2 * AES_128_KEY_SIZE, AESGCM_IMP_IV_SZ);
+    XMEMSET(aad, 0, sizeof(aad));
+    aad[AEAD_TYPE_OFFSET] = handshake;
+    aad[AEAD_VMAJ_OFFSET] = SSLv3_MAJOR;
+    aad[AEAD_VMIN_OFFSET] = TLSv1_2_MINOR;
+    c16toa((word16)sizeof(hello), aad + AEAD_LEN_OFFSET);
+    ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, keys, AES_128_KEY_SIZE), 0);
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, encBody, hello, sizeof(hello), nonce,
+        sizeof(nonce), encBody + sizeof(hello), AES_GCM_AUTH_SZ, aad,
+        sizeof(aad)), 0);
+
+    ssl_InitSniffer();
+    ExpectIntEQ(ssl_SetPrivateKey("127.0.0.1", wolfSSLPort,
+        svrKeyFile, FILETYPE_PEM, NULL, err), 0);
+    ExpectIntEQ(SnifferTestTcp(40031, 1000, 1, SNIFFER_TEST_SYN, err), 0);
+    ExpectIntEQ(SnifferTestTcp(40031, 5000, 0,
+        SNIFFER_TEST_SYN | SNIFFER_TEST_ACK, err), 0);
+    ExpectIntEQ(SnifferTestHello(40031, 1001, 1, client_hello, 0, cliTail,
+        (int)sizeof(cliTail), err), 0);
+    ExpectIntEQ(SnifferTestHello(40031, 5001, 0, server_hello, 0, srvTail,
+        (int)sizeof(srvTail), err), 0);
+    ExpectIntEQ(SnifferTestData(40031, seq, 1, cke, (int)sizeof(cke), err), 0);
+    seq += (word32)sizeof(cke);
+    ExpectIntEQ(SnifferTestData(40031, seq, 1, ccs, (int)sizeof(ccs), err), 0);
+    seq += (word32)sizeof(ccs);
+    ExpectIntEQ(SnifferTestData(40031, seq, 1, enc, (int)sizeof(enc), err), 0);
+    seq += (word32)sizeof(enc);
+
+    /* Its one byte of data is the last byte of the packet. */
+    ExpectIntEQ(SnifferTestData(40031, seq, 1, appData, (int)sizeof(appData),
+        err), WOLFSSL_SNIFFER_FATAL_ERROR);
+
+    ssl_FreeSniffer();
+    wc_AesFree(&aes);
+    wc_FreeRsaKey(&rsa);
+    wc_FreeRng(&rng);
+    ForceZero(pms, sizeof(pms));
+    ForceZero(ms, sizeof(ms));
+    ForceZero(keys, sizeof(keys));
+
+    return EXPECT_RESULT();
+}
+#endif /* WOLFSSL_TLS13 && WOLFSSL_HAVE_PRF && !WC_NO_RNG && !NO_SHA256 &&
+        * BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256 */
 #endif /* WOLFSSL_SNIFFER && !WOLFSSL_SNIFFER_WATCH && WOLFSSL_PEM_TO_DER &&
         * !NO_RSA && !NO_FILESYSTEM && !WOLFSSL_NO_TLS12 */
 
@@ -50697,6 +50862,11 @@ TEST_CASE testCases[] = {
     defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(WOLFSSL_NO_TLS12)
     TEST_DECL(test_sniffer_hello_session_id_len),
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_HAVE_PRF) && \
+    !defined(WC_NO_RNG) && !defined(NO_SHA256) && \
+    defined(BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256)
+    TEST_DECL(test_sniffer_plaintext_app_data),
+#endif
 #endif
 
     /* This test needs to stay at the end to clean up any caches allocated. */
