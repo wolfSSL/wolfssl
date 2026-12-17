@@ -618,6 +618,18 @@ static byte fspsm_tsip_rootCAverified(void)
     WOLFSSL_ENTER("fspsm_tsip_rootCAverified");
     return (g_CAscm_Idx != (uint32_t)-1 ? 1:0);
 }
+/* Clear HW key callbacks left on the shared CTX so software is used */
+static void Renesas_cmn_clearKeyCbs(WOLFSSL* ssl)
+{
+    wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
+    wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+    wolfSSL_CTX_SetGenMasterSecretCb(ssl->ctx, NULL);
+    wolfSSL_SetGenMasterSecretCtx(ssl, NULL);
+    wolfSSL_CTX_SetGenSessionKeyCb(ssl->ctx, NULL);
+    wolfSSL_SetGenSessionKeyCtx(ssl, NULL);
+    wolfSSL_CTX_SetEncryptKeysCb(ssl->ctx, NULL);
+    wolfSSL_SetEncryptKeysCtx(ssl, NULL);
+}
 /* Renesas Security Library Common Callback
  * Callback for Rsa verify
  *
@@ -647,8 +659,7 @@ WOLFSSL_LOCAL int Renesas_cmn_RsaVerify(WOLFSSL* ssl, unsigned char* sig,
     }
     else {
         WOLFSSL_MSG("failed wc_tsip_RsaVerify");
-        wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
-        wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        Renesas_cmn_clearKeyCbs(ssl);
     }
 
 #elif defined(WOLFSSL_RENESAS_FSPSM_TLS)
@@ -661,8 +672,7 @@ WOLFSSL_LOCAL int Renesas_cmn_RsaVerify(WOLFSSL* ssl, unsigned char* sig,
     }
     else {
         WOLFSSL_MSG("failed R_XXX_TLS_ServerKeyExchangeVerify");
-        wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
-        wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        Renesas_cmn_clearKeyCbs(ssl);
     }
 #endif
 
@@ -699,8 +709,7 @@ WOLFSSL_LOCAL int Renesas_cmn_EccVerify(WOLFSSL* ssl, const unsigned char* sig,
     }
     else {
         WOLFSSL_MSG("failed wc_tsip_EccVerify");
-        wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
-        wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        Renesas_cmn_clearKeyCbs(ssl);
     }
 #elif defined(WOLFSSL_RENESAS_FSPSM_TLS)
     ret = wc_fspsm_EccVerifyTLS(ssl, sig, sigSz, hash, hashSz, key, keySz,
@@ -712,8 +721,7 @@ WOLFSSL_LOCAL int Renesas_cmn_EccVerify(WOLFSSL* ssl, const unsigned char* sig,
     }
     else {
         WOLFSSL_MSG("failed R_XXXX_TLS_ServerKeyExchangeVerify");
-        wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
-        wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        Renesas_cmn_clearKeyCbs(ssl);
     }
 #endif
 
