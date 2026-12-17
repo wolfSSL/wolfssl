@@ -4424,9 +4424,6 @@ typedef struct KeyShareEntry {
     byte*                 privKey;   /* Private key                       */
     word32                privKeyLen;/* Private key length - PQC only     */
 #endif
-#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
-    word16                session;   /* NamedGroup that was in session    */
-#endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK) || \
     defined(WOLFSSL_ASYNC_CRYPT)
     /* Also under WOLFSSL_ASYNC_CRYPT: a pending operation retried on the

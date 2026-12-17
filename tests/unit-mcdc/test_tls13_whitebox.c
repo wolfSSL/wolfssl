@@ -2033,16 +2033,13 @@ static void wb_client_psk_key_share_guards(void)
     static const struct {
         int haveShare;
         word16 derived;
-        word16 session;
         int onlyDhe;
         int expected;
     } cases[] = {
-        { 1, 1, 0,                     0, 0 },
-        { 1, 1, WOLFSSL_ECC_SECP256R1, 0, 0 },
-        { 1, 1, WOLFSSL_ECC_SECP384R1, 0, PSK_KEY_ERROR },
-        { 1, 0, 0,                     0, 0 },
-        { 0, 0, 0,                     0, 0 },
-        { 0, 0, 0,                     1, PSK_KEY_ERROR }
+        { 1, 1, 0, 0 },
+        { 1, 0, 0, 0 },
+        { 0, 0, 0, 0 },
+        { 0, 0, 1, PSK_KEY_ERROR }
     };
     WOLFSSL* ssl;
     PreSharedKey psk;
@@ -2088,7 +2085,6 @@ static void wb_client_psk_key_share_guards(void)
         ssl->extensions = &modes;
         modes.next = cases[i].haveShare ? &keyShare : NULL;
         share.derived = cases[i].derived;
-        share.session = cases[i].session;
         ret = SetupPskKey(ssl, &psk, 0);
         ssl->extensions = savedExtensions;
         if (ret != cases[i].expected) {
@@ -4481,6 +4477,53 @@ static void wb_external_psk_modes(void)
 static void wb_external_psk_modes(void) { }
 #endif
 
+#if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
+/* Only a TLS server still has a cookie to ask for with the ClientHello. */
+static void wb_early_data_cookie_hrr(void)
+{
+    static const struct {
+        byte sendCookie;
+        byte dtls;
+        int expected;
+    } cases[] = {
+        { 0, 0, 0 },
+        { 1, 0, 1 },
+        { 1, 1, 0 }
+    };
+    WOLFSSL* ssl = wb_ssl_c;
+    TLSX* savedExtensions;
+    byte savedCookie;
+    byte savedDtls;
+    byte savedState;
+    size_t i;
+
+    if (ssl == NULL)
+        return;
+    savedExtensions = ssl->extensions;
+    savedCookie = ssl->options.sendCookie;
+    savedDtls = ssl->options.dtls;
+    savedState = ssl->options.serverState;
+    ssl->extensions = NULL;
+    ssl->options.serverState = NULL_STATE;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        ssl->options.sendCookie = cases[i].sendCookie;
+        ssl->options.dtls = cases[i].dtls;
+        if (HasHelloRetryRequest(ssl) != cases[i].expected) {
+            WB_NOTE("cookie row returned an unexpected HelloRetryRequest");
+            wb_fail = 1;
+        }
+    }
+    ssl->extensions = savedExtensions;
+    ssl->options.sendCookie = savedCookie;
+    ssl->options.dtls = savedDtls;
+    ssl->options.serverState = savedState;
+}
+#else
+static void wb_early_data_cookie_hrr(void) { }
+#endif
+
 #ifdef WB_TICKET_BINDINGS
 static void wb_init_ticket(InternalTicket* ticket, WOLFSSL* ssl)
 {
@@ -4509,7 +4552,7 @@ static void wb_init_ticket(InternalTicket* ticket, WOLFSSL* ssl)
 static void wb_ticket_early_data(const byte* binder)
 {
     enum { ELIGIBLE, DISABLED, ZERO_LIMIT, SECOND_ID, CACHE_MISS, CACHE_LOST,
-        DHE_SHARE, MISSING_SHARE, REQUIRE_DHE };
+        DHE_SHARE, UNUSABLE_SHARE, MISSING_SHARE, REQUIRE_DHE };
     int state;
 
     for (state = ELIGIBLE; state <= REQUIRE_DHE; state++) {
@@ -4517,8 +4560,11 @@ static void wb_ticket_early_data(const byte* binder)
         WOLFSSL_SESSION* cached = wolfSSL_SESSION_new();
         InternalTicket ticket;
         PreSharedKey psk, unknown;
-        TLSX keys, modes, early, share, *saved;
+        TLSX keys, modes, early, share, groups, *saved;
         KeyShareEntry keyShare;
+        word16 curvesMem[sizeof(SupportedCurves) / sizeof(word16) + 1];
+        SupportedCurves* curves = (SupportedCurves*)curvesMem;
+        byte shareData[] = { 0x04 };
         Suites suites;
         byte id[] = "ticket", otherId[] = "unknown";
         byte hello[HANDSHAKE_HEADER_SZ + OPAQUE16_LEN +
@@ -4568,12 +4614,25 @@ static void wb_ticket_early_data(const byte* binder)
         early.type = TLSX_EARLY_DATA;
         if (state >= DHE_SHARE)
             modes.val |= 1 << PSK_DHE_KE;
-        if (state == DHE_SHARE) {
+        if (state == DHE_SHARE || state == UNUSABLE_SHARE) {
             XMEMSET(&share, 0, sizeof(share));
             XMEMSET(&keyShare, 0, sizeof(keyShare));
+            XMEMSET(&groups, 0, sizeof(groups));
+            XMEMSET(curvesMem, 0, sizeof(curvesMem));
             keyShare.group = WOLFSSL_ECC_SECP256R1;
+            /* Without data, the share needs a HelloRetryRequest. */
+            if (state == DHE_SHARE) {
+                keyShare.ke = shareData;
+                keyShare.keLen = sizeof(shareData);
+            }
             share.type = TLSX_KEY_SHARE;
             share.data = &keyShare;
+            share.next = &groups;
+            curves->count = 1;
+            curves->cap = 1;
+            curves->name[0] = WOLFSSL_ECC_SECP256R1;
+            groups.type = TLSX_SUPPORTED_GROUPS;
+            groups.data = curves;
             early.next = &share;
         }
         XMEMSET(&suites, 0, sizeof(suites));
@@ -4597,7 +4656,8 @@ static void wb_ticket_early_data(const byte* binder)
         wb_evict_session = NULL;
         ssl->extensions = saved;
         if (ret != (state == REQUIRE_DHE ? PSK_KEY_ERROR : 0) ||
-                used != (state == DHE_SHARE ? 2 : 1) ||
+                used != ((state == DHE_SHARE || state == UNUSABLE_SHARE) ?
+                    2 : 1) ||
                 !psk.chosen || unknown.chosen ||
                 wb_evict_calls != (acceptEarly || state == CACHE_LOST) ||
                 early.resp != acceptEarly ||
@@ -5678,6 +5738,7 @@ int main(void)
     wb_hrr_cookie_hmac_errors();
     wb_server_psk_extension();
     wb_external_psk_modes();
+    wb_early_data_cookie_hrr();
     wb_ticket_bindings();
     wb_ticket_nonce_capacity();
     wb_psk_mode_fallback();

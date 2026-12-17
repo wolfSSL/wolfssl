@@ -7387,6 +7387,370 @@ int test_tls13_0rtt_default_off(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+#define TEST_TICKET_LIMIT_MAX 128
+
+/* Returns 1 when the ClientHello at the start of buf has an early_data
+ * extension, 0 when it has none and -1 when it cannot be parsed. */
+static int test_tls13_ch_has_early_data(const byte* buf, int len, int isDtls)
+{
+    int hdrSz = isDtls ? DTLS_RECORD_HEADER_SZ : RECORD_HEADER_SZ;
+    int idx = hdrSz;
+    int end;
+    word16 sz;
+    word16 type;
+
+    if (len <= hdrSz || buf[idx] != client_hello)
+        return -1;
+    ato16(buf + hdrSz - OPAQUE16_LEN, &sz);
+    end = hdrSz + sz;
+    if (end > len)
+        return -1;
+    idx += isDtls ? DTLS_HANDSHAKE_HEADER_SZ : HANDSHAKE_HEADER_SZ;
+    idx += VERSION_SZ + RAN_LEN;
+    if (idx >= end)
+        return -1;
+    /* Session ID */
+    idx += OPAQUE8_LEN + buf[idx];
+    if (idx >= end)
+        return -1;
+    if (isDtls) {
+        /* Cookie */
+        idx += OPAQUE8_LEN + buf[idx];
+    }
+    if (idx + OPAQUE16_LEN > end)
+        return -1;
+    /* Cipher suites */
+    ato16(buf + idx, &sz);
+    idx += OPAQUE16_LEN + sz;
+    if (idx >= end)
+        return -1;
+    /* Compression methods */
+    idx += OPAQUE8_LEN + buf[idx];
+    /* Length of all extensions */
+    idx += OPAQUE16_LEN;
+    while (idx + 2 * OPAQUE16_LEN <= end) {
+        ato16(buf + idx, &type);
+        ato16(buf + idx + OPAQUE16_LEN, &sz);
+        if (type == TLSXT_EARLY_DATA)
+            return 1;
+        idx += 2 * OPAQUE16_LEN + sz;
+    }
+    return (idx == end) ? 0 : -1;
+}
+
+/* Get a ticket from a server allowing serverMax bytes of early data, with the
+ * client's own limit set to clientMax, and write early data when resuming.
+ * With extPsk, the session has no ticket and an external PSK is offered. */
+static int test_tls13_ticket_limit_run(method_provider clientMeth,
+    method_provider serverMeth, int isDtls, int serverMax, int clientMax,
+    int extPsk)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    const char msg[] = "early";
+    char buf[64];
+    int written = 0;
+    int offered = (serverMax > 0) || extPsk;
+#if defined(TEST_HAVE_SECP256R1) && defined(HAVE_SUPPORTED_CURVES)
+    int group = WOLFSSL_ECC_SECP256R1;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        clientMeth, serverMeth), 0);
+#if defined(TEST_HAVE_SECP256R1) && defined(HAVE_SUPPORTED_CURVES)
+    /* A small key share keeps the DTLS ClientHello in one fragment. */
+    if (isDtls)
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, (unsigned int)serverMax), 0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_c, (unsigned int)clientMax), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* Let the client consume NewSessionTicket. */
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    if (sess != NULL) {
+        ExpectIntGT(sess->ticketLen, 0);
+        /* The limit is the server's, never the client's own. */
+        ExpectIntEQ((int)sess->maxEarlyDataSz, serverMax);
+    }
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        clientMeth, serverMeth), 0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, (unsigned int)serverMax), 0);
+#ifndef NO_PSK
+    if (extPsk) {
+        if (sess != NULL)
+            sess->ticketLen = 0;
+        if (ssl_c != NULL)
+            wolfSSL_set_psk_client_tls13_callback(ssl_c,
+                my_psk_client_tls13_cb);
+    }
+#endif
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+
+    if (offered) {
+        ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, (int)sizeof(msg),
+            &written), (int)sizeof(msg));
+        ExpectIntEQ(written, (int)sizeof(msg));
+    }
+    else {
+        /* The handshake carries on without early data. */
+        ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, (int)sizeof(msg),
+            &written), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(written, 0);
+        ExpectIntEQ(test_ctx.s_msg_count, 1);
+    }
+    ExpectIntEQ(test_tls13_ch_has_early_data(test_ctx.s_buff, test_ctx.s_len,
+        isDtls), offered);
+
+    /* The server has no PSK callback to finish the external PSK case. */
+    if (!extPsk) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectTrue(wolfSSL_session_reused(ssl_c));
+        ExpectTrue(wolfSSL_session_reused(ssl_s));
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
+static int test_tls13_ticket_limit_all(method_provider clientMeth,
+    method_provider serverMeth, int isDtls)
+{
+    EXPECT_DECLS;
+
+    /* The ticket doesn't allow early data. */
+    ExpectIntEQ(test_tls13_ticket_limit_run(clientMeth, serverMeth, isDtls,
+        0, 0, 0), TEST_SUCCESS);
+    /* The client's own limit doesn't make up for that. */
+    ExpectIntEQ(test_tls13_ticket_limit_run(clientMeth, serverMeth, isDtls,
+        0, TEST_TICKET_LIMIT_MAX, 0), TEST_SUCCESS);
+    /* The ticket allows early data. */
+    ExpectIntEQ(test_tls13_ticket_limit_run(clientMeth, serverMeth, isDtls,
+        TEST_TICKET_LIMIT_MAX, 0, 0), TEST_SUCCESS);
+#ifndef NO_PSK
+    /* The limit of a session without a ticket doesn't bind an external PSK. */
+    ExpectIntEQ(test_tls13_ticket_limit_run(clientMeth, serverMeth, isDtls,
+        0, 0, 1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A client only offers early data with a ticket when the ticket allows it. */
+int test_tls13_early_data_ticket_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    ExpectIntEQ(test_tls13_ticket_limit_all(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, 0), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_dtls13_early_data_ticket_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    ExpectIntEQ(test_tls13_ticket_limit_all(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method, 1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(TEST_HAVE_SECP256R1) && \
+    (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 384
+#define TEST_TLS13_RESUME_GROUPS
+
+/* Set up a connection where the client supports P-256 and P-384, and the
+ * server only serverGroup. */
+static int test_tls13_resume_groups_setup(struct test_memio_ctx* test_ctx,
+    WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s, WOLFSSL** ssl_c, WOLFSSL** ssl_s,
+    int serverGroup)
+{
+    EXPECT_DECLS;
+    int groups[2] = { WOLFSSL_ECC_SECP256R1, WOLFSSL_ECC_SECP384R1 };
+
+    XMEMSET(test_ctx, 0, sizeof(*test_ctx));
+    ExpectIntEQ(test_memio_setup(test_ctx, ctx_c, ctx_s, ssl_c, ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(*ssl_c, groups, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(*ssl_s, &serverGroup, 1), WOLFSSL_SUCCESS);
+    return EXPECT_RESULT();
+}
+
+/* Get a ticket from a P-256 connection. */
+static int test_tls13_resume_groups_session(WOLFSSL_CTX** ctx_c,
+    WOLFSSL_CTX** ctx_s, int earlyMax, WOLFSSL_SESSION** sess)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+
+    ExpectIntEQ(test_tls13_resume_groups_setup(&test_ctx, ctx_c, ctx_s, &ssl_c,
+        &ssl_s, WOLFSSL_ECC_SECP256R1), TEST_SUCCESS);
+#ifdef WOLFSSL_EARLY_DATA
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, (unsigned int)earlyMax), 0);
+#else
+    (void)earlyMax;
+#endif
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(*sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+
+#ifdef WOLFSSL_EARLY_DATA
+/* Resume with early data, which a HelloRetryRequest must reject. */
+static int test_tls13_early_data_hrr_round(WOLFSSL_CTX* ctx_c,
+    WOLFSSL_CTX* ctx_s, WOLFSSL_SESSION* sess, int serverGroup, int cookie,
+    int hrr)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    const char msg[] = "early";
+    char buf[64];
+    int written = 0;
+    int got = 0;
+
+    ExpectIntEQ(test_tls13_resume_groups_setup(&test_ctx, &ctx_c, &ctx_s,
+        &ssl_c, &ssl_s, serverGroup), TEST_SUCCESS);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, MAX_EARLY_DATA_SZ), 0);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    if (cookie) {
+        ExpectIntEQ(wolfSSL_send_hrr_cookie(ssl_s, NULL, 0), WOLFSSL_SUCCESS);
+    }
+#else
+    (void)cookie;
+#endif
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, (int)sizeof(msg),
+        &written), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &got),
+        hrr ? WOLFSSL_FATAL_ERROR : (int)sizeof(msg));
+    ExpectIntEQ(got, hrr ? 0 : (int)sizeof(msg));
+    if (hrr) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_memio_msg_is_hello_retry_request(&test_ctx), 1);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectTrue(wolfSSL_session_reused(ssl_c));
+    ExpectTrue(wolfSSL_session_reused(ssl_s));
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c), hrr ?
+        WOLFSSL_EARLY_DATA_REJECTED : WOLFSSL_EARLY_DATA_ACCEPTED);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s), hrr ?
+        WOLFSSL_EARLY_DATA_REJECTED : WOLFSSL_EARLY_DATA_ACCEPTED);
+
+    /* The connection is usable and the early data is not delivered late. */
+    ExpectIntEQ(wolfSSL_write(ssl_c, "client", 6), 6);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 6);
+    ExpectBufEQ(buf, "client", 6);
+    ExpectIntEQ(wolfSSL_write(ssl_s, "server", 6), 6);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 6);
+    ExpectBufEQ(buf, "server", 6);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#endif
+#endif
+
+/* A server sending a HelloRetryRequest rejects early data, and leaves the
+ * ticket usable for early data. */
+int test_tls13_early_data_hrr(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TLS13_RESUME_GROUPS) && defined(WOLFSSL_EARLY_DATA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+
+    ExpectIntEQ(test_tls13_resume_groups_session(&ctx_c, &ctx_s,
+        MAX_EARLY_DATA_SZ, &sess), TEST_SUCCESS);
+    /* The server doesn't support the group of the key share. */
+    ExpectIntEQ(test_tls13_early_data_hrr_round(ctx_c, ctx_s, sess,
+        WOLFSSL_ECC_SECP384R1, 0, 1), TEST_SUCCESS);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    /* The server wants a cookie. */
+    ExpectIntEQ(test_tls13_early_data_hrr_round(ctx_c, ctx_s, sess,
+        WOLFSSL_ECC_SECP256R1, 1, 1), TEST_SUCCESS);
+#endif
+    /* No HelloRetryRequest. */
+    ExpectIntEQ(test_tls13_early_data_hrr_round(ctx_c, ctx_s, sess,
+        WOLFSSL_ECC_SECP256R1, 0, 0), TEST_SUCCESS);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A ticket can be resumed with a key share of another group. */
+int test_tls13_resume_different_group(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_RESUME_GROUPS
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+
+    ExpectIntEQ(test_tls13_resume_groups_session(&ctx_c, &ctx_s, 0, &sess),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_resume_groups_setup(&test_ctx, &ctx_c, &ctx_s,
+        &ssl_c, &ssl_s, WOLFSSL_ECC_SECP384R1), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, WOLFSSL_ECC_SECP384R1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectTrue(wolfSSL_session_reused(ssl_c));
+    ExpectTrue(wolfSSL_session_reused(ssl_s));
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->namedGroup, WOLFSSL_ECC_SECP384R1);
+        /* No HelloRetryRequest was needed. */
+        ExpectIntEQ(ssl_s->msgsReceived.got_client_hello, 1);
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Verify that a stateless self-encrypted ticket can carry 0-RTT exactly
  * once: the first resumption succeeds with early data, the second (replay)
  * refuses it because wolfSSL_SSL_CTX_remove_session evicted the cache entry.

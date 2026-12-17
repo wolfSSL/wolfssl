@@ -4874,10 +4874,7 @@ static int SetupPskKey(WOLFSSL* ssl, PreSharedKey* psk, int clientHello)
         /* Use (EC)DHE for forward-security if possible. */
         if (((modes & (1 << PSK_DHE_KE)) != 0) && (!ssl->options.noPskDheKe) &&
                                                 (kse != NULL) && kse->derived) {
-            if ((kse->session != 0) && (kse->session != kse->group)) {
-                WOLFSSL_ERROR_VERBOSE(PSK_KEY_ERROR);
-                return PSK_KEY_ERROR;
-            }
+            /* Any offered group is fine, it needn't be the session's. */
         }
         else if (ssl->options.onlyPskDheKe ||
                  (ssl->options.failNoPSK && !psk->resumption)) {
@@ -5309,6 +5306,13 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #ifdef WOLFSSL_EARLY_DATA
     if (!EarlyDataPossible(ssl))
         ssl->earlyData = no_early_data;
+#ifdef HAVE_SESSION_TICKET
+    /* Don't offer early data with a ticket that doesn't allow it. */
+    if (ssl->options.resuming && ssl->session->ticketLen > 0 &&
+            ssl->session->maxEarlyDataSz == 0) {
+        ssl->earlyData = no_early_data;
+    }
+#endif
     if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
         ssl->earlyData = no_early_data;
         ssl->buffers.prevSent = 0;
@@ -7495,6 +7499,50 @@ static int PskModesUsable(const WOLFSSL* ssl, const Suites* clSuites)
 #endif
 }
 
+#ifdef WOLFSSL_EARLY_DATA
+/* Check whether a HelloRetryRequest was sent or is going to be sent.
+ *
+ * ssl  SSL/TLS object.
+ * returns 1 when the handshake has a HelloRetryRequest and 0 otherwise.
+ */
+static int HasHelloRetryRequest(WOLFSSL* ssl)
+{
+#ifdef HAVE_SUPPORTED_CURVES
+    TLSX*          ext;
+    KeyShareEntry* kse = NULL;
+    byte           searched = 0;
+#endif
+
+    if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE)
+        return 1;
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    /* DTLS checks the cookie before getting here. */
+    if (ssl->options.sendCookie && !ssl->options.dtls)
+        return 1;
+#endif
+#ifdef HAVE_SUPPORTED_CURVES
+    /* Only psk_dhe_ke needs a key share. */
+    ext = TLSX_Find(ssl->extensions, TLSX_PSK_KEY_EXCHANGE_MODES);
+    if (ext == NULL)
+        return 0;
+    if ((ext->val & (1 << PSK_DHE_KE)) == 0)
+        return 0;
+    if (ssl->options.noPskDheKePolicy)
+        return 0;
+    if (TLSX_Find(ssl->extensions, TLSX_KEY_SHARE) == NULL)
+        return 0;
+    if (TLSX_KeyShare_Choose(ssl, ssl->extensions, ssl->cipher.cipherSuite0,
+            ssl->cipher.cipherSuite, &kse, &searched) != 0) {
+        /* Fails the handshake later. */
+        return 1;
+    }
+    return kse == NULL;
+#else
+    return 0;
+#endif
+}
+#endif /* WOLFSSL_EARLY_DATA */
+
 /* Handle any Pre-Shared Key (PSK) extension.
  * Must do this in ClientHello as it requires a hash of the truncated message.
  * Don't know size of binders until Pre-Shared Key extension has been parsed.
@@ -7679,6 +7727,9 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     #ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
                 && !hasCertWithExternPsk
     #endif
+                /* RFC 8446 section 4.2.10: a HelloRetryRequest rejects early
+                 * data. Check before the ticket is consumed below. */
+                && !HasHelloRetryRequest(ssl)
     #if defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE)
                 /* RFC 8446 section 8: accept 0-RTT once per ticket. Consuming
                  * the cache entry is what bounds the replay, so only accept
@@ -7703,8 +7754,10 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
                 ssl->keys.encryptionOn = 1;
                 ssl->earlyData = process_early_data;
             }
-            else
+            else {
                 extEarlyData->resp = 0;
+                ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_REJECTED;
+            }
         }
     #endif
 
@@ -15141,7 +15194,8 @@ static int DoTls13NewSessionTicket(WOLFSSL* ssl, const byte* input,
         ssl->session->ticketSeen      = now;
         ssl->session->ticketAdd       = ageAdd;
         #ifdef WOLFSSL_EARLY_DATA
-        ssl->session->maxEarlyDataSz  = ssl->options.maxEarlyDataSz;
+        /* Only the ticket's early_data extension allows early data. */
+        ssl->session->maxEarlyDataSz  = 0;
         #endif
 
 #if defined(WOLFSSL_TICKET_NONCE_MALLOC) &&                                    \
