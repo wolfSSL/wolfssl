@@ -437,8 +437,8 @@ int test_wc_falcon_import_export(void)
 
 /*
  * check_key: valid key passes; a public-only key, a private-only key, and a
- * mismatched public/private pair (which must fail the h*f == g cross-check)
- * all fail; NULL is rejected.
+ * mismatched pair fail; NULL is rejected. With native signing the imports
+ * already reject a mismatched pair.
  */
 int test_wc_falcon_check_key(void)
 {
@@ -447,16 +447,27 @@ int test_wc_falcon_check_key(void)
     falcon_key key;
     WC_RNG rng;
     byte* pub = NULL;
+    byte* pub2 = NULL;
     byte* prv = NULL;
+    byte* cat = NULL;
     word32 pubLen;
+    word32 pub2Len;
     word32 prvLen;
+    word32 idx;
+    int derLen = 0;
     int li;
 
     pub = (byte*)XMALLOC(FALCON_MAX_PUB_KEY_SIZE, NULL,
         DYNAMIC_TYPE_TMP_BUFFER);
+    pub2 = (byte*)XMALLOC(FALCON_MAX_PUB_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
     prv = (byte*)XMALLOC(FALCON_MAX_KEY_SIZE, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    cat = (byte*)XMALLOC(FALCON_MAX_PRV_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
     ExpectNotNull(pub);
+    ExpectNotNull(pub2);
     ExpectNotNull(prv);
+    ExpectNotNull(cat);
 
     XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
@@ -510,28 +521,106 @@ int test_wc_falcon_check_key(void)
         ExpectIntEQ(wc_falcon_check_key(&key), 0);
         wc_falcon_free(&key);
 
-        /* Mismatched pair: the public half of a DIFFERENT key of the same
-         * level together with the original private key must fail the
-         * cryptographic h*f == g (mod q) cross-check. */
+        /* Public key of a second key, for the mismatched pairs below. */
         XMEMSET(&key, 0, sizeof(key));
         ExpectIntEQ(wc_falcon_init(&key), 0);
         ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
         ExpectIntEQ(wc_falcon_make_key(&key, &rng), 0);
-        pubLen = FALCON_MAX_PUB_KEY_SIZE;
-        ExpectIntEQ(wc_falcon_export_public(&key, pub, &pubLen), 0);
+        pub2Len = FALCON_MAX_PUB_KEY_SIZE;
+        ExpectIntEQ(wc_falcon_export_public(&key, pub2, &pub2Len), 0);
         wc_falcon_free(&key);
 
+        /* A bad private or public size leaves the public key set. */
         XMEMSET(&key, 0, sizeof(key));
         ExpectIntEQ(wc_falcon_init(&key), 0);
         ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
-        ExpectIntEQ(wc_falcon_import_public(pub, pubLen, &key), 0);
+        ExpectIntEQ(wc_falcon_import_public(pub2, pub2Len, &key), 0);
+        ExpectIntEQ(wc_falcon_import_private_key(prv, 1, pub, pubLen, &key),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_falcon_import_private_key(prv, prvLen, pub, pubLen - 1,
+            &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(key.pubKeySet, 1);
+        derLen = wc_Falcon_PublicKeyToDer(&key, cat, FALCON_MAX_PRV_KEY_SIZE,
+            1);
+        ExpectIntGT(derLen, 0);
+        wc_falcon_free(&key);
+
+#ifdef WC_FALCON_HAVE_NATIVE_SIGN
+        /* Public key first: the private key is rejected and not set. */
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_falcon_init(&key), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
+        ExpectIntEQ(wc_falcon_import_public(pub2, pub2Len, &key), 0);
+        ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        ExpectIntEQ(key.prvKeySet, 0);
+        ExpectIntEQ(key.pubKeySet, 1);
+        /* A matching pair replaces the stale public key. */
+        ExpectIntEQ(wc_falcon_import_private_key(prv, prvLen, pub, pubLen,
+            &key), 0);
+        ExpectIntEQ(wc_falcon_check_key(&key), 0);
+        wc_falcon_free(&key);
+
+        /* Mismatched pub given with the private key: neither half is set. */
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_falcon_init(&key), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
+        ExpectIntEQ(wc_falcon_import_private_key(prv, prvLen, pub2, pub2Len,
+            &key), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        ExpectIntEQ(key.prvKeySet, 0);
+        ExpectIntEQ(key.pubKeySet, 0);
+        wc_falcon_free(&key);
+
+        /* Private key first: a raw or DER public key is rejected. */
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_falcon_init(&key), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
+        ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key), 0);
+        idx = 0;
+        ExpectIntEQ(wc_Falcon_PublicKeyDecode(pub2, &idx, &key, pub2Len),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        ExpectIntEQ(key.pubKeySet, 0);
+        ExpectIntEQ(key.p[0], 0);
+        idx = 0;
+        ExpectIntEQ(wc_Falcon_PublicKeyDecode(cat, &idx, &key, (word32)derLen),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        ExpectIntEQ(key.pubKeySet, 0);
+        wc_falcon_free(&key);
+
+        /* Concat layout with a foreign public key: neither half is set, and
+         * an explicit pub takes the place of the foreign one. */
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(cat, prv, prvLen);
+            XMEMCPY(cat + prvLen, pub2, pub2Len);
+        }
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_falcon_init(&key), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
+        ExpectIntEQ(wc_falcon_import_private_only(cat, prvLen + pub2Len,
+            &key), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        ExpectIntEQ(key.prvKeySet, 0);
+        ExpectIntEQ(key.pubKeySet, 0);
+        ExpectIntEQ(wc_falcon_import_private_key(cat, prvLen + pub2Len, pub,
+            pubLen, &key), 0);
+        ExpectIntEQ(wc_falcon_check_key(&key), 0);
+#else
+        /* Without a native check the imports accept the pair and only an
+         * explicit check_key can reject it. */
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_falcon_init(&key), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
+        ExpectIntEQ(wc_falcon_import_public(pub2, pub2Len, &key), 0);
         ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key), 0);
         ExpectIntEQ(wc_falcon_check_key(&key), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        (void)idx;
+#endif
         wc_falcon_free(&key);
     }
 
     wc_FreeRng(&rng);
+    XFREE(cat, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(prv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pub2, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(pub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif /* TEST_FALCON_HAVE_SIGN */
     return EXPECT_RESULT();
@@ -1499,6 +1588,104 @@ int test_wc_falcon_verify_oom(void)
     return EXPECT_RESULT();
 }
 
+#if defined(FALCON_VERIFY_OOM_TEST) && !defined(NO_TLS) && \
+    !defined(NO_CERTS) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(NO_WOLFSSL_SERVER))
+#define FALCON_OOM_CTX_TEST
+#endif
+#if defined(FALCON_VERIFY_OOM_TEST) && defined(HAVE_PKCS8) && \
+    !defined(NO_PWDBASED) && defined(WOLFSSL_AES_256) && \
+    !defined(NO_AES_CBC) && !defined(NO_SHA) && !defined(NO_ASN_CRYPT) && \
+    defined(HAVE_PBKDF2)
+#define FALCON_OOM_PKCS8_TEST
+#endif
+
+/* A failed pair check allocation fails a key load or a PKCS#8 encryption with
+ * MEMORY_E instead of reporting the key as not Falcon. */
+int test_wc_falcon_check_key_oom(void)
+{
+    EXPECT_DECLS;
+#if defined(FALCON_OOM_CTX_TEST) || defined(FALCON_OOM_PKCS8_TEST)
+    falcon_key key;
+    WC_RNG rng;
+#ifdef FALCON_OOM_CTX_TEST
+    WOLFSSL_CTX* ctx = NULL;
+#endif
+#ifdef FALCON_OOM_PKCS8_TEST
+    const char password[] = "falcon";
+    word32 outSz = 0;
+#endif
+    byte* der = NULL;
+    int derSz = 0;
+    size_t arenaSz;
+    int li;
+    int ret;
+    const word32 derMax = 2 * FALCON_MAX_PRV_KEY_SIZE;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectNotNull(der = (byte*)XMALLOC(derMax, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(falcon_oom_save(), 0);
+
+    for (li = 0; EXPECT_SUCCESS() && (li < FALCON_NUM_LEVELS); li++) {
+        /* h, ft and gt as word16, then f, g and F as bytes. */
+        arenaSz = 9 * (size_t)((falcon_levels[li] == FALCON_LEVEL1) ?
+            FALCON_LEVEL1_N : FALCON_LEVEL5_N);
+
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_falcon_init(&key), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key, falcon_levels[li]), 0);
+        ExpectIntEQ(wc_falcon_make_key(&key, &rng), 0);
+        ExpectIntGT(derSz = wc_Falcon_KeyToDer(&key, der, derMax), 0);
+        wc_falcon_free(&key);
+
+    #ifdef FALCON_OOM_CTX_TEST
+        ret = 0;
+        ExpectIntEQ(falcon_oom_install(0, arenaSz), 0);
+    #if !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT)
+        ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    #elif !defined(NO_TLS) && !defined(NO_WOLFSSL_SERVER)
+        ctx = wolfSSL_CTX_new(wolfSSLv23_server_method());
+    #endif
+        if (ctx != NULL) {
+            ret = wolfSSL_CTX_use_PrivateKey_buffer(ctx, der, (long)derSz,
+                WOLFSSL_FILETYPE_ASN1);
+            wolfSSL_CTX_free(ctx);
+            ctx = NULL;
+        }
+    #if defined(OPENSSL_EXTRA) || defined(DEBUG_WOLFSSL_VERBOSE)
+        wolfSSL_ERR_clear_error();
+    #endif
+        falcon_oom_restore();
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(MEMORY_E));
+        ExpectIntEQ(falcon_oom_kCount, 1);
+        ExpectIntEQ(falcon_oom_live, 0);
+    #endif
+
+    #ifdef FALCON_OOM_PKCS8_TEST
+        PRIVATE_KEY_UNLOCK();
+        ExpectIntEQ(falcon_oom_install(0, arenaSz), 0);
+        ret = wc_CreateEncryptedPKCS8Key(der, (word32)derSz, NULL, &outSz,
+            password, (int)XSTRLEN(password), PKCS5, PBES2, AES256CBCb, NULL,
+            0, WC_PKCS12_ITT_DEFAULT, &rng, NULL);
+        falcon_oom_restore();
+        PRIVATE_KEY_LOCK();
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(MEMORY_E));
+        ExpectIntEQ(falcon_oom_kCount, 1);
+        ExpectIntEQ(falcon_oom_live, 0);
+    #endif
+    }
+
+    falcon_oom_failAt = -1;
+    if (der != NULL) {
+        ForceZero(der, derMax);
+    }
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * MC/DC decision coverage for the public wc_falcon_* wrapper decisions that the
  * functional tests above leave with an unshown independence pair. Each block
@@ -1643,9 +1830,18 @@ int test_wc_FalconDecisionCoverage(void)
     XMEMSET(&key, 0, sizeof(key));
     ExpectIntEQ(wc_falcon_init(&key), 0);
     ExpectIntEQ(wc_falcon_set_level(&key, falcon_levels[0]), 0);
+    /* pub!=NULL T: the public import runs; a native pair check cannot decode
+     * the zero pair, and other builds accept it. */
+#ifdef WC_FALCON_HAVE_NATIVE_SIGN
     ExpectIntEQ(wc_falcon_import_private_key(prv,
         falcon_exp_key(falcon_levels[0]),
-        pub, falcon_exp_pub(falcon_levels[0]), &key), 0); /* pub!=NULL T */
+        pub, falcon_exp_pub(falcon_levels[0]), &key),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+#else
+    ExpectIntEQ(wc_falcon_import_private_key(prv,
+        falcon_exp_key(falcon_levels[0]),
+        pub, falcon_exp_pub(falcon_levels[0]), &key), 0);
+#endif
     wc_falcon_free(&key);
     XMEMSET(&key, 0, sizeof(key));
     ExpectIntEQ(wc_falcon_init(&key), 0);
@@ -1813,10 +2009,27 @@ int test_wc_FalconDecisionCoverage(void)
     ExpectIntEQ(wc_Falcon_PrivateKeyToDer(&key, out, (word32)sizeof(out)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_falcon_set_level(&key, falcon_levels[0]), 0);
-    ExpectIntEQ(wc_Falcon_KeyToDer(&key, out, (word32)sizeof(out)),
+    ExpectIntEQ(wc_falcon_import_public(pub, falcon_exp_pub(falcon_levels[0]),
+        &key), 0);
+    ExpectIntEQ(wc_Falcon_KeyToDer(&key, NULL, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(wc_Falcon_PrivateKeyToDer(&key, out, (word32)sizeof(out)),
+    ExpectIntEQ(wc_Falcon_PrivateKeyToDer(&key, NULL, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    wc_falcon_free(&key);
+
+    /* Raw private key only: export_private and KeyToDer have no public key to
+     * emit, while PrivateKeyToDer needs none. */
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_falcon_init(&key), 0);
+    ExpectIntEQ(wc_falcon_set_level(&key, falcon_levels[0]), 0);
+    ExpectIntEQ(wc_falcon_import_private_only(prv,
+        falcon_exp_key(falcon_levels[0]), &key), 0);
+    outLen = (word32)sizeof(out);
+    ExpectIntEQ(wc_falcon_export_private(&key, out, &outLen),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    ExpectIntEQ(wc_Falcon_KeyToDer(&key, NULL, 0),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    ExpectIntGT(wc_Falcon_PrivateKeyToDer(&key, NULL, 0), 0);
     wc_falcon_free(&key);
 #endif /* HAVE_FALCON */
     return EXPECT_RESULT();
