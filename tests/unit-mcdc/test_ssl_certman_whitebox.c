@@ -168,6 +168,65 @@ static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
             WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS ||
         wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS)
         failed = 1;
+
+#ifdef PERSIST_CERT_CACHE
+    /* Fail each allocation inside restore. MakeSigner() returning NULL,
+     * and a signer freed after a later allocation fails, are in this sweep. */
+    {
+        WOLFSSL_CERT_MANAGER* src = wolfSSL_CertManagerNew();
+        byte* cache = NULL;
+        int cacheSz;
+        int used = 0;
+        int n;
+
+        if (src == NULL || wolfSSL_CertManagerLoadCABuffer(src, cert, length,
+                WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS)
+            failed = 1;
+        else {
+            cacheSz = CM_GetCertCacheMemSize(src);
+            if (cacheSz <= 0)
+                failed = 1;
+            else {
+                cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                    DYNAMIC_TYPE_TMP_BUFFER);
+                if (cache == NULL || CM_MemSaveCertCache(src, cache, cacheSz,
+                        &used) != WOLFSSL_SUCCESS)
+                    failed = 1;
+            }
+        }
+        if (cache != NULL && failed == 0) {
+            mcdc_fa_install();
+            for (n = 1; n <= 24; n++) {
+                WOLFSSL_CERT_MANAGER* dst = wolfSSL_CertManagerNew();
+                int ret;
+
+                g_checks++;
+                if (dst == NULL) {
+                    failed = 1;
+                    break;
+                }
+                mcdc_fa_arm(n);
+                ret = CM_MemRestoreCertCache(dst, cache, used);
+                mcdc_fa_disarm();
+                if (ret != WOLFSSL_SUCCESS && ret >= 0)
+                    failed = 1;
+                wolfSSL_CertManagerFree(dst);
+            }
+            mcdc_fa_restore();
+            {
+                WOLFSSL_CERT_MANAGER* dst = wolfSSL_CertManagerNew();
+
+                g_checks++;
+                if (dst == NULL || CM_MemRestoreCertCache(dst, cache, used) !=
+                        WOLFSSL_SUCCESS)
+                    failed = 1;
+                wolfSSL_CertManagerFree(dst);
+            }
+        }
+        XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        wolfSSL_CertManagerFree(src);
+    }
+#endif
     return failed;
 }
 #endif

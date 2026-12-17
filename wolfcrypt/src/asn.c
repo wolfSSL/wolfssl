@@ -27722,6 +27722,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
         cert->selfSigned = (sigRet == 0);
     }
+    /* The branch above took every other self-issued certificate. What
+     * remains is a CA whose authority key id names its own subject key
+     * id. The bit does not claim the signature was verified. */
+    else if (cert->selfIssued && verify != VERIFY_NAME) {
+        cert->akidNamesSelf = 1;
+    }
 
 #ifndef IGNORE_NAME_CONSTRAINTS
     /* Apply each ancestor CA's name constraints to this cert.
@@ -27814,7 +27820,7 @@ int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
 #endif
     if (ret == 0 && signer != NULL) {
     #ifdef WOLFSSL_SIGNER_DER_CERT
-        ret = AllocDer(&signer->derCert, der->length, der->type, NULL);
+        ret = AllocDer(&signer->derCert, der->length, der->type, cert->heap);
     }
     if (ret == 0 && signer != NULL) {
         XMEMCPY(signer->derCert->buffer, der->buffer, der->length);
@@ -27834,6 +27840,8 @@ int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
         }
         signer->maxPathLen     = cert->maxPathLen;
         signer->selfSigned     = cert->selfSigned;
+        signer->extExtKeyUsageSet = cert->extExtKeyUsageSet;
+        signer->akidNamesSelf  = cert->akidNamesSelf;
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->permittedNames = cert->permittedNames;
         signer->excludedNames  = cert->excludedNames;
