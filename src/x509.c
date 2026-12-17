@@ -2027,6 +2027,150 @@ WOLFSSL_v3_ext_method* wolfSSL_X509V3_EXT_get(WOLFSSL_X509_EXTENSION* ex)
 #endif
 }
 
+/* Build one ACCESS_DESCRIPTION, with an owned method OID from nid and an owned
+ * GEN_URI location holding a copy of uri, and push it onto the AIA stack. The
+ * entry owns its memory so the stack frees safely as ACCESS_DESCRIPTION. */
+static int x509_aia_ad_push(WOLFSSL_STACK* aia, int nid, const byte* uri,
+    int uriSz)
+{
+    int ret = 0;
+    WOLFSSL_ACCESS_DESCRIPTION* ad;
+
+    ad = (WOLFSSL_ACCESS_DESCRIPTION*)XMALLOC(
+        sizeof(WOLFSSL_ACCESS_DESCRIPTION), NULL, DYNAMIC_TYPE_X509_EXT);
+    if (ad == NULL) {
+        return MEMORY_E;
+    }
+    XMEMSET(ad, 0, sizeof(WOLFSSL_ACCESS_DESCRIPTION));
+
+    ad->method = wolfSSL_OBJ_nid2obj(nid);
+    if (ad->method == NULL) {
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+    if (ret == 0) {
+        ad->location = wolfSSL_GENERAL_NAME_new();
+        if (ad->location == NULL) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+    }
+    if (ret == 0 && wolfSSL_GENERAL_NAME_set_type(ad->location,
+            WOLFSSL_GEN_URI) != WOLFSSL_SUCCESS) {
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+    if (ret == 0 && wolfSSL_ASN1_STRING_set(
+            ad->location->d.uniformResourceIdentifier, uri, uriSz)
+                != WOLFSSL_SUCCESS) {
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+    if (ret == 0) {
+        ad->location->d.uniformResourceIdentifier->type =
+            WOLFSSL_V_ASN1_IA5STRING;
+    }
+    if (ret == 0 && wolfSSL_sk_ACCESS_DESCRIPTION_push(aia, ad) <= 0) {
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+
+    if (ret != 0) {
+        wolfSSL_ASN1_OBJECT_free(ad->method);
+        wolfSSL_GENERAL_NAME_free(ad->location);
+        XFREE(ad, NULL, DYNAMIC_TYPE_X509_EXT);
+    }
+    return ret;
+}
+
+/* Push the entries of the certificate's access description list onto the AIA
+ * stack, in the order the certificate holds them. */
+static int x509_aia_list_push(WOLFSSL_STACK* aia, const WOLFSSL_X509* x509)
+{
+    int ret = 0;
+    int nid;
+    int i;
+
+    for (i = 0; i < x509->authInfoListSz; i++) {
+        nid = WC_NID_undef;
+        if (x509->authInfoList[i].method == AIA_OCSP_OID) {
+            nid = WC_NID_ad_OCSP;
+        }
+        else if (x509->authInfoList[i].method == AIA_CA_ISSUER_OID) {
+            nid = WC_NID_ad_ca_issuers;
+        }
+        if (nid == WC_NID_undef) {
+            continue;
+        }
+        if (x509->authInfoList[i].uri == NULL) {
+            continue;
+        }
+        if (x509->authInfoList[i].uriSz == 0) {
+            continue;
+        }
+        ret = x509_aia_ad_push(aia, nid, x509->authInfoList[i].uri,
+            (int)x509->authInfoList[i].uriSz);
+        if (ret != 0) {
+            break;
+        }
+    }
+
+    return ret;
+}
+
+/* Push the first OCSP and CA issuers location the certificate holds. */
+static int x509_aia_first_push(WOLFSSL_STACK* aia, const WOLFSSL_X509* x509)
+{
+    int ret = 0;
+
+    if (x509->authInfo != NULL) {
+        if (x509->authInfoSz > 0) {
+            ret = x509_aia_ad_push(aia, WC_NID_ad_OCSP, x509->authInfo,
+                (int)x509->authInfoSz);
+        }
+    }
+#ifdef WOLFSSL_ASN_CA_ISSUER
+    if (ret == 0) {
+        if (x509->authInfoCaIssuer != NULL) {
+            if (x509->authInfoCaIssuerSz > 0) {
+                ret = x509_aia_ad_push(aia, WC_NID_ad_ca_issuers,
+                    x509->authInfoCaIssuer, (int)x509->authInfoCaIssuerSz);
+            }
+        }
+    }
+#endif
+
+    return ret;
+}
+
+/* Build the AIA of a certificate as a stack of owned ACCESS_DESCRIPTION.
+ * Returns NULL when it holds no supported access location, or on error. */
+static WOLFSSL_STACK* x509_aia_to_ad_sk(const WOLFSSL_X509* x509)
+{
+    WOLFSSL_STACK* sk;
+    int ret;
+
+    sk = wolfSSL_sk_new_null();
+    if (sk == NULL) {
+        return NULL;
+    }
+    sk->type = STACK_TYPE_ACCESS_DESCRIPTION;
+
+    ret = x509_aia_list_push(sk, x509);
+    /* A certificate not made from an encoding has no list. */
+    if (ret == 0) {
+        if (wolfSSL_sk_ACCESS_DESCRIPTION_num(sk) == 0) {
+            ret = x509_aia_first_push(sk, x509);
+        }
+    }
+    if (ret == 0) {
+        if (wolfSSL_sk_ACCESS_DESCRIPTION_num(sk) == 0) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+    }
+    if (ret != 0) {
+        wolfSSL_sk_ACCESS_DESCRIPTION_pop_free(sk, NULL);
+        sk = NULL;
+    }
+
+    return sk;
+}
+
 /* Create an Authority Info Access (AIA) from the contents of the extension.
  *
  * AIA is a stack of Access Descriptions.
@@ -2128,6 +2272,8 @@ static WOLFSSL_AUTHORITY_INFO_ACCESS* wolfssl_x509v3_ext_aia_d2i(
             err = 1;
             break;
         }
+        ad->location->d.uniformResourceIdentifier->type =
+            WOLFSSL_V_ASN1_IA5STRING;
         /* Push onto AUTHORITY_INFO_ACCESS stack. */
         ret = wolfSSL_sk_ACCESS_DESCRIPTION_push(aia, ad) > 0
                 ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE;
@@ -2959,19 +3105,27 @@ void* wolfSSL_X509_get_ext_d2i(const WOLFSSL_X509* x509, int nid, int* c,
             break;
 
         case AUTH_INFO_OID:
-            if (x509->authInfoSet && x509->authInfo != NULL) {
+            if (x509->authInfoSet) {
                 if (c != NULL) {
                     *c = x509->authInfoCrit;
                 }
-                obj = wolfSSL_ASN1_OBJECT_new();
-                if (obj == NULL) {
-                    WOLFSSL_MSG("Issue creating WOLFSSL_ASN1_OBJECT struct");
-                    return NULL;
+#if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
+                /* AUTHORITY_INFO_ACCESS is a stack of ACCESS_DESCRIPTION, and
+                 * is freed as one: its entries must own what they hold. */
+                return x509_aia_to_ad_sk(x509);
+#else
+                if (x509->authInfo != NULL) {
+                    obj = wolfSSL_ASN1_OBJECT_new();
+                    if (obj == NULL) {
+                        WOLFSSL_MSG("Issue creating WOLFSSL_ASN1_OBJECT");
+                        return NULL;
+                    }
+                    obj->type  = AUTH_INFO_OID;
+                    obj->grp   = oidCertExtType;
+                    obj->obj   = x509->authInfo;
+                    obj->objSz = (unsigned int)x509->authInfoSz;
                 }
-                obj->type  = AUTH_INFO_OID;
-                obj->grp   = oidCertExtType;
-                obj->obj   = x509->authInfo;
-                obj->objSz = (unsigned int)x509->authInfoSz;
+#endif
             }
             else {
                 WOLFSSL_MSG("No Auth Info set");
@@ -3755,6 +3909,102 @@ static void wolfSSL_X509V3_EXT_METHOD_populate(WOLFSSL_v3_ext_method *method,
     return;
 }
 
+/* Copy one ACCESS_DESCRIPTION onto the stack of ASN1_OBJECT that an extension
+ * keeps its AIA entries in: the method as the NID, the URI as the data. */
+static int x509_aia_ad_to_obj(WOLFSSL_STACK* sk,
+    const WOLFSSL_ACCESS_DESCRIPTION* ad)
+{
+    int ret = 0;
+    int nid = WC_NID_undef;
+    const WOLFSSL_ASN1_STRING* uri = NULL;
+    WOLFSSL_ASN1_OBJECT* obj = NULL;
+
+    if (ad == NULL) {
+        ret = BAD_FUNC_ARG;
+    }
+    if (ret == 0) {
+        if (ad->location == NULL) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == 0) {
+        if (ad->location->type != WOLFSSL_GEN_URI) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == 0) {
+        uri = ad->location->d.uniformResourceIdentifier;
+        nid = wolfSSL_OBJ_obj2nid(ad->method);
+        if (uri == NULL) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == 0) {
+        if (uri->length <= 0) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == 0) {
+        if (nid <= WC_NID_undef) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == 0) {
+        obj = wolfSSL_ASN1_OBJECT_new();
+        if (obj == NULL) {
+            ret = MEMORY_E;
+        }
+    }
+    if (ret == 0) {
+        obj->obj = (const unsigned char*)XMALLOC((size_t)uri->length, NULL,
+            DYNAMIC_TYPE_ASN1);
+        if (obj->obj == NULL) {
+            ret = MEMORY_E;
+        }
+    }
+    if (ret == 0) {
+        obj->dynamic |= WOLFSSL_ASN1_DYNAMIC_DATA;
+        XMEMCPY((byte*)obj->obj, uri->data, (size_t)uri->length);
+        obj->objSz = (unsigned int)uri->length;
+        obj->grp = oidCertAuthInfoType;
+        obj->nid = nid;
+        if (wolfSSL_sk_ASN1_OBJECT_push(sk, obj) <= 0) {
+            ret = MEMORY_E;
+        }
+    }
+    if (ret != 0) {
+        wolfSSL_ASN1_OBJECT_free(obj);
+    }
+
+    return ret;
+}
+
+/* Make the stack an extension keeps its AIA entries in from a stack of
+ * ACCESS_DESCRIPTION. Returns NULL on failure. */
+static WOLFSSL_STACK* x509_aia_ad_sk_to_obj_sk(WOLFSSL_STACK* aia)
+{
+    int ret = 0;
+    int i;
+    int num = wolfSSL_sk_ACCESS_DESCRIPTION_num(aia);
+    WOLFSSL_STACK* sk = wolfSSL_sk_new_asn1_obj();
+
+    if (sk == NULL) {
+        ret = MEMORY_E;
+    }
+    for (i = 0; i < num; i++) {
+        if (ret == 0) {
+            ret = x509_aia_ad_to_obj(sk,
+                wolfSSL_sk_ACCESS_DESCRIPTION_value(aia, i));
+        }
+    }
+    if (ret != 0) {
+        wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
+        sk = NULL;
+    }
+
+    return sk;
+}
+
 /**
  * @param nid One of the WC_NID_* constants defined in asn.h
  * @param crit
@@ -3819,12 +4069,24 @@ WOLFSSL_X509_EXTENSION *wolfSSL_X509V3_EXT_i2d(int nid, int crit,
         /* typedef STACK_OF(ACCESS_DESCRIPTION) AUTHORITY_INFO_ACCESS */
     {
         WOLFSSL_STACK* sk = (WOLFSSL_STACK*)data;
+        int isAd = 0;
 
         if (ext->ext_sk) {
             wolfSSL_sk_pop_free(ext->ext_sk, NULL);
         }
 
-        if (!(ext->ext_sk = wolfSSL_sk_dup(sk))) {
+        if (nid == WC_NID_info_access) {
+            if (sk->type == STACK_TYPE_ACCESS_DESCRIPTION) {
+                isAd = 1;
+            }
+        }
+        if (isAd) {
+            ext->ext_sk = x509_aia_ad_sk_to_obj_sk(sk);
+        }
+        else {
+            ext->ext_sk = wolfSSL_sk_dup(sk);
+        }
+        if (ext->ext_sk == NULL) {
             WOLFSSL_MSG("wolfSSL_sk_dup failed");
             goto err_cleanup;
         }
@@ -14445,6 +14707,8 @@ cleanup:
 
         /* Put in the new certificate encoding into the x509 object. */
         FreeDer(&x509->derCert);
+        /* The access description list points into the old encoding. */
+        x509->authInfoListSz = 0;
     #if !defined(WOLFSSL_NO_CA_NAMES) && defined(OPENSSL_EXTRA)
         /* The names are encoded again, not as they were in the old encoding
          * or in the names they were set from, and not where they were. */
@@ -18962,6 +19226,8 @@ static int regenX509REQDerBuffer(WOLFSSL_X509* x509)
 
     if (wolfssl_x509_make_der(x509, 1, der, &derSz, 0) == WOLFSSL_SUCCESS) {
         FreeDer(&x509->derCert);
+        /* The access description list points into the old encoding. */
+        x509->authInfoListSz = 0;
     #if !defined(WOLFSSL_NO_CA_NAMES) && defined(OPENSSL_EXTRA)
         /* The names are encoded again, not as they were in the old encoding
          * or in the names they were set from, and not where they were. */
