@@ -970,6 +970,8 @@ int wc_hss_reload_key(LmsState* state, const byte* priv_raw,
 int wc_hss_sign(LmsState* state, byte* priv_raw, HssPrivKey* priv_key,
     byte* priv_data, const byte* msg, word32 msgSz, byte* sig);
 int wc_hss_sigsleft(const LmsParams* params, const byte* priv_raw);
+WOLFSSL_LOCAL const LmsParams* wc_lms_params_from_types(word32 lmsType,
+    word32 lmOtsType);
 WOLFSSL_API
 int wc_hss_verify(LmsState* state, const byte* pub, const byte* msg,
     word32 msgSz, const byte* sig, word32 sigSz);
