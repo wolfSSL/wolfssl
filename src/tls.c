@@ -474,13 +474,15 @@ int wolfSSL_CTX_set_groups(WOLFSSL_CTX* ctx, int* groups, int count)
  * ssl     SSL/TLS object.
  * groups  Array of groups.
  * count   Number of groups in array.
- * returns BAD_FUNC_ARG when ssl or groups is NULL, not using TLS v1.3, count is
+ * returns BAD_FUNC_ARG when ssl or groups is NULL, not using TLS, count is
  * not positive or count is greater than WOLFSSL_MAX_GROUP_COUNT and
  * WOLFSSL_SUCCESS on success.
  */
 int wolfSSL_set_groups(WOLFSSL* ssl, int* groups, int count)
 {
-    int ret, i;
+    word16 names[WOLFSSL_MAX_GROUP_COUNT];
+    int i;
+    int ret;
 
     WOLFSSL_ENTER("wolfSSL_set_groups");
     if (ssl == NULL || groups == NULL || count <= 0 ||
@@ -489,31 +491,19 @@ int wolfSSL_set_groups(WOLFSSL* ssl, int* groups, int count)
     if (!IsTLS_ex(ssl->version))
         return BAD_FUNC_ARG;
 
-    #ifdef WOLFSSL_TLS13
-    ssl->numGroups = 0;
-    #endif
-    #if !defined(NO_TLS)
-    TLSX_Remove(&ssl->extensions, TLSX_SUPPORTED_GROUPS, ssl->heap);
-    #endif /* !NO_TLS */
     for (i = 0; i < count; i++) {
-        /* Call to wolfSSL_UseSupportedCurve also checks if input groups
-                 * are valid */
-        if ((ret = wolfSSL_UseSupportedCurve(ssl, (word16)groups[i]))
-                != WOLFSSL_SUCCESS) {
-    #if !defined(NO_TLS)
-            TLSX_Remove(&ssl->extensions, TLSX_SUPPORTED_GROUPS, ssl->heap);
-    #endif /* !NO_TLS */
-            return ret;
-        }
-        #ifdef WOLFSSL_TLS13
-        ssl->group[i] = (word16)groups[i];
-        #endif
+        names[i] = (word16)groups[i];
+        if (!wolfssl_local_IsValidCurveGroup(names[i]))
+            return BAD_FUNC_ARG;
     }
-    #ifdef WOLFSSL_TLS13
-    ssl->numGroups = (byte)count;
-    #endif
-
-    return WOLFSSL_SUCCESS;
+    ret = TLSX_SetSupportedGroups(ssl, names, (word16)count);
+    if (ret == WOLFSSL_SUCCESS) {
+        XMEMCPY(ssl->group, names, count * sizeof(names[0]));
+        ssl->numGroups = (byte)count;
+        ssl->options.groupsSet = 1;
+        ssl->options.userCurves = 1;
+    }
+    return ret;
 }
 #endif /* HAVE_SUPPORTED_CURVES */
 
@@ -6709,6 +6699,31 @@ int TLSX_ValidateSupportedCurves(const WOLFSSL* ssl, byte first, byte second,
 
 #endif /* NO_WOLFSSL_SERVER */
 
+
+/* Build the working extension separately so failure leaves the old one
+ * intact. Peer filtering only ever changes this working list. */
+int TLSX_SetSupportedGroups(WOLFSSL* ssl, const word16* groups,
+    word16 count)
+{
+    TLSX* list = NULL;
+    word16 i;
+    int ret;
+
+    for (i = 0; i < count; i++) {
+        ret = TLSX_UseSupportedCurve(&list, groups[i], ssl->heap,
+                                     ssl->options.side);
+        if (ret != WOLFSSL_SUCCESS) {
+            TLSX_FreeAll(list, ssl->heap);
+            return ret;
+        }
+    }
+    if (list != NULL) {
+        TLSX_Remove(&ssl->extensions, TLSX_SUPPORTED_GROUPS, ssl->heap);
+        list->next = ssl->extensions;
+        ssl->extensions = list;
+    }
+    return WOLFSSL_SUCCESS;
+}
 
 int TLSX_SupportedCurve_Copy(TLSX* src, TLSX** dst, void* heap)
 {
