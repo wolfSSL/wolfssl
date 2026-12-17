@@ -3135,6 +3135,10 @@ WOLFSSL_LOCAL void CleanupStoreCtxCallback(WOLFSSL_X509_STORE_CTX* store,
 WOLFSSL_LOCAL int X509StoreLoadCertBuffer(WOLFSSL_X509_STORE *str,
                                         byte *buf, word32 bufLen, int type);
 WOLFSSL_LOCAL int X509StorePushCertsToCM(WOLFSSL_X509_STORE* store);
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
+WOLFSSL_LOCAL void X509StoreUnlinkCm(WOLFSSL_X509_STORE* store,
+                                     WOLFSSL_CERT_MANAGER* cm);
+#endif
 #endif /* !defined NO_CERTS */
 
 /* wolfSSL Sock Addr */

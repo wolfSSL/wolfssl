@@ -96,6 +96,8 @@ jobs:
 
           - ref: 1.25.0
             test-ref: 5b2894ea1afd01a26c589ce11f310df118e42592
+            # nginx-tests 9534617 is newer than test-ref
+            backport-openssl32: true
             # Following tests pass with sanitizer on
             sanitize-ok: >-
               h2_ssl_proxy_cache.t h2_ssl.t h2_ssl_variables.t h2_ssl_verify_client.t
@@ -124,6 +126,8 @@ jobs:
               stream_proxy_ssl_verify.t stream_ssl_alpn.t
           - ref: 1.24.0
             test-ref: 212d9d003886e3a24542855fb60355a417f037de
+            # nginx-tests 9534617 is newer than test-ref
+            backport-openssl32: true
             # Following tests pass with sanitizer on
             sanitize-ok: >-
               h2_ssl_proxy_cache.t h2_ssl.t h2_ssl_variables.t h2_ssl_verify_client.t
@@ -210,6 +214,23 @@ jobs:
       - name: Apply nginx-tests patch
         working-directory: nginx-tests
         run: patch -p1 < ../wolfssl-nginx/nginx-tests-patches/*${{ matrix.test-ref }}.patch
+
+      # The tests run the openssl app that actions-setup-perl bundles, not the
+      # system one. Since OpenSSL 3.2.0, "openssl req -x509" without an
+      # extensions section makes a v3 root with no basicConstraints, which
+      # (like OpenSSL) wolfSSL does not let sign certificates. Backport the
+      # nginx-tests fix that makes those roots CA:TRUE. Its
+      # ssl_certificate_chain.t hunk is left out: the wolfssl-nginx patch
+      # already makes that root a CA.
+      - if: ${{ matrix.backport-openssl32 }}
+        name: Backport nginx-tests 9534617 (openssl app from OpenSSL 3.2.0)
+        working-directory: nginx-tests
+        run: |
+          commit=953461781bc0cd780bb5c4b3a3d727d7842e8d2e
+          # Depth 2 so the diff has the commit's parent to compare against.
+          git fetch --depth 2 origin $commit
+          git diff $commit~1 $commit -- . ':!ssl_certificate_chain.t' |
+            patch -p1 --no-backup-if-mismatch
 
       - name: Build nginx without sanitizer
         working-directory: nginx
