@@ -1767,6 +1767,7 @@ int test_tls13_cert_with_extern_psk_sh_missing_key_share(void)
     WOLFSSL *ssl_c = NULL;
     WOLFSSL *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
     byte sh_buf[4096];
     const char* sh_bytes = NULL;
     int sh_sz = 0;
@@ -1838,11 +1839,120 @@ int test_tls13_cert_with_extern_psk_sh_missing_key_share(void)
     ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         EXT_MISSING);
+    /* RFC 8446 Section 4.2.11: illegal_parameter for a missing key_share. */
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, illegal_parameter);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
 
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A hello without a mandatory extension is answered with missing_extension. */
+int test_tls13_cert_with_extern_psk_missing_ext_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_CERT_WITH_EXTERN_PSK) && \
+    !defined(NO_PSK) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    byte buf[4096];
+    const char* msg = NULL;
+    int msgSz = 0;
+    int i;
+    int tamperCh;
+
+    for (tamperCh = 0; tamperCh <= 1; tamperCh++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&h, 0, sizeof(h));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_psk_client_callback(ssl_c, test_tls13_cwep_client_cb);
+        wolfSSL_set_psk_server_callback(ssl_s, test_tls13_cwep_server_cb);
+        ExpectIntEQ(wolfSSL_set_cert_with_extern_psk(ssl_c, 1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cert_with_extern_psk(ssl_s, 1),
+            WOLFSSL_SUCCESS);
+
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        if (!tamperCh) {
+            ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(test_memio_get_message(&test_ctx, !tamperCh, &msg, &msgSz,
+            0), 0);
+        ExpectIntGT(msgSz, 5);
+        if (EXPECT_SUCCESS()) {
+            /* Keep only the first record. */
+            msgSz = 5 + (((int)(byte)msg[3] << 8) | (byte)msg[4]);
+        }
+        ExpectIntLE(msgSz, (int)sizeof(buf));
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(buf, msg, (size_t)msgSz);
+        }
+
+        if (tamperCh && EXPECT_SUCCESS()) {
+            /* Hide psk_key_exchange_modes behind an unknown type. */
+            for (i = 5; i + 5 <= msgSz; i++) {
+                if (buf[i] == 0x00 && buf[i + 1] == 0x2d &&
+                        buf[i + 2] == 0x00 && buf[i + 3] == buf[i + 4] + 1) {
+                    break;
+                }
+            }
+            ExpectIntLE(i + 5, msgSz);
+            if (EXPECT_SUCCESS()) {
+                buf[i] = 0xfa;
+            }
+        }
+        else if (EXPECT_SUCCESS()) {
+            /* Leave neither a PSK nor a key share in the ServerHello. */
+            msgSz = test_cwep_sh_strip_extension(buf, msgSz, TLSX_KEY_SHARE);
+            ExpectIntGT(msgSz, 0);
+            msgSz = test_cwep_sh_strip_extension(buf, msgSz,
+                TLSX_PRE_SHARED_KEY);
+            ExpectIntGT(msgSz, 0);
+            msgSz = test_cwep_sh_strip_extension(buf, msgSz,
+                TLSX_CERT_WITH_EXTERN_PSK);
+            ExpectIntGT(msgSz, 0);
+        }
+
+        test_memio_clear_buffer(&test_ctx, !tamperCh);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, !tamperCh,
+                (const char*)buf, msgSz), 0);
+        }
+        if (tamperCh) {
+            ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_get_error(tamperCh ? ssl_s : ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(EXT_MISSING));
+        ExpectIntEQ(wolfSSL_get_alert_history(tamperCh ? ssl_s : ssl_c, &h),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.code, missing_extension);
+        ExpectIntEQ(h.last_tx.level, alert_fatal);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -3015,6 +3125,145 @@ static unsigned int test_tls13_bad_psk_binder_server_cb(WOLFSSL* ssl,
     return 1;
 }
 #endif
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_PSK) && defined(OPENSSL_EXTRA) && \
+    !defined(WOLFSSL_PSK_ONE_ID) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
+#define TEST_TLS13_PSK_USE_SESSION_HASH
+
+static const byte test_tls13_psk_sess_key[32] = { 0x5A };
+
+static unsigned int test_tls13_psk_sess_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int id_max_len,
+    unsigned char* key, unsigned int key_max_len, const char** ciphersuite)
+{
+    (void)ssl;
+    (void)hint;
+    if (key_max_len < sizeof(test_tls13_psk_sess_key))
+        return 0;
+    XSTRNCPY(identity, "Client_identity", id_max_len);
+    XMEMCPY(key, test_tls13_psk_sess_key, sizeof(test_tls13_psk_sess_key));
+    *ciphersuite = "TLS13-AES128-GCM-SHA256";
+    return (unsigned int)sizeof(test_tls13_psk_sess_key);
+}
+
+static unsigned int test_tls13_psk_sess_server_cb(WOLFSSL* ssl, const char* id,
+    unsigned char* key, unsigned int key_max_len, const char** ciphersuite)
+{
+    (void)ssl;
+    if (id == NULL || key_max_len < sizeof(test_tls13_psk_sess_key))
+        return 0;
+    XMEMCPY(key, test_tls13_psk_sess_key, sizeof(test_tls13_psk_sess_key));
+    *ciphersuite = "TLS13-AES128-GCM-SHA256";
+    return (unsigned int)sizeof(test_tls13_psk_sess_key);
+}
+
+/* Supply the same PSK as a session bound to a SHA-256 cipher suite. */
+static int test_tls13_psk_sess_use_session_cb(WOLFSSL* ssl,
+    const WOLFSSL_EVP_MD* md, const unsigned char** id, size_t* idlen,
+    WOLFSSL_SESSION** sess)
+{
+    (void)ssl;
+    (void)md;
+    *sess = wolfSSL_SESSION_new();
+    if (*sess == NULL)
+        return 0;
+    (*sess)->cipherSuite0 = TLS13_BYTE;
+    (*sess)->cipherSuite = TLS_AES_128_GCM_SHA256;
+    *id = test_tls13_psk_sess_key;
+    *idlen = sizeof(test_tls13_psk_sess_key);
+    return 1;
+}
+#endif
+
+/* RFC 8446 Section 4.2.11: the server's cipher suite must use the Hash of the
+ * PSK, also when the PSK comes from the use-session callback. */
+int test_tls13_psk_use_session_hash(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_PSK_USE_SESSION_HASH
+    static const struct {
+        byte suite;
+        int err;
+    } cases[] = {
+        { TLS_AES_128_GCM_SHA256, WOLFSSL_ERROR_WANT_READ },
+    #ifdef BUILD_TLS_CHACHA20_POLY1305_SHA256
+        { TLS_CHACHA20_POLY1305_SHA256, WOLFSSL_ERROR_WANT_READ },
+    #endif
+        { TLS_AES_256_GCM_SHA384, WC_NO_ERR_TRACE(PSK_KEY_ERROR) }
+    };
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    byte sh[1024 * 4];
+    const char* msg = NULL;
+    int msgSz = 0;
+    int idx;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&h, 0, sizeof(h));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_psk_client_tls13_callback(ssl_c,
+            test_tls13_psk_sess_client_cb);
+        wolfSSL_set_psk_use_session_callback(ssl_c,
+            test_tls13_psk_sess_use_session_cb);
+        wolfSSL_set_psk_server_tls13_callback(ssl_s,
+            test_tls13_psk_sess_server_cb);
+
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_get_message(&test_ctx, 1, &msg, &msgSz, 0), 0);
+        /* Headers, version, random and session ID length. */
+        ExpectIntGT(msgSz, 5 + 4 + 2 + 32 + 1);
+        if (EXPECT_SUCCESS()) {
+            msgSz = 5 + (((int)(byte)msg[3] << 8) | (byte)msg[4]);
+        }
+        ExpectIntLE(msgSz, (int)sizeof(sh));
+        if (EXPECT_SUCCESS()) {
+            /* Change only the server's cipher suite. */
+            XMEMCPY(sh, msg, (size_t)msgSz);
+            idx = 5 + 4 + 2 + 32;
+            idx += 1 + sh[idx];
+            ExpectIntLT(idx + 1, msgSz);
+            ExpectIntEQ(sh[idx], TLS13_BYTE);
+            ExpectIntEQ(sh[idx + 1], TLS_AES_128_GCM_SHA256);
+            if (EXPECT_SUCCESS()) {
+                sh[idx + 1] = cases[i].suite;
+            }
+        }
+        test_memio_clear_buffer(&test_ctx, 1);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+                (const char*)sh, msgSz), 0);
+        }
+
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), cases[i].err);
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.code, cases[i].err == WOLFSSL_ERROR_WANT_READ ?
+            -1 : illegal_parameter);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
 
 int test_tls13_bad_psk_binder(void)
 {
