@@ -48506,10 +48506,6 @@ static int test_sniffer_hello_session_id_len(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_HAVE_PRF) && \
-    !defined(WC_NO_RNG) && !defined(NO_SHA256) && \
-    defined(BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256)
-
 /* Feed one segment carrying the given records and drop any decoded data. */
 static int SnifferTestData(word16 cliPort, word32 seq, int toServer,
                            const byte* payload, int payloadSz, char* err)
@@ -48536,6 +48532,10 @@ static int SnifferTestData(word16 cliPort, word32 seq, int toServer,
 
     return ret;
 }
+
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_HAVE_PRF) && \
+    !defined(WC_NO_RNG) && !defined(NO_SHA256) && \
+    defined(BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256)
 
 #define SNIFFER_TEST_RSA_SZ 256    /* server_key_der_2048 modulus size */
 
@@ -48670,6 +48670,112 @@ static int test_sniffer_plaintext_app_data(void)
 }
 #endif /* WOLFSSL_TLS13 && WOLFSSL_HAVE_PRF && !WC_NO_RNG && !NO_SHA256 &&
         * BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256 */
+
+/* A Finished releases the other side's handshake state. Messages that come
+ * after it must not use that state. */
+static int test_sniffer_finished_after_release(void)
+{
+    EXPECT_DECLS;
+    /* one suite and the null compression method, then extended master
+     * secret, as offered and as echoed */
+    static const byte cliTail[12] = { 0x00, 0x02, 0x00, 0x2f, 0x01, 0x00,
+                                      0x00, 0x04, 0x00, 0x17, 0x00, 0x00 };
+    static const byte srvTail[9]  = { 0x00, 0x2f, 0x00,
+                                      0x00, 0x04, 0x00, 0x17, 0x00, 0x00 };
+    /* a plaintext TLS 1.2 Finished */
+    static const byte fin[RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ +
+                          TLS_FINISHED_SZ] = {
+        0x16, 0x03, 0x03, 0x00, 0x10, 0x14, 0x00, 0x00, 0x0c
+    };
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+    /* TLS_AES_128_GCM_SHA256, TLS 1.3 in supported_versions, no key_share */
+    static const byte srvTail13[11] = { 0x13, 0x01, 0x00, 0x00, 0x06,
+                                        0x00, 0x2b, 0x00, 0x02, 0x03, 0x04 };
+    /* two plaintext TLS 1.3 Finished messages for SHA-256 */
+    static const byte fin13[2 * (RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ +
+                                 WC_SHA256_DIGEST_SIZE)] = {
+        0x16, 0x03, 0x03, 0x00, 0x24, 0x14, 0x00, 0x00, 0x20,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x16, 0x03, 0x03, 0x00, 0x24, 0x14, 0x00, 0x00, 0x20
+    };
+#endif
+    const word32 cliHelloSz = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ +
+        VERSION_SZ + RAN_LEN + ENUM_LEN + (word32)sizeof(cliTail);
+    const word32 srvHelloSz = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ +
+        VERSION_SZ + RAN_LEN + ENUM_LEN + (word32)sizeof(srvTail);
+    char   err[WOLFSSL_MAX_ERROR_SZ];
+#ifdef HAVE_EXTENDED_MASTER
+    /* a ClientKeyExchange with a 2048-bit RSA encrypted pre-master secret */
+    byte   cke[RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + 256];
+#endif
+
+    XMEMSET(err, 0, sizeof(err));
+    (void)cliHelloSz;
+
+    ssl_InitSniffer();
+    ExpectIntEQ(ssl_SetPrivateKey("127.0.0.1", wolfSSLPort,
+        svrKeyFile, FILETYPE_PEM, NULL, err), 0);
+
+#ifdef HAVE_EXTENDED_MASTER
+    /* A plaintext Finished from the client, then a ClientKeyExchange that
+     * needs the released handshake hashes for extended master secret. */
+    XMEMSET(cke, 0, sizeof(cke));
+    cke[0] = handshake;
+    cke[1] = SSLv3_MAJOR;
+    cke[2] = TLSv1_2_MINOR;
+    c16toa(HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + 256, cke + 3);
+    cke[RECORD_HEADER_SZ] = client_key_exchange;
+    c32to24(OPAQUE16_LEN + 256, cke + RECORD_HEADER_SZ + 1);
+    c16toa(256, cke + RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ);
+    ExpectIntEQ(SnifferTestTcp(40041, 1000, 1, SNIFFER_TEST_SYN, err), 0);
+    ExpectIntEQ(SnifferTestTcp(40041, 2000, 0,
+        SNIFFER_TEST_SYN | SNIFFER_TEST_ACK, err), 0);
+    ExpectIntEQ(SnifferTestHello(40041, 1001, 1, client_hello, 0, cliTail,
+        (int)sizeof(cliTail), err), 0);
+    ExpectIntEQ(SnifferTestHello(40041, 2001, 0, server_hello, 0, srvTail,
+        (int)sizeof(srvTail), err), 0);
+    ExpectIntEQ(SnifferTestData(40041, 1001 + cliHelloSz, 1, fin,
+        (int)sizeof(fin), err), 0);
+    ExpectIntEQ(SnifferTestData(40041, 1001 + cliHelloSz + (word32)sizeof(fin),
+        1, cke, (int)sizeof(cke), err), WOLFSSL_SNIFFER_FATAL_ERROR);
+#endif
+
+    /* A plaintext Finished from the server, then another ServerHello. */
+    ExpectIntEQ(SnifferTestTcp(40043, 1000, 1, SNIFFER_TEST_SYN, err), 0);
+    ExpectIntEQ(SnifferTestTcp(40043, 2000, 0,
+        SNIFFER_TEST_SYN | SNIFFER_TEST_ACK, err), 0);
+    ExpectIntEQ(SnifferTestHello(40043, 1001, 1, client_hello, 0, cliTail,
+        (int)sizeof(cliTail), err), 0);
+    ExpectIntEQ(SnifferTestHello(40043, 2001, 0, server_hello, 0, srvTail,
+        (int)sizeof(srvTail), err), 0);
+    ExpectIntEQ(SnifferTestData(40043, 2001 + srvHelloSz, 0, fin,
+        (int)sizeof(fin), err), 0);
+    ExpectIntEQ(SnifferTestHello(40043, 2001 + srvHelloSz + (word32)sizeof(fin),
+        0, server_hello, 0, srvTail, (int)sizeof(srvTail), err), 0);
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+    /* Two TLS 1.3 Finished messages from the client. Post-handshake auth
+     * keeps the hashes, so the second one is not refused there. */
+    ExpectIntEQ(SnifferTestTcp(40044, 1000, 1, SNIFFER_TEST_SYN, err), 0);
+    ExpectIntEQ(SnifferTestTcp(40044, 2000, 0,
+        SNIFFER_TEST_SYN | SNIFFER_TEST_ACK, err), 0);
+    ExpectIntEQ(SnifferTestHello(40044, 1001, 1, client_hello, 0, cliTail,
+        (int)sizeof(cliTail), err), 0);
+    ExpectIntEQ(SnifferTestHello(40044, 2001, 0, server_hello, 0, srvTail13,
+        (int)sizeof(srvTail13), err), 0);
+    ExpectIntEQ(SnifferTestData(40044, 1001 + cliHelloSz, 1, fin13,
+        (int)sizeof(fin13), err), WOLFSSL_SNIFFER_FATAL_ERROR);
+#endif
+
+    ssl_FreeSniffer();
+
+    return EXPECT_RESULT();
+}
 #endif /* WOLFSSL_SNIFFER && !WOLFSSL_SNIFFER_WATCH && WOLFSSL_PEM_TO_DER &&
         * !NO_RSA && !NO_FILESYSTEM && !WOLFSSL_NO_TLS12 */
 
@@ -50867,6 +50973,7 @@ TEST_CASE testCases[] = {
     defined(BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256)
     TEST_DECL(test_sniffer_plaintext_app_data),
 #endif
+    TEST_DECL(test_sniffer_finished_after_release),
 #endif
 
     /* This test needs to stay at the end to clean up any caches allocated. */

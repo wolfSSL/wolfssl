@@ -1148,6 +1148,9 @@ static int HashCopy(HS_Hashes* d, HsHashes* s)
 {
     int ret = 0;
 
+    if (d == NULL)
+        ret = BAD_STATE_E;
+
 #ifndef NO_OLD_TLS
 #ifndef NO_SHA
     if (ret == 0)
@@ -3955,8 +3958,9 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
 
     (void)msgSz;
 
-    /* make sure we didn't miss ClientHello */
-    if (session->flags.clientHello == 0 || session->sslClient->arrays == NULL) {
+    /* make sure we didn't miss ClientHello and still hold the handshake state */
+    if (session->flags.clientHello == 0 || session->sslClient->arrays == NULL ||
+            session->sslServer->arrays == NULL) {
         SetError(MISSED_CLIENT_HELLO_STR, error, session, 0);
         return 0; /* do not throw error, just ignore packet */
     }
@@ -4916,8 +4920,13 @@ static int ProcessFinished(const byte* input, int size, int* sslBytes,
 
         #ifdef HAVE_SESSION_TICKET
             /* derive resumption secret for next session - on finished (from client) */
-            ret += DeriveResumptionSecret(session->sslClient,
-                session->sslClient->session->masterSecret);
+            if (session->sslClient->hsHashes == NULL) {
+                ret = BAD_STATE_E;
+            }
+            else {
+                ret += DeriveResumptionSecret(session->sslClient,
+                    session->sslClient->session->masterSecret);
+            }
 
             /* copy resumption secret to server */
             XMEMCPY(session->sslServer->session->masterSecret,
