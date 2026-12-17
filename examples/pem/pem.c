@@ -1108,10 +1108,11 @@ out:
         (void)fclose(out_file);
 
     if (wolfcrypt_inited) {
-        ret = wolfCrypt_Cleanup();
-        if (ret != 0) {
+        int cleanup_ret = wolfCrypt_Cleanup();
+        if (cleanup_ret != 0) {
             fprintf(stderr, "%s: wolfCrypt_Cleanup() failed: %s.\n",
-                    progname, wc_GetErrorString(ret));
+                    progname, wc_GetErrorString(cleanup_ret));
+            ret = cleanup_ret;
         }
     }
 

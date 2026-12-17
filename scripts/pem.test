@@ -276,6 +276,19 @@ convert_to_der() {
     fi
 }
 
+# Convert PEM file to DER when the pem example is expected to fail.
+#
+# @param [in] $*  Command line parameters to pem example.
+convert_to_der_fail() {
+    if [ "$SKIP" = "" -a "$FAILED" = "" ]; then
+        echo "    $PEM_EXE $* -out $tmp_der_file"
+        if $PEM_EXE "$@" -out $tmp_der_file >$tmp_file 2>&1; then
+            echo "  Converted to DER but failure expected"
+            test_fail
+        fi
+    fi
+}
+
 # Compare generated DER file to existing file.
 #
 # @param [in] $1  File to compare to.
@@ -561,12 +574,12 @@ fi
 #             "${SRC_DIR}/certs/crl/caEccCrl.der" 'X509 CRL'
 
 if [ "$HAVE_FIPS" != 1 ] && [ "$HAVE_DES3" = 1 ]; then
-    if [ "$HAVE_RSA" = 1 ]; then
+    if [ "$HAVE_MD5" = 1 ] && [ "$HAVE_RSA" = 1 ]; then
         USAGE_STRING=$ENC_STRING
         test_setup "Encrypted Key with header"
         convert_to_der -in "${SRC_DIR}/certs/server-keyEnc.pem" -p yassl123 --padding
     else
-        echo -e '\nSkipping DES && RSA test'
+        echo -e '\nSkipping DES && MD5 && RSA test'
         TEST_CNT=$((TEST_CNT+1))
         TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
     fi
@@ -618,6 +631,11 @@ if [ "$HAVE_FIPS" != 1 ] && [ "$HAVE_SHA" = 1 ]; then
     check_enc_params "$AES256_OID" 'INTEGER +:0186a0$'
 
     USAGE_STRING="^    AES-256-CBC$"
+    test_setup "Encrypt Key - PKCS#8 - wrong password"
+    der_pem_enc
+    convert_to_der_fail -in $tmp_pem_file -p wrongpass
+
+    USAGE_STRING="^    AES-256-CBC$"
     test_setup "Encrypt Key - PKCS#8 - Large salt"
     der_pem_enc -s 16
     check_enc_params "$AES256_OID" '\(5\) +OCTET STRING +:[0-9a-f]{32}$'
@@ -648,8 +666,8 @@ if [ "$HAVE_FIPS" != 1 ] && [ "$HAVE_SHA" = 1 ]; then
     check_enc_params '0000: 2a 86 48 86 f7 0d 03 07 '
 else
     echo -e '\nSkipping PBES2 DER-to-PEM tests'
-    TEST_CNT=$((TEST_CNT+7))
-    TEST_SKIP_CNT=$((TEST_SKIP_CNT+7))
+    TEST_CNT=$((TEST_CNT+8))
+    TEST_SKIP_CNT=$((TEST_SKIP_CNT+8))
 fi
 
 if [ "$HAVE_FIPS" != 1 ]; then
