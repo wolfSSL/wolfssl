@@ -6356,6 +6356,183 @@ int test_wolfSSL_trust_peer_cert_dates(void)
     return EXPECT_RESULT();
 }
 
+/* A trusted peer cert replaces the verification of the chain sent with it, but
+ * every entry must still be a certificate. */
+int test_wolfSSL_trust_peer_cert_chain(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TRUST_PEER_CERT) && !defined(NO_RSA) && \
+    defined(WOLFSSL_PEM_TO_DER) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    enum { CHAIN_CA, CHAIN_CRIT_EXT, CHAIN_KEY_OID, CHAIN_CURVE_OID, CHAIN_CUT,
+           CHAIN_JUNK, CHAIN_RPK };
+    static const byte rsaOid[] = {
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01
+    };
+#ifdef HAVE_ECC
+    static const byte curveOid[] = {
+        0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+    };
+#endif
+    static const struct {
+        int chain;
+        int mode;
+        int err;
+        int alert;
+    } cases[] = {
+        { CHAIN_CA, WOLFSSL_VERIFY_PEER, 0, 0 },
+        /* valid certificates that wolfSSL would not accept as issuers */
+        { CHAIN_CRIT_EXT, WOLFSSL_VERIFY_PEER, 0, 0 },
+        { CHAIN_KEY_OID, WOLFSSL_VERIFY_PEER, 0, 0 },
+    #ifdef HAVE_ECC
+        { CHAIN_CURVE_OID, WOLFSSL_VERIFY_PEER, 0, 0 },
+    #endif
+        /* not certificates */
+        { CHAIN_CUT, WOLFSSL_VERIFY_PEER, WC_NO_ERR_TRACE(ASN_PARSE_E),
+          bad_certificate },
+        { CHAIN_JUNK, WOLFSSL_VERIFY_PEER, WC_NO_ERR_TRACE(ASN_PARSE_E),
+          bad_certificate },
+        { CHAIN_JUNK, WOLFSSL_VERIFY_NONE, 0, 0 },
+    #ifdef HAVE_RPK
+        { CHAIN_RPK, WOLFSSL_VERIFY_PEER,
+          WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE), unsupported_certificate }
+    #else
+        { CHAIN_RPK, WOLFSSL_VERIFY_PEER, WC_NO_ERR_TRACE(ASN_PARSE_E),
+          bad_certificate }
+    #endif
+    };
+    static const struct {
+        method_provider client;
+        method_provider server;
+    } methods[] = {
+    #ifdef WOLFSSL_TLS13
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method },
+    #endif
+    #ifndef WOLFSSL_NO_TLS12
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method },
+    #endif
+        { NULL, NULL }
+    };
+    test_ssl_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    DerBuffer* chain = NULL;
+    const char* chainFile;
+    const byte* oid;
+    size_t oidSz;
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    byte der[2048];
+    int derSz;
+    int ret;
+    size_t i, j, k;
+
+    for (j = 0; methods[j].client != NULL; j++) {
+        for (i = 0; i < XELEM_CNT(cases); i++) {
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            XMEMSET(&h, 0, sizeof(h));
+            ret = TEST_FAIL;
+
+            /* Build the one entry sent after the leaf. */
+            derSz = 0;
+            chainFile = "certs/ca-cert.pem";
+            oid = NULL;
+            oidSz = 0;
+            if (cases[i].chain == CHAIN_CRIT_EXT) {
+                chainFile = "certs/test/ca-cert-unknown-crit-ext.pem";
+            }
+            else if (cases[i].chain == CHAIN_KEY_OID) {
+                oid = rsaOid;
+                oidSz = sizeof(rsaOid);
+            }
+        #ifdef HAVE_ECC
+            else if (cases[i].chain == CHAIN_CURVE_OID) {
+                chainFile = "certs/ca-ecc-cert.pem";
+                oid = curveOid;
+                oidSz = sizeof(curveOid);
+            }
+        #endif
+
+            if (cases[i].chain == CHAIN_JUNK) {
+                XMEMSET(der, 'x', 64);
+                derSz = 64;
+            }
+            else if (cases[i].chain == CHAIN_RPK) {
+                ExpectIntEQ(load_file("certs/client-keyPub.der", &pem, &pemSz),
+                    0);
+                ExpectIntLE(pemSz, sizeof(der));
+                if (EXPECT_SUCCESS()) {
+                    XMEMCPY(der, pem, pemSz);
+                    derSz = (int)pemSz;
+                }
+            }
+            else {
+                ExpectIntEQ(load_file(chainFile, &pem, &pemSz), 0);
+                ExpectIntGT(derSz = wc_CertPemToDer(pem, (int)pemSz, der,
+                    (int)sizeof(der), CERT_TYPE), 0);
+            }
+            if (pem != NULL) {
+                free(pem);
+                pem = NULL;
+            }
+            if (cases[i].chain == CHAIN_CUT) {
+                derSz -= 20;
+            }
+            else if (oid != NULL && EXPECT_SUCCESS()) {
+                /* Make the key one that no build supports. */
+                for (k = 0; k + oidSz <= (size_t)derSz; k++) {
+                    if (XMEMCMP(der + k, oid, oidSz) == 0)
+                        break;
+                }
+                ExpectIntLE(k + oidSz, derSz);
+                if (EXPECT_SUCCESS())
+                    der[k + oidSz - 1] = 0x77;
+            }
+
+            /* The client has no CA, only the pinned leaf. */
+            test_ctx.c_cb.method = methods[j].client;
+            test_ctx.s_cb.method = methods[j].server;
+            test_ctx.c_cb.caPemFile = "";
+            ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_trust_peer_cert(test_ctx.c_ctx,
+                svrCertFile, WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            wolfSSL_set_verify(test_ctx.c_ssl, cases[i].mode, NULL);
+
+            /* Put the entry in place of the server's own chain. */
+            ExpectIntEQ(wc_AllocDer(&chain, (word32)derSz + 3, CERT_TYPE,
+                NULL), 0);
+            if (EXPECT_SUCCESS()) {
+                chain->buffer[0] = (byte)(derSz >> 16);
+                chain->buffer[1] = (byte)(derSz >> 8);
+                chain->buffer[2] = (byte)derSz;
+                XMEMCPY(chain->buffer + 3, der, (size_t)derSz);
+                if (test_ctx.s_ssl->buffers.weOwnCertChain)
+                    wc_FreeDer(&test_ctx.s_ssl->buffers.certChain);
+                test_ctx.s_ssl->buffers.certChain = chain;
+                test_ctx.s_ssl->buffers.certChainCnt = 1;
+                test_ctx.s_ssl->buffers.weOwnCertChain = 1;
+                chain = NULL;
+                ret = test_ssl_memio_do_handshake(&test_ctx, 10, NULL);
+            }
+            wc_FreeDer(&chain);
+
+            if (cases[i].err == 0) {
+                ExpectIntEQ(ret, TEST_SUCCESS);
+            }
+            else {
+                ExpectIntNE(ret, TEST_SUCCESS);
+                ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
+                    cases[i].err);
+                ExpectIntEQ(wolfSSL_get_alert_history(test_ctx.s_ssl, &h),
+                    WOLFSSL_SUCCESS);
+                ExpectIntEQ(h.last_rx.code, cases[i].alert);
+            }
+
+            test_ssl_memio_cleanup(&test_ctx);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Decision-coverage drivers for the ssl_certman.c argument guards left
  * unpaired by the functional tests. The cert-manager helpers are
  * WOLFSSL_LOCAL, so this white-box test calls them directly. Each block

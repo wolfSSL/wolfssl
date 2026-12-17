@@ -249,6 +249,11 @@
   `pre_shared_key` extension, which rejected a correct list of binders and could
   report the wrong selected identity.
 
+* When the peer's certificate matches one loaded with
+  `wolfSSL_CTX_trust_peer_cert()`, the other entries in its Certificate message
+  must now be X.509 certificates, unless the verify mode is
+  `WOLFSSL_VERIFY_NONE`. They are still not verified.
+
 ## Fixes
 
 * ML-KEM and ML-DSA now keep the key's device id on their internal SHAKE hashing, so a registered crypto callback sees the SHAKE-256 Update and Final calls. by @Frauschi (PR 11544)
