@@ -3454,10 +3454,12 @@ int wc_CreatePKCS8Key(byte* out, word32* outSz,
     algorithm.
     \param passwordSz The length of the password (not including the NULL
     terminator).
-    \param vPKCS The PKCS version to use. Can be 1 for PKCS12 or PKCS5.
-    \param pbeOid The OID of the PBE scheme to use (e.g. PBES2 or one of the
-    OIDs for PBES1 in RFC 2898 A.3).
-    \param encAlgId The encryption algorithm ID to use (e.g. AES256CBCb).
+    \param vPKCS The PKCS version to use: ENC_PKCS8_VER_PKCS12 or
+    ENC_PKCS8_VER_PKCS5.
+    \param pbeOid The OID of the PBE scheme to use (e.g. ENC_PKCS8_PBES2 or
+    one of the OIDs for PBES1 in RFC 2898 A.3).
+    \param encAlgId The encryption algorithm ID to use (e.g.
+    ENC_PKCS8_ALG_AES256CBC).
     \param salt The salt buffer to use. If NULL, a random salt will be used.
     \param saltSz The length of the salt buffer. Can be 0 if passing NULL for
     salt.
@@ -3480,8 +3482,9 @@ int wc_CreatePKCS8Key(byte* out, word32* outSz,
     // the AES cipher in CBC mode with a 256-bit key. See RFC 8018 for more on
     // PKCS#5.
     ret = wc_EncryptPKCS8Key(pkcs8, pkcs8Sz, pkcs8Enc, &pkcs8EncSz, password,
-            passwordSz, PKCS5, PBES2, AES256CBCb, NULL, 0,
-            WC_PKCS12_ITT_DEFAULT, &rng, NULL);
+            passwordSz, ENC_PKCS8_VER_PKCS5, ENC_PKCS8_PBES2,
+            ENC_PKCS8_ALG_AES256CBC, NULL, 0, WC_PKCS12_ITT_DEFAULT, &rng,
+            NULL);
     \endcode
 
     \sa wc_GetPkcs8TraditionalOffset
@@ -3509,13 +3512,14 @@ int wc_EncryptPKCS8Key(byte* key, word32 keySz, byte* out,
     \param passwordSz Password length
     \param vPKCS PKCS version
     \param pbeOid PBE algorithm OID
-    \param encAlgId Encryption algorithm ID
+    \param encAlgId Encryption algorithm ID (e.g. ENC_PKCS8_ALG_AES256CBC)
     \param salt Salt buffer
     \param saltSz Salt size
     \param itt Iteration count
+    \param hmacOid PBKDF2 PRF HMAC OID (e.g. HMAC_SHA256_OID), or 0 for
+    HMAC-SHA1
     \param rng Random number generator
     \param heap Heap hint for memory allocation
-    \param devId Device ID for hardware acceleration
 
     _Example_
     \code
@@ -3524,9 +3528,10 @@ int wc_EncryptPKCS8Key(byte* key, word32 keySz, byte* out,
     WC_RNG rng;
     int ret = wc_EncryptPKCS8Key_ex(key, keySz, encrypted,
                                     &encSz, "password", 8,
-                                    PKCS5, PBES2, AES256CBCb,
-                                    NULL, 0, 2048, &rng, NULL,
-                                    INVALID_DEVID);
+                                    ENC_PKCS8_VER_PKCS5, ENC_PKCS8_PBES2,
+                                    ENC_PKCS8_ALG_AES256CBC,
+                                    NULL, 0, 2048, HMAC_SHA256_OID, &rng,
+                                    NULL);
     \endcode
 
     \sa wc_EncryptPKCS8Key
@@ -3535,8 +3540,7 @@ int wc_EncryptPKCS8Key_ex(byte* key, word32 keySz, byte* out,
                           word32* outSz, const char* password,
                           int passwordSz, int vPKCS, int pbeOid,
                           int encAlgId, byte* salt, word32 saltSz,
-                          int itt, WC_RNG* rng, void* heap,
-                          int devId);
+                          int itt, int hmacOid, WC_RNG* rng, void* heap);
 
 /*!
     \ingroup ASN
@@ -3970,10 +3974,12 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
     algorithm.
     \param passwordSz The length of the password (not including the NULL
     terminator).
-    \param vPKCS The PKCS version to use. Can be 1 for PKCS12 or PKCS5.
-    \param pbeOid The OID of the PBE scheme to use (e.g. PBES2 or one of the
-    OIDs for PBES1 in RFC 2898 A.3).
-    \param encAlgId The encryption algorithm ID to use (e.g. AES256CBCb).
+    \param vPKCS The PKCS version to use: ENC_PKCS8_VER_PKCS12 or
+    ENC_PKCS8_VER_PKCS5.
+    \param pbeOid The OID of the PBE scheme to use (e.g. ENC_PKCS8_PBES2 or
+    one of the OIDs for PBES1 in RFC 2898 A.3).
+    \param encAlgId The encryption algorithm ID to use (e.g.
+    ENC_PKCS8_ALG_AES256CBC).
     \param salt The salt buffer to use. If NULL, a random salt will be used.
     \param saltSz The length of the salt buffer. Can be 0 if passing NULL for
     salt.
@@ -3996,8 +4002,9 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
     // and the AES cipher in CBC mode with a 256-bit key. See RFC 8018 for more
     // on PKCS#5.
     ret = wc_CreateEncryptedPKCS8Key(key, keySz, pkcs8Enc, &pkcs8EncSz,
-            password, passwordSz, PKCS5, PBES2, AES256CBCb, NULL, 0,
-            WC_PKCS12_ITT_DEFAULT, &rng, NULL);
+            password, passwordSz, ENC_PKCS8_VER_PKCS5, ENC_PKCS8_PBES2,
+            ENC_PKCS8_ALG_AES256CBC, NULL, 0, WC_PKCS12_ITT_DEFAULT, &rng,
+            NULL);
     \endcode
 
     \sa wc_GetPkcs8TraditionalOffset
