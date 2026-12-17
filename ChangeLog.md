@@ -37,6 +37,11 @@
   `pre_shared_key` extension, which rejected a correct list of binders and could
   report the wrong selected identity.
 
+* When the peer's certificate matches one loaded with
+  `wolfSSL_CTX_trust_peer_cert()`, the other entries in its Certificate message
+  must now be X.509 certificates, unless the verify mode is
+  `WOLFSSL_VERIFY_NONE`. They are still not verified.
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA
