@@ -591,8 +591,11 @@ int wc_DsaImportParamsRaw(DsaKey* dsa, const char* p, const char* q,
     \param g G parameter as ASCII hex string (generator)
     \param trusted If 1, skip prime validation (trusted source); if 0,
     perform full primality test on p
-    \param rng Random number generator (required when trusted=0 for
-    primality testing)
+    \param rng Random number generator for the primality test on p when
+    trusted=0. May be NULL: a temporary RNG is then created so the test
+    still uses random witnesses. Only when no RNG can be created (or with
+    WC_NO_RNG) does the test fall back to fixed bases, which a crafted
+    composite can pass.
 
     _Example_
     \code
