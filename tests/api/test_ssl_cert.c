@@ -5261,7 +5261,8 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     defined(WOLFSSL_ALT_CERT_CHAINS) && defined(OPENSSL_EXTRA) && \
     defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && !defined(NO_TLS) && \
     !defined(NO_SHA256) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_PKCS8)
 static int test_alt_chain_forged_ca_cb_calls;
 
 /* Accept every certificate and leave the decision to
@@ -5319,7 +5320,8 @@ int test_wolfSSL_alt_chain_forged_ca(void)
     defined(WOLFSSL_ALT_CERT_CHAINS) && defined(OPENSSL_EXTRA) && \
     defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && !defined(NO_TLS) && \
     !defined(NO_SHA256) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_PKCS8)
     const char* rootFile =
         "./certs/test/alt-chain-forged-ca/realRoot-cert.pem";
     const char* chainFile =

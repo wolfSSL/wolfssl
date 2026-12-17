@@ -9982,17 +9982,17 @@ static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
 {
     int ret = 0;
     int derSz = 0;
+#ifdef HAVE_PKCS8
     word32 pkcs8Sz = 0;
+#endif
     byte* derBuf = NULL;
     RsaKey* rsa = NULL;
-    WOLFSSL_RSA *key = NULL;
 
     if (pkey == NULL || pkey->rsa == NULL || pkey->rsa->internal == NULL) {
         WOLFSSL_MSG("bad parameter");
         return WOLFSSL_FAILURE;
     }
 
-    key = pkey->rsa;
     rsa = (RsaKey*)pkey->rsa->internal;
 
     /* Get DER size */
@@ -10001,7 +10001,7 @@ static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
         if (ret > 0) {
             derSz = ret;
         #ifdef HAVE_PKCS8
-            if (key->pkcs8HeaderSz) {
+            if (pkey->rsa->pkcs8HeaderSz) {
                 ret = wc_CreatePKCS8Key(NULL, &pkcs8Sz, NULL, (word32)derSz,
                     RSAk, NULL, 0);
                 if (ret == WC_NO_ERR_TRACE(LENGTH_ONLY_E))
@@ -10075,7 +10075,7 @@ static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
         if (ret > 0) {
             derSz = ret;
         #ifdef HAVE_PKCS8
-            if (key->pkcs8HeaderSz) {
+            if (pkey->rsa->pkcs8HeaderSz) {
                 byte* keyBuf = derBuf;
                 int keySz = derSz;
                 word32 sz = pkcs8Sz;
@@ -10582,7 +10582,6 @@ int wolfSSL_EVP_PKEY_assign(WOLFSSL_EVP_PKEY *pkey, int type, void *key)
 static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
 {
     int derSz = 0;
-    word32 derSzOut = 0;
     byte* derBuf = NULL;
     ecc_key* ecc;
 
@@ -10593,6 +10592,7 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
     if (ecc->type == ECC_PRIVATEKEY || ecc->type == ECC_PRIVATEKEY_ONLY) {
 #ifdef HAVE_PKCS8
         if (key->pkcs8HeaderSz) {
+            word32 derSzOut = 0;
             /* when key has pkcs8 header the pkey should too */
             if (wc_EccKeyToPKCS8(ecc, NULL, &derSzOut) ==
                     WC_NO_ERR_TRACE(LENGTH_ONLY_E)) {

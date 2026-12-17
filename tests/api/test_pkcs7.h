@@ -38,12 +38,13 @@ int test_wc_PKCS7_CertFooterDecisionCoverage(void);
 int test_wc_PKCS7_EncodeSignedData_AttribOverflow(void);
 int test_wc_PKCS7_EncodeAuthEnvelopedData_AttribOverflow(void);
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_SHA256)
+    !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && defined(HAVE_PKCS8)
 int test_wc_PKCS7_EncodeSignedData_RSA_PSS(void);
 #endif
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && \
-    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_PKCS8)
 int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void);
 #endif
 #if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
@@ -140,7 +141,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_Init)
 
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_SHA256)
+    !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && defined(HAVE_PKCS8)
 #define TEST_PKCS7_RSA_PSS_SD_DECL \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_RSA_PSS),
 #else
@@ -149,7 +150,8 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
 
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && \
-    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_PKCS8)
 #define TEST_PKCS7_RSA_PSS_ED_DECL \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS),
 #else

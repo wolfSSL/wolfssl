@@ -8203,6 +8203,7 @@ int test_wc_AsnDecisionCoverage(void)
         DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     }
 
+#ifdef HAVE_PKCS8
     /* ---- wc_GetPkcs8TraditionalOffset: argument-check branches ---- */
     {
         byte buf[8] = { 0x30, 0x82, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00 };
@@ -8241,6 +8242,7 @@ int test_wc_AsnDecisionCoverage(void)
     #endif
         byte pkcs8[2048];
         word32 pkcs8Sz;
+        word32 needSz;
 
         /* Size-query: out == NULL should return LENGTH_ONLY_E and set
          * outSz. */
@@ -8249,11 +8251,27 @@ int test_wc_AsnDecisionCoverage(void)
             rsaDerSz, RSAk, NULL, 0),
             WC_NO_ERR_TRACE(LENGTH_ONLY_E));
         ExpectIntGT(pkcs8Sz, 0);
+        ExpectIntLE(pkcs8Sz, sizeof(pkcs8));
+        needSz = pkcs8Sz;
 
         /* Null outSz branch. */
         ExpectIntEQ(wc_CreatePKCS8Key(pkcs8, NULL, (byte*)rsaDer, rsaDerSz,
             RSAk, NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+        /* Buffer one byte short of the queried size: BUFFER_E, and the
+         * byte past outSz is not written. */
+        XMEMSET(pkcs8, 0xA5, sizeof(pkcs8));
+        pkcs8Sz = needSz - 1;
+        ExpectIntEQ(wc_CreatePKCS8Key(pkcs8, &pkcs8Sz, (byte*)rsaDer,
+            rsaDerSz, RSAk, NULL, 0), WC_NO_ERR_TRACE(BUFFER_E));
+        ExpectIntEQ(pkcs8[needSz - 1], 0xA5);
+
+        /* Buffer of exactly the queried size encodes. */
+        pkcs8Sz = needSz;
+        ExpectIntGT(wc_CreatePKCS8Key(pkcs8, &pkcs8Sz, (byte*)rsaDer,
+            rsaDerSz, RSAk, NULL, 0), 0);
     }
+#endif /* HAVE_PKCS8 */
 #endif /* !NO_ASN && !NO_RSA && cert-buffers && !HAVE_FIPS */
 
     return EXPECT_RESULT();
@@ -8332,6 +8350,7 @@ int test_wc_AsnFeatureCoverage(void)
         ExpectIntGT(spkiSz, 0);
     }
 
+#ifdef HAVE_PKCS8
     /* ---- PKCS#8: round trip wrap then offset extract ---- */
     {
         byte pkcs8[2048];
@@ -8357,6 +8376,7 @@ int test_wc_AsnFeatureCoverage(void)
             ExpectIntGT(idx, 0);
         }
     }
+#endif /* HAVE_PKCS8 */
 
     /* ---- CA cert parse: exercises CA-specific decision branches ---- */
     {
@@ -9462,6 +9482,25 @@ int test_dual_alg_alt_sig_pending_msg(void)
     wolfSSL_CertManagerFree(cm);
     XFREE(pend.copy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Encrypted PKCS#8 PEM in a build without PKCS#8: NOT_COMPILED_IN. */
+int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(HAVE_PKCS8) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    byte der[FOURK_BUF];
+
+    ExpectIntEQ(load_file("./certs/server-keyPkcs8Enc.pem", &pem, &pemSz), 0);
+    ExpectIntEQ(wc_KeyPemToDer(pem, (int)pemSz, der, (int)sizeof(der),
+        "yassl123"), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }
