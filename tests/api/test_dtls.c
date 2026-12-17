@@ -10468,6 +10468,7 @@ int test_dtls13_empty_inner_plaintext(void)
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     XMEMSET(record, 0, sizeof(record));
+    XMEMSET(mask, 0, sizeof(mask));
     XMEMSET(readBuf, 0, sizeof(readBuf));
     test_ctx.c_ciphers = test_ctx.s_ciphers = "TLS13-AES128-GCM-SHA256";
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
