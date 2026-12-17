@@ -7315,6 +7315,26 @@ static int test_wolfSSL_CTX_set_minmax_proto_version_fail(void)
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 #endif
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_LEANPSK)
+    /* A max below a wolfSSL_CTX_SetMinVersion() min fails */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
+    ExpectIntEQ(wolfSSL_CTX_SetMinVersion(ctx, WOLFSSL_TLSV1_3),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_proto_version_fail(ctx, 1, TLS1_2_VERSION),
+        TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+#if !defined(NO_OLD_TLS) && !defined(WOLFSSL_ALLOW_TLSV10)
+    /* TLS 1.0 as min means TLS 1.1, so only TLS 1.0 left fails */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
+    wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_1 |
+        WOLFSSL_OP_NO_TLSv1_2 | WOLFSSL_OP_NO_TLSv1_3);
+    ExpectIntEQ(test_proto_version_fail(ctx, 0, TLS1_VERSION), TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
 
 #ifdef WOLFSSL_DTLS
     /* A DTLS ctx keeps its state when a call fails */
@@ -7395,6 +7415,27 @@ static int test_wolfSSL_set_minmax_proto_version_fail(void)
         TEST_SUCCESS);
     wolfSSL_free(ssl);
     ssl = NULL;
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_LEANPSK)
+    /* A max below a wolfSSL_SetMinVersion() min fails */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl, WOLFSSL_TLSV1_3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ssl_proto_version_fail(ssl, 1, TLS1_2_VERSION),
+        TEST_SUCCESS);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif
+#if !defined(NO_OLD_TLS) && !defined(WOLFSSL_ALLOW_TLSV10)
+    /* TLS 1.0 as min means TLS 1.1, so only TLS 1.0 left fails */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_1 | WOLFSSL_OP_NO_TLSv1_2 |
+        WOLFSSL_OP_NO_TLSv1_3);
+    ExpectIntEQ(test_ssl_proto_version_fail(ssl, 0, TLS1_VERSION),
+        TEST_SUCCESS);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif
 
     wolfSSL_CTX_free(ctx);
     ctx = NULL;

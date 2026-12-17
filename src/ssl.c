@@ -5497,6 +5497,23 @@ static int CheckSslMethodVersion(byte major, unsigned long options)
     return WOLFSSL_SUCCESS;
 }
 
+/* Returns WOLFSSL_FAILURE when a TLS range leaves no version at or above
+ * the minimum. */
+static int TlsVersionLeft(byte major, int downgrade, unsigned long mask,
+    byte minDowngrade)
+{
+    int minor;
+
+    if (major != SSLv3_MAJOR || !downgrade)
+        return WOLFSSL_SUCCESS;
+    for (minor = TLSv1_3_MINOR; minor >= (int)minDowngrade; minor--) {
+        if (TlsMinorAllowed(mask, minor))
+            return WOLFSSL_SUCCESS;
+    }
+    WOLFSSL_MSG("No TLS version left at or above the minimum");
+    return WOLFSSL_FAILURE;
+}
+
 #ifdef WOLFSSL_DTLS
 /* Returns 0 when the CTX mask and minimum leave no DTLS version. */
 static int CtxDtlsVersionLeft(const WOLFSSL_CTX* ctx)
@@ -5871,6 +5888,8 @@ int wolfSSL_CTX_set_min_proto_version(WOLFSSL_CTX* ctx, int version)
                 }
             }
         }
+        ret = TlsVersionLeft(ctx->method->version.major,
+            ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
     }
 
     ret = CtxVersionRestore(ctx, &st, ret);
@@ -6070,6 +6089,10 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
     if (version != 0) {
         ctx->maxProto = 0; /* turn max proto flag off */
         ret = Set_CTX_max_proto_version(ctx, version);
+        if (ret == WOLFSSL_SUCCESS) {
+            ret = TlsVersionLeft(ctx->method->version.major,
+                ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
+        }
         ret = CtxVersionRestore(ctx, &st, ret);
         return ret;
     }
@@ -6083,6 +6106,10 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
             ctx->maxProto = 1; /* turn max proto flag on */
             break;
         }
+    }
+    if (ret == WOLFSSL_SUCCESS) {
+        ret = TlsVersionLeft(ctx->method->version.major,
+            ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
     }
 
     ret = CtxVersionRestore(ctx, &st, ret);
@@ -6264,6 +6291,10 @@ int wolfSSL_set_min_proto_version(WOLFSSL* ssl, int version)
             ret = WOLFSSL_FAILURE;
         }
     }
+    if (ret == WOLFSSL_SUCCESS) {
+        ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
+            ssl->options.mask, ssl->options.minDowngrade);
+    }
 
     return SslVersionRestore(ssl, &st, ret);
 }
@@ -6386,6 +6417,10 @@ int wolfSSL_set_max_proto_version(WOLFSSL* ssl, int version)
 #endif
     if (version != 0) {
         ret = Set_SSL_max_proto_version(ssl, version);
+        if (ret == WOLFSSL_SUCCESS) {
+            ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
+                ssl->options.mask, ssl->options.minDowngrade);
+        }
         return SslVersionRestore(ssl, &st, ret);
     }
 
@@ -6398,6 +6433,10 @@ int wolfSSL_set_max_proto_version(WOLFSSL* ssl, int version)
         ret = Set_SSL_max_proto_version(ssl, protoVerTbl[i]);
         if (ret == WOLFSSL_SUCCESS)
             break;
+    }
+    if (ret == WOLFSSL_SUCCESS) {
+        ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
+            ssl->options.mask, ssl->options.minDowngrade);
     }
 
     return SslVersionRestore(ssl, &st, ret);
