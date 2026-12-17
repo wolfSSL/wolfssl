@@ -20973,12 +20973,13 @@ static int CheckPeerHostName(DecodedCert* dCert, const char* name,
 }
 #endif /* OPENSSL_EXTRA && !NO_CERTS */
 
-#ifdef WOLFSSL_CHAIN_VERIFY_CB
+#if defined(WOLFSSL_CHAIN_VERIFY_CB) || defined(WOLFSSL_TRUST_PEER_CERT)
 /* Errors from ParseCert(NO_VERIFY) that report content wolfSSL does not
  * understand or agree with rather than malformed DER: an unknown critical
  * extension, or keyCertSign asserted by a non-CA. Both are raised after the
  * whole certificate was decoded; judging its content is the chain verify
- * callback's job. Errors raised part way through the decode are not listed,
+ * callback's job, and no concern for a certificate that a trusted peer sent
+ * along with its own. Errors raised part way through the decode are not listed,
  * as the rest of the certificate was not checked. */
 static int IsCertContentErr(int err)
 {
@@ -20991,12 +20992,28 @@ static int IsCertContentErr(int err)
     }
 }
 
-/* Decode every certificate the peer sent, verifying nothing. The chain verify
+/* Errors from ParseCert() for a certificate with a key this build does not
+ * support. The original ASN parser has its own error for an EC curve. */
+static int IsUnsupportedKeyErr(int err)
+{
+    switch (err) {
+    case WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E):
+    case WC_NO_ERR_TRACE(ECC_CURVE_OID_E):
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* Decode the certificates the peer sent from index first on, verifying nothing.
+ * A raw public key among them is reported as rpkErr. The chain verify
  * callback replaces wolfSSL's trust decision, not its parsing, so DER that
  * wolfSSL cannot decode fails the handshake before the callback is consulted.
  * NO_VERIFY skips the signature, issuer and date checks but still walks the
- * whole structure. */
-static int CheckPeerCertsDecode(WOLFSSL* ssl, ProcPeerCertArgs* args)
+ * whole structure. A trusted peer cert likewise replaces only the verification
+ * of the chain sent with it. */
+static int CheckPeerCertsDecode(WOLFSSL* ssl, ProcPeerCertArgs* args,
+                                int first, int type, int rpkErr)
 {
     WC_DECLARE_VAR(cert, DecodedCert, 1, ssl->heap);
     int ret = 0;
@@ -21005,17 +21022,21 @@ static int CheckPeerCertsDecode(WOLFSSL* ssl, ProcPeerCertArgs* args)
     WC_ALLOC_VAR_EX(cert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
                     return MEMORY_E);
 
-    for (i = 0; i < args->totalCerts; i++) {
+    (void)rpkErr;
+
+    for (i = first; i < args->totalCerts; i++) {
         InitDecodedCert(cert, args->certs[i].buffer, args->certs[i].length,
                         ssl->heap);
-        ret = ParseCert(cert, CERT_TYPE, NO_VERIFY, SSL_CM(ssl));
+        ret = ParseCert(cert, type, NO_VERIFY, SSL_CM(ssl));
         if (IsCertContentErr(ret))
+            ret = 0;
+        /* An unused certificate may have a key this build does not support. */
+        if (type == TRUSTED_PEER_TYPE && IsUnsupportedKeyErr(ret))
             ret = 0;
     #ifdef HAVE_RPK
         if ((ret == 0) && cert->isRPK) {
-            WOLFSSL_MSG("Raw public key not supported with chain verify "
-                        "callback");
-            ret = CHAIN_VERIFY_UNSUPPORTED_E;
+            WOLFSSL_MSG("Raw public key in certificate chain");
+            ret = rpkErr;
         }
     #endif
         FreeDecodedCert(cert);
@@ -21031,7 +21052,9 @@ static int CheckPeerCertsDecode(WOLFSSL* ssl, ProcPeerCertArgs* args)
 
     return ret;
 }
+#endif /* WOLFSSL_CHAIN_VERIFY_CB || WOLFSSL_TRUST_PEER_CERT */
 
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
 /* Hand the peer's DER certificates to the application, which has taken over
  * chain verification completely. Called once per Certificate message, and
  * again on every re-entry while the callback defers its verdict.
@@ -21461,7 +21484,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 }
                 /* Check once, not again on every re-entry. */
                 if (ret == 0 && args->count > 0 && !args->chainDecoded) {
-                    ret = CheckPeerCertsDecode(ssl, args);
+                    ret = CheckPeerCertsDecode(ssl, args, 0, CERT_TYPE,
+                                               CHAIN_VERIFY_UNSUPPORTED_E);
                     if (ret != 0) {
                         args->fatal = 1;
                         DoCertFatalAlert(ssl, ret);
@@ -21522,6 +21546,17 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (tp) {
                         WOLFSSL_MSG("Found matching trusted peer cert");
                         args->haveTrustPeer = 1;
+                        /* The rest of the chain is not used, but each entry
+                         * must still be a certificate. */
+                        if (!ssl->options.verifyNone) {
+                            ret = CheckPeerCertsDecode(ssl, args, 1,
+                                TRUSTED_PEER_TYPE, UNSUPPORTED_CERTIFICATE);
+                        }
+                        if (ret != 0) {
+                            args->fatal = 1;
+                            DoCertFatalAlert(ssl, ret);
+                            goto exit_ppc;
+                        }
                     }
                     else {
                         /* no trusted peer cert */
