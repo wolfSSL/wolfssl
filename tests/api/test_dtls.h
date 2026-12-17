@@ -53,6 +53,9 @@ int test_dtls_drop_invalid_hs_header_when_stateful(void);
 int test_dtls_drop_invalid_hs_header_after_handshake(void);
 int test_dtls_invalid_hs_msg_stays_fatal(void);
 int test_dtls_drop_keeps_timeout(void);
+int test_dtls_ignored_hs_keeps_timeout(void);
+int test_dtls12_bad_hs_stays_fatal(void);
+int test_dtls_forged_hs_keeps_timeout(void);
 int test_dtls_short_ciphertext(void);
 int test_dtls12_record_length_mismatch(void);
 int test_dtls12_short_read(void);
@@ -336,6 +339,9 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls",                                                \
             test_dtls_invalid_hs_msg_stays_fatal),                             \
         TEST_DECL_GROUP("dtls", test_dtls_drop_keeps_timeout),                 \
+        TEST_DECL_GROUP("dtls", test_dtls_ignored_hs_keeps_timeout),           \
+        TEST_DECL_GROUP("dtls", test_dtls12_bad_hs_stays_fatal),               \
+        TEST_DECL_GROUP("dtls", test_dtls_forged_hs_keeps_timeout),            \
         TEST_DECL_GROUP("dtls", test_dtls_short_ciphertext),                   \
         TEST_DECL_GROUP("dtls", test_dtls12_record_length_mismatch),           \
         TEST_DECL_GROUP("dtls", test_dtls12_short_read),                       \

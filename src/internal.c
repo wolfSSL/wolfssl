@@ -25069,14 +25069,13 @@ static int Dtls13UpdateWindow(WOLFSSL* ssl)
     return 0;
 }
 
+/* The quick timeout waits for the record to be handled, so that a forged one
+ * does not set it. */
 int Dtls13UpdateWindowRecordRecvd(WOLFSSL* ssl)
 {
-    if (!w64IsZero(ssl->keys.curEpoch64)) {
-        int ret = Dtls13UpdateWindow(ssl);
-        if (ret != 0)
-            return ret;
-    }
-    return Dtls13RecordRecvd(ssl);
+    if (!w64IsZero(ssl->keys.curEpoch64))
+        return Dtls13UpdateWindow(ssl);
+    return 0;
 }
 #endif /* WOLFSSL_DTLS13 */
 
@@ -25133,15 +25132,15 @@ int DtlsMsgDrain(WOLFSSL* ssl)
 }
 
 /* The current record holds an invalid handshake header. Consumes the record
- * and returns 0 when it is to be dropped, else returns err. */
+ * and returns DTLS_RECORD_DROPPED when it is to be dropped, else returns
+ * err. */
 static int Dtls12InvalidRecord(WOLFSSL* ssl, int err, word32* inOutIdx,
     word32 totalSz)
 {
     if (DtlsShouldDropInvalidRecord(ssl)) {
         WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
-        ssl->options.dtlsRecordDropped = 1;
         *inOutIdx = totalSz;
-        return 0;
+        return DTLS_RECORD_DROPPED;
     }
     WOLFSSL_ERROR(err);
     return err;
@@ -25211,7 +25210,7 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             type != client_hello) {
         WOLFSSL_MSG("Ignoring other messages before we verify a ClientHello");
         *inOutIdx = totalSz;
-        return 0;
+        return DTLS_RECORD_DROPPED;
     }
 #endif
 
@@ -25265,6 +25264,7 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                    state while processing a ClientHello to avoid DoS attacks */
                 WOLFSSL_MSG("Ignoring datagram with fragmented ClientHello");
                 *inOutIdx = totalSz;
+                ret = DTLS_RECORD_DROPPED;
             }
             else {
             #ifdef WOLFSSL_NO_TLS12
@@ -25305,7 +25305,7 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         if (type == client_hello) {
             WOLFSSL_MSG("Ignoring datagram with fragmented ClientHello");
             *inOutIdx = totalSz;
-            return 0;
+            return DTLS_RECORD_DROPPED;
         }
 
         ret = DtlsMsgStore(ssl, ssl->keys.curEpoch,
@@ -29758,22 +29758,32 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     if (ssl->options.dtls) {
 #ifdef WOLFSSL_DTLS
                         if (!IsAtLeastTLSv1_3(ssl->version)) {
-                            ssl->options.dtlsRecordDropped = 0;
+                            word16 expected =
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            int fromPeer = IsEncryptionOn(ssl, 0);
+
                             ret = DoDtlsHandShakeMsg(ssl,
                                 ssl->buffers.inputBuffer.buffer,
                                 &ssl->buffers.inputBuffer.idx,
                                 ssl->curStartIdx + ssl->curSize);
+                            /* Anyone can forge a plaintext record, so it
+                             * counts as from the peer only when it moved the
+                             * handshake on, not when it was dropped, ignored,
+                             * held for later or seen before. */
+                            fromPeer = fromPeer || expected !=
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            /* A dropped record goes on as success */
+                            if (ret == DTLS_RECORD_DROPPED)
+                                ret = 0;
                             if (ret == 0 ||
                                 ret == WC_NO_ERR_TRACE(WC_PENDING_E)
                             #ifdef WOLFSSL_NONBLOCK_OCSP
                                 || ret == WC_NO_ERR_TRACE(OCSP_WANT_READ)
                             #endif
                                 ) {
-                                /* Reset timeout as we have received a valid
-                                 * DTLS handshake message. A dropped record is
-                                 * not one, so forged records cannot stop the
-                                 * backoff. */
-                                if (!ssl->options.dtlsRecordDropped)
+                                /* Reset timeout as we have received a DTLS
+                                 * handshake message from the peer */
+                                if (fromPeer)
                                     ssl->dtls_timeout = ssl->dtls_timeout_init;
                             }
                             else if (DtlsShouldDropHandshake(ssl, ret)) {
@@ -29790,11 +29800,27 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 #endif
 #ifdef WOLFSSL_DTLS13
                         if (IsAtLeastTLSv1_3(ssl->version)) {
-                            ssl->options.dtlsRecordDropped = 0;
+                            byte stateful = ssl->options.dtlsStateful;
+                            word16 expected =
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            int fromPeer = IsEncryptionOn(ssl, 0);
+
                             ret = wolfssl_local_Dtls13HandshakeRecv(ssl,
                                 ssl->buffers.inputBuffer.buffer,
                                 &ssl->buffers.inputBuffer.idx,
                                 ssl->curStartIdx + ssl->curSize);
+                            /* Anyone can forge a plaintext record, so it
+                             * counts as from the peer only when it moved the
+                             * handshake on, not when it was dropped, ignored,
+                             * held for later or seen before. Only then does
+                             * it set the quick timeout. */
+                            fromPeer = fromPeer || expected !=
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            /* A dropped record goes on as success */
+                            if (ret == DTLS_RECORD_DROPPED)
+                                ret = 0;
+                            if (stateful && fromPeer)
+                                (void)Dtls13RecordRecvd(ssl);
 #ifdef WOLFSSL_EARLY_DATA
                             if (ret == 0 &&
                                 ssl->options.side == WOLFSSL_SERVER_END &&
@@ -29819,11 +29845,9 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                 || ret == WC_NO_ERR_TRACE(OCSP_WANT_READ)
                             #endif
                                 ) {
-                                /* Reset timeout as we have received a valid
-                                 * DTLS handshake message. A dropped record is
-                                 * not one, so forged records cannot stop the
-                                 * backoff. */
-                                if (!ssl->options.dtlsRecordDropped)
+                                /* Reset timeout as we have received a DTLS
+                                 * handshake message from the peer */
+                                if (fromPeer)
                                     ssl->dtls_timeout = ssl->dtls_timeout_init;
                             }
                             else if (DtlsShouldDropHandshake(ssl, ret)) {

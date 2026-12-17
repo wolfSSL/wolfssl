@@ -6211,7 +6211,6 @@ struct Options {
 #endif
     word16            dtlsUseNonblock:1;  /* are we using nonblocking socket */
     word16            dtlsHsRetain:1;     /* DTLS retaining HS data */
-    word16            dtlsRecordDropped:1; /* last record dropped as invalid */
 #ifdef WOLFSSL_SCTP
     word16            dtlsSctp:1;         /* DTLS-over-SCTP mode */
 #endif
@@ -8450,6 +8449,10 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
     /* A store kept nothing and the connection goes on: the fragment must
      * not be acknowledged. Positive: an error that ends it is not. */
     #define DTLS_MSG_STORE_DROPPED 1
+    /* A handshake receiver dropped a record that did not authenticate, or
+     * ignored one. The caller goes on as on success, but the record is not
+     * a message, so the retransmit timer keeps its backoff. */
+    #define DTLS_RECORD_DROPPED 2
     WOLFSSL_TEST_VIS int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq,
                                     const byte* data, word32 dataSz, byte type,
                                     word32 fragOffset, word32 fragSz,
