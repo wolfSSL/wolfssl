@@ -1434,6 +1434,25 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 }
             }
         #endif
+        #ifndef ALLOW_INVALID_CERTSIGN
+            /* RFC 5280 6.1.4(n): a CA whose keyUsage omits keyCertSign may
+             * not sign certs. AddCA() refuses it as a WOLFSSL_TEMP_CA below
+             * whatever verify_cb says, so report INVALID_CA, as OpenSSL does,
+             * and stop. Like AddCA(), exempt a self-signed cert: a trusted
+             * one (X509_STORE_CTX_trusted_stack()) is a trust anchor. */
+            if (issuer->isCa && issuer->keyUsageSet &&
+                    (issuer->keyUsage & KEYUSE_KEY_CERT_SIGN) == 0) {
+                ret = X509IsSelfSigned(issuer);
+                if (ret < 0)
+                    goto exit;
+                if (ret == 0) {
+                    SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_INVALID_CA,
+                                (ctx->chain) ? (int)(ctx->chain->num + 1) : 1);
+                    ret = WOLFSSL_FAILURE;
+                    goto exit;
+                }
+            }
+        #endif
             /* The CertManager picks the signer itself, by key id or name, from
              * everything it holds. Drop the intermediates loaded for the links
              * below and for abandoned candidates, so that issuer is the only
@@ -2766,7 +2785,8 @@ static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
  * is not used. OpenSSL does not take these signers from an X509_STORE either.
  * An application that trusts such a signer directly must load it with
  * wolfSSL_CTX_load_verify_locations() or wolfSSL_CertManagerLoadCA(), which
- * trust it for every purpose, certificate issuing included.
+ * trust it to sign CRLs and OCSP responses; like any trust anchor, it signs
+ * certificates only if it is a CA.
  *
  * store->nonCaCerts is guarded by cm->caLock, so this is as safe to call
  * concurrently as adding a CA. The same cert may also be, or later become, a

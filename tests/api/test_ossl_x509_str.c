@@ -7676,6 +7676,48 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
                 addAfterAttach, &verifyRet), TEST_SUCCESS);
             ExpectIntEQ(verifyRet, WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
         }
+        {
+            /* Nor on a store not attached to an SSL_CTX, where
+             * X509_verify_cert() reports X509_V_ERR_INVALID_CA, as OpenSSL
+             * does, whether the intermediate is in the store or passed as
+             * an untrusted chain cert. */
+            X509_STORE* store2 = NULL;
+            X509_STORE_CTX* sctx2 = NULL;
+
+            ExpectNotNull(store2 = X509_STORE_new());
+            ExpectIntEQ(X509_STORE_add_cert(store2, root), SSL_SUCCESS);
+            ExpectIntEQ(X509_STORE_add_cert(store2, inter), SSL_SUCCESS);
+            ExpectNotNull(sctx2 = X509_STORE_CTX_new());
+            ExpectIntEQ(X509_STORE_CTX_init(sctx2, store2, leaf, NULL),
+                SSL_SUCCESS);
+            ExpectIntNE(X509_verify_cert(sctx2), 1);
+            ExpectIntEQ(X509_STORE_CTX_get_error(sctx2),
+                X509_V_ERR_INVALID_CA);
+            X509_STORE_CTX_free(sctx2);
+            sctx2 = NULL;
+            /* The same intermediate passed as an untrusted chain cert. */
+            ExpectNotNull(sctx2 = X509_STORE_CTX_new());
+            if (EXPECT_SUCCESS()) {
+                X509_STORE_free(store2);
+                store2 = NULL;
+            }
+            ExpectNotNull(store2 = X509_STORE_new());
+            ExpectIntEQ(X509_STORE_add_cert(store2, root), SSL_SUCCESS);
+            {
+                STACK_OF(X509)* untrusted = NULL;
+
+                ExpectNotNull(untrusted = sk_X509_new_null());
+                ExpectIntGT(sk_X509_push(untrusted, inter), 0);
+                ExpectIntEQ(X509_STORE_CTX_init(sctx2, store2, leaf,
+                    untrusted), SSL_SUCCESS);
+                ExpectIntNE(X509_verify_cert(sctx2), 1);
+                ExpectIntEQ(X509_STORE_CTX_get_error(sctx2),
+                    X509_V_ERR_INVALID_CA);
+                X509_STORE_CTX_free(sctx2);
+                sk_X509_free(untrusted);
+            }
+            X509_STORE_free(store2);
+        }
         X509_free(inter);
         inter = NULL;
         X509_free(leaf);
