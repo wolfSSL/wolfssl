@@ -4089,7 +4089,7 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     \brief This function sets the verification method for remote peers and
     also allows a verify callback to be registered with the SSL context.
     The verify callback will be called only when a verification failure has
-    occurred. With --enable-cert-verify-detail, a certificate that fails to
+    occurred. With --enable-cert-verify-callback-extra, a certificate that fails to
     parse is also reported. When that failure is ASN_PARSE_E,
     ASN_CERT_SERIAL_E, SUBJECT_E, ISSUER_E,
     ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, ASN_SIGALG_PARAMS_MISMATCH_E,
@@ -7054,7 +7054,7 @@ int wolfSSL_X509_check_ip(WOLFSSL_X509 *x, const unsigned char *chk,
 
     \brief Whether a non-zero return from this callback can accept the
     certificate. 1 when the return is kept. 0 when this call only reports
-    the failure. Available with --enable-cert-verify-detail.
+    the failure. Available with --enable-cert-verify-callback-extra.
 
     \return 1 when the return can accept the certificate.
     \return 0 when the call is report-only, or when ctx is NULL.
@@ -13097,7 +13097,7 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
     \ingroup CertManager
     \brief This function sets the CRL error callback. The callback runs when
     a certificate is checked against a CRL and the check fails. With
-    --enable-cert-verify-detail it also runs when a CRL fails while it is
+    --enable-cert-verify-callback-extra it also runs when a CRL fails while it is
     loaded. A non-zero return then accepts a failed signature, a missing
     signer, or a past nextUpdate. A bad encoding stays a failure. The
     callback receives the error code.

@@ -2391,7 +2391,7 @@ static void wb_parse_crl(void)
     sz = wb_build_crl_tbs(der, 2, pastDate, 15, ASN_GENERALIZED_TIME,
             futureDate, 15, ASN_GENERALIZED_TIME, 1 /* mismatch */);
     ret = ParseCRL(rcertArr, &dcrl, der, sz, VERIFY, NULL);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_OID_E),
             ":37561/:37562 both true (signatureAlgorithm OID mismatch)");
     FreeDecodedCRL(&dcrl);
 

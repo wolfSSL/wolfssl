@@ -283,7 +283,7 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
         ctx->verify_cb = NULL;
         ctx->error = 0;
         ctx->error_depth = 0;
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
         ctx->error_overridable = 1;
 #endif
         ctx->discardSessionCerts = 0;
@@ -666,7 +666,7 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
 {
     WOLFSSL_X509* cur = ctx->current_cert;
     int ret;
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     ctx->error_overridable = canOverride;
 #endif
     ret = verifyCb(ok, ctx);
@@ -1723,7 +1723,7 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
         return WOLFSSL_FATAL_ERROR;
     }
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     int wolfSSL_X509_STORE_CTX_get_error_overridable(
         WOLFSSL_X509_STORE_CTX* ctx)
     {
@@ -1731,7 +1731,7 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
             return ctx->error_overridable;
         return 0;
     }
-#endif /* WOLFSSL_CERT_VERIFY_DETAIL */
+#endif /* WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA */
 
 #ifdef OPENSSL_EXTRA
     void wolfSSL_X509_STORE_CTX_set_verify_cb(WOLFSSL_X509_STORE_CTX *ctx,

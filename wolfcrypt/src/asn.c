@@ -1841,6 +1841,7 @@ static int GetASN_StoreData(const ASNItem* asn, ASNGetData* data,
  * @param [in, out] inOutIdx  On in, starting index of data.
  *                            On out, end of parsed data.
  * @param [in]      length    Length of input buffer.
+ * @param [out]     failedItem  Template item on error, or -1 if unknown.
  * @return  0 on success.
  * @return  ASN_PARSE_E when BER encoded data does not match ASN.1 items or
  *          is invalid.
@@ -1854,8 +1855,9 @@ static int GetASN_StoreData(const ASNItem* asn, ASNGetData* data,
  * @return  BAD_STATE_E when the data type is not supported.
  * @return  ASN_UNKNOWN_OID_E when the OID cannot be verified.
  */
-int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
-                 const byte* input, word32* inOutIdx, const word32 length)
+static int GetASN_Items_ex(const ASNItem* asn, ASNGetData* data, int count,
+    int complete, const byte* input, word32* inOutIdx, word32 length,
+    int* failedItem)
 {
     int    i;
     int    j;
@@ -1873,6 +1875,8 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
     int    depth;
     /* Minimum depth value seen. */
     int    minDepth;
+    int    parent[GET_ASN_MAX_DEPTH];
+    int    choiceItem[GET_ASN_MAX_CHOICES];
     /* Integer had a zero prepended. */
     int    zeroPadded;
     word32 tmpW32Val;
@@ -1884,6 +1888,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
 
     /* Set the end index at each depth to be the length. */
     for (i = 0; i < GET_ASN_MAX_DEPTH; i++) {
+        parent[i] = -1;
         endIdx[i] = length;
     }
 
@@ -1892,6 +1897,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
     /* Check every ASN.1 item. */
     for (i = 0; i < count; i++) {
         /* Store offset of ASN.1 item. */
+        *failedItem = i;
         data[i].offset = idx;
         /* Length of data in ASN.1 item starts empty. */
         data[i].length = 0;
@@ -1924,6 +1930,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
             XFENCE(); /* Prevent memory access */
             if (tmpScharVal == -1) {
                 /* Choice seen but not found a match yet. */
+                choiceItem[choice - 2] = i;
                 choiceMet[choice - 2] = 0;
             }
         }
@@ -1940,6 +1947,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
                 WOLFSSL_MSG_VSNPRINTF("Depth %d in template, %d in data: %d",
                         asn[i].depth, depth, i);
         #endif
+                *failedItem = parent[depth];
                 return ASN_PARSE_E;
             }
             depth = asn[i].depth;
@@ -2131,6 +2139,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
             data[i].data.ref.length = (word32)len;
             /* Index left at the start of the content - the items that
              * follow are parsed out of this one, so move into it. */
+            parent[depth + 1] = i;
             depth++;
             continue;
         }
@@ -2165,17 +2174,19 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
                 WOLFSSL_MSG_VSNPRINTF(
                     "More data in constructed item at depth: %d", j - 1);
             #endif
+                *failedItem = parent[j];
                 return ASN_PARSE_E;
             }
         }
     }
 
-    /* Check all choices where met - found an item for them. */
+    /* Check all choices were met - found an item for them. */
     for (j = 0; j < GET_ASN_MAX_CHOICES; j++) {
         if (choiceMet[j] == 0) {
         #ifdef WOLFSSL_DEBUG_ASN_TEMPLATE
             WOLFSSL_MSG_VSNPRINTF("No choice seen: %d", j + 2);
         #endif
+            *failedItem = choiceItem[j];
             return ASN_PARSE_E;
         }
     }
@@ -2184,6 +2195,14 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
     *inOutIdx = idx;
 
     return 0;
+}
+
+int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
+                 const byte* input, word32* inOutIdx, const word32 length)
+{
+    int failedItem;
+    return GetASN_Items_ex(asn, data, count, complete, input, inOutIdx, length,
+                           &failedItem);
 }
 
 #ifdef WOLFSSL_DEBUG_ASN_TEMPLATE
@@ -16423,10 +16442,10 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
     /* For OCSP, RFC2560 section 4.1.1 states the issuer hash should be
      * calculated over the entire DER encoding of the Name field, including
      * the tag and length. */
-    if (CalcHashId_ex(input + srcIdx, maxIdx - srcIdx, hash,
-            HashIdAlg(cert->signatureOID)) != 0) {
-        ret = ASN_PARSE_E;
-    }
+    ret = CalcHashId_ex(input + srcIdx, maxIdx - srcIdx, hash,
+                        HashIdAlg(cert->signatureOID));
+    if (ret != 0)
+        return ret;
 
 #ifdef HAVE_OCSP_RESPONDER
     if (ret == 0 && nameType == ASN_SUBJECT) {
@@ -16502,6 +16521,17 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
 #endif
     }
 
+    switch (ret) {
+        case WC_NO_ERR_TRACE(ASN_PARSE_E):
+        case WC_NO_ERR_TRACE(ASN_OBJECT_ID_E):
+            if (nameType == ASN_ISSUER)
+                return ISSUER_E;
+            if (nameType == ASN_SUBJECT)
+                return SUBJECT_E;
+            break;
+        default:
+            break;
+    }
     (void)raw;
     return ret;
 }
@@ -18495,9 +18525,9 @@ static int DecodeDsaAsn1Sig(const byte* sig, word32 sigSz, byte* sigCpy,
     if (ret == 0) {
         mpinit = 1;
 
-        if (DecodeECC_DSA_Sig(sig, sigSz, r, s) != 0) {
+        ret = DecodeECC_DSA_Sig(sig, sigSz, r, s);
+        if (ret != 0) {
             WOLFSSL_MSG("DSA sig decode ASN.1 failed!");
-            ret = ASN_SIG_CONFIRM_E;
         }
     }
     if (ret == 0) {
@@ -18505,15 +18535,13 @@ static int DecodeDsaAsn1Sig(const byte* sig, word32 sigSz, byte* sigCpy,
         sSz = mp_unsigned_bin_size(s);
         if (rSz > qSz || sSz > qSz) {
             WOLFSSL_MSG("DSA sig size invalid");
-            ret = ASN_SIG_CONFIRM_E;
+            ret = ASN_PARSE_E;
         }
     }
     if (ret == 0) {
-        if (mp_to_unsigned_bin_len(r, sigCpy, qSz) != MP_OKAY ||
-            mp_to_unsigned_bin_len(s, sigCpy + qSz, qSz) != MP_OKAY) {
-            WOLFSSL_MSG("DSA sig to unsigned bin failed!");
-            ret = ASN_SIG_CONFIRM_E;
-        }
+        ret = mp_to_unsigned_bin_len(r, sigCpy, qSz);
+        if (ret == MP_OKAY)
+            ret = mp_to_unsigned_bin_len(s, sigCpy + qSz, qSz);
     }
 
     if (mpinit) {
@@ -18897,7 +18925,7 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                     qSz = mp_unsigned_bin_size(&sigCtx->key.dsa->q);
                     if (qSz < DSA_MIN_HALF_SIZE || qSz > DSA_MAX_HALF_SIZE) {
                         WOLFSSL_MSG("Verify DSA key q size invalid");
-                        ERROR_OUT(ASN_SIG_CONFIRM_E, exit_cs);
+                        ERROR_OUT(WC_KEY_SIZE_E, exit_cs);
                     }
                 #ifndef WOLFSSL_NO_MALLOC
                     sigCtx->sigCpy = (byte*)XMALLOC((word32)(2 * qSz),
@@ -24949,77 +24977,53 @@ static int CheckDate(ASNGetData *dataASN, int dateType)
     return ret;
 }
 
-/* End of a constructed item's content. offset is the tag and length is the
- * content length. */
-static word32 CertFailContentEnd(const ASNGetData* item)
+/* Apply the same AlgorithmIdentifier checks to full and signature-only
+ * certificate decoding. Compare the complete parameter encodings. */
+static int CheckCertAlgorithms(const ASNGetData* data, const byte* source)
 {
-    word32 hdr = 2;
-    word32 len = item->length;
+    word32 oid = data[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum;
 
-    if (len >= 128U) {
-        hdr++;
-        if (len >= 256U) {
-            hdr++;
+    if (oid != data[X509CERTASN_IDX_TBS_ALGOID_OID].data.oid.sum)
+        return ASN_SIG_OID_E;
+#ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
+    if (IsSigAlgoNoParams(oid)) {
+        if (data[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0)
+            return ASN_CERT_SIGALG_E;
+        if (data[X509CERTASN_IDX_TBS_ALGOID_PARAMS_NULL].tag != 0)
+            return ASN_CERT_SIGALG_E;
+    }
+#endif
+#ifdef WC_RSA_PSS
+    {
+        const ASNGetData* inner = &data[X509CERTASN_IDX_TBS_ALGOID_PARAMS];
+        const ASNGetData* outer = &data[X509CERTASN_IDX_SIGALGO_PARAMS];
+        word32 len;
+
+        if (oid != CTC_RSASSAPSS) {
+            if (inner->tag != 0)
+                return ASN_CERT_SIGALG_E;
+            if (outer->tag != 0)
+                return ASN_CERT_SIGALG_E;
         }
-        if (len >= 65536U) {
-            hdr++;
-        }
-        if (len >= 16777216U) {
-            hdr++;
+        else if (inner->tag != outer->tag)
+            return ASN_SIGALG_PARAMS_MISMATCH_E;
+        else if (inner->tag != 0) {
+            len = GetASNItem_Length(*inner, source);
+            if (len != GetASNItem_Length(*outer, source))
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
+            if (XMEMCMP(source + inner->offset, source + outer->offset, len))
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
         }
     }
-    return item->offset + hdr + len;
+#else
+    (void)source;
+#endif
+    return 0;
 }
 
-/* Error code for the certificate part that failed to parse.
- *
- * GetASN_Items() records each item's offset before checking it, and the data
- * starts zeroed, so the last item with an offset is the one that failed.
- * Leftover bytes in a container are recorded on the next item, which has no
- * tag. Those bytes belong to the container.
- *
- * @param [in] dataASN  Template data from a failed GetASN_Items() call.
- * @return  A specific certificate error, or 0 when the failure stays
- *          ASN_PARSE_E.
- */
-static int CertFailTemplateField(const ASNGetData* dataASN)
+/* Only attribute failures to a field identified by the template parser. */
+static int CertFailTemplateField(int i)
 {
-    int i;
-
-    for (i = (int)x509CertASN_Length - 1; i > 0; i--) {
-        if (dataASN[i].offset != 0) {
-            break;
-        }
-    }
-
-    if ((i > 0) && (dataASN[i].tag == 0)) {
-        int k;
-        word32 off = dataASN[i].offset;
-
-        for (k = i - 1; k > 0; k--) {
-            if ((dataASN[k].tag == 0) || (x509CertASN[k].constructed == 0) ||
-                    (x509CertASN[k].depth != x509CertASN[i].depth)) {
-                continue;
-            }
-            if (off < CertFailContentEnd(&dataASN[k])) {
-                i = k;
-            }
-            break;
-        }
-    }
-
-    /* The two time formats are optional choices, so a value that is neither
-     * is skipped and the failure shows at the next required item. A failure
-     * after the validity with no notBefore or notAfter found is in the
-     * validity. */
-    if ((i >= X509CERTASN_IDX_TBS_SUBJECT_SEQ) &&
-            (((dataASN[X509CERTASN_IDX_TBS_VALIDITY_NOTB_UTC].tag == 0) &&
-              (dataASN[X509CERTASN_IDX_TBS_VALIDITY_NOTB_GT].tag == 0)) ||
-             ((dataASN[X509CERTASN_IDX_TBS_VALIDITY_NOTA_UTC].tag == 0) &&
-              (dataASN[X509CERTASN_IDX_TBS_VALIDITY_NOTA_GT].tag == 0)))) {
-        return ASN_CERT_VALIDITY_E;
-    }
-
     if (i >= X509CERTASN_IDX_SIGALGO_SEQ && i < X509CERTASN_IDX_SIGNATURE)
         return ASN_CERT_SIGALG_E;
     if (i >= X509CERTASN_IDX_TBS_SUBJECT_SEQ &&
@@ -25147,6 +25151,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
     CALLOC_ASNGETDATA(dataASN, x509CertASN_Length, ret, cert->heap);
 
     if (ret == 0) {
+        int failedItem = -1;
+
         version = 0;
         serialSz = EXTERNAL_SERIAL_SIZE;
 
@@ -25162,8 +25168,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                 oidCurveType);
         GetASN_OID(&dataASN[X509CERTASN_IDX_SIGALGO_OID], oidSigType);
         /* Parse the X509 certificate. */
-        ret = GetASN_Items(x509CertASN, dataASN, x509CertASN_Length, 1,
-                           cert->source, &cert->srcIdx, cert->maxIdx);
+        ret = GetASN_Items_ex(x509CertASN, dataASN, x509CertASN_Length, 1,
+                    cert->source, &cert->srcIdx, cert->maxIdx, &failedItem);
 #ifdef WOLFSSL_CLANG_TIDY
         /* work around clang-tidy false positive re cert->source. */
         if ((ret == 0) && (cert->source == NULL)) {
@@ -25171,7 +25177,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         }
 #endif
         if ((ret < 0) && (ret == WC_NO_ERR_TRACE(ASN_PARSE_E))) {
-            int specific = CertFailTemplateField(dataASN);
+            int specific = CertFailTemplateField(failedItem);
 
             if (specific < 0) {
                 ret = specific;
@@ -25268,76 +25274,12 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         cert->sigIndex = dataASN[X509CERTASN_IDX_SIGALGO_SEQ].offset;
         GetASN_GetConstRef(&dataASN[X509CERTASN_IDX_SIGNATURE],
                 &cert->signature, &cert->sigLength);
-        /* Make sure 'signature' and 'signatureAlgorithm' are the same. */
-        if (dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum
-                != cert->signatureOID) {
-            WOLFSSL_ERROR_VERBOSE(ASN_SIG_OID_E);
-            ret = ASN_SIG_OID_E;
-        }
-        /* Parameters not allowed after ECDSA or EdDSA algorithm OID. */
-        else if (IsSigAlgoNoParams(cert->signatureOID)) {
-        #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
-            if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0) {
-                WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
-                ret = ASN_CERT_SIGALG_E;
-            }
-        #endif
-        #ifdef WC_RSA_PSS
-            if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
-                WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
-                ret = ASN_CERT_SIGALG_E;
-            }
-        #endif
-        }
+        ret = CheckCertAlgorithms(dataASN, cert->source);
     #ifdef WC_RSA_PSS
-        /* Check parameters starting with a SEQUENCE. */
-        else if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
-            word32 oid = dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum;
-            word32 sigAlgParamsSz = 0;
-
-            /* Parameters only with RSA PSS. */
-            if (oid != CTC_RSASSAPSS) {
-                WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
-                ret = ASN_CERT_SIGALG_E;
-            }
-            if (ret == 0) {
-                const byte* tbsParams;
-                word32 tbsParamsSz;
-                const byte* sigAlgParams;
-
-                /* Check RSA PSS parameters are the same. */
-                tbsParams =
-                    GetASNItem_Addr(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert->source);
-                tbsParamsSz =
-                    GetASNItem_Length(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert->source);
-                sigAlgParams =
-                    GetASNItem_Addr(dataASN[X509CERTASN_IDX_SIGALGO_PARAMS],
-                        cert->source);
-                sigAlgParamsSz =
-                    GetASNItem_Length(dataASN[X509CERTASN_IDX_SIGALGO_PARAMS],
-                        cert->source);
-                if ((tbsParamsSz != sigAlgParamsSz) ||
-                        (XMEMCMP(tbsParams, sigAlgParams, tbsParamsSz) != 0)) {
-                    /* The RSA-PSS OIDs match and the parameters differ. */
-                    WOLFSSL_ERROR_VERBOSE(ASN_SIGALG_PARAMS_MISMATCH_E);
-                    ret = ASN_SIGALG_PARAMS_MISMATCH_E;
-                }
-            }
-            if (ret == 0) {
-                /* Store parameters for use in signature verification.
-                 * Use full TLV length: tag (1) + length bytes + content.
-                 * GetASNItem_Length can be content-only when buffer.data unset. */
-                word32 off = dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].offset;
-                word32 contentLen =
-                    (word32)dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].length;
-                cert->sigParamsIndex = off;
-                cert->sigParamsLength = (contentLen <= 127)
-                    ? (2 + contentLen)
-                    : GetASNItem_Length(
-                        dataASN[X509CERTASN_IDX_SIGALGO_PARAMS], cert->source);
-            }
+        if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
+            cert->sigParamsIndex = dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].offset;
+            cert->sigParamsLength = GetASNItem_Length(
+                dataASN[X509CERTASN_IDX_SIGALGO_PARAMS], cert->source);
         }
     #endif
     }
@@ -25381,22 +25323,12 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         /* Put issuer into cert and calculate hash. */
         ret = GetCertName(cert, cert->issuer, cert->issuerHash, ASN_ISSUER, issuer,
             &idx, issuerSz);
-        if (ret < 0) {
-            if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
-                ret = ISSUER_E;
-            }
-        }
     }
     if ((ret == 0) && (subject != NULL)) {
         idx = 0;
         /* Put subject into cert and calculate hash. */
         ret = GetCertName(cert, cert->subject, cert->subjectHash, ASN_SUBJECT,
             subject, &idx, subjectSz);
-        if (ret < 0) {
-            if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
-                ret = SUBJECT_E;
-            }
-        }
     }
     if (ret == 0) {
         /* Determine if self issued by comparing issuer and subject hashes. */
@@ -25900,7 +25832,11 @@ int ParseCertEx(DecodedCert* cert, int type, int verify,
  * so every chain verify under an RSA CA fails BAD_FUNC_ARG. */
 #if (!defined(WC_ASN_NO_HEAP) && !defined(NO_WOLFSSL_CM_VERIFY)) || \
     defined(WOLFSSL_DYN_CERT)
+    /* RSA and DSA public keys reference the input DER until copied here. */
     if ((cert->keyOID == RSAk
+    #ifndef NO_DSA
+         || cert->keyOID == DSAk
+    #endif
     #ifdef WC_RSA_PSS
          || cert->keyOID == RSAPSSk
     #endif
@@ -26198,10 +26134,6 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
 #endif
     const byte* tbs = NULL;
     word32 tbsSz = 0;
-#ifdef WC_RSA_PSS
-    const byte* tbsParams = NULL;
-    word32 tbsParamsSz = 0;
-#endif
     const byte* sig = NULL;
     word32 sigSz = 0;
     word32 sigOID = 0;
@@ -26240,11 +26172,8 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         ret = GetASN_Items(x509CertASN, dataASN, x509CertASN_Length, 1, cert,
                            &idx, certSz);
 
-        /* Check signature OIDs match. */
-        if ((ret == 0) && dataASN[X509CERTASN_IDX_TBS_ALGOID_OID].data.oid.sum
-                != dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum) {
-            ret = ASN_SIG_OID_E;
-        }
+        if (ret == 0)
+            ret = CheckCertAlgorithms(dataASN, cert);
         /* Store the data for verification in the certificate. */
         if (ret == 0) {
             tbs = GetASNItem_Addr(dataASN[X509CERTASN_IDX_TBS_SEQ], cert);
@@ -26255,14 +26184,6 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
                     cert);
             sigOID = dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum;
         #ifdef WC_RSA_PSS
-            if (dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS].tag != 0) {
-                tbsParams =
-                    GetASNItem_Addr(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert);
-                tbsParamsSz =
-                    GetASNItem_Length(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert);
-            }
             if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
                 sigParams =
                     GetASNItem_Addr(dataASN[X509CERTASN_IDX_SIGALGO_PARAMS],
@@ -26273,18 +26194,6 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             }
         #endif
             GetASN_GetConstRef(&dataASN[X509CERTASN_IDX_SIGNATURE], &sig, &sigSz);
-        #ifdef WC_RSA_PSS
-            if (tbsParamsSz != sigParamsSz) {
-                ret = ASN_PARSE_E;
-            }
-            else if ((tbsParamsSz > 0) && (sigOID != CTC_RSASSAPSS)) {
-                ret = ASN_PARSE_E;
-            }
-            else if ((tbsParamsSz > 0) &&
-                     (XMEMCMP(tbsParams, sigParams, tbsParamsSz) != 0)) {
-                ret = ASN_PARSE_E;
-            }
-        #endif
         }
     }
     else if (ret == 0) {
@@ -26874,6 +26783,9 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     int    ret = 0;
 #ifndef WOLFSSL_ASN_TEMPLATE
     word32 confirmOID = 0;
+#ifdef WC_RSA_PSS
+    word32 innerIndex, innerLength;
+#endif
 #ifndef WOLFSSL_NO_ASN_STRICT
     /* Full input length before GetCertHeader() rebounds cert->maxIdx to the
      * certificate's outer SEQUENCE; used to detect trailing data. */
@@ -27166,6 +27078,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             cert->srcIdx = cert->sigIndex;
         }
 
+    #ifdef WC_RSA_PSS
+        /* GetSigAlg stores the outer parameters in the same fields. */
+        innerIndex = cert->sigParamsIndex;
+        innerLength = cert->sigParamsLength;
+    #endif
         if ((ret = GetSigAlg(cert,
 #ifdef WOLFSSL_CERT_REQ
                 !cert->isCSR ? &confirmOID : &cert->signatureOID,
@@ -27188,6 +27105,16 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             WOLFSSL_ERROR_VERBOSE(ASN_SIG_OID_E);
             return ASN_SIG_OID_E;
         }
+
+    #ifdef WC_RSA_PSS
+        if (confirmOID == CTC_RSASSAPSS) {
+            if (innerLength != cert->sigParamsLength)
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
+            if (XMEMCMP(cert->source + innerIndex,
+                    cert->source + cert->sigParamsIndex, innerLength) != 0)
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
+        }
+    #endif
 
 #ifndef WOLFSSL_NO_ASN_STRICT
         /* Reject trailing data after the certificate's outer SEQUENCE.
@@ -40970,7 +40897,7 @@ static int PaseCRL_CheckSignature(DecodedCRL* dcrl, const byte* sigParams,
 
     if (ret == 0) {
         WOLFSSL_MSG("Found CRL issuer CA");
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
         /* A later ASN_CRL_NO_SIGNER_E is a missing cRLSign bit. */
         dcrl->crlSignerFound = 1;
         dcrl->crlSigChecked = 1;
@@ -41399,7 +41326,7 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     /* 'signatureAlgorithm' OID must be the same as 'signature' OID. */
     if ((ret == 0) && (dataASN[CRLASN_IDX_SIGALGO_OID].data.oid.sum !=
             dataASN[CRLASN_IDX_TBS_SIGALGO_OID].data.oid.sum)) {
-        ret = ASN_PARSE_E;
+        ret = ASN_SIG_OID_E;
     }
     if (ret == 0) {
         /* Store version */
@@ -41506,9 +41433,6 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
                 GetASNItem_Addr(dataASN[CRLASN_IDX_TBS_ISSUER], buff),
                 GetASNItem_Length(dataASN[CRLASN_IDX_TBS_ISSUER], buff),
                 dcrl->issuerHash, HashIdAlg(dcrl->signatureOID));
-        if (ret < 0) {
-            ret = ASN_PARSE_E;
-        }
     }
 
     if ((ret == 0) && (dataASN[CRLASN_IDX_TBS_REVOKEDCERTS].tag != 0)) {

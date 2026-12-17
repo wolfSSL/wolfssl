@@ -3131,7 +3131,7 @@ typedef struct ProcPeerCertArgs {
     byte   notCaKeyIdSet;
 #endif
     byte   notCaSet;
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     /* 1 when this verify callback call only reports the failure. */
     byte   verifyReportOnly;
 #endif

@@ -715,7 +715,7 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     return ret;
 }
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
 /* A load error the CRL callback should see. A missing issuer with
  * NO_VERIFY is left for the first use of the CRL. */
 static int CrlLoadShouldReport(int ret, int verify)
@@ -733,7 +733,7 @@ static int CrlLoadShouldReport(int ret, int verify)
     }
     return 1;
 }
-#endif /* WOLFSSL_CERT_VERIFY_DETAIL */
+#endif /* WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA */
 
 /* cm is the CertManager to use for CRL signature verification and
  * callbacks. It can differ from crl->cm when checking CRLs the app supplied
@@ -752,7 +752,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     WOLFSSL_ENTER("CheckCertCRL");
     (void)issuerName;
     (void)canRetry;
-#ifndef WOLFSSL_CERT_VERIFY_DETAIL
+#ifndef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     (void)reportMissing;
 #endif
 
@@ -833,7 +833,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                 listRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
             return listRet;
         }
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
         /* A CRL for another issuer is not a missing CRL. */
         if (!reportMissing && listRet == 0)
             return ret;
@@ -858,7 +858,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 
         if (cm != NULL && cm->crlCb != NULL) {
             int cbErr = ret;
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
             if (listRet != 0)
                 cbErr = listRet;
 #endif
@@ -1141,7 +1141,7 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
     return 0;
 }
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
 /* A non-zero CRL callback may keep this load failure. Encoding and an
  * unknown critical extension stay failures: the signature was not checked. */
 static int CrlLoadCanWaive(int error, int sigChecked)
@@ -1152,7 +1152,7 @@ static int CrlLoadCanWaive(int error, int sigChecked)
     return (error == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
            (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
 }
-#endif /* WOLFSSL_CERT_VERIFY_DETAIL */
+#endif /* WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA */
 
 
 /* Load CRL File of type, WOLFSSL_SUCCESS on ok */
@@ -1223,7 +1223,7 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
      * stays unverified. */
     loadErr = ret;
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     /* A non-zero return keeps a CRL whose signature, signer, or
      * nextUpdate failed. A bad encoding, an algorithm mismatch, and
      * an unknown critical extension stay failures. */

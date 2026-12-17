@@ -843,7 +843,7 @@ static int cm_crl_merge(int ret, int crlRet)
  * a failed signature, weak key sizes, name, path length, key usage, unhandled
  * critical extensions, and revocation. This is an allowlist. Any other error,
  * such as a parse, algorithm, resource, or lock failure, fails closed.
- * With WOLFSSL_CERT_VERIFY_DETAIL the callback still runs for a closed
+ * With WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA the callback still runs for a closed
  * failure, so the caller can read the error. A non-zero return does not
  * accept a closed failure. */
 int CM_VerifyErrOverridable(int err)
@@ -993,12 +993,12 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
      * A closed failure is shown once, then the original error is kept. */
     /* A closed failure is shown when the detail option is on. The return
      * does not accept it. */
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     if (cm->verifyCallback) {
 #else
     if (cm->verifyCallback && (!fatal)) {
 #endif
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
         int savedRet = ret;
 #endif
         WC_DECLARE_VAR(args, ProcPeerCertArgs, 1, 0);
@@ -1031,13 +1031,13 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
                 ret = crlRet;
                 crlRet = 0;
             }
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
             /* A closed failure is shown. The return does not accept it. */
             args->verifyReportOnly = (byte)(fatal != 0);
 #endif
             /* Use callback to verify certificate. */
             ret = DoVerifyCallback(cm, NULL, ret, args);
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
             if (fatal) {
                 /* Returning non-zero does not accept a closed failure. */
                 ret = savedRet;

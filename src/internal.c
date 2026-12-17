@@ -18270,7 +18270,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
     char* domain = NULL;
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     WOLFSSL_X509* x509 = NULL;
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     int partialLeaf = 0;
 #endif
 #endif
@@ -18376,7 +18376,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     /* A parse failure leaves a partial certificate. The callback can see
      * it, and it is not stored as the peer certificate. */
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     partialLeaf = (args->dCertInit && (args->dCert != NULL) &&
             (WOLFSSL_CERT_STRUCT_ERR(cert_err) ||
              (cert_err == WC_NO_ERR_TRACE(BUFFER_E)) ||
@@ -18384,7 +18384,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #endif
     #ifdef KEEP_PEER_CERT
         if (args->certIdx == 0
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
                 && !partialLeaf
 #endif
            ) {
@@ -18416,7 +18416,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
                 store->current_cert = x509;
                 *x509Owned = x509;
             }
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
             else if (partialLeaf ||
                     (args->dCertInit && (args->dCert != NULL) &&
                     ((cert_err == WC_NO_ERR_TRACE(SUBJECT_E)) ||
@@ -18606,7 +18606,7 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
         if (WOLFSSL_CERT_STRUCT_ERR(cert_err) ||
                 cert_err == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
             acceptErr = 0;
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
         /* A report-only call shows the failure. The return stays unused. */
         if (args->verifyReportOnly)
             acceptErr = 0;
@@ -18733,27 +18733,15 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
     return ret;
 }
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
 /* Show a closed failure to the verify callback, then keep wolfSSL's error.
  * Returning non-zero from the callback does not accept this failure. */
 static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
 {
-    int haveCb = (ssl->verifyCallback != NULL);
     word16 savedVerifyErr;
 
-#ifndef NO_WOLFSSL_CM_VERIFY
-    if ((SSL_CM(ssl) != NULL) && (SSL_CM(ssl)->verifyCallback != NULL)) {
-        haveCb = 1;
-    }
-#endif
-#if defined(WOLFSSL_LOCAL_X509_STORE) && \
-    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT))
-    if ((SSL_STORE(ssl) != NULL) && (SSL_STORE(ssl)->verify_cb != NULL)) {
-        haveCb = 1;
-    }
-#endif
     /* Show this failure when a decoded certificate is available. */
-    if ((!haveCb) || (!args->dCertInit) || (args->dCert == NULL)) {
+    if ((!args->dCertInit) || (args->dCert == NULL)) {
         return;
     }
 
@@ -21488,7 +21476,11 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         XMEMCPY(args->notCaHash, args->dCert->subjectHash,
                             KEYID_SIZE);
 #ifndef NO_SKID
+                        /* ParseCertRelative also computes the identifier
+                         * from a public key when SKID is absent. */
                         args->notCaKeyIdSet = (byte)args->dCert->extSubjKeyIdSet;
+                        if (args->dCert->publicKey != NULL)
+                            args->notCaKeyIdSet |= args->dCert->pubKeySize > 0;
                         if (args->notCaKeyIdSet) {
                             XMEMCPY(args->notCaKeyId, args->dCert->extSubjKeyId,
                                 KEYID_SIZE);
@@ -21891,7 +21883,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     ssl->error = ret; /* Report SSL error or clear error if
                                        * callback overrides. */
                     if (ret != 0) {
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
                         /* AddCA reports a CA with no keyCertSign after the
                          * parse callback has already run. Show that error.
                          * A non-zero return does not accept the CA: this
