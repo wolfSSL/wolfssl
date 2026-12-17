@@ -328,7 +328,7 @@ void sce_test(void)
            "ECDHE-ECDSA-AES256-SHA", /* sw only */
            "ECDHE-ECDSA-AES128-SHA256"
         };
-        const int cipherlist_sz = 3;
+        const int cipherlist_sz = 4;
         TestInfo info[cipherlist_sz];
         #else
         const char* cipherlist[] = {
