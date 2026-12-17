@@ -1174,7 +1174,8 @@ static int DupSSL(WOLFSSL* dup, WOLFSSL* ssl)
  *
  * ssl existing WOLFSSL object
  *
- * return dup'd WOLFSSL object on success
+ * return dup'd WOLFSSL object on success, NULL before the handshake is done
+ * or while a send is pending
 */
 WOLFSSL* wolfSSL_write_dup(WOLFSSL* ssl)
 {
@@ -1190,6 +1191,15 @@ WOLFSSL* wolfSSL_write_dup(WOLFSSL* ssl)
 
     if (ssl->options.handShakeDone == 0) {
         WOLFSSL_MSG("wolfSSL_write_dup called before handshake complete");
+        return NULL;
+    }
+
+    /* A dup can neither send ahead of buffered records nor finish accept.
+     * Below TLS 1.3, acceptState holds enum AcceptState values. */
+    if ((IsAtLeastTLSv1_3(ssl->version) &&
+             ssl->options.acceptState == TLS13_ACCEPT_FINISHED_DONE) ||
+            ssl->buffers.outputBuffer.length > 0) {
+        WOLFSSL_MSG("wolfSSL_write_dup called with pending output");
         return NULL;
     }
 

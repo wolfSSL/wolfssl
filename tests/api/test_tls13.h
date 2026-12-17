@@ -103,6 +103,8 @@ int test_tls13_zero_length_session_ticket(void);
 int test_tls13_new_session_ticket_max_lifetime(void);
 int test_tls13_new_session_ticket_zero_lifetime(void);
 int test_tls13_fragmented_session_ticket(void);
+int test_tls13_ticket_want_write_then_write(void);
+int test_tls13_ticket_want_write_write_dup(void);
 int test_tls13_early_data_0rtt_replay(void);
 int test_tls13_0rtt_default_off(void);
 int test_tls13_0rtt_stateless_replay(void);
@@ -344,6 +346,8 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_lifetime), \
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_zero_lifetime), \
     TEST_DECL_GROUP("tls13", test_tls13_fragmented_session_ticket), \
+    TEST_DECL_GROUP("tls13", test_tls13_ticket_want_write_then_write), \
+    TEST_DECL_GROUP("tls13", test_tls13_ticket_want_write_write_dup), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_0rtt_replay), \
     TEST_DECL_GROUP("tls13", test_tls13_0rtt_default_off),      \
     TEST_DECL_GROUP("tls13", test_tls13_0rtt_stateless_replay), \

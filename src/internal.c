@@ -33138,7 +33138,10 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #endif
     if (IsAtLeastTLSv1_3(ssl->version) &&
             ssl->options.side == WOLFSSL_SERVER_END &&
-            ssl->options.acceptState >= TLS13_ACCEPT_FINISHED_SENT) {
+            ssl->options.acceptState >= TLS13_ACCEPT_FINISHED_SENT &&
+            /* A buffered ticket is left to accept so it is sent only once. */
+            (ssl->buffers.outputBuffer.length == 0 ||
+             ssl->options.acceptState != TLS13_ACCEPT_FINISHED_DONE)) {
         /* We can send data without waiting on peer finished msg */
         WOLFSSL_MSG("server sending data before receiving client finished");
     }
