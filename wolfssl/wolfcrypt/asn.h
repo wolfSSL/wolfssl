@@ -2436,7 +2436,8 @@ struct Signer {
 #ifndef IGNORE_NAME_CONSTRAINTS
     byte    authKeyIdHash[SIGNER_DIGEST_SIZE];
                                      /* sha hash of AKID; locates signer
-                                      * during name-constraint walk */
+                                      * during name-constraint and CRL
+                                      * walks */
 #endif
 #endif
 #ifdef HAVE_OCSP
@@ -2692,6 +2693,10 @@ WOLFSSL_LOCAL int wc_GetPubX509(DecodedCert* cert, int verify, int* badDate);
 WOLFSSL_LOCAL const byte* OidFromId(word32 id, word32 type, word32* oidSz);
 WOLFSSL_LOCAL Signer* findSignerByKeyHash(Signer *list, byte *hash);
 WOLFSSL_LOCAL Signer* findSignerByName(Signer *list, byte *hash);
+#ifndef IGNORE_NAME_CONSTRAINTS
+WOLFSSL_LOCAL Signer* wc_local_FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
+    Signer* extraCAList, Signer* cert);
+#endif
 WOLFSSL_TEST_VIS int wc_local_FillSigner(Signer* signer, DecodedCert* cert,
     int type, DerBuffer *der);
 WOLFSSL_TEST_VIS Signer* wc_local_MakeSigner(void* heap);
