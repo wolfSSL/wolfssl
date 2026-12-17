@@ -4821,7 +4821,6 @@ int test_tls13_pha(void)
     defined(BUILD_TLS_AES_128_GCM_SHA256) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
-#define TEST_TLS13_PHA_TRANSCRIPT
 
 /* Pass a byte each way, which also carries a request and its response. */
 static int test_tls13_pha_exchange(WOLFSSL* ssl_c, WOLFSSL* ssl_s)
@@ -4845,7 +4844,11 @@ static int test_tls13_pha_exchange(WOLFSSL* ssl_c, WOLFSSL* ssl_s)
 int test_tls13_pha_transcript(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_TLS13_PHA_TRANSCRIPT
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;

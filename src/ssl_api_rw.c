@@ -54,15 +54,14 @@ static int wolfssl_write_dup_take_tls13_work(WOLFSSL* ssl)
         ssl->keys.keyUpdateRespond |= ssl->dupWrite->keyUpdateRespond;
         ssl->dupWrite->keyUpdateRespond = 0;
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-        if (ssl->dupWrite->postHandshakeAuthPending) {
-            /* Take ownership of the delegated auth state. Add it at the end,
-             * as the first context may be in use. */
-            CertReqCtx** tail = &ssl->certReqCtx;
+        /* Take ownership of the delegated auth state only once the requests
+         * taken before are answered. Until then new ones stay where the read
+         * side counts them, which bounds those outstanding while a response
+         * is blocked. */
+        if (ssl->dupWrite->postHandshakeAuthPending &&
+                ssl->certReqCtx == NULL) {
             ssl->dupWrite->postHandshakeAuthPending = 0;
-            while (*tail != NULL) {
-                tail = &(*tail)->next;
-            }
-            *tail = ssl->dupWrite->postHandshakeCertReqCtx;
+            ssl->certReqCtx = ssl->dupWrite->postHandshakeCertReqCtx;
             ssl->dupWrite->postHandshakeCertReqCtx = NULL;
         }
         #endif /* WOLFSSL_POST_HANDSHAKE_AUTH */
