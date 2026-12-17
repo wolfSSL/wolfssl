@@ -25,6 +25,18 @@
   `-DWOLFSSL_SCT=no`) to handle the extension in the application. by
   @SparkiDev (PR 12257)
 
+## Bug Fixes
+
+* Fixed three TLS 1.3 PSK conformance issues. A client using
+  `wolfSSL_set_psk_use_session_callback()` now rejects a server cipher suite
+  whose hash differs from the PSK's. A missing mandatory extension
+  (`EXT_MISSING`) now sends a fatal alert instead of closing silently. A server
+  now rejects a ClientHello carrying an empty PSK identity.
+
+* Fixed a TLS 1.3 server merging repeated identities in a ClientHello's
+  `pre_shared_key` extension, which rejected a correct list of binders and could
+  report the wrong selected identity.
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA

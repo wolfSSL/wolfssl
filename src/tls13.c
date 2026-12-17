@@ -4727,6 +4727,7 @@ static int SetupPskKey(WOLFSSL* ssl, PreSharedKey* psk, int clientHello)
             const unsigned char* id = NULL;
             size_t idlen = 0;
             const WOLFSSL_EVP_MD* handshake_md = NULL;
+            byte sessCS[2];
 
             if (ssl->msgsReceived.got_hello_retry_request >= 1) {
                 handshake_md = ssl_handshake_md(ssl->specs.mac_algorithm);
@@ -4746,10 +4747,19 @@ static int SetupPskKey(WOLFSSL* ssl, PreSharedKey* psk, int clientHello)
                     return PSK_KEY_ERROR;
                 }
 
+                sessCS[0] = psksession->cipherSuite0;
+                sessCS[1] = psksession->cipherSuite;
+                /* Ensure PSK and negotiated cipher suites have same hash. */
+                if (!clientHello && SuiteMac(sessCS) != SuiteMac(suite)) {
+                    wolfSSL_FreeSession(ssl->ctx, psksession);
+                    WOLFSSL_ERROR_VERBOSE(PSK_KEY_ERROR);
+                    return PSK_KEY_ERROR;
+                }
+
                 ssl->arrays->psk_keySz = (word32)idlen;
                 XMEMCPY(ssl->arrays->psk_key, id, idlen);
-                suite[0] = psksession->cipherSuite0;
-                suite[1] = psksession->cipherSuite;
+                suite[0] = sessCS[0];
+                suite[1] = sessCS[1];
                 /* Not needed anymore. */
                 wolfSSL_FreeSession(ssl->ctx, psksession);
                 /* Leave pointer not NULL to indicate success with callback. */
