@@ -227,6 +227,16 @@ test_setup() {
     fi
 }
 
+# Skip the current test case after test_setup counted it as passing.
+#
+# @param [in] $1  Reason for skipping.
+skip_case() {
+    echo "  Skipping -- $1"
+    SKIP="$1"
+    TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
+    TEST_PASS_CNT=$((TEST_PASS_CNT-1))
+}
+
 # Handle when a test case failed.
 test_fail() {
     if [ "$SKIP" = "" -a "$FAILED" = "" ]; then
@@ -283,10 +293,11 @@ compare_der() {
 #
 # @param [in] $*  Command line parameters to pem example.
 convert_to_pem() {
+    if [ "$SKIP" != "" ]; then
+        return 0
+    fi
     if [ "$WOLFSSL_NO_DER_TO_PEM" = 1 ]; then
-        echo '  Skipping -- WOLFSSL_NO_DER_TO_PEM'
-        TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
-        TEST_PASS_CNT=$((TEST_PASS_CNT-1))
+        skip_case WOLFSSL_NO_DER_TO_PEM
         return 0
     fi
     if [ "$SKIP" = "" -a "$FAILED" = "" ]; then
@@ -318,10 +329,11 @@ compare_pem() {
 # @param [in] $3  PEM type expected in PEM file and to place in created PEM
 #                 file.
 pem_der_exp() {
+    if [ "$SKIP" != "" ]; then
+        return 0
+    fi
     if [ "$WOLFSSL_NO_DER_TO_PEM" = 1 ]; then
-        echo '  Skipping -- WOLFSSL_NO_DER_TO_PEM'
-        TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
-        TEST_PASS_CNT=$((TEST_PASS_CNT-1))
+        skip_case WOLFSSL_NO_DER_TO_PEM
         return 0
     fi
     if [ "$SKIP" = "" -a "$FAILED" = "" ]; then
@@ -354,15 +366,43 @@ pem_der_exp() {
 #
 # @param [in] $@  Command line parameters to pem example when encrypting.
 der_pem_enc() {
+    if [ "$SKIP" != "" ]; then
+        return 0
+    fi
     if [ "$WOLFSSL_NO_DER_TO_PEM" = 1 ]; then
-        echo '  Skipping -- WOLFSSL_NO_DER_TO_PEM'
-        TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
-        TEST_PASS_CNT=$((TEST_PASS_CNT-1))
+        skip_case WOLFSSL_NO_DER_TO_PEM
+        return 0
+    fi
+    if [ "$HAVE_RSA" != 1 ]; then
+        skip_case NO_RSA
         return 0
     fi
     PEM_TYPE="ENCRYPTED PRIVATE KEY"
     convert_to_pem -in "${SRC_DIR}/certs/server-key.der" -p yassl123 "$@" || return $?
     convert_to_der -in $tmp_pem_file -p yassl123 || return $?
+}
+
+# Check the parameters of the encrypted key written by der_pem_enc.
+#
+# @param [in] $@  Extended regular expressions the asn1 text and hex dumps
+#                 have to match.
+check_enc_params() {
+    if [ "$SKIP" != "" ] || [ "$FAILED" != "" ]; then
+        return 0
+    fi
+    if ! $ASN1_EXE -p $tmp_pem_file >$tmp_file 2>&1 ||
+       ! $ASN1_EXE -n -d -p $tmp_pem_file >>$tmp_file 2>&1; then
+        echo "  Encrypted key not parsed"
+        test_fail
+        return 1
+    fi
+    for re in "$@"; do
+        if ! grep -q -E "$re" $tmp_file; then
+            echo "  Encrypted key does not match: $re"
+            test_fail
+            return 1
+        fi
+    done
 }
 
 
@@ -570,42 +610,47 @@ else
     TEST_SKIP_CNT=$((TEST_SKIP_CNT+5))
 fi
 
-# failing 20260417:
-#
-# USAGE_STRING="AES-256-CBC"
-# PEM_TYPE="ENCRYPTED PRIVATE KEY"
-# test_setup "Encrypt Key - PKCS#8 (Default: PKCS#5 PBES2 AES-256-CBC)"
-# der_pem_enc
-#
-# USAGE_STRING="AES-256-CBC"
-# PEM_TYPE="ENCRYPTED PRIVATE KEY"
-# test_setup "Encrypt Key - PKCS#8 - Large salt"
-# der_pem_enc -s 16
-#
-# USAGE_STRING="AES-256-CBC"
-# PEM_TYPE="ENCRYPTED PRIVATE KEY"
-# test_setup "Encrypt Key - PKCS#8 - 10000 iterations (DER encoding check)"
-# der_pem_enc -i 10000
-#
-# USAGE_STRING="AES-256-CBC"
-# PEM_TYPE="ENCRYPTED PRIVATE KEY"
-# test_setup "Encrypt Key - PKCS#8 - 100 iterations (DER encoding check)"
-# der_pem_enc -i 100
-#
-# USAGE_STRING="AES-128-CBC"
-# PEM_TYPE="ENCRYPTED PRIVATE KEY"
-# test_setup "Encrypt Key - PKCS#8 (PKCS#5 PBES2 AES-128-CBC)"
-# der_pem_enc --pbe-alg AES-128-CBC
-#
-# USAGE_STRING="DES"
-# PEM_TYPE="ENCRYPTED PRIVATE KEY"
-# test_setup "Encrypt Key - PKCS#8 (PKCS#5 PBES2 DES)"
-# der_pem_enc --pbe-alg DES
-#
-# USAGE_STRING="DES3"
-# PEM_TYPE="ENCRYPTED PRIVATE KEY"
-# test_setup "Encrypt Key - PKCS#8 (PKCS#5 PBES2 DES3)"
-# der_pem_enc --pbe-alg DES3
+AES256_OID='0000: 60 86 48 01 65 03 04 01 +2a '
+if [ "$HAVE_FIPS" != 1 ] && [ "$HAVE_SHA" = 1 ]; then
+    USAGE_STRING="^    AES-256-CBC$"
+    test_setup "Encrypt Key - PKCS#8 (Default: PKCS#5 PBES2 AES-256-CBC)"
+    der_pem_enc
+    check_enc_params "$AES256_OID" 'INTEGER +:0186a0$'
+
+    USAGE_STRING="^    AES-256-CBC$"
+    test_setup "Encrypt Key - PKCS#8 - Large salt"
+    der_pem_enc -s 16
+    check_enc_params "$AES256_OID" '\(5\) +OCTET STRING +:[0-9a-f]{32}$'
+
+    USAGE_STRING="^    AES-256-CBC$"
+    test_setup "Encrypt Key - PKCS#8 - 10000 iterations (2-byte INTEGER)"
+    der_pem_enc -i 10000
+    check_enc_params "$AES256_OID" 'INTEGER +:2710$'
+
+    USAGE_STRING="^    AES-256-CBC$"
+    test_setup "Encrypt Key - PKCS#8 - 100 iterations (1-byte INTEGER)"
+    der_pem_enc -i 100
+    check_enc_params "$AES256_OID" 'INTEGER +:64$'
+
+    USAGE_STRING="^    AES-128-CBC$"
+    test_setup "Encrypt Key - PKCS#8 (PKCS#5 PBES2 AES-128-CBC)"
+    der_pem_enc --pbe-alg AES-128-CBC
+    check_enc_params '0000: 60 86 48 01 65 03 04 01 +02 '
+
+    USAGE_STRING="^    DES$"
+    test_setup "Encrypt Key - PKCS#8 (PKCS#5 PBES2 DES)"
+    der_pem_enc --pbe-alg DES
+    check_enc_params '0000: 2b 0e 03 02 07 '
+
+    USAGE_STRING="^    DES3$"
+    test_setup "Encrypt Key - PKCS#8 (PKCS#5 PBES2 DES3)"
+    der_pem_enc --pbe-alg DES3
+    check_enc_params '0000: 2a 86 48 86 f7 0d 03 07 '
+else
+    echo -e '\nSkipping PBES2 DER-to-PEM tests'
+    TEST_CNT=$((TEST_CNT+7))
+    TEST_SKIP_CNT=$((TEST_SKIP_CNT+7))
+fi
 
 if [ "$HAVE_FIPS" != 1 ]; then
     if [ "$HAVE_DES3" = 1 ] && [ "$HAVE_MD5" = 1 ]; then
