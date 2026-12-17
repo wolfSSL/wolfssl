@@ -5007,6 +5007,213 @@ int test_wc_mlkem_encode_key_len_decision(void)
     return EXPECT_RESULT();
 } /* END test_wc_mlkem_encode_key_len_decision */
 
+/* wc_MlKemKey_EncodeKeyPair() gives the same encodings as encoding the keys
+ * separately, for every ML-KEM variant, and rejects bad arguments. */
+int test_wc_mlkem_encode_key_pair(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    defined(WC_MLKEM_HAVE_NATIVE) && \
+    !defined(WOLFSSL_MLKEM_NO_MAKE_KEY)
+    MlKemKey* key = NULL;
+    byte priv[WC_ML_KEM_MAX_PRIVATE_KEY_SIZE];
+    byte pub[WC_ML_KEM_MAX_PUBLIC_KEY_SIZE];
+    byte privSep[WC_ML_KEM_MAX_PRIVATE_KEY_SIZE];
+    byte pubSep[WC_ML_KEM_MAX_PUBLIC_KEY_SIZE];
+    byte rand[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    word32 privLen = 0;
+    word32 pubLen = 0;
+    int types[3];
+    int numTypes = 0;
+    int i;
+
+#ifndef WOLFSSL_NO_ML_KEM_512
+    types[numTypes++] = WC_ML_KEM_512;
+#endif
+#ifndef WOLFSSL_NO_ML_KEM_768
+    types[numTypes++] = WC_ML_KEM_768;
+#endif
+#ifndef WOLFSSL_NO_ML_KEM_1024
+    types[numTypes++] = WC_ML_KEM_1024;
+#endif
+
+    for (i = 0; i < (int)sizeof(rand); i++) {
+        rand[i] = (byte)(i * 7 + 1);
+    }
+    key = (MlKemKey*)XMALLOC(sizeof(*key), NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(key);
+
+    for (i = 0; (i < numTypes) && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wc_MlKemKey_Init(key, types[i], NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_MlKemKey_PrivateKeySize(key, &privLen), 0);
+        ExpectIntEQ(wc_MlKemKey_PublicKeySize(key, &pubLen), 0);
+
+        /* No keys yet. */
+        ExpectIntEQ(wc_MlKemKey_EncodeKeyPair(key, priv, privLen, pub,
+            pubLen), WC_NO_ERR_TRACE(BAD_STATE_E));
+
+        /* Freshly made: the public key hash is calculated here. */
+        ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, rand, sizeof(rand)),
+            0);
+        ExpectIntEQ(wc_MlKemKey_EncodeKeyPair(key, priv, privLen, pub,
+            pubLen), 0);
+        ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, privSep, privLen), 0);
+        ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, pubSep, pubLen), 0);
+        ExpectBufEQ(priv, privSep, privLen);
+        ExpectBufEQ(pub, pubSep, pubLen);
+
+        /* Bad arguments. */
+        ExpectIntEQ(wc_MlKemKey_EncodeKeyPair(NULL, priv, privLen, pub,
+            pubLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_MlKemKey_EncodeKeyPair(key, NULL, privLen, pub,
+            pubLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_MlKemKey_EncodeKeyPair(key, priv, privLen, NULL,
+            pubLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_MlKemKey_EncodeKeyPair(key, priv, privLen - 1, pub,
+            pubLen), WC_NO_ERR_TRACE(BUFFER_E));
+        ExpectIntEQ(wc_MlKemKey_EncodeKeyPair(key, priv, privLen, pub,
+            pubLen - 1), WC_NO_ERR_TRACE(BUFFER_E));
+
+        wc_MlKemKey_Free(key);
+    }
+
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_mlkem_encode_key_pair */
+
+/* Encapsulation and decapsulation give the same results whether or not the
+ * hash of the public key, H(ek), is already known to the key: straight after
+ * key generation, after decoding a public key, and with it calculated by
+ * encoding the private key first. */
+int test_wc_mlkem_pubhash_when_needed(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    defined(WC_MLKEM_HAVE_NATIVE) && !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) && \
+    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+    MlKemKey* ref = NULL;
+    MlKemKey* key = NULL;
+    byte* buf = NULL;
+    byte* pub;
+    byte* priv;
+    byte* ct;
+    byte* ct2;
+    byte* enc;
+    byte rand[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    byte msg[WC_ML_KEM_ENC_RAND_SZ];
+    byte ss[WC_ML_KEM_SS_SZ];
+    byte ss2[WC_ML_KEM_SS_SZ];
+    word32 pubLen = 0;
+    word32 privLen = 0;
+    word32 ctLen = 0;
+    int types[3];
+    int numTypes = 0;
+    int i;
+    int j;
+
+#ifndef WOLFSSL_NO_ML_KEM_512
+    types[numTypes++] = WC_ML_KEM_512;
+#endif
+#ifndef WOLFSSL_NO_ML_KEM_768
+    types[numTypes++] = WC_ML_KEM_768;
+#endif
+#ifndef WOLFSSL_NO_ML_KEM_1024
+    types[numTypes++] = WC_ML_KEM_1024;
+#endif
+
+    ref = (MlKemKey*)XMALLOC(sizeof(*ref), NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    key = (MlKemKey*)XMALLOC(sizeof(*key), NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    /* pub | priv | ct | ct2 | enc: enc holds a public or private key
+     * encoding, the private key being the larger. */
+    buf = (byte*)XMALLOC(WC_ML_KEM_MAX_PUBLIC_KEY_SIZE +
+        2 * WC_ML_KEM_MAX_PRIVATE_KEY_SIZE +
+        2 * WC_ML_KEM_MAX_CIPHER_TEXT_SIZE, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(ref);
+    ExpectNotNull(key);
+    ExpectNotNull(buf);
+    pub = buf;
+    priv = pub + WC_ML_KEM_MAX_PUBLIC_KEY_SIZE;
+    ct = priv + WC_ML_KEM_MAX_PRIVATE_KEY_SIZE;
+    ct2 = ct + WC_ML_KEM_MAX_CIPHER_TEXT_SIZE;
+    enc = ct2 + WC_ML_KEM_MAX_CIPHER_TEXT_SIZE;
+
+    for (i = 0; (i < numTypes) && EXPECT_SUCCESS(); i++) {
+        for (j = 0; j < (int)sizeof(rand); j++) {
+            rand[j] = (byte)(i * 31 + j * 7 + 1);
+        }
+        for (j = 0; j < (int)sizeof(msg); j++) {
+            msg[j] = (byte)(i * 13 + j * 3 + 5);
+        }
+        ExpectIntEQ(wc_MlKemKey_Init(ref, types[i], NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_MlKemKey_Init(key, types[i], NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_MlKemKey_PublicKeySize(ref, &pubLen), 0);
+        ExpectIntEQ(wc_MlKemKey_PrivateKeySize(ref, &privLen), 0);
+        ExpectIntEQ(wc_MlKemKey_CipherTextSize(ref, &ctLen), 0);
+
+        /* Reference: H(ek) calculated up front. */
+        ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(ref, rand, sizeof(rand)),
+            0);
+        ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(ref, priv, privLen), 0);
+        ExpectIntEQ(wc_MlKemKey_EncodePublicKey(ref, pub, pubLen), 0);
+        ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(ref, ct, ss, msg,
+            sizeof(msg)), 0);
+
+        /* Encapsulate straight after key generation. */
+        ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, rand, sizeof(rand)),
+            0);
+        ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct2, ss2, msg,
+            sizeof(msg)), 0);
+        ExpectBufEQ(ct2, ct, ctLen);
+        ExpectBufEQ(ss2, ss, sizeof(ss));
+
+        /* Decapsulate straight after key generation, after encoding only
+         * the public key: valid and modified cipher text. */
+        ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, rand, sizeof(rand)),
+            0);
+        ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, enc, pubLen), 0);
+        ExpectBufEQ(enc, pub, pubLen);
+        ExpectIntEQ(wc_MlKemKey_Decapsulate(key, ss2, ct, ctLen), 0);
+        ExpectBufEQ(ss2, ss, sizeof(ss));
+        XMEMCPY(ct2, ct, ctLen);
+        ct2[i] ^= 0x01;
+        ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, rand, sizeof(rand)),
+            0);
+        ExpectIntEQ(wc_MlKemKey_Decapsulate(key, ss2, ct2, ctLen), 0);
+        ExpectIntEQ(wc_MlKemKey_Decapsulate(ref, ss, ct2, ctLen), 0);
+        ExpectBufEQ(ss2, ss, sizeof(ss));
+
+        /* Encapsulate after decoding the public key, twice. */
+        wc_MlKemKey_Free(key);
+        ExpectIntEQ(wc_MlKemKey_Init(key, types[i], NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_MlKemKey_DecodePublicKey(key, pub, pubLen), 0);
+        ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(ref, ct, ss, msg,
+            sizeof(msg)), 0);
+        for (j = 0; j < 2; j++) {
+            ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct2, ss2, msg,
+                sizeof(msg)), 0);
+            ExpectBufEQ(ct2, ct, ctLen);
+            ExpectBufEQ(ss2, ss, sizeof(ss));
+        }
+
+        /* The private key encoding includes H(ek) when not yet known. */
+        ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, rand, sizeof(rand)),
+            0);
+        ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, enc, privLen), 0);
+        ExpectBufEQ(enc, priv, privLen);
+
+        wc_MlKemKey_Free(ref);
+        wc_MlKemKey_Free(key);
+    }
+
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ref, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_mlkem_pubhash_when_needed */
+
 /* ML-KEM keygen from caller randomness succeeds and returns SEED_OK, the
  * service indicator for a seed-input call (api.h). */
 int test_wc_MlKemKey_seed_service_indicator(void)
