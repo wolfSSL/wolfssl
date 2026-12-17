@@ -7286,6 +7286,78 @@ int test_X509_verify_cert_oom(void)
     return EXPECT_RESULT();
 }
 
+#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_SMALL_STACK)
+static int x509VfyEccKeyNum = 0;
+static int x509VfyEccKeyAt = 0;
+
+/* Fails allocation number x509VfyEccKeyAt of an ecc_key */
+static void* x509_vfy_ecc_key_malloc(size_t size)
+{
+    if (size == sizeof(ecc_key) && ++x509VfyEccKeyNum == x509VfyEccKeyAt)
+        return NULL;
+    if (x509VfyOomMalloc != NULL)
+        return x509VfyOomMalloc(size);
+    return malloc(size);
+}
+#endif
+
+/* The ECC CA key size check is the last to allocate an ecc_key. Its failure
+ * is internal: not a key too small that the callback may accept. */
+int test_X509_verify_cert_oom_ecc_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_SMALL_STACK)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* ca = NULL;
+    X509* leaf = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    int allocs = 0;
+    int i;
+
+    ExpectNotNull(ca = X509_load_certificate_file("./certs/ca-ecc-cert.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(leaf = X509_load_certificate_file("./certs/server-ecc.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), 1);
+    ExpectIntEQ(wolfSSL_GetAllocators(&x509VfyOomMalloc, &prevF,
+        &x509VfyOomRealloc), 0);
+    /* First without a failure, to count the ecc_key allocations. */
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        ExpectNotNull(ctx = X509_STORE_CTX_new());
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
+        x509VfyAccept = VA_ALL;
+        x509VfyLogNum = 0;
+        X509_STORE_CTX_set_verify_cb(ctx, x509_vfy_cb);
+        x509VfyEccKeyNum = 0;
+        x509VfyEccKeyAt = allocs;
+        ExpectIntEQ(wolfSSL_SetAllocators(x509_vfy_ecc_key_malloc, prevF,
+            x509VfyOomRealloc), 0);
+        if (i == 0) {
+            ExpectIntEQ(X509_verify_cert(ctx), 1);
+            allocs = x509VfyEccKeyNum;
+            ExpectIntGT(allocs, 0);
+        }
+        else {
+            ExpectIntEQ(X509_verify_cert(ctx), 0);
+            ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_OUT_OF_MEM);
+            ExpectIntEQ(x509VfyLogNum, 0);
+        }
+        (void)wolfSSL_SetAllocators(x509VfyOomMalloc, prevF,
+            x509VfyOomRealloc);
+        X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+    }
+    X509_STORE_free(store);
+    X509_free(leaf);
+    X509_free(ca);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A store of its own takes a trusted cert that is out of date, as in
  * OpenSSL (the add_cert_expired cases of x509VfyCases). The cert stays out
  * of the cert manager, so TLS does not trust it. */
