@@ -461,11 +461,15 @@ else
     TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
 fi
 
-# failing 20260417:
-#
-# test_setup "RSA public key"
-# pem_der_exp "${SRC_DIR}/certs/server-keyPub.pem" \
-#             "${SRC_DIR}/certs/server-keyPub.der" "RSA PUBLIC KEY"
+if [ "$HAVE_RSA" = 1 ]; then
+    test_setup "RSA public key"
+    pem_der_exp "${SRC_DIR}/certs/server-keyPubPkcs1.pem" \
+                "${SRC_DIR}/certs/server-keyPubPkcs1.der" "RSA PUBLIC KEY"
+else
+    echo -e '\nSkipping RSA public key test'
+    TEST_CNT=$((TEST_CNT+1))
+    TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
+fi
 
 if [ "$HAVE_DH" = 1 ]; then
     test_setup "DH parameters"
@@ -566,12 +570,10 @@ else
     TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
 fi
 
-# failing 20260417:
-#
-# USAGE_STRING="  X509 CRL"
-# test_setup "X509 CRL"
-# pem_der_exp "${SRC_DIR}/certs/crl/caEccCrl.pem" \
-#             "${SRC_DIR}/certs/crl/caEccCrl.der" 'X509 CRL'
+USAGE_STRING="  X509 CRL"
+test_setup "X509 CRL"
+pem_der_exp "${SRC_DIR}/certs/crl/caEccCrl.pem" \
+            "${SRC_DIR}/certs/crl/caEccCrl.der" 'X509 CRL'
 
 if [ "$HAVE_FIPS" != 1 ] && [ "$HAVE_DES3" = 1 ]; then
     if [ "$HAVE_MD5" = 1 ] && [ "$HAVE_RSA" = 1 ]; then

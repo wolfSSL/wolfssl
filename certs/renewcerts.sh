@@ -122,6 +122,8 @@ run_renewcerts(){
     ############################################################
     #openssl rsa -inform pem -in server-key.pem -outform der -out server-keyPub.der -pubout
     openssl rsa -inform pem -in server-key.pem -outform pem -out server-keyPub.pem -pubout
+    openssl rsa -inform pem -in server-key.pem -outform pem -out server-keyPubPkcs1.pem -RSAPublicKey_out
+    openssl rsa -inform pem -in server-key.pem -outform der -out server-keyPubPkcs1.der -RSAPublicKey_out
 
     ############################################################
     # Public Versions of ecc-key.pem
