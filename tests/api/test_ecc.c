@@ -5473,6 +5473,17 @@ int test_wc_ecc_verify_hash_ex(void)
         &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
     ExpectIntEQ(wc_ecc_verify_hash_ex(&r, &z, shortHash, shortHashLen,
         &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    /* A component wider than the P-256 key must fail before dispatch. */
+    {
+        byte wide[KEY32 + 1] = { 1 };
+        ExpectIntEQ(mp_read_unsigned_bin(&r, wide, sizeof(wide)), MP_OKAY);
+        verify_ok = 1;
+        ExpectIntEQ(wc_ecc_verify_hash_ex(&r, &s, shortHash, shortHashLen,
+            &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+        ExpectIntEQ(verify_ok, 0);
+        ExpectIntEQ(wc_ecc_verify_hash_ex(&s, &r, shortHash, shortHashLen,
+            &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    }
 #endif
     wc_ecc_free(&key);
     mp_free(&r);

@@ -10080,9 +10080,6 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
 
 #ifndef WOLF_CRYPTO_CB_ONLY_ECC
 
-#if (!defined(WOLFSSL_STM32_PKA) || defined(WC_STM32_PKA_SIGN_ONLY)) && \
-    !defined(PSOC6_CRYPTO_ECC) && \
-    !defined(WOLF_CRYPTO_CB_ONLY_ECC)
 static int wc_ecc_check_r_s_range(ecc_key* key, mp_int* r, mp_int* s)
 {
     int err = MP_OKAY;
@@ -10118,7 +10115,6 @@ static int wc_ecc_check_r_s_range(ecc_key* key, mp_int* r, mp_int* s)
     FREE_CURVE_SPECS();
     return err;
 }
-#endif /* !WOLFSSL_STM32_PKA && !PSOC6_CRYPTO_ECC */
 
 #if defined(HAVE_ECC_VERIFY_HELPER) && !defined(WOLFSSL_MICROCHIP)
 static int ecc_verify_hash_sp(mp_int *r, mp_int *s, const byte* hash,
@@ -10670,6 +10666,20 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
     if (ConstantIsZero(hash, hashlen))
         return ECC_BAD_ARG_E;
 #endif
+
+    /* Hardware may report oversized components as bad arguments. Check
+     * the range before dispatch for certificate verification, leaving
+     * unrelated hardware failures and the default API behavior unchanged. */
+    if (key->flags & WC_ECC_FLAG_SIG_RANGE) {
+        int err;
+
+        *res = 0;
+        if (key->dp == NULL)
+            return ECC_BAD_ARG_E;
+        err = wc_ecc_check_r_s_range(key, r, s);
+        if (err != MP_OKAY)
+            return err;
+    }
 
 #if defined(PSOC6_CRYPTO_ECC)
     return psoc6_ecc_verify_hash_ex(r, s, hash, hashlen, res, key);
