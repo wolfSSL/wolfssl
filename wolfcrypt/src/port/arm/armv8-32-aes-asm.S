@@ -19245,862 +19245,793 @@ L_AES_GCM_encrypt_end:
 	.size	AES_GCM_encrypt,.-AES_GCM_encrypt
 #endif /* HAVE_AESGCM */
 #ifdef WOLFSSL_AESGCM_SIV
-#ifndef __APPLE__
-	.text
-	.type	L_AES_GCMSIV_polyval_base_r, %object
-	.size	L_AES_GCMSIV_polyval_base_r, 64
-#else
-	.section	__TEXT,__const
-#endif /* __APPLE__ */
-	# 8-byte aligned, 64-bit aligned
-#ifndef __APPLE__
-	.align	3
-#else
-	.p2align	3
-#endif /* __APPLE__ */
-L_AES_GCMSIV_polyval_base_r:
-	.long	0x00000000,0x1c200000,0x38400000,0x24600000
-	.long	0x70800000,0x6ca00000,0x48c00000,0x54e00000
-	.long	0xe1000000,0xfd200000,0xd9400000,0xc5600000
-	.long	0x91800000,0x8da00000,0xa9c00000,0xb5e00000
 	.text
 	.align	4
 	.globl	AES_GCMSIV_polyval_base
 	WC_ASM_ATT_HIDDEN(AES_GCMSIV_polyval_base)
 	.type	AES_GCMSIV_polyval_base, %function
 AES_GCMSIV_polyval_base:
-	push	{r4, r5, r6, r7, r8, r9, r10, lr}
-	adr	r6, L_AES_GCMSIV_polyval_base_r
+	push	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+	sub	sp, sp, #0x8c
 	cmp	r3, #0
 	beq	L_AES_GCMSIV_polyval_base_done
+	str	r0, [sp, #124]
+	str	r1, [sp, #136]
+	str	r2, [sp, #128]
+	str	r3, [sp, #132]
+	ldr	r4, [r0, #12]
+	rev	r4, r4
+	str	r4, [sp]
+	ldr	r5, [r0, #8]
+	rev	r5, r5
+	str	r5, [sp, #4]
+	ldr	r6, [r0, #4]
+	rev	r6, r6
+	str	r6, [sp, #8]
+	ldr	r7, [r0]
+	rev	r7, r7
+	str	r7, [sp, #12]
 L_AES_GCMSIV_polyval_base_loop:
-	ldr	r10, [r2, #12]
-	rev	r10, r10
-	ldr	r8, [r0]
-	eor	r8, r8, r10
-	str	r8, [r0]
-	ldr	r10, [r2, #8]
-	rev	r10, r10
-	ldr	r8, [r0, #4]
-	eor	r8, r8, r10
-	str	r8, [r0, #4]
-	ldr	r10, [r2, #4]
-	rev	r10, r10
-	ldr	r8, [r0, #8]
-	eor	r8, r8, r10
-	str	r8, [r0, #8]
-	ldr	r10, [r2]
-	rev	r10, r10
-	ldr	r8, [r0, #12]
-	eor	r8, r8, r10
-	str	r8, [r0, #12]
-	mov	r12, #0
-	mov	lr, #0
+	ldr	r12, [sp, #128]
+	ldr	r4, [sp]
+	ldr	r8, [r12]
+	ldr	r5, [sp, #4]
+	ldr	r9, [r12, #4]
+	ldr	r6, [sp, #8]
+	ldr	r10, [r12, #8]
+	ldr	r7, [sp, #12]
+	ldr	r11, [r12, #12]
+	add	r12, r12, #16
+	str	r12, [sp, #128]
+	eor	r4, r4, r8
+	str	r4, [sp, #16]
+	eor	r5, r5, r9
+	str	r5, [sp, #20]
+	eor	r6, r6, r10
+	str	r6, [sp, #24]
+	eor	r7, r7, r11
+	str	r7, [sp, #28]
+	eor	r8, r4, r5
+	str	r8, [sp, #32]
+	eor	r9, r6, r7
+	str	r9, [sp, #36]
+	eor	r10, r4, r6
+	str	r10, [sp, #40]
+	eor	r11, r5, r7
+	str	r11, [sp, #44]
+	eor	r8, r8, r9
+	str	r8, [sp, #48]
+	mov	r12, #17
+	orr	r12, r12, r12, lsl #8
+	orr	r12, r12, r12, lsl #16
+	ldr	lr, [sp, #136]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #16]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #52]
+	str	r3, [sp, #56]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #20]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #60]
+	str	r3, [sp, #64]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #24]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #68]
+	str	r3, [sp, #72]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #28]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #76]
+	str	r3, [sp, #80]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #32]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #84]
+	str	r3, [sp, #88]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #36]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #92]
+	str	r3, [sp, #96]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #40]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #100]
+	str	r3, [sp, #104]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #44]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #108]
+	str	r3, [sp, #112]
+	ldm	lr!, {r4, r5, r6, r7}
+	ldr	r8, [sp, #48]
+	and	r9, r8, r12
+	umull	r2, r3, r9, r4
+	and	r9, r8, r12, lsl #1
+	umlal	r2, r3, r9, r7
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r6
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r5
+	eor	r2, r2, r10
+	eor	r3, r3, r11
+	and	r2, r2, r12
+	and	r3, r3, r12
+	and	r9, r8, r12
+	umull	r0, r1, r9, r5
+	and	r9, r8, r12, lsl #2
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r4
+	and	r9, r8, r12, lsl #3
+	umlal	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #1
+	and	r1, r1, r12, lsl #1
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r6
+	and	r9, r8, r12, lsl #3
+	umlal	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #2
+	and	r1, r1, r12, lsl #2
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	and	r9, r8, r12
+	umull	r0, r1, r9, r7
+	and	r9, r8, r12, lsl #1
+	umull	r10, r11, r9, r6
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #2
+	umull	r10, r11, r9, r5
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r9, r8, r12, lsl #3
+	umull	r10, r11, r9, r4
+	eor	r0, r0, r10
+	eor	r1, r1, r11
+	and	r0, r0, r12, lsl #3
+	and	r1, r1, r12, lsl #3
+	orr	r2, r2, r0
+	orr	r3, r3, r1
+	str	r2, [sp, #116]
+	str	r3, [sp, #120]
+	ldr	r0, [sp, #52]
+	ldr	r1, [sp, #56]
+	ldr	r2, [sp, #60]
+	ldr	r3, [sp, #64]
+	ldr	r10, [sp, #84]
+	ldr	r11, [sp, #88]
+	eor	r10, r10, r0
+	eor	r11, r11, r1
+	eor	r10, r10, r2
+	eor	r11, r11, r3
+	eor	r1, r1, r10
+	eor	r2, r2, r11
+	ldr	r12, [sp, #68]
+	ldr	lr, [sp, #72]
+	ldr	r4, [sp, #76]
+	ldr	r5, [sp, #80]
+	ldr	r10, [sp, #92]
+	ldr	r11, [sp, #96]
+	eor	r10, r10, r12
+	eor	r11, r11, lr
+	eor	r10, r10, r4
+	eor	r11, r11, r5
+	eor	lr, lr, r10
+	eor	r4, r4, r11
+	ldr	r6, [sp, #100]
+	ldr	r7, [sp, #104]
+	ldr	r8, [sp, #108]
+	ldr	r9, [sp, #112]
+	ldr	r10, [sp, #116]
+	ldr	r11, [sp, #120]
+	eor	r10, r10, r6
+	eor	r11, r11, r7
+	eor	r10, r10, r8
+	eor	r11, r11, r9
+	eor	r7, r7, r10
+	eor	r8, r8, r11
+	eor	r6, r6, r0
+	eor	r6, r6, r12
+	eor	r7, r7, r1
+	eor	r7, r7, lr
+	eor	r8, r8, r2
+	eor	r8, r8, r4
+	eor	r9, r9, r3
+	eor	r9, r9, r5
+	eor	r2, r2, r6
+	eor	r3, r3, r7
+	eor	r12, r12, r8
+	eor	lr, lr, r9
+	lsl	r5, r5, #1
+	orr	r5, r5, r4, lsr #31
+	lsl	r4, r4, #1
+	orr	r4, r4, lr, lsr #31
+	lsl	lr, lr, #1
+	orr	lr, lr, r12, lsr #31
+	lsl	r12, r12, #1
+	orr	r12, r12, r3, lsr #31
+	lsl	r3, r3, #1
+	orr	r3, r3, r2, lsr #31
+	lsl	r2, r2, #1
+	orr	r2, r2, r1, lsr #31
+	lsl	r1, r1, #1
+	orr	r1, r1, r0, lsr #31
+	lsl	r0, r0, #1
+	eor	r12, r12, r0
+	eor	r12, r12, r0, lsr #1
+	eor	r12, r12, r0, lsr #2
+	eor	r12, r12, r0, lsr #7
+	eor	r3, r3, r0, lsl #31
+	eor	r3, r3, r0, lsl #30
+	eor	r3, r3, r0, lsl #25
+	eor	lr, lr, r1
+	eor	lr, lr, r1, lsr #1
+	eor	lr, lr, r1, lsr #2
+	eor	lr, lr, r1, lsr #7
+	eor	r12, r12, r1, lsl #31
+	eor	r12, r12, r1, lsl #30
+	eor	r12, r12, r1, lsl #25
+	eor	r4, r4, r2
+	eor	r4, r4, r2, lsr #1
+	eor	r4, r4, r2, lsr #2
+	eor	r4, r4, r2, lsr #7
+	eor	lr, lr, r2, lsl #31
+	eor	lr, lr, r2, lsl #30
+	eor	lr, lr, r2, lsl #25
+	eor	r5, r5, r3
+	eor	r5, r5, r3, lsr #1
+	eor	r5, r5, r3, lsr #2
+	eor	r5, r5, r3, lsr #7
+	eor	r4, r4, r3, lsl #31
+	eor	r4, r4, r3, lsl #30
+	eor	r4, r4, r3, lsl #25
+	str	r12, [sp]
+	str	lr, [sp, #4]
+	str	r4, [sp, #8]
+	str	r5, [sp, #12]
+	ldr	r10, [sp, #132]
+	subs	r10, r10, #1
+	str	r10, [sp, #132]
+	bne	L_AES_GCMSIV_polyval_base_loop
+	ldr	r10, [sp, #124]
+	ldr	r4, [sp]
+	rev	r4, r4
+	str	r4, [r10, #12]
+	ldr	r5, [sp, #4]
+	rev	r5, r5
+	str	r5, [r10, #8]
+	ldr	r6, [sp, #8]
+	rev	r6, r6
+	str	r6, [r10, #4]
+	ldr	r7, [sp, #12]
+	rev	r7, r7
+	str	r7, [r10]
+	mov	r0, #0
+	mov	r1, #0
+	mov	r2, #0
+	mov	r3, #0
 	mov	r4, #0
 	mov	r5, #0
-	ldr	r7, [r0, #12]
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #4
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #24, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsr	r8, r7, #28
-#else
-	ubfx	r8, r7, #28, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #12
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #16, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #8
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #20, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #20
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #8, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #16
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #12, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #28
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #0, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #24
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #4, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-	ldr	r7, [r0, #8]
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #4
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #24, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsr	r8, r7, #28
-#else
-	ubfx	r8, r7, #28, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #12
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #16, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #8
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #20, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #20
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #8, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #16
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #12, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #28
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #0, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #24
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #4, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-	ldr	r7, [r0, #4]
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #4
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #24, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsr	r8, r7, #28
-#else
-	ubfx	r8, r7, #28, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #12
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #16, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #8
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #20, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #20
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #8, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #16
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #12, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #28
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #0, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #24
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #4, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-	ldr	r7, [r0]
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #4
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #24, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsr	r8, r7, #28
-#else
-	ubfx	r8, r7, #28, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #12
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #16, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #8
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #20, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #20
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #8, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #16
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #12, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #28
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #0, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	and	r8, r4, #15
-	lsr	r4, r4, #4
-	orr	r4, r4, r5, lsl #28
-	lsr	r5, r5, #4
-	orr	r5, r5, r12, lsl #28
-	lsr	r12, r12, #4
-	orr	r12, r12, lr, lsl #28
-	lsr	lr, lr, #4
-	ldr	r10, [r6, r8, lsl #2]
-	eor	lr, lr, r10
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-	lsl	r8, r7, #24
-	lsr	r8, r8, #28
-#else
-	ubfx	r8, r7, #4, #4
-#endif
-	add	r9, r1, r8, lsl #4
-	ldr	r10, [r9]
-	eor	r12, r12, r10
-	ldr	r10, [r9, #4]
-	eor	lr, lr, r10
-	ldr	r10, [r9, #8]
-	eor	r4, r4, r10
-	ldr	r10, [r9, #12]
-	eor	r5, r5, r10
-	rev	lr, lr
-	rev	r12, r12
-	rev	r5, r5
-	rev	r4, r4
-	str	lr, [r0]
-	str	r12, [r0, #4]
-	str	r5, [r0, #8]
-	str	r4, [r0, #12]
-	subs	r3, r3, #1
-	add	r2, r2, #16
-	bne	L_AES_GCMSIV_polyval_base_loop
+	mov	r6, #0
+	mov	r7, #0
+	mov	r8, #0
+	mov	r9, #0
+	mov	r12, #0
+	mov	lr, #0
+	mov	r10, sp
+	stm	r10!, {r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r12, lr}
+	stm	r10!, {r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r12, lr}
+	stm	r10, {r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r12}
+	mov	r10, #0
+	mov	r11, #0
 L_AES_GCMSIV_polyval_base_done:
-	pop	{r4, r5, r6, r7, r8, r9, r10, pc}
+	add	sp, sp, #0x8c
+	pop	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
 	.size	AES_GCMSIV_polyval_base,.-AES_GCMSIV_polyval_base
 #ifndef __APPLE__
 	.text

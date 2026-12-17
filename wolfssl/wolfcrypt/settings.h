@@ -6730,6 +6730,12 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
  * The Arm assembly GHASH is built on the 4-bit table. */
 #if defined(WOLFSSL_ARMASM) && !defined(GCM_SMALL) && !defined(GCM_TABLE) && \
     !defined(GCM_TABLE_4BIT)
+    /* Chosen here, not by the user: mark it as the default GHASH (see
+     * WC_GCM_GHASH_DEFAULT below) so AES-GCM-SIV's C POLYVAL fallback is not
+     * taken to be an explicit table request. */
+    #if !defined(GCM_WORD32) && !defined(GCM_WORD64) && !defined(GCM_INT_MUL)
+        #define WC_GCM_GHASH_DEFAULT
+    #endif
     #define GCM_TABLE_4BIT
 #endif
 
@@ -6795,6 +6801,10 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #if defined(HAVE_AESGCM) && !defined(GCM_SMALL) && !defined(GCM_TABLE) && \
     !defined(GCM_TABLE_4BIT) && !defined(GCM_WORD32) && \
     !defined(GCM_WORD64) && !defined(GCM_INT_MUL)
+    /* The GHASH was not chosen explicitly: AES-GCM-SIV then picks its own
+     * POLYVAL multiply rather than following the GHASH (see aes.c). Recorded
+     * in options.h with the default GHASH by configure and CMake. */
+    #define WC_GCM_GHASH_DEFAULT
     #if !defined(WC_AES_GCM_GMULT_CACHE_RESIST) || \
         defined(WOLFSSL_PPC64_ASM) || defined(WOLFSSL_PPC32_ASM) || \
         defined(WOLFSSL_RISCV_ASM)

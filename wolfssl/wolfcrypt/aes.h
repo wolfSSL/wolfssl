@@ -1025,8 +1025,16 @@ int wc_AesSivDecrypt_ex(const byte* key, word32 keySz, const AesSivAssoc* assoc,
  *
  * The POLYVAL hash is constant-time wherever the CPU provides carry-less
  * multiply (x86 PCLMUL, Arm PMULL/VMULL) - the runtime default on such CPUs.
- * Software-only builds fall back to a key-dependent 4-bit table (a cache-timing
- * trade-off matching GCM_TABLE GHASH); GCM_SMALL avoids the table entirely. */
+ * Without carry-less multiply the software multiply follows an explicitly
+ * chosen GHASH (--enable-aesgcm=table/4bit: a key-dependent 4-bit table, a
+ * cache-timing trade-off matching that GHASH; small, word, word32: bit-serial;
+ * intmul: integer multiply). Otherwise it is the integer multiply on 64-bit
+ * CPUs and on ARMv7E-M/v8-M Mainline with DSP (e.g. Cortex-M4/M7/M33/M55), and
+ * on other 32-bit CPUs the 4-bit table unless cache resistance is on (the
+ * default, see --enable-harden), when it is the integer multiply or, where the
+ * multiply may be variable time, bit-serial. The Arm base/Thumb-2 assembly
+ * uses a table-free integer multiply. WC_POLYVAL_W64_* / WC_POLYVAL_W32_*
+ * choose the multiply directly (see aes.c). */
 WOLFSSL_API WARN_UNUSED_RESULT
 int wc_AesGcmSivEncrypt(const byte* key, word32 keySz, const byte* nonce,
                         word32 nonceSz, const byte* aad, word32 aadSz,
@@ -1342,6 +1350,52 @@ WOLFSSL_LOCAL void AES_XTS_decrypt_AARCH32(const byte* in, byte* out,
     word32 sz, const byte* i, byte* key, byte* key2, byte* tmp, int nr);
 #endif /* WOLFSSL_AES_XTS */
 #endif /* !__aarch64__ && !WOLFSSL_ARMASM_NO_HW_CRYPTO */
+#ifdef WOLFSSL_AESGCM_SIV
+/* AES-GCM-SIV POLYVAL multiply and CTR keystream from the generated assembly
+ * (see aes.c). POLYVAL: s = (s ^ ByteReverse(block)) * H over 'blocks' blocks
+ * of data with the key prepared by aes.c. CTR: full blocks with the RFC 8452
+ * 32-bit little-endian counter. */
+#if defined(__aarch64__)
+WOLFSSL_LOCAL void AES_GCMSIV_polyval_pmull(unsigned char* s,
+    const unsigned char* h, const unsigned char* data, word32 blocks)
+    XASM_LINK("AES_GCMSIV_polyval_pmull");
+WOLFSSL_LOCAL void AES_GCMSIV_polyval_neon(unsigned char* s,
+    const unsigned char* h, const unsigned char* data, word32 blocks)
+    XASM_LINK("AES_GCMSIV_polyval_neon");
+WOLFSSL_LOCAL void AES_GCMSIV_polyval_base(unsigned char* s,
+    const unsigned char* h, const unsigned char* data, word32 blocks)
+    XASM_LINK("AES_GCMSIV_polyval_base");
+WOLFSSL_LOCAL void AES_GCMSIV_ctr_aarch64(const unsigned char* in,
+    unsigned char* out, unsigned long length, const unsigned char* KS, int nr,
+    unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_aarch64");
+WOLFSSL_LOCAL void AES_GCMSIV_ctr_neon(const unsigned char* in,
+    unsigned char* out, unsigned long length, const unsigned char* KS, int nr,
+    unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_neon");
+WOLFSSL_LOCAL void AES_GCMSIV_ctr_base(const unsigned char* in,
+    unsigned char* out, unsigned long length, const unsigned char* KS, int nr,
+    unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_base");
+#elif defined(WOLFSSL_ARMASM_THUMB2)
+WOLFSSL_LOCAL void AES_GCMSIV_polyval_thumb2(unsigned char* s,
+    const unsigned char* h, const unsigned char* data, word32 blocks)
+    XASM_LINK("AES_GCMSIV_polyval_thumb2");
+WOLFSSL_LOCAL void AES_GCMSIV_ctr_thumb2(const unsigned char* in,
+    unsigned char* out, unsigned long length, const unsigned char* KS, int nr,
+    unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_thumb2");
+#else
+WOLFSSL_LOCAL void AES_GCMSIV_polyval_crypto(unsigned char* s,
+    const unsigned char* h, const unsigned char* data, word32 blocks)
+    XASM_LINK("AES_GCMSIV_polyval_crypto");
+WOLFSSL_LOCAL void AES_GCMSIV_polyval_base(unsigned char* s,
+    const unsigned char* h, const unsigned char* data, word32 blocks)
+    XASM_LINK("AES_GCMSIV_polyval_base");
+WOLFSSL_LOCAL void AES_GCMSIV_ctr_crypto(const unsigned char* in,
+    unsigned char* out, unsigned long length, const unsigned char* KS, int nr,
+    unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_crypto");
+WOLFSSL_LOCAL void AES_GCMSIV_ctr_base(const unsigned char* in,
+    unsigned char* out, unsigned long length, const unsigned char* KS, int nr,
+    unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_base");
+#endif
+#endif /* WOLFSSL_AESGCM_SIV */
 #endif /* WOLFSSL_ARMASM */
 
 #if defined(WOLFSSL_RISCV_ASM)

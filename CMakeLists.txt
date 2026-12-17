@@ -5192,6 +5192,19 @@ int main(void) { return 0; }" WOLFSSL_GCM_DEFAULT_${_wolfssl_ghash})
                 break()
             endif()
         endforeach()
+        # settings.h marks a GHASH it chose itself (WC_GCM_GHASH_DEFAULT);
+        # AES-GCM-SIV then picks its own POLYVAL multiply. Record the mark
+        # with the default GHASH: in options.h that is defined like an
+        # explicit one.
+        if(_wolfssl_gcm_ghash)
+            unset(WOLFSSL_GCM_GHASH_DEFAULT_MARK CACHE)
+            check_c_source_compiles("
+#include <wolfssl/wolfcrypt/settings.h>
+#ifndef WC_GCM_GHASH_DEFAULT
+#error GHASH not chosen by settings.h
+#endif
+int main(void) { return 0; }" WOLFSSL_GCM_GHASH_DEFAULT_MARK)
+        endif()
         if(_wolfssl_gcm_ghash)
             message(STATUS "Default AES-GCM GHASH: ${_wolfssl_gcm_ghash}")
         else()
@@ -5227,6 +5240,9 @@ int main(void) { return 0; }" WOLFSSL_GCM_VARIANT_${_wolfssl_im})
     foreach(_wolfssl_def ${_wolfssl_gcm_ghash} ${_wolfssl_gcm_im})
         list(APPEND WOLFSSL_DEFINITIONS "-D${_wolfssl_def}")
     endforeach()
+    if(_wolfssl_gcm_ghash AND WOLFSSL_GCM_GHASH_DEFAULT_MARK)
+        list(APPEND WOLFSSL_DEFINITIONS "-DWC_GCM_GHASH_DEFAULT")
+    endif()
 endif()
 
 # All options are declared by this point; report any force_option() that no
