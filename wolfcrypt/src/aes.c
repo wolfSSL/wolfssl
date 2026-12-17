@@ -52,6 +52,19 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
  * WOLFSSL_AES_CTS:         Enable AES-CTS (ciphertext stealing)  default: off
  * WOLFSSL_AES_SIV:         Enable AES-SIV (synthetic IV) mode    default: off
  * WOLFSSL_AESGCM_SIV:      Enable AES-GCM-SIV (RFC 8452) mode    default: off
+ * WC_POLYVAL_W64_TABLE, WC_POLYVAL_W64_INT_MUL, WC_POLYVAL_W64_BIT,
+ * WC_POLYVAL_W32_TABLE, WC_POLYVAL_W32_INT_MUL, WC_POLYVAL_W32_MASKED,
+ * WC_POLYVAL_W32_BIT:      AES-GCM-SIV software POLYVAL multiply default: see
+ *                           (define at most one): word64 4-bit     aes.c
+ *                           table, integer multiply or bit-serial;
+ *                           word32 4-bit table, integer multiply,
+ *                           masked table scan or bit-serial.
+ *                           Default: follows an explicitly chosen
+ *                           GHASH; else integer multiply on 64-bit
+ *                           CPUs and ARMv7E-M/v8-M Mainline with
+ *                           DSP (e.g. Cortex-M4/M33); else table,
+ *                           or (cache resistant) the GHASH
+ *                           GCM_INT_MUL multiply
  * WOLFSSL_AES_EAX:         Enable AES-EAX AEAD mode              default: off
  * WOLFSSL_CMAC:            Enable AES-CMAC (RFC 4493)            default: off
  * HAVE_AESCCM:             Enable AES-CCM mode                   default: off
@@ -9173,6 +9186,486 @@ static WC_INLINE void IncrementGcmCounter(byte* inOutCtr)
            " (WOLFSSL_ARMASM selects GCM_TABLE_4BIT)"
 #endif
 
+/* The GCM_INT_MUL multiply width chosen in aes.h also limits POLYVAL's
+ * multiplies on the secret key: GCM_IM_32 (or GCM_INT_MUL_32_ONLY) allows
+ * 32x32->32 multiplies only, GCM_IM_32W no 64x64 multiplies. */
+#if defined(GCM_INT_MUL_32_ONLY) || defined(GCM_IM_32)
+    #define WC_POLYVAL_MUL_32_ONLY
+#endif
+#if defined(WC_POLYVAL_MUL_32_ONLY) || defined(GCM_IM_32W)
+    #define WC_POLYVAL_NO_MUL_64
+#endif
+
+/* ARMv7E-M (e.g. Cortex-M4/M7; the compiler can't tell them apart) and
+ * ARMv8-M/v8.1-M Mainline with DSP (e.g. Cortex-M33/M35P/M55/M85): UMULL is
+ * single cycle and constant time, and the POLYVAL integer multiply is as fast
+ * as the 4-bit table (estimated on Cortex-M4/M33/M55; Cortex-M7 within 1%).
+ * Not without DSP (WC_GCM_IM_32_ONLY_CPU), or when wide multiplies are not to
+ * be used (WC_POLYVAL_MUL_32_ONLY): 32x32->32 multiplies only there, slower
+ * than the table. */
+#if (defined(__ARM_ARCH_7EM__) || defined(__TARGET_ARCH_7E_M) || \
+     defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__)) && \
+    !defined(WC_GCM_IM_32_ONLY_CPU) && !defined(WC_POLYVAL_MUL_32_ONLY)
+    #define WC_POLYVAL_W32_INT_MUL_CPU
+#endif
+
+/* 64-bit CPUs whose 64x64 multiply is constant time (as for GCM_IM_64; not
+ * with WC_POLYVAL_NO_MUL_64): the POLYVAL integer multiply is the fastest
+ * software multiply there. */
+#if defined(WORD64_AVAILABLE) && defined(WC_64BIT_CPU) && \
+    !defined(WC_GCM_MUL_VAR_TIME) && !defined(WC_POLYVAL_NO_MUL_64) && \
+    !defined(WOLFSSL_CORTEX_A55) && !defined(WOLFSSL_CORTEX_A53)
+    #define WC_POLYVAL_W64_INT_MUL_CPU
+#endif
+
+#if defined(WC_POLYVAL_W64_TABLE) || defined(WC_POLYVAL_W64_INT_MUL) || \
+    defined(WC_POLYVAL_W64_BIT) || defined(WC_POLYVAL_W32_TABLE) || \
+    defined(WC_POLYVAL_W32_INT_MUL) || defined(WC_POLYVAL_W32_MASKED) || \
+    defined(WC_POLYVAL_W32_BIT)
+    #define WC_POLYVAL_CHOSEN
+#endif
+
+/* AES-GCM-SIV software POLYVAL multiply. Not chosen here for GCM_SMALL, or
+ * when the compiled GCM_INT_MUL GHASH was chosen explicitly or no POLYVAL
+ * integer multiply suits the CPU: those POLYVALs reuse the GHASH multiply.
+ * Define one of these to choose; otherwise:
+ *  - a GHASH chosen explicitly (configure --enable-aesgcm=..., CMake
+ *    WOLFSSL_AESGCM=..., or a GCM_* define - not WC_GCM_GHASH_DEFAULT) picks
+ *    the POLYVAL of the same kind: GCM_TABLE/GCM_TABLE_4BIT the 4-bit table
+ *    (word64 when a 64-bit type is available), GCM_WORD64 and GCM_WORD32
+ *    bit-serial;
+ *  - else 64-bit CPUs whose 64-bit multiply is constant time
+ *    (WC_POLYVAL_W64_INT_MUL_CPU) use the integer multiply, the fastest
+ *    there;
+ *  - else ARMv7E-M and ARMv8-M Mainline with DSP (WC_POLYVAL_W32_INT_MUL_CPU)
+ *    use the 32-bit integer multiply, cache-attack resistant at the speed
+ *    of the table;
+ *  - else (other 32-bit CPUs) the 4-bit table, unless the GHASH is to be
+ *    cache-attack resistant (WC_AES_GCM_GMULT_CACHE_RESIST): then the
+ *    GCM_INT_MUL GHASH multiply when that is compiled (the default), else
+ *    the integer multiply, or bit-serial where the CPU multiply may be
+ *    variable time (WC_GCM_MUL_VAR_TIME).
+ * word64 (needs a 64-bit type):
+ *  - WC_POLYVAL_W64_TABLE:   Shoup 4-bit table (256 bytes per key). Table
+ *                            index derived from the running sum: not
+ *                            cache-attack resistant.
+ *  - WC_POLYVAL_W64_INT_MUL: carry-less multiply from 64x64 integer
+ *                            multiplies, shared with the GCM_INT_MUL GHASH
+ *                            (GcmIntMul64). Constant time if the multiply is.
+ *  - WC_POLYVAL_W64_BIT:     bit-serial masked shift-and-add. Constant time,
+ *                            no multiplies or table.
+ * word32:
+ *  - WC_POLYVAL_W32_TABLE:   Shoup 4-bit table. Not cache-attack resistant.
+ *  - WC_POLYVAL_W32_INT_MUL: carry-less multiply from 32-bit integer
+ *                            multiplies, shared with the GCM_INT_MUL GHASH
+ *                            (GcmIntMul32x4). Constant time if the multiply
+ *                            is.
+ *  - WC_POLYVAL_W32_MASKED:  the 4-bit table, every entry read and the one
+ *                            needed kept by mask; reduction computed.
+ *                            Constant time, no multiplies.
+ *  - WC_POLYVAL_W32_BIT:     bit-serial masked shift-and-add. Constant time,
+ *                            no multiplies or table. */
+#if defined(WOLFSSL_AESGCM_SIV) && !defined(GCM_SMALL) && \
+    (!defined(GCM_INT_MUL) || defined(FREESCALE_LTC_AES_GCM) || \
+     defined(WC_POLYVAL_CHOSEN) || \
+     (defined(WC_GCM_GHASH_DEFAULT) && \
+      (defined(WC_POLYVAL_W64_INT_MUL_CPU) || \
+       defined(WC_POLYVAL_W32_INT_MUL_CPU))))
+    #if (defined(WC_POLYVAL_W64_TABLE) + defined(WC_POLYVAL_W64_INT_MUL) + \
+         defined(WC_POLYVAL_W64_BIT) + defined(WC_POLYVAL_W32_TABLE) + \
+         defined(WC_POLYVAL_W32_INT_MUL) + defined(WC_POLYVAL_W32_MASKED) + \
+         defined(WC_POLYVAL_W32_BIT)) > 1
+        #error "Define at most one WC_POLYVAL_W64_* or WC_POLYVAL_W32_*"
+    #elif (defined(WC_POLYVAL_W64_TABLE) || \
+           defined(WC_POLYVAL_W64_INT_MUL) || \
+           defined(WC_POLYVAL_W64_BIT)) && !defined(WORD64_AVAILABLE)
+        #error "WC_POLYVAL_W64_* needs a 64-bit type (WORD64_AVAILABLE)"
+    #elif !defined(WC_POLYVAL_W64_TABLE) && \
+          !defined(WC_POLYVAL_W64_INT_MUL) && \
+          !defined(WC_POLYVAL_W64_BIT) && !defined(WC_POLYVAL_W32_TABLE) && \
+          !defined(WC_POLYVAL_W32_INT_MUL) && \
+          !defined(WC_POLYVAL_W32_MASKED) && !defined(WC_POLYVAL_W32_BIT)
+        /* GCM_WORD32/GCM_WORD64 first: WOLFSSL_ARMASM adds GCM_TABLE_4BIT
+         * (for its asm GHASH) to an explicit word choice. */
+        #if !defined(WC_GCM_GHASH_DEFAULT) && defined(GCM_WORD64) && \
+            defined(WORD64_AVAILABLE) && !defined(GCM_WORD32)
+            #define WC_POLYVAL_W64_BIT
+        #elif !defined(WC_GCM_GHASH_DEFAULT) && \
+              (defined(GCM_WORD32) || defined(GCM_WORD64))
+            #define WC_POLYVAL_W32_BIT
+        #elif !defined(WC_GCM_GHASH_DEFAULT) && \
+              (defined(GCM_TABLE) || defined(GCM_TABLE_4BIT))
+            #ifdef WORD64_AVAILABLE
+                #define WC_POLYVAL_W64_TABLE
+            #else
+                #define WC_POLYVAL_W32_TABLE
+            #endif
+        #elif defined(WC_POLYVAL_W64_INT_MUL_CPU)
+            #define WC_POLYVAL_W64_INT_MUL
+        #elif defined(WC_POLYVAL_W32_INT_MUL_CPU) && \
+              !defined(WC_GCM_MUL_VAR_TIME)
+            #define WC_POLYVAL_W32_INT_MUL
+        #elif !defined(WC_AES_GCM_GMULT_CACHE_RESIST)
+            #define WC_POLYVAL_W32_TABLE
+        #elif defined(WC_GCM_MUL_VAR_TIME)
+            #define WC_POLYVAL_W32_BIT
+        #else
+            #define WC_POLYVAL_W32_INT_MUL
+        #endif
+    #endif
+    #if defined(WC_POLYVAL_W64_TABLE) || defined(WC_POLYVAL_W64_INT_MUL) || \
+        defined(WC_POLYVAL_W64_BIT)
+        #define WC_POLYVAL_W64
+    #else
+        #define WC_POLYVAL_W32
+    #endif
+#endif
+
+/* Shared 64-bit carry-less multiply: the GCM_INT_MUL GHASH on 64-bit CPUs
+ * (GCM_IM_64) and the word64 AES-GCM-SIV POLYVAL (WC_POLYVAL_W64_INT_MUL).
+ *
+ * A carry-less multiply is done with ordinary multiplies on the operands split
+ * into four interleaved bit-sets (every fourth bit): no result bit gets enough
+ * terms for a carry to reach the next bit of the same set. No tables, and no
+ * branches or memory addresses that depend on the operands, so it is
+ * cache-attack resistant provided the CPU's 64-bit multiply is constant time.
+ */
+#if (defined(GCM_INT_MUL) && defined(GCM_IM_64) && \
+     !defined(FREESCALE_LTC_AES_GCM)) || \
+    (defined(WC_POLYVAL_W64) && defined(WC_POLYVAL_W64_INT_MUL))
+#define GCM_IM_B0   W64LIT(0x1111111111111111)
+#define GCM_IM_B1   W64LIT(0x2222222222222222)
+#define GCM_IM_B2   W64LIT(0x4444444444444444)
+#define GCM_IM_B3   W64LIT(0x8888888888888888)
+
+/* Low 64 bits of the carry-less product of x and y (at most 16 terms per
+ * bit). */
+static WC_INLINE word64 GcmIntMulLo(word64 x, word64 y)
+{
+    word64 x0 = x & GCM_IM_B0;
+    word64 x1 = x & GCM_IM_B1;
+    word64 x2 = x & GCM_IM_B2;
+    word64 x3 = x & GCM_IM_B3;
+    word64 y0 = y & GCM_IM_B0;
+    word64 y1 = y & GCM_IM_B1;
+    word64 y2 = y & GCM_IM_B2;
+    word64 y3 = y & GCM_IM_B3;
+    word64 z0 = (x0 * y0) ^ (x1 * y3) ^ (x2 * y2) ^ (x3 * y1);
+    word64 z1 = (x0 * y1) ^ (x1 * y0) ^ (x2 * y3) ^ (x3 * y2);
+    word64 z2 = (x0 * y2) ^ (x1 * y1) ^ (x2 * y0) ^ (x3 * y3);
+    word64 z3 = (x0 * y3) ^ (x1 * y2) ^ (x2 * y1) ^ (x3 * y0);
+
+    return (z0 & GCM_IM_B0) | (z1 & GCM_IM_B1) | (z2 & GCM_IM_B2) |
+           (z3 & GCM_IM_B3);
+}
+
+/* Reverse the order of the bits in a 64-bit word. */
+static WC_INLINE word64 GcmBitRev(word64 x)
+{
+    x = ((x & W64LIT(0x5555555555555555)) << 1) |
+        ((x >> 1) & W64LIT(0x5555555555555555));
+    x = ((x & W64LIT(0x3333333333333333)) << 2) |
+        ((x >> 2) & W64LIT(0x3333333333333333));
+    x = ((x & W64LIT(0x0f0f0f0f0f0f0f0f)) << 4) |
+        ((x >> 4) & W64LIT(0x0f0f0f0f0f0f0f0f));
+    return ByteReverseWord64(x);
+}
+
+/* (x[0]:x[1]) = (a1:a0) * H in GF(2^128), GCM's reflected bit order (the
+ * most-significant bit of a1 is the x^0 coefficient).
+ *
+ * @param [out] x   Product: x[0] the high word, x[1] the low word.
+ * @param [in]  a1  High word of the multiplicand.
+ * @param [in]  a0  Low word of the multiplicand.
+ * @param [in]  w   H as { H.hi, H.lo, rev(H.hi), rev(H.lo) }, where rev() is
+ *                  GcmBitRev().
+ */
+static WC_INLINE void GcmIntMul64(word64* x, word64 a1, word64 a0,
+    const word64* w)
+{
+    word64 a2 = a0 ^ a1;
+    word64 b1 = w[0];
+    word64 b0 = w[1];
+    word64 b2 = b0 ^ b1;
+    word64 b1r = w[2];
+    word64 b0r = w[3];
+    word64 b2r = b0r ^ b1r;
+    word64 z0, z1, z2, z0h, z1h, z2h;
+    word64 v0, v1, v2, v3;
+
+    /* Karatsuba: low and high 64 bits of a0*b0, a1*b1, (a0^a1)*(b0^b1). */
+    z0  = GcmIntMulLo(a0, b0);
+    z1  = GcmIntMulLo(a1, b1);
+    z2  = GcmIntMulLo(a2, b2);
+    z0h = GcmBitRev(GcmIntMulLo(GcmBitRev(a0), b0r)) >> 1;
+    z1h = GcmBitRev(GcmIntMulLo(GcmBitRev(a1), b1r)) >> 1;
+    z2h = GcmBitRev(GcmIntMulLo(GcmBitRev(a2), b2r)) >> 1;
+    z2  ^= z0 ^ z1;
+    z2h ^= z0h ^ z1h;
+
+    /* 256-bit product v3:v2:v1:v0. */
+    v0 = z0;
+    v1 = z0h ^ z2;
+    v2 = z1 ^ z2h;
+    v3 = z1h;
+
+    /* Reflected bit order: shift the 255-bit product left by one. */
+    v3 = (v3 << 1) | (v2 >> 63);
+    v2 = (v2 << 1) | (v1 >> 63);
+    v1 = (v1 << 1) | (v0 >> 63);
+    v0 <<= 1;
+
+    /* Reduce: fold v0 then v1 using x^128 = x^7 + x^2 + x + 1. */
+    v2 ^= v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7);
+    v1 ^= (v0 << 63) ^ (v0 << 62) ^ (v0 << 57);
+    v3 ^= v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7);
+    v2 ^= (v1 << 63) ^ (v1 << 62) ^ (v1 << 57);
+
+    x[0] = v3;
+    x[1] = v2;
+}
+#undef GCM_IM_B0
+#undef GCM_IM_B1
+#undef GCM_IM_B2
+#undef GCM_IM_B3
+#endif /* (GCM_INT_MUL && GCM_IM_64) || WC_POLYVAL_W64_INT_MUL */
+
+/* Shared 32-bit carry-less multiply: the GCM_INT_MUL GHASH on 32-bit CPUs
+ * (GCM_IM_32W, GCM_IM_32) and the word32 AES-GCM-SIV POLYVAL
+ * (WC_POLYVAL_W32_INT_MUL). Two levels of Karatsuba give nine 32x32 products.
+ *  - WC_GCM_IM32_WIDE: 32x32->64 multiplies (e.g. UMULL), as GCM_IM_32W.
+ *  - otherwise: 32x32->32 multiplies only, the high halves from bit-reversed
+ *    operands, as GCM_IM_32.
+ * Cache-attack resistant provided the CPU's multiply is constant time. */
+#if defined(GCM_INT_MUL) && !defined(GCM_IM_64) && \
+    !defined(FREESCALE_LTC_AES_GCM)
+    #define WC_GCM_IM32
+    #ifdef GCM_IM_32W
+        #define WC_GCM_IM32_WIDE
+    #endif
+#elif defined(WC_POLYVAL_W32) && defined(WC_POLYVAL_W32_INT_MUL)
+    #define WC_GCM_IM32
+    /* Same choice as aes.h makes between GCM_IM_32W and GCM_IM_32. */
+    #if defined(WORD64_AVAILABLE) && !defined(WC_16BIT_CPU) && \
+        !defined(WC_GCM_IM_32_ONLY_CPU) && !defined(WC_POLYVAL_MUL_32_ONLY)
+        #define WC_GCM_IM32_WIDE
+    #endif
+#endif
+
+#ifdef WC_GCM_IM32
+#define GCM_IM_B0   0x11111111U
+#define GCM_IM_B1   0x22222222U
+#define GCM_IM_B2   0x44444444U
+#define GCM_IM_B3   0x88888888U
+
+#ifdef WC_GCM_IM32_WIDE
+/* Full 64-bit carry-less product of x and y (at most 8 terms per bit).
+ * Requires a constant-time 32x32->64 multiply. */
+static WC_INLINE word64 GcmIntMul32(word32 x, word32 y)
+{
+    word32 x0 = x & GCM_IM_B0;
+    word32 x1 = x & GCM_IM_B1;
+    word32 x2 = x & GCM_IM_B2;
+    word32 x3 = x & GCM_IM_B3;
+    word32 y0 = y & GCM_IM_B0;
+    word32 y1 = y & GCM_IM_B1;
+    word32 y2 = y & GCM_IM_B2;
+    word32 y3 = y & GCM_IM_B3;
+    word64 z0 = ((word64)x0 * y0) ^ ((word64)x1 * y3) ^
+                ((word64)x2 * y2) ^ ((word64)x3 * y1);
+    word64 z1 = ((word64)x0 * y1) ^ ((word64)x1 * y0) ^
+                ((word64)x2 * y3) ^ ((word64)x3 * y2);
+    word64 z2 = ((word64)x0 * y2) ^ ((word64)x1 * y1) ^
+                ((word64)x2 * y0) ^ ((word64)x3 * y3);
+    word64 z3 = ((word64)x0 * y3) ^ ((word64)x1 * y2) ^
+                ((word64)x2 * y1) ^ ((word64)x3 * y0);
+
+    return (z0 & W64LIT(0x1111111111111111)) |
+           (z1 & W64LIT(0x2222222222222222)) |
+           (z2 & W64LIT(0x4444444444444444)) |
+           (z3 & W64LIT(0x8888888888888888));
+}
+#else
+/* Low 32 bits of the carry-less product of x and y (at most 8 terms per bit).
+ * Uses only 32x32->32 multiplies. */
+static WC_INLINE word32 GcmIntMulLo32(word32 x, word32 y)
+{
+    word32 x0 = x & GCM_IM_B0;
+    word32 x1 = x & GCM_IM_B1;
+    word32 x2 = x & GCM_IM_B2;
+    word32 x3 = x & GCM_IM_B3;
+    word32 y0 = y & GCM_IM_B0;
+    word32 y1 = y & GCM_IM_B1;
+    word32 y2 = y & GCM_IM_B2;
+    word32 y3 = y & GCM_IM_B3;
+    word32 z0 = (x0 * y0) ^ (x1 * y3) ^ (x2 * y2) ^ (x3 * y1);
+    word32 z1 = (x0 * y1) ^ (x1 * y0) ^ (x2 * y3) ^ (x3 * y2);
+    word32 z2 = (x0 * y2) ^ (x1 * y1) ^ (x2 * y0) ^ (x3 * y3);
+    word32 z3 = (x0 * y3) ^ (x1 * y2) ^ (x2 * y1) ^ (x3 * y0);
+
+    return (word32)((z0 & GCM_IM_B0) | (z1 & GCM_IM_B1) | (z2 & GCM_IM_B2) |
+                    (z3 & GCM_IM_B3));
+}
+
+/* Reverse the order of the bits in a 32-bit word. */
+static WC_INLINE word32 GcmBitRev32(word32 x)
+{
+    x = ((x & 0x55555555U) << 1) | ((x >> 1) & 0x55555555U);
+    x = ((x & 0x33333333U) << 2) | ((x >> 2) & 0x33333333U);
+    x = ((x & 0x0f0f0f0fU) << 4) | ((x >> 4) & 0x0f0f0f0fU);
+    return ByteReverseWord32(x);
+}
+#endif /* WC_GCM_IM32_WIDE */
+
+/* Nine Karatsuba operands from four words, least significant word first:
+ *   0..3: w0 w1 w2 w3, 4: w0^w1, 5: w2^w3, 6: w0^w2, 7: w1^w3, 8: 6^7 */
+#define GCM_IM_KARATSUBA_OPS(o, w)                                  \
+    do {                                                            \
+        (o)[0] = (w)[0]; (o)[1] = (w)[1];                           \
+        (o)[2] = (w)[2]; (o)[3] = (w)[3];                           \
+        (o)[4] = (w)[0] ^ (w)[1];                                   \
+        (o)[5] = (w)[2] ^ (w)[3];                                   \
+        (o)[6] = (w)[0] ^ (w)[2];                                   \
+        (o)[7] = (w)[1] ^ (w)[3];                                   \
+        (o)[8] = (o)[6] ^ (o)[7];                                   \
+    } while (0)
+
+/* Combine products l, h and middle m (each two words in c) into a 128-bit
+ * product o of a 64x64 multiply. */
+#define GCM_IM_K64(o, c, l, h, m)                                   \
+    do {                                                            \
+        word32 m0_ = (c)[2*(m)]   ^ (c)[2*(l)]   ^ (c)[2*(h)];      \
+        word32 m1_ = (c)[2*(m)+1] ^ (c)[2*(l)+1] ^ (c)[2*(h)+1];    \
+        (o)[0] = (c)[2*(l)];                                        \
+        (o)[1] = (c)[2*(l)+1] ^ m0_;                                \
+        (o)[2] = (c)[2*(h)]   ^ m1_;                                \
+        (o)[3] = (c)[2*(h)+1];                                      \
+    } while (0)
+
+/* Words of H prepared by GcmIm32PrepKey(). */
+#ifdef WC_GCM_IM32_WIDE
+    #define GCM_IM32_KEY_WORDS  9
+#else
+    #define GCM_IM32_KEY_WORDS  18
+#endif
+
+/* GcmIntMul32x4() scratch. Its contents (partial products of the data with H)
+ * reveal H, so the caller clears it once its hash operation is done. */
+typedef struct GcmIm32Scratch {
+    word32 w[4];
+    word32 a[9];
+    word32 c[18];
+    word32 p0[4];
+    word32 p1[4];
+    word32 p2[4];
+    word32 v[8];
+#ifndef WC_GCM_IM32_WIDE
+    word32 ar[9];
+#endif
+} GcmIm32Scratch;
+
+/* Prepare H for GcmIntMul32x4(): b[0..8] = Karatsuba operands of H and, for
+ * 32x32->32 multiplies, b[9..17] = those of the bit-reversed H words.
+ *
+ * @param [out]     b  GCM_IM32_KEY_WORDS words of prepared H.
+ * @param [in, out] w  H as four words, least significant first. Overwritten.
+ */
+static WC_INLINE void GcmIm32PrepKey(word32* b, word32* w)
+{
+    GCM_IM_KARATSUBA_OPS(b, w);
+#ifndef WC_GCM_IM32_WIDE
+    {
+        int i;
+        for (i = 0; i < 4; i++) {
+            w[i] = GcmBitRev32(w[i]);
+        }
+    }
+    GCM_IM_KARATSUBA_OPS(b + 9, w);
+#endif
+}
+
+/* x = s->w * H in GF(2^128), GCM's reflected bit order.
+ *
+ * @param [out]     x  Product as four words, most significant first.
+ * @param [in]      b  H as prepared by GcmIm32PrepKey().
+ * @param [in, out] s  Scratch; s->w is the multiplicand as four words, least
+ *                     significant first.
+ */
+static WC_INLINE void GcmIntMul32x4(word32* x, const word32* b,
+    GcmIm32Scratch* WC_RESTRICT s)
+{
+    word32* w = s->w;
+    word32* a = s->a;
+    word32* c = s->c;
+    word32* p0 = s->p0;
+    word32* p1 = s->p1;
+    word32* p2 = s->p2;
+    word32* v = s->v;
+    int i;
+#ifndef WC_GCM_IM32_WIDE
+    const word32* br = b + 9;
+    word32* ar = s->ar;
+#endif
+
+    GCM_IM_KARATSUBA_OPS(a, w);
+#ifndef WC_GCM_IM32_WIDE
+    for (i = 0; i < 4; i++) {
+        w[i] = GcmBitRev32(a[i]);
+    }
+    GCM_IM_KARATSUBA_OPS(ar, w);
+#endif
+
+    /* c[2i] = low, c[2i+1] = high word of the 64-bit product of pair i. */
+    for (i = 0; i < 9; i++) {
+    #ifdef WC_GCM_IM32_WIDE
+        word64 p = GcmIntMul32(a[i], b[i]);
+        c[2 * i]     = (word32)p;
+        c[2 * i + 1] = (word32)(p >> 32);
+    #else
+        c[2 * i]     = GcmIntMulLo32(a[i], b[i]);
+        c[2 * i + 1] = GcmBitRev32(GcmIntMulLo32(ar[i], br[i])) >> 1;
+    #endif
+    }
+
+    /* 64x64 products: (w1:w0)(..), (w3:w2)(..), middle (w1^w3:w0^w2)(..). */
+    GCM_IM_K64(p0, c, 0, 1, 4);
+    GCM_IM_K64(p1, c, 2, 3, 5);
+    GCM_IM_K64(p2, c, 6, 7, 8);
+    /* 128x128 Karatsuba: middle term at word 2. */
+    for (i = 0; i < 4; i++) {
+        p2[i] ^= p0[i] ^ p1[i];
+    }
+    v[0] = p0[0];
+    v[1] = p0[1];
+    v[2] = p0[2] ^ p2[0];
+    v[3] = p0[3] ^ p2[1];
+    v[4] = p1[0] ^ p2[2];
+    v[5] = p1[1] ^ p2[3];
+    v[6] = p1[2];
+    v[7] = p1[3];
+
+    /* Reflected bit order: shift the 255-bit product left by one. */
+    for (i = 7; i > 0; i--) {
+        v[i] = (v[i] << 1) | (v[i - 1] >> 31);
+    }
+    v[0] <<= 1;
+
+    /* Reduce: fold words 0..3 (highest degrees) using
+     * x^128 = x^7 + x^2 + x + 1. */
+    for (i = 0; i < 4; i++) {
+        word32 t = v[i];
+        v[i + 4] ^= t ^ (t >> 1) ^ (t >> 2) ^ (t >> 7);
+        v[i + 3] ^= (t << 31) ^ (t << 30) ^ (t << 25);
+    }
+
+    for (i = 0; i < 4; i++) {
+        x[i] = v[7 - i];
+    }
+}
+#undef GCM_IM_KARATSUBA_OPS
+#undef GCM_IM_K64
+#endif /* WC_GCM_IM32 */
+
 #if defined(GCM_SMALL) || defined(GCM_TABLE) || defined(GCM_TABLE_4BIT) || \
     defined(GCM_INT_MUL)
 
@@ -10954,22 +11447,13 @@ void GHASH(Gcm* gcm, const byte* a, word32 aSz, const byte* c,
  * operation, reused for every block and cleared once when that operation
  * returns, as GcmScratch is for the other C GHASHes. The 64-bit variant keeps
  * its temporaries in scalars and does not use it. */
-typedef struct GcmImScratch {
 #ifdef GCM_IM_64
+typedef struct GcmImScratch {
     byte unused;
-#else
-    word32 w[4];
-    word32 a[9];
-    word32 c[18];
-    word32 p0[4];
-    word32 p1[4];
-    word32 p2[4];
-    word32 v[8];
-#ifdef GCM_IM_32
-    word32 ar[9];
-#endif
-#endif
 } GcmImScratch;
+#else
+typedef GcmIm32Scratch GcmImScratch;
+#endif
 
 #ifdef GCM_IM_64
 typedef word64 GcmImWord;
@@ -11054,43 +11538,8 @@ static WC_INLINE void GcmImStoreBlock(byte* p, const GcmImWord* x)
 }
 
 #ifdef GCM_IM_64
-#define GCM_IM_B0   W64LIT(0x1111111111111111)
-#define GCM_IM_B1   W64LIT(0x2222222222222222)
-#define GCM_IM_B2   W64LIT(0x4444444444444444)
-#define GCM_IM_B3   W64LIT(0x8888888888888888)
-
-/* Low 64 bits of the carry-less product of x and y (at most 16 terms per
- * bit). */
-static WC_INLINE word64 GcmIntMulLo(word64 x, word64 y)
-{
-    word64 x0 = x & GCM_IM_B0;
-    word64 x1 = x & GCM_IM_B1;
-    word64 x2 = x & GCM_IM_B2;
-    word64 x3 = x & GCM_IM_B3;
-    word64 y0 = y & GCM_IM_B0;
-    word64 y1 = y & GCM_IM_B1;
-    word64 y2 = y & GCM_IM_B2;
-    word64 y3 = y & GCM_IM_B3;
-    word64 z0 = (x0 * y0) ^ (x1 * y3) ^ (x2 * y2) ^ (x3 * y1);
-    word64 z1 = (x0 * y1) ^ (x1 * y0) ^ (x2 * y3) ^ (x3 * y2);
-    word64 z2 = (x0 * y2) ^ (x1 * y1) ^ (x2 * y0) ^ (x3 * y3);
-    word64 z3 = (x0 * y3) ^ (x1 * y2) ^ (x2 * y1) ^ (x3 * y0);
-
-    return (z0 & GCM_IM_B0) | (z1 & GCM_IM_B1) | (z2 & GCM_IM_B2) |
-           (z3 & GCM_IM_B3);
-}
-
-/* Reverse the order of the bits in a 64-bit word. */
-static WC_INLINE word64 GcmBitRev(word64 x)
-{
-    x = ((x & W64LIT(0x5555555555555555)) << 1) |
-        ((x >> 1) & W64LIT(0x5555555555555555));
-    x = ((x & W64LIT(0x3333333333333333)) << 2) |
-        ((x >> 2) & W64LIT(0x3333333333333333));
-    x = ((x & W64LIT(0x0f0f0f0f0f0f0f0f)) << 4) |
-        ((x >> 4) & W64LIT(0x0f0f0f0f0f0f0f0f));
-    return ByteReverseWord64(x);
-}
+/* GcmIntMulLo(), GcmBitRev() and GcmIntMul64() are defined above, shared
+ * with the AES-GCM-SIV POLYVAL multiply. */
 
 /* Prepare H for GMULT: ws->w64 = { H.hi, H.lo, rev(H.hi), rev(H.lo) }.
  * Called by GenerateM0() to fill gcm->M0, and for the GCM-SIV POLYVAL key. */
@@ -11113,147 +11562,18 @@ static WC_INLINE void GcmIntMulSetKey(GcmIntMulKey* WC_RESTRICT ws,
 static void GMULT(GcmImWord* x, const byte* d,
     const GcmIntMulKey* WC_RESTRICT ws, GcmImScratch* WC_RESTRICT s)
 {
-    word64 a1 = x[0] ^ GcmImLoad(d);
-    word64 a0 = x[1] ^ GcmImLoad(d + 8);
-    word64 a2 = a0 ^ a1;
-    word64 b1 = ws->w64[0];
-    word64 b0 = ws->w64[1];
-    word64 b2 = b0 ^ b1;
-    word64 b1r = ws->w64[2];
-    word64 b0r = ws->w64[3];
-    word64 b2r = b0r ^ b1r;
-    word64 z0, z1, z2, z0h, z1h, z2h;
-    word64 v0, v1, v2, v3;
-
     (void)s;
-
-    /* Karatsuba: low and high 64 bits of a0*b0, a1*b1, (a0^a1)*(b0^b1). */
-    z0  = GcmIntMulLo(a0, b0);
-    z1  = GcmIntMulLo(a1, b1);
-    z2  = GcmIntMulLo(a2, b2);
-    z0h = GcmBitRev(GcmIntMulLo(GcmBitRev(a0), b0r)) >> 1;
-    z1h = GcmBitRev(GcmIntMulLo(GcmBitRev(a1), b1r)) >> 1;
-    z2h = GcmBitRev(GcmIntMulLo(GcmBitRev(a2), b2r)) >> 1;
-    z2  ^= z0 ^ z1;
-    z2h ^= z0h ^ z1h;
-
-    /* 256-bit product v3:v2:v1:v0. */
-    v0 = z0;
-    v1 = z0h ^ z2;
-    v2 = z1 ^ z2h;
-    v3 = z1h;
-
-    /* Reflected bit order: shift the 255-bit product left by one. */
-    v3 = (v3 << 1) | (v2 >> 63);
-    v2 = (v2 << 1) | (v1 >> 63);
-    v1 = (v1 << 1) | (v0 >> 63);
-    v0 <<= 1;
-
-    /* Reduce: fold v0 then v1 using x^128 = x^7 + x^2 + x + 1. */
-    v2 ^= v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7);
-    v1 ^= (v0 << 63) ^ (v0 << 62) ^ (v0 << 57);
-    v3 ^= v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7);
-    v2 ^= (v1 << 63) ^ (v1 << 62) ^ (v1 << 57);
-
-    x[0] = v3;
-    x[1] = v2;
+    GcmIntMul64(x, x[0] ^ GcmImLoad(d), x[1] ^ GcmImLoad(d + 8), ws->w64);
 }
 
 #else /* GCM_IM_32W || GCM_IM_32 */
-
-#define GCM_IM_B0   0x11111111U
-#define GCM_IM_B1   0x22222222U
-#define GCM_IM_B2   0x44444444U
-#define GCM_IM_B3   0x88888888U
-
-#ifdef GCM_IM_32W
-/* Full 64-bit carry-less product of x and y (at most 8 terms per bit).
- * Requires a constant-time 32x32->64 multiply. */
-static WC_INLINE word64 GcmIntMul32(word32 x, word32 y)
-{
-    word32 x0 = x & GCM_IM_B0;
-    word32 x1 = x & GCM_IM_B1;
-    word32 x2 = x & GCM_IM_B2;
-    word32 x3 = x & GCM_IM_B3;
-    word32 y0 = y & GCM_IM_B0;
-    word32 y1 = y & GCM_IM_B1;
-    word32 y2 = y & GCM_IM_B2;
-    word32 y3 = y & GCM_IM_B3;
-    word64 z0 = ((word64)x0 * y0) ^ ((word64)x1 * y3) ^
-                ((word64)x2 * y2) ^ ((word64)x3 * y1);
-    word64 z1 = ((word64)x0 * y1) ^ ((word64)x1 * y0) ^
-                ((word64)x2 * y3) ^ ((word64)x3 * y2);
-    word64 z2 = ((word64)x0 * y2) ^ ((word64)x1 * y1) ^
-                ((word64)x2 * y0) ^ ((word64)x3 * y3);
-    word64 z3 = ((word64)x0 * y3) ^ ((word64)x1 * y2) ^
-                ((word64)x2 * y1) ^ ((word64)x3 * y0);
-
-    return (z0 & W64LIT(0x1111111111111111)) |
-           (z1 & W64LIT(0x2222222222222222)) |
-           (z2 & W64LIT(0x4444444444444444)) |
-           (z3 & W64LIT(0x8888888888888888));
-}
-#else
-/* Low 32 bits of the carry-less product of x and y (at most 8 terms per bit).
- * Uses only 32x32->32 multiplies. */
-static WC_INLINE word32 GcmIntMulLo(word32 x, word32 y)
-{
-    word32 x0 = x & GCM_IM_B0;
-    word32 x1 = x & GCM_IM_B1;
-    word32 x2 = x & GCM_IM_B2;
-    word32 x3 = x & GCM_IM_B3;
-    word32 y0 = y & GCM_IM_B0;
-    word32 y1 = y & GCM_IM_B1;
-    word32 y2 = y & GCM_IM_B2;
-    word32 y3 = y & GCM_IM_B3;
-    word32 z0 = (x0 * y0) ^ (x1 * y3) ^ (x2 * y2) ^ (x3 * y1);
-    word32 z1 = (x0 * y1) ^ (x1 * y0) ^ (x2 * y3) ^ (x3 * y2);
-    word32 z2 = (x0 * y2) ^ (x1 * y1) ^ (x2 * y0) ^ (x3 * y3);
-    word32 z3 = (x0 * y3) ^ (x1 * y2) ^ (x2 * y1) ^ (x3 * y0);
-
-    return (word32)((z0 & GCM_IM_B0) | (z1 & GCM_IM_B1) | (z2 & GCM_IM_B2) |
-                    (z3 & GCM_IM_B3));
-}
-
-/* Reverse the order of the bits in a 32-bit word. */
-static WC_INLINE word32 GcmBitRev(word32 x)
-{
-    x = ((x & 0x55555555U) << 1) | ((x >> 1) & 0x55555555U);
-    x = ((x & 0x33333333U) << 2) | ((x >> 2) & 0x33333333U);
-    x = ((x & 0x0f0f0f0fU) << 4) | ((x >> 4) & 0x0f0f0f0fU);
-    return ByteReverseWord32(x);
-}
-#endif /* GCM_IM_32W */
-
-/* Nine Karatsuba operands from four words, least significant word first:
- *   0..3: w0 w1 w2 w3, 4: w0^w1, 5: w2^w3, 6: w0^w2, 7: w1^w3, 8: 6^7 */
-#define GCM_IM_KARATSUBA_OPS(o, w)                                  \
-    do {                                                            \
-        (o)[0] = (w)[0]; (o)[1] = (w)[1];                           \
-        (o)[2] = (w)[2]; (o)[3] = (w)[3];                           \
-        (o)[4] = (w)[0] ^ (w)[1];                                   \
-        (o)[5] = (w)[2] ^ (w)[3];                                   \
-        (o)[6] = (w)[0] ^ (w)[2];                                   \
-        (o)[7] = (w)[1] ^ (w)[3];                                   \
-        (o)[8] = (o)[6] ^ (o)[7];                                   \
-    } while (0)
-
-/* Combine products l, h and middle m (each two words in c) into a 128-bit
- * product o of a 64x64 multiply. */
-#define GCM_IM_K64(o, c, l, h, m)                                   \
-    do {                                                            \
-        word32 m0_ = (c)[2*(m)]   ^ (c)[2*(l)]   ^ (c)[2*(h)];      \
-        word32 m1_ = (c)[2*(m)+1] ^ (c)[2*(l)+1] ^ (c)[2*(h)+1];    \
-        (o)[0] = (c)[2*(l)];                                        \
-        (o)[1] = (c)[2*(l)+1] ^ m0_;                                \
-        (o)[2] = (c)[2*(h)]   ^ m1_;                                \
-        (o)[3] = (c)[2*(h)+1];                                      \
-    } while (0)
+/* GcmIm32PrepKey() and GcmIntMul32x4() are defined above, shared with the
+ * AES-GCM-SIV POLYVAL multiply. */
 
 /* Prepare H for GMULT: ws->w32[0..8] = Karatsuba operands of H (words least
  * significant first) and, for GCM_IM_32, ws->w32[9..17] = those of the
  * bit-reversed H words. GMULT() then needs no copy of H on its stack.
- * Called by GenerateM0() to fill gcm->M0, and for the GCM-SIV POLYVAL key. */
+ * Called by GenerateM0() to fill gcm->M0. */
 static WC_INLINE void GcmIntMulSetKey(GcmIntMulKey* WC_RESTRICT ws,
     const byte* h)
 {
@@ -11263,13 +11583,7 @@ static WC_INLINE void GcmIntMulSetKey(GcmIntMulKey* WC_RESTRICT ws,
     for (i = 0; i < 4; i++) {
         w[i] = GcmImLoad(h + 4 * (3 - i));
     }
-    GCM_IM_KARATSUBA_OPS(ws->w32, w);
-#ifdef GCM_IM_32
-    for (i = 0; i < 4; i++) {
-        w[i] = GcmBitRev(w[i]);
-    }
-    GCM_IM_KARATSUBA_OPS(ws->w32 + 9, w);
-#endif
+    GcmIm32PrepKey(ws->w32, w);
     ForceZero(w, sizeof(w));
 }
 
@@ -11284,81 +11598,14 @@ static WC_INLINE void GcmIntMulSetKey(GcmIntMulKey* WC_RESTRICT ws,
 static void GMULT(GcmImWord* x, const byte* d,
     const GcmIntMulKey* WC_RESTRICT ws, GcmImScratch* WC_RESTRICT s)
 {
-    const word32* b = ws->w32;
-    word32* w = s->w;
-    word32* a = s->a;
-    word32* c = s->c;
-    word32* p0 = s->p0;
-    word32* p1 = s->p1;
-    word32* p2 = s->p2;
-    word32* v = s->v;
     int i;
-#ifdef GCM_IM_32
-    const word32* br = ws->w32 + 9;
-    word32* ar = s->ar;
-#endif
 
     /* Words least significant first: x[3] is the last word of the block. */
     for (i = 0; i < 4; i++) {
-        w[i] = x[3 - i] ^ GcmImLoad(d + 4 * (3 - i));
+        s->w[i] = x[3 - i] ^ GcmImLoad(d + 4 * (3 - i));
     }
-    GCM_IM_KARATSUBA_OPS(a, w);
-#ifdef GCM_IM_32
-    for (i = 0; i < 4; i++) {
-        w[i] = GcmBitRev(a[i]);
-    }
-    GCM_IM_KARATSUBA_OPS(ar, w);
-#endif
-
-    /* c[2i] = low, c[2i+1] = high word of the 64-bit product of pair i. */
-    for (i = 0; i < 9; i++) {
-    #ifdef GCM_IM_32W
-        word64 p = GcmIntMul32(a[i], b[i]);
-        c[2 * i]     = (word32)p;
-        c[2 * i + 1] = (word32)(p >> 32);
-    #else
-        c[2 * i]     = GcmIntMulLo(a[i], b[i]);
-        c[2 * i + 1] = GcmBitRev(GcmIntMulLo(ar[i], br[i])) >> 1;
-    #endif
-    }
-
-    /* 64x64 products: (w1:w0)(..), (w3:w2)(..), middle (w1^w3:w0^w2)(..). */
-    GCM_IM_K64(p0, c, 0, 1, 4);
-    GCM_IM_K64(p1, c, 2, 3, 5);
-    GCM_IM_K64(p2, c, 6, 7, 8);
-    /* 128x128 Karatsuba: middle term at word 2. */
-    for (i = 0; i < 4; i++) {
-        p2[i] ^= p0[i] ^ p1[i];
-    }
-    v[0] = p0[0];
-    v[1] = p0[1];
-    v[2] = p0[2] ^ p2[0];
-    v[3] = p0[3] ^ p2[1];
-    v[4] = p1[0] ^ p2[2];
-    v[5] = p1[1] ^ p2[3];
-    v[6] = p1[2];
-    v[7] = p1[3];
-
-    /* Reflected bit order: shift the 255-bit product left by one. */
-    for (i = 7; i > 0; i--) {
-        v[i] = (v[i] << 1) | (v[i - 1] >> 31);
-    }
-    v[0] <<= 1;
-
-    /* Reduce: fold words 0..3 (highest degrees) using
-     * x^128 = x^7 + x^2 + x + 1. */
-    for (i = 0; i < 4; i++) {
-        word32 t = v[i];
-        v[i + 4] ^= t ^ (t >> 1) ^ (t >> 2) ^ (t >> 7);
-        v[i + 3] ^= (t << 31) ^ (t << 30) ^ (t << 25);
-    }
-
-    for (i = 0; i < 4; i++) {
-        x[i] = v[7 - i];
-    }
+    GcmIntMul32x4(x, ws->w32, s);
 }
-#undef GCM_IM_KARATSUBA_OPS
-#undef GCM_IM_K64
 #endif /* GCM_IM_64 */
 
 /* XOR a (zero padded) block of data into x and multiply by H.
@@ -22294,12 +22541,42 @@ int wc_AesSivDecrypt_ex(const byte* key, word32 keySz, const AesSivAssoc* assoc,
 #define AES_GCM_SIV_NONCE_SZ  12
 #define AES_GCM_SIV_TAG_SZ    WC_AES_BLOCK_SIZE
 
-#if !defined(GCM_SMALL) && !defined(WC_GCM_INT_MUL_C)
-/* GF(2^128) reduction table used by the table-based software multiplies; not
- * needed by the table-free GCM_SMALL and GCM_INT_MUL variants. R[a] is the
- * contribution, to the top two bytes, of reducing a nibble 'a' shifted out past
- * x^127 (the GHASH polynomial x^128+x^7+x^2+x+1). Same table wolfSSL uses for
- * table GHASH. */
+/* The POLYVAL reuses the compiled GCM_INT_MUL GHASH multiply, unless a
+ * POLYVAL-only multiply was chosen above. */
+#if defined(WC_GCM_INT_MUL_C) && !defined(WC_POLYVAL_W64) && \
+    !defined(WC_POLYVAL_W32)
+    #define WC_POLYVAL_GHASH_IM
+#endif
+
+/* No multiply resolved above: AES-GCM is by AF_ALG, KCAPI or /dev/crypto, so
+ * neither the software GHASH nor the POLYVAL choice made with it is compiled.
+ * Use a requested self-contained multiply, else bit-serial (constant time).
+ * The integer multiplies share the GHASH's helpers, absent here. */
+#if !defined(GCM_SMALL) && !defined(WC_POLYVAL_GHASH_IM) && \
+    !defined(WC_POLYVAL_W64) && !defined(WC_POLYVAL_W32)
+    #if (defined(WC_POLYVAL_W64_TABLE) || defined(WC_POLYVAL_W64_BIT)) && \
+        defined(WORD64_AVAILABLE)
+        #define WC_POLYVAL_W64
+    #elif defined(WC_POLYVAL_W32_TABLE) || defined(WC_POLYVAL_W32_MASKED) || \
+          defined(WC_POLYVAL_W32_BIT)
+        #define WC_POLYVAL_W32
+    #else
+        #undef WC_POLYVAL_W64_INT_MUL
+        #undef WC_POLYVAL_W32_INT_MUL
+        #undef WC_POLYVAL_W64_TABLE
+        #undef WC_POLYVAL_W64_BIT
+        #define WC_POLYVAL_W32_BIT
+        #define WC_POLYVAL_W32
+    #endif
+#endif
+
+#if (defined(WC_POLYVAL_W64) && defined(WC_POLYVAL_W64_TABLE)) || \
+    (defined(WC_POLYVAL_W32) && defined(WC_POLYVAL_W32_TABLE))
+/* GF(2^128) reduction table used by the 4-bit table software multiplies; the
+ * other variants are table-free or compute the reduction.
+ * R[a] is the contribution, to the top two bytes, of reducing a nibble 'a'
+ * shifted out past x^127 (the GHASH polynomial x^128+x^7+x^2+x+1). Same table
+ * wolfSSL uses for table GHASH. */
 static const byte AES_GCM_SIV_R[16][2] = {
     {0x00, 0x00}, {0x1c, 0x20}, {0x38, 0x40}, {0x24, 0x60},
     {0x70, 0x80}, {0x6c, 0xa0}, {0x48, 0xc0}, {0x54, 0xe0},
@@ -22336,11 +22613,24 @@ static WC_INLINE void AesGcmSivByteReverse(byte* out, const byte* in)
  * x^0 coefficient (see RFC 8452 Appendix A). The key is one of:
  *  - GCM_SMALL: the 16-byte key (table-free, smallest footprint).
  *  - GCM_INT_MUL: the key prepared for the GCM_INT_MUL multiply (table-free,
- *               cache-attack resistant; the same multiply as GHASH).
- *  - word64:    a Shoup 4-bit table (256 bytes), word64 multiply - used when a
- *               64-bit type is available and GCM_WORD32 is not requested.
- *  - word32:    the same 4-bit table, word32 multiply - used for GCM_WORD32 or
- *               when no 64-bit type is available.
+ *               cache-attack resistant; the same multiply as GHASH). Used
+ *               when GCM_INT_MUL was chosen explicitly, or is the default on
+ *               a CPU with no POLYVAL integer multiply default (e.g.
+ *               Cortex-M0/M3), and no WC_POLYVAL_* is defined.
+ *  - word64:    the 16-byte key, used when a 64-bit type is available and
+ *               GCM_WORD32 is not requested. Table-free, cache-attack
+ *               resistant: a 64x64 integer-multiply carry-less multiply
+ *               (WC_POLYVAL_W64_INT_MUL) on 64-bit CPUs with a constant-time
+ *               multiply, else a bit-serial masked multiply
+ *               (WC_POLYVAL_W64_BIT).
+ *  - word32:    used for GCM_WORD32 or when no 64-bit type is available. On
+ *               ARMv7E-M/v8-M Mainline with DSP (e.g. Cortex-M4/M33) the
+ *               32-bit integer multiply; else a
+ *               Shoup 4-bit table (256 bytes) unless cache-attack resistance
+ *               is wanted, then a 32-bit integer-multiply carry-less multiply
+ *               (or bit-serial where the multiply may be variable time); a
+ *               masked table scan and bit-serial can also be chosen. See
+ *               WC_POLYVAL_W32_TABLE and friends.
  *
  * Every variant reads the message, key and running sum a byte at a time and
  * (the word64/word32 variants) load/store their words with explicit shifts or
@@ -22412,35 +22702,21 @@ static WC_INLINE void AesGcmSivByteReverse(byte* out, const byte* in)
      * generated external assembly - no assembly lives here. */
     #define WC_POLYVAL_ASM
     #define WC_POLYVAL_ASM_AARCH64
-    /* The base (scalar) variant multiplies through the word64 software table
-     * poly->m, so it is only available when that table is built. */
-    #if defined(WORD64_AVAILABLE) && !defined(GCM_WORD32) && \
-        !defined(GCM_SMALL) && !defined(WC_GCM_INT_MUL_C) && \
-        !defined(WOLFSSL_ARMASM_NEON_NO_TABLE_LOOKUP)
+    /* The base (scalar) variant is a table-free MUL/RBIT carry-less
+     * multiply. It is generated only with the base AES
+     * (!WOLFSSL_ARMASM_NEON_NO_TABLE_LOOKUP). Not where the 64-bit multiply
+     * may be variable time (Cortex-A53/A55, see GCM_IM_64 in aes.h,
+     * WC_GCM_MUL_VAR_TIME) or not to be used (WC_POLYVAL_NO_MUL_64) and cache
+     * resistance is wanted: the C multiply is used there. */
+    #if !defined(WOLFSSL_ARMASM_NEON_NO_TABLE_LOOKUP) && \
+        ((!defined(WC_GCM_MUL_VAR_TIME) && !defined(WOLFSSL_CORTEX_A55) && \
+          !defined(WOLFSSL_CORTEX_A53) && !defined(WC_POLYVAL_NO_MUL_64)) || \
+         !defined(WC_AES_GCM_GMULT_CACHE_RESIST))
         #define WC_POLYVAL_ASM_AARCH64_BASE
     #endif
-#ifdef __cplusplus
-    extern "C" {
-#endif
-    /* s += POLYVAL of 'blocks' 16-byte blocks of data. For the PMULL and NEON
-     * variants h is the prepared key (byte-reversed mulX_GHASH(ByteReverse(
-     * authKey))); for the base variant h is the word64 table poly->m. s is in
-     * POLYVAL byte order in every case. */
-#ifndef WOLFSSL_ARMASM_NO_HW_CRYPTO
-    void AES_GCMSIV_polyval_pmull(unsigned char* s, const unsigned char* h,
-        const unsigned char* data, word32 blocks)
-        XASM_LINK("AES_GCMSIV_polyval_pmull");
-#endif
-#ifndef WOLFSSL_ARMASM_NO_NEON
-    void AES_GCMSIV_polyval_neon(unsigned char* s, const unsigned char* h,
-        const unsigned char* data, word32 blocks)
-        XASM_LINK("AES_GCMSIV_polyval_neon");
-#endif
-#ifdef WC_POLYVAL_ASM_AARCH64_BASE
-    void AES_GCMSIV_polyval_base(unsigned char* s, const unsigned char* h,
-        const unsigned char* data, word32 blocks)
-        XASM_LINK("AES_GCMSIV_polyval_base");
-#endif
+    /* POLYVAL (declared in aes.h): s += POLYVAL of 'blocks' 16-byte blocks of
+     * data, h the prepared key (byte-reversed mulX_GHASH(ByteReverse(
+     * authKey))) for all three variants, s in POLYVAL byte order. */
     /* AES-GCM-SIV CTR keystream (RFC 8452): 32-bit little-endian counter in the
      * first 4 bytes of the block, mod 2^32, block used directly. Full-block
      * portion only (the C tail finishes any partial block). The crypto variant
@@ -22448,32 +22724,15 @@ static WC_INLINE void AesGcmSivByteReverse(byte* out, const byte* in)
      * the AES key schedule in every case. */
     #define WC_GCMSIV_CTR_ASM
     #define WC_GCMSIV_CTR_ASM_AARCH64
-#ifndef WOLFSSL_ARMASM_NO_HW_CRYPTO
-    void AES_GCMSIV_ctr_aarch64(const unsigned char* in, unsigned char* out,
-        unsigned long length, const unsigned char* KS, int nr,
-        unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_aarch64");
-#endif
-#ifndef WOLFSSL_ARMASM_NO_NEON
-    void AES_GCMSIV_ctr_neon(const unsigned char* in, unsigned char* out,
-        unsigned long length, const unsigned char* KS, int nr,
-        unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_neon");
-#endif
-#ifndef WOLFSSL_ARMASM_NEON_NO_TABLE_LOOKUP
-    void AES_GCMSIV_ctr_base(const unsigned char* in, unsigned char* out,
-        unsigned long length, const unsigned char* KS, int nr,
-        unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_base");
-#endif
-#ifdef __cplusplus
-    }
-#endif
 #elif defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
       !defined(WOLFSSL_ARMASM_THUMB2)
     /* AArch32 (32-bit ARM). The generated armv8-32-aes-asm.S provides POLYVAL
-     * and CTR for the crypto (vmull.p64 / aese) and base (table) variants. In a
-     * run-time dispatch build both are compiled in and the selectors below pick
-     * one per CPU (WOLFSSL_ARM32_AES_DISPATCH); otherwise the choice is fixed
-     * at compile time by WOLFSSL_ARMASM_NO_HW_CRYPTO - matching the rest of the
-     * AArch32 AES. */
+     * and CTR for the crypto (vmull.p64 / aese) and base (integer-multiply
+     * POLYVAL, table CTR) variants. In a run-time dispatch build both are
+     * compiled in and the selectors below pick one per CPU
+     * (WOLFSSL_ARM32_AES_DISPATCH); otherwise the choice is fixed at compile
+     * time by WOLFSSL_ARMASM_NO_HW_CRYPTO - matching the rest of the AArch32
+     * AES. */
     #define WC_POLYVAL_ASM
     #define WC_POLYVAL_ASM_AARCH32
     /* Under touch-lines the CTR keystream runs through the C core (see
@@ -22482,75 +22741,58 @@ static WC_INLINE void AesGcmSivByteReverse(byte* out, const byte* in)
     #define WC_GCMSIV_CTR_ASM
     #define WC_GCMSIV_CTR_ASM_AARCH32
     #endif
-    /* The base POLYVAL multiplies through the word64 software table poly->m,
-     * compiled when the crypto extension can be absent at run time (no-crypto
-     * build or the run-time dispatch build) and the table is available. */
+    /* The base POLYVAL is a table-free UMULL carry-less multiply on a key
+     * prepared by AesGcmSivPolyvalPrepAsm32(), compiled when the crypto
+     * extension can be absent at run time (no-crypto build or the run-time
+     * dispatch build). Not where UMULL may be variable time (ARMv4/ARMv5,
+     * WC_GCM_MUL_VAR_TIME) or not to be used (WC_POLYVAL_MUL_32_ONLY) and
+     * cache resistance is wanted: the C multiply is used there. */
     #if (defined(WOLFSSL_ARMASM_NO_HW_CRYPTO) || \
-         defined(WOLFSSL_ARM32_AES_DISPATCH)) && defined(WORD64_AVAILABLE) && \
-        !defined(GCM_WORD32) && !defined(GCM_SMALL) && \
-        !defined(WC_GCM_INT_MUL_C)
+         defined(WOLFSSL_ARM32_AES_DISPATCH)) && \
+        ((!defined(WC_GCM_MUL_VAR_TIME) && \
+          !defined(WC_POLYVAL_MUL_32_ONLY)) || \
+         !defined(WC_AES_GCM_GMULT_CACHE_RESIST))
         #define WC_POLYVAL_ASM_AARCH32_BASE
     #endif
-#ifdef __cplusplus
-    extern "C" {
-#endif
-    /* Crypto and base variants both exist in a dispatch build; the selectors
-     * below pick one per CPU at run time. */
-#ifndef WOLFSSL_ARMASM_NO_HW_CRYPTO
-    void AES_GCMSIV_polyval_crypto(unsigned char* s, const unsigned char* h,
-        const unsigned char* data, word32 blocks)
-        XASM_LINK("AES_GCMSIV_polyval_crypto");
-    void AES_GCMSIV_ctr_crypto(const unsigned char* in, unsigned char* out,
-        unsigned long length, const unsigned char* KS, int nr,
-        unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_crypto");
-#endif
-#if defined(WOLFSSL_ARMASM_NO_HW_CRYPTO) || defined(WOLFSSL_ARM32_AES_DISPATCH)
-#ifdef WC_POLYVAL_ASM_AARCH32_BASE
-    void AES_GCMSIV_polyval_base(unsigned char* s, const unsigned char* h,
-        const unsigned char* data, word32 blocks)
-        XASM_LINK("AES_GCMSIV_polyval_base");
-#endif
-    void AES_GCMSIV_ctr_base(const unsigned char* in, unsigned char* out,
-        unsigned long length, const unsigned char* KS, int nr,
-        unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_base");
-#endif
-#ifdef __cplusplus
-    }
-#endif
+    /* The crypto and base functions are declared in aes.h. Both exist in a
+     * dispatch build; the selectors below pick one per CPU at run time. */
 #elif defined(WOLFSSL_ARMASM) && defined(WOLFSSL_ARMASM_THUMB2)
-    /* Thumb-2 (32-bit ARM, Thumb-2 encoding). A single table-based variant
-     * (ported from the AArch32 base): POLYVAL multiplies through the word64
-     * software table poly->m; CTR is the table AES with the SIV counter. */
+    /* Thumb-2 (32-bit ARM, Thumb-2 encoding). A single variant: POLYVAL is a
+     * table-free integer-multiply carry-less multiply on a key prepared by
+     * AesGcmSivPolyvalPrepAsm32(); CTR is the table AES with the SIV
+     * counter. */
     /* Under touch-lines the CTR keystream runs through the C core instead (see
      * the AArch32 note above); POLYVAL stays in assembly. */
     #ifndef WC_AES_TOUCH_LINES_C_CORE
     #define WC_GCMSIV_CTR_ASM
     #define WC_GCMSIV_CTR_ASM_THUMB2
     #endif
-    #if defined(WORD64_AVAILABLE) && !defined(GCM_WORD32) && \
-        !defined(GCM_SMALL) && !defined(WC_GCM_INT_MUL_C)
-        #define WC_POLYVAL_ASM
-        #define WC_POLYVAL_ASM_THUMB2
-    #endif
-#ifdef __cplusplus
-    extern "C" {
-#endif
-#ifdef WC_POLYVAL_ASM_THUMB2
-    void AES_GCMSIV_polyval_thumb2(unsigned char* s, const unsigned char* h,
-        const unsigned char* data, word32 blocks)
-        XASM_LINK("AES_GCMSIV_polyval_thumb2");
-#endif
-    void AES_GCMSIV_ctr_thumb2(const unsigned char* in, unsigned char* out,
-        unsigned long length, const unsigned char* KS, int nr,
-        unsigned char* ctr) XASM_LINK("AES_GCMSIV_ctr_thumb2");
-#ifdef __cplusplus
-    }
-#endif
+    #define WC_POLYVAL_ASM
+    #define WC_POLYVAL_ASM_THUMB2
+    /* AES_GCMSIV_polyval_thumb2 and AES_GCMSIV_ctr_thumb2: see aes.h. */
 #endif
 
 #ifdef WC_POLYVAL_ASM
     typedef void (*AesGcmSivPolyvalFn)(unsigned char* s, const unsigned char* h,
         const unsigned char* data, word32 blocks);
+#endif
+/* The AArch32 base and Thumb-2 POLYVAL assembly multiply with 32-bit integer
+ * multiplies on a key prepared by AesGcmSivPolyvalPrepAsm32(): nine Karatsuba
+ * operands of four masked words each or, with 32x32->32 multiplies only
+ * (WC_POLYVAL_ASM_MUL_ONLY: Thumb-2 without DSP, WOLFSSL_ARM_ARCH_7M, or
+ * with WC_POLYVAL_MUL_32_ONLY), four masked words shifted left by one then four
+ * of the operand's bit-reverse. The Thumb-2 assembly makes the same choice. */
+#if defined(WC_POLYVAL_ASM_THUMB2) && \
+    (defined(WOLFSSL_ARM_ARCH_7M) || defined(WC_POLYVAL_MUL_32_ONLY))
+    #define WC_POLYVAL_ASM_MUL_ONLY
+#endif
+#if defined(WC_POLYVAL_ASM_THUMB2) || defined(WC_POLYVAL_ASM_AARCH32_BASE)
+    #define WC_POLYVAL_ASM_KEY32
+    #ifdef WC_POLYVAL_ASM_MUL_ONLY
+        #define WC_POLYVAL_ASM_KEY32_WORDS  72
+    #else
+        #define WC_POLYVAL_ASM_KEY32_WORDS  36
+    #endif
 #endif
 #ifdef WC_GCMSIV_CTR_ASM
     typedef void (*AesGcmSivCtrFn)(const unsigned char* in, unsigned char* out,
@@ -22560,19 +22802,43 @@ static WC_INLINE void AesGcmSivByteReverse(byte* out, const byte* in)
 
 typedef struct AesGcmSivPolyval {
 #ifdef WC_POLYVAL_ASM
-    byte hHw[WC_AES_BLOCK_SIZE]; /* prepared key for the asm multiply */
-    const byte* asmKey;          /* key passed to fn: hHw, or the table below */
+    const byte* asmKey;          /* key passed to fn: u.hHw or u.kAsm */
     AesGcmSivPolyvalFn fn;       /* asm multiply, or NULL for software */
 #endif
-#if defined(GCM_SMALL)
-    byte   h[WC_AES_BLOCK_SIZE]; /* hash key = mulX_GHASH(ByteReverse(H)) */
-#elif defined(WC_GCM_INT_MUL_C)
-    GcmIntMulKey key;            /* mulX_GHASH(ByteReverse(H)) for GMULT() */
-#elif defined(WORD64_AVAILABLE) && !defined(GCM_WORD32)
-    word64 m[16][2];             /* m[i] = i * mulX_GHASH(ByteReverse(H)) */
-#else
-    word32 m[16][4];             /* m[i] = i * mulX_GHASH(ByteReverse(H)) */
+    /* One key form is used per state: the asm's or the software multiply's.
+     * Overlaid to keep the state small on the stack (e.g. Cortex-M). */
+    union {
+#ifdef WC_POLYVAL_ASM
+        byte hHw[WC_AES_BLOCK_SIZE]; /* prepared key for the asm multiply */
 #endif
+#ifdef WC_POLYVAL_ASM_KEY32
+        /* Key for the integer-multiply asm: AesGcmSivPolyvalPrepAsm32(). */
+        word32 kAsm[WC_POLYVAL_ASM_KEY32_WORDS];
+#endif
+#if defined(GCM_SMALL)
+        byte   h[WC_AES_BLOCK_SIZE]; /* mulX_GHASH(ByteReverse(H)) */
+#elif defined(WC_POLYVAL_GHASH_IM)
+        GcmIntMulKey key;        /* mulX_GHASH(ByteReverse(H)) for GMULT() */
+#elif defined(WC_POLYVAL_W64) && defined(WC_POLYVAL_W64_INT_MUL)
+        word64 h[4];             /* K.hi, K.lo, rev(K.hi), rev(K.lo) where */
+                                 /* K = mulX_GHASH(ByteReverse(H)) */
+#elif defined(WC_POLYVAL_W64) && defined(WC_POLYVAL_W64_BIT)
+        word64 h[2];             /* mulX_GHASH(ByteReverse(H)), hi then lo */
+#elif defined(WC_POLYVAL_W64) && defined(WC_POLYVAL_W64_TABLE)
+        word64 m[16][2];         /* m[i] = i * mulX_GHASH(ByteReverse(H)) */
+#elif defined(WC_POLYVAL_W32) && defined(WC_POLYVAL_W32_INT_MUL)
+        struct {
+            word32 k[GCM_IM32_KEY_WORDS]; /* mulX_GHASH(ByteReverse(H)) */
+                                 /* prepared by GcmIm32PrepKey() */
+            GcmIm32Scratch scr;  /* multiply scratch, wiped with the state */
+        } im;
+#elif defined(WC_POLYVAL_W32) && defined(WC_POLYVAL_W32_BIT)
+        word32 h[4];             /* mulX_GHASH(ByteReverse(H)), MS word */
+                                 /* first */
+#else
+        word32 m[16][4];         /* m[i] = i * mulX_GHASH(ByteReverse(H)) */
+#endif
+    } u;
     byte s[WC_AES_BLOCK_SIZE];   /* running sum, GHASH representation */
 } AesGcmSivPolyval;
 
@@ -22583,7 +22849,8 @@ typedef struct AesGcmSivPolyval {
  * (mulX_GHASH); the word64/word32 table variants use AesGcmSivMulX64/32, so this
  * is only compiled when one of those two callers is. Placed after the
  * WC_POLYVAL_ASM #defines above so that guard is resolved here. */
-#if defined(GCM_SMALL) || defined(WC_GCM_INT_MUL_C) || defined(WC_POLYVAL_ASM)
+#if defined(GCM_SMALL) || defined(WC_POLYVAL_GHASH_IM) || \
+    defined(WC_POLYVAL_ASM)
 static WC_INLINE void AesGcmSivMulX(byte* x)
 {
     int i;
@@ -22597,7 +22864,83 @@ static WC_INLINE void AesGcmSivMulX(byte* x)
     }
     x[0] ^= borrow;
 }
-#endif /* GCM_SMALL || WC_GCM_INT_MUL_C || WC_POLYVAL_ASM */
+#endif /* GCM_SMALL || WC_POLYVAL_GHASH_IM || WC_POLYVAL_ASM */
+
+#ifdef WC_POLYVAL_ASM_KEY32
+#ifdef WC_POLYVAL_ASM_MUL_ONLY
+/* Reverse the order of the bits in a 32-bit word. */
+static WC_INLINE word32 AesGcmSivBitRev32(word32 x)
+{
+    x = ((x & 0x55555555U) << 1) | ((x >> 1) & 0x55555555U);
+    x = ((x & 0x33333333U) << 2) | ((x >> 2) & 0x33333333U);
+    x = ((x & 0x0f0f0f0fU) << 4) | ((x >> 4) & 0x0f0f0f0fU);
+    return ByteReverseWord32(x);
+}
+#endif
+
+/* Prepare the hash key for the 32-bit integer-multiply POLYVAL assembly.
+ *
+ * K = mulX_GHASH(ByteReverse(h)) as four words w0..w3, least significant first
+ * (w[i] = BE32(K + 12 - 4i)), gives nine Karatsuba operands: w0, w1, w2, w3,
+ * w0^w1, w2^w3, w0^w2, w1^w3, w0^w1^w2^w3. Each is stored as its four bit-sets
+ * (every fourth bit, masks 0x11111111 << j) and, for 32x32->32 multiplies only
+ * (WC_POLYVAL_ASM_MUL_ONLY), then as the four bit-sets of its bit-reverse.
+ *
+ * @param [out] k  WC_POLYVAL_ASM_KEY32_WORDS words of prepared key.
+ * @param [in]  h  16-byte POLYVAL hash key.
+ */
+static void AesGcmSivPolyvalPrepAsm32(word32* k, const byte* h)
+{
+    byte hk[WC_AES_BLOCK_SIZE];
+    word32 op[9];
+    word32 r;
+    int i;
+    int j;
+    int n = 0;
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    XMEMSET(hk, 0, sizeof(hk));
+    XMEMSET(op, 0, sizeof(op));
+    wc_MemZero_Add("AesGcmSivPolyvalPrepAsm32 hk", hk, sizeof(hk));
+    wc_MemZero_Add("AesGcmSivPolyvalPrepAsm32 op", op, sizeof(op));
+#endif
+
+    AesGcmSivByteReverse(hk, h);
+    AesGcmSivMulX(hk);
+    for (i = 0; i < 4; i++) {
+        const byte* p = hk + WC_AES_BLOCK_SIZE - 4 - 4 * i;
+        op[i] = ((word32)p[0] << 24) | ((word32)p[1] << 16) |
+                ((word32)p[2] << 8) | (word32)p[3];
+    }
+    op[4] = op[0] ^ op[1];
+    op[5] = op[2] ^ op[3];
+    op[6] = op[0] ^ op[2];
+    op[7] = op[1] ^ op[3];
+    op[8] = op[6] ^ op[7];
+    for (i = 0; i < 9; i++) {
+        r = op[i];
+    #ifdef WC_POLYVAL_ASM_MUL_ONLY
+        /* Bit-sets shifted left by one: the MUL-only multiply forms each
+         * product shifted left by one, as the reflected bit order needs. */
+        for (j = 0; j < 4; j++) {
+            k[n++] = (r & (0x11111111U << j)) << 1;
+        }
+        r = AesGcmSivBitRev32(r);
+    #endif
+        for (j = 0; j < 4; j++) {
+            k[n++] = r & (0x11111111U << j);
+        }
+    }
+
+    /* hk and op held the hash key; wipe them. */
+    ForceZero(hk, sizeof(hk));
+    ForceZero(op, sizeof(op));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(hk, sizeof(hk));
+    wc_MemZero_Check(op, sizeof(op));
+#endif
+}
+#endif /* WC_POLYVAL_ASM_KEY32 */
 
 #if defined(GCM_SMALL)
 
@@ -22612,7 +22955,7 @@ static void AesGcmSivGMult(AesGcmSivPolyval* poly)
     XMEMSET(Z, 0, sizeof(Z));
     XMEMCPY(V, poly->s, WC_AES_BLOCK_SIZE);
     for (i = 0; i < WC_AES_BLOCK_SIZE; i++) {
-        byte y = poly->h[i];
+        byte y = poly->u.h[i];
         for (j = 0; j < 8; j++) {
             byte mask;
             int  k;
@@ -22631,12 +22974,12 @@ static void AesGcmSivGMult(AesGcmSivPolyval* poly)
 /* Store the hash key mulX_GHASH(ByteReverse(h)); no table to build. */
 static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
 {
-    AesGcmSivByteReverse(poly->h, h);
-    AesGcmSivMulX(poly->h);
+    AesGcmSivByteReverse(poly->u.h, h);
+    AesGcmSivMulX(poly->u.h);
     XMEMSET(poly->s, 0, sizeof(poly->s));
 }
 
-#elif defined(WC_GCM_INT_MUL_C)
+#elif defined(WC_POLYVAL_GHASH_IM)
 
 /* Prepare the hash key mulX_GHASH(ByteReverse(h)) for the GCM_INT_MUL GMULT();
  * no table to build. The multiply itself is done in AesGcmSivPolyvalUpdate(),
@@ -22651,7 +22994,7 @@ static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
 #endif
     AesGcmSivByteReverse(hk, h);
     AesGcmSivMulX(hk);
-    GcmIntMulSetKey(&poly->key, hk);
+    GcmIntMulSetKey(&poly->u.key, hk);
     XMEMSET(poly->s, 0, sizeof(poly->s));
     /* hk held the hash key; wipe the stack copy. */
     ForceZero(hk, sizeof(hk));
@@ -22660,7 +23003,7 @@ static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
 #endif
 }
 
-#elif defined(WORD64_AVAILABLE) && !defined(GCM_WORD32)
+#elif defined(WC_POLYVAL_W64)
 
 /* Load/store a big-endian word64 - the high word is bytes 0..7 of the block,
  * so byte 0 (the x^0..x^7 coefficients) is the most-significant byte.
@@ -22713,12 +23056,134 @@ static WC_INLINE void AesGcmSivMulX64(word64* hi, word64* lo)
     *hi = (*hi >> 1) ^ (W64LIT(0xe100000000000000) & (word64)(0 - carry));
 }
 
+#ifdef WC_POLYVAL_W64_TABLE
+/* Build the word64 4-bit table for mulX_GHASH(ByteReverse(h)) for the
+ * WC_POLYVAL_W64_TABLE multiply. */
+static void AesGcmSivPolyvalInitTable(AesGcmSivPolyval* poly, const byte* h)
+{
+    byte hrev[WC_AES_BLOCK_SIZE];
+    word64 (*m)[2] = poly->u.m;
+    int i;
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    /* hrev will hold ByteReverse(H), the per-message hash key; register from
+     * the top (baseline keeps it defined) so every exit reaches the
+     * ForceZero+Check below. */
+    XMEMSET(hrev, 0, sizeof(hrev));
+    wc_MemZero_Add("AesGcmSivPolyvalInitTable hrev", hrev, sizeof(hrev));
+#endif
+
+    /* m[8] = 1 * H = mulX_GHASH(ByteReverse(h)); successive halvings give the
+     * power-of-two nibble entries. */
+    AesGcmSivByteReverse(hrev, h);
+    m[0x8][0] = AesGcmSivLoad64(hrev);
+    m[0x8][1] = AesGcmSivLoad64(hrev + 8);
+    AesGcmSivMulX64(&m[0x8][0], &m[0x8][1]);
+    for (i = 0x4; i != 0; i >>= 1) {
+        m[i][0] = m[i << 1][0];
+        m[i][1] = m[i << 1][1];
+        AesGcmSivMulX64(&m[i][0], &m[i][1]);
+    }
+
+    /* The rest are sums of those basis entries (i = high bit + remainder). */
+    m[0x0][0] = 0; m[0x0][1] = 0;
+    for (i = 0; i < 16; i++) {
+        static const byte hibit[16] =
+            { 0, 0, 0, 2, 0, 4, 4, 4, 0, 8, 8, 8, 8, 8, 8, 8 };
+        int top = hibit[i];
+        if (top != 0) {
+            m[i][0] = m[top][0] ^ m[i - top][0];
+            m[i][1] = m[top][1] ^ m[i - top][1];
+        }
+    }
+
+    XMEMSET(poly->s, 0, sizeof(poly->s));
+    /* hrev held ByteReverse(H), the per-message hash key; wipe it. */
+    ForceZero(hrev, sizeof(hrev));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(hrev, sizeof(hrev));
+#endif
+}
+#endif /* WC_POLYVAL_W64_TABLE */
+
+#ifdef WC_POLYVAL_W64_INT_MUL
+/* Load a little-endian word64. Same aligned/unaligned split as
+ * AesGcmSivLoad64; both forms are endian independent. */
+#ifndef WOLFSSL_USE_ALIGN
+static WC_INLINE word64 AesGcmSivLoad64LE(const byte* b)
+{
+    word64 v;
+    XMEMCPY(&v, b, sizeof(v));
+#ifndef LITTLE_ENDIAN_ORDER
+    v = ByteReverseWord64(v);
+#endif
+    return v;
+}
+#else
+static WC_INLINE word64 AesGcmSivLoad64LE(const byte* b)
+{
+    return ((word64)b[7] << 56) | ((word64)b[6] << 48) |
+           ((word64)b[5] << 40) | ((word64)b[4] << 32) |
+           ((word64)b[3] << 24) | ((word64)b[2] << 16) |
+           ((word64)b[1] <<  8) | ((word64)b[0]);
+}
+#endif
+
+/* x = (x ^ ByteReverse(d)) * H on the running sum held as words (x[0] the
+ * high word), with the 64x64 integer-multiply carry-less multiply shared with
+ * the GCM_INT_MUL GHASH. The big-endian words of the byte-reversed block are
+ * the little-endian words of d, swapped, so d is not reversed. No tables, and
+ * no branches or memory addresses that depend on H or the sum.
+ *
+ * @param [in, out] x  Running sum: two words, most significant first.
+ * @param [in]      d  16-byte block in POLYVAL byte order.
+ * @param [in]      h  Hash key as prepared by AesGcmSivPolyvalInitSw().
+ */
+static WC_INLINE void AesGcmSivMulBlock64(word64* x, const byte* d,
+    const word64* h)
+{
+    GcmIntMul64(x, x[0] ^ AesGcmSivLoad64LE(d + 8),
+        x[1] ^ AesGcmSivLoad64LE(d), h);
+}
+#elif defined(WC_POLYVAL_W64_BIT)
+/* s = s * H, bit-serial: for each bit of s, from the x^0 coefficient up, add
+ * V = H * x^j into the product under a mask and multiply V by x. No tables,
+ * multiplies or branches that depend on H or s, so constant time on any CPU. */
+static void AesGcmSivGMult(AesGcmSivPolyval* poly)
+{
+    word64 v[2];
+    word64 z[2];
+    int i;
+    int j;
+
+    v[0] = poly->u.h[0];
+    v[1] = poly->u.h[1];
+    z[0] = 0;
+    z[1] = 0;
+    for (i = 0; i < 2; i++) {
+        word64 y = AesGcmSivLoad64(poly->s + 8 * i);
+        for (j = 0; j < 64; j++) {
+            word64 mask = (word64)0 - (y >> 63);
+            z[0] ^= v[0] & mask;
+            z[1] ^= v[1] & mask;
+            AesGcmSivMulX64(&v[0], &v[1]);
+            y <<= 1;
+        }
+    }
+
+    AesGcmSivStore64(poly->s,     z[0]);
+    AesGcmSivStore64(poly->s + 8, z[1]);
+    /* v held H * x^j and z the new sum; wipe them. */
+    ForceZero(v, sizeof(v));
+    ForceZero(z, sizeof(z));
+}
+#else /* WC_POLYVAL_W64_TABLE */
 /* s = s * H. The accumulator is shifted right a nibble at a time; the nibble
  * that falls off is reduced through AES_GCM_SIV_R into the top two bytes. */
 static void AesGcmSivGMult(AesGcmSivPolyval* poly)
 {
     byte* x = poly->s;
-    word64 (*m)[2] = poly->m;
+    word64 (*m)[2] = poly->u.m;
     word64 zHi = 0, zLo = 0;
     int i;
 
@@ -22751,13 +23216,21 @@ static void AesGcmSivGMult(AesGcmSivPolyval* poly)
     AesGcmSivStore64(x,     zHi);
     AesGcmSivStore64(x + 8, zLo);
 }
+#endif /* WC_POLYVAL_W64_INT_MUL */
 
+
+#ifdef WC_POLYVAL_W64_TABLE
 /* Build the 4-bit table for mulX_GHASH(ByteReverse(h)). */
 static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
 {
+    AesGcmSivPolyvalInitTable(poly, h);
+}
+#else
+/* Store the hash key mulX_GHASH(ByteReverse(h)) as words (and, for the
+ * integer-multiply variant, their bit-reversals); no table to build. */
+static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
+{
     byte hrev[WC_AES_BLOCK_SIZE];
-    word64 (*m)[2] = poly->m;
-    int i;
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     /* hrev will hold ByteReverse(H), the per-message hash key; register from
@@ -22767,27 +23240,14 @@ static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
     wc_MemZero_Add("AesGcmSivPolyvalInitSw hrev", hrev, sizeof(hrev));
 #endif
 
-    /* m[8] = 1 * H = mulX_GHASH(ByteReverse(h)); successive halvings give the
-     * power-of-two nibble entries. */
     AesGcmSivByteReverse(hrev, h);
-    m[0x8][0] = AesGcmSivLoad64(hrev);
-    m[0x8][1] = AesGcmSivLoad64(hrev + 8);
-    AesGcmSivMulX64(&m[0x8][0], &m[0x8][1]);
-    m[0x4][0] = m[0x8][0]; m[0x4][1] = m[0x8][1]; AesGcmSivMulX64(&m[0x4][0], &m[0x4][1]);
-    m[0x2][0] = m[0x4][0]; m[0x2][1] = m[0x4][1]; AesGcmSivMulX64(&m[0x2][0], &m[0x2][1]);
-    m[0x1][0] = m[0x2][0]; m[0x1][1] = m[0x2][1]; AesGcmSivMulX64(&m[0x1][0], &m[0x1][1]);
-
-    /* The rest are sums of those basis entries (i = high bit + remainder). */
-    m[0x0][0] = 0; m[0x0][1] = 0;
-    for (i = 0; i < 16; i++) {
-        static const byte hibit[16] =
-            { 0, 0, 0, 2, 0, 4, 4, 4, 0, 8, 8, 8, 8, 8, 8, 8 };
-        int top = hibit[i];
-        if (top != 0) {
-            m[i][0] = m[top][0] ^ m[i - top][0];
-            m[i][1] = m[top][1] ^ m[i - top][1];
-        }
-    }
+    poly->u.h[0] = AesGcmSivLoad64(hrev);
+    poly->u.h[1] = AesGcmSivLoad64(hrev + 8);
+    AesGcmSivMulX64(&poly->u.h[0], &poly->u.h[1]);
+#ifdef WC_POLYVAL_W64_INT_MUL
+    poly->u.h[2] = GcmBitRev(poly->u.h[0]);
+    poly->u.h[3] = GcmBitRev(poly->u.h[1]);
+#endif
 
     XMEMSET(poly->s, 0, sizeof(poly->s));
     /* hrev held ByteReverse(H), the per-message hash key; wipe it. */
@@ -22796,6 +23256,8 @@ static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
     wc_MemZero_Check(hrev, sizeof(hrev));
 #endif
 }
+#endif /* WC_POLYVAL_W64_TABLE */
+
 
 #else /* word32: GCM_WORD32 or no 64-bit type */
 
@@ -22844,12 +23306,244 @@ static WC_INLINE void AesGcmSivMulX32(word32* z)
     z[0] = (z[0] >> 1) ^ (0xe1000000U & (word32)(0 - carry));
 }
 
+#if defined(WC_POLYVAL_W32_INT_MUL)
+/* Load a little-endian word32. Same aligned/unaligned split as
+ * AesGcmSivLoad32; both forms are endian independent. */
+#ifndef WOLFSSL_USE_ALIGN
+static WC_INLINE word32 AesGcmSivLoad32LE(const byte* b)
+{
+    word32 v;
+    XMEMCPY(&v, b, sizeof(v));
+#ifndef LITTLE_ENDIAN_ORDER
+    v = ByteReverseWord32(v);
+#endif
+    return v;
+}
+#else
+static WC_INLINE word32 AesGcmSivLoad32LE(const byte* b)
+{
+    return ((word32)b[3] << 24) | ((word32)b[2] << 16) |
+           ((word32)b[1] <<  8) | ((word32)b[0]);
+}
+#endif
+
+/* x = (x ^ ByteReverse(d)) * H on the running sum held as words (x[0] the
+ * most significant), with the 32-bit integer-multiply carry-less multiply
+ * shared with the GCM_INT_MUL GHASH. Word j (most significant first) of the
+ * byte-reversed block is the little-endian word of d at 12 - 4j, so d is not
+ * reversed. No tables, and no branches or memory addresses that depend on H
+ * or the sum.
+ *
+ * @param [in, out] x  Running sum: four words, most significant first.
+ * @param [in]      d  16-byte block in POLYVAL byte order.
+ * @param [in]      k  Hash key as prepared by GcmIm32PrepKey().
+ * @param [in]      s  Multiply scratch; reveals H, wiped with the state.
+ */
+static WC_INLINE void AesGcmSivMulBlock32(word32* x, const byte* d,
+    const word32* k, GcmIm32Scratch* WC_RESTRICT s)
+{
+    int i;
+
+    /* Multiplicand words least significant first. */
+    for (i = 0; i < 4; i++) {
+        s->w[i] = x[3 - i] ^ AesGcmSivLoad32LE(d + 4 * i);
+    }
+    GcmIntMul32x4(x, k, s);
+}
+
+/* Prepare the hash key mulX_GHASH(ByteReverse(h)) for GcmIntMul32x4(). */
+static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
+{
+    byte hrev[WC_AES_BLOCK_SIZE];
+    word32 k[4];
+    word32 w[4];
+    int i;
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    /* hrev, k and w will hold the per-message hash key; register from the
+     * top so every exit reaches the ForceZero+Check below. */
+    XMEMSET(hrev, 0, sizeof(hrev));
+    XMEMSET(k, 0, sizeof(k));
+    XMEMSET(w, 0, sizeof(w));
+    wc_MemZero_Add("AesGcmSivPolyvalInitSw hrev", hrev, sizeof(hrev));
+    wc_MemZero_Add("AesGcmSivPolyvalInitSw k", k, sizeof(k));
+    wc_MemZero_Add("AesGcmSivPolyvalInitSw w", w, sizeof(w));
+#endif
+
+    AesGcmSivByteReverse(hrev, h);
+    for (i = 0; i < 4; i++) {
+        k[i] = AesGcmSivLoad32(hrev + 4 * i);
+    }
+    AesGcmSivMulX32(k);
+    /* GcmIm32PrepKey() takes the words least significant first. */
+    for (i = 0; i < 4; i++) {
+        w[i] = k[3 - i];
+    }
+    GcmIm32PrepKey(poly->u.im.k, w);
+
+    XMEMSET(poly->s, 0, sizeof(poly->s));
+    /* hrev, k and w held the per-message hash key; wipe them. */
+    ForceZero(hrev, sizeof(hrev));
+    ForceZero(k, sizeof(k));
+    ForceZero(w, sizeof(w));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(hrev, sizeof(hrev));
+    wc_MemZero_Check(k, sizeof(k));
+    wc_MemZero_Check(w, sizeof(w));
+#endif
+}
+
+#elif defined(WC_POLYVAL_W32_BIT)
+/* s = s * H, bit-serial: for each bit of s, from the x^0 coefficient up, add
+ * V = H * x^j into the product under a mask and multiply V by x. No tables,
+ * multiplies or branches that depend on H or s, so constant time on any CPU. */
+static void AesGcmSivGMult(AesGcmSivPolyval* poly)
+{
+    word32 v[4];
+    word32 z[4];
+    int i;
+    int j;
+
+    for (i = 0; i < 4; i++) {
+        v[i] = poly->u.h[i];
+        z[i] = 0;
+    }
+    for (i = 0; i < 4; i++) {
+        word32 y = AesGcmSivLoad32(poly->s + 4 * i);
+        for (j = 0; j < 32; j++) {
+            word32 mask = (word32)0 - (y >> 31);
+            z[0] ^= v[0] & mask;
+            z[1] ^= v[1] & mask;
+            z[2] ^= v[2] & mask;
+            z[3] ^= v[3] & mask;
+            AesGcmSivMulX32(v);
+            y <<= 1;
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        AesGcmSivStore32(poly->s + 4 * i, z[i]);
+    }
+    /* v held H * x^j and z the new sum; wipe them. */
+    ForceZero(v, sizeof(v));
+    ForceZero(z, sizeof(z));
+}
+
+/* Store the hash key mulX_GHASH(ByteReverse(h)) as words; no table. */
+static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
+{
+    byte hrev[WC_AES_BLOCK_SIZE];
+    int i;
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    /* hrev will hold ByteReverse(H), the per-message hash key; register from
+     * the top so every exit reaches the ForceZero+Check below. */
+    XMEMSET(hrev, 0, sizeof(hrev));
+    wc_MemZero_Add("AesGcmSivPolyvalInitSw hrev", hrev, sizeof(hrev));
+#endif
+
+    AesGcmSivByteReverse(hrev, h);
+    for (i = 0; i < 4; i++) {
+        poly->u.h[i] = AesGcmSivLoad32(hrev + 4 * i);
+    }
+    AesGcmSivMulX32(poly->u.h);
+
+    XMEMSET(poly->s, 0, sizeof(poly->s));
+    /* hrev held ByteReverse(H), the per-message hash key; wipe it. */
+    ForceZero(hrev, sizeof(hrev));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(hrev, sizeof(hrev));
+#endif
+}
+
+#else /* WC_POLYVAL_W32_TABLE or WC_POLYVAL_W32_MASKED: the 4-bit table */
+
+#ifdef WC_POLYVAL_W32_MASKED
+/* t = m[idx], reading every entry and keeping the one needed by mask, so the
+ * memory accesses do not depend on idx. */
+static WC_INLINE void AesGcmSivSel32(word32 (*m)[4], word32 idx, word32* t)
+{
+    word32 j;
+
+    t[0] = 0;
+    t[1] = 0;
+    t[2] = 0;
+    t[3] = 0;
+    for (j = 0; j < 16; j++) {
+        /* All ones when j == idx: (j ^ idx) - 1 underflows only for 0. */
+        word32 msk = (word32)0 - (((j ^ idx) - 1U) >> 31);
+        t[0] |= m[j][0] & msk;
+        t[1] |= m[j][1] & msk;
+        t[2] |= m[j][2] & msk;
+        t[3] |= m[j][3] & msk;
+    }
+}
+
+/* Reduction of the nibble a shifted out past x^127, into the top 16 bits:
+ * computed rather than looked up in AES_GCM_SIV_R. R[a] is the carry-less
+ * product of a and 0xE1, shifted left 5: R[1] = 0x1C20, R[2] = 0x3840,
+ * R[4] = 0x7080, R[8] = 0xE100, and R[a] is the XOR of those for a's bits. */
+static WC_INLINE word32 AesGcmSivRed32(word32 a)
+{
+    word32 r = (((word32)0 - ((a >> 3) & 1U)) & 0xE100U) ^
+               (((word32)0 - ((a >> 2) & 1U)) & 0x7080U) ^
+               (((word32)0 - ((a >> 1) & 1U)) & 0x3840U) ^
+               (((word32)0 - ( a       & 1U)) & 0x1C20U);
+    return r << 16;
+}
+
+/* s = s * H through the 4-bit table, the table read in full for each nibble
+ * (AesGcmSivSel32) and the reduction computed (AesGcmSivRed32), so no memory
+ * address or branch depends on H or s. */
+static void AesGcmSivGMult(AesGcmSivPolyval* poly)
+{
+    byte* x = poly->s;
+    word32 (*m)[4] = poly->u.m;
+    word32 z0 = 0, z1 = 0, z2 = 0, z3 = 0;
+    word32 t[4];
+    int i;
+
+    for (i = WC_AES_BLOCK_SIZE - 1; i >= 0; i--) {
+        word32 xi = x[i];
+        word32 a;
+
+        /* low nibble */
+        AesGcmSivSel32(m, xi & 0xf, t);
+        z0 ^= t[0]; z1 ^= t[1]; z2 ^= t[2]; z3 ^= t[3];
+        a = z3 & 0xf;
+        z3 = (z3 >> 4) | (z2 << 28);
+        z2 = (z2 >> 4) | (z1 << 28);
+        z1 = (z1 >> 4) | (z0 << 28);
+        z0 = z0 >> 4;
+        z0 ^= AesGcmSivRed32(a);
+
+        /* high nibble */
+        AesGcmSivSel32(m, xi >> 4, t);
+        z0 ^= t[0]; z1 ^= t[1]; z2 ^= t[2]; z3 ^= t[3];
+        if (i == 0) {
+            break;
+        }
+        a = z3 & 0xf;
+        z3 = (z3 >> 4) | (z2 << 28);
+        z2 = (z2 >> 4) | (z1 << 28);
+        z1 = (z1 >> 4) | (z0 << 28);
+        z0 = z0 >> 4;
+        z0 ^= AesGcmSivRed32(a);
+    }
+
+    AesGcmSivStore32(x,      z0);
+    AesGcmSivStore32(x + 4,  z1);
+    AesGcmSivStore32(x + 8,  z2);
+    AesGcmSivStore32(x + 12, z3);
+    /* t held table entries, i.e. multiples of H; wipe it. */
+    ForceZero(t, sizeof(t));
+}
+#else
 /* s = s * H. The accumulator is shifted right a nibble at a time; the nibble
  * that falls off is reduced through AES_GCM_SIV_R into the top two bytes. */
 static void AesGcmSivGMult(AesGcmSivPolyval* poly)
 {
     byte* x = poly->s;
-    word32 (*m)[4] = poly->m;
+    word32 (*m)[4] = poly->u.m;
     word32 z0 = 0, z1 = 0, z2 = 0, z3 = 0;
     int i;
 
@@ -22889,12 +23583,13 @@ static void AesGcmSivGMult(AesGcmSivPolyval* poly)
     AesGcmSivStore32(x + 8,  z2);
     AesGcmSivStore32(x + 12, z3);
 }
+#endif /* WC_POLYVAL_W32_MASKED */
 
 /* Build the 4-bit table for mulX_GHASH(ByteReverse(h)). */
 static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
 {
     byte hrev[WC_AES_BLOCK_SIZE];
-    word32 (*m)[4] = poly->m;
+    word32 (*m)[4] = poly->u.m;
     int i;
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
@@ -22939,20 +23634,22 @@ static void AesGcmSivPolyvalInitSw(AesGcmSivPolyval* poly, const byte* h)
 #endif
 }
 
+#endif /* word32 variant */
+
 #endif /* POLYVAL multiply variant */
 
 #ifdef WC_POLYVAL_ASM_THUMB2
-/* Thumb-2: the single table POLYVAL variant. */
+/* Thumb-2: the single (integer-multiply) POLYVAL variant. */
 static AesGcmSivPolyvalFn AesGcmSivPolyvalAsm(void)
 {
     return &AES_GCMSIV_polyval_thumb2;
 }
 #elif defined(WC_POLYVAL_ASM_AARCH32)
 /* AArch32: crypto (vmull.p64) POLYVAL when the CPU implements PMULL, else the
- * base (table) variant.  In a run-time dispatch build the choice is made per
- * CPU - matching the flags Check_CPU_support_HwCrypto set on the Aes object,
- * which AES-GCM-SIV keys through wc_AesSetKey; otherwise it is fixed at compile
- * time. */
+ * base (UMULL integer-multiply) variant.  In a run-time dispatch build the
+ * choice is made per CPU - matching the flags Check_CPU_support_HwCrypto set on
+ * the Aes object, which AES-GCM-SIV keys through wc_AesSetKey; otherwise it is
+ * fixed at compile time. */
 static AesGcmSivPolyvalFn AesGcmSivPolyvalAsm(void)
 {
 #ifdef WOLFSSL_ARM32_AES_DISPATCH
@@ -22960,8 +23657,8 @@ static AesGcmSivPolyvalFn AesGcmSivPolyvalAsm(void)
     if (IS_ARM32_PMULL(cpuid_flags)) {
         return &AES_GCMSIV_polyval_crypto;
     }
-    /* The base multiply needs the word64 table (poly->m), which is not built
-     * for GCM_SMALL / GCM_WORD32; fall back to the C multiply there. */
+    /* No base multiply where UMULL may be variable time and cache resistance
+     * is wanted; fall back to the C multiply there. */
 #ifdef WC_POLYVAL_ASM_AARCH32_BASE
     return &AES_GCMSIV_polyval_base;
 #else
@@ -23103,21 +23800,22 @@ static void AesGcmSivPolyvalInit(AesGcmSivPolyval* poly, const byte* h)
 #ifdef WC_POLYVAL_ASM
     AesGcmSivPolyvalFn fn = AesGcmSivPolyvalAsm();
     if (fn != NULL) {
-#if defined(WC_POLYVAL_ASM_AARCH64_BASE) || defined(WC_POLYVAL_ASM_AARCH32_BASE)
+#if defined(WC_POLYVAL_ASM_AARCH32_BASE)
         if (fn == &AES_GCMSIV_polyval_base) {
-            /* The scalar variant multiplies through the word64 software table,
-             * so build it and point the asm at it. */
-            AesGcmSivPolyvalInitSw(poly, h);
-            poly->asmKey = (const byte*)poly->m;
+            /* Integer-multiply variant: prepare the key words for it. */
+            AesGcmSivPolyvalPrepAsm32(poly->u.kAsm, h);
+            XMEMSET(poly->s, 0, sizeof(poly->s));
+            poly->asmKey = (const byte*)poly->u.kAsm;
             poly->fn = fn;
             return;
         }
 #endif
 #ifdef WC_POLYVAL_ASM_THUMB2
         if (fn == &AES_GCMSIV_polyval_thumb2) {
-            /* Table variant: build the word64 software table and point at it. */
-            AesGcmSivPolyvalInitSw(poly, h);
-            poly->asmKey = (const byte*)poly->m;
+            /* Integer-multiply variant: prepare the key words for it. */
+            AesGcmSivPolyvalPrepAsm32(poly->u.kAsm, h);
+            XMEMSET(poly->s, 0, sizeof(poly->s));
+            poly->asmKey = (const byte*)poly->u.kAsm;
             poly->fn = fn;
             return;
         }
@@ -23135,9 +23833,9 @@ static void AesGcmSivPolyvalInit(AesGcmSivPolyval* poly, const byte* h)
              * mulX_GHASH(ByteReverse(h)). */
             AesGcmSivByteReverse(t, h);
             AesGcmSivMulX(t);
-            AesGcmSivByteReverse(poly->hHw, t);
+            AesGcmSivByteReverse(poly->u.hHw, t);
             XMEMSET(poly->s, 0, sizeof(poly->s));
-            poly->asmKey = poly->hHw;
+            poly->asmKey = poly->u.hHw;
             poly->fn = fn;
             /* t held the prepared hash key; wipe the stack copy. */
             ForceZero(t, sizeof(t));
@@ -23197,7 +23895,7 @@ static void AesGcmSivPolyvalUpdate(AesGcmSivPolyval* poly, const byte* data,
     XMEMSET(rev, 0, sizeof(rev));
     wc_MemZero_Add("AesGcmSivPolyvalUpdate rev", rev, sizeof(rev));
 #endif
-#ifdef WC_GCM_INT_MUL_C
+#ifdef WC_POLYVAL_GHASH_IM
     {
         /* Keep the running sum in GMULT's words across blocks: GMULT XORs in
          * each (byte-reversed) block itself. */
@@ -23208,7 +23906,7 @@ static void AesGcmSivPolyvalUpdate(AesGcmSivPolyval* poly, const byte* data,
         GcmImLoadBlock(x, poly->s);
         while (sz >= WC_AES_BLOCK_SIZE) {
             AesGcmSivByteReverse(rev, data);
-            GMULT(x, rev, &poly->key, &scr);
+            GMULT(x, rev, &poly->u.key, &scr);
             data += WC_AES_BLOCK_SIZE;
             sz   -= WC_AES_BLOCK_SIZE;
         }
@@ -23216,11 +23914,58 @@ static void AesGcmSivPolyvalUpdate(AesGcmSivPolyval* poly, const byte* data,
             XMEMSET(block, 0, sizeof(block));
             XMEMCPY(block, data, sz);
             AesGcmSivByteReverse(rev, block);
-            GMULT(x, rev, &poly->key, &scr);
+            GMULT(x, rev, &poly->u.key, &scr);
         }
         GcmImStoreBlock(poly->s, x);
         ForceZero(x, sizeof(x));
         ForceZero(&scr, sizeof(scr));
+    }
+#elif defined(WC_POLYVAL_W64) && defined(WC_POLYVAL_W64_INT_MUL)
+    {
+        /* Keep the running sum in words across blocks; the blocks are read
+         * without byte-reversing them (AesGcmSivMulBlock64). */
+        word64 x[2];
+
+        (void)k;
+        x[0] = AesGcmSivLoad64(poly->s);
+        x[1] = AesGcmSivLoad64(poly->s + 8);
+        while (sz >= WC_AES_BLOCK_SIZE) {
+            AesGcmSivMulBlock64(x, data, poly->u.h);
+            data += WC_AES_BLOCK_SIZE;
+            sz   -= WC_AES_BLOCK_SIZE;
+        }
+        if (sz > 0) {
+            XMEMSET(block, 0, sizeof(block));
+            XMEMCPY(block, data, sz);
+            AesGcmSivMulBlock64(x, block, poly->u.h);
+        }
+        AesGcmSivStore64(poly->s,     x[0]);
+        AesGcmSivStore64(poly->s + 8, x[1]);
+        ForceZero(x, sizeof(x));
+    }
+#elif defined(WC_POLYVAL_W32) && defined(WC_POLYVAL_W32_INT_MUL)
+    {
+        /* Keep the running sum in words across blocks; the blocks are read
+         * without byte-reversing them (AesGcmSivMulBlock32). */
+        word32 x[4];
+
+        for (k = 0; k < 4; k++) {
+            x[k] = AesGcmSivLoad32(poly->s + 4 * k);
+        }
+        while (sz >= WC_AES_BLOCK_SIZE) {
+            AesGcmSivMulBlock32(x, data, poly->u.im.k, &poly->u.im.scr);
+            data += WC_AES_BLOCK_SIZE;
+            sz   -= WC_AES_BLOCK_SIZE;
+        }
+        if (sz > 0) {
+            XMEMSET(block, 0, sizeof(block));
+            XMEMCPY(block, data, sz);
+            AesGcmSivMulBlock32(x, block, poly->u.im.k, &poly->u.im.scr);
+        }
+        for (k = 0; k < 4; k++) {
+            AesGcmSivStore32(poly->s + 4 * k, x[k]);
+        }
+        ForceZero(x, sizeof(x));
     }
 #else
     while (sz >= WC_AES_BLOCK_SIZE) {

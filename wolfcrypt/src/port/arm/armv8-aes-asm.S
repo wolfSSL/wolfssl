@@ -61564,29 +61564,6 @@ L_AES_XTS_decrypt_done_data:
 #endif /* WOLFSSL_AES_XTS */
 #ifdef WOLFSSL_AESGCM_SIV
 #ifndef __APPLE__
-	.text
-	.section	.rodata
-	.type	L_AES_GCMSIV_polyval_base_r, %object
-	.size	L_AES_GCMSIV_polyval_base_r, 128
-#else
-	.section	__TEXT,__const
-#endif /* __APPLE__ */
-	# 16-byte aligned, 128-bit aligned
-#ifndef __APPLE__
-	.align	4
-#else
-	.p2align	4
-#endif /* __APPLE__ */
-L_AES_GCMSIV_polyval_base_r:
-	.quad	0x0000000000000000,0x1c20000000000000
-	.quad	0x3840000000000000,0x2460000000000000
-	.quad	0x7080000000000000,0x6ca0000000000000
-	.quad	0x48c0000000000000,0x54e0000000000000
-	.quad	0xe100000000000000,0xfd20000000000000
-	.quad	0xd940000000000000,0xc560000000000000
-	.quad	0x9180000000000000,0x8da0000000000000
-	.quad	0xa9c0000000000000,0xb5e0000000000000
-#ifndef __APPLE__
 .text
 .globl	AES_GCMSIV_polyval_base
 WC_ASM_ATT_HIDDEN(AES_GCMSIV_polyval_base)
@@ -61600,376 +61577,349 @@ WC_ASM_ATT_HIDDEN(_AES_GCMSIV_polyval_base)
 .p2align	2
 _AES_GCMSIV_polyval_base:
 #endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x15, L_AES_GCMSIV_polyval_base_r
-	add  x15, x15, :lo12:L_AES_GCMSIV_polyval_base_r
-#else
-	adrp x15, L_AES_GCMSIV_polyval_base_r@PAGE
-	add  x15, x15, L_AES_GCMSIV_polyval_base_r@PAGEOFF
-#endif /* __APPLE__ */
+	stp	x29, x30, [sp, #-112]!
+	add	x29, sp, #0
+	stp	x17, x19, [x29, #24]
+	stp	x20, x21, [x29, #40]
+	stp	x22, x23, [x29, #56]
+	stp	x24, x25, [x29, #72]
+	stp	x26, x27, [x29, #88]
+	str	x28, [x29, #104]
 	cbz	w3, L_AES_GCMSIV_polyval_base_done
-L_AES_GCMSIV_polyval_base_loop:
-	ldp	x6, x7, [x2]
+	ldp	x7, x6, [x1]
+	eor	x8, x6, x7
 	ldp	x4, x5, [x0]
-	rev	x6, x6
-	rev	x7, x7
-	eor	x4, x4, x7
-	eor	x5, x5, x6
-	eor	x8, x8, x8
-	eor	x9, x9, x9
-	ubfx	x12, x5, #56, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #60, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #48, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #52, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #40, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #44, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #32, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #36, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #24, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #28, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #16, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #20, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #8, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #12, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #0, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x5, #4, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #56, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #60, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #48, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #52, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #40, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #44, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #32, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #36, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #24, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #28, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #16, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #20, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #8, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #12, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #0, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	and	x13, x9, #15
-	lsr	x9, x9, #4
-	orr	x9, x9, x8, lsl 60
-	lsr	x8, x8, #4
-	ldr	x10, [x15, x13, LSL 3]
-	eor	x8, x8, x10
-	ubfx	x12, x4, #4, #4
-	add	x14, x1, x12, lsl 4
-	ldp	x10, x11, [x14]
-	eor	x8, x8, x10
-	eor	x9, x9, x11
-	rev	x8, x8
-	rev	x9, x9
-	stp	x8, x9, [x0]
+	rev	x4, x4
+	rev	x5, x5
+L_AES_GCMSIV_polyval_base_loop:
+	ldp	x10, x9, [x2]
+	eor	x9, x9, x4
+	eor	x10, x10, x5
+	eor	x11, x9, x10
+	and	x19, x9, #0x1111111111111111
+	and	x23, x6, #0x1111111111111111
+	and	x20, x9, #0x2222222222222222
+	and	x24, x6, #0x2222222222222222
+	and	x21, x9, #0x4444444444444444
+	and	x25, x6, #0x4444444444444444
+	and	x22, x9, #0x8888888888888888
+	and	x26, x6, #0x8888888888888888
+	mul	x12, x19, x23
+	mul	x27, x20, x26
+	eor	x12, x12, x27
+	mul	x27, x21, x25
+	eor	x12, x12, x27
+	mul	x27, x22, x24
+	eor	x12, x12, x27
+	and	x12, x12, #0x1111111111111111
+	mul	x28, x19, x24
+	mul	x27, x20, x23
+	eor	x28, x28, x27
+	mul	x27, x21, x26
+	eor	x28, x28, x27
+	mul	x27, x22, x25
+	eor	x28, x28, x27
+	and	x28, x28, #0x2222222222222222
+	orr	x12, x12, x28
+	mul	x28, x19, x25
+	mul	x27, x20, x24
+	eor	x28, x28, x27
+	mul	x27, x21, x23
+	eor	x28, x28, x27
+	mul	x27, x22, x26
+	eor	x28, x28, x27
+	and	x28, x28, #0x4444444444444444
+	orr	x12, x12, x28
+	mul	x28, x19, x26
+	mul	x27, x20, x25
+	eor	x28, x28, x27
+	mul	x27, x21, x24
+	eor	x28, x28, x27
+	mul	x27, x22, x23
+	eor	x28, x28, x27
+	and	x28, x28, #0x8888888888888888
+	orr	x12, x12, x28
+	and	x19, x10, #0x1111111111111111
+	and	x23, x7, #0x1111111111111111
+	and	x20, x10, #0x2222222222222222
+	and	x24, x7, #0x2222222222222222
+	and	x21, x10, #0x4444444444444444
+	and	x25, x7, #0x4444444444444444
+	and	x22, x10, #0x8888888888888888
+	and	x26, x7, #0x8888888888888888
+	mul	x13, x19, x23
+	mul	x27, x20, x26
+	eor	x13, x13, x27
+	mul	x27, x21, x25
+	eor	x13, x13, x27
+	mul	x27, x22, x24
+	eor	x13, x13, x27
+	and	x13, x13, #0x1111111111111111
+	mul	x28, x19, x24
+	mul	x27, x20, x23
+	eor	x28, x28, x27
+	mul	x27, x21, x26
+	eor	x28, x28, x27
+	mul	x27, x22, x25
+	eor	x28, x28, x27
+	and	x28, x28, #0x2222222222222222
+	orr	x13, x13, x28
+	mul	x28, x19, x25
+	mul	x27, x20, x24
+	eor	x28, x28, x27
+	mul	x27, x21, x23
+	eor	x28, x28, x27
+	mul	x27, x22, x26
+	eor	x28, x28, x27
+	and	x28, x28, #0x4444444444444444
+	orr	x13, x13, x28
+	mul	x28, x19, x26
+	mul	x27, x20, x25
+	eor	x28, x28, x27
+	mul	x27, x21, x24
+	eor	x28, x28, x27
+	mul	x27, x22, x23
+	eor	x28, x28, x27
+	and	x28, x28, #0x8888888888888888
+	orr	x13, x13, x28
+	and	x19, x11, #0x1111111111111111
+	and	x23, x8, #0x1111111111111111
+	and	x20, x11, #0x2222222222222222
+	and	x24, x8, #0x2222222222222222
+	and	x21, x11, #0x4444444444444444
+	and	x25, x8, #0x4444444444444444
+	and	x22, x11, #0x8888888888888888
+	and	x26, x8, #0x8888888888888888
+	mul	x14, x19, x23
+	mul	x27, x20, x26
+	eor	x14, x14, x27
+	mul	x27, x21, x25
+	eor	x14, x14, x27
+	mul	x27, x22, x24
+	eor	x14, x14, x27
+	and	x14, x14, #0x1111111111111111
+	mul	x28, x19, x24
+	mul	x27, x20, x23
+	eor	x28, x28, x27
+	mul	x27, x21, x26
+	eor	x28, x28, x27
+	mul	x27, x22, x25
+	eor	x28, x28, x27
+	and	x28, x28, #0x2222222222222222
+	orr	x14, x14, x28
+	mul	x28, x19, x25
+	mul	x27, x20, x24
+	eor	x28, x28, x27
+	mul	x27, x21, x23
+	eor	x28, x28, x27
+	mul	x27, x22, x26
+	eor	x28, x28, x27
+	and	x28, x28, #0x4444444444444444
+	orr	x14, x14, x28
+	mul	x28, x19, x26
+	mul	x27, x20, x25
+	eor	x28, x28, x27
+	mul	x27, x21, x24
+	eor	x28, x28, x27
+	mul	x27, x22, x23
+	eor	x28, x28, x27
+	and	x28, x28, #0x8888888888888888
+	orr	x14, x14, x28
+	rbit	x27, x9
+	rbit	x28, x6
+	and	x19, x27, #0x1111111111111111
+	and	x23, x28, #0x1111111111111111
+	and	x20, x27, #0x2222222222222222
+	and	x24, x28, #0x2222222222222222
+	and	x21, x27, #0x4444444444444444
+	and	x25, x28, #0x4444444444444444
+	and	x22, x27, #0x8888888888888888
+	and	x26, x28, #0x8888888888888888
+	mul	x15, x19, x23
+	mul	x27, x20, x26
+	eor	x15, x15, x27
+	mul	x27, x21, x25
+	eor	x15, x15, x27
+	mul	x27, x22, x24
+	eor	x15, x15, x27
+	and	x15, x15, #0x1111111111111111
+	mul	x28, x19, x24
+	mul	x27, x20, x23
+	eor	x28, x28, x27
+	mul	x27, x21, x26
+	eor	x28, x28, x27
+	mul	x27, x22, x25
+	eor	x28, x28, x27
+	and	x28, x28, #0x2222222222222222
+	orr	x15, x15, x28
+	mul	x28, x19, x25
+	mul	x27, x20, x24
+	eor	x28, x28, x27
+	mul	x27, x21, x23
+	eor	x28, x28, x27
+	mul	x27, x22, x26
+	eor	x28, x28, x27
+	and	x28, x28, #0x4444444444444444
+	orr	x15, x15, x28
+	mul	x28, x19, x26
+	mul	x27, x20, x25
+	eor	x28, x28, x27
+	mul	x27, x21, x24
+	eor	x28, x28, x27
+	mul	x27, x22, x23
+	eor	x28, x28, x27
+	and	x28, x28, #0x8888888888888888
+	orr	x15, x15, x28
+	rbit	x15, x15
+	lsr	x15, x15, #1
+	rbit	x27, x10
+	rbit	x28, x7
+	and	x19, x27, #0x1111111111111111
+	and	x23, x28, #0x1111111111111111
+	and	x20, x27, #0x2222222222222222
+	and	x24, x28, #0x2222222222222222
+	and	x21, x27, #0x4444444444444444
+	and	x25, x28, #0x4444444444444444
+	and	x22, x27, #0x8888888888888888
+	and	x26, x28, #0x8888888888888888
+	mul	x16, x19, x23
+	mul	x27, x20, x26
+	eor	x16, x16, x27
+	mul	x27, x21, x25
+	eor	x16, x16, x27
+	mul	x27, x22, x24
+	eor	x16, x16, x27
+	and	x16, x16, #0x1111111111111111
+	mul	x28, x19, x24
+	mul	x27, x20, x23
+	eor	x28, x28, x27
+	mul	x27, x21, x26
+	eor	x28, x28, x27
+	mul	x27, x22, x25
+	eor	x28, x28, x27
+	and	x28, x28, #0x2222222222222222
+	orr	x16, x16, x28
+	mul	x28, x19, x25
+	mul	x27, x20, x24
+	eor	x28, x28, x27
+	mul	x27, x21, x23
+	eor	x28, x28, x27
+	mul	x27, x22, x26
+	eor	x28, x28, x27
+	and	x28, x28, #0x4444444444444444
+	orr	x16, x16, x28
+	mul	x28, x19, x26
+	mul	x27, x20, x25
+	eor	x28, x28, x27
+	mul	x27, x21, x24
+	eor	x28, x28, x27
+	mul	x27, x22, x23
+	eor	x28, x28, x27
+	and	x28, x28, #0x8888888888888888
+	orr	x16, x16, x28
+	rbit	x16, x16
+	lsr	x16, x16, #1
+	rbit	x27, x11
+	rbit	x28, x8
+	and	x19, x27, #0x1111111111111111
+	and	x23, x28, #0x1111111111111111
+	and	x20, x27, #0x2222222222222222
+	and	x24, x28, #0x2222222222222222
+	and	x21, x27, #0x4444444444444444
+	and	x25, x28, #0x4444444444444444
+	and	x22, x27, #0x8888888888888888
+	and	x26, x28, #0x8888888888888888
+	mul	x17, x19, x23
+	mul	x27, x20, x26
+	eor	x17, x17, x27
+	mul	x27, x21, x25
+	eor	x17, x17, x27
+	mul	x27, x22, x24
+	eor	x17, x17, x27
+	and	x17, x17, #0x1111111111111111
+	mul	x28, x19, x24
+	mul	x27, x20, x23
+	eor	x28, x28, x27
+	mul	x27, x21, x26
+	eor	x28, x28, x27
+	mul	x27, x22, x25
+	eor	x28, x28, x27
+	and	x28, x28, #0x2222222222222222
+	orr	x17, x17, x28
+	mul	x28, x19, x25
+	mul	x27, x20, x24
+	eor	x28, x28, x27
+	mul	x27, x21, x23
+	eor	x28, x28, x27
+	mul	x27, x22, x26
+	eor	x28, x28, x27
+	and	x28, x28, #0x4444444444444444
+	orr	x17, x17, x28
+	mul	x28, x19, x26
+	mul	x27, x20, x25
+	eor	x28, x28, x27
+	mul	x27, x21, x24
+	eor	x28, x28, x27
+	mul	x27, x22, x23
+	eor	x28, x28, x27
+	and	x28, x28, #0x8888888888888888
+	orr	x17, x17, x28
+	rbit	x17, x17
+	lsr	x17, x17, #1
+	eor	x14, x14, x12
+	eor	x14, x14, x13
+	eor	x17, x17, x15
+	eor	x17, x17, x16
+	eor	x16, x16, x14
+	eor	x12, x12, x17
+	extr	x15, x15, x12, #63
+	extr	x12, x12, x16, #63
+	extr	x16, x16, x13, #63
+	lsl	x13, x13, #1
+	eor	x12, x12, x13
+	eor	x12, x12, x13, lsr 1
+	eor	x12, x12, x13, lsr 2
+	eor	x12, x12, x13, lsr 7
+	eor	x16, x16, x13, lsl 63
+	eor	x16, x16, x13, lsl 62
+	eor	x16, x16, x13, lsl 57
+	eor	x15, x15, x16
+	eor	x15, x15, x16, lsr 1
+	eor	x15, x15, x16, lsr 2
+	eor	x15, x15, x16, lsr 7
+	eor	x12, x12, x16, lsl 63
+	eor	x12, x12, x16, lsl 62
+	eor	x12, x12, x16, lsl 57
+	mov	x4, x15
+	mov	x5, x12
 	subs	w3, w3, #1
 	add	x2, x2, #16
 	b.ne	L_AES_GCMSIV_polyval_base_loop
+	rev	x4, x4
+	rev	x5, x5
+	stp	x4, x5, [x0]
+	mov	x4, #0
+	mov	x5, #0
+	mov	x6, #0
+	mov	x7, #0
+	mov	x8, #0
+	mov	x9, #0
+	mov	x10, #0
+	mov	x11, #0
+	mov	x12, #0
+	mov	x13, #0
+	mov	x14, #0
+	mov	x15, #0
+	mov	x16, #0
+	mov	x17, #0
 L_AES_GCMSIV_polyval_base_done:
+	ldp	x17, x19, [x29, #24]
+	ldp	x20, x21, [x29, #40]
+	ldp	x22, x23, [x29, #56]
+	ldp	x24, x25, [x29, #72]
+	ldp	x26, x27, [x29, #88]
+	ldr	x28, [x29, #104]
+	ldp	x29, x30, [sp], #0x70
 	ret
 #ifndef __APPLE__
 	.size	AES_GCMSIV_polyval_base,.-AES_GCMSIV_polyval_base

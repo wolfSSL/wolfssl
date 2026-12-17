@@ -15400,6 +15400,19 @@ int main(void) { return 0; }
                 ;;
         esac
     fi
+    # settings.h marks a GHASH it chose itself (WC_GCM_GHASH_DEFAULT);
+    # AES-GCM-SIV then picks its own POLYVAL multiply. Record the mark with
+    # the default GHASH: in options.h that is defined like an explicit one.
+    if test -n "$GCM_GHASH"
+    then
+        AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#include <wolfssl/wolfcrypt/settings.h>
+#ifndef WC_GCM_GHASH_DEFAULT
+#error GHASH not chosen by settings.h
+#endif
+int main(void) { return 0; }
+]])], [GCM_GHASH="$GCM_GHASH WC_GCM_GHASH_DEFAULT"])
+    fi
     CFLAGS="$GCM_SAVED_CFLAGS"
     CPPFLAGS="$GCM_SAVED_CPPFLAGS"
     for gcm_ghash in $GCM_GHASH $GCM_IM
