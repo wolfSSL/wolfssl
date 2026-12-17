@@ -545,8 +545,8 @@ static int trust_anchor_may_issue(const TaOpts* o, RsaKey* taKey,
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
     }
     ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafDer, leafSz,
-        WOLFSSL_FILETYPE_ASN1), mayIssue ? WOLFSSL_SUCCESS :
-        WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
+        WOLFSSL_FILETYPE_ASN1), mayIssue ? (int)WOLFSSL_SUCCESS :
+        (int)WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
 
     wolfSSL_CertManagerFree(cm);
     XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -601,8 +601,8 @@ static int trust_anchor_cache_restore(const TaOpts* o, RsaKey* taKey,
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(
         wolfSSL_CTX_GetCertManager(ctx2), leafDer, leafSz,
-        WOLFSSL_FILETYPE_ASN1), mayIssue ? WOLFSSL_SUCCESS :
-        WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
+        WOLFSSL_FILETYPE_ASN1), mayIssue ? (int)WOLFSSL_SUCCESS :
+        (int)WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
 
     wolfSSL_CTX_free(ctx2);
     wolfSSL_CTX_free(ctx);
