@@ -21029,6 +21029,48 @@ static int IsUnsupportedKeyErr(int err)
     }
 }
 
+#ifndef WOLFSSL_ASN_TEMPLATE
+/* Check that der has the layout of one certificate: a SEQUENCE holding the TBS
+ * SEQUENCE, the signature AlgorithmIdentifier SEQUENCE and the signature BIT
+ * STRING, with each element of the TBS well formed and nothing left over. The
+ * original ASN parser stops at a key it does not support, before it reaches
+ * the rest; the template parser checks this much before decoding the key. */
+static int CheckCertDerLayout(const byte* der, word32 sz)
+{
+    word32 idx = 0;
+    word32 end = 0;
+    int len = 0;
+    byte tag = 0;
+    int ret;
+
+    ret = GetSequence(der, &idx, &len, sz);
+    if ((ret >= 0) && (idx + (word32)len != sz))
+        ret = ASN_PARSE_E;
+    if (ret >= 0)
+        ret = GetSequence(der, &idx, &len, sz);
+    if (ret >= 0) {
+        end = idx + (word32)len;
+        while ((ret >= 0) && (idx < end)) {
+            ret = GetASNTag(der, &idx, &tag, end);
+            if (ret >= 0)
+                ret = GetLength(der, &idx, &len, end);
+            if (ret >= 0)
+                idx += (word32)len;
+        }
+    }
+    if (ret >= 0)
+        ret = GetSequence(der, &idx, &len, sz);
+    if (ret >= 0) {
+        idx += (word32)len;
+        ret = CheckBitString(der, &idx, &len, sz, 0, NULL);
+    }
+    if ((ret >= 0) && (idx + (word32)len != sz))
+        ret = ASN_PARSE_E;
+
+    return (ret < 0) ? ret : 0;
+}
+#endif /* !WOLFSSL_ASN_TEMPLATE */
+
 /* Decode the certificates the peer sent from index first on, verifying nothing.
  * A raw public key among them is reported as rpkErr. The chain verify
  * callback replaces wolfSSL's trust decision, not its parsing, so DER that
@@ -21054,9 +21096,16 @@ static int CheckPeerCertsDecode(WOLFSSL* ssl, ProcPeerCertArgs* args,
         ret = ParseCert(cert, type, NO_VERIFY, SSL_CM(ssl));
         if (IsCertContentErr(ret))
             ret = 0;
-        /* An unused certificate may have a key this build does not support. */
-        if (type == TRUSTED_PEER_TYPE && IsUnsupportedKeyErr(ret))
+        /* An unused certificate may have a key this build does not support,
+         * but the rest of it must still be DER for a certificate. */
+        if (type == TRUSTED_PEER_TYPE && IsUnsupportedKeyErr(ret)) {
+        #ifdef WOLFSSL_ASN_TEMPLATE
             ret = 0;
+        #else
+            ret = CheckCertDerLayout(args->certs[i].buffer,
+                                     args->certs[i].length);
+        #endif
+        }
     #ifdef HAVE_RPK
         if ((ret == 0) && cert->isRPK) {
             WOLFSSL_MSG("Raw public key in certificate chain");
