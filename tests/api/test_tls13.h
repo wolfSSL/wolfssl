@@ -31,6 +31,7 @@ int test_dtls13_early_data_version_mask(void);
 int test_tls13_record_callback_dispatch(void);
 int test_tls13_cipher_suites(void);
 int test_tls13_cipher_list_no_tls13_ctx(void);
+int test_tls13_psk_use_session_hash(void);
 int test_tls13_bad_psk_binder(void);
 int test_tls13_rpk_handshake(void);
 int test_tls13_rpk_handshake_no_negotiation(void);
@@ -142,6 +143,7 @@ int test_tls13_cert_with_extern_psk_client_requires_cert(void);
 int test_tls13_cert_with_extern_psk_requires_key_share(void);
 int test_tls13_cert_with_extern_psk_rejects_resumption(void);
 int test_tls13_cert_with_extern_psk_sh_missing_key_share(void);
+int test_tls13_cert_with_extern_psk_missing_ext_alert(void);
 int test_tls13_cert_with_extern_psk_sh_confirms_resumption(void);
 int test_tls13_fail_if_no_psk_api(void);
 int test_tls13_fail_if_no_psk_handshake(void);
@@ -273,6 +275,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_record_callback_dispatch), \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_suites),         \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_list_no_tls13_ctx), \
+    TEST_DECL_GROUP("tls13", test_tls13_psk_use_session_hash),  \
     TEST_DECL_GROUP("tls13", test_tls13_bad_psk_binder),        \
     TEST_DECL_GROUP("tls13", test_tls13_rpk_handshake),         \
     TEST_DECL_GROUP("tls13", test_tls13_rpk_handshake_no_negotiation), \
@@ -385,6 +388,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_cert_with_extern_psk_requires_key_share), \
     TEST_DECL_GROUP("tls13", test_tls13_cert_with_extern_psk_rejects_resumption), \
     TEST_DECL_GROUP("tls13", test_tls13_cert_with_extern_psk_sh_missing_key_share), \
+    TEST_DECL_GROUP("tls13", test_tls13_cert_with_extern_psk_missing_ext_alert), \
     TEST_DECL_GROUP("tls13", test_tls13_cert_with_extern_psk_sh_confirms_resumption), \
     TEST_DECL_GROUP("tls13", test_tls13_fail_if_no_psk_api), \
     TEST_DECL_GROUP("tls13", test_tls13_fail_if_no_psk_handshake), \

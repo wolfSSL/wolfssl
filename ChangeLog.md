@@ -239,6 +239,16 @@
   had not been built yet: `wolfSSL_new()` left them empty and the handshake
   failed. by @SparkiDev (PR 12259)
 
+* Fixed three TLS 1.3 PSK conformance issues. A client using
+  `wolfSSL_set_psk_use_session_callback()` now rejects a server cipher suite
+  whose hash differs from the PSK's. A missing mandatory extension
+  (`EXT_MISSING`) now sends a fatal alert instead of closing silently. A server
+  now rejects a ClientHello carrying an empty PSK identity.
+
+* Fixed a TLS 1.3 server merging repeated identities in a ClientHello's
+  `pre_shared_key` extension, which rejected a correct list of binders and could
+  report the wrong selected identity.
+
 ## Fixes
 
 * ML-KEM and ML-DSA now keep the key's device id on their internal SHAKE hashing, so a registered crypto callback sees the SHAKE-256 Update and Final calls. by @Frauschi (PR 11544)
