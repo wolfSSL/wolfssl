@@ -700,6 +700,220 @@ int test_tls13_sh_legacy_version_major_mismatch(void)
 #endif
 }
 
+#if defined(WOLFSSL_TLS13) && defined(OPENSSL_EXTRA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+/* Handshake with the first Certificate record ending extBytes into the leaf's
+ * two byte empty extensions field. */
+static int test_tls13b_cert_ext_split_round(int extBytes)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int maxFrag = 0;
+    int off = 0;
+    int recSz;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    ExpectIntEQ(test_tls13b_setup_chain(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+        &ssl_s, -1), 0);
+    ExpectNotNull(ssl_s);
+    if (EXPECT_SUCCESS()) {
+        ExpectNotNull(ssl_s->buffers.certificate);
+        ExpectIntEQ(ssl_s->buffers.certChainCnt, 1);
+    }
+    if (EXPECT_SUCCESS()) {
+        /* Handshake header, context length, list length, leaf length, leaf. */
+        maxFrag = TLS13B_HS_HDR_SZ + OPAQUE8_LEN + 2 * CERT_HEADER_SZ +
+            (int)ssl_s->buffers.certificate->length + extBytes;
+    }
+    ExpectIntEQ(wolfSSL_set_max_send_fragment(ssl_s, maxFrag),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* No record may carry more than maxFrag bytes of plaintext. */
+    while (EXPECT_SUCCESS() && off < test_ctx.c_len) {
+        ExpectIntLE(off + TLS13B_REC_HDR_SZ, test_ctx.c_len);
+        if (EXPECT_SUCCESS()) {
+            recSz = ((int)test_ctx.c_buff[off + 3] << 8) |
+                    (int)test_ctx.c_buff[off + 4];
+            ExpectIntLE(recSz, maxFrag + OPAQUE8_LEN + WC_MAX_DIGEST_SIZE);
+            off += TLS13B_REC_HDR_SZ + recSz;
+        }
+    }
+    ExpectIntEQ(off, test_ctx.c_len);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A record boundary inside an empty extensions field must not make the sender
+ * write past the fragment. */
+int test_tls13_cert_empty_ext_split(void)
+{
+#if defined(WOLFSSL_TLS13) && defined(OPENSSL_EXTRA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+    EXPECT_DECLS;
+    int extBytes;
+
+    for (extBytes = 0; extBytes <= OPAQUE16_LEN && EXPECT_SUCCESS();
+            extBytes++) {
+        ExpectIntEQ(test_tls13b_cert_ext_split_round(extBytes), TEST_SUCCESS);
+    }
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+/* Server send of a Certificate message with a dummy leaf and one entry chain of
+ * the given sizes. chainSz of 0 means no chain. */
+static int test_tls13b_cert_size_round(method_provider method_c,
+    method_provider method_s, byte* buf, word32 leafSz, word32 chainSz,
+    int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    DerBuffer* savedCert = NULL;
+    DerBuffer* savedChain = NULL;
+    int savedCnt = 0;
+    DerBuffer leaf;
+    DerBuffer chain;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&leaf, 0, sizeof(leaf));
+    XMEMSET(&chain, 0, sizeof(chain));
+    leaf.buffer = buf;
+    leaf.length = leafSz;
+    chain.buffer = buf;
+    chain.length = chainSz;
+    if (buf != NULL && chainSz > 0)
+        c32to24(chainSz - CERT_HEADER_SZ, buf);
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    if (EXPECT_SUCCESS()) {
+        savedCert = ssl_s->buffers.certificate;
+        savedChain = ssl_s->buffers.certChain;
+        savedCnt = ssl_s->buffers.certChainCnt;
+        ssl_s->buffers.certificate = &leaf;
+        ssl_s->buffers.certChain = (chainSz > 0) ? &chain : NULL;
+        ssl_s->buffers.certChainCnt = (chainSz > 0) ? 1 : 0;
+        /* Send each record as it is built instead of buffering them all. */
+        ssl_s->options.groupMessages = 0;
+
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), expErr);
+
+        ssl_s->buffers.certificate = savedCert;
+        ssl_s->buffers.certChain = savedChain;
+        ssl_s->buffers.certChainCnt = savedCnt;
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
+/* overhead is the size of a Certificate message less its one certificate. */
+static int test_tls13b_cert_size_limits(method_provider method_c,
+    method_provider method_s, word32 overhead)
+{
+    EXPECT_DECLS;
+    const word32 tooBig = WOLFSSL_MAX_24BIT + 1;
+    const word32 maxLeaf = WOLFSSL_MAX_24BIT - overhead;
+    const int bufferErr = WC_NO_ERR_TRACE(BUFFER_E);
+    byte* buf = NULL;
+
+    ExpectNotNull(buf = (byte*)XMALLOC(tooBig, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    if (buf != NULL)
+        XMEMSET(buf, 0, tooBig);
+
+    /* Largest message is sent, until the memio buffer is full. */
+    ExpectIntEQ(test_tls13b_cert_size_round(method_c, method_s, buf, maxLeaf,
+        0, WOLFSSL_ERROR_WANT_WRITE), TEST_SUCCESS);
+    /* Only the message length is too large. */
+    ExpectIntEQ(test_tls13b_cert_size_round(method_c, method_s, buf,
+        maxLeaf + 1, 0, bufferErr), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13b_cert_size_round(method_c, method_s, buf,
+        tooBig / 2, tooBig / 2, bufferErr), TEST_SUCCESS);
+    /* Leaf or chain is too large on its own. */
+    ExpectIntEQ(test_tls13b_cert_size_round(method_c, method_s, buf, tooBig,
+        0, bufferErr), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13b_cert_size_round(method_c, method_s, buf, 1000,
+        tooBig, bufferErr), TEST_SUCCESS);
+
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Certificate messages that do not fit their 24-bit lengths are refused. */
+int test_tls13_cert_24bit_limit(void)
+{
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+    /* Context length, list length, leaf length and empty extensions. */
+    return test_tls13b_cert_size_limits(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method,
+        OPAQUE8_LEN + 2 * CERT_HEADER_SZ + OPAQUE16_LEN);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+int test_tls12_cert_24bit_limit(void)
+{
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+    /* List length and leaf length. */
+    return test_tls13b_cert_size_limits(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, 2 * CERT_HEADER_SZ);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
 /* Interrupt every write of the server's flight in turn with WANT_WRITE while
  * it sends a fragmented Certificate built from a real chain.
  *

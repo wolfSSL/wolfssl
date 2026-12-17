@@ -7964,3 +7964,76 @@ int test_intermediate_ca_cache_reuse(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* A chain certificate that does not fit its 24-bit length is not loaded. */
+int test_wolfSSL_chain_cert_24bit_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_CERT_BUFFERS_2048) && !defined(NO_RSA) && \
+    !defined(NO_CERTS) && !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_STATIC_MEMORY)
+    /* SEQUENCE tag, long form length and 3 length bytes. */
+    const word32 seqHdrSz = 5;
+    const word32 leafSz = (word32)sizeof_server_cert_der_2048;
+    WOLFSSL_CTX* ctx = NULL;
+    byte* buf = NULL;
+    byte* entry = NULL;
+    word32 entrySz;
+    int tooBig;
+#ifdef OPENSSL_EXTRA
+    WOLFSSL_X509* x509 = NULL;
+    DerBuffer* savedDer = NULL;
+    DerBuffer der;
+#endif
+
+    ExpectNotNull(buf = (byte*)XMALLOC(leafSz + WOLFSSL_MAX_24BIT + 1, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (buf != NULL) {
+        XMEMSET(buf, 0, leafSz + WOLFSSL_MAX_24BIT + 1);
+        XMEMCPY(buf, server_cert_der_2048, leafSz);
+        entry = buf + leafSz;
+        entry[0] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+        entry[1] = ASN_LONG_LENGTH | 3;
+    }
+
+    for (tooBig = 0; tooBig <= 1 && EXPECT_SUCCESS(); tooBig++) {
+        entrySz = WOLFSSL_MAX_24BIT + (word32)tooBig;
+        c32to24(entrySz - seqHdrSz, entry + 2);
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_buffer_format(ctx, buf,
+            (long)(leafSz + entrySz), WOLFSSL_FILETYPE_ASN1),
+            tooBig ? WC_NO_ERR_TRACE(BUFFER_E) : WOLFSSL_SUCCESS);
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+
+    #ifdef OPENSSL_EXTRA
+        XMEMSET(&der, 0, sizeof(der));
+        der.buffer = entry;
+        der.length = entrySz;
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(ctx,
+            server_cert_der_2048, (long)leafSz, WOLFSSL_FILETYPE_ASN1),
+            WOLFSSL_SUCCESS);
+        ExpectNotNull(x509 = wolfSSL_X509_d2i(NULL, server_cert_der_2048,
+            (int)leafSz));
+        if (EXPECT_SUCCESS()) {
+            savedDer = x509->derCert;
+            x509->derCert = &der;
+            ExpectIntEQ(wolfSSL_CTX_add1_chain_cert(ctx, x509),
+                tooBig ? WOLFSSL_FAILURE : WOLFSSL_SUCCESS);
+            x509->derCert = savedDer;
+            ExpectIntEQ(ctx->certChainCnt, tooBig ? 0 : 1);
+        }
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    #endif
+    }
+
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}

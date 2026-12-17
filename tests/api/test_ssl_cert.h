@@ -100,6 +100,8 @@ int test_wolfSSL_session_chain_resume_declined(void);
 int test_wolfSSL_clear_peer_cert_key(void);
 int test_wolfSSL_SESSION_get0_peer_full_chain(void);
 
+int test_wolfSSL_chain_cert_24bit_limit(void);
+
 #define TEST_SSL_CERT_DECLS                                                    \
         TEST_DECL_GROUP("ssl_cert", test_intermediate_ca_cache_reuse),        \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_certificate_buffer_options), \
@@ -195,6 +197,7 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_dtls_api_more_guards),              \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_alloc_failure_sweep), \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_handshake_alloc_failure_sweep), \
-        TEST_DECL_GROUP("ssl_cert", test_ssl_cert_decision_coverage)
+        TEST_DECL_GROUP("ssl_cert", test_ssl_cert_decision_coverage),          \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_chain_cert_24bit_limit)
 
 #endif /* TESTS_API_SSL_CERT_H */
