@@ -206,6 +206,22 @@ jobs:
         cd ..
         rm -rf build
 
+# Tiny SP P-256 and P-384 in the 32-bit C code, recorded in options.h
+    - name: Build wolfssl with tiny SP P-256 and P-384
+      run: |
+        mkdir build
+        cd build
+        cmake -DWOLFSSL_SP_TINY=yes -DWOLFSSL_SP_TINY_384=yes \
+            -DCMAKE_C_FLAGS="-DSP_WORD_SIZE=32" ..
+        grep -q '^#define WOLFSSL_SP_TINY$' wolfssl/options.h
+        grep -q '^#define WOLFSSL_SP_384$' wolfssl/options.h
+        grep -q '^#define HAVE_ECC384$' wolfssl/options.h
+        cmake --build .
+        ctest -j $(nproc) --output-on-failure
+
+        cd ..
+        rm -rf build
+
 # CMake build with user_settings.h
     - name: Build wolfssl with user_settings.h
       run: |
