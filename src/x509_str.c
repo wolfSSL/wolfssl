@@ -1193,6 +1193,45 @@ static int X509StoreCheckChainKeys(WOLFSSL_X509_STORE_CTX* ctx,
     return WOLFSSL_SUCCESS;
 }
 
+/* Decodes a cert the peer sent, as wolfSSL_X509_d2i_ex(). *x509 is NULL when
+ * the cert does not decode.
+ * Returns 0, or an internal error. */
+static int X509StorePeerCertToX509(const byte* der, word32 derSz, void* heap,
+        WOLFSSL_X509** x509)
+{
+    int ret;
+    WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+
+    *x509 = NULL;
+    WC_ALLOC_VAR_EX(cert, DecodedCert, 1, heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+    InitDecodedCert(cert, der, derSz, heap);
+    cert->allowTrailing = 0;
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    cert->noX509Name = 1;
+#endif
+    ret = ParseCertRelative(cert, CERT_TYPE, 0, NULL, NULL);
+    if (ret == 0) {
+        *x509 = wolfSSL_X509_new_ex(heap);
+        if (*x509 == NULL) {
+            ret = MEMORY_E;
+        }
+        else if ((ret = CopyDecodedToX509(*x509, cert)) != 0) {
+            wolfSSL_X509_free(*x509);
+            *x509 = NULL;
+            if (ret > 0)
+                ret = WOLFSSL_FATAL_ERROR;
+        }
+    }
+    else if (ret != WC_NO_ERR_TRACE(MEMORY_E)) {
+        /* Does not decode: not an internal error. */
+        ret = 0;
+    }
+    FreeDecodedCert(cert);
+    WC_FREE_VAR_EX(cert, heap, DYNAMIC_TYPE_DCERT);
+    return ret;
+}
+
 /* In the handshake, the certs the peer sent above the current cert are
  * untrusted, as the peer's chain in OpenSSL. Their CAs cached in the cert
  * manager are not trust anchors.
@@ -1211,9 +1250,13 @@ static int X509StorePeerChain(WOLFSSL_X509_STORE_CTX* ctx,
         return X509StoreKeepErr(err, MEMORY_E);
     }
     for (i = ctx->peerCertDepth + 1; i < ctx->totalCerts; i++) {
-        WOLFSSL_X509* x509 = wolfSSL_X509_d2i_ex(NULL, ctx->certs[i].buffer,
-            (int)ctx->certs[i].length, ctx->store->cm->heap);
+        WOLFSSL_X509* x509 = NULL;
+        int ret = X509StorePeerCertToX509(ctx->certs[i].buffer,
+            ctx->certs[i].length, ctx->store->cm->heap, &x509);
 
+        if (ret != 0) {
+            return X509StoreKeepErr(err, ret);
+        }
         /* As OpenSSL, a cert that does not decode is not a candidate */
         if (x509 != NULL && wolfSSL_sk_X509_push(*sk, x509) <= 0) {
             wolfSSL_X509_free(x509);
