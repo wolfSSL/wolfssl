@@ -1444,7 +1444,7 @@ int test_wc_PKCS7_VerifySignedData_ExplicitSKID(void)
  * Requires both encode and round-trip verify to succeed.
  */
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_SHA256)
+    !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && defined(HAVE_PKCS8)
 int test_wc_PKCS7_EncodeSignedData_RSA_PSS(void)
 {
     EXPECT_DECLS;
@@ -1537,7 +1537,8 @@ int test_wc_PKCS7_EncodeSignedData_RSA_PSS(void)
  */
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && \
-    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_PKCS8)
 int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void)
 {
     EXPECT_DECLS;

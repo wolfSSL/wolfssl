@@ -1469,7 +1469,7 @@ int test_ProcessChainOCSPRequest_bounds(void)
 {
 #if defined(TEST_TLS_BOUNDS_OCSP_CHAIN) && \
     defined(TEST_TLS_BOUNDS_SERVER_CERT) && \
-    defined(HAVE_TLS_EXTENSIONS)
+    defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_PKCS8)
     EXPECT_DECLS;
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;

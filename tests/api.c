@@ -40835,7 +40835,8 @@ static int test_wc_CryptoCb(void)
     defined(WC_RSA_PSS) && defined(HAVE_ECC) && defined(WOLFSSL_PEM_TO_DER) && \
     !defined(NO_SHA256) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
     !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
-    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13)) && \
+    defined(HAVE_PKCS8)
 #define TEST_TLS_RSA_PSS_PSS_KEY
 #define RSAPSS_SVR_CERT "./certs/rsapss/server-rsapss.pem"
 #define RSAPSS_SVR_KEY  "./certs/rsapss/server-rsapss-priv.pem"
