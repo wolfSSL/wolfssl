@@ -1684,6 +1684,101 @@ int test_tls_msgtype_sni_parse_ech_public(void)
     return EXPECT_RESULT();
 }
 
+/* ---- wolfssl_local_TLSX_Parse(): server_name in a TLS 1.3 CertReq ----- */
+/* Allowed by RFC 9846 Table 1: the list is validated by TLSX_SNI_ParseList()
+ * but not matched, and the ClientHello-only absence check is not run. */
+int test_tls_msgtype_sni_cert_req(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SNI) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    defined(HAVE_TLS_EXTENSIONS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    const char* host = "wolfssl.com";
+    byte sniBody[32];
+    word16 sniLen;
+    byte buf[48];
+    word16 len;
+    size_t i;
+    /* Malformed ServerNameList bodies. */
+    static const byte badLen[] = { 0x00, 0x04, 0x00, 0x00, 0x02, 'a' };
+    static const byte badType[] = { 0x00, 0x04, 0x01, 0x00, 0x01, 'a' };
+    static const byte trunc[] = { 0x00, 0x0e };
+    static const byte emptyList[] = { 0x00, 0x00 };
+    static const byte noNameLen[] = { 0x00, 0x01, 0x00 };
+    static const byte emptyName[] = { 0x00, 0x03, 0x00, 0x00, 0x00 };
+    static const struct {
+        const byte* body;
+        word16 sz;
+    } bad[] = {
+        { NULL, 0 },
+        { badLen, (word16)sizeof(badLen) },
+        { badType, (word16)sizeof(badType) },
+        { trunc, (word16)sizeof(trunc) },
+        { emptyList, (word16)sizeof(emptyList) },
+        { noNameLen, (word16)sizeof(noNameLen) },
+        { emptyName, (word16)sizeof(emptyName) },
+    };
+#ifndef NO_WOLFSSL_SERVER
+    /* signature_algorithms naming ecdsa_secp256r1_sha256. */
+    static const byte sigAlgs[] = { 0x00, 0x02, 0x04, 0x03 };
+#endif
+
+    sniLen = build_sni_body(sniBody, host);
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+
+    len = build_ext_with_body(buf, TLSX_SERVER_NAME, sniBody, sniLen);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, certificate_request,
+                (Suites*)WOLFSSL_SUITES(ssl)), 0);
+
+    /* Accepting it must not mean skipping over it. */
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        len = build_ext_with_body(buf, TLSX_SERVER_NAME, bad[i].body,
+                bad[i].sz);
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len,
+                    certificate_request, (Suites*)WOLFSSL_SUITES(ssl)),
+                    WC_NO_ERR_TRACE(BUFFER_ERROR));
+    }
+
+    /* Still refused in NewSessionTicket. */
+    len = build_ext_with_body(buf, TLSX_SERVER_NAME, sniBody, sniLen);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, session_ticket, NULL),
+                WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+#ifndef NO_WOLFSSL_SERVER
+    /* The client's own SNI with ABORT_ON_ABSENCE is still NO_MATCH, so
+     * running the ClientHello check on a CertificateRequest would fail. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_UseSNI(ssl, WOLFSSL_SNI_HOST_NAME, host,
+                (word16)XSTRLEN(host)), WOLFSSL_SUCCESS);
+    if (ssl != NULL) {
+        wolfSSL_SNI_SetOptions(ssl, WOLFSSL_SNI_HOST_NAME,
+            WOLFSSL_SNI_ABORT_ON_ABSENCE);
+    }
+    len = build_ext_with_body(buf, TLSXT_SIGNATURE_ALGORITHMS, sigAlgs,
+            (word16)sizeof(sigAlgs));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, certificate_request,
+                (Suites*)WOLFSSL_SUITES(ssl)), 0);
+    /* Nor is the CertificateRequest's name matched against our own. */
+    len = build_ext_with_body(buf, TLSX_SERVER_NAME, sniBody, sniLen);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, certificate_request,
+                (Suites*)WOLFSSL_SUITES(ssl)), 0);
+    ExpectIntEQ(wolfSSL_SNI_Status(ssl, WOLFSSL_SNI_HOST_NAME),
+                WOLFSSL_SNI_NO_MATCH);
+
+    wolfSSL_free(ssl);
+#endif
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* ---- TLSX_PreSharedKey_Parse_ClientHello(): identity list --------------- */
 /* if (len < MIN_PSK_ID_LEN || length - idx < len) return BUFFER_E;
  * ...
