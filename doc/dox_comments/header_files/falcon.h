@@ -392,15 +392,16 @@ int wc_falcon_export_private_only(falcon_key* key, byte* out, word32* outLen);
 /*!
     \ingroup Falcon
 
-    \brief Exports the raw (Falcon-encoded) private key from key. Equivalent to
-    wc_falcon_export_private_only().
+    \brief Exports the raw (Falcon-encoded) private key from key, followed by
+    the public key.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if a pointer is NULL or no private key is set.
+    \return PUBLIC_KEY_E if no public key is set.
     \return BUFFER_E if out is too small.
 
-    \param [in] key Pointer to a falcon_key holding a private key.
-    \param [out] out Buffer to receive the encoded private key.
+    \param [in] key Pointer to a falcon_key holding a private and public key.
+    \param [out] out Buffer to receive the private key and public key.
     \param [in,out] outLen In: size of out; Out: bytes written.
 
     \sa wc_falcon_export_private_only
@@ -415,11 +416,13 @@ int wc_falcon_export_private(falcon_key* key, byte* out, word32* outLen);
     call. Each length parameter is In: buffer size, Out: bytes written.
 
     \return 0 on success.
-    \return BAD_FUNC_ARG if a required pointer is NULL or a key half is missing.
+    \return BAD_FUNC_ARG if a required pointer is NULL or no private key is set.
+    \return PUBLIC_KEY_E if no public key is set.
     \return BUFFER_E if a buffer is too small.
 
     \param [in] key Pointer to a falcon_key holding a key pair.
-    \param [out] priv Buffer to receive the encoded private key.
+    \param [out] priv Buffer to receive the private key followed by the public
+    key, as wc_falcon_export_private() writes it.
     \param [in,out] privSz In: size of priv; Out: bytes written.
     \param [out] pub Buffer to receive the encoded public key.
     \param [in,out] pubSz In: size of pub; Out: bytes written.
@@ -567,9 +570,12 @@ int wc_Falcon_PublicKeyDecode(const byte* input, word32* inOutIdx,
     (PKCS#8) structure. Pass a NULL output to query the required length.
 
     \return Number of bytes written (or required, if output is NULL) on success.
-    \return BAD_FUNC_ARG or BUFFER_E on error.
+    \return BAD_FUNC_ARG if key is NULL, the level is unset, no private key is
+    set, or output is too small.
+    \return PUBLIC_KEY_E if no public key is set.
+    \return BUFFER_E or MEMORY_E if the encoding fails.
 
-    \param [in] key Pointer to a falcon_key holding a private key.
+    \param [in] key Pointer to a falcon_key holding a private and public key.
     \param [out] output Buffer to receive the DER. May be NULL to query length.
     \param [in] inLen Size of output in bytes.
 
@@ -585,7 +591,9 @@ int wc_Falcon_KeyToDer(falcon_key* key, byte* output, word32 inLen);
     structure. Pass a NULL output to query the required length.
 
     \return Number of bytes written (or required, if output is NULL) on success.
-    \return BAD_FUNC_ARG or BUFFER_E on error.
+    \return BAD_FUNC_ARG if key is NULL, the level is unset, no private key is
+    set, or output is too small.
+    \return BUFFER_E or MEMORY_E if the encoding fails.
 
     \param [in] key Pointer to a falcon_key holding a private key.
     \param [out] output Buffer to receive the DER. May be NULL to query length.

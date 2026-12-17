@@ -11019,10 +11019,6 @@ static int falcon_keybuf_alloc(falcon_key* key, byte level)
         key->p = NULL;
         return MEMORY_E;
     }
-    /* Zero both halves. wc_falcon_export_private and wc_Falcon_KeyToDer emit
-     * the public key alongside the private one and rely on an unpopulated half
-     * reading back as zeros rather than on pubKeySet, so a fresh allocation
-     * must not hand the caller whatever the allocator last held. */
     XMEMSET(key->p, 0, pubSz);
     XMEMSET(key->k, 0, keySz);
     key->kSz = keySz;
@@ -11375,7 +11371,8 @@ int wc_falcon_export_private_only(falcon_key* key, byte* out, word32* outLen)
  * out     [in]      Array to hold private and public key.
  * outLen  [in/out]  On in, the number of bytes in array.
  *                   On out, the number bytes put into array.
- * returns BAD_FUNC_ARG when a parameter is NULL,
+ * returns BAD_FUNC_ARG when a parameter is NULL or no private key is set,
+ *         PUBLIC_KEY_E when no public key is set,
  *         BUFFER_E when outLen is less than FALCON_LEVEL1_PRV_KEY_SIZE,
  *         0 otherwise.
  */
@@ -11392,6 +11389,9 @@ int wc_falcon_export_private(falcon_key* key, byte* out, word32* outLen)
 
     if (!key->prvKeySet) {
         return BAD_FUNC_ARG;
+    }
+    if (!key->pubKeySet) {
+        return PUBLIC_KEY_E;
     }
 
     if ((key->level == 1) && (*outLen < FALCON_LEVEL1_PRV_KEY_SIZE)) {
@@ -11774,6 +11774,13 @@ int wc_Falcon_KeyToDer(falcon_key* key, byte* output, word32 inLen)
         return BAD_FUNC_ARG;
     }
 
+    if (!key->prvKeySet) {
+        return BAD_FUNC_ARG;
+    }
+    if (!key->pubKeySet) {
+        return PUBLIC_KEY_E;
+    }
+
     if (key->level == 1) {
         return SetAsymKeyDer(key->k, FALCON_LEVEL1_KEY_SIZE, key->p,
                              FALCON_LEVEL1_PUB_KEY_SIZE, output, inLen,
@@ -11791,6 +11798,10 @@ int wc_Falcon_KeyToDer(falcon_key* key, byte* output, word32 inLen)
 int wc_Falcon_PrivateKeyToDer(falcon_key* key, byte* output, word32 inLen)
 {
     if ((key == NULL) || !falcon_level_ok(key)) {
+        return BAD_FUNC_ARG;
+    }
+
+    if (!key->prvKeySet) {
         return BAD_FUNC_ARG;
     }
 

@@ -1813,10 +1813,27 @@ int test_wc_FalconDecisionCoverage(void)
     ExpectIntEQ(wc_Falcon_PrivateKeyToDer(&key, out, (word32)sizeof(out)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_falcon_set_level(&key, falcon_levels[0]), 0);
-    ExpectIntEQ(wc_Falcon_KeyToDer(&key, out, (word32)sizeof(out)),
+    ExpectIntEQ(wc_falcon_import_public(pub, falcon_exp_pub(falcon_levels[0]),
+        &key), 0);
+    ExpectIntEQ(wc_Falcon_KeyToDer(&key, NULL, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(wc_Falcon_PrivateKeyToDer(&key, out, (word32)sizeof(out)),
+    ExpectIntEQ(wc_Falcon_PrivateKeyToDer(&key, NULL, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    wc_falcon_free(&key);
+
+    /* Raw private key only: export_private and KeyToDer have no public key to
+     * emit, while PrivateKeyToDer needs none. */
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_falcon_init(&key), 0);
+    ExpectIntEQ(wc_falcon_set_level(&key, falcon_levels[0]), 0);
+    ExpectIntEQ(wc_falcon_import_private_only(prv,
+        falcon_exp_key(falcon_levels[0]), &key), 0);
+    outLen = (word32)sizeof(out);
+    ExpectIntEQ(wc_falcon_export_private(&key, out, &outLen),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    ExpectIntEQ(wc_Falcon_KeyToDer(&key, NULL, 0),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    ExpectIntGT(wc_Falcon_PrivateKeyToDer(&key, NULL, 0), 0);
     wc_falcon_free(&key);
 #endif /* HAVE_FALCON */
     return EXPECT_RESULT();
