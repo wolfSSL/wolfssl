@@ -50937,7 +50937,7 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_ocsp_no_url_policy),
     TEST_DECL_GROUP("ocsp", test_ocsp_checkall_staple_crl_missing),
     TEST_DECL_GROUP("ocsp", test_ocsp_staple_crl_no_checkall),
-    TEST_DECL_GROUP("ocsp", test_ocsp_checkall_staple_crl_ca_above),
+    TEST_DECL_GROUP("ocsp", test_ocsp_checkall_crl_ca_above),
     TEST_DECL_GROUP("ocsp", test_ocsp_no_url_crl_fallback),
     TEST_DECL_GROUP("ocsp", test_ocsp_no_url_crl_fallback_nonleaf),
     TEST_DECL_GROUP("ocsp", test_ocsp_no_url_crl_not_loaded),
