@@ -238,7 +238,8 @@ static int wb_issuer_lookup(WOLFSSL_CERT_MANAGER* cm)
         failed |= wb_check_issuer(NULL, leaf, WOLFSSL_FAILURE);
         failed |= wb_check_issuer(cm, NULL, WOLFSSL_FAILURE);
         failed |= wb_check_issuer(cm, empty, WOLFSSL_FAILURE);
-        if (x509GetIssuerSignerFromCM(&ca, cm, leaf, NULL) != WOLFSSL_FAILURE) {
+        if (x509GetIssuerSignerFromCM(&ca, cm, leaf, NULL) !=
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE)) {
             failed = 1;
         }
 #endif
