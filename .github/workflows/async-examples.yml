@@ -213,3 +213,22 @@ jobs:
 
       - name: Run async unit tests
         run: ./tests/unit.test --group async
+
+      # WOLF_CRYPTO_CB_FIND lets a finder hand cipher work for an object with
+      # no device (never routed to poll completion) to a pending device; the
+      # record layer must fail closed. Check that the FIND test ran rather
+      # than skipped.
+      - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL and WOLF_CRYPTO_CB_FIND
+        run: |
+          make distclean
+          ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
+            --enable-des3 --enable-aesccm --enable-aesctr \
+            CPPFLAGS="-DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLF_CRYPTO_CB_FIND"
+          make
+
+      - name: Run async unit tests (WOLF_CRYPTO_CB_FIND)
+        run: |
+          set -o pipefail
+          ./tests/unit.test --group async 2>&1 | tee async-find.log
+          grep -E 'test_wc_CryptoCb_AsyncPollTlsFindUnroutedFails +: passed' \
+            async-find.log
