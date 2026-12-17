@@ -36404,9 +36404,16 @@ static int ParseCipherList(Suites* suites,
     }
     if (removeAll) {
         /* "!ALL" also deletes what keywords add back. ALL has no NULL
-         * ciphers, so "eNULL" still adds those. */
-        if (removeAll == 2 && haveNull != SUITES_NULL_EXPLICIT)
-            callInitSuites = 0;
+         * ciphers, so "eNULL" still adds them all. */
+        if (removeAll == 2) {
+            if (haveNull == SUITES_NULL_EXPLICIT) {
+                haveECC = 1;
+                haveSig |= SIG_ECDSA;
+            }
+            else {
+                callInitSuites = 0;
+            }
+        }
         if (idx == 0 && !callInitSuites) {
             WOLFSSL_MSG("Cipher list removes all TLS 1.2 and lower suites");
             return 0;
@@ -36448,7 +36455,7 @@ static int ParseCipherList(Suites* suites,
                        (word16)haveSHA1, (word16)haveRC4, side);
             if (removeAll == 2) {
                 KeepNullSuites(suites->suites, &suites->suiteSz);
-                if (suites->suiteSz == 0 && idx == 0) {
+                if (suites->suiteSz + idx == 0) {
                     WOLFSSL_MSG("No NULL cipher suites after !ALL");
                     return 0;
                 }
