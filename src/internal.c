@@ -21465,6 +21465,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     int skipAddCA = 0;
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
                     int foreignRoot = 0;
+                    int keyUnparsed;
                 #endif
                 #if defined(HAVE_OCSP) && defined(HAVE_CRL)
                     int ocspNoUrl = 0;
@@ -21768,10 +21769,14 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
                     /* Alternate chain mode only needs the peer cert to verify
                      * to a trusted CA, so skip a chain CA that cannot. */
-                    if (ret != 0 && args->dCert->isCA) {
+                    /* The parse stopped at or before the key, so isCA is not
+                     * known. */
+                    keyUnparsed = (ret == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E) &&
+                                   args->dCert->publicKey == NULL);
+                    if (ret != 0 && (args->dCert->isCA || keyUnparsed)) {
                         if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
                             ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                            foreignRoot) {
+                            keyUnparsed || foreignRoot) {
                             if (!ssl->options.usingAltCertChain) {
                                 WOLFSSL_MSG_CERT_LOG(
                                                  "Trying alternate cert chain");
@@ -21790,7 +21795,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             /* do not add to certificate manager */
                             skipAddCA = 1;
                         }
-                    } /* ret != 0 && isCA */
+                    } /* ret != 0 && (isCA || stopped at the key) */
                 #else
                     /* Not defined: WOLFSSL_ALT_CERT_CHAINS
                      * When WOLFSSL_DEBUG_CERTS enabled, suggest solution */
