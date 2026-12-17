@@ -9223,6 +9223,29 @@ void FreeHandshakeHashes(WOLFSSL* ssl)
     ssl->hsHashes = NULL;
 }
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+/* Free one certificate request context, which must not be NULL, and its
+ * transcript. The caller unlinks it. */
+void wolfssl_local_FreeCertReqCtx(CertReqCtx* ctx, void* heap)
+{
+    Free_HS_Hashes(ctx->hsHashes, heap);
+    XFREE(ctx, heap, DYNAMIC_TYPE_TMP_BUFFER);
+}
+
+/* Free all post-handshake authentication state of a connection. */
+void wolfssl_local_FreePhaState(WOLFSSL* ssl)
+{
+    while (ssl->certReqCtx != NULL) {
+        CertReqCtx* curr = ssl->certReqCtx;
+        ssl->certReqCtx = curr->next;
+        wolfssl_local_FreeCertReqCtx(curr, ssl->heap);
+    }
+    Free_HS_Hashes(ssl->hsHashesPha, ssl->heap);
+    ssl->hsHashesPha = NULL;
+    ssl->certReqCtxCnt = 0;
+}
+#endif /* WOLFSSL_TLS13 && WOLFSSL_POST_HANDSHAKE_AUTH */
+
 /* copy the hashes from source to a newly made destination return status */
 int InitHandshakeHashesAndCopy(WOLFSSL* ssl, HS_Hashes* source,
   HS_Hashes** destination)
@@ -11247,11 +11270,7 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     }
 #endif /* defined(HAVE_OCSP) && (defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY)) */
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
-    while (ssl->certReqCtx != NULL) {
-        CertReqCtx* curr = ssl->certReqCtx;
-        ssl->certReqCtx = curr->next;
-        XFREE(curr, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-    }
+    wolfssl_local_FreePhaState(ssl);
 #endif
 #ifdef WOLFSSL_STATIC_EPHEMERAL
     #ifndef NO_DH
@@ -19951,8 +19970,13 @@ static int DoCertReqCtx(WOLFSSL* ssl, ProcPeerCertArgs* args,
                              prev->next = curr->next;
                          else
                              ssl->certReqCtx = curr->next;
-                         XFREE(curr, ssl->heap,
-                               DYNAMIC_TYPE_TMP_BUFFER);
+                         /* The response continues its request's transcript. */
+                         if (curr->hsHashes != NULL) {
+                             FreeHandshakeHashes(ssl);
+                             ssl->hsHashes = curr->hsHashes;
+                             curr->hsHashes = NULL;
+                         }
+                         wolfssl_local_FreeCertReqCtx(curr, ssl->heap);
                          break;
                  }
                  prev = curr;

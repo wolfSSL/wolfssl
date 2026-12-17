@@ -254,6 +254,16 @@
   must now be X.509 certificates, unless the verify mode is
   `WOLFSSL_VERIFY_NONE`. They are still not verified.
 
+* Fixed TLS 1.3 post-handshake authentication after the first request. Each
+  exchange now covers only the main handshake and its own messages, as RFC 8446
+  Section 4.4.1 requires, instead of every exchange before it, and several
+  requests can be outstanding at once. A second request now works with other TLS
+  implementations, but no longer with a wolfSSL peer that lacks this fix.
+  `wolfSSL_request_certificate()` now enforces its documented limit of 256
+  requests on a connection. Tickets sent after an exchange can be resumed again.
+  The read side of a write dup fails with `POST_HAND_AUTH_ERROR` when more than
+  `WOLFSSL_WRITE_DUP_PHA_MAX` (16) requests wait for the write side.
+
 ## Fixes
 
 * ML-KEM and ML-DSA now keep the key's device id on their internal SHAKE hashing, so a registered crypto callback sees the SHAKE-256 Update and Final calls. by @Frauschi (PR 11544)
