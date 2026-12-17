@@ -7137,6 +7137,67 @@ int test_wolfSSL_CrlVerifyDetail(void)
     return EXPECT_RESULT();
 }
 
+/* The signer is loaded after the CRL. Both callbacks accept errors, but
+ * a malformed signature must still stop TLS at the deferred check. */
+int test_wolfSSL_CrlDeferredDsa(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_DSA) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_WOLFSSL_CM_VERIFY) && \
+    defined(WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    test_ssl_memio_ctx ctx;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* ca = NULL;
+    size_t sz = 0;
+
+    XMEMSET(&ctx, 0, sizeof(ctx));
+    XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+    XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+    verifyDetail.accept = crlDetail.accept = 1;
+    ctx.s_cb.certPemFile = "./certs/test/cert-detail/server-dsa-issuer.pem";
+    ctx.s_cb.keyPemFile = "./certs/server-key.pem";
+    ExpectIntEQ(test_ssl_memio_setup(&ctx), TEST_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_set_verify(ctx.c_ssl, WOLFSSL_VERIFY_PEER, verifyDetailCb);
+        wolfSSL_set_verify(ctx.s_ssl, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx.c_ctx));
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/test/cert-detail/dsa-crl.der", WOLFSSL_FILETYPE_ASN1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+        ExpectNotNull(cm->crl->crlList);
+        ExpectIntEQ(load_file("./certs/test/cert-detail/dsa-ca.der",
+            &ca, &sz), 0);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca, (long)sz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+    if (EXPECT_SUCCESS()) {
+        CRL_Entry* entry = cm->crl->crlList;
+        ExpectIntEQ(entry->verified, 0);
+        ExpectIntEQ(entry->signature[0], ASN_SEQUENCE | ASN_CONSTRUCTED);
+        entry->signature[0] = ASN_INTEGER;
+        ExpectIntNE(test_ssl_memio_do_handshake(&ctx, 10, NULL), TEST_SUCCESS);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_ECC_KEY_E));
+        ExpectIntEQ(wolfSSL_get_error(ctx.c_ssl, 0),
+            WC_NO_ERR_TRACE(ASN_ECC_KEY_E));
+        ExpectIntGT(verifyDetail.calls, 0);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+    XFREE(ca, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    test_ssl_memio_cleanup(&ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CrlLoadWaiver(void)
 {
     EXPECT_DECLS;

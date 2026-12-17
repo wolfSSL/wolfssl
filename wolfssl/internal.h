@@ -3089,6 +3089,9 @@ typedef struct ProcPeerCertArgs {
     int    certIdx;
     int    lastErr;
     int    leafVerifyErr;
+#ifdef HAVE_CRL
+    int    closedCrlErr; /* Non-policy CRL error for the current certificate. */
+#endif
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
     int    csr2ReqIdx; /* 1 + certIdx of the last status_request_v2 request */
 #endif

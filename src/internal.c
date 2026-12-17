@@ -17811,13 +17811,24 @@ void SetRevocationVerifyRet(WOLFSSL* ssl, int err)
 #endif
 }
 
+/* TLS can waive CRL policy decisions, never failures to decode or
+ * verify the CRL itself. Keep this list in sync with CM_VerifyErrOverridable. */
+static int IsCrlPolicyError(int err)
+{
+    switch (err) {
+        case WC_NO_ERR_TRACE(CRL_MISSING):
+        case WC_NO_ERR_TRACE(CRL_CERT_REVOKED):
+        case WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR):
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* Returns 1 when err is a CRL failure that WOLFSSL_VERIFY_NONE waives. */
 int CrlErrWaived(const WOLFSSL* ssl, int err)
 {
-    if (ssl->options.verifyNone &&
-            (err == WC_NO_ERR_TRACE(CRL_MISSING) ||
-             err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED) ||
-             err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))) {
+    if (ssl->options.verifyNone && IsCrlPolicyError(err)) {
         WOLFSSL_MSG("Ignoring CRL problem based on verify setting");
         return 1;
     }
@@ -18606,6 +18617,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
         if (WOLFSSL_CERT_STRUCT_ERR(cert_err) ||
                 cert_err == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
             acceptErr = 0;
+#ifdef HAVE_CRL
+        if (args->closedCrlErr != 0 && cert_err == args->closedCrlErr)
+            acceptErr = 0;
+#endif
 #ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
         /* A report-only call shows the failure. The return stays unused. */
         if (args->verifyReportOnly)
@@ -18773,6 +18788,8 @@ static int DoVerifyCallbackHeldCrl(WOLFSSL* ssl, ProcPeerCertArgs* args,
 
     verifyErr = args->verifyErr;
     args->verifyErr = 0;
+    /* A lookup higher in the chain may have replaced the held result. */
+    args->closedCrlErr = IsCrlPolicyError(*heldCrlRet) ? 0 : *heldCrlRet;
     cbRet = DoVerifyCallback(SSL_CM(ssl), ssl, *heldCrlRet, args);
     if (cbRet != 0 && cbRet != *heldCrlRet) {
         ret = cbRet;
@@ -18909,6 +18926,7 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
         ret = SetupStoreCtxCallback(&store, ssl, cm, args, 0, heap,
                 &x509Owned);
         if (ret != 0) {
+            args->closedCrlErr = ret;
             *outRet = ret;
             return;
         }
@@ -18930,9 +18948,10 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
 #else
     (void)cm;
     (void)ssl;
-    (void)args;
-    (void)outRet;
 #endif
+    /* Record the final result, including a replacement from get_crl_cb.
+     * Do not apply CRL policy to unrelated certificate errors. */
+    args->closedCrlErr = IsCrlPolicyError(*outRet) ? 0 : *outRet;
 }
 #endif
 
@@ -21405,6 +21424,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                     /* select last certificate */
                     args->certIdx = args->count - 1;
+#ifdef HAVE_CRL
+                    args->closedCrlErr = 0;
+#endif
 
                     ret = ProcessPeerCertParse(ssl, args, CHAIN_CERT_TYPE,
                         !ssl->options.verifyNone ? VERIFY : NO_VERIFY,
@@ -21956,6 +21978,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                 /* select peer cert (first one) */
                 args->certIdx = 0;
+#ifdef HAVE_CRL
+                args->closedCrlErr = 0;
+#endif
 
                 /* With a chain verify callback the leaf is only parsed, never
                  * verified - the parse is needed for the peer's public key. */

@@ -32,6 +32,7 @@ int test_wolfSSL_CertVerifyDetail(void);
 int test_wolfSSL_CertVerifyDetail_tls(void);
 int test_wolfSSL_CrlDeferredNextUpdate(void);
 int test_wolfSSL_CrlVerifyDetail(void);
+int test_wolfSSL_CrlDeferredDsa(void);
 int test_wolfSSL_CrlLoadWaiver(void);
 int test_wolfSSL_CrlNestedDetail(void);
 int test_wolfSSL_StoreVerifyDetail(void);
@@ -169,6 +170,7 @@ int test_wolfSSL_trust_peer_cert_dates(void);
     TEST_DECL_GROUP("certman", test_wolfSSL_CertVerifyDetail_tls),      \
     TEST_DECL_GROUP("certman", test_wolfSSL_CrlDeferredNextUpdate),  \
     TEST_DECL_GROUP("certman", test_wolfSSL_CrlVerifyDetail),        \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CrlDeferredDsa),          \
     TEST_DECL_GROUP("certman", test_wolfSSL_CrlLoadWaiver),          \
     TEST_DECL_GROUP("certman", test_wolfSSL_CrlNestedDetail),       \
     TEST_DECL_GROUP("certman", test_wolfSSL_StoreVerifyDetail)
