@@ -57,6 +57,9 @@
 
 static int wb_fail = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
+/* A wrong result, as opposed to a skipped setup: reported as "with failures",
+ * which run-whitebox-smoke.sh fails on. */
+static int wb_err = 0;
 
 #ifdef HAVE_ED25519
 
@@ -82,14 +85,14 @@ static void wb_ed25519_hash(void)
     ret = ed25519_hash(&key, in, sizeof(in), hash);
     if (ret != 0) {
         WB_NOTE("ed25519_hash(valid) unexpected error");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* key == NULL: operand 1 TRUE, others false. */
     ret = ed25519_hash(NULL, in, sizeof(in), hash);
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("ed25519_hash(key==NULL) did not return BAD_FUNC_ARG");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* in == NULL && inLen > 0: operand 2 TRUE, others false. Also
@@ -100,7 +103,7 @@ static void wb_ed25519_hash(void)
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("ed25519_hash(in==NULL,inLen>0) did not return "
                  "BAD_FUNC_ARG");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* in == NULL && inLen == 0: operand 2's inner "inLen > 0" FALSE side
@@ -109,14 +112,14 @@ static void wb_ed25519_hash(void)
     ret = ed25519_hash(&key, NULL, 0, hash);
     if (ret != 0) {
         WB_NOTE("ed25519_hash(in==NULL,inLen==0) unexpected error");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* hash == NULL: operand 3 TRUE, others false. */
     ret = ed25519_hash(&key, in, sizeof(in), NULL);
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("ed25519_hash(hash==NULL) did not return BAD_FUNC_ARG");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     WB_NOTE("ed25519_hash key/in/hash guard exercised");
@@ -169,7 +172,7 @@ static void wb_ed25519_verify_helper_key_guard(void)
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("verify_msg_init_with_sha(key==NULL) did not return "
                 "BAD_FUNC_ARG");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* init, all-false: context NULL with contextLen 0 keeps operand 2 false;
@@ -179,7 +182,7 @@ static void wb_ed25519_verify_helper_key_guard(void)
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("verify_msg_init_with_sha(all-false) did not stop at the "
                 "length check");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* update, key == NULL: operand 0 false, operand 1 the sole true. */
@@ -187,14 +190,22 @@ static void wb_ed25519_verify_helper_key_guard(void)
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("verify_msg_update_with_sha(key==NULL) did not return "
                 "BAD_FUNC_ARG");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* update, all-false. */
     ret = ed25519_verify_msg_update_with_sha(msg, sizeof(msg), &key, &sha);
     if (ret != 0) {
         WB_NOTE("verify_msg_update_with_sha(all-false) unexpected error");
-        wb_fail = 1;
+        wb_err = 1;
+    }
+
+    /* update, msgSegment == NULL: the wrapper now rejects it first. */
+    ret = ed25519_verify_msg_update_with_sha(NULL, sizeof(msg), &key, &sha);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        WB_NOTE("verify_msg_update_with_sha(msgSegment==NULL) did not return "
+                "BAD_FUNC_ARG");
+        wb_err = 1;
     }
 
     /* final, key == NULL: operands 0 and 1 false, operand 2 the sole true. */
@@ -203,7 +214,7 @@ static void wb_ed25519_verify_helper_key_guard(void)
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("verify_msg_final_with_sha(key==NULL) did not return "
                 "BAD_FUNC_ARG");
-        wb_fail = 1;
+        wb_err = 1;
     }
 
     /* final, all-false: sigLen 0 trips the length check just past the
@@ -212,7 +223,24 @@ static void wb_ed25519_verify_helper_key_guard(void)
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         WB_NOTE("verify_msg_final_with_sha(all-false) did not stop at the "
                 "length check");
-        wb_fail = 1;
+        wb_err = 1;
+    }
+
+    /* final, sig == NULL and then res == NULL, each alone: the wrapper now
+     * rejects both first. */
+    ret = ed25519_verify_msg_final_with_sha(NULL, sizeof(sig), &res, &key,
+        &sha);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        WB_NOTE("verify_msg_final_with_sha(sig==NULL) did not return "
+                "BAD_FUNC_ARG");
+        wb_err = 1;
+    }
+    ret = ed25519_verify_msg_final_with_sha(sig, sizeof(sig), NULL, &key,
+        &sha);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        WB_NOTE("verify_msg_final_with_sha(res==NULL) did not return "
+                "BAD_FUNC_ARG");
+        wb_err = 1;
     }
 
     wc_Sha512Free(&sha);
@@ -246,10 +274,11 @@ int main(void)
 #else
     wb_ed25519_hash();
     wb_ed25519_verify_helper_key_guard();
-    printf("done (%s)\n", wb_fail ? "with skips" : "ok");
-    /* Setup failures are surfaced as skips, not test failures: the
-     * suite treats a nonzero exit as a failed variant and discards its
-     * coverage. */
+    printf("done (%s)\n", wb_err ? "with failures" :
+                          wb_fail ? "with skips" : "ok");
+    /* Setup failures are surfaced as skips, not test failures: the harness
+     * treats a nonzero exit as a failed variant and discards its coverage.
+     * Wrong results (wb_err) are reported as "with failures" instead. */
     return 0;
 #endif
 }

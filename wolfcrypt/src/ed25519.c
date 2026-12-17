@@ -29,6 +29,9 @@
  *     Enabled by --enable-faultharden. Covers the software signer only: a
  *     signature made by a device (SE050, crypto callback) uses the key the
  *     device holds and is that device's responsibility.
+ *   WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG                              Default: OFF
+ *     Compile out the check that a streaming verify is finished with the
+ *     signature R it was started with.
  */
 
 #define WC_FIPS_LL_CRYPTO
@@ -113,6 +116,9 @@ static int WC_ARG_NOT_NULL(1) WC_ARG_NOT_NULL(2)
 static int WC_ARG_NOT_NULL(1) ed25519_hash_reset(ed25519_key* key)
 {
     int ret;
+
+    /* any reuse of key->sha ends an open streaming verify */
+    key->sha_stream_open = 0;
 
     if (key->sha_clean_flag) {
         ret = 0;
@@ -1217,20 +1223,32 @@ static int ed25519_verify_msg_final_with_sha(const byte* sig, word32 sigLen,
 
 int wc_ed25519_verify_msg_init(const byte* sig, word32 sigLen, ed25519_key* key,
                                byte type, const byte* context, byte contextLen) {
+    int ret;
+
     if (key == NULL)
         return BAD_FUNC_ARG;
+    key->sha_stream_open = 0;
     /* see wc_ed25519_sign_msg_ex(): RFC 8032 defines no context for
      * pure Ed25519. */
     if ((type != Ed25519ctx) && (type != Ed25519ph) && (contextLen != 0))
         return BAD_FUNC_ARG;
-    return ed25519_verify_msg_init_with_sha(sig, sigLen, key, &key->sha,
+    ret = ed25519_verify_msg_init_with_sha(sig, sigLen, key, &key->sha,
                                         type, context, contextLen);
+    if (ret == 0) {
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
+        XMEMCPY(key->sha_stream_r, sig, ED25519_SIG_SIZE/2);
+#endif
+        key->sha_stream_open = 1;
+    }
+    return ret;
 }
 
 int wc_ed25519_verify_msg_update(const byte* msgSegment, word32 msgSegmentLen,
                                         ed25519_key* key) {
-    if (key == NULL)
+    if (msgSegment == NULL || key == NULL)
         return BAD_FUNC_ARG;
+    if (key->sha_stream_open == 0)
+        return BAD_STATE_E;
     return ed25519_verify_msg_update_with_sha(msgSegment, msgSegmentLen,
                                           key, &key->sha);
 }
@@ -1239,6 +1257,18 @@ int wc_ed25519_verify_msg_final(const byte* sig, word32 sigLen, int* res,
                                 ed25519_key* key) {
     if (key == NULL)
         return BAD_FUNC_ARG;
+    if (res != NULL)
+        *res = 0;
+    if (sig == NULL || res == NULL || sigLen != ED25519_SIG_SIZE)
+        return BAD_FUNC_ARG;
+    if (key->sha_stream_open == 0)
+        return BAD_STATE_E;
+    key->sha_stream_open = 0;
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
+    /* the hash covers the R given to init, not this one */
+    if (ConstantCompare(sig, key->sha_stream_r, ED25519_SIG_SIZE/2) != 0)
+        return BAD_STATE_E;
+#endif
     return ed25519_verify_msg_final_with_sha(sig, sigLen, res,
                                          key, &key->sha);
 }

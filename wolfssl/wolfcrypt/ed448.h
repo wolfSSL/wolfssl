@@ -104,12 +104,17 @@ struct ed448_key {
 #ifdef WOLFSSL_ED448_PERSISTENT_SHA
     wc_Shake sha;
     unsigned int sha_clean_flag : 1;
+    unsigned int sha_stream_open : 1; /* a streaming verify is in progress */
 #endif
 #ifdef WOLF_PRIVATE_KEY_ID
     byte id[ED448_MAX_ID_LEN];
     int  idLen;
     char label[ED448_MAX_LABEL_LEN];
     int  labelLen;
+#endif
+#if defined(WOLFSSL_ED448_STREAMING_VERIFY) && \
+    !defined(WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG)
+    byte sha_stream_r[ED448_SIG_SIZE/2]; /* R hashed by verify init */
 #endif
 };
 
