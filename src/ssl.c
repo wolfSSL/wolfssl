@@ -2741,6 +2741,18 @@ int wolfSSL_Init(void)
         }
 #endif
 
+#if defined(WOLFSSL_ERR_LIB_MUTEX) && !defined(WOLFSSL_MUTEX_INITIALIZER)
+        if (ret == WOLFSSL_SUCCESS) {
+            if (wc_InitMutex(&errLibMutex) != 0) {
+                WOLFSSL_MSG("Bad Init Mutex error library");
+                ret = BAD_MUTEX_E;
+            }
+            else {
+                errLibMutex_valid = 1;
+            }
+        }
+#endif
+
     #ifdef WC_RNG_SEED_CB
         wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT);
     #endif
@@ -4140,6 +4152,14 @@ int wolfSSL_Cleanup(void)
         if (ret == WOLFSSL_SUCCESS)
             ret = WC_CLEANUP_E;
     }
+#endif
+
+#if defined(WOLFSSL_ERR_LIB_MUTEX) && !defined(WOLFSSL_MUTEX_INITIALIZER)
+    if ((errLibMutex_valid == 1) && (wc_FreeMutex(&errLibMutex) != 0)) {
+        if (ret == WOLFSSL_SUCCESS)
+            ret = BAD_MUTEX_E;
+    }
+    errLibMutex_valid = 0;
 #endif
 
 #ifdef HAVE_GLOBAL_RNG

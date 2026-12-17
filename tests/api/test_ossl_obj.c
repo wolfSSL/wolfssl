@@ -255,9 +255,19 @@ int test_wolfSSL_OBJ_cmp(void)
     ExpectIntEQ(OBJ_cmp(NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ(OBJ_cmp(obj, NULL), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ(OBJ_cmp(NULL, obj2), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
-    ExpectIntEQ(OBJ_cmp(obj, obj2), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    /* The shorter OID is first, as in OpenSSL. */
+    ExpectIntLT(OBJ_cmp(obj, obj2), 0);
+    ExpectIntGT(OBJ_cmp(obj2, obj), 0);
     ExpectIntEQ(OBJ_cmp(obj, obj), 0);
     ExpectIntEQ(OBJ_cmp(obj2, obj2), 0);
+
+    /* The extended key usage OID is searched for in the longer OID. When
+     * not found, the OIDs are ordered as any other. */
+    ASN1_OBJECT_free(obj2);
+    obj2 = NULL;
+    ExpectNotNull(obj2 = OBJ_nid2obj(NID_ext_key_usage));
+    ExpectIntGT(OBJ_cmp(obj, obj2), 0);
+    ExpectIntLT(OBJ_cmp(obj2, obj), 0);
 
     ASN1_OBJECT_free(obj);
     obj = NULL;
@@ -306,6 +316,11 @@ int test_wolfSSL_OBJ_cmp(void)
         ExpectIntNE(OBJ_cmp(emailNid, obj), 0);
         ExpectIntEQ(OBJ_cmp(emailNid, cnTxt), OBJ_cmp(emailTxt, cnTxt));
         ExpectIntEQ(OBJ_cmp(emailNid, obj), OBJ_cmp(emailTxt, cnTxt));
+        /* OIDs of different lengths are ordered both ways. */
+        ExpectIntGT(OBJ_cmp(emailNid, obj), 0);
+        ExpectIntLT(OBJ_cmp(obj, emailNid), 0);
+        ExpectIntGT(OBJ_cmp(emailTxt, cnTxt), 0);
+        ExpectIntLT(OBJ_cmp(cnTxt, emailTxt), 0);
         ASN1_OBJECT_free(emailTxt);
         ASN1_OBJECT_free(emailNid);
         ASN1_OBJECT_free(oNid);

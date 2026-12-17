@@ -637,6 +637,14 @@ int test_wolfSSL_X509_verify_cert_crl_date_callback(void)
         ExpectIntEQ(err, noCrl);
         ExpectIntEQ(test_crl_date_cm_cb_calls, 1);
 
+        /* A callback set on the X509_STORE_CTX is asked instead. */
+        test_crl_date_cm_cb_waive = 1;
+        test_crl_date_cm_cb_calls = 0;
+        ExpectIntEQ(test_crl_date_verify(ctxStore, cert, notYet, 0, &err), 0);
+        ExpectIntEQ(err, noCrl);
+        ExpectIntEQ(test_crl_date_cb_calls, 1);
+        ExpectIntEQ(test_crl_date_cm_cb_calls, 0);
+
         /* The context CRLs still apply after it rejected the missing CRL. */
         ExpectNotNull(crls = sk_X509_CRL_new_null());
         ExpectIntEQ(test_crl_date_read_crl(crls, "./certs/crl/crl.pem"),
@@ -7290,20 +7298,30 @@ int test_X509_verify_cert_oom(void)
     defined(WOLFSSL_SMALL_STACK)
 static int x509VfyEccKeyNum = 0;
 static int x509VfyEccKeyAt = 0;
+static int x509VfyEccKeyNext = 0;
 
-/* Fails allocation number x509VfyEccKeyAt of an ecc_key */
+/* Fails allocation number x509VfyEccKeyAt of an ecc_key or, with
+ * x509VfyEccKeyNext, the allocation after it. */
 static void* x509_vfy_ecc_key_malloc(size_t size)
 {
-    if (size == sizeof(ecc_key) && ++x509VfyEccKeyNum == x509VfyEccKeyAt)
+    if (x509VfyEccKeyNext == 2) {
+        x509VfyEccKeyNext = 0;
         return NULL;
+    }
+    if (size == sizeof(ecc_key) && ++x509VfyEccKeyNum == x509VfyEccKeyAt) {
+        if (x509VfyEccKeyNext == 0)
+            return NULL;
+        x509VfyEccKeyNext = 2;
+    }
     if (x509VfyOomMalloc != NULL)
         return x509VfyOomMalloc(size);
     return malloc(size);
 }
 #endif
 
-/* The ECC CA key size check is the last to allocate an ecc_key. Its failure
- * is internal: not a key too small that the callback may accept. */
+/* The ECC CA key size check is the last to allocate an ecc_key. Its failure,
+ * or that of decoding the key into it, is internal: not a key too small that
+ * the callback may accept. */
 int test_X509_verify_cert_oom_ecc_key(void)
 {
     EXPECT_DECLS;
@@ -7326,7 +7344,7 @@ int test_X509_verify_cert_oom_ecc_key(void)
     ExpectIntEQ(wolfSSL_GetAllocators(&x509VfyOomMalloc, &prevF,
         &x509VfyOomRealloc), 0);
     /* First without a failure, to count the ecc_key allocations. */
-    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+    for (i = 0; i < 3 && EXPECT_SUCCESS(); i++) {
         ExpectNotNull(ctx = X509_STORE_CTX_new());
         ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
         x509VfyAccept = VA_ALL;
@@ -7334,6 +7352,7 @@ int test_X509_verify_cert_oom_ecc_key(void)
         X509_STORE_CTX_set_verify_cb(ctx, x509_vfy_cb);
         x509VfyEccKeyNum = 0;
         x509VfyEccKeyAt = allocs;
+        x509VfyEccKeyNext = (i == 2);
         ExpectIntEQ(wolfSSL_SetAllocators(x509_vfy_ecc_key_malloc, prevF,
             x509VfyOomRealloc), 0);
         if (i == 0) {
@@ -7354,6 +7373,71 @@ int test_X509_verify_cert_oom_ecc_key(void)
     X509_STORE_free(store);
     X509_free(leaf);
     X509_free(ca);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Whichever allocation of X509_STORE_add_cert() fails, the cert is not left
+ * on a stack of the store without being in the order certs were added. The
+ * store holds certs already: a first cert takes no allocation to push. */
+int test_X509_STORE_add_cert_oom(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(USE_WOLFSSL_MEMORY)
+    static const char* files[] = {
+        "./certs/ca-cert.pem", "./certs/server-cert.pem"
+    };
+    X509_STORE* store = NULL;
+    X509* root = NULL;
+    X509* inter = NULL;
+    X509* x509 = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    size_t i;
+    int allocs;
+    int at;
+    int ret;
+
+    ExpectNotNull(root = X509_load_certificate_file("./certs/client-ca.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(inter = X509_load_certificate_file(
+        "./certs/intermediate/ca-int-cert.pem", SSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_GetAllocators(&x509VfyOomMalloc, &prevF,
+        &x509VfyOomRealloc), 0);
+    for (i = 0; i < XELEM_CNT(files) && EXPECT_SUCCESS(); i++) {
+        ExpectNotNull(x509 = X509_load_certificate_file(files[i],
+            SSL_FILETYPE_PEM));
+        allocs = 0;
+        /* First without a failure, to count the allocations. */
+        for (at = 0; at <= allocs && EXPECT_SUCCESS(); at++) {
+            ExpectNotNull(store = X509_STORE_new());
+            ExpectIntEQ(X509_STORE_add_cert(store, root), 1);
+            ExpectIntEQ(X509_STORE_add_cert(store, inter), 1);
+            x509VfyOomNum = 0;
+            x509VfyOomAt = at;
+            ExpectIntEQ(wolfSSL_SetAllocators(x509_vfy_oom_malloc, prevF,
+                x509_vfy_oom_realloc), 0);
+            ret = X509_STORE_add_cert(store, x509);
+            (void)wolfSSL_SetAllocators(x509VfyOomMalloc, prevF,
+                x509VfyOomRealloc);
+            if (at == 0) {
+                ExpectIntEQ(ret, 1);
+                allocs = x509VfyOomNum;
+                /* A node on each of the two stacks, at least. */
+                ExpectIntGE(allocs, 2);
+            }
+            if (store != NULL) {
+                ExpectIntEQ(sk_X509_num(store->trusted) +
+                    sk_X509_num(store->certs), sk_X509_num(store->added));
+                ExpectIntEQ(sk_X509_num(store->added), (ret == 1) ? 3 : 2);
+            }
+            X509_STORE_free(store);
+            store = NULL;
+        }
+        X509_free(x509);
+        x509 = NULL;
+    }
+    X509_free(inter);
+    X509_free(root);
 #endif
     return EXPECT_RESULT();
 }

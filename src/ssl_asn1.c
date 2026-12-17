@@ -6480,8 +6480,8 @@ int wc_OBJ_sn2nid(const char *sn)
             if (szA == szB) {
                 return XMEMCMP(derA, derB, szA);
             }
-            else if (a->type == EXT_KEY_USAGE_OID ||
-                     b->type == EXT_KEY_USAGE_OID) {
+            if (a->type == EXT_KEY_USAGE_OID ||
+                    b->type == EXT_KEY_USAGE_OID) {
                 /* Special case for EXT_KEY_USAGE_OID so that
                  * cmp will be treated as a substring search */
                 /* Used in libest to check for id-kp-cmcRA in
@@ -6506,6 +6506,8 @@ int wc_OBJ_sn2nid(const char *sn)
                     }
                 }
             }
+            /* As OpenSSL, order by length first. */
+            return (szA < szB) ? -1 : 1;
         }
 
         return WOLFSSL_FATAL_ERROR;

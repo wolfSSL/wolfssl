@@ -3206,30 +3206,33 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
 }
 
 #ifndef NO_RSA
-/* Returns the size in bytes of the modulus of an RSA public key, 0 when it
- * does not decode. */
-static word32 CAKeyRsaSize(const byte* pubKey, word32 pubKeySz)
+/* Gets the size in bytes of the modulus of an RSA public key in keySz.
+ * Returns 0, or an error when the key does not decode. */
+static int CAKeyRsaSize(const byte* pubKey, word32 pubKeySz, word32* keySz)
 {
+    int ret;
     const byte* n = NULL;
     word32 nSz = 0;
     word32 idx = 0;
 
-    if (wc_RsaPublicKeyDecode_ex(pubKey, &idx, pubKeySz, &n, &nSz, NULL,
-            NULL) != 0) {
-        return 0;
+    *keySz = 0;
+    ret = wc_RsaPublicKeyDecode_ex(pubKey, &idx, pubKeySz, &n, &nSz, NULL,
+        NULL);
+    if (ret == 0) {
+        while (nSz > 0 && *n == 0) {
+            n++;
+            nSz--;
+        }
+        *keySz = nSz;
     }
-    while (nSz > 0 && *n == 0) {
-        n++;
-        nSz--;
-    }
-    return nSz;
+    return ret;
 }
 #endif /* !NO_RSA */
 
 #ifdef HAVE_ECC
-/* Gets the size in bytes of the curve of an ECC public key in keySz, 0 when
- * it does not decode.
- * Returns 0, or an error when the key could not be set up. */
+/* Gets the size in bytes of the curve of an ECC public key in keySz.
+ * Returns 0, or an error when the key could not be set up or does not
+ * decode. */
 static int CAKeyEccSize(const byte* pubKey, word32 pubKeySz, void* heap,
     word32* keySz)
 {
@@ -3241,7 +3244,8 @@ static int CAKeyEccSize(const byte* pubKey, word32 pubKeySz, void* heap,
     WC_ALLOC_VAR_EX(key, ecc_key, 1, heap, DYNAMIC_TYPE_ECC, return MEMORY_E);
     ret = wc_ecc_init_ex(key, heap, INVALID_DEVID);
     if (ret == 0) {
-        if (wc_EccPublicKeyDecode(pubKey, &idx, key, pubKeySz) == 0) {
+        ret = wc_EccPublicKeyDecode(pubKey, &idx, key, pubKeySz);
+        if (ret == 0) {
             *keySz = (word32)wc_ecc_size(key);
         }
         wc_ecc_free(key);
@@ -3272,8 +3276,12 @@ int CheckCAKeySize(WOLFSSL_CERT_MANAGER* cm, word32 keyOID,
         case RSAPSSk:
         #endif
         case RSAk:
-            keySz = CAKeyRsaSize(pubKey, pubKeySize);
-            if (cm->minRsaKeySz < 0 || keySz < (word32)cm->minRsaKeySz) {
+            ret = CAKeyRsaSize(pubKey, pubKeySize, &keySz);
+            if (ret != 0) {
+                WOLFSSL_MSG("\tCA RSA key decode error");
+            }
+            else if (cm->minRsaKeySz < 0 ||
+                    keySz < (word32)cm->minRsaKeySz) {
                 ret = RSA_KEY_SIZE_E;
                 WOLFSSL_MSG_CERT_LOG("\tCA RSA key size error");
                 WOLFSSL_MSG_CERT_EX("\tCA RSA key size = %d; "
@@ -3285,7 +3293,7 @@ int CheckCAKeySize(WOLFSSL_CERT_MANAGER* cm, word32 keyOID,
         case ECDSAk:
             ret = CAKeyEccSize(pubKey, pubKeySize, cm->heap, &keySz);
             if (ret != 0) {
-                WOLFSSL_MSG("\tCA ECC key setup error");
+                WOLFSSL_MSG("\tCA ECC key decode error");
             }
             else if (cm->minEccKeySz < 0 ||
                     keySz < (word32)cm->minEccKeySz) {
