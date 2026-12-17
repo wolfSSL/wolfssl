@@ -2527,6 +2527,9 @@ WOLFSSL_LOCAL void FreeAsyncCtx(WOLFSSL* ssl, byte freeAsync);
 #endif
 WOLFSSL_LOCAL void FreeKeyExchange(WOLFSSL* ssl);
 WOLFSSL_LOCAL void FreePeerCertKeys(WOLFSSL* ssl);
+#if defined(SESSION_CERTS) && !defined(NO_CERTS)
+WOLFSSL_LOCAL void wolfssl_local_ResetSessionCertChain(WOLFSSL* ssl);
+#endif
 WOLFSSL_LOCAL void FreeSuites(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx, word32 totalSz);
 WOLFSSL_TEST_VIS int  wolfssl_local_MatchDomainName(const char* pattern,
