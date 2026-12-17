@@ -19,26 +19,28 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1335, USA
 
-# Regression test for the GCC CMSIS-RTOS v1/v2 build: without
-# WOLFSSL_MDK_ARM, wolfssl/wolfcrypt/types.h used to fall through to its
-# generic threading branch and define WOLFSSL_THREAD as the MSVC-only
-# __stdcall, so any translation unit including types.h failed to compile.
+# Regression test for GCC builds of RTOS ports that reach the generic threading
+# branch of wolfssl/wolfcrypt/types.h (CMSIS-RTOS v1/v2 without WOLFSSL_MDK_ARM,
+# uITRON4, uT-Kernel, VxWorks, ...): it used to define WOLFSSL_THREAD as the
+# MSVC-only __stdcall, so any translation unit including types.h failed to
+# compile.
 #
-# The bug is type-level, so the test runs on a stock Linux host: the
-# WOLFSSL_CMSIS_RTOS* define selects the CMSIS branches ahead of any host
-# threading branch, and stub cmsis_os.h / cmsis_os2.h satisfy the wc_port.h
-# includes without needing a real RTOS. gcc is called explicitly because
-# clang accepts __stdcall on every target (only warning that it is ignored),
-# so it would pass against the unfixed header.
+# The bug is type-level, so the test runs on a stock Linux host: the RTOS define
+# selects that port's branches in wc_port.h ahead of any host threading branch,
+# and the stub cmsis_os.h, cmsis_os2.h, kernel.h, tk/tkernel.h and semLib.h
+# satisfy its includes without needing a real RTOS. gcc is called explicitly
+# because clang accepts __stdcall on every target (only warning that it is
+# ignored), so it would pass against the unfixed header.
 #
-# Exit 0 = both CMSIS-RTOS versions compile. Run from the wolfssl repo root.
+# Exit 0 = every RTOS compiles. Run from the wolfssl repo root.
 set -u
 status=0
-for rtos in WOLFSSL_CMSIS_RTOS WOLFSSL_CMSIS_RTOSv2; do
+for rtos in WOLFSSL_CMSIS_RTOS WOLFSSL_CMSIS_RTOSv2 WOLFSSL_uITRON4 \
+        WOLFSSL_uTKERNEL2 WOLFSSL_VXWORKS; do
     if gcc -DWOLFSSL_USER_SETTINGS -D"$rtos" \
-            -I tests/cmsis-rtos-thread-types-repro \
+            -I tests/rtos-thread-types-repro \
             -I . \
-            -c tests/cmsis-rtos-thread-types-repro/repro.c \
+            -c tests/rtos-thread-types-repro/repro.c \
             -o /dev/null; then
         echo "OK: $rtos thread types compile with GCC."
     else
