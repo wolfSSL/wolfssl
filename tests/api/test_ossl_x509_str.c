@@ -7327,8 +7327,8 @@ static void* x509_vfy_ecc_key_malloc(size_t size)
 int test_X509_verify_cert_oom_ecc_key(void)
 {
     EXPECT_DECLS;
-#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(HAVE_ECC) && \
-    defined(WOLFSSL_SMALL_STACK)
+#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(USE_WOLFSSL_MEMORY) && \
+    defined(HAVE_ECC) && defined(WOLFSSL_SMALL_STACK)
     X509_STORE* store = NULL;
     X509_STORE_CTX* ctx = NULL;
     X509* ca = NULL;
