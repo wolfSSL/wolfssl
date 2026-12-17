@@ -1539,8 +1539,7 @@ int test_tls_alert_info_cb(void)
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_PK_CALLBACKS) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(WOLFSSL_AEAD_ONLY) && !defined(NO_CERTS) && \
-    defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
-    !defined(NO_SHA256) && !defined(NO_RSA) && defined(HAVE_ECC) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 #define TEST_TLS12_VERIFY_MAC_CB
 /* return value of test_verify_mac_cb() */
@@ -1605,7 +1604,9 @@ int test_tls12_verify_mac_cb_positive_error(void)
     ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
                 WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
-                WC_NO_ERR_TRACE(DECRYPT_ERROR));
+                TEST_RECORD_ERR(WC_NO_ERR_TRACE(DECRYPT_ERROR)));
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(DECRYPT_ERROR));
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
