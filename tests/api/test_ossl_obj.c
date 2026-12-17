@@ -374,6 +374,7 @@ int test_wolfSSL_OBJ_cmp(void)
     #if defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
         ExpectNotNull(obj2 = OBJ_txt2obj(names[j].oid, 1));
         ExpectIntEQ(OBJ_cmp(obj, obj2), 0);
+        ExpectIntEQ(OBJ_obj2nid(obj2), names[j].nid);
         ASN1_OBJECT_free(obj2);
         obj2 = NULL;
     #endif
