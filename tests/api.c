@@ -46292,13 +46292,42 @@ static int test_write_dup_negotiate_pha(void)
         }
     #endif
 
-        /* The read side does not queue requests without limit. */
-        for (k = 0; k <= WOLFSSL_WRITE_DUP_PHA_MAX; k++)
+        /* The read side does not queue requests without limit, even while
+         * the write side is blocked answering earlier ones. */
+        for (k = 0; k < WOLFSSL_WRITE_DUP_PHA_MAX; k++)
             ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(ssl_s, hiWorld, sizeof(hiWorld)),
+            sizeof(hiWorld));
+        ExpectIntEQ(wolfSSL_read(ssl_c, readData, sizeof(readData)),
+            sizeof(hiWorld));
+        /* The write side takes them and blocks in the first response. */
+        test_memio_simulate_want_write(&test_ctx, 1, 1);
+        ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_WRITE);
+        for (k = 0; k < WOLFSSL_WRITE_DUP_PHA_MAX; k++)
+            ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(ssl_s, hiWorld, sizeof(hiWorld)),
+            sizeof(hiWorld));
+        ExpectIntEQ(wolfSSL_read(ssl_c, readData, sizeof(readData)),
+            sizeof(hiWorld));
+        /* The first response completes, then the second one blocks. The
+         * write side still has requests, so it takes no more. */
+        test_memio_simulate_want_write(&test_ctx, 1, 0);
+        ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+            sizeof(hiWorld));
+        test_memio_simulate_want_write(&test_ctx, 1, 1);
+        ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_WRITE);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_read(ssl_c, readData, sizeof(readData)),
             WOLFSSL_FATAL_ERROR);
         ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
             WC_NO_ERR_TRACE(POST_HAND_AUTH_ERROR));
+        test_memio_simulate_want_write(&test_ctx, 1, 0);
 
         if (EXPECT_SUCCESS())
             printf("ok\n");

@@ -6364,7 +6364,7 @@ int test_wolfSSL_trust_peer_cert_chain(void)
 #if defined(WOLFSSL_TRUST_PEER_CERT) && !defined(NO_RSA) && \
     defined(WOLFSSL_PEM_TO_DER) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
     enum { CHAIN_CA, CHAIN_CRIT_EXT, CHAIN_KEY_OID, CHAIN_CURVE_OID, CHAIN_CUT,
-           CHAIN_JUNK, CHAIN_RPK };
+           CHAIN_JUNK, CHAIN_RPK, CHAIN_KEY_OID_BAD_SIG };
     static const byte rsaOid[] = {
         0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01
     };
@@ -6387,6 +6387,9 @@ int test_wolfSSL_trust_peer_cert_chain(void)
         { CHAIN_CURVE_OID, WOLFSSL_VERIFY_PEER, 0, 0 },
     #endif
         /* not certificates */
+        /* an unsupported key does not excuse malformed DER after it */
+        { CHAIN_KEY_OID_BAD_SIG, WOLFSSL_VERIFY_PEER,
+          WC_NO_ERR_TRACE(ASN_BITSTR_E), bad_certificate },
         { CHAIN_CUT, WOLFSSL_VERIFY_PEER, WC_NO_ERR_TRACE(ASN_PARSE_E),
           bad_certificate },
         { CHAIN_JUNK, WOLFSSL_VERIFY_PEER, WC_NO_ERR_TRACE(ASN_PARSE_E),
@@ -6439,7 +6442,8 @@ int test_wolfSSL_trust_peer_cert_chain(void)
             if (cases[i].chain == CHAIN_CRIT_EXT) {
                 chainFile = "certs/test/ca-cert-unknown-crit-ext.pem";
             }
-            else if (cases[i].chain == CHAIN_KEY_OID) {
+            else if (cases[i].chain == CHAIN_KEY_OID ||
+                     cases[i].chain == CHAIN_KEY_OID_BAD_SIG) {
                 oid = rsaOid;
                 oidSz = sizeof(rsaOid);
             }
@@ -6470,7 +6474,7 @@ int test_wolfSSL_trust_peer_cert_chain(void)
                     (int)sizeof(der), CERT_TYPE), 0);
             }
             if (pem != NULL) {
-                free(pem);
+                XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
                 pem = NULL;
             }
             if (cases[i].chain == CHAIN_CUT) {
@@ -6485,6 +6489,15 @@ int test_wolfSSL_trust_peer_cert_chain(void)
                 ExpectIntLE(k + oidSz, derSz);
                 if (EXPECT_SUCCESS())
                     der[k + oidSz - 1] = 0x77;
+                /* The signature BIT STRING of a 2048-bit RSA CA closes the
+                 * certificate: tag, 3 length bytes, unused bits, 256 bytes. */
+                if (cases[i].chain == CHAIN_KEY_OID_BAD_SIG) {
+                    ExpectIntGT(derSz, 261);
+                    if (EXPECT_SUCCESS()) {
+                        ExpectIntEQ(der[derSz - 261], ASN_BIT_STRING);
+                        der[derSz - 261] = ASN_OCTET_STRING;
+                    }
+                }
             }
 
             /* The client has no CA, only the pinned leaf. */

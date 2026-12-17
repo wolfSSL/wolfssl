@@ -262,7 +262,8 @@
   `wolfSSL_request_certificate()` now enforces its documented limit of 256
   requests on a connection. Tickets sent after an exchange can be resumed again.
   The read side of a write dup fails with `POST_HAND_AUTH_ERROR` when more than
-  `WOLFSSL_WRITE_DUP_PHA_MAX` (16) requests wait for the write side.
+  `WOLFSSL_WRITE_DUP_PHA_MAX` (16) requests wait for the write side, which takes
+  no more of them while it is still answering earlier ones.
 
 ## Fixes
 
