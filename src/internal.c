@@ -35809,13 +35809,8 @@ static int CipherSuiteExcluded(byte first, byte second, int anon, int enull)
     return 0;
 }
 
-/* Drop suites matching an exclusion from the explicit user-suite array
- * suites[0..*idx). Used to honor an OpenSSL-style exclusion ("!aNULL",
- * "!eNULL"/"!NULL", and the "!aNULL:!eNULL" embedded by DEFAULT): the keyword
- * only adjusts the InitSuites mask, so without this an explicitly listed
- * anonymous or NULL-cipher suite would survive (anonymous = no peer
- * authentication; NULL = no confidentiality). Compacts in place; *idx is a
- * byte count of 2-byte suite pairs. */
+/* Remove from suites[0..*idx) the anonymous suites when anon is set and the
+ * NULL-cipher suites when enull is set. */
 static void RemoveExcludedSuites(byte* suites, int* idx, int anon, int enull)
 {
     int i;
@@ -35832,6 +35827,63 @@ static void RemoveExcludedSuites(byte* suites, int* idx, int anon, int enull)
         out += 2;
     }
     *idx = out;
+}
+
+static void RemoveNegatedSuites(byte* suites, int* sz, const char* list)
+{
+    char        name[MAX_SUITE_NAME + 1];
+    const char* current;
+    const char* next = list;
+    word32      length;
+    word32      currLen;
+    int         i;
+    int         j;
+    int         out;
+    const int   namesSz = wolfssl_local_GetCipherNamesSize();
+
+    do {
+        current = next;
+        next = XSTRSTR(next, ":");
+        length = MAX_SUITE_NAME;
+        if (next != NULL) {
+            currLen = (word32)(next - current);
+            if (length > currLen)
+                length = currLen;
+            if (currLen == 0)
+                break;
+            ++next;
+        }
+        if (*current != '!')
+            continue;
+        current++;
+        length--;
+        XSTRNCPY(name, current, length);
+        name[length] = '\0';
+
+        for (i = 0; i < namesSz; i++) {
+            if (XSTRNCMP(name, cipher_names[i].name, sizeof(name)) == 0
+            #ifndef NO_ERROR_STRINGS
+                || XSTRNCMP(name, cipher_names[i].name_iana, sizeof(name)) == 0
+            #endif
+             ) {
+                break;
+            }
+        }
+        if (i == namesSz)
+            continue;
+
+        out = 0;
+        for (j = 0; (j + 1) < *sz; j += 2) {
+            if ((suites[j] == cipher_names[i].cipherSuite0) &&
+                    (suites[j + 1] == cipher_names[i].cipherSuite)) {
+                continue;
+            }
+            suites[out + 0] = suites[j + 0];
+            suites[out + 1] = suites[j + 1];
+            out += 2;
+        }
+        *sz = out;
+    } while (next != NULL);
 }
 
 #ifdef HAVE_ANON
@@ -36207,6 +36259,12 @@ static int ParseCipherList(Suites* suites,
              ) {
                 int j;
 
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
+                /* A negated suite is never added. */
+                if (!allowing)
+                    break;
+            #endif
+
             #ifdef WOLFSSL_DTLS
                 /* don't allow stream ciphers with DTLS */
                 if (version.major == DTLS_MAJOR) {
@@ -36325,39 +36383,19 @@ static int ParseCipherList(Suites* suites,
     } while (next);
 
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
-    /* Apply OpenSSL-style category exclusions to the explicitly-listed suites.
-     * Done here, after the whole list is parsed, so list order does not matter:
-     * the "!aNULL"/"!eNULL" keywords above only adjust the InitSuites mask
-     * (which governs generated defaults), never the suites the user named
-     * explicitly. The excludeAnon/excludeNull flags are set-only / sticky: like
-     * OpenSSL's permanent "!", once "!aNULL"/"!eNULL" has excluded a category a
-     * later allowing keyword does not re-enable it - fail closed. */
-    if (excludeAnon) {
+    /* Like OpenSSL's "!", an excluded class stays excluded even when a later
+     * keyword such as "ALL" asked for it. */
+    if (excludeAnon)
         haveSig &= ~SIG_ANON;
-        RemoveExcludedSuites(suites->suites, &idx, 1, 0);
-    }
-    if (excludeNull) {
+    if (excludeNull)
         haveNull = 0;
-        RemoveExcludedSuites(suites->suites, &idx, 0, 1);
-    }
-    /* If the user named suites but every one was excluded, fail like OpenSSL
-     * (empty list) rather than silently returning an unusable suite set.
-     * callInitSuites means defaults were also requested, so an empty explicit
-     * part is fine there. */
-    if (ret && !callInitSuites && idx == 0) {
-        /* Commit a fully-consistent empty state: suiteSz 0 with setSuites set
-         * makes InitSuites() leave it empty (it early-outs on setSuites), so
-         * this fails closed - no suites offered, no default regeneration. */
-        suites->suiteSz       = 0;
-        suites->hashSigAlgoSz = 0;
-        suites->setSuites     = 1;
-        WOLFSSL_MSG("Cipher list empty after !aNULL/!eNULL exclusions");
-        return 0;
-    }
 #endif
 
     if (ret) {
         int keySz = 0;
+    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
+        int sz;
+    #endif
     #ifndef NO_CERTS
         keySz = privateKeySz;
     #endif
@@ -36389,6 +36427,25 @@ static int ParseCipherList(Suites* suites,
             InitSuitesHashSigAlgo(suites->hashSigAlgo, haveSig, 1, tls1_3,
                                   keySz, &suites->hashSigAlgoSz);
         }
+
+    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
+        /* Apply the exclusions to the final list. */
+        sz = (int)suites->suiteSz;
+        if (excludeAnon || excludeNull) {
+            RemoveExcludedSuites(suites->suites, &sz, excludeAnon,
+                                 excludeNull);
+        }
+        RemoveNegatedSuites(suites->suites, &sz, list);
+        if (sz == 0) {
+            /* setSuites with no suites keeps InitSuites() from refilling. */
+            suites->suiteSz       = 0;
+            suites->hashSigAlgoSz = 0;
+            suites->setSuites     = 1;
+            WOLFSSL_MSG("Cipher list empty after ! exclusions");
+            return 0;
+        }
+        suites->suiteSz = (word16)sz;
+    #endif
 
 #ifdef HAVE_RENEGOTIATION_INDICATION
         if (side == WOLFSSL_CLIENT_END) {

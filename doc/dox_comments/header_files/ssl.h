@@ -5011,8 +5011,11 @@ int  wolfSSL_CTX_get_cert_cache_memsize(WOLFSSL_CTX* ctx);
        toggles a class on/off (see the keyword table below). Some keywords
        require OPENSSL_EXTRA or OPENSSL_ALL to be defined.
 
-    3. A negated keyword "!keyword" to disallow a class (requires
-       OPENSSL_EXTRA or OPENSSL_ALL). For example "HIGH:!aNULL".
+    3. A negated keyword "!keyword" to disallow a class, or a negated suite
+       name "!SUITE-NAME" to disallow that suite (requires OPENSSL_EXTRA or
+       OPENSSL_ALL). For example "HIGH:!aNULL" or
+       "HIGH:!ECDHE-RSA-AES128-SHA". The exclusion applies wherever it appears
+       in the list.
 
     A "+" operator (e.g. "ECDHE+AESGCM") is recognized only to extract the
     leading public-key family token ("ECDHE", "RSA" or "DHE"); trailing parts

@@ -2886,7 +2886,7 @@ int  wolfSSL_CTX_get_cert_cache_memsize(WOLFSSL_CTX* ctx);
 
     2. OpenSSL 互換のキーワード（下表参照）。スイート群を一括で選択したり、特定クラスを on/off するために使用します。一部のキーワードには OPENSSL_EXTRA または OPENSSL_ALL の定義が必要です。
 
-    3. 否定キーワード "!keyword"（OPENSSL_EXTRA または OPENSSL_ALL が必要）。例: "HIGH:!aNULL"。
+    3. クラスを除外する否定キーワード "!keyword"、またはそのスイートを除外する否定スイート名 "!SUITE-NAME"（OPENSSL_EXTRA または OPENSSL_ALL が必要）。例: "HIGH:!aNULL"、"HIGH:!ECDHE-RSA-AES128-SHA"。除外はリスト中の位置に関係なく適用されます。
 
     "+" 演算子（例: "ECDHE+AESGCM"）は、先頭の公開鍵ファミリトークン（"ECDHE", "RSA", "DHE"）の抽出にのみ使用されます。"+" の後の部分は wolfSSL では無視されます。特定のスイートを指定したい場合は完全なスイート名を直接指定してください。
 
