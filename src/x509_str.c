@@ -419,6 +419,9 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E):
         case WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E):
             return WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED;
+        case WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E):
+            /* The trust anchor that signed the cert is not a CA. */
+            return WOLFSSL_X509_V_ERR_INVALID_CA;
         case WC_NO_ERR_TRACE(ASN_SIG_OID_E):
         case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
         case WC_NO_ERR_TRACE(ASN_SIG_HASH_E):

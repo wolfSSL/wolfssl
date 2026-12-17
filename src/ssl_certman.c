@@ -1280,8 +1280,12 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* file,
 
 #if defined(PERSIST_CERT_CACHE)
 
-/* Version of layout of cache of CA certificates. */
-#define WOLFSSL_CACHE_CERT_VERSION 1
+/* Version of layout of cache of CA certificates.
+ * 2: a flags byte ends each signer. */
+#define WOLFSSL_CACHE_CERT_VERSION 2
+
+/* Signer flags byte: the trust anchor may not sign certificates. */
+#define WOLFSSL_CACHE_SIGNER_NOT_CERT_SIGNER 0x01
 
 /* CA certificates cache information. */
 typedef struct {
@@ -1315,7 +1319,8 @@ typedef struct {
 static WC_INLINE int cm_get_signer_memory(Signer* signer)
 {
     int sz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID)
-           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash);
+           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash)
+           + 1; /* flags */
 
 #if !defined(NO_SKID)
         sz += (int)sizeof(signer->subjectKeyIdHash);
@@ -1439,7 +1444,8 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
         byte*   publicKey;
         byte*   start = current + idx;  /* for end checks on this signer */
         int     minSz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID) +
-                      sizeof(signer->nameLen) + sizeof(signer->subjectNameHash);
+                      sizeof(signer->nameLen) + sizeof(signer->subjectNameHash) +
+                      1; /* flags */
         #ifndef NO_SKID
                 minSz += (int)sizeof(signer->subjectKeyIdHash);
         #endif
@@ -1521,6 +1527,11 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             idx += SIGNER_DIGEST_SIZE;
         #endif
 
+            /* Flags. Other bits are reserved and ignored. */
+            signer->notCertSigner =
+                (current[idx] & WOLFSSL_CACHE_SIGNER_NOT_CERT_SIGNER) != 0;
+            idx += 1;
+
             /* Make next Signer the head of the row. */
             signer->next = cm->caTable[row];
             /* Add Signer to start of row. */
@@ -1592,6 +1603,11 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         XMEMCPY(current + added, list->subjectKeyIdHash,SIGNER_DIGEST_SIZE);
         added += SIGNER_DIGEST_SIZE;
     #endif
+
+        /* Flags. */
+        current[added] = list->notCertSigner ?
+            WOLFSSL_CACHE_SIGNER_NOT_CERT_SIGNER : 0;
+        added += 1;
 
         /* Next certificate in row. */
         list = list->next;

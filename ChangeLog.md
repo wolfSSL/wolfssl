@@ -34,6 +34,33 @@
   Requires `OPENSSL_EXTRA`. by @SparkiDev (PR 12259)
 
 ## Behavioral Changes
+* **Behavioral change (a trust anchor that is not a CA no longer issues
+  certificates)**: a certificate loaded as a trust anchor with
+  `wolfSSL_CTX_load_verify_locations()`, `wolfSSL_CTX_load_verify_buffer()`,
+  `wolfSSL_CertManagerLoadCA()`, `wolfSSL_CertManagerLoadCABuffer()`, their
+  `_ex` variants, or as a self-signed certificate with
+  `wolfSSL_X509_STORE_add_cert()`, was trusted to sign any certificate,
+  whatever its extensions said.  Like OpenSSL's `X509_check_ca()`, wolfSSL now
+  lets a trust anchor sign certificates only when its keyUsage, if present,
+  includes keyCertSign, and its basicConstraints, if present, asserts cA
+  (RFC 5280 4.2.1.3 and 4.2.1.9).  Without basicConstraints it must be a
+  self-signed version 1 root or carry a Netscape CA certificate type.  Any
+  other trust anchor, such as a self-signed CA:FALSE server certificate
+  pinned by loading it as a CA, is still trusted as itself, so a peer that
+  presents that exact certificate is accepted, but a certificate it signed
+  now fails with `ASN_SIGNER_NOT_CA_E`, reported to verify callbacks as
+  `X509_V_ERR_INVALID_CA`.  The checks apply to the trust anchor that signs a
+  certificate being verified; certificates loaded as trust anchors are still
+  loaded without them, and a non-CA trust anchor still verifies the CRLs and
+  OCSP responses it signs itself.  Define `WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR`
+  to restore the previous behavior.  With `PERSIST_CERT_CACHE`
+  (`--enable-savecert`, also set by `--enable-jni`), the saved cert cache
+  records whether each trust anchor may sign certificates, so its layout
+  version is now 2: `wolfSSL_CTX_restore_cert_cache()` and
+  `wolfSSL_CTX_memrestore_cert_cache()` reject a cache saved by an earlier
+  release with `CACHE_MATCH_ERROR`, and the CA certificates must be loaded
+  again and the cache saved anew.
+
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
   or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and

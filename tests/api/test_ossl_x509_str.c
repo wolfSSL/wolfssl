@@ -7225,6 +7225,69 @@ static int replace_cert_sig(const byte* in, int inSz, byte* out, int outMax,
     XMEMSET(out + i, 0x01, (size_t)sigSz);
     return i + sigSz;
 }
+
+#ifndef WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR
+/* rootDer is a self-signed cert for rootKey that may not sign certs. Added
+ * to a store, it is trusted as itself, with X509_verify_cert() on a store not
+ * attached to an SSL_CTX and with the CertManager of an SSL_CTX the store is
+ * attached to, but a leaf it signed fails with X509_V_ERR_INVALID_CA. */
+static int non_ca_root_trusted_as_itself(const byte* rootDer, int rootSz,
+    RsaKey* rootKey, RsaKey* leafKey, WC_RNG* rng)
+{
+    EXPECT_DECLS;
+    X509* root = NULL;
+    X509* leaf = NULL;
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* sctx = NULL;
+    SSL_CTX* ctx = NULL;
+    byte* leafDer = NULL;
+    int leafSz = 0;
+    const byte* p;
+
+    ExpectNotNull(leafDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT((leafSz = gen_leaf_under_int(leafDer, FOURK_BUF, leafKey,
+            rootDer, rootSz, rootKey, rng, "Leaf under non-CA root")), 0);
+    }
+    p = rootDer;
+    ExpectNotNull(root = d2i_X509(NULL, &p, rootSz));
+    p = leafDer;
+    ExpectNotNull(leaf = d2i_X509(NULL, &p, leafSz));
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, root), SSL_SUCCESS);
+    ExpectNotNull(sctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(sctx, store, root, NULL), SSL_SUCCESS);
+    ExpectIntEQ(X509_verify_cert(sctx), 1);
+    X509_STORE_CTX_free(sctx);
+    sctx = NULL;
+    ExpectNotNull(sctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(sctx, store, leaf, NULL), SSL_SUCCESS);
+    ExpectIntNE(X509_verify_cert(sctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(sctx), X509_V_ERR_INVALID_CA);
+    X509_STORE_CTX_free(sctx);
+    X509_STORE_free(store);
+    store = NULL;
+
+    ExpectNotNull(ctx = SSL_CTX_new(TLS_client_method()));
+    if (ctx != NULL) {
+        ExpectIntEQ(X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), root),
+            SSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        rootDer, rootSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        leafDer, leafSz, WOLFSSL_FILETYPE_ASN1),
+        WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
+
+    SSL_CTX_free(ctx);
+    X509_free(leaf);
+    X509_free(root);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif /* !WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR */
 #endif
 
 /* Attach a store holding root and inter to a fresh SSL_CTX - either adding
@@ -7704,11 +7767,13 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
         }
     #endif
         {
-            /* A self-signed CA:FALSE cert with no AKID is a root. With its
-             * signature replaced by one too large to check, the check fails
-             * with an error other than a mismatch, and the cert is not a
-             * root: only an algorithm that is not available falls back to
-             * the key identifiers. */
+            /* A self-signed cert without basicConstraints may not sign
+             * certs, as OpenSSL's X509_check_ca() decides: it is trusted only
+             * as itself, while the same cert with CA:TRUE anchors the leaf.
+             * With its signature replaced by one too large to check, the
+             * check fails with an error other than a mismatch, so the cert
+             * is not self-signed either, and anchors nothing even with
+             * WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR. */
             byte* ssDer = NULL;
             byte* badDer = NULL;
             int ssSz = 0;
@@ -7720,10 +7785,23 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
                 DYNAMIC_TYPE_TMP_BUFFER));
             if (EXPECT_SUCCESS()) {
                 ExpectIntGT((ssSz = gen_self_issued(ssDer, FOURK_BUF,
-                    &intKey, 0, CTC_SHA256wRSA, GEN_AKID_NONE, &intKey, NULL,
+                    &intKey, 1, CTC_SHA256wRSA, GEN_AKID_NONE, &intKey, NULL,
                     &rng)), 0);
                 ExpectIntEQ(root_der_anchors_leaf(ssDer, ssSz, &intKey,
                     &leafKey, &rng, 1), TEST_SUCCESS);
+                ExpectIntGT((ssSz = gen_self_issued(ssDer, FOURK_BUF,
+                    &intKey, 0, CTC_SHA256wRSA, GEN_AKID_NONE, &intKey, NULL,
+                    &rng)), 0);
+            #ifndef WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR
+                ExpectIntEQ(root_der_anchors_leaf(ssDer, ssSz, &intKey,
+                    &leafKey, &rng, 0), TEST_SUCCESS);
+                ExpectIntEQ(non_ca_root_trusted_as_itself(ssDer, ssSz,
+                    &intKey, &leafKey, &rng), TEST_SUCCESS);
+            #else
+                /* Any trust anchor may sign certs. */
+                ExpectIntEQ(root_der_anchors_leaf(ssDer, ssSz, &intKey,
+                    &leafKey, &rng, 1), TEST_SUCCESS);
+            #endif
                 ExpectIntGT((badSz = replace_cert_sig(ssDer, ssSz, badDer,
                     FOURK_BUF, 2048)), 0);
                 ExpectIntEQ(root_der_anchors_leaf(badDer, badSz, &intKey,
