@@ -40,6 +40,88 @@
 #include <unistd.h>
 #endif
 
+/* The ECC test chain needs P-256 signing and verifying. */
+#if defined(HAVE_ECC) && defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 256)
+    #define TEST_P7_SIGNER_ECC
+#endif
+
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
+    !defined(NO_FILESYSTEM) && (defined(TEST_P7_SIGNER_ECC) || !defined(NO_RSA))
+#ifdef TEST_P7_SIGNER_ECC
+/* A chain allowed to sign S/MIME: the signer's extendedKeyUsage has
+ * emailProtection and no CA restricts extendedKeyUsage. */
+#define TEST_P7_SIGNER_CERT "./certs/intermediate/client-int-ecc-cert.pem"
+#define TEST_P7_SIGNER_KEY  "./certs/ecc-client-key.pem"
+#define TEST_P7_SIGNER_CA   "./certs/ca-ecc-cert.pem"
+#define TEST_P7_SIGNER_OID  ECDSAk
+#define TEST_P7_INT_CA      "./certs/intermediate/ca-int-ecc-cert.pem"
+#define TEST_P7_INT2_CA     "./certs/intermediate/ca-int2-ecc-cert.pem"
+#else
+/* The RSA chain is the same but for its root, which is limited to TLS. */
+#define TEST_P7_SIGNER_CERT "./certs/intermediate/client-int-cert.pem"
+#define TEST_P7_SIGNER_KEY  "./certs/client-key.pem"
+#define TEST_P7_SIGNER_CA   "./certs/ca-cert.pem"
+#define TEST_P7_SIGNER_OID  RSAk
+#define TEST_P7_INT_CA      "./certs/intermediate/ca-int-cert.pem"
+#define TEST_P7_INT2_CA     "./certs/intermediate/ca-int2-cert.pem"
+
+/* Accept the purpose of the RSA root, three CAs up from the signer, only. */
+static int test_pkcs7_rsa_root_cb(int ok, X509_STORE_CTX* ctx)
+{
+    if (!ok && (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_INVALID_PURPOSE) &&
+            (X509_STORE_CTX_get_error_depth(ctx) == 3)) {
+        ok = 1;
+    }
+    return ok;
+}
+#endif
+
+/* A store trusting TEST_P7_SIGNER_CA. */
+static X509_STORE* test_pkcs7_store(X509* ca)
+{
+    X509_STORE* store = X509_STORE_new();
+
+    if ((store != NULL) && (X509_STORE_add_cert(store, ca) != 1)) {
+        X509_STORE_free(store);
+        store = NULL;
+    }
+#ifndef TEST_P7_SIGNER_ECC
+    if (store != NULL)
+        X509_STORE_set_verify_cb(store, test_pkcs7_rsa_root_cb);
+#endif
+    return store;
+}
+
+/* The intermediates between TEST_P7_SIGNER_CERT and TEST_P7_SIGNER_CA, given
+ * to PKCS7_verify() as untrusted certs. */
+static STACK_OF(X509)* test_pkcs7_int_cas(void)
+{
+    static const char* const files[] = {
+        TEST_P7_INT_CA,
+        TEST_P7_INT2_CA
+    };
+    STACK_OF(X509)* sk = sk_X509_new_null();
+    BIO* bio = NULL;
+    X509* x509 = NULL;
+    int i;
+
+    for (i = 0; (sk != NULL) && (i < (int)XELEM_CNT(files)); i++) {
+        bio = BIO_new_file(files[i], "r");
+        x509 = (bio != NULL) ? PEM_read_bio_X509(bio, NULL, 0, NULL) : NULL;
+        if ((x509 == NULL) || (sk_X509_push(sk, x509) <= 0)) {
+            X509_free(x509);
+            sk_X509_pop_free(sk, X509_free);
+            sk = NULL;
+        }
+        BIO_free(bio);
+    }
+    return sk;
+}
+#endif
+
 int test_wolfssl_PKCS7(void)
 {
     EXPECT_DECLS;
@@ -269,7 +351,7 @@ int test_wolfSSL_PKCS7_sign(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    !defined(NO_FILESYSTEM) && (defined(TEST_P7_SIGNER_ECC) || !defined(NO_RSA))
 
     PKCS7* p7 = NULL;
     PKCS7* p7Ver = NULL;
@@ -279,9 +361,9 @@ int test_wolfSSL_PKCS7_sign(void)
     int flags = 0;
     byte data[] = "Test data to encode.";
 
-    const char* cert = "./certs/server-cert.pem";
-    const char* key  = "./certs/server-key.pem";
-    const char* ca   = "./certs/ca-cert.pem";
+    const char* cert = TEST_P7_SIGNER_CERT;
+    const char* key  = TEST_P7_SIGNER_KEY;
+    const char* ca   = TEST_P7_SIGNER_CA;
 
     WOLFSSL_BIO* certBio = NULL;
     WOLFSSL_BIO* keyBio = NULL;
@@ -291,6 +373,7 @@ int test_wolfSSL_PKCS7_sign(void)
     EVP_PKEY* signKey = NULL;
     X509* caCert = NULL;
     X509_STORE* store = NULL;
+    STACK_OF(X509)* intCas = NULL;
 #ifndef NO_PKCS7_STREAM
     int z;
     int ret;
@@ -305,8 +388,8 @@ int test_wolfSSL_PKCS7_sign(void)
     /* read CA cert into store (for verify) */
     ExpectNotNull(caBio = BIO_new_file(ca, "r"));
     ExpectNotNull(caCert = PEM_read_bio_X509(caBio, NULL, 0, NULL));
-    ExpectNotNull(store = X509_STORE_new());
-    ExpectIntEQ(X509_STORE_add_cert(store, caCert), 1);
+    ExpectNotNull(store = test_pkcs7_store(caCert));
+    ExpectNotNull(intCas = test_pkcs7_int_cas());
 
     /* data to be signed into BIO */
     ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
@@ -332,7 +415,7 @@ int test_wolfSSL_PKCS7_sign(void)
         /* verify with d2i_PKCS7 */
         tmpPtr = out;
         ExpectNotNull(p7Ver = d2i_PKCS7(NULL, (const byte**)&tmpPtr, outLen));
-        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags), 1);
+        ExpectIntEQ(PKCS7_verify(p7Ver, intCas, store, NULL, NULL, flags), 1);
         PKCS7_free(p7Ver);
         p7Ver = NULL;
 
@@ -397,7 +480,7 @@ int test_wolfSSL_PKCS7_sign(void)
 
         tmpPtr = out;
         ExpectNotNull(p7Ver = d2i_PKCS7(NULL, (const byte**)&tmpPtr, outLen));
-        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags), 1);
+        ExpectIntEQ(PKCS7_verify(p7Ver, intCas, store, NULL, NULL, flags), 1);
         PKCS7_free(p7Ver);
         p7Ver = NULL;
 
@@ -518,6 +601,7 @@ int test_wolfSSL_PKCS7_sign(void)
         p7 = NULL;
     }
 
+    sk_X509_pop_free(intCas, X509_free);
     X509_STORE_free(store);
     X509_free(caCert);
     X509_free(signCert);
@@ -760,7 +844,7 @@ int test_wolfSSL_PKCS7_verify_signer_forgery(void)
 /* Detached content must be accepted through any BIO type, not just a
  * memory BIO. */
 #if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    !defined(NO_FILESYSTEM) && (defined(TEST_P7_SIGNER_ECC) || !defined(NO_RSA))
 /* Load a DER PKCS#7 bundle without d2i_PKCS7(), which verifies while decoding
  * and cannot be handed detached content. */
 static WOLFSSL_PKCS7* test_pkcs7_load_der(const byte* der, int derSz)
@@ -797,10 +881,10 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
-    const char* signerCertFile = "./certs/server-cert.pem";
-    const char* signerKeyFile  = "./certs/server-key.pem";
-    const char* caFile         = "./certs/ca-cert.pem";
+    !defined(NO_FILESYSTEM) && (defined(TEST_P7_SIGNER_ECC) || !defined(NO_RSA))
+    const char* signerCertFile = TEST_P7_SIGNER_CERT;
+    const char* signerKeyFile  = TEST_P7_SIGNER_KEY;
+    const char* caFile         = TEST_P7_SIGNER_CA;
     char  contentFile[64];
     byte  content[] = "Detached content to verify.";
 
@@ -813,6 +897,7 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
     EVP_PKEY* signKey = NULL;
     X509* caCert = NULL;
     X509_STORE* store = NULL;
+    STACK_OF(X509)* intCas = NULL;
     PKCS7* p7 = NULL;
     WOLFSSL_PKCS7* p7Ver = NULL;
     byte* der = NULL;
@@ -834,8 +919,8 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
     ExpectNotNull(signCert = PEM_read_bio_X509(certBio, NULL, 0, NULL));
     ExpectNotNull(signKey = PEM_read_bio_PrivateKey(keyBio, NULL, 0, NULL));
     ExpectNotNull(caCert = PEM_read_bio_X509(caBio, NULL, 0, NULL));
-    ExpectNotNull(store = X509_STORE_new());
-    ExpectIntEQ(X509_STORE_add_cert(store, caCert), 1);
+    ExpectNotNull(store = test_pkcs7_store(caCert));
+    ExpectNotNull(intCas = test_pkcs7_int_cas());
 
     /* create a detached signature over 'content' */
     ExpectNotNull(signBio = BIO_new(BIO_s_mem()));
@@ -869,14 +954,14 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
 
     /* a file BIO must work just like a memory BIO */
     ExpectNotNull(inBio = BIO_new_file(contentFile, "rb"));
-    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, NULL, store, inBio, NULL,
+    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, intCas, store, inBio, NULL,
                              PKCS7_BINARY), 1);
     BIO_free(inBio);
     inBio = NULL;
 
     /* the memory BIO path must keep working */
     ExpectNotNull(inBio = BIO_new_mem_buf(content, sizeof(content)));
-    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, NULL, store, inBio, NULL,
+    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, intCas, store, inBio, NULL,
                              PKCS7_BINARY), 1);
     BIO_free(inBio);
     inBio = NULL;
@@ -889,7 +974,7 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
         fp = XBADFILE;
     }
     ExpectNotNull(inBio = BIO_new_file(contentFile, "rb"));
-    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, NULL, store, inBio, NULL,
+    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, intCas, store, inBio, NULL,
                              PKCS7_BINARY),
                 WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     BIO_free(inBio);
@@ -904,7 +989,7 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
         fp = XBADFILE;
     }
     ExpectNotNull(inBio = BIO_new_file(contentFile, "rb"));
-    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, NULL, store, inBio, NULL,
+    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, intCas, store, inBio, NULL,
                              PKCS7_BINARY),
                 WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     BIO_free(inBio);
@@ -918,7 +1003,7 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
 
     /* ...and verifying again after that still works */
     ExpectNotNull(inBio = BIO_new_mem_buf(content, sizeof(content)));
-    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, NULL, store, inBio, NULL,
+    ExpectIntEQ(PKCS7_verify((PKCS7*)p7Ver, intCas, store, inBio, NULL,
                              PKCS7_BINARY), 1);
     BIO_free(inBio);
     inBio = NULL;
@@ -945,7 +1030,7 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
             ExpectPtrEq(BIO_push(mdBio, pairR), mdBio);
             pushed = 1;
         }
-        ExpectIntNE(PKCS7_verify((PKCS7*)p7Ver, NULL, store, mdBio, NULL,
+        ExpectIntNE(PKCS7_verify((PKCS7*)p7Ver, intCas, store, mdBio, NULL,
                                  PKCS7_BINARY), 1);
         ExpectIntEQ(BIO_should_retry(mdBio), 0);
         ExpectIntNE(BIO_should_retry(pairR), 0);
@@ -980,18 +1065,18 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
             ExpectNotNull(embVer = test_pkcs7_load_der(embDer, embDerSz));
         }
         /* sanity: the bundle verifies on its own */
-        ExpectIntEQ(PKCS7_verify((PKCS7*)embVer, NULL, store, NULL, NULL,
+        ExpectIntEQ(PKCS7_verify((PKCS7*)embVer, intCas, store, NULL, NULL,
                                  PKCS7_BINARY), 1);
 
         ExpectTrue(test_pkcs7_write_file(contentFile, NULL, 0));
         ExpectNotNull(inBio = BIO_new_file(contentFile, "rb"));
-        ExpectIntNE(PKCS7_verify((PKCS7*)embVer, NULL, store, inBio, NULL,
+        ExpectIntNE(PKCS7_verify((PKCS7*)embVer, intCas, store, inBio, NULL,
                                  PKCS7_BINARY), 1);
         BIO_free(inBio);
         inBio = NULL;
 
         ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
-        ExpectIntNE(PKCS7_verify((PKCS7*)embVer, NULL, store, inBio, NULL,
+        ExpectIntNE(PKCS7_verify((PKCS7*)embVer, intCas, store, inBio, NULL,
                                  PKCS7_BINARY), 1);
         BIO_free(inBio);
         inBio = NULL;
@@ -1030,20 +1115,20 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
 
         ExpectTrue(test_pkcs7_write_file(contentFile, NULL, 0));
         ExpectNotNull(inBio = BIO_new_file(contentFile, "rb"));
-        ExpectIntEQ(PKCS7_verify((PKCS7*)emptyVer, NULL, store, inBio, NULL,
+        ExpectIntEQ(PKCS7_verify((PKCS7*)emptyVer, intCas, store, inBio, NULL,
                                  PKCS7_BINARY), 1);
         BIO_free(inBio);
         inBio = NULL;
 
         ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
-        ExpectIntEQ(PKCS7_verify((PKCS7*)emptyVer, NULL, store, inBio, NULL,
+        ExpectIntEQ(PKCS7_verify((PKCS7*)emptyVer, intCas, store, inBio, NULL,
                                  PKCS7_BINARY), 1);
         BIO_free(inBio);
         inBio = NULL;
 
         /* ...and non-empty content still fails */
         ExpectNotNull(inBio = BIO_new_mem_buf(content, sizeof(content)));
-        ExpectIntNE(PKCS7_verify((PKCS7*)emptyVer, NULL, store, inBio, NULL,
+        ExpectIntNE(PKCS7_verify((PKCS7*)emptyVer, intCas, store, inBio, NULL,
                                  PKCS7_BINARY), 1);
         BIO_free(inBio);
         inBio = NULL;
@@ -1063,6 +1148,7 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
     PKCS7_free((PKCS7*)p7Ver);
     PKCS7_free(p7);
     XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    sk_X509_pop_free(intCas, X509_free);
     X509_STORE_free(store);
     X509_free(caCert);
     X509_free(signCert);
@@ -1071,6 +1157,751 @@ int test_wolfSSL_PKCS7_verify_detached_bio(void)
     BIO_free(certBio);
     BIO_free(keyBio);
     BIO_free(caBio);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
+    !defined(NO_RSA) && !defined(NO_SHA256) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(USE_CERT_BUFFERS_2048)
+#define TEST_P7_SIGNER_USAGE
+#ifndef IGNORE_KEY_EXTENSIONS
+    #define TEST_P7_USAGE_REJECTED WC_NO_ERR_TRACE(WOLFSSL_FAILURE)
+#else
+    #define TEST_P7_USAGE_REJECTED 1
+#endif
+
+static int test_pkcs7_purpose_depth = -1;
+static char test_pkcs7_purpose_cn[CTC_NAME_SIZE];
+/* Trust the CA through an SSL_CTX's store, whose anchors are signers only. */
+static int test_pkcs7_ctx_store = 0;
+/* Load what that store trusts into its CertManager alone, as no X509 object. */
+static int test_pkcs7_cm_only = 0;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_TLS)
+/* Save and restore that SSL_CTX's CA cache before verifying. */
+static int test_pkcs7_ctx_cache = 0;
+#endif
+/* Also trust, first or last, a non-CA cert with the CA's key, or a CA with its
+ * name and another key, and this extendedKeyUsage. */
+static const char* test_pkcs7_twin_eku = NULL;
+static int test_pkcs7_twin_first = 0;
+static int test_pkcs7_twin_ca = 0;
+/* Sign with another self-signed cert that has the CA's name and key. */
+static int test_pkcs7_signer_is_twin = 0;
+/* Sign with a cert the CA issued as usual, but with the CA's name. */
+static int test_pkcs7_signer_self_issued = 0;
+/* Give the signer an empty extendedKeyUsage. */
+static int test_pkcs7_signer_empty_eku = 0;
+/* Name the signer its own issuer: only its authorityKeyIdentifier names the
+ * CA. */
+static int test_pkcs7_signer_akid_only = 0;
+/* Give the twin CA the CA's key, under another subjectKeyIdentifier. */
+static int test_pkcs7_twin_same_key = 0;
+/* Sign with the CA's own cert. */
+static int test_pkcs7_signer_is_ca = 0;
+#if defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY)
+#define TEST_P7_VERIFY_OOM
+/* Verify again failing each allocation in turn: 1 when any run accepts. */
+static int test_pkcs7_oom_sweep = 0;
+static int test_pkcs7_fail_alloc_at = -1;
+static int test_pkcs7_alloc_seen = 0;
+static wolfSSL_Malloc_cb  test_pkcs7_prev_malloc = NULL;
+static wolfSSL_Free_cb    test_pkcs7_prev_free = NULL;
+static wolfSSL_Realloc_cb test_pkcs7_prev_realloc = NULL;
+
+#ifdef WOLFSSL_DEBUG_MEMORY
+static void* test_pkcs7_oom_malloc(size_t size, const char* func,
+    unsigned int line)
+{
+    if (test_pkcs7_alloc_seen++ == test_pkcs7_fail_alloc_at)
+        return NULL;
+    return (test_pkcs7_prev_malloc != NULL) ?
+        test_pkcs7_prev_malloc(size, func, line) : malloc(size);
+}
+
+static void test_pkcs7_oom_free(void* ptr, const char* func, unsigned int line)
+{
+    if (test_pkcs7_prev_free != NULL)
+        test_pkcs7_prev_free(ptr, func, line);
+    else
+        free(ptr);
+}
+
+static void* test_pkcs7_oom_realloc(void* ptr, size_t size, const char* func,
+    unsigned int line)
+{
+    return (test_pkcs7_prev_realloc != NULL) ?
+        test_pkcs7_prev_realloc(ptr, size, func, line) : realloc(ptr, size);
+}
+#else
+static void* test_pkcs7_oom_malloc(size_t size)
+{
+    if (test_pkcs7_alloc_seen++ == test_pkcs7_fail_alloc_at)
+        return NULL;
+    return (test_pkcs7_prev_malloc != NULL) ? test_pkcs7_prev_malloc(size) :
+        malloc(size);
+}
+
+static void test_pkcs7_oom_free(void* ptr)
+{
+    if (test_pkcs7_prev_free != NULL)
+        test_pkcs7_prev_free(ptr);
+    else
+        free(ptr);
+}
+
+static void* test_pkcs7_oom_realloc(void* ptr, size_t size)
+{
+    return (test_pkcs7_prev_realloc != NULL) ?
+        test_pkcs7_prev_realloc(ptr, size) : realloc(ptr, size);
+}
+#endif
+
+/* Verify der with each allocation of PKCS7_verify() failing in turn, until
+ * one runs with none failed: 1 when any run accepts, else 0. */
+static int test_pkcs7_verify_oom(const byte* der, int derSz, X509_STORE* store,
+    int flags)
+{
+    const byte* p;
+    PKCS7* p7 = NULL;
+    int accepted = 0;
+    int failAt;
+    int ret;
+
+    if (wolfSSL_GetAllocators(&test_pkcs7_prev_malloc, &test_pkcs7_prev_free,
+            &test_pkcs7_prev_realloc) != 0) {
+        return -1;
+    }
+    for (failAt = 0; (failAt < 100000) && !accepted; failAt++) {
+        p = der;
+        p7 = d2i_PKCS7(NULL, &p, derSz);
+        if ((p7 == NULL) || (wolfSSL_SetAllocators(test_pkcs7_oom_malloc,
+                test_pkcs7_oom_free, test_pkcs7_oom_realloc) != 0)) {
+            PKCS7_free(p7);
+            return -1;
+        }
+        test_pkcs7_alloc_seen = 0;
+        test_pkcs7_fail_alloc_at = failAt;
+        ret = PKCS7_verify(p7, NULL, store, NULL, NULL, flags);
+        test_pkcs7_fail_alloc_at = -1;
+        (void)wolfSSL_SetAllocators(test_pkcs7_prev_malloc,
+            test_pkcs7_prev_free, test_pkcs7_prev_realloc);
+        PKCS7_free(p7);
+        accepted = (ret == 1);
+        if (test_pkcs7_alloc_seen <= failAt)
+            break;
+    }
+    return accepted;
+}
+#endif /* USE_WOLFSSL_MEMORY && !WOLFSSL_NO_MALLOC && !WOLFSSL_STATIC_MEMORY */
+
+/* An extendedKeyUsage of one OID of arcs below 128, which
+ * test_pkcs7_empty_eku() can empty. */
+#define TEST_P7_EKU_FILL "1.3.6.1.4.1.99.98.97.96.95"
+
+/* Empty the extendedKeyUsage TEST_P7_EKU_FILL made in the TBS der, putting an
+ * unknown extension of its OID less four arcs in the bytes freed. */
+static int test_pkcs7_empty_eku(byte* der, int derSz)
+{
+    static const byte ekuOid[] = { 0x06, 0x03, 0x55, 0x1d, 0x25, 0x04 };
+    byte* p = NULL;
+    int i;
+    int s;
+
+    for (i = 2; (p == NULL) && (i + (int)sizeof(ekuOid) + 5 <= derSz); i++) {
+        if (XMEMCMP(der + i, ekuOid, sizeof(ekuOid)) == 0)
+            p = der + i;
+    }
+    if ((p == NULL) || (p[-2] != 0x30) || (p[7] != 0x30) || (p[9] != 0x06))
+        return -1;
+    s = p[8];
+    if ((s < 8) || (s > 127) || (p[10] != s - 2) || (p[6] != s + 2) ||
+            (p[-1] != s + 9)) {
+        return -1;
+    }
+    XMEMMOVE(p + 13, p + 11, (size_t)(s - 6));
+    p[-1] = 9;
+    p[6] = 2;
+    p[8] = 0;
+    p[9] = 0x30;
+    p[10] = (byte)(s - 2);
+    p[11] = 0x06;
+    p[12] = (byte)(s - 6);
+    p[s + 7] = 0x04;
+    p[s + 8] = 0x00;
+    return 0;
+}
+
+/* Accept only an invalid purpose, noting the depth it was found at and the
+ * common name of the cert it was reported with. */
+static int test_pkcs7_waive_purpose_cb(int ok, X509_STORE_CTX* ctx)
+{
+    X509* cur;
+
+    if (!ok && (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_INVALID_PURPOSE)) {
+        test_pkcs7_purpose_depth = X509_STORE_CTX_get_error_depth(ctx);
+        test_pkcs7_purpose_cn[0] = '\0';
+        cur = X509_STORE_CTX_get_current_cert(ctx);
+        if ((cur != NULL) && (X509_NAME_get_text_by_NID(
+                X509_get_subject_name(cur), NID_commonName,
+                test_pkcs7_purpose_cn, (int)sizeof(test_pkcs7_purpose_cn)) <
+                0)) {
+            test_pkcs7_purpose_cn[0] = '\0';
+        }
+        ok = 1;
+    }
+    return ok;
+}
+
+/* Waive a purpose error at the signer only. */
+static int test_pkcs7_waive_signer_purpose_cb(int ok, X509_STORE_CTX* ctx)
+{
+    if (!ok && (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_INVALID_PURPOSE) &&
+            (X509_STORE_CTX_get_error_depth(ctx) == 0)) {
+        ok = 1;
+    }
+    return ok;
+}
+
+/* Set extendedKeyUsage by names, or to one dotted OID none of them name. */
+static int test_pkcs7_set_eku(Cert* cert, const char* eku)
+{
+    if ((eku[0] >= '0') && (eku[0] <= '9'))
+        return wc_SetExtKeyUsageOID(cert, eku, (word32)XSTRLEN(eku), 0, NULL);
+    return wc_SetExtKeyUsage(cert, eku);
+}
+
+static int test_pkcs7_keep_verdict_cb(int ok, X509_STORE_CTX* ctx)
+{
+    (void)ctx;
+    return ok;
+}
+
+/* Trust x, whose DER is der, through store: 1 on success. */
+static int test_pkcs7_trust(X509_STORE* store, SSL_CTX* sslCtx, X509* x,
+    const byte* der, int derSz)
+{
+#ifndef NO_TLS
+    if (test_pkcs7_cm_only) {
+        return (sslCtx != NULL) && (wolfSSL_CTX_load_verify_buffer(sslCtx, der,
+            derSz, WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS);
+    }
+#else
+    (void)sslCtx;
+    (void)der;
+    (void)derSz;
+#endif
+    return X509_STORE_add_cert(store, x);
+}
+
+/* Sign "data" with a leaf carrying the given keyUsage and extendedKeyUsage
+ * (NULL leaves one out), issued by a root CA with the given extendedKeyUsage,
+ * then verify it. */
+static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
+    const char* keyUsage, const char* extKeyUsage, int flags,
+    X509_STORE_CTX_verify_cb verifyCb)
+{
+    static const byte data[] = "S/MIME signer usage";
+    byte* leafDer = NULL;
+    byte* caDer = NULL;
+    byte* twinDer = NULL;
+    byte* cache = NULL;
+    const byte* p = NULL;
+    byte* der = NULL;
+    int leafSz = 0;
+    int caSz = 0;
+    int twinSz = 0;
+    int derSz = 0;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_TLS)
+    int cacheSz = 0;
+#endif
+    RsaKey caKey;
+    RsaKey leafKey;
+    RsaKey* twinKey = (test_pkcs7_twin_ca && !test_pkcs7_twin_same_key) ?
+        &leafKey : &caKey;
+    WC_RNG rng;
+    Cert caCert;
+    Cert twinCert;
+    Cert cert;
+    word32 idx;
+    int ret = 0;
+    int inits = 0;
+    X509* leaf = NULL;
+    X509* ca = NULL;
+    X509* twin = NULL;
+    EVP_PKEY* pkey = NULL;
+    X509_STORE* store = NULL;
+    SSL_CTX* sslCtx = NULL;
+    BIO* in = NULL;
+    PKCS7* p7 = NULL;
+    PKCS7* p7Ver = NULL;
+
+    leafDer = (byte*)XMALLOC(FOURK_BUF, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    caDer = (byte*)XMALLOC(FOURK_BUF, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    twinDer = (byte*)XMALLOC(FOURK_BUF, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if ((leafDer == NULL) || (caDer == NULL) || (twinDer == NULL))
+        ret = -1;
+    if ((ret == 0) && (wc_InitRng(&rng) == 0))
+        inits |= 1;
+    if ((ret == 0) && (wc_InitRsaKey(&caKey, NULL) == 0))
+        inits |= 2;
+    if ((ret == 0) && (wc_InitRsaKey(&leafKey, NULL) == 0))
+        inits |= 4;
+    if (inits != 7)
+        ret = -1;
+    idx = 0;
+    if ((ret == 0) && (wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &caKey,
+            sizeof_ca_key_der_2048) != 0)) {
+        ret = -1;
+    }
+    idx = 0;
+    if ((ret == 0) && (wc_RsaPrivateKeyDecode(client_key_der_2048, &idx,
+            &leafKey, sizeof_client_key_der_2048) != 0)) {
+        ret = -1;
+    }
+
+    if ((ret == 0) && (wc_InitCert(&caCert) == 0))
+        inits |= 16;
+    else
+        ret = -1;
+    if (ret == 0) {
+        caCert.isCA = 1;
+        caCert.sigType = CTC_SHA256wRSA;
+        XSTRNCPY(caCert.subject.country, "US", CTC_NAME_SIZE - 1);
+        XSTRNCPY(caCert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+        XSTRNCPY(caCert.subject.commonName, "PKCS7 CA", CTC_NAME_SIZE - 1);
+        if ((wc_SetKeyUsage(&caCert, "keyCertSign,cRLSign") != 0) ||
+                (wc_SetSubjectKeyIdFromPublicKey(&caCert, &caKey, NULL) != 0) ||
+                ((caExtKeyUsage != NULL) &&
+                    (test_pkcs7_set_eku(&caCert, caExtKeyUsage) != 0))) {
+            ret = -1;
+        }
+    }
+    if (ret == 0) {
+        caSz = wc_MakeSelfCert(&caCert, caDer, FOURK_BUF, &caKey, &rng);
+        if (caSz <= 0)
+            ret = -1;
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    if (inits & 16)
+        wc_SetCert_Free(&caCert);
+#endif
+
+    if ((ret == 0) && (test_pkcs7_twin_eku != NULL)) {
+        if (wc_InitCert(&twinCert) == 0)
+            inits |= 32;
+        else
+            ret = -1;
+    }
+    if ((ret == 0) && (test_pkcs7_twin_eku != NULL)) {
+        twinCert.sigType = CTC_SHA256wRSA;
+        twinCert.basicConstSet = 1;
+        twinCert.isCA = test_pkcs7_twin_ca;
+        XSTRNCPY(twinCert.subject.country, "US", CTC_NAME_SIZE - 1);
+        XSTRNCPY(twinCert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+        XSTRNCPY(twinCert.subject.commonName, test_pkcs7_twin_ca ?
+            "PKCS7 CA" : "PKCS7 Twin", CTC_NAME_SIZE - 1);
+        if (test_pkcs7_twin_same_key) {
+            /* All zero: the twin is in the first row of the CA table. */
+            XMEMSET(twinCert.skid, 0, KEYID_SIZE);
+            twinCert.skidSz = KEYID_SIZE;
+        }
+        else if (wc_SetSubjectKeyIdFromPublicKey(&twinCert, twinKey, NULL) !=
+                0) {
+            ret = -1;
+        }
+        if ((ret == 0) &&
+                (test_pkcs7_set_eku(&twinCert, test_pkcs7_twin_eku) != 0)) {
+            ret = -1;
+        }
+        if (ret == 0) {
+            twinSz = wc_MakeSelfCert(&twinCert, twinDer, FOURK_BUF, twinKey,
+                &rng);
+            if (twinSz <= 0)
+                ret = -1;
+        }
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    if (inits & 32)
+        wc_SetCert_Free(&twinCert);
+#endif
+
+    if ((ret == 0) && (wc_InitCert(&cert) == 0))
+        inits |= 8;
+    else
+        ret = -1;
+    if (ret == 0) {
+        cert.sigType = CTC_SHA256wRSA;
+        XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.subject.commonName, (test_pkcs7_signer_is_twin ||
+            test_pkcs7_signer_self_issued) ? "PKCS7 CA" : "PKCS7 Signer",
+            CTC_NAME_SIZE - 1);
+        if ((!test_pkcs7_signer_is_twin && !test_pkcs7_signer_akid_only &&
+                    (wc_SetIssuerBuffer(&cert, caDer, caSz) != 0)) ||
+                (!test_pkcs7_signer_is_twin &&
+                    (wc_SetAuthKeyIdFromCert(&cert, caDer, caSz) != 0)) ||
+                (test_pkcs7_signer_is_twin &&
+                    (wc_SetSubjectKeyIdFromPublicKey(&cert, &caKey, NULL) !=
+                        0)) ||
+                ((keyUsage != NULL) &&
+                    (wc_SetKeyUsage(&cert, keyUsage) != 0)) ||
+                ((extKeyUsage != NULL) &&
+                    (wc_SetExtKeyUsage(&cert, extKeyUsage) != 0)) ||
+                (test_pkcs7_signer_empty_eku &&
+                    (test_pkcs7_set_eku(&cert, TEST_P7_EKU_FILL) != 0))) {
+            ret = -1;
+        }
+    }
+    if ((ret == 0) && test_pkcs7_signer_is_twin) {
+        leafSz = wc_MakeSelfCert(&cert, leafDer, FOURK_BUF, &caKey, &rng);
+        if (leafSz <= 0)
+            ret = -1;
+    }
+    else if (ret == 0) {
+        leafSz = wc_MakeCert(&cert, leafDer, FOURK_BUF, &leafKey, NULL, &rng);
+        if ((leafSz > 0) && test_pkcs7_signer_empty_eku &&
+                (test_pkcs7_empty_eku(leafDer, leafSz) != 0)) {
+            leafSz = -1;
+        }
+        if (leafSz > 0) {
+            leafSz = wc_SignCert(cert.bodySz, cert.sigType, leafDer, FOURK_BUF,
+                &caKey, NULL, &rng);
+        }
+        if (leafSz <= 0)
+            ret = -1;
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    if (inits & 8)
+        wc_SetCert_Free(&cert);
+#endif
+
+    if (ret == 0) {
+        p = test_pkcs7_signer_is_ca ? caDer : leafDer;
+        leaf = d2i_X509(NULL, &p, test_pkcs7_signer_is_ca ? caSz : leafSz);
+        p = caDer;
+        ca = d2i_X509(NULL, &p, caSz);
+        p = (test_pkcs7_signer_is_twin || test_pkcs7_signer_is_ca) ?
+            ca_key_der_2048 : client_key_der_2048;
+        pkey = d2i_PrivateKey(EVP_PKEY_RSA, NULL, &p,
+            (test_pkcs7_signer_is_twin || test_pkcs7_signer_is_ca) ?
+                (long)sizeof_ca_key_der_2048 :
+                (long)sizeof_client_key_der_2048);
+    #ifndef NO_TLS
+        if (test_pkcs7_ctx_store)
+            sslCtx = SSL_CTX_new(wolfSSLv23_method());
+    #endif
+        store = (sslCtx != NULL) ? SSL_CTX_get_cert_store(sslCtx) :
+            X509_STORE_new();
+        in = BIO_new(BIO_s_mem());
+        if (twinSz > 0) {
+            p = twinDer;
+            twin = d2i_X509(NULL, &p, twinSz);
+        }
+        if ((leaf == NULL) || (ca == NULL) || (pkey == NULL) ||
+                (test_pkcs7_ctx_store && (sslCtx == NULL)) ||
+                ((twinSz > 0) && (twin == NULL)) ||
+                (store == NULL) || (in == NULL) ||
+                ((twin != NULL) && test_pkcs7_twin_first &&
+                    (test_pkcs7_trust(store, sslCtx, twin, twinDer, twinSz) !=
+                        1)) ||
+                (test_pkcs7_trust(store, sslCtx, ca, caDer, caSz) != 1) ||
+                ((twin != NULL) && !test_pkcs7_twin_first &&
+                    (test_pkcs7_trust(store, sslCtx, twin, twinDer, twinSz) !=
+                        1)) ||
+                (BIO_write(in, data, (int)sizeof(data)) <= 0)) {
+            ret = -1;
+        }
+    }
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_TLS)
+    if ((ret == 0) && test_pkcs7_ctx_cache) {
+        cacheSz = wolfSSL_CTX_get_cert_cache_memsize(sslCtx);
+        if (cacheSz > 0) {
+            cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        if ((cache == NULL) || (wolfSSL_CTX_memsave_cert_cache(sslCtx, cache,
+                cacheSz, &cacheSz) != WOLFSSL_SUCCESS) ||
+                (wolfSSL_CTX_memrestore_cert_cache(sslCtx, cache, cacheSz) !=
+                    WOLFSSL_SUCCESS)) {
+            ret = -1;
+        }
+    }
+#endif
+    if (ret == 0) {
+        p7 = PKCS7_sign(leaf, pkey, NULL, in, PKCS7_BINARY);
+        derSz = (p7 != NULL) ? i2d_PKCS7(p7, &der) : 0;
+        p = der;
+        if ((derSz <= 0) ||
+                ((p7Ver = d2i_PKCS7(NULL, &p, derSz)) == NULL)) {
+            ret = -1;
+        }
+    }
+    if (ret == 0) {
+        if (verifyCb != NULL)
+            X509_STORE_set_verify_cb(store, verifyCb);
+        ret = PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags);
+    }
+#ifdef TEST_P7_VERIFY_OOM
+    if ((ret != 1) && test_pkcs7_oom_sweep)
+        ret = test_pkcs7_verify_oom(der, derSz, store, flags);
+#endif
+
+    PKCS7_free(p7Ver);
+    PKCS7_free(p7);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    BIO_free(in);
+    if (sslCtx != NULL)
+        SSL_CTX_free(sslCtx);
+    else
+        X509_STORE_free(store);
+    EVP_PKEY_free(pkey);
+    X509_free(twin);
+    X509_free(ca);
+    X509_free(leaf);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (inits & 4)
+        wc_FreeRsaKey(&leafKey);
+    if (inits & 2)
+        wc_FreeRsaKey(&caKey);
+    if (inits & 1)
+        wc_FreeRng(&rng);
+    XFREE(twinDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+#endif /* TEST_P7_SIGNER_USAGE */
+
+/* Like OpenSSL's S/MIME signing purpose, PKCS7_verify() needs a signer keyUsage
+ * that allows signing and each extendedKeyUsage in the chain to list email
+ * protection; the rest fail unless a verify callback or flag allows them. */
+int test_wolfSSL_PKCS7_verify_signer_usage(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_P7_SIGNER_USAGE
+    int i;
+#endif
+#ifdef TEST_P7_SIGNER_USAGE
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, NULL, NULL, PKCS7_BINARY,
+        NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "digitalSignature",
+        "emailProtection", PKCS7_BINARY, NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "nonRepudiation", NULL,
+        PKCS7_BINARY, NULL), 1);
+
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "keyEncipherment",
+        "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "digitalSignature",
+        "serverAuth,clientAuth", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "digitalSignature", "any",
+        PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "keyEncipherment",
+        "serverAuth", PKCS7_BINARY | PKCS7_NOVERIFY, NULL), 1);
+
+    /* The verify callback sees the purpose error and may accept it. */
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "keyEncipherment",
+        "serverAuth", PKCS7_BINARY, test_pkcs7_keep_verdict_cb),
+        TEST_P7_USAGE_REJECTED);
+    test_pkcs7_purpose_depth = -1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, "keyEncipherment",
+        "serverAuth", PKCS7_BINARY, test_pkcs7_waive_purpose_cb), 1);
+#ifndef IGNORE_KEY_EXTENSIONS
+    ExpectIntEQ(test_pkcs7_purpose_depth, 0);
+    ExpectStrEQ(test_pkcs7_purpose_cn, "PKCS7 Signer");
+#endif
+
+    /* An empty extendedKeyUsage allows no purpose at all. */
+    test_pkcs7_signer_empty_eku = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, NULL, NULL, PKCS7_BINARY,
+        NULL), TEST_P7_USAGE_REJECTED);
+    test_pkcs7_purpose_depth = -1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, NULL, NULL, PKCS7_BINARY,
+        test_pkcs7_waive_purpose_cb), 1);
+#ifndef IGNORE_KEY_EXTENSIONS
+    ExpectIntEQ(test_pkcs7_purpose_depth, 0);
+#endif
+    test_pkcs7_signer_empty_eku = 0;
+
+    /* A CA's extendedKeyUsage counts too, reported at the CA's depth. */
+    ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
+        PKCS7_BINARY, NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth,clientAuth", NULL,
+        "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("any", NULL, NULL, PKCS7_BINARY,
+        NULL), TEST_P7_USAGE_REJECTED);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("1.3.6.1.4.1.32473.1", NULL, NULL,
+        PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY | PKCS7_NOVERIFY, NULL), 1);
+    test_pkcs7_purpose_depth = -1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, test_pkcs7_waive_purpose_cb), 1);
+#ifndef IGNORE_KEY_EXTENSIONS
+    ExpectIntEQ(test_pkcs7_purpose_depth, 1);
+    ExpectStrEQ(test_pkcs7_purpose_cn, "PKCS7 CA");
+#endif
+
+#ifndef NO_SKID
+    /* A root with the CA's name but another key did not issue the chain,
+     * whichever was loaded first. NO_SKID keeps one CA for each name. */
+    test_pkcs7_twin_ca = 1;
+    for (i = 0; i < 2; i++) {
+        test_pkcs7_twin_first = i;
+        test_pkcs7_twin_eku = "serverAuth";
+        ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, NULL, NULL,
+            PKCS7_BINARY, NULL), 1);
+        test_pkcs7_twin_eku = "emailProtection";
+        ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+            PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    }
+    test_pkcs7_twin_eku = NULL;
+    test_pkcs7_twin_first = 0;
+    test_pkcs7_twin_ca = 0;
+#endif
+
+    /* Having the CA's name and key does not make a signer the CA, whose
+     * extendedKeyUsage counts too. */
+    test_pkcs7_signer_is_twin = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case(NULL, NULL, NULL, PKCS7_BINARY,
+        NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
+        PKCS7_BINARY, NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    test_pkcs7_signer_is_twin = 0;
+
+#ifndef NO_TLS
+    /* So does an anchor the chain holds no cert for, which the callback is
+     * never shown as the signer. */
+    test_pkcs7_ctx_store = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
+        PKCS7_BINARY, NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth,clientAuth", NULL,
+        "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("1.3.6.1.4.1.32473.1", NULL, NULL,
+        PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    test_pkcs7_purpose_depth = -1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, test_pkcs7_waive_purpose_cb), 1);
+#ifndef IGNORE_KEY_EXTENSIONS
+    ExpectIntEQ(test_pkcs7_purpose_depth, 1);
+    ExpectStrNE(test_pkcs7_purpose_cn, "PKCS7 Signer");
+#endif
+
+#ifdef PERSIST_CERT_CACHE
+    /* The anchor keeps its extendedKeyUsage through a saved CA cache. */
+    test_pkcs7_ctx_cache = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
+        PKCS7_BINARY, NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth,clientAuth", NULL,
+        "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    /* And which cert it is: the anchor's own cert has no issuer to check. */
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_signer_is_ca = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, test_pkcs7_waive_signer_purpose_cb), 1);
+    test_pkcs7_signer_is_ca = 0;
+    test_pkcs7_cm_only = 0;
+    test_pkcs7_ctx_cache = 0;
+#endif
+
+    /* Only the CA that issued the chain counts, not an anchor trusted as
+     * itself only that shares its key, whichever was loaded first. */
+    for (i = 0; i < 2; i++) {
+        test_pkcs7_twin_first = i;
+        test_pkcs7_twin_eku = "serverAuth";
+        ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
+            PKCS7_BINARY, NULL), 1);
+        test_pkcs7_twin_eku = "emailProtection";
+        ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+            PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    }
+    test_pkcs7_twin_eku = NULL;
+    test_pkcs7_twin_first = 0;
+
+#ifndef NO_SKID
+    /* A signer the CA issued with the CA's name, and the key and
+     * extendedKeyUsage of another CA, is not that CA: the issuer counts. */
+    test_pkcs7_signer_self_issued = 1;
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_twin_ca = 1;
+    test_pkcs7_twin_eku = "emailProtection";
+    for (i = 0; i < 2; i++) {
+        test_pkcs7_twin_first = i;
+        ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), 1);
+        ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    }
+    test_pkcs7_twin_first = 0;
+    test_pkcs7_twin_eku = NULL;
+    test_pkcs7_twin_ca = 0;
+    test_pkcs7_cm_only = 0;
+    test_pkcs7_signer_self_issued = 0;
+
+    /* Of two CAs with one name and key, the one the signer's
+     * authorityKeyIdentifier names issued it, whichever is found first. */
+    test_pkcs7_signer_self_issued = 1;
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_twin_ca = 1;
+    test_pkcs7_twin_same_key = 1;
+    for (i = 0; i < 2; i++) {
+        test_pkcs7_twin_first = i;
+        test_pkcs7_twin_eku = "emailProtection";
+        ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+        test_pkcs7_twin_eku = "serverAuth";
+        ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), 1);
+    }
+    test_pkcs7_twin_first = 0;
+    test_pkcs7_twin_eku = NULL;
+    test_pkcs7_twin_same_key = 0;
+    test_pkcs7_twin_ca = 0;
+    test_pkcs7_cm_only = 0;
+    test_pkcs7_signer_self_issued = 0;
+#endif
+
+    /* A cert with the anchor's name, key and extendedKeyUsage is not the
+     * anchor: waiving the signer's purpose leaves the anchor's to check. */
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_signer_is_twin = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, "serverAuth",
+        PKCS7_BINARY, test_pkcs7_waive_signer_purpose_cb),
+        TEST_P7_USAGE_REJECTED);
+    test_pkcs7_signer_is_twin = 0;
+    /* The anchor's own cert has no issuer to check. */
+    test_pkcs7_signer_is_ca = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, test_pkcs7_waive_signer_purpose_cb), 1);
+    test_pkcs7_signer_is_ca = 0;
+    test_pkcs7_cm_only = 0;
+
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID)
+    /* Nor is a CA left out that only the authorityKeyIdentifier names. */
+    test_pkcs7_signer_akid_only = 1;
+    test_pkcs7_cm_only = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL, NULL,
+        PKCS7_BINARY, NULL), 1);
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    test_pkcs7_cm_only = 0;
+    test_pkcs7_signer_akid_only = 0;
+#endif
+
+#if defined(TEST_P7_VERIFY_OOM) && !defined(IGNORE_KEY_EXTENSIONS)
+    /* Failing to find who issued a self-issued signer does not skip it. */
+    test_pkcs7_signer_is_twin = 1;
+    test_pkcs7_oom_sweep = 1;
+    ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL, NULL,
+        PKCS7_BINARY, NULL), 0);
+    test_pkcs7_oom_sweep = 0;
+    test_pkcs7_signer_is_twin = 0;
+#endif
+    test_pkcs7_ctx_store = 0;
+#endif
 #endif
     return EXPECT_RESULT();
 }
@@ -1172,21 +2003,21 @@ int test_wolfSSL_PKCS7_verify_degenerate(void)
  * SubjectKeyIdentifier), this builds a valid CMS SignedData message with
  * two certificates in the bundle:
  *   cert[0] = ca-cert (extra, non-signing)
- *   cert[1] = server-cert (actual signer)
+ *   cert[1] = client-int-cert (actual signer)
  * and checks that:
  *   - parsing + signature verification succeeds,
  *   - chain validation against a trust store containing ca-cert succeeds,
- *   - PKCS7_get0_signers() returns the *signer* (server-cert), not the
+ *   - PKCS7_get0_signers() returns the *signer* (client-int-cert), not the
  *     extra cert at cert[0] - which would be the pre-fix behavior and the
  *     core of the signer-identity forgery bug. */
 int test_wolfSSL_PKCS7_verify_sid_binding(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
-    const char* signerCertFile = "./certs/server-cert.pem";
-    const char* signerKeyFile  = "./certs/server-key.pem";
-    const char* caFile         = "./certs/ca-cert.pem";
+    !defined(NO_FILESYSTEM) && (defined(TEST_P7_SIGNER_ECC) || !defined(NO_RSA))
+    const char* signerCertFile = TEST_P7_SIGNER_CERT;
+    const char* signerKeyFile  = TEST_P7_SIGNER_KEY;
+    const char* caFile         = TEST_P7_SIGNER_CA;
     const byte  content[] = "sid-binding test content";
     /* Build both variants: default v1 (IssuerAndSerialNumber) and v3
      * (SubjectKeyIdentifier). */
@@ -1270,6 +2101,7 @@ int test_wolfSSL_PKCS7_verify_sid_binding(void)
         int       encodedSz = 0;
         PKCS7*    p7Ver = NULL;
         X509_STORE* store = NULL;
+        STACK_OF(X509)* intCas = NULL;
         const byte* encodedPtr = NULL;
         STACK_OF(X509)* signers = NULL;
         X509* reportedSigner = NULL;
@@ -1278,7 +2110,7 @@ int test_wolfSSL_PKCS7_verify_sid_binding(void)
         X509* caForStore = NULL;
         BIO*  caForStoreBio = NULL;
 
-        /* ---- Encode: signer=server-cert, extra bundle cert=ca. ---- */
+        /* ---- Encode: signer=client-int-cert, extra bundle cert=ca. ---- */
         ExpectNotNull(p7Enc = wc_PKCS7_New(HEAP_HINT, INVALID_DEVID));
         ExpectIntEQ(wc_PKCS7_Init(p7Enc, HEAP_HINT, INVALID_DEVID), 0);
         ExpectIntEQ(wc_PKCS7_InitWithCert(p7Enc, signerCertDer,
@@ -1292,7 +2124,7 @@ int test_wolfSSL_PKCS7_verify_sid_binding(void)
         if (p7Enc != NULL) {
             p7Enc->content      = (byte*)content;
             p7Enc->contentSz    = (word32)sizeof(content);
-            p7Enc->encryptOID   = RSAk;
+            p7Enc->encryptOID   = TEST_P7_SIGNER_OID;
             p7Enc->hashOID      = SHA256h;
             p7Enc->privateKey   = signerKey;
             p7Enc->privateKeySz = (word32)signerKeySz;
@@ -1317,10 +2149,10 @@ int test_wolfSSL_PKCS7_verify_sid_binding(void)
         ExpectNotNull(caForStoreBio = BIO_new_file(caFile, "r"));
         ExpectNotNull(caForStore = PEM_read_bio_X509(caForStoreBio, NULL, 0,
                                                     NULL));
-        ExpectNotNull(store = X509_STORE_new());
-        ExpectIntEQ(X509_STORE_add_cert(store, caForStore), 1);
+        ExpectNotNull(store = test_pkcs7_store(caForStore));
+        ExpectNotNull(intCas = test_pkcs7_int_cas());
 
-        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, NULL, NULL, 0), 1);
+        ExpectIntEQ(PKCS7_verify(p7Ver, intCas, store, NULL, NULL, 0), 1);
 
         /* Snapshot the singleCert / verifyCert pointers and sizes after
          * PKCS7_verify has finished re-parsing the message. A buggy
@@ -1348,7 +2180,7 @@ int test_wolfSSL_PKCS7_verify_sid_binding(void)
                 ExpectNotNull(reportedSigner = sk_X509_value(signers, 0));
                 ExpectIntGT(reportedSignerDerSz = i2d_X509(reportedSigner,
                                                       &reportedSignerDer), 0);
-                /* DER-compare: reportedSigner must equal server-cert and
+                /* DER-compare: reportedSigner must equal the signer and
                  * must NOT equal ca-cert (the pre-fix signer-confusion
                  * outcome). */
                 ExpectIntEQ(reportedSignerDerSz, signerCertDerSz);
@@ -1374,6 +2206,7 @@ int test_wolfSSL_PKCS7_verify_sid_binding(void)
         }
 
         PKCS7_free(p7Ver);
+        sk_X509_pop_free(intCas, X509_free);
         X509_STORE_free(store);
         X509_free(caForStore);
         BIO_free(caForStoreBio);
@@ -1711,16 +2544,17 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
 int test_wolfSSL_SMIME_write_PKCS7(void)
 {
     EXPECT_DECLS;
-#if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_RSA) && \
-    !defined(NO_BIO) && defined(HAVE_SMIME)
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && \
+    (defined(TEST_P7_SIGNER_ECC) || !defined(NO_RSA)) && !defined(NO_BIO) && \
+    defined(HAVE_SMIME) && !defined(NO_FILESYSTEM)
     PKCS7* p7 = NULL;
     PKCS7* p7Ver = NULL;
     int flags = 0;
     byte data[] = "Test data to encode.";
 
-    const char* cert = "./certs/server-cert.pem";
-    const char* key  = "./certs/server-key.pem";
-    const char* ca   = "./certs/ca-cert.pem";
+    const char* cert = TEST_P7_SIGNER_CERT;
+    const char* key  = TEST_P7_SIGNER_KEY;
+    const char* ca   = TEST_P7_SIGNER_CA;
 
     WOLFSSL_BIO* certBio = NULL;
     WOLFSSL_BIO* keyBio  = NULL;
@@ -1732,6 +2566,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
     EVP_PKEY* signKey = NULL;
     X509* caCert = NULL;
     X509_STORE* store = NULL;
+    STACK_OF(X509)* intCas = NULL;
 
     /* read signer cert/key into BIO */
     ExpectNotNull(certBio = BIO_new_file(cert, "r"));
@@ -1742,8 +2577,8 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
     /* read CA cert into store (for verify) */
     ExpectNotNull(caBio = BIO_new_file(ca, "r"));
     ExpectNotNull(caCert = PEM_read_bio_X509(caBio, NULL, 0, NULL));
-    ExpectNotNull(store = X509_STORE_new());
-    ExpectIntEQ(X509_STORE_add_cert(store, caCert), 1);
+    ExpectNotNull(store = test_pkcs7_store(caCert));
+    ExpectNotNull(intCas = test_pkcs7_int_cas());
 
 
     /* generate and verify SMIME: not detached */
@@ -1762,7 +2597,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, NULL, inBio, flags), 0);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
-        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags), 1);
+        ExpectIntEQ(PKCS7_verify(p7Ver, intCas, store, NULL, NULL, flags), 1);
 
         BIO_free(content);
         content = NULL;
@@ -1787,7 +2622,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, p7, inBio, flags), 1);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
-        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags), 1);
+        ExpectIntEQ(PKCS7_verify(p7Ver, intCas, store, NULL, NULL, flags), 1);
 
         BIO_free(content);
         content = NULL;
@@ -1812,7 +2647,8 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, p7, inBio, flags), 1);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
-        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, content, NULL, flags), 1);
+        ExpectIntEQ(PKCS7_verify(p7Ver, intCas, store, content, NULL, flags),
+            1);
 
         BIO_free(content);
         content = NULL;
@@ -1837,7 +2673,8 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, p7, inBio, flags), 1);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
-        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, content, NULL, flags), 1);
+        ExpectIntEQ(PKCS7_verify(p7Ver, intCas, store, content, NULL, flags),
+            1);
 
         BIO_free(content);
         content = NULL;
@@ -1851,6 +2688,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         p7 = NULL;
     }
 
+    sk_X509_pop_free(intCas, X509_free);
     X509_STORE_free(store);
     X509_free(caCert);
     X509_free(signCert);
@@ -1868,12 +2706,13 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
 int test_wolfSSL_PKCS7_verify_nointern(void)
 {
     EXPECT_DECLS;
-#if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_RSA) && \
-    !defined(NO_BIO) && !defined(NO_FILESYSTEM) && defined(HAVE_SMIME)
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && \
+    (defined(TEST_P7_SIGNER_ECC) || !defined(NO_RSA)) && !defined(NO_BIO) && \
+    !defined(NO_FILESYSTEM) && defined(HAVE_SMIME)
     byte data[] = "Test data to encode.";
-    const char* cert = "./certs/server-cert.pem";
-    const char* key  = "./certs/server-key.pem";
-    const char* ca   = "./certs/ca-cert.pem";
+    const char* cert = TEST_P7_SIGNER_CERT;
+    const char* key  = TEST_P7_SIGNER_KEY;
+    const char* ca   = TEST_P7_SIGNER_CA;
     int signFlags = PKCS7_DETACHED | PKCS7_STREAM;
     WOLFSSL_BIO* certBio = NULL;
     WOLFSSL_BIO* keyBio  = NULL;
@@ -1886,6 +2725,7 @@ int test_wolfSSL_PKCS7_verify_nointern(void)
     EVP_PKEY* signKey = NULL;
     X509* caCert = NULL;
     X509_STORE* store = NULL;
+    STACK_OF(X509)* intCas = NULL;
     STACK_OF(X509)* signerSk = NULL;
     STACK_OF(X509)* caSk = NULL;
     STACK_OF(X509)* signers = NULL;
@@ -1895,7 +2735,7 @@ int test_wolfSSL_PKCS7_verify_nointern(void)
     int smimeSz = 0;
     int i;
     struct {
-        int certsSel;   /* 0 = NULL, 1 = { ca-cert }, 2 = { server-cert } */
+        int certsSel;   /* 0 = NULL, 1 = ca-cert, 2 = signer; with intCas */
         int useStore;
         int flags;
         int expectOk;
@@ -1917,16 +2757,20 @@ int test_wolfSSL_PKCS7_verify_nointern(void)
     ExpectNotNull(signCert = PEM_read_bio_X509(certBio, NULL, 0, NULL));
     ExpectNotNull(signKey  = PEM_read_bio_PrivateKey(keyBio, NULL, 0, NULL));
     ExpectNotNull(caCert   = PEM_read_bio_X509(caBio, NULL, 0, NULL));
-    ExpectNotNull(store    = X509_STORE_new());
-    ExpectIntEQ(X509_STORE_add_cert(store, caCert), 1);
+    ExpectNotNull(store = test_pkcs7_store(caCert));
+    ExpectNotNull(intCas = test_pkcs7_int_cas());
 
     /* Stacks only borrow the certs; freed with sk_X509_free(). */
     ExpectNotNull(signerSk = sk_X509_new_null());
     ExpectIntGT(sk_X509_push(signerSk, signCert), 0);
     ExpectNotNull(caSk = sk_X509_new_null());
     ExpectIntGT(sk_X509_push(caSk, caCert), 0);
+    for (i = 0; i < sk_X509_num(intCas); i++) {
+        ExpectIntGT(sk_X509_push(signerSk, sk_X509_value(intCas, i)), 0);
+        ExpectIntGT(sk_X509_push(caSk, sk_X509_value(intCas, i)), 0);
+    }
 
-    /* Detached S/MIME message signed by server-cert, which is embedded. */
+    /* Detached S/MIME message from the signer, which is embedded. */
     ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
     ExpectIntGT(BIO_write(inBio, data, sizeof(data)), 0);
     ExpectNotNull(p7 = PKCS7_sign(signCert, signKey, NULL, inBio, signFlags));
@@ -1976,6 +2820,7 @@ int test_wolfSSL_PKCS7_verify_nointern(void)
     BIO_free(inBio);
     sk_X509_free(caSk);
     sk_X509_free(signerSk);
+    sk_X509_pop_free(intCas, X509_free);
     X509_STORE_free(store);
     X509_free(caCert);
     X509_free(signCert);

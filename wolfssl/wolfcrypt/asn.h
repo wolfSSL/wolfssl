@@ -2391,6 +2391,7 @@ struct Signer {
     byte    extKeyUsage;
     word16  maxPathLen;
     WC_BITFIELD selfSigned:1;        /* Own key verified the signature */
+    WC_BITFIELD extExtKeyUsageSet:1; /* extKeyUsage is from an extension */
 #ifndef IGNORE_NAME_CONSTRAINTS
     /*!
      * \brief Mirrors DecodedCert::extNameConstraintCrit and
@@ -2462,6 +2463,8 @@ struct Signer {
     int     sapkiLen;
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
     byte type;
+    byte selfOnly;                   /* verifies only its own certificate */
+    byte sigHash[SIGNER_DIGEST_SIZE]; /* hash of its certificate's signature */
 
     Signer* next;
 };
