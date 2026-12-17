@@ -225,6 +225,7 @@ int test_tls13_pq_sigalgs_not_offered_in_tls12(void);
 int test_tls13_mldsa_tls12_client_cert_rejected(void);
 int test_tls13_certificate_chain_fragment_retry(void);
 int test_tls13_new_session_ticket_max_fragment(void);
+int test_tls13_cert_chain_max_fragment(void);
 int test_tls13_psk_cb_no_cipher_name(void);
 int test_tls13_mldsa_peer_min_key_size(void);
 int test_tls13_falcon_peer_min_key_size(void);
@@ -501,6 +502,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_tls12_client_cert_rejected), \
     TEST_DECL_GROUP("tls13", test_tls13_certificate_chain_fragment_retry), \
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_fragment), \
+    TEST_DECL_GROUP("tls13", test_tls13_cert_chain_max_fragment), \
     TEST_DECL_GROUP("tls13", test_tls13_psk_cb_no_cipher_name), \
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_offered), \
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_pha), \
