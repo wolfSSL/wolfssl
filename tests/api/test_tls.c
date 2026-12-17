@@ -6769,7 +6769,8 @@ static int test_clear_set_groups(WOLFSSL* client, WOLFSSL* server)
     int p384 = WOLFSSL_ECC_SECP384R1;
 
     ExpectIntEQ(wolfSSL_set_groups(client, &p384, 1), WOLFSSL_SUCCESS);
-#if defined(OPENSSL_EXTRA) || defined(HAVE_CURL)
+ #if (defined(OPENSSL_EXTRA) || defined(HAVE_CURL)) && \
+     !defined(WOLFSSL_OLD_SET_CURVES_LIST)
     ExpectIntEQ(wolfSSL_set1_curves_list(server, "P-384"), WOLFSSL_SUCCESS);
 #else
     ExpectIntEQ(wolfSSL_set_groups(server, &p384, 1), WOLFSSL_SUCCESS);
@@ -7235,7 +7236,7 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         test_clear_cfg(NULL, next_s, flags & TEST_CLEAR_PSK);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, next_s, 10, NULL), 0);
-#ifdef TEST_CLEAR_GROUPS
+#if defined(TEST_CLEAR_GROUPS) && defined(HAVE_ECC)
         if (flags & TEST_CLEAR_GROUPS)
             ExpectStrEQ(wolfSSL_get_curve_name(ssl_c), "SECP384R1");
 #endif
