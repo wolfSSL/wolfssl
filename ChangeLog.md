@@ -61,6 +61,31 @@
   release with `CACHE_MATCH_ERROR`, and the CA certificates must be loaded
   again and the cache saved anew.
 
+* **Behavioral change (intermediates in an `SSL_CTX`'s `X509_STORE` must be
+  CAs)**: a certificate that is not self-signed, added with
+  `wolfSSL_X509_STORE_add_cert()` to a store that is, or later becomes, the
+  cert store of an `SSL_CTX` (`wolfSSL_CTX_set_cert_store()`), was added to
+  the context's certificate manager as a trusted root (`WOLFSSL_USER_CA`),
+  without checking basicConstraints or keyUsage, so even a CA:FALSE
+  certificate could sign certificates.  It is now added as a user intermediate
+  (`WOLFSSL_USER_INTER`), which must assert CA:TRUE and, when it has keyUsage,
+  keyCertSign (RFC 5280 4.2.1.3 and 4.2.1.9; the keyCertSign check is skipped
+  under `ALLOW_INVALID_CERTSIGN`).  A certificate that fails these checks is
+  still accepted into the store and listed by it, as OpenSSL does, but it is
+  not added to the certificate manager and signs nothing, not even CRLs or
+  OCSP responses.  In every store, attached or not, a certificate added with
+  `wolfSSL_X509_STORE_add_cert()` is a root only if it is self-signed: its
+  issuer name must equal its subject name and its signature must verify with
+  its own key (or, when the signature algorithm cannot be checked, its
+  authority key identifier must be absent or match its subject key
+  identifier); matching names alone are no longer enough.  Because these
+  intermediates are no longer `WOLFSSL_USER_CA` signers,
+  `wolfSSL_CertManagerUnloadTypeCerts(cm, WOLFSSL_USER_CA)` no longer removes
+  them: use `wolfSSL_CertManagerUnloadTypeCerts(cm, WOLFSSL_USER_INTER)`, or
+  `wolfSSL_CertManagerUnloadCAs()` / `wolfSSL_CTX_UnloadCAs()` to remove every
+  signer.  A signer left in the certificate manager stays trusted on its own,
+  whether or not its root is still loaded.
+
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
   or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and
