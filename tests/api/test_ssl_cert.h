@@ -76,6 +76,11 @@ int test_wolfSSL_X509_NAME_dup_encoding(void);
 int test_wolfSSL_mutual_auth(void);
 int test_wolfSSL_post_handshake_auth(void);
 int test_wolfSSL_verify_cert_store(void);
+int test_wolfSSL_CTX_set_cert_store_keeps_revocation(void);
+int test_wolfSSL_CTX_set_cert_store_shared_keeps_policy(void);
+int test_wolfSSL_CTX_set_cert_store_server_no_staple(void);
+int test_wolfSSL_CTX_set_cert_store_revocation_fail(void);
+int test_wolfSSL_CTX_set_cert_store_own_revocation(void);
 int test_wolfSSL_verify_cert_store_follows_ctx(void);
 int test_wolfSSL_CTX_cert_store_manager_link(void);
 int test_wolfSSL_cert_cb_ctx(void);
@@ -149,6 +154,16 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_mutual_auth),                 \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_post_handshake_auth),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_verify_cert_store),           \
+    TEST_DECL_GROUP("ssl_cert",                                                \
+            test_wolfSSL_CTX_set_cert_store_keeps_revocation),                 \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_set_cert_store_shared_keeps_policy),              \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_set_cert_store_server_no_staple),                 \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_set_cert_store_revocation_fail),                  \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_set_cert_store_own_revocation),                   \
         TEST_DECL_GROUP("ssl_cert",                                            \
             test_wolfSSL_verify_cert_store_follows_ctx),                       \
         TEST_DECL_GROUP("ssl_cert",                                            \

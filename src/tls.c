@@ -3646,7 +3646,7 @@ word16 TLSX_CSR_GetSize_ex(CertificateStatusRequest* csr, byte isRequest,
     if (!isRequest && csr->ssl != NULL && IsAtLeastTLSv1_3(csr->ssl->version)) {
         if (csr->ssl != NULL && SSL_CM(csr->ssl) != NULL &&
                 SSL_CM(csr->ssl)->ocsp_stapling != NULL &&
-                SSL_CM(csr->ssl)->ocsp_stapling->statusCb != NULL) {
+                csr->ssl->ctx->ocspStatusCb != NULL) {
             if (WOLFSSL_MAX_16BIT - OPAQUE8_LEN - OPAQUE24_LEN <
                     csr->ssl->ocspCsrResp[idx].length) {
                 return 0;
@@ -3671,15 +3671,13 @@ word16 TLSX_CSR_GetSize_ex(CertificateStatusRequest* csr, byte isRequest,
 #if (defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER))
 int TLSX_CSR_SetResponseWithStatusCB(WOLFSSL *ssl)
 {
-    WOLFSSL_OCSP *ocsp;
     int ret;
 
     if (ssl == NULL || SSL_CM(ssl) == NULL)
         return BAD_FUNC_ARG;
-    ocsp = SSL_CM(ssl)->ocsp_stapling;
-    if (ocsp == NULL || ocsp->statusCb == NULL)
+    if (SSL_CM(ssl)->ocsp_stapling == NULL || ssl->ctx->ocspStatusCb == NULL)
         return BAD_FUNC_ARG;
-    ret = ocsp->statusCb(ssl, ocsp->statusCbArg);
+    ret = ssl->ctx->ocspStatusCb(ssl, ssl->ctx->ocspStatusCbArg);
     switch (ret) {
         case WOLFSSL_OCSP_STATUS_CB_OK: {
             size_t i;
@@ -3711,15 +3709,13 @@ static int TLSX_CSR_WriteWithStatusCB(CertificateStatusRequest* csr,
     byte* output, int idx)
 {
     WOLFSSL *ssl = csr->ssl;
-    WOLFSSL_OCSP *ocsp;
     word16 offset = 0;
     byte *response;
     int respSz;
 
     if (ssl == NULL || SSL_CM(ssl) == NULL)
         return BAD_FUNC_ARG;
-    ocsp = SSL_CM(ssl)->ocsp_stapling;
-    if (ocsp == NULL || ocsp->statusCb == NULL)
+    if (SSL_CM(ssl)->ocsp_stapling == NULL || ssl->ctx->ocspStatusCb == NULL)
         return BAD_FUNC_ARG;
     response = ssl->ocspCsrResp[idx].buffer;
     respSz = ssl->ocspCsrResp[idx].length;
@@ -3787,7 +3783,7 @@ int TLSX_CSR_Write_ex(CertificateStatusRequest* csr, byte* output,
         word16 offset = 0;
         if (csr->ssl != NULL && SSL_CM(csr->ssl) != NULL &&
                 SSL_CM(csr->ssl)->ocsp_stapling != NULL &&
-                SSL_CM(csr->ssl)->ocsp_stapling->statusCb != NULL) {
+                csr->ssl->ctx->ocspStatusCb != NULL) {
             return TLSX_CSR_WriteWithStatusCB(csr, output, idx);
         }
         output[offset++] = csr->status_type;

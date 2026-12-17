@@ -16120,7 +16120,18 @@ int wolfSSL_SESSION_get_master_key_length(const WOLFSSL_SESSION* ses);
     \ingroup Setup
 
     \brief This is a setter function for the WOLFSSL_X509_STORE
-    structure in ctx.
+    structure in ctx. The context then uses the certificate manager of the
+    store. CRL and OCSP checking enabled on the context, stapling included, is
+    enabled there as well when that manager has none of its own and only this
+    context holds a reference to the store and to the manager. In any other
+    case, or when memory runs out, enable the checks again after this call and
+    set again what was set for them.
+    The URL set with wolfSSL_CTX_SetOCSP_OverrideURL() is kept, as are the CRL
+    lookup set with wolfSSL_CTX_SetCRL_IOCb(), unless the store was given one,
+    and the callback set with wolfSSL_CTX_set_tlsext_status_cb(). Callbacks set
+    with wolfSSL_CTX_SetCRL_Cb(), wolfSSL_CTX_SetCRL_ErrorCb() or
+    wolfSSL_CTX_SetOCSP_Cb() and loaded CRLs are not: set and load them again.
+    Checking that a store set earlier had of its own is not enabled again.
 
     \return none No return.
 

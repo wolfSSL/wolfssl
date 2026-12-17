@@ -2852,8 +2852,6 @@ struct WOLFSSL_OCSP {
     OcspEntry*            ocspList;      /* OCSP response list */
     wolfSSL_Mutex         ocspLock;      /* OCSP list lock */
     int                   error;
-    int(*statusCb)(WOLFSSL*, void*);
-    void*                 statusCbArg;
 };
 #endif
 
@@ -3076,6 +3074,9 @@ struct WOLFSSL_CERT_MANAGER {
 #endif
 #ifdef HAVE_CRL_UPDATE_CB
     CbUpdateCRL    cbUpdateCRL; /* notify thru cb that crl has updated */
+#endif
+#if defined(HAVE_CRL) && defined(HAVE_CRL_IO)
+    CbCrlIO        crlIOCb;     /* CRL lookup for a crl that is made later */
 #endif
 };
 
@@ -4746,6 +4747,25 @@ struct WOLFSSL_CTX {
     WOLFSSL_EVP_PKEY* volatile privateKeyPKey;
 #endif
     WOLFSSL_CERT_MANAGER* cm;      /* our cert manager, ctx owns SSL will use */
+#if !defined(NO_WOLFSSL_SERVER) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) \
+                               ||  defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+    int       (*ocspStatusCb)(WOLFSSL*, void*); /* supplies the OCSP staple */
+    void*       ocspStatusCbArg;
+#endif
+    /* Revocation checks enabled and set up on the context, not by a store. */
+#ifdef HAVE_CRL_IO
+    CbCrlIO     crlIOCb;          /* CRL lookup */
+#endif
+    char*       ocspUrl;          /* override URL */
+    byte        crlOn:1;
+    byte        crlAllOn:1;
+    byte        crlStoreOn:1;     /* the store in use had it on itself */
+    byte        ocspOn:1;
+    byte        ocspBuiltIn:1;    /* OCSP uses the built-in lookup */
+    byte        staplingOn:1;
+    byte        mustStapleOn:1;
+    byte        ocspOptsSet:1;    /* OCSP was enabled at some time */
+    byte        ocspOpts;         /* options OCSP was enabled with */
 #endif
 #ifdef HAVE_SIGNED_CERT_TIMESTAMP
     byte*       sctList;          /* SCT list presented, RFC 6962 */

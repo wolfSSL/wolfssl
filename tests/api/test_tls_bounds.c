@@ -1007,7 +1007,7 @@ int test_TLSX_Cookie_bounds(void)
  *   if (!isRequest && csr->ssl != NULL && IsAtLeastTLSv1_3(csr->ssl->version)) {
  *       if (csr->ssl != NULL && SSL_CM(csr->ssl) != NULL &&
  *               SSL_CM(csr->ssl)->ocsp_stapling != NULL &&
- *               SSL_CM(csr->ssl)->ocsp_stapling->statusCb != NULL) {
+ *               csr->ssl->ctx->ocspStatusCb != NULL) {
  *           <use the status callback response>
  *       }
  *       <use csr->responses[idx] directly>
@@ -1118,8 +1118,8 @@ int test_TLSX_CSR_write_getsize_bounds(void)
         /* Nested decision, all operands true: routes through
          * TLSX_CSR_WriteWithStatusCB() / the status-callback size path.
          * TLSX_CSR_WriteWithStatusCB()'s own leading NULL guards
-         * ("ssl == NULL || SSL_CM(ssl) == NULL" and "ocsp == NULL ||
-         * ocsp->statusCb == NULL") are unreachable as true: it has exactly
+         * ("ssl == NULL || SSL_CM(ssl) == NULL" and "ocsp_stapling == NULL ||
+         * ocspStatusCb == NULL") are unreachable as true: it has exactly
          * one caller (this line), which has just proven all four of those
          * facts true. Excluded (family 1). Its response==NULL/respSz==0
          * guard is not established by the caller and is driven below. */
