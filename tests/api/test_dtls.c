@@ -10393,6 +10393,190 @@ int test_dtls12_cid_not_negotiated(void)
     return EXPECT_RESULT();
 }
 
+/* Send a server a record that decrypts to nothing, not even a content type, and
+ * check it is rejected with an unexpected_message alert. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_AESGCM) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    ((defined(WOLFSSL_DTLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+      !defined(HAVE_SELFTEST) && \
+      (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))) || \
+     (defined(WOLFSSL_DTLS_CID) && !defined(WOLFSSL_NO_TLS12) && \
+      defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)))
+static int test_dtls_empty_inner_rejected(struct test_memio_ctx* test_ctx,
+    WOLFSSL* ssl_s, const byte* record, int recordSz, byte outerType)
+{
+    EXPECT_DECLS;
+    WOLFSSL_ALERT_HISTORY h;
+    char readBuf[32];
+
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_inject_message(test_ctx, 0, (const char*)record,
+        recordSz), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(PARSE_ERROR));
+    /* The type is still the one from the record header. */
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_s->curRL.type, outerType);
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, unexpected_message);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
+
+    return EXPECT_RESULT();
+}
+
+/* Create only the AES-GCM tag, over no plaintext. */
+static int test_dtls_empty_inner_tag(const byte* key, const byte* nonce,
+    const byte* aad, word32 aadSz, byte* tag)
+{
+    EXPECT_DECLS;
+    Aes aes;
+    int aesInit = 0;
+
+    XMEMSET(&aes, 0, sizeof(aes));
+    ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
+    if (EXPECT_SUCCESS())
+        aesInit = 1;
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, key, AES_128_KEY_SIZE), 0);
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, NULL, NULL, 0, nonce, AESGCM_NONCE_SZ,
+        tag, WC_AES_BLOCK_SIZE, aad, aadSz), 0);
+    if (aesInit)
+        wc_AesFree(&aes);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_empty_inner_plaintext(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && defined(HAVE_AESGCM) && \
+    !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3)) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    Dtls13Epoch* epoch = NULL;
+    /* Unified header with a 16-bit sequence number and length, then the tag. */
+    byte record[5 + WC_AES_BLOCK_SIZE];
+    byte nonce[AESGCM_NONCE_SZ];
+    byte mask[WC_AES_BLOCK_SIZE];
+    byte seq[8];
+    const char msg[] = "hello";
+    char readBuf[32];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(record, 0, sizeof(record));
+    XMEMSET(readBuf, 0, sizeof(readBuf));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)),
+        (int)sizeof(msg));
+
+    if (EXPECT_SUCCESS())
+        epoch = ssl_c->dtls13EncryptEpoch;
+    ExpectNotNull(epoch);
+    if (EXPECT_SUCCESS()) {
+        c32toa(w64GetHigh32(epoch->nextSeqNumber), seq);
+        c32toa(w64GetLow32(epoch->nextSeqNumber), seq + 4);
+        XMEMCPY(nonce, ssl_c->keys.aead_enc_imp_IV, sizeof(nonce));
+        xorbuf(nonce + sizeof(nonce) - sizeof(seq), seq, sizeof(seq));
+
+        record[0] = (byte)(0x2c | (w64GetLow32(epoch->epochNumber) & 0x3));
+        XMEMCPY(record + 1, seq + 6, 2);
+        c16toa(WC_AES_BLOCK_SIZE, record + 3);
+        ExpectIntEQ(test_dtls_empty_inner_tag(ssl_c->keys.client_write_key,
+            nonce, record, 5, record + 5), TEST_SUCCESS);
+        /* Encrypt the sequence number. */
+        ExpectIntEQ(wc_AesEncryptDirect(ssl_c->dtlsRecordNumberEncrypt.aes,
+            mask, record + 5), 0);
+        xorbuf(record + 1, mask, 2);
+    }
+    ExpectIntEQ(test_dtls_empty_inner_rejected(&test_ctx, ssl_s, record,
+        (int)sizeof(record), application_data), TEST_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_dtls12_cid_empty_inner_plaintext(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS_CID) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    defined(HAVE_AESGCM) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    unsigned char cid[] = { 9, 8, 7, 6 };
+    /* Header, explicit nonce and tag. */
+    byte record[DTLS_RECORD_HEADER_SZ + sizeof(cid) + AESGCM_EXP_IV_SZ +
+                WC_AES_BLOCK_SIZE];
+    byte nonce[AESGCM_NONCE_SZ];
+    byte aad[8 + 2 + DTLS_RECORD_HEADER_SZ + sizeof(cid)];
+    const char msg[] = "hello";
+    char readBuf[32];
+    byte* expIv = record + DTLS_RECORD_HEADER_SZ + sizeof(cid);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(record, 0, sizeof(record));
+    XMEMSET(readBuf, 0, sizeof(readBuf));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_s), 1);
+    ExpectIntEQ(wolfSSL_dtls_cid_set(ssl_s, cid, sizeof(cid)), 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)),
+        (int)sizeof(msg));
+
+    if (EXPECT_SUCCESS()) {
+        record[0] = dtls12_cid;
+        record[1] = DTLS_MAJOR;
+        record[2] = DTLSv1_2_MINOR;
+        c16toa(ssl_c->keys.dtls_epoch, record + 3);
+        c16toa(ssl_c->keys.dtls_sequence_number_hi, record + 5);
+        c32toa(ssl_c->keys.dtls_sequence_number_lo, record + 7);
+        XMEMCPY(record + 11, cid, sizeof(cid));
+        c16toa(AESGCM_EXP_IV_SZ + WC_AES_BLOCK_SIZE,
+            record + 11 + sizeof(cid));
+        XMEMSET(expIv, 0xA5, AESGCM_EXP_IV_SZ);
+        XMEMCPY(nonce, ssl_c->keys.aead_enc_imp_IV, AESGCM_IMP_IV_SZ);
+        XMEMCPY(nonce + AESGCM_IMP_IV_SZ, expIv, AESGCM_EXP_IV_SZ);
+
+        /* RFC 9146 Section 5.3, with a length of zero. */
+        XMEMSET(aad, 0xFF, 8);
+        aad[8] = dtls12_cid;
+        aad[9] = (byte)sizeof(cid);
+        XMEMCPY(aad + 10, record, 11 + sizeof(cid));
+        c16toa(0, aad + 21 + sizeof(cid));
+        ExpectIntEQ(test_dtls_empty_inner_tag(ssl_c->keys.client_write_key,
+            nonce, aad, 23 + sizeof(cid), expIv + AESGCM_EXP_IV_SZ),
+            TEST_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls_empty_inner_rejected(&test_ctx, ssl_s, record,
+        (int)sizeof(record), dtls12_cid), TEST_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Renegotiate at the given server epoch and report whether it was allowed. */
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
     !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION) && \

@@ -126,6 +126,7 @@ int test_tls13_client_cookie_echo(void);
 int test_tls13_client_cookie_too_big(void);
 int test_tls13_server_cookie_parse(void);
 int test_tls13_zero_inner_content_type(void);
+int test_tls13_empty_inner_plaintext(void);
 int test_tls13_post_handshake_auth_no_ext(void);
 int test_tls13_post_handshake_auth_late_allow(void);
 int test_tls13_pha_want_write(void);
@@ -369,6 +370,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_client_cookie_too_big), \
     TEST_DECL_GROUP("tls13", test_tls13_server_cookie_parse), \
     TEST_DECL_GROUP("tls13", test_tls13_zero_inner_content_type), \
+    TEST_DECL_GROUP("tls13", test_tls13_empty_inner_plaintext), \
     TEST_DECL_GROUP("tls13", test_tls13_post_handshake_auth_no_ext), \
     TEST_DECL_GROUP("tls13", test_tls13_post_handshake_auth_late_allow), \
     TEST_DECL_GROUP("tls13", test_tls13_pha_want_write), \
