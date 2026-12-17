@@ -951,8 +951,10 @@ int test_wolfSSL_X509_NAME_ENTRY_get_object(void)
     X509 *x509 = NULL;
     X509_NAME* name = NULL;
     int idx = 0;
+    int i;
     X509_NAME_ENTRY *ne = NULL;
     ASN1_OBJECT *object = NULL;
+    ASN1_OBJECT *cn = NULL;
 
     ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(cliCertFile,
         WOLFSSL_FILETYPE_PEM));
@@ -965,6 +967,17 @@ int test_wolfSSL_X509_NAME_ENTRY_get_object(void)
     ExpectNotNull(ne = X509_NAME_get_entry(name, idx));
     ExpectNull(X509_NAME_ENTRY_get_object(NULL));
     ExpectNotNull(object = X509_NAME_ENTRY_get_object(ne));
+
+    /* Of the subject's entries (C, ST, L, O, OU, CN, emailAddress), only the
+     * common name has the common name's object. */
+    ExpectNotNull(cn = OBJ_nid2obj(NID_commonName));
+    ExpectIntGT(X509_NAME_entry_count(name), 1);
+    for (i = 0; EXPECT_SUCCESS() && (i < X509_NAME_entry_count(name)); i++) {
+        ExpectNotNull(ne = X509_NAME_get_entry(name, i));
+        ExpectNotNull(object = X509_NAME_ENTRY_get_object(ne));
+        ExpectIntEQ(OBJ_cmp(object, cn) == 0, i == idx);
+    }
+    ASN1_OBJECT_free(cn);
 
     X509_free(x509);
 #endif

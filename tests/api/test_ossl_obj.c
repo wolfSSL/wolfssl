@@ -270,6 +270,37 @@ int test_wolfSSL_OBJ_cmp(void)
     ASN1_OBJECT* usage = NULL;
     int i;
 #endif
+    /* Name attributes and their OIDs. */
+    static const struct {
+        int nid;
+        const char* oid;
+    } names[] = {
+        { NID_commonName,             "2.5.4.3" },
+    #ifndef WOLFSSL_CERT_REQ
+        { NID_surname,                "2.5.4.4" },
+    #endif
+        { NID_serialNumber,           "2.5.4.5" },
+        { NID_countryName,            "2.5.4.6" },
+        { NID_localityName,           "2.5.4.7" },
+        { NID_stateOrProvinceName,    "2.5.4.8" },
+        { NID_streetAddress,          "2.5.4.9" },
+        { NID_organizationName,       "2.5.4.10" },
+        { NID_organizationalUnitName, "2.5.4.11" },
+        { NID_title,                  "2.5.4.12" },
+        { NID_description,            "2.5.4.13" },
+        { NID_businessCategory,       "2.5.4.15" },
+        { NID_postalCode,             "2.5.4.17" },
+        { NID_x500UniqueIdentifier,   "2.5.4.45" },
+        { NID_emailAddress,           "1.2.840.113549.1.9.1" },
+        { NID_userId,                 "0.9.2342.19200300.100.1.1" },
+        { NID_rfc822Mailbox,          "0.9.2342.19200300.100.1.3" },
+        { NID_favouriteDrink,         "0.9.2342.19200300.100.1.5" },
+        { NID_domainComponent,        "0.9.2342.19200300.100.1.25" },
+        { NID_jurisdictionStateOrProvinceName, "1.3.6.1.4.1.311.60.2.1.2" },
+        { NID_jurisdictionCountryName, "1.3.6.1.4.1.311.60.2.1.3" }
+    };
+    char buf[40];
+    size_t j;
     const unsigned char* p;
     ASN1_OBJECT *obj = NULL;
     ASN1_OBJECT *obj2 = NULL;
@@ -331,6 +362,30 @@ int test_wolfSSL_OBJ_cmp(void)
     X509_free(x509);
 #endif
 
+    ASN1_OBJECT_free(obj);
+    obj = NULL;
+
+    /* Each name attribute's object encodes the attribute's OID. */
+    for (j = 0; EXPECT_SUCCESS() && (j < XELEM_CNT(names)); j++) {
+        ExpectNotNull(obj = OBJ_nid2obj(names[j].nid));
+        ExpectIntEQ(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1),
+            (int)XSTRLEN(names[j].oid));
+        ExpectStrEQ(buf, names[j].oid);
+    #if defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
+        ExpectNotNull(obj2 = OBJ_txt2obj(names[j].oid, 1));
+        ExpectIntEQ(OBJ_cmp(obj, obj2), 0);
+        ASN1_OBJECT_free(obj2);
+        obj2 = NULL;
+    #endif
+        ASN1_OBJECT_free(obj);
+        obj = NULL;
+    }
+
+    /* The organizational unit is not the common name. */
+    ExpectNotNull(obj = OBJ_nid2obj(NID_commonName));
+    ExpectNotNull(obj2 = OBJ_nid2obj(NID_organizationalUnitName));
+    ExpectIntNE(OBJ_cmp(obj, obj2), 0);
+    ASN1_OBJECT_free(obj2);
     ASN1_OBJECT_free(obj);
 #endif
     return EXPECT_RESULT();

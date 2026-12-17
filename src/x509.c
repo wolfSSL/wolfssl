@@ -15909,9 +15909,20 @@ err:
     }
 
 
-    /* Encoding of the OBJECT IDENTIFIER in a name attribute's object: as made
-     * by wolfSSL_OBJ_nid2obj(), which has no OIDs for name attributes. */
-    static const byte x509NameObjDer[] = { ASN_OBJECT_ID, 0x00 };
+    /* Encodings of the OBJECT IDENTIFIERs of the shared name attributes'
+     * objects: as made by wolfSSL_OBJ_nid2obj(). */
+    static const byte x509NameObjCN[] = { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x03 };
+    static const byte x509NameObjO[]  = { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x0a };
+    static const byte x509NameObjOU[] = { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x0b };
+    static const byte x509NameObjC[]  = { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x06 };
+    static const byte x509NameObjST[] = { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x08 };
+    static const byte x509NameObjL[]  = { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x07 };
+    static const byte x509NameObjEmail[] = { ASN_OBJECT_ID, 9,
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x01 };
+    static const byte x509NameObjSerial[] = { ASN_OBJECT_ID, 3,
+        0x55, 0x04, 0x05 };
+    static const byte x509NameObjDC[] = { ASN_OBJECT_ID, 10,
+        0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x19 };
 
 #ifdef OPENSSL_EXTRA
     #define X509_NAME_OBJ_CA_INIT   0, NULL,
@@ -15933,29 +15944,32 @@ err:
      * not dynamic so that it is never freed. The fields of
      * WOLFSSL_ASN1_OBJECT before d are given in order: change this with them.
      * test_wolfSSL_X509_NAME_ENTRY_shared_object checks each field. */
-    #define X509_NAME_OBJ(nid, oidSum, sn)                                     \
-        { NULL, x509NameObjDer, sn, oidSum, oidCertNameType, nid,             \
-          (unsigned int)sizeof(x509NameObjDer), X509_NAME_OBJ_CA_INIT 0,       \
+    #define X509_NAME_OBJ(nid, oidSum, sn, der)                                \
+        { NULL, der, sn, oidSum, oidCertNameType, nid,                         \
+          (unsigned int)sizeof(der), X509_NAME_OBJ_CA_INIT 0,                  \
           X509_NAME_OBJ_GN_INIT X509_NAME_OBJ_D_INIT }
 
     /* Read-only objects shared by the name entries of the common attributes.
      * Other attributes have an object of the entry's own. */
     static const WOLFSSL_ASN1_OBJECT x509NameObjs[] = {
-        X509_NAME_OBJ(WC_NID_commonName, WC_NAME_COMMON_NAME_OID, "CN"),
+        X509_NAME_OBJ(WC_NID_commonName, WC_NAME_COMMON_NAME_OID, "CN",
+            x509NameObjCN),
         X509_NAME_OBJ(WC_NID_organizationName, WC_NAME_ORGANIZATION_NAME_OID,
-            "O"),
+            "O", x509NameObjO),
         X509_NAME_OBJ(WC_NID_organizationalUnitName,
-            WC_NAME_ORGANIZATION_UNIT_NAME_OID, "OU"),
-        X509_NAME_OBJ(WC_NID_countryName, WC_NAME_COUNTRY_NAME_OID, "C"),
+            WC_NAME_ORGANIZATION_UNIT_NAME_OID, "OU", x509NameObjOU),
+        X509_NAME_OBJ(WC_NID_countryName, WC_NAME_COUNTRY_NAME_OID, "C",
+            x509NameObjC),
         X509_NAME_OBJ(WC_NID_stateOrProvinceName, WC_NAME_STATE_NAME_OID,
-            "ST"),
-        X509_NAME_OBJ(WC_NID_localityName, WC_NAME_LOCALITY_NAME_OID, "L"),
+            "ST", x509NameObjST),
+        X509_NAME_OBJ(WC_NID_localityName, WC_NAME_LOCALITY_NAME_OID, "L",
+            x509NameObjL),
         X509_NAME_OBJ(WC_NID_emailAddress, WC_NAME_EMAIL_ADDRESS_OID,
-            "emailAddress"),
+            "emailAddress", x509NameObjEmail),
         X509_NAME_OBJ(WC_NID_serialNumber, WC_NAME_SERIAL_NUMBER_OID,
-            "serialNumber"),
+            "serialNumber", x509NameObjSerial),
         X509_NAME_OBJ(WC_NID_domainComponent, WC_NAME_DOMAIN_COMPONENT_OID,
-            "DC")
+            "DC", x509NameObjDC)
     };
     #undef X509_NAME_OBJ
     #undef X509_NAME_OBJ_CA_INIT

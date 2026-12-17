@@ -5868,6 +5868,29 @@ static const byte fvrtDrk[] = PLT_ATTR_TYPE_OID_BASE(5);/* favourite drink*/
 static const byte dcOid[] = {9, 146, 38, 137, 147, 242, 44, 100, 1, 25}; /* domain component */
 #endif
 
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+/* certNameType: X.520 attribute types (2.5.4.*) */
+#define X520_ATTR_TYPE_OID_BASE(num) {85, 4, num}
+static const byte nameCommonNameOid[] =    X520_ATTR_TYPE_OID_BASE(3);
+static const byte nameSurnameOid[] =       X520_ATTR_TYPE_OID_BASE(4);
+static const byte nameSerialNumberOid[] =  X520_ATTR_TYPE_OID_BASE(5);
+static const byte nameCountryOid[] =       X520_ATTR_TYPE_OID_BASE(6);
+static const byte nameLocalityOid[] =      X520_ATTR_TYPE_OID_BASE(7);
+static const byte nameStateOid[] =         X520_ATTR_TYPE_OID_BASE(8);
+static const byte nameStreetAddressOid[] = X520_ATTR_TYPE_OID_BASE(9);
+static const byte nameOrgOid[] =           X520_ATTR_TYPE_OID_BASE(10);
+static const byte nameOrgUnitOid[] =       X520_ATTR_TYPE_OID_BASE(11);
+static const byte nameTitleOid[] =         X520_ATTR_TYPE_OID_BASE(12);
+static const byte nameDescriptionOid[] =   X520_ATTR_TYPE_OID_BASE(13);
+static const byte nameBusinessCatOid[] =   X520_ATTR_TYPE_OID_BASE(15);
+static const byte namePostalCodeOid[] =    X520_ATTR_TYPE_OID_BASE(17);
+static const byte nameX500UniqueIdOid[] =  X520_ATTR_TYPE_OID_BASE(45);
+/* Jurisdiction of incorporation attribute types (1.3.6.1.4.1.311.60.2.1.*) */
+#define JOI_ATTR_TYPE_OID_BASE(num) {43, 6, 1, 4, 1, 130, 55, 60, 2, 1, num}
+static const byte nameJurisStateOid[] =    JOI_ATTR_TYPE_OID_BASE(2);
+static const byte nameJurisCountryOid[] =  JOI_ATTR_TYPE_OID_BASE(3);
+#endif
+
 
 /* Looks up the ID/type of an OID.
  *
@@ -7434,17 +7457,108 @@ const byte* OidFromId(word32 id, word32 type, word32* oidSz)
             }
             break;
 #endif /* HAVE_LIBZ */
-#ifdef WOLFSSL_APACHE_HTTPD
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
+    defined(WOLFSSL_APACHE_HTTPD)
         case oidCertNameType:
             switch (id) {
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+                case WC_NAME_COMMON_NAME_OID:
+                    oid = nameCommonNameOid;
+                    *oidSz = sizeof(nameCommonNameOid);
+                    break;
+                case WC_NAME_SURNAME_OID:
+                    oid = nameSurnameOid;
+                    *oidSz = sizeof(nameSurnameOid);
+                    break;
+                case WC_NAME_SERIAL_NUMBER_OID:
+                    oid = nameSerialNumberOid;
+                    *oidSz = sizeof(nameSerialNumberOid);
+                    break;
+                case WC_NAME_COUNTRY_NAME_OID:
+                    oid = nameCountryOid;
+                    *oidSz = sizeof(nameCountryOid);
+                    break;
+                case WC_NAME_LOCALITY_NAME_OID:
+                    oid = nameLocalityOid;
+                    *oidSz = sizeof(nameLocalityOid);
+                    break;
+                case WC_NAME_STATE_NAME_OID:
+                    oid = nameStateOid;
+                    *oidSz = sizeof(nameStateOid);
+                    break;
+                case WC_NAME_STREET_ADDRESS_OID:
+                    oid = nameStreetAddressOid;
+                    *oidSz = sizeof(nameStreetAddressOid);
+                    break;
+                case WC_NAME_ORGANIZATION_NAME_OID:
+                    oid = nameOrgOid;
+                    *oidSz = sizeof(nameOrgOid);
+                    break;
+                case WC_NAME_ORGANIZATION_UNIT_NAME_OID:
+                    oid = nameOrgUnitOid;
+                    *oidSz = sizeof(nameOrgUnitOid);
+                    break;
+                case WC_NAME_TITLE_OID:
+                    oid = nameTitleOid;
+                    *oidSz = sizeof(nameTitleOid);
+                    break;
+                case WC_NAME_DESCRIPTION_OID:
+                    oid = nameDescriptionOid;
+                    *oidSz = sizeof(nameDescriptionOid);
+                    break;
+                case WC_NAME_BUSINESS_CATEGORY_OID:
+                    oid = nameBusinessCatOid;
+                    *oidSz = sizeof(nameBusinessCatOid);
+                    break;
+                case WC_NAME_POSTAL_CODE_OID:
+                    oid = namePostalCodeOid;
+                    *oidSz = sizeof(namePostalCodeOid);
+                    break;
+                case WC_NAME_X500_UNIQUE_ID_OID:
+                    oid = nameX500UniqueIdOid;
+                    *oidSz = sizeof(nameX500UniqueIdOid);
+                    break;
+                case WC_NAME_EMAIL_ADDRESS_OID:
+                    oid = attrEmailOid;
+                    *oidSz = sizeof(attrEmailOid);
+                    break;
+                case WC_NAME_USER_ID_OID:
+                    oid = uidOid;
+                    *oidSz = sizeof(uidOid);
+                    break;
+                case WC_NAME_RFC822_MAILBOX_OID:
+                    oid = rfc822Mlbx;
+                    *oidSz = sizeof(rfc822Mlbx);
+                    break;
+                case WC_NAME_FAVOURITE_DRINK_OID:
+                    oid = fvrtDrk;
+                    *oidSz = sizeof(fvrtDrk);
+                    break;
+                case WC_NAME_DOMAIN_COMPONENT_OID:
+                    oid = dcOid;
+                    *oidSz = sizeof(dcOid);
+                    break;
+                case WC_NAME_JURIS_STATE_PROV_OID:
+                    oid = nameJurisStateOid;
+                    *oidSz = sizeof(nameJurisStateOid);
+                    break;
+                case WC_NAME_JURIS_COUNTRY_OID:
+                    oid = nameJurisCountryOid;
+                    *oidSz = sizeof(nameJurisCountryOid);
+                    break;
+        #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
+        #ifdef WOLFSSL_APACHE_HTTPD
                  case WC_NID_id_on_dnsSRV:
                     oid = dnsSRVOid;
                     *oidSz = sizeof(dnsSRVOid);
                     break;
+        #endif
                 default:
                     break;
             }
             break;
+#endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL || WOLFSSL_APACHE_HTTPD */
+#ifdef WOLFSSL_APACHE_HTTPD
         case oidTlsExtType:
             switch (id) {
                 case TLS_FEATURE_OID:
