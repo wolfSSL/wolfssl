@@ -35930,6 +35930,24 @@ static void RemoveExcludedSuites(byte* suites, int* idx, int anon, int enull)
     *idx = out;
 }
 
+/* Keep only the TLS 1.2 and lower NULL-cipher suites. */
+static void KeepNullSuites(byte* suites, word16* sz)
+{
+    int i;
+    word16 out = 0;
+
+    for (i = 0; (i + 1) < *sz; i += 2) {
+        if (IsTls13CipherSuite(suites[i], suites[i + 1]) ||
+                !CipherSuiteExcluded(suites[i], suites[i + 1], 0, 1)) {
+            continue;
+        }
+        suites[out + 0] = suites[i + 0];
+        suites[out + 1] = suites[i + 1];
+        out += 2;
+    }
+    *sz = out;
+}
+
 #ifdef HAVE_ANON
 /* Return 1 when suites contains an anonymous (no peer authentication)
  * cipher suite. */
@@ -36463,8 +36481,9 @@ static int ParseCipherList(Suites* suites,
         RemoveExcludedSuites(suites->suites, &idx, 0, 1);
     }
     if (removeAll) {
-        /* "!ALL" also deletes what keywords add back. */
-        if (removeAll == 2)
+        /* "!ALL" also deletes what keywords add back. ALL has no NULL
+         * ciphers, so "eNULL" still adds those. */
+        if (removeAll == 2 && haveNull != SUITES_NULL_EXPLICIT)
             callInitSuites = 0;
         if (idx == 0 && !callInitSuites) {
             WOLFSSL_MSG("Cipher list removes all TLS 1.2 and lower suites");
@@ -36505,6 +36524,13 @@ static int ParseCipherList(Suites* suites,
                        (word16)((haveSig & SIG_ANON) != 0),
                        (word16)haveNull, (word16)haveAES128,
                        (word16)haveSHA1, (word16)haveRC4, side);
+            if (removeAll == 2) {
+                KeepNullSuites(suites->suites, &suites->suiteSz);
+                if (suites->suiteSz == 0 && idx == 0) {
+                    WOLFSSL_MSG("No NULL cipher suites after !ALL");
+                    return 0;
+                }
+            }
             /* Restore user ciphers ahead of defaults */
             XMEMMOVE(suites->suites + idx, suites->suites,
                     min(suites->suiteSz, WOLFSSL_MAX_SUITE_SZ-idx));

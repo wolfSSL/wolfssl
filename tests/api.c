@@ -3927,6 +3927,31 @@ static int test_wolfSSL_set_cipher_list_remove_all(void)
     ExpectIntEQ(ssl->suites->suites[ssl->suites->suiteSz - 1],
         TLS_ECDHE_ECDSA_WITH_NULL_SHA);
     wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+#if defined(HAVE_NULL_CIPHER) && defined(BUILD_TLS_RSA_WITH_NULL_SHA256)
+    /* "eNULL" after "!ALL" adds only the NULL cipher suites. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "!ALL:eNULL"), WOLFSSL_SUCCESS);
+    ExpectIntGT(test_count_tls12(ssl->suites), 0);
+    if (ssl != NULL) {
+        word16 j;
+
+        for (j = 0; j + 1 < ssl->suites->suiteSz; j += 2) {
+            if (!test_is_tls13_suite(ssl->suites->suites[j],
+                    ssl->suites->suites[j + 1])) {
+                ExpectNotNull(XSTRSTR(wolfSSL_get_cipher_name_from_suite(
+                    ssl->suites->suites[j], ssl->suites->suites[j + 1]),
+                    "NULL"));
+            }
+        }
+    }
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "!ALL:eNULL:!eNULL"),
+        WOLFSSL_FAILURE);
+    wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 #endif
 #endif
