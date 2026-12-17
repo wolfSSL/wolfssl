@@ -1337,7 +1337,8 @@ static int ProcessBufferTryDecode(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     return ret;
 }
 
-#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED) && \
+    defined(HAVE_PKCS8)
 /* Decrypt PKCS#8 private key.
  *
  * @param [in] info   Encryption information.
@@ -1401,7 +1402,7 @@ static int ProcessBufferPrivPkcs8Dec(EncryptedInfo* info, DerBuffer* der,
 #endif
     return ret;
 }
-#endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_PWDBASED */
+#endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_PWDBASED && HAVE_PKCS8 */
 
 /* Put the DER into the SSL or SSL context object.
  *
@@ -1523,7 +1524,8 @@ static int ProcessBufferPrivateKey(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         ret = ProcessBufferTryDecode(ctx, ssl, der, &algId, heap, type);
     }
 
-#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED) && \
+    defined(HAVE_PKCS8)
     /* If private key type PKCS8 header wasn't already removed (algId == 0). */
     if (((ret != 0) || (algId == 0)) && (format != WOLFSSL_FILETYPE_PEM) &&
             (info->passwd_cb != NULL) && (algId == 0)) {
@@ -1534,7 +1536,7 @@ static int ProcessBufferPrivateKey(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
             ret = ProcessBufferTryDecode(ctx, ssl, der, &algId, heap, type);
         }
     }
-#endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_PWDBASED */
+#endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_PWDBASED && HAVE_PKCS8 */
 
 #ifdef WOLFSSL_BLIND_PRIVATE_KEY
     {

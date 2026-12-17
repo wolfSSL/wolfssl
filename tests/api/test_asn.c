@@ -9485,3 +9485,22 @@ int test_dual_alg_alt_sig_pending_msg(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Encrypted PKCS#8 PEM in a build without PKCS#8: NOT_COMPILED_IN. */
+int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(HAVE_PKCS8) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    byte der[FOURK_BUF];
+
+    ExpectIntEQ(load_file("./certs/server-keyPkcs8Enc.pem", &pem, &pemSz), 0);
+    ExpectIntEQ(wc_KeyPemToDer(pem, (int)pemSz, der, (int)sizeof(der),
+        "yassl123"), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}

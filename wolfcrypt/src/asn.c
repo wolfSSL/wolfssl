@@ -29643,7 +29643,7 @@ int PemToDer(const unsigned char* buff, long longSz, int type,
 
             /* convert and adjust length */
             if (header == BEGIN_ENC_PRIV_KEY) {
-            #ifndef NO_PWDBASED
+            #if !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
                 ret = wc_DecryptPKCS8Key(der->buffer, der->length,
                     password, passwordSz);
                 if (ret > 0) {
