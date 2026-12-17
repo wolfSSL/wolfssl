@@ -8003,7 +8003,7 @@ int test_wolfSSL_chain_cert_24bit_limit(void)
         ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
         ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_buffer_format(ctx, buf,
             (long)(leafSz + entrySz), WOLFSSL_FILETYPE_ASN1),
-            tooBig ? WC_NO_ERR_TRACE(BUFFER_E) : WOLFSSL_SUCCESS);
+            tooBig ? (int)WC_NO_ERR_TRACE(BUFFER_E) : (int)WOLFSSL_SUCCESS);
         wolfSSL_CTX_free(ctx);
         ctx = NULL;
 
