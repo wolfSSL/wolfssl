@@ -28156,6 +28156,11 @@ static WC_INLINE int VerifyMac(WOLFSSL* ssl, const byte* input, word32 msgSz,
             ret = PROTOCOLCB_UNAVAILABLE;
             if(ssl->ctx->VerifyMacCb) {
                 void* ctx = wolfSSL_GetVerifyMacCtx(ssl);
+                /* callback gets msgSz - digestSz - pad - 1; must not wrap */
+                if ((word32)pad + 1 + digestSz > msgSz) {
+                    WOLFSSL_ERROR_VERBOSE(VERIFY_MAC_ERROR);
+                    return VERIFY_MAC_ERROR;
+                }
                 ret = ssl->ctx->VerifyMacCb(ssl, input,
                                             msgSz - digestSz - pad - 1,
                                             digestSz, (word32)content, ctx);
