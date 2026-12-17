@@ -1313,6 +1313,7 @@ static void wb_octet_accum(word32 seedAccum)
     /* stop after the single accumulation pass rather than looking for a
      * following OCTET STRING header */
     pkcs7.stream->maxLen        = 4;
+    pkcs7.stream->defEnd        = 1;
 
     ret = wc_PKCS7_HandleOctetStrings(&pkcs7, in, (word32)sizeof(in), &tmpIdx,
             &idx, 1);

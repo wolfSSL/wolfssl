@@ -171,6 +171,7 @@ struct PKCS7State {
     enum wc_HashType hashType;
     int   cntIdfCnt; /* count of in-definite length in content info */
     int   stage7EndCnt; /* enclosing indefinite wrappers left at stage 7 */
+    word32 certSetScan; /* bytes of an indefinite certificate set sized */
 
     /* stack variables to store for when returning */
     word32 varOne;
@@ -320,6 +321,7 @@ static void wc_PKCS7_ResetStream(wc_PKCS7* pkcs7)
         pkcs7->stream->hashCopied   = 0;
         pkcs7->stream->cntIdfCnt    = 0;
         pkcs7->stream->stage7EndCnt = 0;
+        pkcs7->stream->certSetScan  = 0;
         pkcs7->stream->emptyMismatch = 0;
         pkcs7->stream->defEnd       = 0;
         pkcs7->stream->currContIdx  = 0;
@@ -7463,6 +7465,32 @@ static int wc_PKCS7_ParseSignerInfo(wc_PKCS7* pkcs7, byte* in, word32 inSz,
     return ret;
 }
 
+#ifndef NO_PKCS7_STREAM
+/* Returns the bytes left before the end of a definite-length SignedData,
+ * buffered or still to come, or WOLFSSL_MAX_32BIT without such an end. */
+static word32 wc_PKCS7_StreamLeft(const wc_PKCS7* pkcs7)
+{
+    word32 left = pkcs7->stream->length;
+    word32 past;
+
+    if (!pkcs7->stream->defEnd)
+        return WOLFSSL_MAX_32BIT;
+    if (pkcs7->stream->totalRd <= pkcs7->stream->maxLen)
+        return left + (pkcs7->stream->maxLen - pkcs7->stream->totalRd);
+    /* the buffer holds bytes past the end */
+    past = pkcs7->stream->totalRd - pkcs7->stream->maxLen;
+    return (left > past) ? left - past : 0;
+}
+
+/* Caps stream->expected at wc_PKCS7_StreamLeft(). */
+static void wc_PKCS7_CapExpected(wc_PKCS7* pkcs7)
+{
+    word32 left = wc_PKCS7_StreamLeft(pkcs7);
+
+    if (pkcs7->stream->expected > left)
+        pkcs7->stream->expected = left;
+}
+
 /* parse input to get single/multiple octet strings.
  * get each octet string from stream up to the size defined by
  * MAX_PKCS7_STREAM_BUFFER then hash and store them to the content buffer.
@@ -7470,7 +7498,6 @@ static int wc_PKCS7_ParseSignerInfo(wc_PKCS7* pkcs7, byte* in, word32 inSz,
  * pkcs7->stream->hashBufSz if keepContent is true, accumulates content into
  * pkcs7->stream->content and stores its size in pkcs7->stream->contentSz.
  */
-#ifndef NO_PKCS7_STREAM
 static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                                 word32* tmpIdx, word32* idx, int keepContent)
 {
@@ -7724,9 +7751,7 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 pkcs7->stream->currContSz    = 0;
                 pkcs7->stream->expected= ASN_TAG_SZ + MAX_LENGTH_SZ;
 
-                if (pkcs7->stream->maxLen > 0 &&
-                    (pkcs7->stream->maxLen - pkcs7->stream->totalRd)
-                                                < ASN_TAG_SZ + MAX_LENGTH_SZ) {
+                if (wc_PKCS7_StreamLeft(pkcs7) < ASN_TAG_SZ + MAX_LENGTH_SZ) {
                     /* seems reached to end of content */
                     ret = 0;
                     break;
@@ -7797,6 +7822,135 @@ static int wc_PKCS7_SignedDataEnd(const byte* msg, word32 idx, int length,
     return 0;
 }
 
+/* Sizes the elements of an indefinite-length SET up to its end-of-contents.
+ *
+ * msg   - message holding the SET
+ * idx   - index into msg of the first element
+ * msgSz - bytes of msg available
+ * scan  - [IN/OUT] bytes from idx already sized, where sizing resumes
+ * setSz - [OUT] size of the elements, without the end-of-contents octets
+ * need  - [OUT] bytes from idx needed to continue, on WC_PKCS7_WANT_READ_E
+ *
+ * returns 0 on success, WC_PKCS7_WANT_READ_E when msg ends first, or
+ * ASN_PARSE_E on an element of indefinite or bad length */
+static int wc_PKCS7_IndefSetSize(const byte* msg, word32 idx, word32 msgSz,
+                                 word32* scan, word32* setSz, word32* need)
+{
+    word32 i = idx + *scan;
+    word32 hdrSz;
+    word32 lenIdx;
+    int len;
+
+    while (1) {
+        *scan = i - idx;
+        if (i > msgSz || msgSz - i < ASN_INDEF_END_SZ) {
+            *need = i - idx + ASN_INDEF_END_SZ;
+            return WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E);
+        }
+        if (msg[i] == 0 && msg[i + 1] == 0) {
+            *setSz = i - idx;
+            return 0;
+        }
+        if (msg[i + 1] == ASN_INDEF_LENGTH)
+            return ASN_PARSE_E;
+        hdrSz = ASN_TAG_SZ + 1;
+        if ((msg[i + 1] & ASN_LONG_LENGTH) != 0)
+            hdrSz += msg[i + 1] & 0x7F;
+        if (hdrSz > ASN_TAG_SZ + 1 + sizeof(word32))
+            return ASN_PARSE_E;
+        if (msgSz - i < hdrSz) {
+            *need = i - idx + hdrSz;
+            return WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E);
+        }
+        lenIdx = i + ASN_TAG_SZ;
+        if (GetLength_ex(msg, &lenIdx, &len, msgSz, NO_USER_CHECK) < 0 ||
+                !WC_SAFE_SUM_WORD32(lenIdx, (word32)len, i)) {
+            return ASN_PARSE_E;
+        }
+    }
+}
+
+#ifndef NO_PKCS7_STREAM
+/* Sizes a run of TLVs: the header of each, and its content when withContent
+ * is set for it, at most maxSz bytes.
+ *
+ * msg         - start of the read
+ * msgSz       - bytes of msg available
+ * skip        - bytes before the first TLV
+ * withContent - per TLV, 1 to include its content
+ * cnt         - number of TLVs
+ * maxSz       - largest size to return
+ * need        - [OUT] bytes to read, or needed to continue on
+ *               WC_PKCS7_WANT_READ_E
+ *
+ * A header that does not parse ends the run, for the caller's parser to
+ * report. returns 0 on success, or WC_PKCS7_WANT_READ_E when msg ends first */
+static int wc_PKCS7_TlvRunSize(const byte* msg, word32 msgSz, word32 skip,
+        const byte* withContent, word32 cnt, word32 maxSz, word32* need)
+{
+    word32 i = skip;
+    word32 hdrSz = 0;
+    word32 lenIdx;
+    word32 step;
+    int len;
+
+    for (step = 0; step < cnt && i < maxSz; step++) {
+        hdrSz = ASN_TAG_SZ + 1;
+        if (i > msgSz || msgSz - i < hdrSz)
+            break;
+        if (msg[i + 1] != ASN_INDEF_LENGTH &&
+                (msg[i + 1] & ASN_LONG_LENGTH) != 0) {
+            hdrSz += msg[i + 1] & 0x7F;
+        }
+        if (msgSz - i < hdrSz)
+            break;
+        lenIdx = i + ASN_TAG_SZ;
+        len = 0;
+        if (msg[i + 1] == ASN_INDEF_LENGTH)
+            lenIdx++;
+        else if (GetLength_ex(msg, &lenIdx, &len, msgSz, NO_USER_CHECK) < 0)
+            break;
+        i = lenIdx;
+        if (withContent[step])
+            i += ((word32)len < maxSz) ? (word32)len : maxSz;
+        hdrSz = 0;
+    }
+
+    *need = (i + hdrSz < maxSz) ? i + hdrSz : maxSz;
+    return (*need > msgSz) ? WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) : 0;
+}
+
+/* Reads a run of TLVs sized by wc_PKCS7_TlvRunSize() into the stream and
+ * sets stream->expected to its size. returns 0 on success,
+ * WC_PKCS7_WANT_READ_E when more input is needed, or another negative error */
+static int wc_PKCS7_ReadTlvRun(wc_PKCS7* pkcs7, byte* in, word32 inSz,
+        word32 skip, const byte* withContent, word32 cnt, word32 maxSz,
+        byte** pt, word32* idx, word32* ptSz)
+{
+    word32 need = skip + ASN_TAG_SZ + 1;
+    int ret;
+
+    if (need > maxSz)
+        need = maxSz;
+    while ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz, need, pt,
+                    idx)) == 0) {
+        *ptSz = (pkcs7->stream->length > 0) ? pkcs7->stream->length : inSz;
+        if (*idx > *ptSz) {
+            ret = BUFFER_E;
+            break;
+        }
+        ret = wc_PKCS7_TlvRunSize(*pt + *idx, *ptSz - *idx, skip, withContent,
+                cnt, maxSz, &need);
+        if (ret != WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E))
+            break;
+    }
+    if (ret == 0)
+        pkcs7->stream->expected = need;
+    return ret;
+}
+
+#endif /* !NO_PKCS7_STREAM */
+
 /* Finds the certificates in the message and saves it. By default allows
  * degenerate cases which can have no signer, as long as eContent is omitted
  * or empty.
@@ -7837,6 +7991,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     int hasFooter, hashedFooter;
     int contentLen = 0;
 #ifdef NO_PKCS7_STREAM
+    byte certSetIndef = 0;
     byte hashCopy[WC_MAX_DIGEST_SIZE];
 #endif
 
@@ -7845,7 +8000,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 #ifndef NO_PKCS7_STREAM
     word32 stateIdx = 0;
     word32 avail = 0;
+    word32 msgEndIdx = 0;
     word32 hashOID = 0;
+    static const byte startTlvs[] = { 0, 1, 0, 0, 1, 1 };
+    static const byte encapTlvs[] = { 0, 1, 0, 0, 0 };
+    static const byte certTlvs[] = { 0, 0 };
+    static const byte nextTlv[] = { 0 };
+    static const byte crlTlvs[] = { 1, 0 };
+    word32 eocSz;
     enum wc_HashType hashType = WC_HASH_TYPE_NONE;
     byte*   src = NULL;
     word32  srcSz;
@@ -7941,28 +8103,16 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             pkcs7->stream->callerContent   = pkcs7->content;
             pkcs7->stream->callerContentSz = pkcs7->contentSz;
 
-            /* The expected size calculation originally assumed digest OID
+            /* ContentInfo, contentType, [0], SignedData, version and
+             * digestAlgorithms. The size cap originally assumed digest OID
              * with NULL params, -2 to also accept with absent params */
-            if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz, (MAX_SEQ_SZ +
+            if ((ret = wc_PKCS7_ReadTlvRun(pkcs7, in, inSz, 0, startTlvs,
+                            (word32)sizeof(startTlvs), (MAX_SEQ_SZ +
                             MAX_VERSION_SZ + MAX_SEQ_SZ + MAX_LENGTH_SZ +
                             ASN_TAG_SZ + MAX_OID_SZ + MAX_SEQ_SZ) - 2,
-                            &pkiMsg, &idx)) != 0) {
+                            &pkiMsg, &idx, &pkiMsgSz)) != 0) {
                 break;
             }
-
-            pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length: inSz;
-
-            /* get content info size */
-            localIdx = 0;
-            if (GetSequence_ex(pkiMsg, &localIdx, &length, pkiMsgSz,
-                                        NO_USER_CHECK) < 0) {
-                ret = ASN_PARSE_E;
-                break;
-            }
-            if (ret == 0 && length > 0)
-                pkcs7->stream->maxLen = (word32)length + localIdx;
-            else
-                pkcs7->stream->maxLen = inSz;
 
         #endif
 
@@ -8080,6 +8230,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkcs7->stream->maxLen = msgEnd;
                 pkcs7->stream->defEnd = 1;
             }
+        #else
+            /* the whole message is in the buffer */
+            if (ret == 0 && !hasFooter && msgEnd > totalSz)
+                ret = BUFFER_E;
         #endif
 
             /* Get the version */
@@ -8162,15 +8316,29 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
         #ifndef NO_PKCS7_STREAM
             pkcs7->stream->expected = MAX_SEQ_SZ + MAX_OID_SZ + ASN_TAG_SZ +
                                     MAX_LENGTH_SZ + ASN_TAG_SZ + MAX_LENGTH_SZ;
+            wc_PKCS7_CapExpected(pkcs7);
         #endif /* !NO_PKCS7_STREAM */
             FALL_THROUGH;
 
         case WC_PKCS7_VERIFY_STAGE2:
         #ifndef NO_PKCS7_STREAM
-            if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz + in2Sz,
-                           pkcs7->stream->expected, &pkiMsg, &idx)) != 0) {
-                break;
+            if (hasFooter) {
+                /* in holds the whole header, the content is not in it */
+                pkcs7->stream->expected = min(pkcs7->stream->expected,
+                        pkcs7->stream->length + inSz - pkcs7->stream->idx);
+                ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
+                        pkcs7->stream->expected, &pkiMsg, &idx);
             }
+            else {
+                /* encapContentInfo, eContentType, then up to three headers */
+                ret = wc_PKCS7_ReadTlvRun(pkcs7, in, inSz, 0, encapTlvs,
+                        (word32)sizeof(encapTlvs), pkcs7->stream->expected,
+                        &pkiMsg, &idx, &pkiMsgSz);
+            }
+            if (ret != 0)
+                break;
+            /* re-sync totalRd baseline to the fresh idx, as STAGE4 does */
+            stateIdx = idx;
             degenerate = pkcs7->stream->degenerate;
 
             wc_PKCS7_StreamGetVar(pkcs7, &totalSz, 0, 0);
@@ -8585,27 +8753,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
              * malformed fails there with a real parse error.
              */
             pkcs7->stream->expected = (ASN_TAG_SZ + MAX_LENGTH_SZ) * 2;
-            if (pkcs7->stream->defEnd) {
-                /* cap to what can actually still show up: bytes already
-                 * buffered (stream->length) plus whatever the outer
-                 * length still allows past totalRd. Matches the same
-                 * (maxLen - totalRd) + length expression used at every
-                 * other stage in this function. Without a definite length
-                 * around the SignedData fields maxLen is only a running
-                 * estimate, so this cap does not apply. */
-                if (pkcs7->stream->totalRd >= pkcs7->stream->maxLen) {
-                    if (pkcs7->stream->expected > pkcs7->stream->length) {
-                        pkcs7->stream->expected = pkcs7->stream->length;
-                    }
-                }
-                else if (pkcs7->stream->expected >
-                        (pkcs7->stream->maxLen - pkcs7->stream->totalRd) +
-                            pkcs7->stream->length) {
-                    pkcs7->stream->expected =
-                        (pkcs7->stream->maxLen - pkcs7->stream->totalRd) +
-                            pkcs7->stream->length;
-                }
-            }
+            wc_PKCS7_CapExpected(pkcs7);
 
         #else
             /* Break out before content because it can be optional in degenerate
@@ -8747,8 +8895,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 srcSz   = inSz;
                 pkiMsg2 = in;
             }
-            if ((ret = wc_PKCS7_AddDataToStream(pkcs7, src, srcSz,
-                            pkcs7->stream->expected, &pkiMsg2, &idx)) != 0) {
+            /* certificates header and the first certificate header */
+            if ((ret = wc_PKCS7_ReadTlvRun(pkcs7, src, srcSz, 0, certTlvs,
+                            (word32)sizeof(certTlvs), pkcs7->stream->expected,
+                            &pkiMsg2, &idx, &pkiMsg2Sz)) != 0) {
                 break;
             }
 
@@ -8796,32 +8946,71 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     ret = BUFFER_E;
                 }
 
-                /* if certificates set has indefinite length, try to get
-                 * the first certificate length of the set.
+                /* if certificates set has indefinite length, get the length
+                 * of all its elements.
                  */
                 if (ret == 0 && pkiMsg2[localIdx] == ASN_INDEF_LENGTH) {
+                    word32 setSz = 0;
+                    word32 need = 0;
+                    word32 scan = 0;
+                #ifndef NO_PKCS7_STREAM
+                    word32 setOff;
+                #endif
 
-                    localIdx++;
-                    certIdx = localIdx;
+                    certIdx = localIdx + 1;
                 #ifndef NO_PKCS7_STREAM
                 /* set indef-length count. used for skipping trailing zeros */
                     pkcs7->stream->cntIdfCnt = 1;
+                    scan = pkcs7->stream->certSetScan;
+                #else
+                    certSetIndef = 1;
                 #endif
-                    ret = GetASNTag(pkiMsg2, &localIdx, &tag, pkiMsg2Sz);
-                    if (ret == 0 && tag == (ASN_CONSTRUCTED | ASN_SEQUENCE)) {
-                        if (GetLength_ex(pkiMsg2, &localIdx, &length, maxIdx,
-                                                NO_USER_CHECK) < 0)
-                    ret = ASN_PARSE_E;
-
-                        WOLFSSL_MSG("certificate set found");
-
-                        if (!WC_SAFE_SUM_SIGNED(int, length,
-                                    (int)(localIdx - certIdx), length)) {
+                    ret = wc_PKCS7_IndefSetSize(pkiMsg2, certIdx, pkiMsg2Sz,
+                                                &scan, &setSz, &need);
+                #ifndef NO_PKCS7_STREAM
+                    /* buffer the whole set, the next stage reads it at once */
+                    while (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E)) {
+                        setOff = certIdx - stateIdx;
+                        if (setOff + need > wc_PKCS7_StreamLeft(pkcs7)) {
+                            /* no end of the set before the definite end */
                             ret = ASN_PARSE_E;
+                            break;
                         }
-                        else {
-                            idx = certIdx;
+                        pkcs7->stream->expected = setOff + need;
+                        /* take what input there is in one copy, up to the
+                         * definite end */
+                        if (srcSz > pkcs7->stream->idx &&
+                                pkcs7->stream->length + (srcSz -
+                                pkcs7->stream->idx) > setOff + need) {
+                            pkcs7->stream->expected = min(
+                                pkcs7->stream->length +
+                                (srcSz - pkcs7->stream->idx),
+                                wc_PKCS7_StreamLeft(pkcs7));
                         }
+                        ret = wc_PKCS7_AddDataToStream(pkcs7, src, srcSz,
+                                pkcs7->stream->expected, &pkiMsg2, &idx);
+                        if (ret != 0)
+                            break;
+                        pkiMsg2Sz = (pkcs7->stream->length > 0) ?
+                                pkcs7->stream->length : srcSz;
+                        stateIdx = idx;
+                        certIdx = idx + setOff;
+                        ret = wc_PKCS7_IndefSetSize(pkiMsg2, certIdx,
+                                pkiMsg2Sz, &scan, &setSz, &need);
+                    }
+                    pkcs7->stream->certSetScan = 0;
+                    if (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E))
+                        pkcs7->stream->certSetScan = scan;
+                #else
+                    if (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E))
+                        ret = BUFFER_E;
+                #endif
+                    if (ret == 0 && setSz > (word32)WC_MAX_SINT_OF(int))
+                        ret = ASN_PARSE_E;
+                    if (ret == 0) {
+                        WOLFSSL_MSG("certificate set found");
+                        length = (int)setSz;
+                        idx = certIdx;
                     }
                 }
                 /* in case certificates set has definite length  */
@@ -8858,11 +9047,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             }
             else {
                 pkcs7->stream->expected = MAX_SEQ_SZ;
-                if (pkcs7->stream->expected > (pkcs7->stream->maxLen -
-                            pkcs7->stream->totalRd) + pkcs7->stream->length) {
-                    pkcs7->stream->expected = (pkcs7->stream->maxLen -
-                                pkcs7->stream->totalRd) + pkcs7->stream->length;
-                }
+                wc_PKCS7_CapExpected(pkcs7);
             }
         #endif
             wc_PKCS7_ChangeState(pkcs7, WC_PKCS7_VERIFY_STAGE5);
@@ -9120,19 +9305,6 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 break;
             }
 
-            pkcs7->stream->expected = MAX_OID_SZ + ASN_TAG_SZ + MAX_LENGTH_SZ +
-                                      MAX_SET_SZ;
-            /* if certificate set has indef-length, there maybe trailing zeros.
-             * add expected size to include size of zeros. */
-            if (pkcs7->stream->cntIdfCnt > 0) {
-                pkcs7->stream->expected += (word32)pkcs7->stream->cntIdfCnt * 2;
-            }
-
-            if (pkcs7->stream->expected > (pkcs7->stream->maxLen -
-                                pkcs7->stream->totalRd) + pkcs7->stream->length)
-                pkcs7->stream->expected = (pkcs7->stream->maxLen -
-                                pkcs7->stream->totalRd) + pkcs7->stream->length;
-
             wc_PKCS7_StreamGetVar(pkcs7, &pkiMsg2Sz,  0, 0);
             wc_PKCS7_StreamStoreVar(pkcs7, pkiMsg2Sz, 0, length);
         #endif
@@ -9152,8 +9324,18 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 srcSz   = inSz;
                 pkiMsg2 = in;
             }
-            if ((ret = wc_PKCS7_AddDataToStream(pkcs7, src, srcSz,
-                            pkcs7->stream->expected, &pkiMsg2, &idx)) != 0) {
+            /* the set's end-of-contents octets, any crls and the signerInfos
+             * SET header */
+            eocSz = (word32)pkcs7->stream->cntIdfCnt * ASN_INDEF_END_SZ;
+            ret = wc_PKCS7_ReadTlvRun(pkcs7, src, srcSz, eocSz, nextTlv, 1,
+                    wc_PKCS7_StreamLeft(pkcs7), &pkiMsg2, &idx, &pkiMsg2Sz);
+            if (ret == 0 && idx + eocSz < pkiMsg2Sz && pkiMsg2[idx + eocSz] ==
+                    (ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC | 1)) {
+                ret = wc_PKCS7_ReadTlvRun(pkcs7, src, srcSz, eocSz, crlTlvs,
+                        (word32)sizeof(crlTlvs), wc_PKCS7_StreamLeft(pkcs7),
+                        &pkiMsg2, &idx, &pkiMsg2Sz);
+            }
+            if (ret != 0) {
                 break;
             }
             wc_PKCS7_StreamGetVar(pkcs7, &pkiMsg2Sz, 0, &length);
@@ -9205,6 +9387,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     idx += (word32)pkcs7->stream->cntIdfCnt * ASN_INDEF_END_SZ;
                 }
             }
+        #else
+            /* wc_PKCS7_IndefSetSize() found the set's end-of-contents here */
+            if (ret == 0 && certSetIndef)
+                idx += ASN_INDEF_END_SZ;
         #endif /* !NO_PKCS7_STREAM */
             /* Get the implicit[1] set of crls */
             if (ret == 0 && idx >= maxIdx)
@@ -9229,28 +9415,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
         #ifndef NO_PKCS7_STREAM
             /* Check on octet length to avoid streaming stall in stage 7. */
             if (ret == 0 && pkcs7->stream->defEnd) {
-                if (pkcs7->stream->length > 0) {
-                    avail = pkcs7->stream->length - idx;
-                    if (pkcs7->stream->totalRd < pkcs7->stream->maxLen) {
-                        avail += pkcs7->stream->maxLen -
-                                 pkcs7->stream->totalRd;
-                    }
-                    else {
-                        word32 overRd;
+                word32 used = idx;
+                word32 left = wc_PKCS7_StreamLeft(pkcs7);
 
-                        /* cap on avail bytes to read */
-                        overRd = pkcs7->stream->totalRd - pkcs7->stream->maxLen;
-                        avail = (avail > overRd) ? avail - overRd : 0;
-                    }
-                }
-                else {
-                    word32 used;
-
-                    used = pkcs7->stream->totalRd + (idx - stateIdx);
-                    avail = (used < pkcs7->stream->maxLen) ?
-                            pkcs7->stream->maxLen - used : 0;
-                }
-
+                /* bytes taken straight from in are not in totalRd yet */
+                if (pkcs7->stream->length == 0)
+                    used -= stateIdx;
+                avail = (left > used) ? left - used : 0;
+                msgEndIdx = idx + avail;
                 if ((word32)length > avail) {
                     ret = ASN_PARSE_E;
                 }
@@ -9368,6 +9540,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             if (ret != 0)
                 break;
         #ifndef NO_PKCS7_STREAM
+            avail = (msgEndIdx > idx) ? msgEndIdx - idx : 0;
             if (!pkcs7->stream->flagOne) {
                 stateIdx = idx; /* didn't read any from internal buffer */
             }
@@ -9376,19 +9549,6 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             }
             wc_PKCS7_StreamStoreVar(pkcs7, pkiMsg2Sz, 0, length);
 
-            if (hashedFooter) {
-                if (length > 0) {
-                    pkcs7->stream->expected = (word32)length;
-                }
-                else {
-                    pkcs7->stream->expected = 0;
-                }
-            }
-            else {
-                /* last state expect the rest of the buffer */
-                pkcs7->stream->expected = (pkcs7->stream->maxLen -
-                    pkcs7->stream->totalRd) + pkcs7->stream->length;
-            }
             /* In case of indefinite length used in the bundle, terminating
              * zero's should exist at the end of the bundle.
              */
@@ -9398,6 +9558,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             }
             else  {
                 pkcs7->stream->expected = (word32)length;
+            }
+            /* a message that ends short of its definite length is incomplete */
+            if (!hasFooter && pkcs7->stream->expected < avail) {
+                pkcs7->stream->expected = avail;
             }
 
             wc_PKCS7_ChangeState(pkcs7, WC_PKCS7_VERIFY_STAGE7);
