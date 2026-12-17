@@ -515,14 +515,16 @@ static void wb_verify_corrupt(void)
     }
 
     if (ret == 0) {
-        /* Baseline: real signature verifies (XMEMCMP == 0, false side). */
+        /* Baseline: real signature verifies (XMEMCMP == 0, false side).
+         * sig[] is larger than the signature; pass its real length, which
+         * wc_hss_verify() requires exactly. */
         if (wb_state_init(&state, &params) != 0) {
             WB_NOTE("wb_state_init failed for verify_corrupt verify baseline");
             wb_fail = 1;
         }
         else {
             ret = wc_hss_verify(&state, pub, msg, (word32)sizeof(msg), sig,
-                (word32)sizeof(sig));
+                params.sig_len);
             if (ret != 0) {
                 WB_NOTE("wc_hss_verify baseline failed to verify good sig");
                 wb_fail = 1;
@@ -543,7 +545,7 @@ static void wb_verify_corrupt(void)
         }
         else {
             ret = wc_hss_verify(&state, pub, msg, (word32)sizeof(msg), sig,
-                (word32)sizeof(sig));
+                params.sig_len);
             if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E)) {
                 WB_NOTE("wc_hss_verify did not reject corrupted signature");
                 wb_fail = 1;

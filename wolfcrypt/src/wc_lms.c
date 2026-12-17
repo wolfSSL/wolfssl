@@ -639,6 +639,39 @@ static const wc_LmsParamsMap wc_lms_map[] = {
 /* Number of parameter sets supported. */
 #define WC_LMS_MAP_LEN      ((int)(sizeof(wc_lms_map) / sizeof(*wc_lms_map)))
 
+#ifndef WOLF_CRYPTO_CB_ONLY_LMS
+/* Find the parameters of a single LMS tree from its RFC 8554 typecodes.
+ *
+ * Each level of an HSS signature may use a different LMS and LM-OTS
+ * parameter set (RFC 8554, Section 6). The tree height, Winternitz width, p,
+ * ls and hash length depend only on the two typecodes, so any map entry with
+ * matching typecodes describes the tree, whatever its number of levels.
+ *
+ * @param [in] lmsType    LMS typecode as read from a public key.
+ * @param [in] lmOtsType  LM-OTS typecode as read from a public key.
+ * @return  Parameters of the tree on success.
+ * @return  NULL when the typecodes are unknown or not compiled in.
+ */
+const LmsParams* wc_lms_params_from_types(word32 lmsType, word32 lmOtsType)
+{
+    const LmsParams* params = NULL;
+    int i;
+
+    for (i = 0; i < WC_LMS_MAP_LEN; i++) {
+        /* Wire typecodes hold no internal hash family flags. */
+        if (((word32)(wc_lms_map[i].params.lmsType & LMS_H_W_MASK) ==
+                lmsType) &&
+            ((word32)(wc_lms_map[i].params.lmOtsType & LMS_H_W_MASK) ==
+                lmOtsType)) {
+            params = &wc_lms_map[i].params;
+            break;
+        }
+    }
+
+    return params;
+}
+#endif /* !WOLF_CRYPTO_CB_ONLY_LMS */
+
 /* Initialize LMS key.
  *
  * Call this before setting the params of an LMS key.
@@ -2084,7 +2117,8 @@ int wc_LmsKey_GetSigLen(const LmsKey* key, word32* len)
  * @return  BAD_FUNC_ARG when msgSz is negative.
  * @return  SIG_VERIFY_E when signature did not verify message.
  * @return  BAD_STATE_E when wrong state for operation.
- * @return  BUFFER_E when sigSz is invalid for parameters.
+ * @return  BUFFER_E when sigSz does not match the length given by the
+ *          typecodes of each level.
  */
 int wc_LmsKey_Verify(LmsKey* key, const byte* sig, word32 sigSz,
     const byte* msg, int msgSz)
@@ -2115,10 +2149,11 @@ int wc_LmsKey_Verify(LmsKey* key, const byte* sig, word32 sigSz,
         WOLFSSL_MSG("error: LMS key not ready for verification");
         ret = BAD_STATE_E;
     }
-    /* Check signature length. */
-    if ((ret == 0) && (sigSz != key->params->sig_len)) {
-        ret = BUFFER_E;
-    }
+    /* The signature length is not checked against key->params->sig_len:
+     * levels below the root may use other parameter sets (RFC 8554,
+     * Section 6), so the length depends on the typecodes in the signature.
+     * wc_hss_verify() checks that the per-level objects consume exactly
+     * sigSz bytes. */
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND

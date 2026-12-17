@@ -860,8 +860,10 @@ static void wb_verify_checks(void)
         wb_fail = 1;
     }
 
-    /* 1904: sigSz mismatch, key forced to VERIFYONLY with real params --
-     * also flips 1896-1897's "state!=VERIFYONLY" operand false. */
+    /* Key forced to VERIFYONLY with real params -- flips 1896-1897's
+     * "state!=VERIFYONLY" operand false. The signature length is no longer
+     * checked against params->sig_len here (levels may use other parameter
+     * sets); wc_hss_verify() checks it, so a wrong sigSz must just fail. */
     XMEMSET(&key2, 0, sizeof(key2));
     wc_LmsKey_Init(&key2, NULL, INVALID_DEVID);
     wc_LmsKey_SetParameters(&key2, 1, 5, 8);
@@ -869,8 +871,8 @@ static void wb_verify_checks(void)
 
     wrongSigSz = key2.params->sig_len + 1U;
     ret = wc_LmsKey_Verify(&key2, sig, wrongSigSz, msg, (int)sizeof(msg));
-    if (ret != WC_NO_ERR_TRACE(BUFFER_E)) {
-        WB_NOTE("Verify(wrong sigSz) did not report BUFFER_E");
+    if (ret == 0) {
+        WB_NOTE("Verify(wrong sigSz) unexpectedly succeeded");
         wb_fail = 1;
     }
 
