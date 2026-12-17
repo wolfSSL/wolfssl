@@ -62,6 +62,7 @@ int test_tls_msgtype_sni_parse_cacheonly(void);
 int test_tls_msgtype_sni_parse_match(void);
 int test_tls_msgtype_sni_parse_ech_public(void);
 int test_tls_msgtype_psk_ch_id_gates(void);
+int test_tls_msgtype_psk_ch_repeated_ids(void);
 int test_tls_msgtype_psk_ch_binder_gates(void);
 int test_tls_msgtype_psk_sh_index(void);
 int test_tls_msgtype_psk_sh_resumption(void);
@@ -112,6 +113,7 @@ int test_tls_msgtype_psk_write_chosen(void);
         TEST_DECL_GROUP("tls", test_tls_msgtype_sni_parse_match),          \
         TEST_DECL_GROUP("tls", test_tls_msgtype_sni_parse_ech_public),     \
         TEST_DECL_GROUP("tls", test_tls_msgtype_psk_ch_id_gates),          \
+        TEST_DECL_GROUP("tls", test_tls_msgtype_psk_ch_repeated_ids),      \
         TEST_DECL_GROUP("tls", test_tls_msgtype_psk_ch_binder_gates),      \
         TEST_DECL_GROUP("tls", test_tls_msgtype_psk_sh_index),             \
         TEST_DECL_GROUP("tls", test_tls_msgtype_psk_sh_resumption),        \

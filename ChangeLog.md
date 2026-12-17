@@ -239,6 +239,32 @@
   had not been built yet: `wolfSSL_new()` left them empty and the handshake
   failed. by @SparkiDev (PR 12259)
 
+* Fixed three TLS 1.3 PSK conformance issues. A client using
+  `wolfSSL_set_psk_use_session_callback()` now rejects a server cipher suite
+  whose hash differs from the PSK's. A missing mandatory extension
+  (`EXT_MISSING`) now sends a fatal alert instead of closing silently. A server
+  now rejects a ClientHello carrying an empty PSK identity.
+
+* Fixed a TLS 1.3 server merging repeated identities in a ClientHello's
+  `pre_shared_key` extension, which rejected a correct list of binders and could
+  report the wrong selected identity.
+
+* When the peer's certificate matches one loaded with
+  `wolfSSL_CTX_trust_peer_cert()`, the other entries in its Certificate message
+  must now be X.509 certificates, unless the verify mode is
+  `WOLFSSL_VERIFY_NONE`. They are still not verified.
+
+* Fixed TLS 1.3 post-handshake authentication after the first request. Each
+  exchange now covers only the main handshake and its own messages, as RFC 8446
+  Section 4.4.1 requires, instead of every exchange before it, and several
+  requests can be outstanding at once. A second request now works with other TLS
+  implementations, but no longer with a wolfSSL peer that lacks this fix.
+  `wolfSSL_request_certificate()` now enforces its documented limit of 256
+  requests on a connection. Tickets sent after an exchange can be resumed again.
+  The read side of a write dup fails with `POST_HAND_AUTH_ERROR` when more than
+  `WOLFSSL_WRITE_DUP_PHA_MAX` (16) requests wait for the write side, which takes
+  no more of them while it is still answering earlier ones.
+
 ## Fixes
 
 * ML-KEM and ML-DSA now keep the key's device id on their internal SHAKE hashing, so a registered crypto callback sees the SHAKE-256 Update and Final calls. by @Frauschi (PR 11544)

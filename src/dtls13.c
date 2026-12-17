@@ -3259,6 +3259,13 @@ int ExportDtls13State(WOLFSSL* ssl, byte* exp, word32 len)
         WOLFSSL_MSG("Can not export with a post-handshake auth in progress");
         return BAD_STATE_E;
     }
+#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+    /* nor with a further request still to be answered */
+    if (ssl->certReqCtx != NULL) {
+        WOLFSSL_MSG("Can not export with a post-handshake auth in progress");
+        return BAD_STATE_E;
+    }
+#endif
 
     sendEpoch = Dtls13GetEpoch(ssl, ssl->dtls13Epoch);
     recvEpoch = Dtls13GetEpoch(ssl, ssl->dtls13PeerEpoch);

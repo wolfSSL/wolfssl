@@ -138,16 +138,16 @@ int test_tls_msgtype_arg_guard(void)
 /* ---- duplicate Pre-Shared Key extension in one ClientHello ----------- */
 /* if (msgType == client_hello && pskDone) return PSK_KEY_ERROR; */
 #if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
-/* A minimal, structurally valid ClientHello pre_shared_key body: one
- * zero-length identity (6 bytes: 2-byte identities-length of a single
- * 6-byte entry, 2-byte identity length of 0, 4-byte age of 0) and one
- * binder sized at the SHA-256 digest length (33 bytes: 1-byte binder length
- * of 32, 32 zero binder bytes). See TLSX_PreSharedKey_Parse_ClientHello() /
- * MIN_PSK_ID_LEN / MIN_PSK_BINDERS_LEN. */
+/* A minimal, structurally valid ClientHello pre_shared_key body: one 1-byte
+ * identity (a single 7-byte entry: 2-byte identity length, 1-byte identity,
+ * 4-byte age of 0) and one binder sized at the SHA-256 digest length (33 bytes:
+ * 1-byte binder length of 32, 32 zero binder bytes). See
+ * TLSX_PreSharedKey_Parse_ClientHello() / MIN_PSK_ID_LEN /
+ * MIN_PSK_BINDERS_LEN. */
 TEST_TLS_MSGTYPE_UNUSED
 static const byte psk_ch_body[] = {
-    0x00, 0x06,                                     /* identities len */
-    0x00, 0x00,                                     /* identity len = 0 */
+    0x00, 0x07,                                     /* identities len */
+    0x00, 0x01, 0xAA,                               /* identity (1 byte) */
     0x00, 0x00, 0x00, 0x00,                          /* ticket age = 0 */
     0x00, 0x21,                                     /* binders len = 33 */
     0x20,                                           /* binder len = 32 */
@@ -1687,7 +1687,8 @@ int test_tls_msgtype_sni_parse_ech_public(void)
 /* ---- TLSX_PreSharedKey_Parse_ClientHello(): identity list --------------- */
 /* if (len < MIN_PSK_ID_LEN || length - idx < len) return BUFFER_E;
  * ...
- * if (len < OPAQUE16_LEN + identityLen + OPAQUE32_LEN ||
+ * if (identityLen == 0 ||
+ *         len < OPAQUE16_LEN + identityLen + OPAQUE32_LEN ||
  *         identityLen > MAX_PSK_ID_WIRE_LEN) return BUFFER_E; */
 int test_tls_msgtype_psk_ch_id_gates(void)
 {
@@ -1738,7 +1739,24 @@ int test_tls_msgtype_psk_ch_id_gates(void)
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 
-    /* Per-identity op0 true: identities length (6) is consistent with the
+    /* Per-identity op0 true: a zero-length identity, with lengths and a
+     * binder that are otherwise valid. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    XMEMSET(&suites, 0, sizeof(suites));
+    XMEMSET(body, 0, 43);
+    body[1] = 0x06;  /* identities len: one entry with an empty identity */
+    body[9] = 0x21;  /* binders len */
+    body[10] = 0x20; /* binder len */
+    len = build_ext_with_body(buf, TLSX_PRE_SHARED_KEY, body, 43);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
+                &suites), WC_NO_ERR_TRACE(BUFFER_E));
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Per-identity op1 true: identities length (6) is consistent with the
      * outer check, but the single identity inside it claims a 10-byte
      * identity plus age though only 4 bytes remain for them. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
@@ -1756,7 +1774,7 @@ int test_tls_msgtype_psk_ch_id_gates(void)
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 
-    /* Per-identity op0 false, op1 true: identityLen is one more than
+    /* Per-identity op0 and op1 false, op2 true: identityLen is one more than
      * MAX_PSK_ID_WIRE_LEN, with enough buffer supplied to hold it in full. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
@@ -1788,11 +1806,10 @@ int test_tls_msgtype_psk_ch_id_gates(void)
 #if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
 /* A two-identity ClientHello pre_shared_key body: two distinct identities
- * (so TLSX_PreSharedKey_Use() creates two list entries instead of
- * deduplicating on identical content) and two SHA-256-sized binders. */
+ * and two SHA-256-sized binders. */
 static const byte psk_ch_body_two[] = {
-    0x00, 0x0D,                                     /* identities len */
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,              /* identity #1 (empty) */
+    0x00, 0x0E,                                     /* identities len */
+    0x00, 0x01, 0xAA, 0x00, 0x00, 0x00, 0x00,        /* identity #1 (1 byte) */
     0x00, 0x01, 0xBB, 0x00, 0x00, 0x00, 0x00,        /* identity #2 (1 byte) */
     0x00, 0x42,                                     /* binders len = 66 */
     0x20,
@@ -1990,6 +2007,79 @@ int test_tls_msgtype_psk_sh_resumption(void)
     return EXPECT_RESULT();
 }
 
+/* ---- TLSX_PreSharedKey_Parse_ClientHello(): repeated identities --------- */
+/* Binders and the selected identity go by position in the list the client
+ * sent, so a repeated identity keeps its own entry. */
+int test_tls_msgtype_psk_ch_repeated_ids(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    defined(HAVE_TLS_EXTENSIONS)
+    static const byte ids[] = { 0xAA, 0xAA, 0xBB };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    TLSX* extension = NULL;
+    PreSharedKey* psk = NULL;
+    byte buf[160];
+    byte body[160];
+    Suites suites;
+    word16 len, idx;
+    int binders, i;
+
+    for (binders = 2; binders <= 3; binders++) {
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        XMEMSET(&suites, 0, sizeof(suites));
+        XMEMSET(body, 0, sizeof(body));
+
+        idx = 0;
+        body[idx + 1] = (byte)(sizeof(ids) * 7);
+        idx += OPAQUE16_LEN;
+        for (i = 0; i < (int)sizeof(ids); i++) {
+            body[idx + 1] = 1; /* identity length */
+            body[idx + 2] = ids[i];
+            idx += 7;
+        }
+        body[idx + 1] = (byte)(binders * 33);
+        idx += OPAQUE16_LEN;
+        for (i = 0; i < binders; i++) {
+            body[idx] = 32;
+            body[idx + 1] = (byte)(i + 1); /* tells the binders apart */
+            idx += 33;
+        }
+
+        len = build_ext_with_body(buf, TLSX_PRE_SHARED_KEY, body, idx);
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
+            &suites), binders == 3 ? 0 : WC_NO_ERR_TRACE(BUFFER_E));
+        if (binders == 3 && EXPECT_SUCCESS()) {
+            for (extension = ssl->extensions; extension != NULL &&
+                    extension->type != TLSX_PRE_SHARED_KEY;
+                    extension = extension->next) {
+            }
+            ExpectNotNull(extension);
+            if (extension != NULL)
+                psk = (PreSharedKey*)extension->data;
+            for (i = 0; i < (int)sizeof(ids); i++) {
+                ExpectNotNull(psk);
+                if (psk != NULL) {
+                    ExpectIntEQ(psk->identity[0], ids[i]);
+                    ExpectIntEQ(psk->binder[0], i + 1);
+                    psk = psk->next;
+                }
+            }
+            ExpectNull(psk);
+        }
+
+        wolfSSL_free(ssl);
+        ssl = NULL;
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* ---- TLSX_PreSharedKey_Parse_ClientHello(): binder list ----------------- */
 /* if (len < MIN_PSK_BINDERS_LEN || length - idx < len) return BUFFER_E;
  * while (list != NULL && len > 0) {
@@ -2016,7 +2106,8 @@ int test_tls_msgtype_psk_ch_binder_gates(void)
     {
         Suites suites;
         static const byte shortBinders[] = {
-            0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* 1 identity */
+            0x00, 0x07, 0x00, 0x01, 0xAA,                   /* 1 identity */
+            0x00, 0x00, 0x00, 0x00,                         /* age = 0 */
             0x00, 0x0A,                                     /* binders len = 10 */
             0,0,0,0,0,0,0,0,0,0                              /* 10 filler bytes */
         };
@@ -2038,7 +2129,8 @@ int test_tls_msgtype_psk_ch_binder_gates(void)
     {
         Suites suites;
         static const byte truncatedBinders[] = {
-            0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* 1 identity */
+            0x00, 0x07, 0x00, 0x01, 0xAA,                   /* 1 identity */
+            0x00, 0x00, 0x00, 0x00,                         /* age = 0 */
             0x00, 0x21,                                     /* binders len = 33 */
             0,0,0,0,0                                        /* only 5 remain */
         };
@@ -2063,8 +2155,9 @@ int test_tls_msgtype_psk_ch_binder_gates(void)
         Suites suites;
 
         idx = 0;
-        body[idx++] = 0x00; body[idx++] = 0x06; /* identities len */
-        body[idx++] = 0x00; body[idx++] = 0x00; /* identityLen = 0 */
+        body[idx++] = 0x00; body[idx++] = 0x07; /* identities len */
+        body[idx++] = 0x00; body[idx++] = 0x01; /* identityLen = 1 */
+        body[idx++] = 0xAA;
         body[idx++] = 0; body[idx++] = 0; body[idx++] = 0; body[idx++] = 0;
         body[idx++] = 0x00; body[idx++] = 0x22; /* binders len = 34 */
         body[idx++] = 10;                       /* binderLen = 10 (< 32) */
@@ -2090,8 +2183,9 @@ int test_tls_msgtype_psk_ch_binder_gates(void)
         Suites suites;
 
         idx = 0;
-        body[idx++] = 0x00; body[idx++] = 0x06; /* identities len */
-        body[idx++] = 0x00; body[idx++] = 0x00; /* identityLen = 0 */
+        body[idx++] = 0x00; body[idx++] = 0x07; /* identities len */
+        body[idx++] = 0x00; body[idx++] = 0x01; /* identityLen = 1 */
+        body[idx++] = 0xAA;
         body[idx++] = 0; body[idx++] = 0; body[idx++] = 0; body[idx++] = 0;
         body[idx++] = 0x00; body[idx++] = 0x22; /* binders len = 34 */
         body[idx++] = 100;                      /* binderLen = 100 (> 64) */
@@ -2115,8 +2209,8 @@ int test_tls_msgtype_psk_ch_binder_gates(void)
     {
         Suites suites;
         static const byte twoIdOneBinder[] = {
-            0x00, 0x0D,                            /* identities len = 13 */
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,     /* identity #1, age = 0 */
+            0x00, 0x0E,                            /* identities len = 14 */
+            0x00, 0x01, 0xAA, 0x00, 0x00, 0x00, 0x00, /* identity #1 (1 byte), age = 0 */
             0x00, 0x01, 0xBB, 0x00, 0x00, 0x00, 0x00, /* identity #2 (1 byte), age = 0 */
             0x00, 0x21,                            /* binders len = 33 */
             0x20,
@@ -2141,7 +2235,8 @@ int test_tls_msgtype_psk_ch_binder_gates(void)
     {
         Suites suites;
         static const byte oneIdTwoBinders[] = {
-            0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* 1 identity */
+            0x00, 0x07, 0x00, 0x01, 0xAA,                   /* 1 identity */
+            0x00, 0x00, 0x00, 0x00,                         /* age = 0 */
             0x00, 0x42,                            /* binders len = 66 */
             0x20,
             0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,

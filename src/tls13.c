@@ -4727,6 +4727,7 @@ static int SetupPskKey(WOLFSSL* ssl, PreSharedKey* psk, int clientHello)
             const unsigned char* id = NULL;
             size_t idlen = 0;
             const WOLFSSL_EVP_MD* handshake_md = NULL;
+            byte sessCS[2];
 
             if (ssl->msgsReceived.got_hello_retry_request >= 1) {
                 handshake_md = ssl_handshake_md(ssl->specs.mac_algorithm);
@@ -4746,10 +4747,19 @@ static int SetupPskKey(WOLFSSL* ssl, PreSharedKey* psk, int clientHello)
                     return PSK_KEY_ERROR;
                 }
 
+                sessCS[0] = psksession->cipherSuite0;
+                sessCS[1] = psksession->cipherSuite;
+                /* Ensure PSK and negotiated cipher suites have same hash. */
+                if (!clientHello && SuiteMac(sessCS) != SuiteMac(suite)) {
+                    wolfSSL_FreeSession(ssl->ctx, psksession);
+                    WOLFSSL_ERROR_VERBOSE(PSK_KEY_ERROR);
+                    return PSK_KEY_ERROR;
+                }
+
                 ssl->arrays->psk_keySz = (word32)idlen;
                 XMEMCPY(ssl->arrays->psk_key, id, idlen);
-                suite[0] = psksession->cipherSuite0;
-                suite[1] = psksession->cipherSuite;
+                suite[0] = sessCS[0];
+                suite[1] = sessCS[1];
                 /* Not needed anymore. */
                 wolfSSL_FreeSession(ssl->ctx, psksession);
                 /* Leave pointer not NULL to indicate success with callback. */
@@ -6943,6 +6953,7 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
         if (certReqCtx == NULL)
             return MEMORY_E;
         certReqCtx->next = ssl->certReqCtx;
+        certReqCtx->hsHashes = NULL;
         certReqCtx->len = reqCtxLen;
         XMEMCPY(&certReqCtx->ctx, reqCtxData, reqCtxLen);
         ssl->certReqCtx = certReqCtx;
@@ -11372,10 +11383,13 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     }
 
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->certReqCtx != NULL) {
+    /* A blocked send comes back here to finish, so keep the context until the
+     * message is complete or the next request's would be dropped too. */
+    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->certReqCtx != NULL &&
+            ssl->fragOffset == 0) {
         CertReqCtx* ctx = ssl->certReqCtx;
         ssl->certReqCtx = ssl->certReqCtx->next;
-        XFREE(ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        wolfssl_local_FreeCertReqCtx(ctx, ssl->heap);
     }
 #endif
 
@@ -15637,6 +15651,47 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
     #endif /* HAVE_SESSION_TICKET */
 #endif /* NO_WOLFSSL_SERVER */
 
+#if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_CERTS)
+/* Copy the transcript of the main handshake, the base of every post-handshake
+ * authentication (RFC 8446 Section 4.4.1). The first call keeps it aside.
+ *
+ * ssl     The SSL/TLS object.
+ * hashes  The copy. An object already there is replaced.
+ * returns 0 on success, otherwise failure.
+ */
+static int CopyMainHandshakeHashes(WOLFSSL* ssl, HS_Hashes** hashes)
+{
+    int ret = 0;
+
+    if (ssl->hsHashesPha == NULL) {
+        ret = InitHandshakeHashesAndCopy(ssl, ssl->hsHashes,
+            &ssl->hsHashesPha);
+        if (ret != 0) {
+            /* Never start a later exchange from a partial copy. */
+            Free_HS_Hashes(ssl->hsHashesPha, ssl->heap);
+            ssl->hsHashesPha = NULL;
+        }
+    }
+    if (ret == 0)
+        ret = InitHandshakeHashesAndCopy(ssl, ssl->hsHashesPha, hashes);
+
+    return ret;
+}
+
+/* Require the peer to authenticate again; these are only ever set to 1.
+ *
+ * ssl  The SSL/TLS object.
+ */
+static void ResetPeerCertState(WOLFSSL* ssl)
+{
+    ssl->msgsReceived.got_certificate = 0;
+    ssl->msgsReceived.got_certificate_verify = 0;
+    ssl->msgsReceived.got_finished = 0;
+    ssl->options.havePeerCert = 0;
+    ssl->options.havePeerVerify = 0;
+}
+#endif /* WOLFSSL_POST_HANDSHAKE_AUTH && !NO_CERTS */
+
 /* Make sure no duplicates, no fast forward, or other problems
  *
  * ssl   The SSL/TLS object.
@@ -15874,6 +15929,13 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
             }
         #endif
     #endif
+        #if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_CERTS)
+            /* The last exchange is complete and another request is waiting:
+             * this starts its response, which must prove possession again. */
+            if (ssl->certReqCtx != NULL && ssl->msgsReceived.got_finished) {
+                ResetPeerCertState(ssl);
+            }
+        #endif
             /* Check previously seen. */
             if (ssl->msgsReceived.got_certificate) {
                 WOLFSSL_MSG("Duplicate Certificate received");
@@ -16475,6 +16537,12 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
     #if defined(HAVE_SESSION_TICKET)
         if (ssl->options.side == WOLFSSL_SERVER_END && type == finished) {
             if (ssl->kdfMsgStep == TLS13_MSG_KDF_NONE) {
+            #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+                /* RFC 8446 Section 7.1: the resumption secret covers only the
+                 * main handshake. */
+                if (ssl->hsHashesPha != NULL)
+                    return ret;
+            #endif
                 ssl->kdfMsgStep = TLS13_MSG_KDF_SFIN_ENTERED;
                 ssl->kdfMsgType = type;
             }
@@ -16800,25 +16868,13 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         ssl->error = 0;
     }
 #endif
-#if defined(HAVE_WRITE_DUP) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
-    /* Read side: a fresh PHA CertificateRequest. Resume from the transcript
-     * the write side published after the previous PHA response, so this CR is
-     * hashed onto the same base the server has. */
+#if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_CERTS)
+    /* Only a client gets here with a CertificateRequest. */
     if (ret == 0 && type == certificate_request &&
-            ssl->options.side == WOLFSSL_CLIENT_END &&
-            ssl->dupSide == READ_DUP_SIDE &&
-            ssl->options.handShakeState == HANDSHAKE_DONE &&
-            ssl->dupWrite != NULL) {
-        if (wc_LockMutex(&ssl->dupWrite->dupMutex) != 0)
-            return BAD_MUTEX_E;
-        if (ssl->dupWrite->postHandshakeSyncedHashState != NULL) {
-            FreeHandshakeHashes(ssl);
-            ssl->hsHashes = ssl->dupWrite->postHandshakeSyncedHashState;
-            ssl->dupWrite->postHandshakeSyncedHashState = NULL;
-        }
-        wc_UnLockMutex(&ssl->dupWrite->dupMutex);
+            ssl->options.handShakeState == HANDSHAKE_DONE) {
+        ret = CopyMainHandshakeHashes(ssl, &ssl->hsHashes);
     }
-#endif /* HAVE_WRITE_DUP && WOLFSSL_POST_HANDSHAKE_AUTH */
+#endif
     if (ret == 0 && type != client_hello && type != session_ticket &&
                                                            type != key_update
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CID)
@@ -16870,34 +16926,48 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 /* Read side cannot write; delegate the cert response to the
                  * write side by saving auth state in the shared WriteDup. */
                 if (ssl->dupSide == READ_DUP_SIDE) {
+                    CertReqCtx* queued;
+                    int queuedCnt = 0;
+
                     if (ssl->dupWrite == NULL)
                         return BAD_STATE_E;
                     if (wc_LockMutex(&ssl->dupWrite->dupMutex) != 0)
                         return BAD_MUTEX_E;
-                    /* Copy the current transcript so the write side can
-                     * compute the correct Finished MAC. */
-                    ret = InitHandshakeHashesAndCopy(ssl, ssl->hsHashes,
-                                      &ssl->dupWrite->postHandshakeHashState);
+                    for (queued = ssl->dupWrite->postHandshakeCertReqCtx;
+                            queued != NULL; queued = queued->next) {
+                        queuedCnt++;
+                    }
+                    if (queuedCnt >= WOLFSSL_WRITE_DUP_PHA_MAX) {
+                        WOLFSSL_MSG("Too many CertificateRequests waiting for "
+                                    "the write side");
+                        WOLFSSL_ERROR_VERBOSE(POST_HAND_AUTH_ERROR);
+                        ret = POST_HAND_AUTH_ERROR;
+                    }
+                    else {
+                        /* Copy the current transcript so the write side can
+                         * compute the correct Finished MAC. */
+                        ret = InitHandshakeHashesAndCopy(ssl, ssl->hsHashes,
+                                      &ssl->certReqCtx->hsHashes);
+                    }
                     if (ret == 0) {
                         /* Copy the cert request context. */
                         CertReqCtx** tail = &ssl->certReqCtx;
+
+                        /* The request just parsed decides how its response is
+                         * signed and whether the chain may be SHA-1 signed. */
+                        ssl->certReqCtx->sendVerify =
+                            (byte)ssl->options.sendVerify;
+                        ssl->certReqCtx->sigAlgo = ssl->options.sigAlgo;
+                        ssl->certReqCtx->hashAlgo = ssl->options.hashAlgo;
+                    #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
+                        ssl->certReqCtx->sha1CertSigs =
+                            (byte)ssl->options.peerSha1CertSigs;
+                    #endif
                         while (*tail != NULL)
                             tail = &(*tail)->next;
                         *tail = ssl->dupWrite->postHandshakeCertReqCtx;
                         ssl->dupWrite->postHandshakeCertReqCtx = ssl->certReqCtx;
                         ssl->certReqCtx = NULL;
-                        ssl->dupWrite->postHandshakeSendVerify =
-                            ssl->options.sendVerify;
-                        ssl->dupWrite->postHandshakeSigAlgo =
-                            ssl->options.sigAlgo;
-                        ssl->dupWrite->postHandshakeHashAlgo =
-                            ssl->options.hashAlgo;
-                    #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-                        /* The request just parsed decides whether the chain
-                         * about to be sent may be SHA-1 signed. */
-                        ssl->dupWrite->postHandshakeSha1CertSigs =
-                            (byte)ssl->options.peerSha1CertSigs;
-                    #endif
                         ssl->dupWrite->postHandshakeAuthPending = 1;
                     }
                     wc_UnLockMutex(&ssl->dupWrite->dupMutex);
@@ -17105,32 +17175,6 @@ int DoTls13HandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 }
 
 #ifndef NO_WOLFSSL_CLIENT
-
-#if defined(HAVE_WRITE_DUP) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
-static int Tls13WriteDupPublishPhaHashes(WOLFSSL* ssl)
-{
-    int ret = 0;
-
-    if ((ssl->hsHashes != NULL) && (ssl->dupWrite != NULL)) {
-        if (wc_LockMutex(&ssl->dupWrite->dupMutex) != 0) {
-            ret = BAD_MUTEX_E;
-        }
-        else {
-            ret = InitHandshakeHashesAndCopy(ssl, ssl->hsHashes,
-                &ssl->dupWrite->postHandshakeSyncedHashState);
-            if (ret != 0) {
-                /* Drop a partial copy so the read side never hashes onto it */
-                Free_HS_Hashes(ssl->dupWrite->postHandshakeSyncedHashState,
-                    ssl->heap);
-                ssl->dupWrite->postHandshakeSyncedHashState = NULL;
-            }
-            wc_UnLockMutex(&ssl->dupWrite->dupMutex);
-        }
-    }
-
-    return ret;
-}
-#endif /* HAVE_WRITE_DUP && WOLFSSL_POST_HANDSHAKE_AUTH */
 
 /* The client connecting to the server.
  * The protocol version is expecting to be TLS v1.3.
@@ -17593,17 +17637,6 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
         #if defined(WOLFSSL_ASYNC_IO) && !defined(WOLFSSL_ASYNC_CRYPT)
             /* Free the remaining async context if not using it for crypto */
             FreeAsyncCtx(ssl, 1);
-        #endif
-
-        #if defined(HAVE_WRITE_DUP) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
-            if (ssl->postHandshakeAuthPublish) {
-                ssl->postHandshakeAuthPublish = 0;
-                ssl->error = Tls13WriteDupPublishPhaHashes(ssl);
-                if (ssl->error != 0) {
-                    WOLFSSL_ERROR(ssl->error);
-                    return WOLFSSL_FATAL_ERROR;
-                }
-            }
         #endif
 
             ssl->error = 0; /* clear the error */
@@ -18124,6 +18157,7 @@ int wolfSSL_request_certificate(WOLFSSL* ssl)
     int         ret;
 #ifndef NO_WOLFSSL_SERVER
     CertReqCtx* certReqCtx;
+    HS_Hashes*  hsHashes;
 #endif
 
     if (ssl == NULL || !IsAtLeastTLSv1_3(ssl->version))
@@ -18139,33 +18173,34 @@ int wolfSSL_request_certificate(WOLFSSL* ssl)
         return NOT_READY_ERROR;
     if (!ssl->options.postHandshakeAuth)
         return POST_HAND_AUTH_ERROR;
-    if (ssl->certReqCtx != NULL) {
-        if (ssl->certReqCtx->len != 1)
-            return BAD_STATE_E;
-        /* We support sending up to 255 certificate requests */
-        if (ssl->certReqCtx->ctx == 255)
-            return BAD_STATE_E;
-    }
+    /* RFC 8446 Section 4.3.2: a context, one byte here, is never reused on the
+     * connection, or an earlier response could be replayed. */
+    if (ssl->certReqCtxCnt > WOLFSSL_MAX_8BIT)
+        return BAD_STATE_E;
 
     certReqCtx = (CertReqCtx*)XMALLOC(sizeof(CertReqCtx), ssl->heap,
                                                        DYNAMIC_TYPE_TMP_BUFFER);
     if (certReqCtx == NULL)
         return MEMORY_E;
     XMEMSET(certReqCtx, 0, sizeof(CertReqCtx));
+    ret = CopyMainHandshakeHashes(ssl, &certReqCtx->hsHashes);
+    if (ret != 0) {
+        wolfssl_local_FreeCertReqCtx(certReqCtx, ssl->heap);
+        return ret;
+    }
     certReqCtx->next = ssl->certReqCtx;
     certReqCtx->len = 1;
-    if (certReqCtx->next != NULL)
-        certReqCtx->ctx = certReqCtx->next->ctx + 1;
+    certReqCtx->ctx = (byte)ssl->certReqCtxCnt++;
     ssl->certReqCtx = certReqCtx;
 
-    ssl->msgsReceived.got_certificate = 0;
-    ssl->msgsReceived.got_certificate_verify = 0;
-    ssl->msgsReceived.got_finished = 0;
-    /* Each round must prove possession again; these are only ever set to 1. */
-    ssl->options.havePeerCert = 0;
-    ssl->options.havePeerVerify = 0;
+    ResetPeerCertState(ssl);
 
+    /* Hash the request onto its own transcript. */
+    hsHashes = ssl->hsHashes;
+    ssl->hsHashes = certReqCtx->hsHashes;
     ret = SendTls13CertificateRequest(ssl, &certReqCtx->ctx, certReqCtx->len);
+    certReqCtx->hsHashes = ssl->hsHashes;
+    ssl->hsHashes = hsHashes;
     /* Nothing follows a post-handshake request, so flush it even if grouped. */
     if (ret == 0 && ssl->options.groupMessages)
         ret = SendBuffered(ssl);

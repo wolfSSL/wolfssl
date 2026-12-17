@@ -17155,6 +17155,7 @@ int  wolfSSL_allow_post_handshake_auth(WOLFSSL* ssl);
     \return SIDE_ERROR if called with a client.
     \return NOT_READY_ERROR if called when the handshake is not finished.
     \return POST_HAND_AUTH_ERROR if posthandshake authentication is disallowed.
+    \return BAD_STATE_E if 256 requests were already sent on the connection.
     \return MEMORY_E if dynamic memory allocation fails.
     \return WOLFSSL_SUCCESS if successful.
 
