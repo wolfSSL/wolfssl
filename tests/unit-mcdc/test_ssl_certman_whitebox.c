@@ -264,13 +264,13 @@ static int wb_ca_by_key_hash(WOLFSSL_CERT_MANAGER* cm)
     XMEMCPY(direct.subjectKeyHash, hash, sizeof(hash));
     XMEMCPY(fallback.subjectKeyHash, hash, sizeof(hash));
 
-    if (GetCAByKeyHash(NULL, hash) != NULL ||
-            GetCAByKeyHash(cm, NULL) != NULL ||
-            GetCAByKeyHash(cm, hash) != NULL)
+    if (GetCAByKeyHash(NULL, hash, NULL) != NULL ||
+            GetCAByKeyHash(cm, NULL, NULL) != NULL ||
+            GetCAByKeyHash(cm, hash, NULL) != NULL)
         failed = 1;
 
     cm->caTable[HashSigner(hash)] = &direct;
-    if (GetCAByKeyHash(cm, hash) != &direct)
+    if (GetCAByKeyHash(cm, hash, NULL) != &direct)
         failed = 1;
 
     /* A signer can be found through its public-key hash when its subject
@@ -279,7 +279,24 @@ static int wb_ca_by_key_hash(WOLFSSL_CERT_MANAGER* cm)
     direct.subjectKeyHash[0] = 1;
     fallback.subjectKeyIdHash[0] = 2;
     direct.next = &fallback;
-    if (GetCAByKeyHash(cm, hash) != &fallback)
+    if (GetCAByKeyHash(cm, hash, NULL) != &fallback)
+        failed = 1;
+
+    /* CAs with distinct names may hold the same key: the one with the name
+     * asked for is preferred, else the first found. */
+    direct.subjectKeyHash[0] = 0;
+    direct.subjectNameHash[0] = 1;
+    fallback.subjectNameHash[0] = 2;
+    if (GetCAByKeyHash(cm, hash, fallback.subjectNameHash) != &fallback ||
+            GetCAByKeyHash(cm, hash, direct.subjectNameHash) != &direct ||
+            GetCAByKeyHash(cm, hash, hash) != &direct)
+        failed = 1;
+
+    /* A signer found by its subject key identifier that does not hold the
+     * key is not returned. */
+    direct.subjectKeyIdHash[0] = 0;
+    direct.subjectKeyHash[0] = 1;
+    if (GetCAByKeyHash(cm, hash, NULL) != &fallback)
         failed = 1;
 
     cm->caTable[HashSigner(hash)] = NULL;

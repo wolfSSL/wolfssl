@@ -161,7 +161,15 @@ int wc_SetUnknownExtCallback32Ex(DecodedCert* cert,
     signed by a trusted CA. Only the native signature of a dual-algorithm
     certificate is verified.
 
+    When the certificate has an Authority Key Identifier, the CA used is
+    the one whose Subject Key Identifier matches it and whose subject name
+    is the certificate's issuer name: several CAs may share a key
+    identifier. If none matches both, a CA is looked up by the issuer name
+    alone. Build with WOLFSSL_ALLOW_AKID_SKID_MATCH to also accept a CA that
+    matches the key identifier but not the name.
+
     \return 0 On successful signature verification.
+    \return ASN_NO_SIGNER_E If no CA to verify with is found.
     \return ASN_SIG_CONFIRM_E If signature verification fails.
     \return Other negative values on error.
 

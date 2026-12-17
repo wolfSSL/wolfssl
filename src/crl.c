@@ -516,14 +516,10 @@ static int VerifyCRLE(const WOLFSSL_CRL* crl, CRL_Entry* crle,
     int ret = 0;
 
 #ifndef NO_SKID
-    if (crle->extAuthKeyIdSet)
-        ca = GetCA(cm, crle->extAuthKeyId);
     /* The AKID only picks out a key. Without a matching name the CRL belongs
      * to another issuer and this CA cannot speak for it. */
-    if ((ca != NULL) && (XMEMCMP(crle->issuerHash, ca->subjectNameHash,
-            CRL_DIGEST_SIZE) != 0)) {
-        ca = NULL;
-    }
+    if (crle->extAuthKeyIdSet)
+        ca = GetCA(cm, crle->extAuthKeyId, crle->issuerHash);
     if (ca == NULL) {
         ca = GetCAByName(cm, crle->issuerHash);
         if ((ca != NULL) && crle->extAuthKeyIdSet) {
@@ -532,7 +528,7 @@ static int VerifyCRLE(const WOLFSSL_CRL* crl, CRL_Entry* crle,
         }
     }
 #else /* NO_SKID */
-    ca = GetCA(cm, crle->issuerHash);
+    ca = GetCA(cm, crle->issuerHash, NULL);
 #endif /* NO_SKID */
     if (ca == NULL && extraCa != NULL) {
         ca = findSignerByName(extraCa, crle->issuerHash);

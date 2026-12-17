@@ -5397,6 +5397,138 @@ int test_wolfSSL_alt_chain_forged_ca(void)
     return EXPECT_RESULT();
 }
 
+/* Issuers are found without the AKID: NO_SKID does not use it, and
+ * WOLFSSL_X509_TINY does not decode it unless WOLFSSL_X509_TINY_AKI is set. */
+#if defined(NO_SKID) || \
+    (defined(WOLFSSL_X509_TINY) && !defined(WOLFSSL_X509_TINY_AKI))
+    #define TEST_NO_AKID_LOOKUP
+#endif
+
+/* Server certificates whose issuer may be found by name, by AKID or by their
+ * own SKID, among trusted CAs that share a name or a key identifier. Each is
+ * checked with the two trusted CAs loaded in both orders.
+ *
+ * Under WOLFSSL_SMALL_CERT_VERIFY, wc_CheckCertSignature_ex() verifies the
+ * signature with the CA it finds, and ParseCertRelative() separately finds the
+ * CA whose constraints are applied. split-leaf makes the two lookups settle on
+ * different CAs: the CA recorded as issuer must be refused when it does not
+ * hold the key that verified the signature.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_shared_skid_sig_ca_mismatch(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_ECC) && \
+    !defined(NO_ECC256) && !defined(NO_SHA256) && !defined(NO_TLS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
+    /* The handshake may succeed or fail: the outcome depends on load order. */
+    #define TEST_SHARED_SKID_ANY 1
+    static const struct {
+        const char* ca[2];
+        const char* leaf;
+        int expected; /* 0 for success, else the error */
+    } cases[] = {
+        /* Issued by issuer-y. root-a only has to be skipped. */
+        { { "./certs/test/shared-skid/root-a-cert.pem",
+            "./certs/test/shared-skid/issuer-y-cert.pem" },
+          "./certs/test/shared-skid/good-leaf-cert.pem", 0 },
+        /* Names issuer-y as issuer, but signed with root-a's key and its AKID
+         * is root-a's SKID. Its own SKID is issuer-y's. No trusted CA both is
+         * named as its issuer and holds the key that signed it. */
+        { { "./certs/test/shared-skid/root-a-cert.pem",
+            "./certs/test/shared-skid/issuer-y-cert.pem" },
+          "./certs/test/shared-skid/mismatch-leaf-cert.pem",
+    #if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(TEST_NO_AKID_LOOKUP)
+          /* The AKID alone may pick the issuer, and root-a has the key. */
+          0
+    #else
+          WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)
+    #endif
+        },
+        /* Names issuer-y and is signed with its key, but its AKID is no CA's
+         * SKID: with an AKID, issuer-y found by name alone is not its
+         * issuer. */
+        { { "./certs/test/shared-skid/root-a-cert.pem",
+            "./certs/test/shared-skid/issuer-y-cert.pem" },
+          "./certs/test/shared-skid/akid-miss-leaf-cert.pem",
+    #ifdef TEST_NO_AKID_LOOKUP
+          /* The AKID is not used: issuer-y, found by name, did sign it. */
+          0
+    #else
+          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)
+    #endif
+        },
+        /* issuer-zx and issuer-zy have the same name and different keys.
+         * split-leaf is issued by issuer-zx, has no AKID, and has issuer-zy's
+         * SKID as its own. Found through that SKID, issuer-zy is taken as its
+         * issuer and does not verify its signature. Under
+         * WOLFSSL_SMALL_CERT_VERIFY, issuer-zx found by name first verifies
+         * it. */
+        { { "./certs/test/shared-skid/issuer-zx-cert.pem",
+            "./certs/test/shared-skid/issuer-zy-cert.pem" },
+          "./certs/test/shared-skid/split-leaf-cert.pem",
+    #ifdef TEST_NO_AKID_LOOKUP
+          /* The CA table is keyed by name, so the one loaded second is
+           * taken as a duplicate and not added: the one loaded first is. */
+          TEST_SHARED_SKID_ANY
+    #else
+          WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)
+    #endif
+        },
+    };
+    const char* keyFile = "./certs/test/shared-skid/mismatch-leaf-key.pem";
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    size_t i;
+    int order;
+    int ret;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        for (order = 0; order < 2 && EXPECT_SUCCESS(); order++) {
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, wolfSSLv23_client_method, wolfSSLv23_server_method),
+                0);
+            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+                cases[i].ca[order], NULL), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+                cases[i].ca[1 - order], NULL), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, cases[i].leaf,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, keyFile,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+            ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+            if (cases[i].expected == 0) {
+                ExpectIntEQ(ret, 0);
+            }
+            else if (cases[i].expected != TEST_SHARED_SKID_ANY) {
+                ExpectIntNE(ret, 0);
+                ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                    cases[i].expected);
+            }
+
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+            wolfSSL_CTX_free(ctx_s);
+            ctx_s = NULL;
+        }
+    }
+    #undef TEST_SHARED_SKID_ANY
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_SMALL_CERT_VERIFY) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
