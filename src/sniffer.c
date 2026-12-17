@@ -5477,6 +5477,8 @@ static int DecryptRecord(WOLFSSL* ssl, const byte* input, word32 sz,
 {
 #ifdef WOLFSSL_TLS13
     if (IsAtLeastTLSv1_3(ssl->version)) {
+        if (ssl->specs.cipher_type != aead)
+            return UNSUPPORTED_SUITE;
         if (sz <= ssl->specs.aead_mac_size)
             return BUFFER_ERROR;
         return DecryptTls13(ssl, output, input, sz, (byte*)rh,
@@ -5565,11 +5567,13 @@ static const byte* DecryptMessage(WOLFSSL* ssl, const byte* input, word32 sz,
 
 #ifdef WOLFSSL_TLS13
     if (IsAtLeastTLSv1_3(ssl->version)) {
-        word16 i = (word16)(sz - ssl->keys.padSz);
-        if (i == 0) {
+        word32 i;
+
+        if (ssl->keys.padSz >= sz) {
             *error = BUFFER_ERROR;
             return NULL;
         }
+        i = sz - ssl->keys.padSz;
         /* Remove padding from end of plain text. */
         for (--i; i > 0; i--) {
             if (output[i] != 0)
