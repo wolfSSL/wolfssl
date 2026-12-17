@@ -300,6 +300,11 @@ int wc_falcon_verify_msg(const byte* sig, word32 sigLen, const byte* msg,
     \return 0 on success.
     \return BAD_FUNC_ARG if a pointer is NULL, the level is unset, or inLen does
     not match the expected public-key size.
+    \return PUBLIC_KEY_E if a private key is set that it does not match. Only
+    builds with native Falcon signing compare the keys; verify-only and
+    crypto-callback-only builds accept any pair.
+    \return MEMORY_E or a decode error if the pair check cannot run. After a
+    pair check error the public key is not set.
 
     \param [in] in Encoded public key bytes.
     \param [in] inLen Length of in.
@@ -319,6 +324,10 @@ int wc_falcon_import_public(const byte* in, word32 inLen, falcon_key* key);
     \return 0 on success.
     \return BAD_FUNC_ARG if a pointer is NULL, the level is unset, or privSz is
     wrong.
+    \return PUBLIC_KEY_E, MEMORY_E or a decode error from the pair check, as
+    for wc_falcon_import_public(), when a public key is set or carried after
+    the private key. The private key, and a public key carried with it, are
+    then not set.
 
     \param [in] priv Encoded private key bytes.
     \param [in] privSz Length of priv.
@@ -339,6 +348,10 @@ int wc_falcon_import_private_only(const byte* priv, word32 privSz,
     \return 0 on success.
     \return BAD_FUNC_ARG if a required pointer is NULL, the level is unset, or a
     size is wrong.
+    \return PUBLIC_KEY_E, MEMORY_E or a decode error from the pair check, as
+    for wc_falcon_import_public(). The private key, and a public key given or
+    carried with it, are then not set. A pub given here replaces any public
+    key already set and a public key carried after the private key.
 
     \param [in] priv Encoded private key bytes.
     \param [in] privSz Length of priv.
@@ -531,6 +544,9 @@ int wc_falcon_sig_size(falcon_key* key);
 
     \return 0 on success.
     \return ASN_PARSE_E or other negative error on a malformed input.
+    \return PUBLIC_KEY_E, MEMORY_E or a decode error from the pair check, as
+    for wc_falcon_import_public(), against the public key in input or, when
+    input has none, the one key holds.
 
     \param [in] input DER-encoded private key.
     \param [in,out] inOutIdx In: offset to start; Out: offset after the key.
@@ -551,6 +567,8 @@ int wc_Falcon_PrivateKeyDecode(const byte* input, word32* inOutIdx,
 
     \return 0 on success.
     \return ASN_PARSE_E or other negative error on a malformed input.
+    \return PUBLIC_KEY_E, MEMORY_E or a decode error from the pair check, as
+    for wc_falcon_import_public(), when key holds a private key.
 
     \param [in] input DER-encoded public key.
     \param [in,out] inOutIdx In: offset to start; Out: offset after the key.
@@ -571,9 +589,10 @@ int wc_Falcon_PublicKeyDecode(const byte* input, word32* inOutIdx,
 
     \return Number of bytes written (or required, if output is NULL) on success.
     \return BAD_FUNC_ARG if key is NULL, the level is unset, no private key is
-    set, or output is too small.
+    set, or inLen is nonzero and too small.
     \return PUBLIC_KEY_E if no public key is set.
-    \return BUFFER_E or MEMORY_E if the encoding fails.
+    \return BUFFER_E if output is not NULL and inLen is 0.
+    \return MEMORY_E if the encoding cannot allocate.
 
     \param [in] key Pointer to a falcon_key holding a private and public key.
     \param [out] output Buffer to receive the DER. May be NULL to query length.
@@ -592,8 +611,9 @@ int wc_Falcon_KeyToDer(falcon_key* key, byte* output, word32 inLen);
 
     \return Number of bytes written (or required, if output is NULL) on success.
     \return BAD_FUNC_ARG if key is NULL, the level is unset, no private key is
-    set, or output is too small.
-    \return BUFFER_E or MEMORY_E if the encoding fails.
+    set, or inLen is nonzero and too small.
+    \return BUFFER_E if output is not NULL and inLen is 0.
+    \return MEMORY_E if the encoding cannot allocate.
 
     \param [in] key Pointer to a falcon_key holding a private key.
     \param [out] output Buffer to receive the DER. May be NULL to query length.
