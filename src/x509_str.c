@@ -1162,7 +1162,10 @@ static int X509StoreCheckPathLen(WOLFSSL_X509_STORE_CTX* ctx,
             selfIssued = cert->isSelfIssued;
 #ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
             /* A key ID alone can select an issuer with a different name. */
-            if (selfIssued) {
+            if (cert == topIssuer->issuedCert) {
+                selfIssued = topIssuer->selfIssued;
+            }
+            else if (selfIssued) {
                 selfIssued = XMEMCMP(cert->subjectNameHash, issuerHash,
                     KEYID_SIZE) == 0;
             }

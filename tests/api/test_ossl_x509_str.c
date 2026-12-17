@@ -7335,7 +7335,7 @@ int test_wolfSSL_CTX_set_cert_store(void)
 static int self_issued_verify(const char* rootFile, const char* chainFile,
     int chainLen, int rootIn, int peerDepth, int* err)
 {
-    int ret = WOLFSSL_FATAL_ERROR;
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
     int ok;
     BIO* bio = NULL;
     X509* root = NULL;
