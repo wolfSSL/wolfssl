@@ -4886,10 +4886,11 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
     return ret;
 }
 
-/* Build a TLS leaf signed by the given CA. The leaf carries both serverAuth
- * and clientAuth so only the issuing CA's purpose is tested. */
+/* Build a TLS leaf signed by the given CA with the given Key Usage and
+ * Extended Key Usage. */
 static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
-    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng)
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
+    const char* keyUsage, const char* extKeyUsage)
 {
     Cert cert;
     int  ret = 0;
@@ -4905,10 +4906,9 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
         ret = -1;
     if (ret == 0 && wc_SetAuthKeyIdFromCert(&cert, issuerDer, issuerDerSz) != 0)
         ret = -1;
-    if (ret == 0 &&
-            wc_SetKeyUsage(&cert, "digitalSignature,keyEncipherment") != 0)
+    if (ret == 0 && wc_SetKeyUsage(&cert, keyUsage) != 0)
         ret = -1;
-    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, extKeyUsage) != 0)
         ret = -1;
     if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
         ret = -1;
@@ -5051,8 +5051,10 @@ static int test_eku_chain_case(const test_eku_fixture* f,
         leafIssuerKey = f->midKey;
     }
 
+    /* The leaf carries both TLS purposes so only the CA's purpose is tested. */
     ExpectIntGT((leafSz = test_eku_gen_leaf(f->chainDer, TEST_EKU_CERT_BUF_SZ,
-        f->leafKey, leafIssuerDer, leafIssuerSz, leafIssuerKey, f->rng)), 0);
+        f->leafKey, leafIssuerDer, leafIssuerSz, leafIssuerKey, f->rng,
+        "digitalSignature,keyEncipherment", "serverAuth,clientAuth")), 0);
     /* The chain buffer holds the leaf first, then its issuers in order. */
     ExpectIntLE(leafSz + caSz + midSz, TEST_EKU_CERT_BUF_SZ);
 
@@ -5253,6 +5255,171 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     XFREE(fixture.midDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(fixture.interDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(fixture.chainDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL))
+#define TEST_LEAF_PURPOSE_DEPS
+static int test_leaf_purpose_cb_err;
+
+/* Accept the leaf and keep the error the callback was shown for it. */
+static int test_leaf_purpose_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+    int err = wolfSSL_X509_STORE_CTX_get_error(store);
+
+    (void)preverify;
+    if (err != 0)
+        test_leaf_purpose_cb_err = err;
+    return 1;
+}
+
+/* Present a leaf with the given Key Usage and Extended Key Usage, check that
+ * the peer refuses it, then accept it from a verify callback and check that
+ * get_verify_result() still reports the refusal. */
+static int test_leaf_purpose_case(byte* leafDer, RsaKey* caKey,
+    RsaKey* leafKey, WC_RNG* rng, const char* keyUsage,
+    const char* extKeyUsage, int clientPresents, method_provider method_c,
+    method_provider method_s, const char* cipherList, int expectErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *verifySsl = NULL;
+    struct test_memio_ctx test_ctx;
+    int leafSz = 0;
+    int accept;
+
+    ExpectIntGT((leafSz = test_eku_gen_leaf(leafDer, TEST_EKU_CERT_BUF_SZ,
+        leafKey, ca_cert_der_2048, (int)sizeof_ca_cert_der_2048, caKey, rng,
+        keyUsage, extKeyUsage)), 0);
+
+    for (accept = 0; EXPECT_SUCCESS() && accept <= 1; accept++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_leaf_purpose_cb_err = 0;
+        ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, method_c, method_s, (byte*)ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, leafDer, leafSz,
+            (byte*)client_key_der_2048, (int)sizeof_client_key_der_2048), 0);
+        if (cipherList != NULL) {
+            ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, cipherList),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, cipherList),
+                WOLFSSL_SUCCESS);
+        }
+        if (clientPresents) {
+            wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+            ExpectIntEQ(wolfSSL_use_certificate_buffer(ssl_c, leafDer,
+                (long)leafSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_use_PrivateKey_buffer(ssl_c,
+                client_key_der_2048, (long)sizeof_client_key_der_2048,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_s, ca_cert_der_2048,
+                (long)sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1),
+                WOLFSSL_SUCCESS);
+            wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+                WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                accept ? test_leaf_purpose_cb : NULL);
+            verifySsl = ssl_s;
+        }
+        else {
+            wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER,
+                accept ? test_leaf_purpose_cb : NULL);
+            verifySsl = ssl_c;
+        }
+
+        if (accept) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        #ifdef OPENSSL_COMPATIBLE_DEFAULTS
+            /* The callback is shown the error get_verify_result() reports. */
+            ExpectIntEQ(test_leaf_purpose_cb_err,
+                WOLFSSL_X509_V_ERR_INVALID_PURPOSE);
+        #else
+            ExpectIntEQ(test_leaf_purpose_cb_err, expectErr);
+        #endif
+        }
+        else {
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_get_error(verifySsl, WOLFSSL_FATAL_ERROR),
+                expectErr);
+        }
+        ExpectIntEQ(wolfSSL_get_verify_result(verifySsl),
+            WOLFSSL_X509_V_ERR_INVALID_PURPOSE);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A verify callback may accept a leaf refused for its key usage, but
+ * get_verify_result() must still report the refusal. */
+int test_wolfSSL_leaf_ext_key_usage_verify_result(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_LEAF_PURPOSE_DEPS
+    WC_RNG rng;
+    RsaKey caKey;
+    RsaKey leafKey;
+    byte* leafDer = NULL;
+    int rngInit = 0;
+    int caInit = 0;
+    int leafInit = 0;
+    word32 idx;
+
+    ExpectNotNull(leafDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&caKey, NULL), 0);
+    if (EXPECT_SUCCESS()) caInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &caKey,
+        (word32)sizeof_ca_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &leafKey,
+        (word32)sizeof_client_key_der_2048), 0);
+
+#ifndef WOLFSSL_NO_CLIENT_AUTH
+    /* A client certificate whose Extended Key Usage is serverAuth only. */
+    ExpectIntEQ(test_leaf_purpose_case(leafDer, &caKey, &leafKey, &rng,
+        "digitalSignature,keyEncipherment", "serverAuth", 1,
+        wolfSSLv23_client_method, wolfSSLv23_server_method, NULL,
+        WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_TLS13
+    /* A server certificate that may not sign the handshake. */
+    ExpectIntEQ(test_leaf_purpose_case(leafDer, &caKey, &leafKey, &rng,
+        "keyEncipherment", "serverAuth", 0, wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL,
+        WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E)), TEST_SUCCESS);
+#endif
+#ifdef BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256
+    /* A server certificate that may not carry an RSA key exchange. */
+    ExpectIntEQ(test_leaf_purpose_case(leafDer, &caKey, &leafKey, &rng,
+        "digitalSignature", "serverAuth", 0, wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, "AES128-GCM-SHA256",
+        WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E)), TEST_SUCCESS);
+#endif
+
+    if (rngInit)  wc_FreeRng(&rng);
+    if (caInit)   wc_FreeRsaKey(&caKey);
+    if (leafInit) wc_FreeRsaKey(&leafKey);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }
