@@ -54,29 +54,16 @@ static int wolfssl_write_dup_take_tls13_work(WOLFSSL* ssl)
         ssl->keys.keyUpdateRespond |= ssl->dupWrite->keyUpdateRespond;
         ssl->dupWrite->keyUpdateRespond = 0;
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-        ssl->postHandshakeAuthPending |=
-                ssl->dupWrite->postHandshakeAuthPending;
-        ssl->dupWrite->postHandshakeAuthPending = 0;
-        if (ssl->postHandshakeAuthPending) {
-            /* Take ownership of the delegated auth state. */
-            CertReqCtx** tail = &ssl->dupWrite->postHandshakeCertReqCtx;
+        if (ssl->dupWrite->postHandshakeAuthPending) {
+            /* Take ownership of the delegated auth state. Add it at the end,
+             * as the first context may be in use. */
+            CertReqCtx** tail = &ssl->certReqCtx;
+            ssl->dupWrite->postHandshakeAuthPending = 0;
             while (*tail != NULL) {
                 tail = &(*tail)->next;
             }
-            *tail = ssl->certReqCtx;
-            ssl->certReqCtx = ssl->dupWrite->postHandshakeCertReqCtx;
+            *tail = ssl->dupWrite->postHandshakeCertReqCtx;
             ssl->dupWrite->postHandshakeCertReqCtx = NULL;
-            FreeHandshakeHashes(ssl);
-            ssl->hsHashes = ssl->dupWrite->postHandshakeHashState;
-            ssl->dupWrite->postHandshakeHashState = NULL;
-            ssl->options.sendVerify = ssl->dupWrite->postHandshakeSendVerify;
-            ssl->options.sigAlgo = ssl->dupWrite->postHandshakeSigAlgo;
-            ssl->options.hashAlgo = ssl->dupWrite->postHandshakeHashAlgo;
-            #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-            ssl->options.peerSha1CertSigs =
-                (word16)(ssl->dupWrite->postHandshakeSha1CertSigs &
-                         WOLFSSL_SHA1_CERT_ALL);
-            #endif
         }
         #endif /* WOLFSSL_POST_HANDSHAKE_AUTH */
         #ifdef WOLFSSL_DTLS13
@@ -144,7 +131,7 @@ static int wolfssl_write_dup_do_tls13_work(WOLFSSL* ssl)
     if (IsWriteClosed(ssl)) {
         WOLFSSL_MSG("Dropping delegated responses after close_notify");
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-        ssl->postHandshakeAuthPending = 0;
+        wolfssl_local_FreePhaState(ssl);
         #endif
         ssl->keys.keyUpdateRespond = 0;
         #ifdef WOLFSSL_DTLS13
@@ -156,11 +143,28 @@ static int wolfssl_write_dup_do_tls13_work(WOLFSSL* ssl)
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
         /* Read side received a CertificateRequest but couldn't write;
          * send Certificate+CertificateVerify+Finished from the write
-         * side. */
-        if (ssl->postHandshakeAuthPending) {
-            /* reset handshake states */
-            ssl->postHandshakeAuthPending = 0;
-            ssl->postHandshakeAuthPublish = 1;
+         * side. A response that blocked is not started again: the handshake
+         * is not done and sending data resumes it. */
+        while (ssl->certReqCtx != NULL) {
+            CertReqCtx* ctx = ssl->certReqCtx;
+
+            if (ssl->options.handShakeState != HANDSHAKE_DONE) {
+                break;
+            }
+            /* Each response continues its own request's transcript and uses
+             * what was chosen from that request. */
+            FreeHandshakeHashes(ssl);
+            ssl->hsHashes = ctx->hsHashes;
+            ctx->hsHashes = NULL;
+            ssl->options.sendVerify = ctx->sendVerify;
+            ssl->options.sigAlgo = ctx->sigAlgo;
+            ssl->options.hashAlgo = ctx->hashAlgo;
+            #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
+            ssl->options.peerSha1CertSigs =
+                (word16)(ctx->sha1CertSigs & WOLFSSL_SHA1_CERT_ALL);
+            #endif
+            /* reset handshake states; sending the Certificate consumes the
+             * first context */
             ssl->options.clientState = CLIENT_HELLO_COMPLETE;
             ssl->options.connectState = FIRST_REPLY_DONE;
             ssl->options.handShakeState = CLIENT_HELLO_COMPLETE;
@@ -172,6 +176,7 @@ static int wolfssl_write_dup_do_tls13_work(WOLFSSL* ssl)
                     ssl->error = POST_HAND_AUTH_ERROR;
                 }
                 ret = WOLFSSL_FATAL_ERROR;
+                break;
             }
         }
         #endif /* WOLFSSL_POST_HANDSHAKE_AUTH */
