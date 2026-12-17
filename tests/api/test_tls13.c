@@ -4816,6 +4816,170 @@ int test_tls13_pha(void)
 }
 
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+#define TEST_TLS13_PHA_TRANSCRIPT
+
+/* Pass a byte each way, which also carries a request and its response. */
+static int test_tls13_pha_exchange(WOLFSSL* ssl_c, WOLFSSL* ssl_s)
+{
+    EXPECT_DECLS;
+    char buf = 0;
+
+    ExpectIntEQ(wolfSSL_write(ssl_s, "s", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_c, &buf, 1), 1);
+    ExpectIntEQ(buf, 's');
+    ExpectIntEQ(wolfSSL_write(ssl_c, "c", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, &buf, 1), 1);
+    ExpectIntEQ(buf, 'c');
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* RFC 8446 Section 4.4.1: post-handshake authentications do not include each
+ * other, just the messages through the end of the main handshake. */
+int test_tls13_pha_transcript(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_PHA_TRANSCRIPT
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte mainHash[WC_SHA256_DIGEST_SIZE];
+    byte hash[WC_SHA256_DIGEST_SIZE];
+    char buf = 0;
+    int round, len, first;
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    WOLFSSL_SESSION* sess = NULL;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx_c), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_verify(ctx_s, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wc_Sha256GetHash(&ssl_s->hsHashes->hashSha256, mainHash),
+            0);
+    }
+
+    for (round = 0; round < 2 && EXPECT_SUCCESS(); round++) {
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        /* A reused context would allow replay of an earlier response. */
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_s->certReqCtx->ctx, round);
+        }
+        ExpectIntEQ(test_tls13_pha_exchange(ssl_c, ssl_s), TEST_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            ExpectNull(ssl_s->certReqCtx);
+            ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+            ExpectIntEQ(wc_Sha256GetHash(&ssl_s->hsHashesPha->hashSha256,
+                hash), 0);
+            ExpectBufEQ(hash, mainHash, sizeof(hash));
+            ExpectIntEQ(wc_Sha256GetHash(&ssl_c->hsHashesPha->hashSha256,
+                hash), 0);
+            ExpectBufEQ(hash, mainHash, sizeof(hash));
+        }
+    }
+
+    /* Two requests outstanding: both are answered. */
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_tls13_pha_exchange(ssl_c, ssl_s), TEST_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectNull(ssl_s->certReqCtx);
+        ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+    }
+
+    /* No new request part way through a response. Only the record with the
+     * Certificate reaches the server at first. */
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, &buf, 1), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    len = test_ctx.s_len;
+    first = 5 + (((int)test_ctx.s_buff[3] << 8) | test_ctx.s_buff[4]);
+    ExpectIntGT(len, first);
+    if (EXPECT_SUCCESS()) {
+        test_ctx.s_len = first;
+        ExpectIntEQ(wolfSSL_read(ssl_s, &buf, 1), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(ssl_s->msgsReceived.got_certificate, 1);
+        ExpectIntEQ(ssl_s->msgsReceived.got_finished, 0);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s),
+            WC_NO_ERR_TRACE(NOT_READY_ERROR));
+        XMEMMOVE(test_ctx.s_buff, test_ctx.s_buff + first,
+            (size_t)(len - first));
+        test_ctx.s_len = len - first;
+    }
+    ExpectIntEQ(wolfSSL_read(ssl_s, &buf, 1), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_tls13_pha_exchange(ssl_c, ssl_s), TEST_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectNull(ssl_s->certReqCtx);
+        ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+        /* All one byte contexts used. */
+        ssl_s->certReqCtxCnt = 256;
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+    }
+
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    /* A ticket sent after the exchanges still resumes. */
+    ExpectIntEQ(wolfSSL_send_SessionTicket(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, &buf, 1), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+    wolfSSL_SESSION_free(sess);
+
+#ifdef OPENSSL_EXTRA
+    /* Nothing carries over to another connection. */
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectNull(ssl_s->certReqCtx);
+        ExpectNull(ssl_s->hsHashesPha);
+        ExpectIntEQ(ssl_s->certReqCtxCnt, 0);
+    }
+#endif
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* DH parameters are not reference counted, so each session takes its own copy
  * of them and the context is free to replace its own at any time. */
 int test_tls13_ctx_dh_rotation(void)
