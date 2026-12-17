@@ -32564,13 +32564,14 @@ int test_mldsa_PrivateKeyDecode_OpenSSL_form(void)
     int expect = 0;
     int pkeySz = 0;
     byte level = 0;
+    size_t i;
 
     ExpectNotNull(der = (byte*) XMALLOC(derMaxSz, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
 
     PRIVATE_KEY_UNLOCK();
 
-    for (size_t i = 0; i < sizeof(ossl_form) / sizeof(ossl_form[0]); ++i) {
+    for (i = 0; i < sizeof(ossl_form) / sizeof(ossl_form[0]); ++i) {
         ExpectNotNull(fp = XFOPEN(ossl_form[i].fileName, "rb"));
         ExpectIntGT(derSz = XFREAD(der, 1, derMaxSz, fp), 0);
         ExpectIntEQ(XFCLOSE(fp), 0);
@@ -32656,6 +32657,7 @@ int test_mldsa_pkcs8_import_OpenSSL_form(void)
     size_t derSz = 0;
     WOLFSSL_CTX* ctx = NULL;
     FILE* fp = NULL;
+    size_t i;
 #ifdef WOLFSSL_DER_TO_PEM
     byte* pem = NULL;
     size_t pemMaxSz = WC_MLDSA_87_BOTH_KEY_PEM_SIZE;
@@ -32675,7 +32677,7 @@ int test_mldsa_pkcs8_import_OpenSSL_form(void)
         ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
 #endif /* NO_WOLFSSL_SERVER */
 
-    for (size_t i = 0; i < sizeof(ossl_form) / sizeof(ossl_form[0]); ++i) {
+    for (i = 0; i < sizeof(ossl_form) / sizeof(ossl_form[0]); ++i) {
         ExpectNotNull(fp = XFOPEN(ossl_form[i].fileName, "rb"));
         ExpectIntGT(derSz = XFREAD(der, 1, derMaxSz, fp), 0);
         ExpectIntEQ(XFCLOSE(fp), 0);
