@@ -7089,11 +7089,105 @@ int test_X509_check_issued_akid(void)
         X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH);
     ExpectIntEQ(X509_check_issued(ca, leafIssuer),
         X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH);
+#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(WOLFSSL_SMALL_STACK)
+    /* Decoding the AKID allocates: running out of memory is no mismatch. */
+    {
+        wolfSSL_Free_cb prevF = NULL;
+        int ret;
+
+        ExpectIntEQ(wolfSSL_GetAllocators(&x509VfyOomMalloc, &prevF,
+            &x509VfyOomRealloc), 0);
+        x509VfyOomNum = 0;
+        x509VfyOomAt = 1;
+        ExpectIntEQ(wolfSSL_SetAllocators(x509_vfy_oom_malloc, prevF,
+            x509_vfy_oom_realloc), 0);
+        ret = X509_check_issued(ca, leaf);
+        (void)wolfSSL_SetAllocators(x509VfyOomMalloc, prevF,
+            x509VfyOomRealloc);
+        ExpectIntEQ(ret, X509_V_ERR_OUT_OF_MEM);
+    }
+#endif
 
     X509_free(leafIssuer);
     X509_free(leaf);
     X509_free(twin);
     X509_free(ca);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A failed allocation while picking the issuer of a cert with an AKID is
+ * internal: the verify callback is not asked about a missing issuer. The
+ * chain is valid. */
+int test_X509_verify_cert_oom_akid(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_X509_VERIFY_CERT_OOM) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    defined(HAVE_ECC) && !defined(NO_SHA256)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* root = NULL;
+    X509* ca = NULL;
+    X509* leaf = NULL;
+    STACK_OF(X509)* untrusted = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    int allocs = 0;
+    int ret;
+    int err;
+    int i;
+    int n;
+
+    ExpectNotNull(root = X509_load_certificate_file(
+        "./certs/test/akid-serial/root-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(ca = X509_load_certificate_file(
+        "./certs/test/akid-serial/ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(leaf = X509_load_certificate_file(
+        "./certs/test/akid-serial/leaf-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, root), 1);
+    ExpectNotNull(untrusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(untrusted, ca), 0);
+    if (EXPECT_FAIL())
+        X509_free(ca);
+    ExpectIntEQ(wolfSSL_GetAllocators(&x509VfyOomMalloc, &prevF,
+        &x509VfyOomRealloc), 0);
+    /* First without a failure, to count the allocations. */
+    for (i = 0; i <= allocs && EXPECT_SUCCESS(); i++) {
+        ExpectNotNull(ctx = X509_STORE_CTX_new());
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, untrusted), 1);
+        x509VfyAccept = VA_ALL;
+        x509VfyLogNum = 0;
+        X509_STORE_CTX_set_verify_cb(ctx, x509_vfy_cb);
+        x509VfyOomNum = 0;
+        x509VfyOomAt = i;
+        ExpectIntEQ(wolfSSL_SetAllocators(x509_vfy_oom_malloc, prevF,
+            x509_vfy_oom_realloc), 0);
+        ret = X509_verify_cert(ctx);
+        (void)wolfSSL_SetAllocators(x509VfyOomMalloc, prevF,
+            x509VfyOomRealloc);
+        err = X509_STORE_CTX_get_error(ctx);
+        if (i == 0) {
+            allocs = x509VfyOomNum;
+            ExpectIntEQ(ret, 1);
+        }
+        else if (ret != 1) {
+            ExpectTrue(err == X509_V_ERR_OUT_OF_MEM ||
+                err == X509_V_ERR_UNSPECIFIED);
+        }
+        /* Failing to verify a signature for want of memory is a bad
+         * signature, as in OpenSSL. Nothing else is for the callback. */
+        for (n = 0; n < x509VfyLogNum && n < (int)XELEM_CNT(x509VfyLog);
+                n++) {
+            ExpectIntEQ(x509VfyLog[n].err, X509_V_ERR_CERT_SIGNATURE_FAILURE);
+        }
+        X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+    }
+    sk_X509_pop_free(untrusted, X509_free);
+    X509_STORE_free(store);
+    X509_free(leaf);
+    X509_free(root);
 #endif
     return EXPECT_RESULT();
 }

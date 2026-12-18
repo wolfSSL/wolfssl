@@ -18575,19 +18575,25 @@ static int X509IssuerNameIs(WOLFSSL_X509* x509, const byte* der, word32 derSz)
 
 /* RFC 5280, 4.2.1.1: the AKID's authorityCertIssuer and
  * authorityCertSerialNumber name the issuer and serial of the issuer's
- * certificate. As OpenSSL's X509_check_akid(). */
+ * certificate. As OpenSSL's X509_check_akid(). Running out of memory is
+ * X509_V_ERR_OUT_OF_MEM. */
 static int X509CheckAkidName(WOLFSSL_X509* issuer, WOLFSSL_X509* subject)
 {
     const byte* akidName = NULL;
     word32 akidNameSz = 0;
     const byte* akidSerial = NULL;
     word32 akidSerialSz = 0;
+    int ret;
 
     if (subject->authKeyIdSrc == NULL) {
         return WOLFSSL_X509_V_OK;
     }
-    if (DecodeAuthKeyId(subject->authKeyIdSrc, subject->authKeyIdSrcSz, NULL,
-            NULL, &akidName, &akidNameSz, &akidSerial, &akidSerialSz) != 0) {
+    ret = DecodeAuthKeyId(subject->authKeyIdSrc, subject->authKeyIdSrcSz,
+        NULL, NULL, &akidName, &akidNameSz, &akidSerial, &akidSerialSz);
+    if (ret == WC_NO_ERR_TRACE(MEMORY_E)) {
+        return WOLFSSL_X509_V_ERR_OUT_OF_MEM;
+    }
+    if (ret != 0) {
         return WOLFSSL_X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH;
     }
     if (akidSerialSz > 0 && (akidSerialSz != (word32)issuer->serialSz ||

@@ -278,7 +278,9 @@ int test_wolfSSL_OBJ_cmp(void)
     ExpectNotNull(obj = OBJ_nid2obj(NID_commonName));
     ExpectNotNull(obj2 = OBJ_nid2obj(NID_organizationName));
     ExpectIntNE(OBJ_cmp(obj, obj2), 0);
-    ExpectIntEQ(OBJ_cmp(obj, obj2), -OBJ_cmp(obj2, obj));
+    /* Only the sign is defined, as in OpenSSL. */
+    ExpectIntLT(OBJ_cmp(obj, obj2), 0);
+    ExpectIntGT(OBJ_cmp(obj2, obj), 0);
     ExpectIntEQ(OBJ_cmp(obj, obj), 0);
     ASN1_OBJECT_free(obj2);
     obj2 = NULL;

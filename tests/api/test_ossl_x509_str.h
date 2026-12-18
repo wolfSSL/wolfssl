@@ -57,6 +57,7 @@ int test_X509_verify_cert_oom(void);
 int test_X509_verify_cert_oom_ecc_key(void);
 int test_X509_STORE_add_cert_oom(void);
 int test_X509_check_issued_akid(void);
+int test_X509_verify_cert_oom_akid(void);
 int test_X509_verify_cert_tls_cached_ca(void);
 int test_X509_STORE_add_cert_expired(void);
 int test_X509_STORE_untrusted(void);
@@ -148,6 +149,7 @@ int test_wolfSSL_CTX_set_cert_store(void);
     TEST_DECL_GROUP("ossl_x509_store", test_X509_verify_cert_oom_ecc_key),     \
     TEST_DECL_GROUP("ossl_x509_store", test_X509_STORE_add_cert_oom),          \
     TEST_DECL_GROUP("ossl_x509_store", test_X509_check_issued_akid),           \
+    TEST_DECL_GROUP("ossl_x509_store", test_X509_verify_cert_oom_akid),        \
     TEST_DECL_GROUP("ossl_x509_store", test_X509_verify_cert_tls_cached_ca),   \
     TEST_DECL_GROUP("ossl_x509_store", test_X509_STORE_add_cert_expired),      \
     TEST_DECL_GROUP("ossl_x509_store", test_X509_STORE_untrusted),             \

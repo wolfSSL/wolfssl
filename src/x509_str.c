@@ -40,7 +40,7 @@ static int X509StoreCertInStack(WOLF_STACK_OF(WOLFSSL_X509)* stack,
                                 WOLFSSL_X509* cert);
 static int X509StoreCertPartialChainEnabled(WOLFSSL_X509_STORE_CTX* ctx);
 static int X509StoreKeySigned(WOLFSSL_X509* ca, WOLFSSL_X509* x, int* err);
-static int X509StoreIssued(WOLFSSL_X509* ca, WOLFSSL_X509* x);
+static int X509StoreIssued(WOLFSSL_X509* ca, WOLFSSL_X509* x, int* err);
 #endif
 
 /* Based on OpenSSL default max depth */
@@ -1071,11 +1071,11 @@ static int X509StoreCheckChainCa(WOLFSSL_X509_STORE_CTX* ctx,
  * else the one that expires last, as *best when it expires later. Its key
  * is not checked. With skipChain, certs on the chain are not picked.
  * Failing closed, a cert without its DER is not picked, so that every cert
- * on the chain has it and is checked.
+ * on the chain has it and is checked. An internal error is kept in *err.
  * Returns 1 when *best is valid at the verification time, else 0. */
 static int X509StorePickIssuer(WOLFSSL_X509_STORE_CTX* ctx,
         WOLF_STACK_OF(WOLFSSL_X509)* certs, WOLFSSL_X509* x, int skipChain,
-        WOLFSSL_X509** best)
+        WOLFSSL_X509** best, int* err)
 {
     int i;
 
@@ -1084,7 +1084,7 @@ static int X509StorePickIssuer(WOLFSSL_X509_STORE_CTX* ctx,
 
         if (ca == NULL || ca->derCert == NULL || (skipChain &&
                 X509StoreCertInStack(ctx->chain, ca)) ||
-                !X509StoreIssued(ca, x)) {
+                !X509StoreIssued(ca, x, err)) {
             continue;
         }
     #ifndef NO_ASN_TIME
@@ -1104,14 +1104,15 @@ static int X509StorePickIssuer(WOLFSSL_X509_STORE_CTX* ctx,
 
 /* Returns the trusted cert that issued x, as OpenSSL's
  * X509_STORE_CTX_get1_issuer() picks it: certs on the chain included. As in
- * OpenSSL, a trusted stack replaces the store's trusted certs. */
+ * OpenSSL, a trusted stack replaces the store's trusted certs. An internal
+ * error is kept in *err. */
 static WOLFSSL_X509* X509StoreFindTrusted(WOLFSSL_X509_STORE_CTX* ctx,
-        WOLFSSL_X509* x)
+        WOLFSSL_X509* x, int* err)
 {
     WOLFSSL_X509* ca = NULL;
 
     (void)X509StorePickIssuer(ctx, (ctx->setTrustedSk != NULL) ?
-        ctx->setTrustedSk : ctx->store->added, x, 0, &ca);
+        ctx->setTrustedSk : ctx->store->added, x, 0, &ca, err);
     return ca;
 }
 
@@ -1128,7 +1129,7 @@ static int X509StoreTrustedAlt(WOLFSSL_X509_STORE_CTX* ctx, int numUntrusted,
     for (i = numUntrusted - 2; i >= 0; i--) {
         WOLFSSL_X509* x = wolfSSL_sk_X509_value(ctx->chain, i);
 
-        *alt = X509StoreFindTrusted(ctx, x);
+        *alt = X509StoreFindTrusted(ctx, x, err);
         if (*alt != NULL || (ctx->setTrustedSk == NULL &&
                 X509StoreCmHasIssuer(ctx->store->cm, x, err))) {
             return i;
@@ -1473,6 +1474,7 @@ static int X509StoreCheckChainCrls(WOLFSSL_X509_STORE_CTX* ctx,
 #endif
     int i;
     int ret;
+    int err = 0;
 
     for (i = 0; check && (i == 0 || checkAll) && i < num; i++) {
         WOLFSSL_X509* x509 = wolfSSL_sk_X509_value(ctx->chain, i);
@@ -1485,10 +1487,13 @@ static int X509StoreCheckChainCrls(WOLFSSL_X509_STORE_CTX* ctx,
                 (flags & WOLFSSL_X509_V_FLAG_CRL_CHECK_ALL) == 0) {
             break;
         }
-        else if (!noIssuer && X509StoreIssued(x509, x509)) {
+        else if (!noIssuer && X509StoreIssued(x509, x509, &err)) {
             /* As OpenSSL, a self-issued top cert has its own CRLs. Another
              * has none. */
             up = x509;
+        }
+        if (err != 0) {
+            return X509StoreFatal(ctx, err);
         }
         ctx->current_cert = x509;
         ret = WC_NO_ERR_TRACE(CRL_MISSING);
@@ -1619,14 +1624,17 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     }
     for (;;) {
         /* As OpenSSL, self-signed by names and key ids, key not checked */
-        int selfSigned = X509StoreIssued(x, x);
+        int selfSigned = X509StoreIssued(x, x, &err);
         /* As in OpenSSL, a cert found among the trusted certs, or a
          * self-signed cert that is the trusted cert picked as its issuer */
         int trusted = fromTrusted || (selfSigned &&
-            X509DerEquals(X509StoreFindTrusted(ctx, x), x));
+            X509DerEquals(X509StoreFindTrusted(ctx, x, &err), x));
         WOLFSSL_X509* alt = NULL;
         int altDepth = -1;
 
+        if (err != 0) {
+            goto exit;
+        }
         num = wolfSSL_sk_X509_num(ctx->chain);
         trustedSeen |= trusted;
         /* As in OpenSSL, the self-signature of a trusted cert is not
@@ -1647,7 +1655,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             /* The cert manager's CAs are trusted, searched after the trusted
              * certs */
             if (trustedSeen || trustedFirst) {
-                issuer = X509StoreFindTrusted(ctx, x);
+                issuer = X509StoreFindTrusted(ctx, x, &err);
                 fromTrusted = issuer != NULL;
                 if (issuer == NULL && ctx->setTrustedSk == NULL) {
                     cmRet = X509StoreCmVerify(ctx->store->cm, x, &cmIssuer,
@@ -1656,12 +1664,12 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             }
             if (issuer == NULL && cmRet != 0 && !trustedSeen) {
                 (void)X509StorePickIssuer(ctx, ctx->ctxIntermediates, x, 1,
-                    &issuer);
+                    &issuer, &err);
                 if (issuer != NULL) {
                     numUntrusted++;
                 }
                 else if (!trustedFirst) {
-                    issuer = X509StoreFindTrusted(ctx, x);
+                    issuer = X509StoreFindTrusted(ctx, x, &err);
                     fromTrusted = issuer != NULL;
                     if (issuer == NULL && ctx->setTrustedSk == NULL) {
                         cmRet = X509StoreCmVerify(ctx->store->cm, x,
@@ -1781,6 +1789,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             goto exit;
         }
         x = issuer;
+    }
+    if (err != 0) {
+        goto exit;
     }
     num = wolfSSL_sk_X509_num(ctx->chain);
 
@@ -2467,10 +2478,16 @@ static int X509StoreKeySigned(WOLFSSL_X509* ca, WOLFSSL_X509* x, int* err)
 }
 
 /* Returns 1 if ca may issue x, as in OpenSSL's check_issued(): the names
- * and key ids match and the key type of ca fits the signature of x. */
-static int X509StoreIssued(WOLFSSL_X509* ca, WOLFSSL_X509* x)
+ * and key ids match and the key type of ca fits the signature of x. An
+ * internal error is kept in *err, when not NULL. */
+static int X509StoreIssued(WOLFSSL_X509* ca, WOLFSSL_X509* x, int* err)
 {
-    return wolfSSL_X509_check_issued(ca, x) == WOLFSSL_X509_V_OK &&
+    int ret = wolfSSL_X509_check_issued(ca, x);
+
+    if (ret == WOLFSSL_X509_V_ERR_OUT_OF_MEM) {
+        (void)X509StoreKeepErr(err, MEMORY_E);
+    }
+    return ret == WOLFSSL_X509_V_OK &&
         SigOidMatchesKeyOid((word32)x->sigOID, (word32)ca->pubKeyOID);
 }
 
@@ -2486,7 +2503,7 @@ static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
         for (i = 0; i < wolfSSL_sk_X509_num(certs); i++) {
             WOLFSSL_X509* cand = wolfSSL_sk_X509_value(certs, i);
 
-            if (X509StoreIssued(cand, x)) {
+            if (X509StoreIssued(cand, x, NULL)) {
                 *issuer = cand;
                 return WOLFSSL_SUCCESS;
             }
