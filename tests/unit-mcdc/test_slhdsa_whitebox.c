@@ -21,6 +21,9 @@
  *     bodies (the WOLFSSL_WC_SLHDSA_SMALL loop-vs-unrolled arm of HA_Encode,
  *     and the SHA-2-only HA_Encode_Compressed) are otherwise only reached
  *     mid-sign. Called directly on a stack HashAddress.
+ *   - slhdsakey_hash_shake_3() / slhdsakey_hash_shake_4(): the BMI1 && BMI2
+ *     Keccak select, reached only without AVX2. Driven by narrowing the
+ *     file-static cpuid_flags.
  *
  * Coverage from this binary is unioned with the tests/api variant coverage by
  * source line:col in the per-module suite:
@@ -149,6 +152,81 @@ static void wb_ha_encode(void)
 
     WB_NOTE("HA_Encode / HA_Encode_Compressed exercised");
 }
+
+#if !defined(WOLF_CRYPTO_CB_ONLY_SLHDSA) && \
+    !defined(WOLFSSL_SLHDSA_NO_SHAKE) && !defined(WOLFSSL_SLHDSA_FULL_HASH) && \
+    !defined(WOLFSSL_WC_SLHDSA_SMALL) && defined(USE_INTEL_SPEEDUP)
+    #define WB_SHAKE_BMI_ROWS
+#endif
+
+#ifdef WB_SHAKE_BMI_ROWS
+/* ------------------------------------------------------------------------- *
+ * slhdsakey_hash_shake_3() / _4(): BMI1 && BMI2 Keccak select without AVX2.
+ * Every row must give the plain SHAKE-256 digest of the same input.
+ * ------------------------------------------------------------------------- */
+static void wb_shake_bmi_rows(void)
+{
+    static const cpuid_flags_t rows[] = {
+        CPUID_BMI1 | CPUID_BMI2, CPUID_BMI1, CPUID_BMI2, 0
+    };
+    cpuid_flags_t saved;
+    wc_Shake      shake;
+    word32        adrs[8];
+    byte          data[3 * 16];
+    byte          in[3 * 16 + SLHDSA_HA_SZ];
+    byte          exp3[32];
+    byte          exp4[32];
+    byte          out[32];
+    word32        i;
+
+    wc_slhdsa_init();
+    saved = cpuid_flags;
+
+    for (i = 0; i < 8; i++) {
+        adrs[i] = i + 1;
+    }
+    for (i = 0; i < (word32)sizeof(data); i++) {
+        data[i] = (byte)i;
+    }
+    XMEMCPY(in, data, 16);
+    HA_Encode(adrs, in + 16);
+    XMEMCPY(in + 16 + SLHDSA_HA_SZ, data + 16, 32);
+
+    if (wc_InitShake256(&shake, NULL, INVALID_DEVID) != 0) {
+        WB_NOTE("wc_InitShake256 failed; BMI rows skipped");
+        return;
+    }
+    if (wc_Shake256Hash(in, 32 + SLHDSA_HA_SZ, exp3, sizeof(exp3)) != 0 ||
+            wc_Shake256Hash(in, 48 + SLHDSA_HA_SZ, exp4, sizeof(exp4)) != 0) {
+        WB_NOTE("wc_Shake256Hash failed; BMI rows skipped");
+        wc_Shake256_Free(&shake);
+        return;
+    }
+
+    for (i = 0; i < (word32)(sizeof(rows) / sizeof(rows[0])); i++) {
+        if ((saved & rows[i]) != rows[i]) {
+            WB_NOTE("BMI row not supported by this CPU; skipped");
+            continue;
+        }
+        cpuid_flags = rows[i];
+        if (slhdsakey_hash_shake_3(&shake, data, 16, adrs, data + 16, 16, out,
+                sizeof(out)) != 0 || XMEMCMP(out, exp3, sizeof(out)) != 0) {
+            WB_NOTE("slhdsakey_hash_shake_3 BMI row digest mismatch");
+            wb_fail = 1;
+        }
+        if (slhdsakey_hash_shake_4(&shake, data, 16, adrs, data + 16, 16,
+                data + 32, 16, out, sizeof(out)) != 0 ||
+                XMEMCMP(out, exp4, sizeof(out)) != 0) {
+            WB_NOTE("slhdsakey_hash_shake_4 BMI row digest mismatch");
+            wb_fail = 1;
+        }
+    }
+
+    cpuid_flags = saved;
+    wc_Shake256_Free(&shake);
+    WB_NOTE("slhdsakey_hash_shake_3/_4 BMI rows exercised");
+}
+#endif /* WB_SHAKE_BMI_ROWS */
 
 /* ------------------------------------------------------------------------- *
  * SHA-2 message-hash static functions: gap-closing supplement (see the uncovered-condition report).
@@ -838,6 +916,9 @@ int main(void)
 #endif
     wb_base_2b();
     wb_ha_encode();
+#ifdef WB_SHAKE_BMI_ROWS
+    wb_shake_bmi_rows();
+#endif
 #ifdef WOLFSSL_SLHDSA_SHA2
     wb_precompute_sha2_midstates();
 #ifndef WOLFSSL_SLHDSA_VERIFY_ONLY

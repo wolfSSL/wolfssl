@@ -250,13 +250,11 @@ void print_data(const char* name, const byte* d, int len)
 #elif !defined(WOLF_CRYPTO_CB)
     #define MLKEM_KDF(key, in, inLen, out, outLen)                           \
         mlkem_kdf(in, inLen, out, outLen)
-#elif defined(WOLF_CRYPTO_CB_FIND)
-    #define MLKEM_KDF               MLKEM_KDF_API
 #else
     /* The assembly works on a Keccak state of its own, which a crypto
      * callback device would not see. */
     #define MLKEM_KDF(key, in, inLen, out, outLen)                           \
-        (((key)->devId == INVALID_DEVID) ?                                   \
+        (!wc_CryptoCb_HasHashDevice((key)->devId) ?                          \
             mlkem_kdf(in, inLen, out, outLen) :                              \
             MLKEM_KDF_API(key, in, inLen, out, outLen))
 #endif

@@ -1259,10 +1259,14 @@ WOLFSSL_API void wc_CryptoCb_UnRegisterDevice(int devId);
 WOLFSSL_API int  wc_CryptoCb_UnRegisterDeviceEx(int devId);
 WOLFSSL_API int wc_CryptoCb_DefaultDevID(void);
 WOLFSSL_API int wc_CryptoCb_IsDeviceRegistered(int devId);
+WOLFSSL_LOCAL int wc_CryptoCb_HasDevice(int devId, int algoType);
+#define wc_CryptoCb_HasHashDevice(devId) \
+    wc_CryptoCb_HasDevice((devId), WC_ALGO_TYPE_HASH)
 
 #if defined(WOLF_PRIVATE_KEY_ID) && !defined(WOLF_CRYPTO_CB_KEYGEN_SW_FALLBACK)
 #define WC_CRYPTOCB_KEYGEN_ID_CHECK
-WOLFSSL_LOCAL int wc_CryptoCb_HasPkDevice(int devId);
+#define wc_CryptoCb_HasPkDevice(devId) \
+    wc_CryptoCb_HasDevice((devId), WC_ALGO_TYPE_PK)
 #define WC_CRYPTOCB_HAS_ID(key) (((key)->idLen > 0) || ((key)->labelLen > 0))
 #endif
 

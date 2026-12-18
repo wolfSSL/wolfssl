@@ -1134,7 +1134,11 @@
 
     void cpuid_set_flag(cpuid_flags_t flag)
     {
-        cpuid_flags_t current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
+        cpuid_flags_t current_flags;
+
+        /* Read the CPU first, or the change is made to the not-read value. */
+        cpuid_set_flags();
+        current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
         while (! wolfSSL_Atomic_Uint_CompareExchange
                (&cpuid_flags, &current_flags, current_flags | flag))
             WC_RELAX_LONG_LOOP();
@@ -1142,7 +1146,11 @@
 
     void cpuid_clear_flag(cpuid_flags_t flag)
     {
-        cpuid_flags_t current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
+        cpuid_flags_t current_flags;
+
+        /* Read the CPU first, or the change is made to the not-read value. */
+        cpuid_set_flags();
+        current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
         while (! wolfSSL_Atomic_Uint_CompareExchange
                (&cpuid_flags, &current_flags, current_flags & ~flag))
             WC_RELAX_LONG_LOOP();

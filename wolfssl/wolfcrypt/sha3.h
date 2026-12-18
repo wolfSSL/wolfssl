@@ -431,6 +431,8 @@ WOLFSSL_LOCAL void BlockSha3(word64 *s);
     #define SHA3_USE_AVX2(f) \
         (IS_INTEL_AVX2(f) && IS_CPU_INTEL(f) && !IS_CPU_SLOW_AVX2_SHA3(f))
 #endif
+    /* sha3_block_bmi2()/sha3_block_n_bmi2() also use BMI1 (ANDN). */
+    #define SHA3_USE_BMI2(f) (IS_INTEL_BMI1(f) && IS_INTEL_BMI2(f))
 
     WOLFSSL_LOCAL void sha3_block_n_bmi2(word64* s, const byte* data, word32 n,
         word64 c);

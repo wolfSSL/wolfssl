@@ -228,6 +228,9 @@ int wc_CryptoCb_DefaultDevID(void);
     \brief This function sets a callback for finding crypto devices.
     The callback is invoked when a device ID needs to be resolved to
     a device context. This is useful for dynamic device management.
+    It can be called more than once for one operation, so its answer for
+    a device ID and algorithm type must not change while an operation is
+    in progress, such as one ML-KEM decapsulation or one ML-DSA signature.
 
     \return none No returns.
 

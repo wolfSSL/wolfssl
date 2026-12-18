@@ -4386,6 +4386,26 @@ static word32 test_mlkem_der_both(byte* der, int t,
 }
 #endif /* WOLFSSL_HAVE_MLKEM && WOLFSSL_ASN_TEMPLATE */
 
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    defined(WC_MLKEM_HAVE_NATIVE) && defined(USE_INTEL_SPEEDUP) && \
+    defined(WOLF_CRYPTO_CB) && !defined(WOLFSSL_MLKEM_NO_ASN1) && \
+    !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) && \
+    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+#define TEST_MLKEM_DECLINE_CB
+#define TEST_MLKEM_DECLINE_DEVID 0x4d4c4b44 /* 'MLKD' */
+
+/* A registered device that takes no operation, so its hashing goes through
+ * the SHA-3 API and runs in software. */
+static int mlkem_cb_decline(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)info;
+    (void)ctx;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
 int test_wc_MlkemDecisionCoverage(void)
 {
     EXPECT_DECLS;
@@ -4406,10 +4426,7 @@ int test_wc_MlkemDecisionCoverage(void)
     word32    privLen = 0;
     word32    derSz = 0;
 #endif
-#if defined(USE_INTEL_SPEEDUP) && defined(WOLF_CRYPTO_CB) && \
-    !defined(WOLFSSL_MLKEM_NO_ASN1) && !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
-    !defined(WOLF_CRYPTO_CB_FIND) && !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) && \
-    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+#ifdef TEST_MLKEM_DECLINE_CB
     word32    ctLen = 0;
 #endif
 #ifndef WC_NO_CONSTRUCTORS
@@ -4707,19 +4724,19 @@ int test_wc_MlkemDecisionCoverage(void)
 #endif /* WOLFSSL_ASN_TEMPLATE && !WOLFSSL_MLKEM_NO_MAKE_KEY */
 
     /* --- mlkem_derive_secret: (ret == 0) && MLKEM_PRF_SW_ONLY(prf). The SW
-     *     decaps shows the true side; a prf with a non-default devId shows
-     *     the false side (the SW-only fast path is skipped and the software
-     *     sponge runs instead). --- */
-#if defined(USE_INTEL_SPEEDUP) && defined(WOLF_CRYPTO_CB) && \
-    !defined(WOLFSSL_MLKEM_NO_ASN1) && !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
-    !defined(WOLF_CRYPTO_CB_FIND) && !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) && \
-    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+     *     decaps shows the true side; a prf on a registered device shows the
+     *     false side (the SW-only fast path is skipped, and the device
+     *     declines, so the software sponge runs instead). --- */
+#ifdef TEST_MLKEM_DECLINE_CB
     ExpectIntEQ(wc_MlKemKey_CipherTextSize(key2, &ctLen), 0);
     ExpectIntEQ(wc_MlKemKey_Encapsulate(key2, ct, ss, &rng), 0);
     ExpectIntEQ(wc_MlKemKey_Decapsulate(key2, ss, ct, ctLen), 0);
-    key2->prf.devId = 0;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_MLKEM_DECLINE_DEVID,
+        mlkem_cb_decline, NULL), 0);
+    key2->prf.devId = TEST_MLKEM_DECLINE_DEVID;
     ExpectIntEQ(wc_MlKemKey_Decapsulate(key2, ss, ct, ctLen), 0);
     key2->prf.devId = INVALID_DEVID;
+    wc_CryptoCb_UnRegisterDevice(TEST_MLKEM_DECLINE_DEVID);
 #endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);

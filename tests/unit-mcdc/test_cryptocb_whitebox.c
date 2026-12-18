@@ -324,28 +324,41 @@ int main(void)
             NULL) != 0)
         wb_fail = 1;
 
-#if defined(WC_CRYPTOCB_KEYGEN_ID_CHECK) && !defined(HAVE_FIPS) && \
-    !defined(HAVE_SELFTEST)
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     {
+        static const int hasTypes[] = { WC_ALGO_TYPE_HASH, WC_ALGO_TYPE_PK };
         CryptoCb* publishing = wc_CryptoCb_GetFreeDevice();
+        size_t t;
 
-        if (!wb_fail && (wc_CryptoCb_HasPkDevice(WB_DEVID) != 1 ||
-            wc_CryptoCb_HasPkDevice(WB_DEVID_NONE) != 0 ||
-            wc_CryptoCb_HasPkDevice(WB_DEVID_NOCB) != 0)) {
-            WB_NOTE("unexpected public-key device lookup result");
-            wb_bad = 1;
-        }
-        /* Registration publishes the callback before publishing its ID. */
-        if (publishing == NULL) {
-            wb_fail = 1;
-        }
-        else {
-            publishing->cb = wb_cb;
-            if (wc_CryptoCb_HasPkDevice(INVALID_DEVID) != 0) {
-                WB_NOTE("unpublished public-key device found");
+        for (t = 0; t < sizeof(hasTypes) / sizeof(hasTypes[0]); t++) {
+            if (!wb_fail &&
+                (wc_CryptoCb_HasDevice(WB_DEVID, hasTypes[t]) != 1 ||
+                 wc_CryptoCb_HasDevice(WB_DEVID_NONE, hasTypes[t]) != 0 ||
+                 wc_CryptoCb_HasDevice(WB_DEVID_NOCB, hasTypes[t]) != 0)) {
+                WB_NOTE("unexpected device lookup result");
                 wb_bad = 1;
             }
-            publishing->cb = NULL;
+        #ifdef WOLF_CRYPTO_CB_FIND
+            /* The find callback decides which device an operation reaches. */
+            wc_CryptoCb_SetDeviceFindCb(wb_find_cb);
+            if (wc_CryptoCb_HasDevice(WB_DEVID_NONE, hasTypes[t]) != 1) {
+                WB_NOTE("device not found through the find callback");
+                wb_bad = 1;
+            }
+            wc_CryptoCb_SetDeviceFindCb(NULL);
+        #endif
+            /* Registration publishes the callback before publishing its ID. */
+            if (publishing == NULL) {
+                wb_fail = 1;
+            }
+            else {
+                publishing->cb = wb_cb;
+                if (wc_CryptoCb_HasDevice(INVALID_DEVID, hasTypes[t]) != 0) {
+                    WB_NOTE("unpublished device found");
+                    wb_bad = 1;
+                }
+                publishing->cb = NULL;
+            }
         }
     }
 #endif

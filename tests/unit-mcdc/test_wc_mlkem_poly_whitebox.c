@@ -829,7 +829,7 @@ static void wb_rejection_lanes(WC_RNG* rng)
  *
  * Inside each AVX2/AVX512 matrix generator every SHA3 block is squeezed with
  *
- *     if (IS_INTEL_BMI2(cpuid_flags))            sha3_block_bmi2()
+ *     if (BMI1 && BMI2)                          sha3_block_bmi2()
  *     else if (IS_INTEL_AVX2(cpuid_flags) && (SAVE_VECTOR_REGISTERS2() == 0))
  *     else                                       BlockSha3()
  *
@@ -848,7 +848,9 @@ static void wb_sha3_block_rows(WC_RNG* rng)
      * both families. */
     static const cpuid_flags_t famRows[] = {
         CPUID_BMI2,
-        CPUID_BMI2 | CPUID_AVX512_VBMI | CPUID_AVX512_VBMI2 | CPUID_AVX512
+        CPUID_BMI2 | CPUID_AVX512_VBMI | CPUID_AVX512_VBMI2 | CPUID_AVX512,
+        CPUID_BMI1,
+        CPUID_BMI1 | CPUID_AVX512_VBMI | CPUID_AVX512_VBMI2 | CPUID_AVX512
     };
     unsigned f;
     unsigned t;
@@ -905,7 +907,8 @@ static void wb_sha3_block_rows(WC_RNG* rng)
 /* ------------------------------------------------------------------------- *
  * The same three-way sha3-block dispatch also sits in two leaf helpers that
  * the AVX2/AVX512 key paths never call: mlkem_prf() (the SHAKE-256 PRF used by
- * the portable noise generator) and mlkem_get_noise_eta2_avx2().  Reaching
+ * the portable noise generator) and mlkem_get_noise_eta2_avx2(), plus the
+ * Kyber KDF mlkem_kdf().  Reaching
  * them through the public API needs the outer dispatch to have already chosen
  * a path that skips them, so they are called directly here -- with no outer
  * guard in the way, a blanket save-refused setting is enough for the second
@@ -916,9 +919,11 @@ static void wb_leaf_sha3_rows(void)
         cpuid_flags_t clear;
         int           intr;
     } rows[] = {
+        { 0,                        0 },  /* BMI1 T, BMI2 T                */
         { CPUID_BMI2,               0 },  /* BMI2 F, AVX2 T, save accepted */
         { CPUID_BMI2,               1 },  /* BMI2 F, AVX2 T, save refused  */
-        { CPUID_BMI2 | CPUID_AVX2,  0 }   /* BMI2 F, AVX2 F -> BlockSha3   */
+        { CPUID_BMI2 | CPUID_AVX2,  0 },  /* BMI2 F, AVX2 F -> BlockSha3   */
+        { CPUID_BMI1,               0 }   /* BMI1 F, BMI2 T, AVX2 T        */
     };
     MLKEM_PRF_T prf;
     byte        key[WC_ML_KEM_SYM_SZ + 1];
@@ -947,11 +952,15 @@ static void wb_leaf_sha3_rows(void)
         XMEMSET(p, 0, sizeof(p));
         (void)mlkem_get_noise_eta2_avx2(&prf, p, key);
 #endif
+#ifdef WOLFSSL_MLKEM_KYBER
+        (void)mlkem_kdf(key, WC_ML_KEM_SYM_SZ, out, WC_ML_KEM_SS_SZ);
+#endif
     }
 
     wb_intr_ret = 0;
     mlkem_prf_free(&prf);
-    WB_NOTE("leaf sha3-block dispatch (mlkem_prf / eta2) rows exercised");
+    WB_NOTE("leaf sha3-block dispatch (mlkem_prf / eta2 / kdf) rows "
+        "exercised");
 }
 
 #if defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI) && \
@@ -1253,18 +1262,31 @@ static void wb_dispatch_rows(void)
 }
 #endif
 
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(WOLF_CRYPTO_CB)
+/* Registered by main(). It declines, so SHAKE falls back to software. */
+#define WB_DECLINE_DEVID  0x4d4c4b57
+
+static int wb_cb_decline(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)info;
+    (void)ctx;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
 /* mlkem_derive_secret(): (ret == 0) && MLKEM_PRF_SW_ONLY(prf).
  *
  * With AVX2, decapsulation derives J(z || c) together with the matrix when
- * the PRF is software only, so only a PRF with a device ID reaches this
+ * the PRF is software only, so only a PRF with a hash device reaches this
  * function through the API. Both sides are shown here, in one binary:
  *   [T,T]  software PRF    -> buffered fast path
- *   [T,F]  PRF with devId  -> plain SHAKE-256 calls
+ *   [T,F]  PRF with device -> plain SHAKE-256 calls
  * Both must give the same secret. */
 static void wb_derive_secret_sw_rows(void)
 {
 #if defined(WOLFSSL_HAVE_MLKEM) && defined(USE_INTEL_SPEEDUP) && \
-    defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_FIND) && \
+    defined(WOLF_CRYPTO_CB) && \
     !defined(WOLFSSL_NO_ML_KEM) && !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
     MLKEM_PRF_T prf;
     byte z[WC_ML_KEM_SYM_SZ];
@@ -1282,8 +1304,7 @@ static void wb_derive_secret_sw_rows(void)
     }
     ret = mlkem_derive_secret(&prf, z, ct, sizeof(ct), ssSw);
     if (ret == 0) {
-        /* No device is registered: SHAKE-256 falls back to software. */
-        prf.devId = 0;
+        prf.devId = WB_DECLINE_DEVID;
         ret = mlkem_derive_secret(&prf, z, ct, sizeof(ct), ssDev);
         prf.devId = INVALID_DEVID;
     }
@@ -1317,8 +1338,8 @@ static void wb_derive_secret_sw_rows(void)
  *
  * Its two callers choose it only for a software PRF on AVX-512:
  *     MLKEM_PRF_SW_ONLY(prf) && USE_INTEL_AVX512(...)
- * A PRF with a device ID shows the other side of the first; no device is
- * registered, so SHAKE falls back to software and the results must match.
+ * A PRF with a hash device shows the other side of the first; the device
+ * declines, so SHAKE falls back to software and the results must match.
  * The AVX-512 operands are shown with feature bits forced on and the vector
  * save refused, as in wb_packing_dispatch(): a chosen AVX-512 arm returns the
  * refused save before its first instruction.
@@ -1446,7 +1467,7 @@ static int wb_j8_direct_rows(MLKEM_PRF_T* prf)
 }
 
 /* mlkem_gen_noise_matrix() and mlkem_gen_noise_matrix_derive_secret() with a
- * software PRF and a PRF with a device ID must agree. */
+ * software PRF and a PRF with a hash device must agree. */
 static int wb_j8_devid_rows(MLKEM_PRF_T* prf)
 {
 #if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_FIND)
@@ -1459,7 +1480,7 @@ static int wb_j8_devid_rows(MLKEM_PRF_T* prf)
     XMEMSET(seed, 0x19, sizeof(seed));
     for (i = 0; (ret == 0) && (i < 2); i++) {
         XMEMSET(r[i], 0x77, sizeof(r[i]));
-        prf->devId = (i == 0) ? INVALID_DEVID : 0;
+        prf->devId = (i == 0) ? INVALID_DEVID : WB_DECLINE_DEVID;
         ret = mlkem_gen_noise_matrix(prf, wb_j8_v1[i], wb_j8_v2[i], NULL,
             r[i], wb_j8_a[i], WC_ML_KEM_512_K, seed, 0);
     }
@@ -1479,7 +1500,7 @@ static int wb_j8_devid_rows(MLKEM_PRF_T* prf)
         XMEMSET(wb_j8_ct, 0x5a, sizeof(wb_j8_ct));
         for (i = 0; (ret == 0) && (i < 2); i++) {
             XMEMSET(r[i], 0x77, sizeof(r[i]));
-            prf->devId = (i == 0) ? INVALID_DEVID : 0;
+            prf->devId = (i == 0) ? INVALID_DEVID : WB_DECLINE_DEVID;
             ret = mlkem_gen_noise_matrix_derive_secret(prf, wb_j8_v1[i],
                 wb_j8_v2[i], wb_j8_p[i], r[i], wb_j8_a[i], (int)k, seed, 1,
                 z, wb_j8_ct, wb_j8_ct_sz[k - 2], ss[i]);
@@ -1518,7 +1539,7 @@ static int wb_j8_dispatch_rows(MLKEM_PRF_T* prf, cpuid_flags_t host)
         { CPUID_AVX512,                   2, INVALID_DEVID, 0 },
         { CPUID_AVX512_BW,                2, INVALID_DEVID, 0 },
 #if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_FIND)
-        { CPUID_AVX512 | CPUID_AVX512_BW, 2, 0,             0 },
+        { CPUID_AVX512 | CPUID_AVX512_BW, 2, WB_DECLINE_DEVID, 0 },
 #endif
     };
     byte   seed[WC_ML_KEM_SYM_SZ + 2];
@@ -1568,9 +1589,11 @@ static int wb_j8_dispatch_rows(MLKEM_PRF_T* prf, cpuid_flags_t host)
 
 static int wb_j8_rows(void)
 {
+    static const cpuid_flags_t noBmi[] = { CPUID_BMI1, CPUID_BMI2 };
     cpuid_flags_t saved = cpuid_flags;
     cpuid_flags_t host;
     MLKEM_PRF_T   prf;
+    size_t        i;
     int           emul;
     int           failed = 0;
 
@@ -1592,6 +1615,12 @@ static int wb_j8_rows(void)
         wb_x8_lanes = emul;
         failed = wb_j8_direct_rows(&prf);
     }
+    /* mlkem_j8_block(): BMI1 && BMI2, each dropped in turn. */
+    wb_x8_lanes = 1;
+    for (i = 0; (i < XELEM_CNT(noBmi)) && (!failed); i++) {
+        cpuid_flags = host & (cpuid_flags_t)~(WB_J8_AVX512 | noBmi[i]);
+        failed = wb_j8_direct_rows(&prf);
+    }
     wb_x8_lanes = 0;
     cpuid_flags = host;
     if (!failed)
@@ -1609,6 +1638,14 @@ static int wb_j8_rows(void)
 int main(void)
 {
     printf("wc_mlkem_poly.c white-box MC/DC supplement\n");
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(WOLF_CRYPTO_CB)
+    wc_CryptoCb_Init();
+    if (wc_CryptoCb_RegisterDevice(WB_DECLINE_DEVID, wb_cb_decline, NULL)
+            != 0) {
+        printf("wc_CryptoCb_RegisterDevice failed\n");
+        return 1;
+    }
+#endif
 #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_ARMASM)
     wb_cmp();
     wb_rej_uniform();
