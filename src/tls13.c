@@ -13244,6 +13244,10 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
                 if (GetPeerCert(ssl) == NULL) {
                     ERROR_OUT(PEER_KEY_ERROR, exit_dcv);
                 }
+                if (!ssl->options.verifyNone &&
+                        !ssl->options.peerAltKeyVerified) {
+                    ERROR_OUT(PEER_KEY_ERROR, exit_dcv);
+                }
                 if (args->altSigAlgo == 0)
                     sa = ssl->options.peerSigAlgo;
                 else

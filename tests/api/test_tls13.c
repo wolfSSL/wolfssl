@@ -20936,13 +20936,15 @@ int test_tls13_cks_alt_key_reuse(void)
         (byte*)ecc_key_der_256, sizeof_ecc_key_der_256), 0);
     ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl_s, ecc_clikey_der_256,
         sizeof_ecc_clikey_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_PEER, NULL);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
     ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &alt, 1), WOLFSSL_SUCCESS);
     /* The certificate has no alternative key, so the client rejects the
      * CertificateVerify. */
     ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     if (ssl_c != NULL)
         err = ssl_c->error;
-    ExpectIntEQ(err, WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectIntEQ(err, WC_NO_ERR_TRACE(PEER_KEY_ERROR));
     ExpectNotNull(test_tls13_cks_watch = ssl_s->buffers.altKey);
 
     ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
@@ -21010,6 +21012,7 @@ int test_tls13_cks_alt_key_ctx_check(void)
         (byte*)ecc_key_der_256, sizeof_ecc_key_der_256), 0);
     ExpectIntEQ(wolfSSL_CTX_use_AltPrivateKey_buffer(ctx_s, ecc_clikey_der_256,
         sizeof_ecc_clikey_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_PEER, NULL);
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         NULL, NULL), 0);
     ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &alt, 1), WOLFSSL_SUCCESS);
@@ -21017,7 +21020,7 @@ int test_tls13_cks_alt_key_ctx_check(void)
      * CertificateVerify. */
     ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     if (ssl_c != NULL) {
-        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(INVALID_PARAMETER));
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(PEER_KEY_ERROR));
     }
     if (ssl_s != NULL) {
         ExpectPtrNE(ssl_s->buffers.key, ssl_s->buffers.altKey);
@@ -21028,6 +21031,207 @@ int test_tls13_cks_alt_key_ctx_check(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_FILESYSTEM) && defined(TEST_HAVE_SECP256R1) && !defined(NO_RSA)
+#define TEST_TLS13_CKS_SAPKI
+
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+static int test_tls13_cks_sapki_chain_cb(WOLFSSL* ssl,
+    const WOLFSSL_BUFFER_INFO* certs, int certsSz, void* ctx)
+{
+    (void)ssl;
+    (void)certs;
+    (void)certsSz;
+    (void)ctx;
+    return 0;
+}
+#endif
+
+/* Client with CKS = ALTERNATIVE: verify (mode 0), VERIFY_NONE (1), trusted
+ * peer (2), error-overriding verify callback (3), chain verify callback (4). */
+static int test_tls13_cks_sapki_handshake(byte* root, int rootSz, byte* cert,
+    int certSz, byte* inter, int interSz, const char* keyFile,
+    const char* altKeyFile, int mode, int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte cks = WOLFSSL_CKS_SIGSPEC_ALTERNATIVE;
+    byte *key = NULL;
+    size_t keySz = 0;
+    byte *altKey = NULL;
+    size_t altKeySz = 0;
+    byte *chain = NULL;
+    int verifyAction = myVerifyAction;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(load_file(keyFile, &key, &keySz), 0);
+    ExpectIntEQ(load_file(altKeyFile, &altKey, &altKeySz), 0);
+    ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, root, rootSz,
+        cert, certSz, key, (int)keySz), 0);
+    if (inter != NULL) {
+        ExpectNotNull(chain = (byte*)XMALLOC((size_t)(certSz + interSz), NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        if (chain != NULL) {
+            XMEMCPY(chain, cert, (size_t)certSz);
+            XMEMCPY(chain + certSz, inter, (size_t)interSz);
+        }
+        ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_s, chain,
+            (long)(certSz + interSz), WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl_s, altKey, (long)altKeySz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &cks, 1), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, (mode == 1) ? WOLFSSL_VERIFY_NONE :
+        WOLFSSL_VERIFY_PEER, (mode == 3) ? myVerify : NULL);
+    myVerifyAction = VERIFY_OVERRIDE_ERROR;
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+    if (mode == 4) {
+        ExpectIntEQ(wolfSSL_SetChainVerifyCb(ssl_c,
+            test_tls13_cks_sapki_chain_cb), WOLFSSL_SUCCESS);
+    }
+#endif
+#ifdef WOLFSSL_TRUST_PEER_CERT
+    if (mode == 2) {
+        ExpectIntEQ(wolfSSL_CTX_trust_peer_buffer(ctx_c, cert, certSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+#endif
+    if (expErr == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(ssl_c->error, expErr);
+    }
+
+    myVerifyAction = verifyAction;
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(altKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+
+#ifdef OPENSSL_EXTRA
+/* Verifies leaf with inter as an untrusted certificate under root. */
+static int test_tls13_cks_sapki_x509(byte* root, int rootSz, byte* leaf,
+    int leafSz, byte* inter, int interSz)
+{
+    EXPECT_DECLS;
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* storeCtx = NULL;
+    WOLFSSL_X509* rootX509 = NULL;
+    WOLFSSL_X509* leafX509 = NULL;
+    WOLFSSL_X509* interX509 = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    ExpectNotNull(storeCtx = wolfSSL_X509_STORE_CTX_new());
+    ExpectNotNull(rootX509 = wolfSSL_X509_d2i(NULL, root, rootSz));
+    ExpectNotNull(leafX509 = wolfSSL_X509_d2i(NULL, leaf, leafSz));
+    ExpectNotNull(interX509 = wolfSSL_X509_d2i(NULL, inter, interSz));
+    ExpectNotNull(untrusted = wolfSSL_sk_X509_new_null());
+    ExpectIntEQ(wolfSSL_X509_STORE_add_cert(store, rootX509), WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_sk_X509_push(untrusted, interX509), 0);
+    if (EXPECT_SUCCESS()) {
+        interX509 = NULL;
+    }
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(storeCtx, store, leafX509,
+        untrusted), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+
+    wolfSSL_X509_STORE_CTX_free(storeCtx);
+    wolfSSL_sk_X509_pop_free(untrusted, wolfSSL_X509_free);
+    wolfSSL_X509_free(interX509);
+    wolfSSL_X509_free(leafX509);
+    wolfSSL_X509_free(rootX509);
+    wolfSSL_X509_STORE_free(store);
+    return EXPECT_RESULT();
+}
+#endif
+#endif
+
+/* A partial extension set fails. CKS = ALTERNATIVE refuses an unverified alt
+ * key under either callback, except with VERIFY_NONE or a trusted peer. */
+int test_tls13_cks_sapki_unverified(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_CKS_SAPKI
+    char caKey[] = "./certs/ca-key.der";
+    char interKey[] = "./certs/server-key.der";
+    char leafKey[] = "./certs/client-key.der";
+    char rootAltPub[] = "./certs/ecc-keyPub.der";
+    char rootAlt[] = "./certs/ecc-key.der";
+    char otherAltPub[] = "./certs/ecc-client-keyPub.der";
+    char otherAlt[] = "./certs/ecc-client-key.der";
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *leaf = NULL;
+    int leafSz = 0;
+    byte *inter = NULL;
+    int interSz = 0;
+
+    ExpectIntGT(rootSz = do_dual_alg_root_certgen(&root, caKey, rootAltPub,
+        rootAlt), 0);
+
+    /* Leaf with subjectAltPublicKeyInfo only. */
+    ExpectIntGT(leafSz = do_dual_alg_certgen_ex(&leaf, caKey, otherAltPub,
+        NULL, leafKey, root, rootSz, 0, "dual-alg-leaf"), 0);
+    ExpectIntEQ(test_tls13_cks_sapki_handshake(root, rootSz, leaf, leafSz,
+        NULL, 0, leafKey, otherAlt, 0, WC_NO_ERR_TRACE(ASN_PARSE_E)),
+        TEST_SUCCESS);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    leaf = NULL;
+
+    /* Leaf whose alternative signature is made with the wrong key. */
+    ExpectIntGT(leafSz = do_dual_alg_certgen_ex(&leaf, caKey, otherAltPub,
+        otherAlt, leafKey, root, rootSz, 0, "dual-alg-leaf"), 0);
+    ExpectIntEQ(test_tls13_cks_sapki_handshake(root, rootSz, leaf, leafSz,
+        NULL, 0, leafKey, otherAlt, 3, WC_NO_ERR_TRACE(PEER_KEY_ERROR)),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_cks_sapki_handshake(root, rootSz, leaf, leafSz,
+        NULL, 0, leafKey, otherAlt, 1, 0), TEST_SUCCESS);
+#ifdef WOLFSSL_TRUST_PEER_CERT
+    ExpectIntEQ(test_tls13_cks_sapki_handshake(root, rootSz, leaf, leafSz,
+        NULL, 0, leafKey, otherAlt, 2, 0), TEST_SUCCESS);
+#endif
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    leaf = NULL;
+
+    /* Intermediate and leaf each with all three extensions. */
+    ExpectIntGT(interSz = do_dual_alg_certgen_ex(&inter, caKey, otherAltPub,
+        rootAlt, interKey, root, rootSz, DUAL_ALG_CERTGEN_CA,
+        "dual-alg-inter"), 0);
+    ExpectIntGT(leafSz = do_dual_alg_certgen_ex(&leaf, interKey, rootAltPub,
+        otherAlt, leafKey, inter, interSz, 0, "dual-alg-leaf"), 0);
+    ExpectIntEQ(test_tls13_cks_sapki_handshake(root, rootSz, leaf, leafSz,
+        inter, interSz, leafKey, rootAlt, 0, 0), TEST_SUCCESS);
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+    ExpectIntEQ(test_tls13_cks_sapki_handshake(root, rootSz, leaf, leafSz,
+        inter, interSz, leafKey, rootAlt, 4, WC_NO_ERR_TRACE(PEER_KEY_ERROR)),
+        TEST_SUCCESS);
+#endif
+#ifdef OPENSSL_EXTRA
+    ExpectIntEQ(test_tls13_cks_sapki_x509(root, rootSz, leaf, leafSz, inter,
+        interSz), TEST_SUCCESS);
+#endif
+
+    XFREE(inter, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }

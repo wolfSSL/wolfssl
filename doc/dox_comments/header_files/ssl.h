@@ -18360,6 +18360,13 @@ int wolfSSL_NoKeyShares(WOLFSSL* ssl);
     The list is not copied and has to stay valid for the life of ssl.
     Requires WOLFSSL_DUAL_ALG_CERTS and WOLFSSL_TLS13.
 
+    When WOLFSSL_CKS_SIGSPEC_ALTERNATIVE or WOLFSSL_CKS_SIGSPEC_BOTH is
+    agreed, the peer's CertificateVerify fails with PEER_KEY_ERROR unless
+    its alternative key is trusted: an alternative signature from a CA the
+    application loaded vouches for it, directly or through intermediates
+    whose own alternative signatures verify. A trusted peer certificate and
+    WOLFSSL_VERIFY_NONE are exempt.
+
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using
     wolfSSL_new().
     \param [in] sigSpec the list of signature specifiers.

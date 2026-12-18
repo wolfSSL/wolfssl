@@ -251,6 +251,7 @@ int test_tls13_chain_verify_cb_rpk(void);
 int test_tls13_cks_hrr_reparse(void);
 int test_tls13_cks_alt_key_reuse(void);
 int test_tls13_cks_alt_key_ctx_check(void);
+int test_tls13_cks_sapki_unverified(void);
 int test_tls13_cks_unsolicited(void);
 int test_tls13_cks_native_fallback(void);
 int test_tls13_cks_clear_restores_list(void);
@@ -482,6 +483,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_cks_hrr_reparse), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_alt_key_reuse), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_alt_key_ctx_check), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_sapki_unverified), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_unsolicited), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_native_fallback), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_clear_restores_list), \
