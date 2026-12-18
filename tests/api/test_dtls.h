@@ -223,6 +223,7 @@ int test_dtls_ctx_cookie_secret_created_before(void);
 int test_dtls_ctx_cookie_secret_neither_end(void);
 int test_dtls_ctx_cookie_secret_no_rng(void);
 int test_dtls_ctx_cookie_secret_none(void);
+int test_dtls12_reuse_after_clear(void);
 int test_wolfSSL_dtls_export(void);
 int test_wolfSSL_dtls_import_dh_key_sz(void);
 int test_wolfSSL_dtls_export_peers(void);
@@ -535,5 +536,6 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_created_before),   \
         TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_neither_end),      \
         TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_no_rng),           \
-        TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_none)
+        TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_none),           \
+        TEST_DECL_GROUP("dtls", test_dtls12_reuse_after_clear)
 #endif /* TESTS_API_DTLS_H */
