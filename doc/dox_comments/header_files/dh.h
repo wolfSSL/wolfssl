@@ -352,6 +352,9 @@ WOLFSSL_DH* wolfSSL_DH_new_by_nid(int nid);
 
     \param dh DH structure to free
 
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_DH when each caller holds its own reference.
+
     _Example_
     \code
     WOLFSSL_DH* dh = wolfSSL_DH_new();
@@ -390,6 +393,9 @@ WOLFSSL_DH* wolfSSL_DH_dup(WOLFSSL_DH* dh);
     \return 0 on failure
 
     \param dh DH structure to increment reference
+
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_DH.
 
     _Example_
     \code

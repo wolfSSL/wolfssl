@@ -170,6 +170,12 @@ int wc_SetUnknownExtCallback32Ex(DecodedCert* cert,
     \param heap pointer to heap hint for memory allocation (can be NULL)
     \param cm pointer to certificate manager containing trusted CAs
 
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. Not safe for ECDSA with WOLFSSL_STM32_PKA. With
+    FP_ECC, concurrent first use requires thread-local storage, a static mutex
+    initializer, or atomic operations. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
+
     _Example_
     \code
     byte cert[2048] = { }; // DER encoded certificate
@@ -216,6 +222,12 @@ int wc_CheckCertSignature(const byte* cert, word32 certSz, void* heap,
     stays loaded. Can be NULL.
     \param caKeySz set to the size of caKey in bytes, or to 0. Must not be
     NULL when caKey is not NULL.
+
+    \note Thread safety: Safe to call from multiple threads, including on the
+    same WOLFSSL_CERT_MANAGER. Not safe for ECDSA with WOLFSSL_STM32_PKA. With
+    FP_ECC, concurrent first use requires thread-local storage, a static mutex
+    initializer, or atomic operations. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
 
     _Example_
     \code

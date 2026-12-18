@@ -17,6 +17,12 @@
     \param heap heap hint to use for memory. Can be NULL
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
+    \note Thread safety: Safe to call from multiple threads, including with a
+    shared static memory heap. With WOLFMEM_IO_POOL_FIXED, allocations of
+    the same I/O type with the same connection heap hint reuse one buffer.
+    Serialize access to that buffer. Without a static heap, the allocator
+    must be thread safe.
+
     _Example_
     \code
     int* tenInts = (int*)wolfSSL_Malloc(sizeof(int)*10);
@@ -47,6 +53,10 @@ void* wolfSSL_Malloc(size_t size, void* heap, int type);
     \param ptr pointer to the memory to be freed.
     \param heap heap hint to use for memory. Can be NULL
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
+
+    \note Thread safety: Safe to call from multiple threads on distinct
+    allocations, including with a shared static memory heap. Without a static
+    heap, the allocator must be thread safe.
 
     _Example_
     \code
@@ -87,6 +97,10 @@ void  wolfSSL_Free(void *ptr, void* heap, int type);
     \param size number of bytes to allocate.
     \param heap heap hint to use for memory. Can be NULL
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
+
+    \note Thread safety: Safe to call from multiple threads on distinct
+    allocations, including with a shared static memory heap. Without a static
+    heap, the allocator must be thread safe.
 
     _Example_
     \code

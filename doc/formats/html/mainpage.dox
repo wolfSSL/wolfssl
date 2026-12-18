@@ -5,6 +5,9 @@
     \mainpage This Documentation Covers %wolfSSL, %wolfCrypt, and %CertManager API
 
     \section apiRef API Reference
+    See <a href="https://www.wolfssl.com/documentation/manuals/wolfssl/chapter09.html#thread-safety">Thread Safety in Chapter 9</a>
+    for the rules on sharing objects. API thread-safety guarantees exclude
+    SINGLE_THREADED builds.<br>
     <a href="https://www.wolfssl.com/doxygen/modules.html">Complete API Reference</a><br>
     <a href="https://www.wolfssl.com/doxygen/wolfssl_API.html">wolfSSL API Reference</a><br>
     <a href="https://www.wolfssl.com/doxygen/wolfcrypt_API.html">wolfCrypt API Reference</a><br>
