@@ -61,6 +61,7 @@ int test_wolfSSL_X509_STORE_CTX_get_issuer(void);
 int test_wolfSSL_X509_STORE_set_flags(void);
 int test_wolfSSL_X509_STORE(void);
 int test_wolfSSL_X509_STORE_load_locations(void);
+int test_wolfSSL_default_verify_paths_env(void);
 int test_X509_STORE_get0_objects(void);
 int test_X509_STORE_get0_objects_borrowed_crl(void);
 int test_X509_OBJECT_retrieve_by_subject_crl(void);
@@ -145,6 +146,7 @@ int test_wolfSSL_CTX_set_cert_store(void);
     TEST_DECL_GROUP("ossl_x509_store", test_wolfSSL_X509_STORE),               \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                       test_wolfSSL_X509_STORE_load_locations), \
+    TEST_DECL_GROUP("ossl_x509_store", test_wolfSSL_default_verify_paths_env), \
     TEST_DECL_GROUP("ossl_x509_store", test_X509_STORE_get0_objects),          \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
         test_X509_STORE_get0_objects_borrowed_crl),                            \
