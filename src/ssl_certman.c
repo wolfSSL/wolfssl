@@ -3398,7 +3398,9 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
         WOLFSSL_MSG("\tCan't add as CA if not actually one");
         ret = NOT_CA_ERROR;
     }
-    /* ALLOW_INVALID_CERTSIGN is a deliberate, RFC-non-conformant opt-out. */
+    /* ALLOW_INVALID_CERTSIGN is a deliberate, RFC-non-conformant opt-out.
+     * A CA the application loads (WOLFSSL_USER_CA) is not checked, on
+     * purpose, intermediates included. */
 #ifndef ALLOW_INVALID_CERTSIGN
     else if (ret == 0 && cert->isCA == 1 && type != WOLFSSL_USER_CA &&
         !cert->selfSigned && cert->extKeyUsageSet &&
