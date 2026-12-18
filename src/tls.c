@@ -2782,6 +2782,49 @@ WOLFSSL_TEST_VIS word16 wolfssl_local_TLSX_SNI_GetRequest(TLSX* extensions,
 }
 #endif
 
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+/* Hashes the host name this client requests into dst; zeros dst when none.
+ * Binds a resumable session to the name it was established for. */
+int wolfssl_local_ClientSniHash(const WOLFSSL* ssl, byte* dst)
+{
+    TLSX* extension;
+    SNI*  sni;
+    int   ret = 0;
+
+    extension = TLSX_Find(ssl->extensions, TLSX_SERVER_NAME);
+    if (extension == NULL)
+        extension = TLSX_Find(ssl->ctx->extensions, TLSX_SERVER_NAME);
+    sni = TLSX_SNI_Find(extension ? (SNI*)extension->data : NULL,
+                        WOLFSSL_SNI_HOST_NAME);
+
+    if (sni != NULL) {
+        ret = wc_Hash(TICKET_BINDING_HASH_TYPE, (const byte*)sni->host_name,
+                      (word32)XSTRLEN(sni->host_name), dst,
+                      TICKET_BINDING_HASH_SZ);
+    }
+    else {
+        XMEMSET(dst, 0, TICKET_BINDING_HASH_SZ);
+    }
+
+    return ret;
+}
+
+/* Returns 1 when the host name requested now is the one the client's session
+ * was established with. */
+int wolfssl_local_ClientSniMatchesSession(const WOLFSSL* ssl)
+{
+    byte curHash[TICKET_BINDING_HASH_SZ];
+    int  match = 0;
+
+    if (wolfssl_local_ClientSniHash(ssl, curHash) == 0) {
+        match = (XMEMCMP(curHash, ssl->session->sniHash,
+                         TICKET_BINDING_HASH_SZ) == 0);
+    }
+
+    return match;
+}
+#endif
+
 #ifndef NO_WOLFSSL_SERVER
 /** Sets the options for a SNI object. */
 void TLSX_SNI_SetOptions(TLSX* extensions, byte type, byte options)
@@ -3982,7 +4025,13 @@ static int TLSX_CSR_Parse(WOLFSSL* ssl, const byte* input, word16 length,
          * would replace the client's options and set status_request. */
         if (ssl->options.side == WOLFSSL_CLIENT_END) {
             /* RFC 8446 4.4.2.1: sent empty in a CertificateRequest. */
-            return length ? BUFFER_ERROR : 0;
+            if (length != 0)
+                return BUFFER_ERROR;
+        #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+            /* The post-handshake Certificate may staple only when asked. */
+            ssl->options.certReqCsr = 1;
+        #endif
+            return 0;
         }
 #ifndef NO_WOLFSSL_SERVER
         if (length == 0)
@@ -12606,25 +12655,18 @@ static int TLSX_KeyShare_GroupRank(const WOLFSSL* ssl, int group)
     return WOLFSSL_FATAL_ERROR;
 }
 
-/* Set a key share that is supported by the client into extensions.
- *
- * ssl  The SSL/TLS object.
- * returns 0 if a mutual group was found, KEY_SHARE_ERROR if no mutual
- * group exists and other values indicate an error.
- */
-int TLSX_KeyShare_SetSupported(const WOLFSSL* ssl, TLSX** extensions)
+/* Returns the server's preferred group among the peer's supported_groups, or
+ * WOLFSSL_NAMED_GROUP_INVALID when no group is mutual. */
+static word16 TLSX_KeyShare_PreferredGroup(const WOLFSSL* ssl, TLSX* extensions)
 {
-    int             ret;
-#ifdef HAVE_SUPPORTED_CURVES
     TLSX*            extension;
     SupportedCurves* curves = NULL;
     word16           name = WOLFSSL_NAMED_GROUP_INVALID;
     word16           i;
-    KeyShareEntry*   kse = NULL;
     int              preferredRank = WOLFSSL_WORST_GROUP_RANK;
     int              rank;
 
-    extension = TLSX_Find(*extensions, TLSX_SUPPORTED_GROUPS);
+    extension = TLSX_Find(extensions, TLSX_SUPPORTED_GROUPS);
     if (extension != NULL)
         curves = (SupportedCurves*)extension->data;
     for (i = 0; (curves != NULL) && (i < curves->count); i++) {
@@ -12644,6 +12686,31 @@ int TLSX_KeyShare_SetSupported(const WOLFSSL* ssl, TLSX** extensions)
         }
     }
 
+    return name;
+}
+
+/* Returns 1 when the peer's supported_groups holds a group we can use. */
+int wolfssl_local_TLSX_KeyShare_HaveMutualGroup(const WOLFSSL* ssl)
+{
+    return TLSX_KeyShare_PreferredGroup(ssl, ssl->extensions) !=
+        WOLFSSL_NAMED_GROUP_INVALID;
+}
+
+/* Set a key share that is supported by the client into extensions.
+ *
+ * ssl  The SSL/TLS object.
+ * returns 0 if a mutual group was found, KEY_SHARE_ERROR if no mutual
+ * group exists and other values indicate an error.
+ */
+int TLSX_KeyShare_SetSupported(const WOLFSSL* ssl, TLSX** extensions)
+{
+    int             ret;
+#ifdef HAVE_SUPPORTED_CURVES
+    TLSX*            extension;
+    word16           name;
+    KeyShareEntry*   kse = NULL;
+
+    name = TLSX_KeyShare_PreferredGroup(ssl, *extensions);
     if (name == WOLFSSL_NAMED_GROUP_INVALID) {
         /* No mutual group exists. An HRR may request only a group the
          * client advertised in supported_groups, so it cannot recover.

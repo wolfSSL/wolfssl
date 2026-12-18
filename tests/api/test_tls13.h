@@ -264,6 +264,9 @@ int test_tls13_AEAD_limit_KeyUpdate_want_write(void);
 int test_tls13_exporter_suite_decision_coverage(void);
 int test_tls13_sigalgs_cert_offered(void);
 int test_tls13_sigalgs_cert_pha(void);
+int test_tls13_hrr_then_sh_no_supported_versions(void);
+int test_tls13_pha_reused_context(void);
+int test_tls13_resume_sni_mismatch(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
@@ -506,6 +509,9 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_pha), \
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_min_key_size), \
     TEST_DECL_GROUP("tls13", test_tls13_falcon_peer_min_key_size), \
-    TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_verify_pending)
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_verify_pending), \
+    TEST_DECL_GROUP("tls13", test_tls13_hrr_then_sh_no_supported_versions), \
+    TEST_DECL_GROUP("tls13", test_tls13_pha_reused_context), \
+    TEST_DECL_GROUP("tls13", test_tls13_resume_sni_mismatch)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */
