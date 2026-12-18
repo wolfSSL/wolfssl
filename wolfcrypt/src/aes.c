@@ -1318,64 +1318,49 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
             const unsigned char* userKey, const int bits, Aes* aes)
         {
             word32 nr;
-            WC_DECLARE_VAR(temp_key, Aes, 1, 0);
+            word32 i;
+            word32 j;
             __m128i *Key_Schedule;
-            __m128i *Temp_Key_Schedule;
+            __m128i t;
 
             ASSERT_SAVED_VECTOR_REGISTERS();
 
             if (!userKey || !aes)
                 return BAD_FUNC_ARG;
 
-#ifdef WOLFSSL_SMALL_STACK
-            if ((temp_key = WC_ALLOC_AES(aes->heap)) == NULL)
-                return MEMORY_E;
-#endif
-
-            if (AES_set_encrypt_key_AESNI(userKey,bits,temp_key)
+            /* Expand the encryption schedule into aes->key and convert it to
+             * the decryption schedule in place. No temporary copy of the
+             * schedule is needed, so nothing is allocated while the vector
+             * registers are saved (kernel builds forbid heap calls there). */
+            if (AES_set_encrypt_key_AESNI(userKey, bits, aes)
                 == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
-                ForceZero(temp_key, sizeof(Aes));
-#ifdef WOLFSSL_SMALL_STACK
-                WC_FREE_AES(temp_key, aes->heap);
-#endif
                 return BAD_FUNC_ARG;
             }
 
             Key_Schedule = (__m128i*)aes->key;
-            Temp_Key_Schedule = (__m128i*)temp_key->key;
+            nr = aes->rounds;
 
-            nr = temp_key->rounds;
-            aes->rounds = nr;
+        #ifdef WOLFSSL_CHECK_MEM_ZERO
+            wc_MemZero_Add("AES_set_decrypt_key_AESNI t", &t, sizeof(t));
+        #endif
 
-            Key_Schedule[nr] = Temp_Key_Schedule[0];
-            Key_Schedule[nr-1] = _mm_aesimc_si128(Temp_Key_Schedule[1]);
-            Key_Schedule[nr-2] = _mm_aesimc_si128(Temp_Key_Schedule[2]);
-            Key_Schedule[nr-3] = _mm_aesimc_si128(Temp_Key_Schedule[3]);
-            Key_Schedule[nr-4] = _mm_aesimc_si128(Temp_Key_Schedule[4]);
-            Key_Schedule[nr-5] = _mm_aesimc_si128(Temp_Key_Schedule[5]);
-            Key_Schedule[nr-6] = _mm_aesimc_si128(Temp_Key_Schedule[6]);
-            Key_Schedule[nr-7] = _mm_aesimc_si128(Temp_Key_Schedule[7]);
-            Key_Schedule[nr-8] = _mm_aesimc_si128(Temp_Key_Schedule[8]);
-            Key_Schedule[nr-9] = _mm_aesimc_si128(Temp_Key_Schedule[9]);
-
-            if (nr>10) {
-                Key_Schedule[nr-10] = _mm_aesimc_si128(Temp_Key_Schedule[10]);
-                Key_Schedule[nr-11] = _mm_aesimc_si128(Temp_Key_Schedule[11]);
+            /* Reverse the round keys and apply InvMixColumns to all but the
+             * first and last. */
+            t = Key_Schedule[0];
+            Key_Schedule[0] = Key_Schedule[nr];
+            Key_Schedule[nr] = t;
+            for (i = 1, j = nr - 1; i < j; i++, j--) {
+                t = _mm_aesimc_si128(Key_Schedule[i]);
+                Key_Schedule[i] = _mm_aesimc_si128(Key_Schedule[j]);
+                Key_Schedule[j] = t;
             }
+            Key_Schedule[i] = _mm_aesimc_si128(Key_Schedule[i]);
 
-            if (nr>12) {
-                Key_Schedule[nr-12] = _mm_aesimc_si128(Temp_Key_Schedule[12]);
-                Key_Schedule[nr-13] = _mm_aesimc_si128(Temp_Key_Schedule[13]);
-            }
-
-            Key_Schedule[0] = Temp_Key_Schedule[nr];
-
-            /* temp_key holds the expanded key schedule
-             * (ISO/IEC 19790:2012 7.9.7). */
-            ForceZero(temp_key, sizeof(Aes));
-#ifdef WOLFSSL_SMALL_STACK
-            WC_FREE_AES(temp_key, aes->heap);
-#endif
+            /* t held a round key (ISO/IEC 19790:2012 7.9.7). */
+            ForceZero(&t, sizeof(t));
+        #ifdef WOLFSSL_CHECK_MEM_ZERO
+            wc_MemZero_Check(&t, sizeof(t));
+        #endif
 
             return 0;
         }
@@ -4038,7 +4023,11 @@ WC_ALL_ARGS_NOT_NULL static WARN_UNUSED_RESULT int wc_AesEncrypt(
             printf("sz = %d\n", WC_AES_BLOCK_SIZE);
         #endif
 
-        /* check alignment, decrypt doesn't need alignment */
+    #ifndef WOLFSSL_X86_64_BUILD
+        /* check alignment, decrypt doesn't need alignment. The x86_64
+         * assembly loads and stores data unaligned, so this copy (and the
+         * heap call inside the saved vector register section) is only
+         * needed for 32-bit x86. */
         if ((wc_ptr_t)inBlock % AESNI_ALIGN) {
         #ifndef NO_WOLFSSL_ALLOC_ALIGN
             byte* tmp = (byte*)XMALLOC(WC_AES_BLOCK_SIZE + AESNI_ALIGN, aes->heap,
@@ -4062,6 +4051,7 @@ WC_ALL_ARGS_NOT_NULL static WARN_UNUSED_RESULT int wc_AesEncrypt(
             return BAD_ALIGN_E;
         #endif
         }
+    #endif /* !WOLFSSL_X86_64_BUILD */
 
         AES_ECB_encrypt_AESNI(inBlock, outBlock, WC_AES_BLOCK_SIZE, (byte*)aes->key,
                         (int)aes->rounds);
@@ -8060,7 +8050,11 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
             if (sz == 0) {
                 ret = 0;
             }
-            /* check alignment, decrypt doesn't need alignment */
+        #ifndef WOLFSSL_X86_64_BUILD
+            /* check alignment, decrypt doesn't need alignment. Only the
+             * 32-bit x86 assembly needs aligned input; the x86_64 assembly
+             * loads data unaligned, so it skips this copy and the heap call
+             * inside the saved vector register section. */
             else if ((wc_ptr_t)in % AESNI_ALIGN) {
             #ifndef NO_WOLFSSL_ALLOC_ALIGN
                 byte* tmp = (byte*)XMALLOC(sz + WC_AES_BLOCK_SIZE + AESNI_ALIGN,
@@ -8071,13 +8065,8 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
                 else {
                     tmp_align = tmp + (AESNI_ALIGN - ((wc_ptr_t)tmp % AESNI_ALIGN));
                     XMEMCPY(tmp_align, in, sz);
-                #ifdef WOLFSSL_X86_64_BUILD
-                    AesCbcEncryptBlocks(tmp_align, tmp_align, (byte*)aes->reg, sz,
-                                        (byte*)aes->key, (int)aes->rounds);
-                #else
                     AES_CBC_encrypt_AESNI(tmp_align, tmp_align, (byte*)aes->reg, sz,
                                           (byte*)aes->key, (int)aes->rounds);
-                #endif
                     /* store iv for next call */
                     XMEMCPY(aes->reg, tmp_align + sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
 
@@ -8090,7 +8079,9 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
                 WOLFSSL_ERROR_VERBOSE(BAD_ALIGN_E);
                 ret = BAD_ALIGN_E;
             #endif
-            } else {
+            }
+        #endif /* !WOLFSSL_X86_64_BUILD */
+            else {
             #ifdef WOLFSSL_X86_64_BUILD
                 AesCbcEncryptBlocks(in, out, (byte*)aes->reg, sz, (byte*)aes->key,
                                     (int)aes->rounds);

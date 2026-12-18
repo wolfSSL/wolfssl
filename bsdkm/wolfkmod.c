@@ -373,6 +373,25 @@ struct wolfkdriv_session {
 
 typedef struct wolfkdriv_session wolfkdriv_session_t;
 
+/* crypto(9) places the driver session right after its own struct
+ * crypto_session, which is 72 bytes on amd64, so the session is only 8-byte
+ * aligned. Aes needs 16-byte alignment for AES-NI: with a misaligned Aes,
+ * wc_AesSetKey() fails its kernel-mode alignment check and
+ * WC_C_DYNAMIC_FALLBACK silently selects the C implementation. Ask for
+ * extra space and align the session by hand. */
+#define WOLFKDRIV_SESSION_ALIGN 64
+#define WOLFKDRIV_SESSION_SIZE \
+    (sizeof(wolfkdriv_session_t) + WOLFKDRIV_SESSION_ALIGN - 1)
+
+static wolfkdriv_session_t * wolfkdriv_get_session(crypto_session_t cses)
+{
+    void *    p = crypto_get_driver_session(cses);
+    uintptr_t a = ((uintptr_t)p + (WOLFKDRIV_SESSION_ALIGN - 1)) &
+                  ~((uintptr_t)WOLFKDRIV_SESSION_ALIGN - 1);
+
+    return ((wolfkdriv_session_t *)a);
+}
+
 static void km_AesFree(Aes * aes) {
     if (aes == NULL) {
         return;
@@ -455,7 +474,7 @@ static int wolfkdriv_attach(device_t dev)
     softc = device_get_softc(dev);
     softc->dev = dev;
 
-    softc->crid = crypto_get_driverid(dev, sizeof(wolfkdriv_session_t), flags);
+    softc->crid = crypto_get_driverid(dev, WOLFKDRIV_SESSION_SIZE, flags);
     if (softc->crid < 0) {
         device_printf(dev, "error: crypto_get_driverid failed: %d\n",
                softc->crid);
@@ -697,7 +716,7 @@ static int wolfkdriv_newsession(device_t dev, crypto_session_t cses,
     int error = 0;
 
     /* get the wolfkdriv_session_t context */
-    session = crypto_get_driver_session(cses);
+    session = wolfkdriv_get_session(cses);
 
     switch (csp->csp_mode) {
     case CSP_MODE_DIGEST:
@@ -729,7 +748,7 @@ wolfkdriv_freesession(device_t dev, crypto_session_t cses)
     (void)dev;
 
     /* get the wolfkdriv_session_t context */
-    session = crypto_get_driver_session(cses);
+    session = wolfkdriv_get_session(cses);
     csp = crypto_get_params(cses);
 
     /* clean it up */
@@ -1130,7 +1149,7 @@ static int wolfkdriv_process(device_t dev, struct cryptop * crp, int hint)
     int error = 0;
     (void)hint;
 
-    session = crypto_get_driver_session(crp->crp_session);
+    session = wolfkdriv_get_session(crp->crp_session);
     csp = crypto_get_params(crp->crp_session);
 
     switch (csp->csp_mode) {
