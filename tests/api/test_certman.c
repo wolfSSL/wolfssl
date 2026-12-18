@@ -2669,6 +2669,90 @@ int test_wolfSSL_X509_check_host_URI_SAN_not_DNS_match(void)
     return EXPECT_RESULT();
 }
 
+int test_wolfSSL_X509_check_host_otherName_SAN_not_DNS_match(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_ALT_NAMES) && \
+    !defined(NO_SHA256)
+    /* RFC 9525 Sec. 6.3: a DNS-ID reference identifier is matched only
+     * against dNSName SANs. An otherName is a different presented
+     * identifier, and a dNSName name constraint on the issuing CA does not
+     * restrict it (RFC 5280 Sec. 4.2.1.10), so matching one as a hostname
+     * would let a constrained CA vouch for any host. Builds that keep the
+     * decoded User Principal Name in altNames (WOLFSSL_FPKI, WOLFSSL_SEP,
+     * the original ASN.1 parser) must not compare it. The Subject CN never
+     * matches here, so the result does not depend on whether the otherName
+     * suppresses CN fallback. */
+    WOLFSSL_EVP_PKEY *priv = NULL;
+    const char* server_cert = "./certs/test/server-goodcn.pem";
+    const char upnHost[] = "upnhost.local";
+    const char wildHost[] = "www.upnwild.local";
+    const char dnsHost[] = "dnshost.local";
+    /* OtherName contents: type-id 1.3.6.1.4.1.311.20.2.3 (UPN), then
+     * [0] EXPLICIT UTF8String "upnhost.local". */
+    static const byte upnSan[] = {
+        0x06, 0x0A, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03,
+        0xA0, 0x0F, 0x0C, 0x0D,
+        'u', 'p', 'n', 'h', 'o', 's', 't', '.', 'l', 'o', 'c', 'a', 'l'
+    };
+    /* The same with UTF8String "*.upnwild.local". */
+    static const byte upnWildSan[] = {
+        0x06, 0x0A, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03,
+        0xA0, 0x11, 0x0C, 0x0F,
+        '*', '.', 'u', 'p', 'n', 'w', 'i', 'l', 'd', '.', 'l', 'o', 'c', 'a',
+        'l'
+    };
+    byte    *pt;
+    WOLFSSL_X509 *leafUpn = NULL;
+    WOLFSSL_X509 *leafUpnWild = NULL;
+    WOLFSSL_X509 *leafUpnDns = NULL;
+
+    pt = (byte*)server_key_der_2048;
+    ExpectNotNull(priv = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL,
+                (const unsigned char**)&pt, sizeof_server_key_der_2048));
+
+    /* The UPN is the only SAN entry. */
+    ExpectNotNull(leafUpn = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_add_altname_ex(leafUpn, (const char*)upnSan,
+                sizeof(upnSan), ASN_OTHER_TYPE), WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_X509_sign(leafUpn, priv, EVP_sha256()), 0);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpn, upnHost, XSTRLEN(upnHost),
+                0, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    /* A wildcard in the UPN matches nothing either. */
+    ExpectNotNull(leafUpnWild = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_add_altname_ex(leafUpnWild,
+                (const char*)upnWildSan, sizeof(upnWildSan), ASN_OTHER_TYPE),
+            WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_X509_sign(leafUpnWild, priv, EVP_sha256()), 0);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpnWild, wildHost,
+                XSTRLEN(wildHost), 0, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    /* Next to a dNSName only the dNSName is matched. */
+    ExpectNotNull(leafUpnDns = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_add_altname_ex(leafUpnDns, (const char*)upnSan,
+                sizeof(upnSan), ASN_OTHER_TYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_add_altname(leafUpnDns, dnsHost, ASN_DNS_TYPE),
+            WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_X509_sign(leafUpnDns, priv, EVP_sha256()), 0);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpnDns, dnsHost, XSTRLEN(dnsHost),
+                0, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpnDns, upnHost, XSTRLEN(upnHost),
+                0, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    wolfSSL_X509_free(leafUpn);
+    wolfSSL_X509_free(leafUpnWild);
+    wolfSSL_X509_free(leafUpnDns);
+    wolfSSL_EVP_PKEY_free(priv);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CertManagerCRL(void)
 {
     EXPECT_DECLS;

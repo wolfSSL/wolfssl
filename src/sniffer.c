@@ -941,9 +941,23 @@ static void FreePacketList(PacketBuffer* in)
 
 
 /* Free Sniffer Session's resources/self */
+/* The sniffer decrypts records into the output buffer of a tracker without
+ * setting its idx or length, so the library frees or replaces that buffer
+ * without wiping the plaintext in it. */
+static void WipeDecrypted(WOLFSSL* ssl)
+{
+    if (ssl != NULL) {
+        ForceZero(ssl->buffers.outputBuffer.buffer,
+                  ssl->buffers.outputBuffer.bufferSize);
+    }
+}
+
+
 static void FreeSnifferSession(SnifferSession* session)
 {
     if (session) {
+        WipeDecrypted(session->sslClient);
+        WipeDecrypted(session->sslServer);
         wolfSSL_free(session->sslClient);
         wolfSSL_free(session->sslServer);
 
@@ -3955,8 +3969,12 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
 
     (void)msgSz;
 
-    /* make sure we didn't miss ClientHello */
-    if (session->flags.clientHello == 0 || session->sslClient->arrays == NULL) {
+    /* make sure we didn't miss ClientHello. Each Finished frees one side's
+     * handshake arrays, so a ServerHello that follows either of them has
+     * nowhere to store the server random. */
+    if (session->flags.clientHello == 0 ||
+            session->sslClient->arrays == NULL ||
+            session->sslServer->arrays == NULL) {
         SetError(MISSED_CLIENT_HELLO_STR, error, session, 0);
         return 0; /* do not throw error, just ignore packet */
     }
@@ -4264,6 +4282,15 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
 #ifdef WOLFSSL_TLS13
     /* Is TLS v1.3 hello_retry_request? */
     if (IsAtLeastTLSv1_3(session->sslServer->version) && session->srvKs.key_len == 0) {
+        /* A HelloRetryRequest comes before any record keys exist. One that
+         * arrives later would switch decryption off for a session whose
+         * records are still encrypted. */
+        if (session->sslServer->decrypt.setup == 1) {
+            SetError(SERVER_HELLO_INPUT_STR, error, session,
+                     FATAL_ERROR_STATE);
+            return WOLFSSL_FATAL_ERROR;
+        }
+
         Trace(GOT_HELLO_RETRY_REQ_STR);
 
         /* do not compute keys yet */
@@ -5094,6 +5121,14 @@ static int DoHandShake(const byte* input, int* sslBytes,
             break;
         case server_hello:
             Trace(GOT_SERVER_HELLO_STR);
+            /* Only the server sends a ServerHello. One from the client would
+             * change the cipher state of its own direction. */
+            if (session->flags.side != WOLFSSL_CLIENT_END) {
+                SetError(SERVER_HELLO_INPUT_STR, error, session,
+                         FATAL_ERROR_STATE);
+                ret = WOLFSSL_FATAL_ERROR;
+                break;
+            }
             ret = ProcessServerHello(size, input, sslBytes, session, error);
             break;
         case certificate_request:
@@ -5510,6 +5545,22 @@ static const byte* DecryptMessage(WOLFSSL* ssl, const byte* input, word32 sz,
     if (ssl->options.startedETMRead && ssl->specs.cipher_type == block) {
         macExtra = MacSize(ssl);
         if (sz <= macExtra) {
+            *error = BUFFER_ERROR;
+            return NULL;
+        }
+    }
+#endif
+
+#ifndef WOLFSSL_AEAD_ONLY
+    /* A block cipher record is a whole number of blocks and, from TLS 1.1 on,
+     * carries more than its explicit IV. Anything else would leave part of
+     * the output buffer undecrypted. */
+    if (ssl->specs.cipher_type == block) {
+        word32 blockSz = (word32)ssl->specs.block_size;
+        word32 minSz   = ssl->options.tls1_1 ? blockSz : 0;
+        word32 cipherSz = sz - macExtra;
+
+        if (cipherSz <= minSz || (cipherSz % blockSz) != 0) {
             *error = BUFFER_ERROR;
             return NULL;
         }
@@ -6836,6 +6887,10 @@ doMessage:
             SetError(DECRYPT_KEYS_NOT_SETUP, error, session, FATAL_ERROR_STATE);
             return WOLFSSL_FATAL_ERROR;
         }
+        /* A record that does not fit has the buffer replaced, with the last
+         * record's plaintext still in the old one. */
+        if (ssl->buffers.outputBuffer.bufferSize < (word32)rhSize)
+            WipeDecrypted(ssl);
         if (CheckAvailableSize(ssl, rhSize) < 0) {
             SetError(MEMORY_STR, error, session, FATAL_ERROR_STATE);
             return WOLFSSL_FATAL_ERROR;
@@ -6966,6 +7021,21 @@ doPart:
                 word32 inOutIdx = 0;
                 int    ivExtra  = 0;
 
+                /* Application data is never sent in the clear. A record that
+                 * was not decrypted has no size in ssl->curSize either, which
+                 * still describes the last record that was. */
+                if (!decrypted) {
+                    /* set error, but do not treat fatal */
+                    SetError(BAD_APP_DATA_STR, error, session, 0);
+                    return WOLFSSL_FATAL_ERROR;
+                }
+
+                /* DoApplicationData() leaves the view alone for an empty
+                 * record, and the buffer the last one points into may have
+                 * been freed since. */
+                ssl->buffers.clearOutputBuffer.buffer = NULL;
+                ssl->buffers.clearOutputBuffer.length = 0;
+
                 ret = DoApplicationData(ssl, (byte*)sslFrame, &inOutIdx, SNIFF);
                 if (ret == 0) {
                     ret = ssl->buffers.clearOutputBuffer.length;
@@ -6986,11 +7056,8 @@ doPart:
 
                     /* padSz covers the AEAD tag or record MAC, any block
                      * padding and the TLS 1.3 inner content type, matching what
-                     * the non-sniffer read path removes from ssl->curSize.
-                     * Only valid when this record went through
-                     * DecryptMessage(), as in the handshake case above. */
-                    if (decrypted)
-                        ret -= (int)ssl->keys.padSz;
+                     * the non-sniffer read path removes from ssl->curSize. */
+                    ret -= (int)ssl->keys.padSz;
 
                     TraceGotData(ret);
                     if (ret > 0) {  /* may be blank message */
@@ -7065,8 +7132,10 @@ doPart:
                     SetError(BAD_APP_DATA_STR, error, session, 0);
                     return WOLFSSL_FATAL_ERROR;
                 }
-                if (ssl->buffers.outputBuffer.dynamicFlag)
+                if (ssl->buffers.outputBuffer.dynamicFlag) {
+                    WipeDecrypted(ssl);
                     ShrinkOutputBuffer(ssl);
+                }
 
                 sslFrame += inOutIdx;
                 sslBytes -= inOutIdx;
