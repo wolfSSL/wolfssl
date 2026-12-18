@@ -12,19 +12,20 @@
     FIPS before v7. Automatic locking requires WC_RNG_WANT_AUTO_LOCK in kernel
     modules, on CMSIS-RTOS v1 and in builds using `--enable-kernel-settings`
     (alias `--enable-linuxkm-defaults`). With `--disable-rng-autolock-default`,
-    set WC_RNG_INIT_FLAG_USE_AUTO_LOCK. WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
-    WC_RNG_INIT_FLAG_LOCK_REQUIRED and WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable
-    automatic locking.
+    use wc_InitRng_ex2() or wc_InitRngNonce_ex2() with
+    WC_RNG_INIT_FLAG_USE_AUTO_LOCK. wc_InitRng() cannot opt in.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     wc_RNG_DRBG_ReseedRBGC() and wc_RNG_DRBG_StirRBGC() require exclusive
     access to both instances.
 
     Random block callbacks, Intel RDRAND and Silicon Labs TRNG run outside
-    the instance lock. A seed callback runs under the lock and must not
-    reenter the RNG API.
+    the instance lock. Initialization can call the seed callback before
+    creating the lock. Reseeding may call it with the lock held. The seed
+    callback must not reenter the RNG API.
     Automatic locking does not cover initialization or teardown. Initialize
-    a new or freed WC_RNG exclusively. In builds with WC_RNG_HAVE_LOCK,
-    wc_FreeRng() acquires the instance lease internally for teardown.
+    a new or freed WC_RNG exclusively. See wc_FreeRng() for teardown locking.
 
     POSIX lets a forked child of a threaded process only exec.  Where the
     build has pthread_atfork(), unnamed POSIX semaphores and the dladdr()
@@ -149,9 +150,12 @@ int  wc_InitRng(WC_RNG* rng);
     using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
     `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
     WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
-    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. Sharing a bank
-    reference instead requires atomic operations. Shared RNG backends and
-    callbacks must be thread safe.
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. For bank
+    references, sharing the underlying bank requires atomic operations and
+    a build without WC_RNG_DEBUG_STATS. With WC_RNG_DEBUG_STATS, serialize
+    calls that may reseed from the same RBGC parent or global fallback RNG,
+    even for distinct child instances. Shared RNG backends and callbacks
+    must be thread safe.
 
     _Example_
     \code
@@ -202,9 +206,12 @@ int  wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz);
     using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
     `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
     WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
-    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. Sharing a bank
-    reference instead requires atomic operations. Shared RNG backends and
-    callbacks must be thread safe.
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. For bank
+    references, sharing the underlying bank requires atomic operations and
+    a build without WC_RNG_DEBUG_STATS. With WC_RNG_DEBUG_STATS, serialize
+    calls that may reseed from the same RBGC parent or global fallback RNG,
+    even for distinct child instances. Shared RNG backends and callbacks
+    must be thread safe.
 
     _Example_
     \code
@@ -237,27 +244,33 @@ int  wc_RNG_GenerateByte(WC_RNG* rng, byte* b);
     \brief Tears down an RNG instance: zeroizes and releases its DRBG state.
     The WC_RNG must have come from wc_InitRng*() or be zeroed.
 
-    \details With WC_RNG_HAVE_LOCK, wc_FreeRng() acquires the instance lease
-    internally. Callers that already hold the lease use wc_FreeRng_PreLocked()
-    instead.
+    \details For a bank reference, wc_FreeRng() calls wc_BankRef_Release()
+    without acquiring a lease. For other instances with WC_RNG_HAVE_LOCK,
+    wc_FreeRng() acquires the lease internally. Callers that already hold
+    the lease use wc_FreeRng_PreLocked() instead.
 
-    BUSY_E reports a live lease or, with WC_RNG_HAVE_POOL, a pool collector
-    holding the ring's claim (wc_RNG_Pool_Collect2() mid-generate, or
-    wc_RNG_Pool_Alloc() mid-attach): nothing was changed, and the call can
-    be retried once the instance quiesces; the collector's hold is bounded
-    (one generate, no in-line reseed).  STILL_REFERENCED_E reports that spawned
-    RBGC children still reference the instance as their reseed parent: all
-    cryptographically sensitive state has already been zeroized and the
-    instance's status returns to the uninitialized state, but the object's
-    memory must remain valid until the last child is freed, after which
-    retrying wc_FreeRng() completes the teardown.  Reinitializing an instance
+    With WC_RNG_INIT_FLAG_USE_FULL_MUTEX, wc_FreeRng() first waits for the
+    outer mutex. It returns BAD_MUTEX_E if it cannot acquire the mutex.
+
+    BUSY_E can indicate a held lease or, with WC_RNG_HAVE_POOL, a pool
+    claim held by wc_RNG_Pool_Collect2() or wc_RNG_Pool_Alloc(). With
+    WC_RNG_HAVE_NEXT_SEED, teardown can also return BUSY_E while another
+    operation produces, consumes or purges the next seed. In that case,
+    teardown may empty a live pool. Retry once the operation finishes.
+
+    STILL_REFERENCED_E reports that spawned RBGC children still reference
+    the instance as their reseed parent. All cryptographically sensitive
+    state has already been zeroized and the instance's status returns to
+    the uninitialized state, but the object's memory must remain valid
+    until the last child is freed, after which retrying wc_FreeRng()
+    completes the teardown. Reinitializing an instance
     after a nonzero return, other than through the documented preserve-flagged
     in-place reinit under a held lock, is forbidden.
 
     \return 0 on success
     \return BAD_FUNC_ARG rng is NULL
-    \return BUSY_E the instance lock is held, or a pool collector holds the
-    ring (WC_RNG_HAVE_POOL); nothing was done
+    \return BAD_MUTEX_E failed to acquire the outer mutex
+    \return BUSY_E the lease, pool or next-seed buffer is busy
     \return STILL_REFERENCED_E sensitive state was zeroized, but spawned
     children still reference the instance; retry after they are freed
     \return RNG_FAILURE_E state teardown failed
@@ -297,10 +310,9 @@ int  wc_FreeRng(WC_RNG* rng);
     the caller's contract), no lock acquisition or release is performed, and the
     lock remains held on return, ready for an in-place reinitialization with
     the WC_RNG_INIT_FLAG_PRESERVE_LOCK semantics or for release by the
-    caller.  BUSY_E is returned only for a pool collector holding the ring's
-    claim (WC_RNG_HAVE_POOL; see wc_FreeRng()): it is a try-once refusal,
-    never a wait, so it is safe from atomic context, and nothing was torn
-    down -- the instance is intact for a retry.  STILL_REFERENCED_E has the
+    caller. If the pool or next-seed buffer is busy, this function returns
+    BUSY_E without waiting. As with wc_FreeRng(), contention for the
+    next-seed buffer may empty a live pool. STILL_REFERENCED_E has the
     same semantics as for wc_FreeRng(), and a retry while still holding the
     lock converges without a re-acquisition race.
 
@@ -308,7 +320,7 @@ int  wc_FreeRng(WC_RNG* rng);
     \return BAD_FUNC_ARG rng is NULL
     \return OBJECT_NOT_LOCKED_E the instance requires locking and the caller
     does not hold the lock
-    \return BUSY_E a pool collector holds the ring; nothing was done
+    \return BUSY_E the pool or next-seed buffer is busy
     \return STILL_REFERENCED_E sensitive state was zeroized, but spawned
     children still reference the instance; retry after they are freed
     \return RNG_FAILURE_E state teardown failed
@@ -1015,10 +1027,11 @@ int wc_Sha512Drbg_IsDisabled(void);
 
     With none of these flags, automatic locking follows the build default.
     It is enabled where supported unless `--disable-rng-autolock-default`
-    (WC_RNG_AUTO_LOCK_DEFAULT_OFF) is set. In that case only the two flag
-    forms, wc_InitRng_ex2() and wc_InitRngNonce_ex2(), can request the lock.
-    wc_InitRng(), wc_InitRng_ex(), wc_rng_new() and wc_rng_new_ex() take no
-    flags, so their instances go unlocked and cannot opt in.
+    (WC_RNG_AUTO_LOCK_DEFAULT_OFF) is set. To opt in, pass
+    WC_RNG_INIT_FLAG_USE_AUTO_LOCK to a constructor that accepts flags,
+    such as wc_InitRng_ex2() or wc_InitRngNonce_ex2(). Where available,
+    wc_InitRngNonce_UserSeed() and the RBGC constructors also accept this
+    flag.
 
     By default nothing in the supplied WC_RNG is assumed valid: the
     arbitration words -- the lock word and, with RBGC, the spawned-child
@@ -1261,8 +1274,8 @@ int wc_RNG_global_fallback_get(WC_RNG **rng);
 /*!
     \ingroup Random
 
-    \brief Tear down the global fallback RNG: wc_FreeRng() on the instance,
-    with that function's contract -- BUSY_E leaves it intact for a retry,
+    \brief Tear down the global fallback RNG with wc_FreeRng().
+    On BUSY_E, retry after the conflicting operation finishes.
     STILL_REFERENCED_E means chain members still name it as a reseed root
     and its state has been zeroized.  After a successful return it can be
     instantiated again.
@@ -1535,6 +1548,8 @@ int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
     `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
     WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
     WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
+    With WC_RNG_DEBUG_STATS, serialize calls that may reseed from the same
+    RBGC parent or global fallback RNG, even for distinct child instances.
 
     \sa wc_RNG_DRBG_ScheduleReseed
     \sa wc_RNG_DRBG_Reseed_AddIn
@@ -2004,10 +2019,8 @@ int wc_RNG_DRBG_GetNextSeedRBGCStratum(const WC_RNG* rng);
     \ingroup Random
 
     \brief Bank up to n more bytes of next-seed material, health-testing
-    and publishing the bank when it completes.  The fill is incremental and
-    in-boundary; a scheduling daemon may call this without owning the
-    instance -- the single-writer fill and the atomic aperture hand-off
-    make it safe alongside a concurrent consumer.
+    and publishing the bank when it completes. The fill is incremental
+    and stays within the module boundary.
 
     \details The next-seed bank is an intermediate staging buffer in the
     seed pipeline -- the ordinary decoupling of entropy gather from seed
@@ -2016,9 +2029,8 @@ int wc_RNG_DRBG_GetNextSeedRBGCStratum(const WC_RNG* rng);
     state only in the consuming thread's reseed transition
     (wc_RNG_DRBG_NextSeedNow(), or an opportunistic generate-path
     consumption), is zeroized on consumption, and is purged unpublished
-    if its source crossed an invalidation event mid-fill.  The aperture
-    protocol (WC_RNG.nextSeedLen) guarantees single production and
-    single consumption.
+    if its source crossed an invalidation event mid-fill. Producers and
+    consumers use WC_RNG.nextSeedLen to claim the bank.
 
     For an SP 800-90C chain member (RBGC stratum > 0, in builds
     with instance locking), the material is drawn by the same fallback
@@ -2049,9 +2061,12 @@ int wc_RNG_DRBG_GetNextSeedRBGCStratum(const WC_RNG* rng);
     \param rng The RNG object whose bank to fill.
     \param n Maximum bytes to bank this call (clamped to space remaining).
 
-    \note Thread safety: Safe with separate WC_RNG instances. With atomic
-    operations, multiple producers and one consumer can share an instance.
-    Competing producers may receive BUSY_E.
+    \note Thread safety: Multiple producers and one consumer can share a
+    WC_RNG only when atomic operations are enabled and neither
+    WC_RNG_HAVE_RBGC nor WC_RNG_DEBUG_STATS is defined.
+    Competing producers may receive BUSY_E. With WC_RNG_DEBUG_STATS,
+    serialize calls that may draw from the same RBGC parent or global
+    fallback RNG, even for distinct child instances.
 
     _Example_
     \code
@@ -2079,9 +2094,8 @@ int wc_RNG_DRBG_NextSeedGenerate(WC_RNG* rng, word32 n);
     redemption of the primary-provenance bank is a promotion: the live seed
     becomes primary-sourced, and the stratum label follows unless built
     with WC_RNG_RBGC_STRATUM_IMMUTABLE (required for FIPS), whereby the
-    birth label is kept while the live seed's provenance is primary.  Like
-    the ladder form, the fill is incremental and in-boundary, safe for a
-    scheduling daemon alongside a concurrent consumer.
+    birth label is kept while the live seed's provenance is primary.
+    The fill is incremental and stays within the module boundary.
 
     \return 0 Bytes were banked (bank may or may not yet be complete).
     \return ALREADY_E The bank is ready or being consumed.
@@ -2100,8 +2114,9 @@ int wc_RNG_DRBG_NextSeedGenerate(WC_RNG* rng, word32 n);
     \param rng The RNG object whose bank to fill.
     \param n Maximum bytes to bank this call (clamped to space remaining).
 
-    \note Thread safety: Safe with separate WC_RNG instances. With atomic
-    operations, multiple producers and one consumer can share an instance.
+    \note Thread safety: Multiple producers and one consumer can share a
+    WC_RNG only when atomic operations are enabled and neither
+    WC_RNG_HAVE_RBGC nor WC_RNG_DEBUG_STATS is defined.
     Competing producers may receive BUSY_E.
 
     \sa wc_RNG_DRBG_NextSeedGenerate
@@ -2177,8 +2192,9 @@ int wc_RNG_DRBG_NextSeedCurrent(const WC_RNG* rng, WC_ATOMIC_INT_ARG* n);
     \ingroup Random
 
     \brief Claim a ready next-seed bank and perform a source-free credited
-    reseed with it -- safe in atomic context.  The bank empties (use-once)
-    and the reseed counter resets.  The caller must own the instance.
+    reseed with it. The bank empties and the reseed counter resets.
+    Without automatic locking, the caller must own the instance.
+    Automatic locking may block and is unsuitable for atomic context.
 
     \return 0 Success
     \return NOT_READY_E No bank is ready.
@@ -2291,8 +2307,9 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn,
     \ingroup Random
 
     \brief Stir the banked uncredited accumulator into the DRBG as an
-    uncredited, source-free mix-in -- safe in atomic context; the reseed
-    counter is not reset.  The caller must own the instance.
+    uncredited, source-free mix-in without resetting the reseed counter.
+    Without automatic locking, the caller must own the instance.
+    Automatic locking may block and is unsuitable for atomic context.
 
     \return 0 Success -- or no-op: an instance with no DRBG (RDRAND et al.)
     consumes and drops the accumulator; wc_RNG_DRBG_Present()

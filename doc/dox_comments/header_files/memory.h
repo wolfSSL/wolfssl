@@ -18,8 +18,10 @@
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
     \note Thread safety: Safe to call from multiple threads, including with a
-    shared static memory heap. Without a static heap, the allocator must be
-    thread safe.
+    shared static memory heap. With WOLFMEM_IO_POOL_FIXED, allocations of
+    the same I/O type with the same connection heap hint reuse one buffer.
+    Serialize access to that buffer. Without a static heap, the allocator
+    must be thread safe.
 
     _Example_
     \code
