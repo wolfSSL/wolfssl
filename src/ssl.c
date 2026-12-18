@@ -6760,6 +6760,10 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->options.handShakeState  = NULL_STATE;
         ssl->options.handShakeDone = 0;
         ssl->recordSzOverhead = 0;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+        /* Request contexts are unique per connection, not per object. */
+        wolfssl_local_FreeCertReqCtx(ssl);
+#endif
 #ifdef WOLFSSL_TLS13_STREAM_CERT_VERIFY
         /* Drop any half-sent streamed CertificateVerify. Left in place, the
          * resume guard in SendTls13CertificateVerify would fire on the next
