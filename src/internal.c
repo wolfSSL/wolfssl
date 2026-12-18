@@ -18056,8 +18056,20 @@ static int CsrDoStatusVerifyCb(WOLFSSL* ssl, byte* input, word32 inputSz, word32
         else {
             if (ret == 0 && verRet < 0)
                 WOLFSSL_MSG("\tforcing error");
-            else if (ret < 0 && verRet == 0)
+            else if (ret < 0 && verRet == 0) {
                 WOLFSSL_MSG("\toverriding error");
+                /* A waived staple error keeps every chain CA, in any order
+                 * sent, out of the cert manager, as a waived verify error
+                 * does for its CA and those that CA signed. */
+            #if defined(HAVE_OCSP) && \
+                defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+                defined(WOLFSSL_TLS13) && !defined(NO_TLS)
+                XMEMSET(ssl->stapledCAs, 0, sizeof(ssl->stapledCAs));
+            #endif
+            #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+                wolfssl_local_TLSX_CSR2_SetStapleWaived(ssl->extensions);
+            #endif
+            }
             ret = verRet;
         }
     }
@@ -18302,7 +18314,7 @@ void SslWaivedCAsSplit(Signer* tail)
         tail->next = NULL;
 }
 
-/* Drop the CAs that were accepted by a verify callback */
+/* Drop the chain CAs held for this connection only */
 void SslWaivedCAsFree(WOLFSSL* ssl)
 {
     while (ssl->waivedCAs != NULL) {
@@ -19068,13 +19080,14 @@ static int ProcessPeerCertIsDupWaivedCA(const WOLFSSL* ssl, const Signer* s)
     return 0;
 }
 
-/* Add a chain CA the verify callback accepted to the connection's list. */
-static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert)
+/* Add a chain CA to the connection's list: WOLFSSL_TEMP_CA when the verify
+ * callback accepted it, WOLFSSL_CHAIN_CA while its staple is unchecked. */
+static int ProcessPeerCertAddHeldCA(WOLFSSL* ssl, buffer* cert, int type)
 {
     Signer* s = NULL;
     int ret;
 
-    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA, &s);
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, type, &s);
     if (ret == 0 && s != NULL) {
         if (ProcessPeerCertIsDupWaivedCA(ssl, s)) {
             wc_local_FreeSigner(s, SSL_CM(ssl)->heap);
@@ -19088,17 +19101,59 @@ static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert)
     return ret;
 }
 
-static int ProcessPeerCertIsWaivedCA(WOLFSSL* ssl, const Signer* ca)
+/* Returns the type ca was added to the connection's list with, or 0 when it is
+ * not on the list. */
+static int ProcessPeerCertListedCAType(WOLFSSL* ssl, const Signer* ca)
 {
     const Signer* s;
 
     for (s = ssl->waivedCAs; s != NULL; s = s->next) {
         if (s == ca)
-            return 1;
+            return s->type;
     }
 
     return 0;
 }
+
+/* Adds cert, a chain CA the chain loop verified, to the cert manager. */
+static int ProcessPeerCertAddChainCA(WOLFSSL* ssl, const buffer* cert)
+{
+    int ret;
+    DerBuffer* add = NULL;
+
+    ret = AllocDer(&add, cert->length, CA_TYPE, ssl->heap);
+    if (ret == 0) {
+        XMEMCPY(add->buffer, cert->buffer, cert->length);
+        WOLFSSL_MSG("Adding CA from chain");
+        SSL_CM_WARNING(ssl);
+        ret = AddCA(SSL_CM(ssl), &add, WOLFSSL_CHAIN_CA, NO_VERIFY);
+        if (ret == WOLFSSL_SUCCESS)
+            ret = 0;
+    }
+
+    return ret;
+}
+
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && !defined(NO_TLS)
+/* Add the chain CAs whose staples checked out to the cert manager, as one is
+ * added when no staple is pending. */
+static int ProcessPeerCertKeepStapledCAs(WOLFSSL* ssl, ProcPeerCertArgs* args)
+{
+    int ret = 0;
+    int i;
+
+    for (i = args->totalCerts - 1; i > 0; i--) {
+        if ((ssl->stapledCAs[i / 8] & (byte)(1 << (i % 8))) == 0)
+            continue;
+        ret = ProcessPeerCertAddChainCA(ssl, &args->certs[i]);
+        if (ret != 0)
+            break;
+    }
+
+    return ret;
+}
+#endif
 #endif /* !NO_ASN */
 
 static void FreeProcPeerCertArgs(WOLFSSL* ssl, void* pArgs)
@@ -19109,6 +19164,9 @@ static void FreeProcPeerCertArgs(WOLFSSL* ssl, void* pArgs)
 
     XFREE(args->certs, ssl->heap, DYNAMIC_TYPE_DER);
     args->certs = NULL;
+#ifdef HAVE_CRL
+    args->chainCAs = NULL;
+#endif
 #ifdef WOLFSSL_TLS13
     XFREE(args->exts, ssl->heap, DYNAMIC_TYPE_CERT_EXT);
     args->exts = NULL;
@@ -19591,7 +19649,7 @@ PRAGMA_GCC_DIAG_POP
     /* The check above searched the cert manager only; redo it on the key. */
     if (sigRet != 0 && args->dCert->ca != NULL &&
             args->dCert->ca->publicKey != NULL &&
-            ProcessPeerCertIsWaivedCA(ssl, args->dCert->ca)) {
+            ProcessPeerCertListedCAType(ssl, args->dCert->ca) != 0) {
         sigRet = CheckCertSignaturePubKey(cert->buffer, cert->length,
             ssl->heap, args->dCert->ca->publicKey,
             args->dCert->ca->pubKeySize, (int)args->dCert->ca->keyOID);
@@ -19847,16 +19905,95 @@ static int ProcessPeerCertsChainOCSPStatusCheck(WOLFSSL* ssl)
 #endif
 
 #ifdef HAVE_CRL
+/* Returns the CA named hash from the cert manager or, failing that, from the
+ * chain CAs the connection holds out of it. */
+static Signer* ProcessPeerCertIssuerByName(WOLFSSL* ssl, byte* hash)
+{
+    Signer* ca = GetCAByName(SSL_CM(ssl), hash);
+
+    if (ca == NULL)
+        ca = findSignerByName(ssl->waivedCAs, hash);
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+    /* status_request_v2 holds them apart until the staples verify. */
+    if (ca == NULL) {
+        ca = findSignerByName(
+            TLSX_CSR2_GetPendingSigners(ssl->extensions), hash);
+    }
+#endif
+
+    return ca;
+}
+
+static byte ProcessPeerCertSentCA(const ProcPeerCertArgs* args,
+    const Signer* ca);
+
+/* Returns ret, or the verdict on ca, depth certs above args->dCert, by the CRL
+ * the X509_STORE's get_crl callback hands out when asked about ca. */
+static int ProcessPeerCertsCACrlCb(WOLFSSL* ssl, ProcPeerCertArgs* args,
+    const Signer* ca, int depth, int ret)
+{
+#if defined(WOLFSSL_SIGNER_DER_CERT) && defined(WOLFSSL_LOCAL_X509_STORE) && \
+    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT))
+    DecodedCert* dCert = args->dCert;
+    int certIdx = args->certIdx;
+    WC_DECLARE_VAR(caCert, DecodedCert, 1, 0);
+
+    if (ca->derCert == NULL)
+        return ret;
+    WC_ALLOC_VAR_EX(caCert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+    InitDecodedCert(caCert, ca->derCert->buffer, ca->derCert->length,
+        ssl->heap);
+    if (ParseCert(caCert, CA_TYPE, NO_VERIFY, SSL_CM(ssl)) == 0) {
+        args->dCert = caCert;
+        args->certIdx = certIdx + depth;
+        DoCrlCallback(SSL_CM(ssl), ssl, args, &ret);
+        args->dCert = dCert;
+        args->certIdx = certIdx;
+    }
+    FreeDecodedCert(caCert);
+    WC_FREE_VAR_EX(caCert, ssl->heap, DYNAMIC_TYPE_DCERT);
+#else
+    (void)ssl;
+    (void)args;
+    (void)ca;
+    (void)depth;
+#endif
+
+    return ret;
+}
+
 static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
 {
     Signer* prev = NULL;
     int ret = 0;
+    int depth = 0;
+    byte sent;
     WOLFSSL_CERT_MANAGER* cm = SSL_CM(ssl);
     Signer* ca = args->dCert->ca;
     /* End loop if no more issuers found or if we have
      * found a self signed cert (ca == prev) */
     for (; ret == 0 && ca != NULL && ca != prev;
-            prev = ca, ca = GetCAByName(cm, ca->issuerNameHash)) {
+            prev = ca, ca = ProcessPeerCertIssuerByName(ssl,
+                ca->issuerNameHash)) {
+        /* Issuer names can loop through several CAs. */
+        depth++;
+        if (depth > WOLFSSL_MAX_CHAIN_DEPTH) {
+            ret = MAX_CHAIN_ERROR;
+            WOLFSSL_ERROR_VERBOSE(ret);
+            break;
+        }
+        /* A CA the peer sent was judged when the chain loop reached it. */
+        sent = ProcessPeerCertSentCA(args, ca);
+        if (sent != 0) {
+            if ((sent & PEER_CA_WALK_ABOVE) == 0)
+                break;
+            continue;
+        }
+        /* Unjudged as the verify callback accepted it, revocation included,
+         * so only the CAs above it are checked. */
+        if (ProcessPeerCertListedCAType(ssl, ca) == WOLFSSL_TEMP_CA)
+            continue;
         ret = CheckCertCRL_ex(cm, ca->issuerNameHash, NULL, 0,
                 ca->serialHash, NULL, 0, NULL, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
@@ -19864,7 +20001,7 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
             break;
     #endif
         if (ret != 0)
-            DoCrlCallback(cm, ssl, args, &ret);
+            ret = ProcessPeerCertsCACrlCb(ssl, args, ca, depth, ret);
         if (ret != 0){
             WOLFSSL_ERROR_VERBOSE(ret);
             WOLFSSL_MSG("\tCRL check not ok");
@@ -19883,6 +20020,86 @@ static int ChainCRLCheckPastIssuer(const Signer* ca)
         SIGNER_DIGEST_SIZE) != 0;
 }
 #endif
+
+/* Hashes a CA's name hash with its public key, so that CAs of one name but
+ * different keys, as after a key change, are told apart. */
+static int ProcessPeerCertCAId(const byte* nameHash, const byte* key,
+    word32 keySz, byte* id)
+{
+    int ret;
+    byte buf[2 * SIGNER_DIGEST_SIZE];
+
+    /* Unknown, and so not a link. */
+    if (key == NULL)
+        return BAD_FUNC_ARG;
+    XMEMCPY(buf, nameHash, SIGNER_DIGEST_SIZE);
+    ret = CalcHashId(key, keySz, buf + SIGNER_DIGEST_SIZE);
+    if (ret == 0)
+        ret = CalcHashId(buf, (word32)sizeof(buf), id);
+
+    return ret;
+}
+
+/* Keeps the id of the chain cert in args->dCert, the CRL entry it was checked
+ * against and flags. */
+static int ProcessPeerCertKeepCA(ProcPeerCertArgs* args, byte flags)
+{
+    PeerChainCA* sent = &args->chainCAs[args->certIdx];
+    int ret;
+
+    ret = ProcessPeerCertCAId(args->dCert->subjectHash, args->dCert->publicKey,
+        args->dCert->pubKeySize, sent->id);
+    if (ret == 0) {
+        XMEMCPY(sent->crlId, args->dCert->issuerHash, SIGNER_DIGEST_SIZE);
+        ret = CalcHashId(args->dCert->serial, (word32)args->dCert->serialSz,
+            sent->crlId + SIGNER_DIGEST_SIZE);
+        sent->flags = flags;
+    }
+
+    return ret;
+}
+
+/* Returns the PEER_CA_* flags of the chain certs the peer sent whose CRL entry
+ * is ca's, or 0. */
+static byte ProcessPeerCertSentCA(const ProcPeerCertArgs* args,
+    const Signer* ca)
+{
+    byte crlId[2 * SIGNER_DIGEST_SIZE];
+    byte flags = 0;
+    int i;
+
+    XMEMCPY(crlId, ca->issuerNameHash, SIGNER_DIGEST_SIZE);
+    XMEMCPY(crlId + SIGNER_DIGEST_SIZE, ca->serialHash, SIGNER_DIGEST_SIZE);
+    for (i = 1; i < args->totalCerts; i++) {
+        if (XMEMCMP(args->chainCAs[i].crlId, crlId, sizeof(crlId)) == 0)
+            flags |= args->chainCAs[i].flags;
+    }
+
+    return flags;
+}
+
+/* Returns 1 unless the cert in args->dCert was issued by the chain cert
+ * checked before it. */
+static int ProcessPeerCertBreaksChain(const ProcPeerCertArgs* args)
+{
+    const Signer* ca = args->dCert->ca;
+    byte id[SIGNER_DIGEST_SIZE];
+
+    if (ca == NULL)
+        return 1;
+    if (ProcessPeerCertCAId(ca->subjectNameHash, ca->publicKey,
+            ca->pubKeySize, id) != 0)
+        return 1;
+    return XMEMCMP(id, args->chainCAs[args->certIdx + 1].id, sizeof(id)) != 0;
+}
+
+/* The walk from the top of the chain only reaches the leaf's issuers when each
+ * cert the peer sent was issued by the one above it. */
+static int ProcessPeerCertLeafNeedsCRLWalk(const ProcPeerCertArgs* args)
+{
+    return args->totalCerts == 1 || args->chainUnlinked ||
+        ProcessPeerCertBreaksChain(args);
+}
 #endif
 
 #ifdef OPENSSL_EXTRA
@@ -20108,6 +20325,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
                     *pRet = ret;
                     return 1;
                 }
+                args->staplesChecked = 1;
                 if (ret > 0) {
                     /* Acknowledged but nothing stapled for the leaf, so
                      * the status is unknown: look it up after all. */
@@ -20217,8 +20435,8 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
         /* No staple covers the CAs above the peer's chain, so their verdict
          * stands whatever the leaf's staple says. */
         if (crlRet != WC_NO_ERR_TRACE(CRL_CERT_REVOKED) &&
-                SSL_CM(ssl)->crlCheckAll && args->totalCerts == 1 &&
-                args->dCert->ca != NULL &&
+                SSL_CM(ssl)->crlCheckAll && args->dCert->ca != NULL &&
+                ProcessPeerCertLeafNeedsCRLWalk(args) &&
                 (crlRet == 0 || ChainCRLCheckPastIssuer(args->dCert->ca))) {
             int caRet = ProcessPeerCertsChainCRLCheck(ssl, args);
         #ifdef WOLFSSL_NONBLOCK_OCSP
@@ -20291,7 +20509,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
     }
     if ((ret == 0 || ret == WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN))
             && doLookup && SSL_CM(ssl)->crlEnabled &&
-            SSL_CM(ssl)->crlCheckAll && args->totalCerts == 1) {
+            SSL_CM(ssl)->crlCheckAll && ProcessPeerCertLeafNeedsCRLWalk(args)) {
         /* Check the entire cert chain */
         if (args->dCert->ca != NULL) {
             ret = ProcessPeerCertsChainCRLCheck(ssl, args);
@@ -20985,6 +21203,13 @@ static int DoChainVerifyCb(WOLFSSL* ssl, ProcPeerCertArgs* args)
 }
 #endif /* WOLFSSL_CHAIN_VERIFY_CB */
 
+#ifdef HAVE_CRL
+    #define PEER_CERTS_SZ \
+        (MAX_CHAIN_DEPTH * (sizeof(buffer) + sizeof(PeerChainCA)))
+#else
+    #define PEER_CERTS_SZ (MAX_CHAIN_DEPTH * sizeof(buffer))
+#endif
+
 int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                      word32 totalSz)
 {
@@ -21097,6 +21322,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
          defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
         XMEMSET(ssl->csrLookupDone, 0, sizeof(ssl->csrLookupDone));
     #endif
+    #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+        defined(WOLFSSL_TLS13) && !defined(NO_TLS)
+        XMEMSET(ssl->stapledCAs, 0, sizeof(ssl->stapledCAs));
+    #endif
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
         ssl->async->freeArgs = FreeProcPeerCertArgs;
     #endif
@@ -21145,12 +21374,15 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         #endif
 
             /* allocate buffer for certs */
-            args->certs = (buffer*)XMALLOC(sizeof(buffer) * MAX_CHAIN_DEPTH,
-                                            ssl->heap, DYNAMIC_TYPE_DER);
+            args->certs = (buffer*)XMALLOC(PEER_CERTS_SZ, ssl->heap,
+                                            DYNAMIC_TYPE_DER);
             if (args->certs == NULL) {
                 ERROR_OUT(MEMORY_E, exit_ppc);
             }
-            XMEMSET(args->certs, 0, sizeof(buffer) * MAX_CHAIN_DEPTH);
+            XMEMSET(args->certs, 0, PEER_CERTS_SZ);
+        #ifdef HAVE_CRL
+            args->chainCAs = (PeerChainCA*)(args->certs + MAX_CHAIN_DEPTH);
+        #endif
 
             /* Certificate List */
             if ((args->idx - args->begin) + OPAQUE24_LEN > totalSz) {
@@ -21476,8 +21708,16 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                      defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
                     int holdCrl = 0;
                 #endif
+                #ifdef HAVE_CRL
+                    byte caFlags = 0;
+                #endif
                     int preCbRet;
                     int caIsTemp = 0;
+                #if defined(HAVE_OCSP) && \
+                    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+                    defined(WOLFSSL_TLS13) && !defined(NO_TLS)
+                    int caAwaitsStaple = 0;
+                #endif
 
                     /* select last certificate */
                     args->certIdx = args->count - 1;
@@ -21611,6 +21851,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         #ifdef HAVE_CRL
                             ocspStapleDeferred = 1;
                         #endif
+                        #ifdef WOLFSSL_TLS13
+                            caAwaitsStaple = 1;
+                        #endif
                         }
                         else
                     #endif
@@ -21650,6 +21893,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         if (SSL_CM(ssl)->crlEnabled &&
                                 SSL_CM(ssl)->crlCheckAll) {
                             int doCrlLookup = 1;
+
+                            caFlags = PEER_CA_JUDGED;
 
                         #ifdef HAVE_OCSP
                             if (SSL_CM(ssl)->ocspEnabled &&
@@ -21701,8 +21946,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 }
                             #endif
                                 /* No staple covers the CAs above the chain. */
-                                if (ret == 0 &&
-                                        args->certIdx == args->totalCerts-1
+                                if (ret == 0
                                 #if defined(HAVE_OCSP) && \
                                   (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
                                    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
@@ -21711,6 +21955,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                                 args->dCert->ca))
                                 #endif
                                         ) {
+                                    caFlags |= PEER_CA_WALK_ABOVE;
+                                }
+                                if ((caFlags & PEER_CA_WALK_ABOVE) != 0 &&
+                                        args->certIdx == args->totalCerts-1) {
                                     ret = ProcessPeerCertsChainCRLCheck(ssl,
                                             args);
                                 #ifdef WOLFSSL_NONBLOCK_OCSP
@@ -21841,7 +22089,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret == 0 && preCbRet != 0)
                         caIsTemp = 1;
                     if (ret == 0 && args->dCert->ca != NULL &&
-                            ProcessPeerCertIsWaivedCA(ssl, args->dCert->ca))
+                            ProcessPeerCertListedCAType(ssl, args->dCert->ca) ==
+                                WOLFSSL_TEMP_CA)
                         caIsTemp = 1;
                     if (CrlErrWaived(ssl, ret))
                         ret = ssl->error = 0;
@@ -21904,24 +22153,26 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
                         if (caIsTemp && !alreadySigner) {
-                            ret = ProcessPeerCertAddWaivedCA(ssl, cert);
+                            ret = ProcessPeerCertAddHeldCA(ssl, cert,
+                                WOLFSSL_TEMP_CA);
                         }
-                        else if (!caIsTemp && !alreadySigner) {
-                            DerBuffer* add = NULL;
-                            ret = AllocDer(&add, cert->length, CA_TYPE, ssl->heap);
-                            if (ret < 0)
-                                goto exit_ppc;
-
-                            XMEMCPY(add->buffer, cert->buffer, cert->length);
-
-                            /* CA already verified above in ParseCertRelative */
-                            WOLFSSL_MSG("Adding CA from chain");
-                            SSL_CM_WARNING(ssl);
-                            ret = AddCA(SSL_CM(ssl), &add, WOLFSSL_CHAIN_CA,
-                                NO_VERIFY);
-                            if (ret == WOLFSSL_SUCCESS) {
-                                ret = 0;
+                    #if defined(HAVE_OCSP) && \
+                        defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+                        defined(WOLFSSL_TLS13) && !defined(NO_TLS)
+                        else if (caAwaitsStaple && !alreadySigner) {
+                            /* Its staple is read with the leaf's, so keep it
+                             * out of the shared cert manager until then. */
+                            ret = ProcessPeerCertAddHeldCA(ssl, cert,
+                                WOLFSSL_CHAIN_CA);
+                            if (ret == 0) {
+                                ssl->stapledCAs[args->certIdx / 8] |=
+                                    (byte)(1 << (args->certIdx % 8));
                             }
+                        }
+                    #endif
+                        else if (!caIsTemp && !alreadySigner) {
+                            /* CA already verified above in ParseCertRelative */
+                            ret = ProcessPeerCertAddChainCA(ssl, cert);
                         }
                     }
                 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
@@ -21950,6 +22201,21 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     }
 
+                #ifdef HAVE_CRL
+                    if (SSL_CM(ssl)->crlEnabled && SSL_CM(ssl)->crlCheckAll) {
+                        if (args->certIdx < args->totalCerts - 1 &&
+                                ProcessPeerCertBreaksChain(args)) {
+                            args->chainUnlinked = 1;
+                        }
+                        /* Unknown, or its name and key copied without its
+                         * revocation checked: the leaf's issuers are walked
+                         * instead. */
+                        if (ProcessPeerCertKeepCA(args, caFlags) != 0 ||
+                                (caFlags & PEER_CA_JUDGED) == 0) {
+                            args->chainUnlinked = 1;
+                        }
+                    }
+                #endif
                     FreeDecodedCert(args->dCert);
                     args->dCertInit = 0;
                     args->count--;
@@ -22647,6 +22913,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
             if (CrlErrWaived(ssl, ret))
                 ret = ssl->error = 0;
+
+        #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+            defined(WOLFSSL_TLS13) && !defined(NO_TLS)
+            if (ret == 0 && args->staplesChecked)
+                ret = ProcessPeerCertKeepStapledCAs(ssl, args);
+        #endif
 
             if (ret != 0) {
                 /* Key checks still apply with the chain verify callback, even

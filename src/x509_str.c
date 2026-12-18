@@ -694,6 +694,48 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
     return ret;
 }
 
+/* The chain depths of the certs whose name constraint violation the verify
+ * callback was shown. */
+typedef struct X509StoreNcSeen {
+    byte* seen;
+    int sz;
+} X509StoreNcSeen;
+
+/* Records that the violation of the cert at depth was shown. Returns
+ * WOLFSSL_SUCCESS, or WOLFSSL_FAILURE when out of memory. */
+static int X509StoreNcShown(WOLFSSL_X509_STORE_CTX* ctx, X509StoreNcSeen* nc,
+        int depth)
+{
+    byte* seen;
+
+    if (depth >= nc->sz) {
+        seen = (byte*)XMALLOC((size_t)depth + 1, ctx->heap,
+            DYNAMIC_TYPE_TMP_BUFFER);
+        if (seen == NULL) {
+            SetupStoreCtxError_ex(ctx, MEMORY_E, depth);
+            return WOLFSSL_FAILURE;
+        }
+        XMEMSET(seen, 0, (size_t)depth + 1);
+        if (nc->seen != NULL) {
+            XMEMCPY(seen, nc->seen, (size_t)nc->sz);
+            XFREE(nc->seen, ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        nc->seen = seen;
+        nc->sz = depth + 1;
+    }
+    nc->seen[depth] = 1;
+
+    return WOLFSSL_SUCCESS;
+}
+
+/* Forgets the certs at depth and above, as the path build goes back to depth
+ * to try another issuer. */
+static void X509StoreNcForget(X509StoreNcSeen* nc, int depth)
+{
+    if (depth < nc->sz)
+        XMEMSET(nc->seen + depth, 0, (size_t)(nc->sz - depth));
+}
+
 /* Verify ctx->current_cert against the store.
  *
  * With a trusted stack set, the CertManager's verdict only counts if <issuer>
@@ -712,10 +754,13 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
  *
  * A caller must stop chain building when it is set: a veto must not be turned
  * into a retry with another issuer, and must not be cleared by the
- * partial-chain fallback in wolfSSL_X509_verify_cert(). */
+ * partial-chain fallback in wolfSSL_X509_verify_cert().
+ *
+ * The depth of a cert whose name constraint violation the callback is shown
+ * is recorded in <ncSeen>. */
 static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         WOLFSSL_X509* issuer, int issuerChecked, int* cbRejected,
-        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
+        X509StoreNcSeen* ncSeen, WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     int crlRet = 0;
@@ -775,6 +820,11 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         /* update return value with any date validation overrides */
         ret = X509StoreVerifyCertDate(ctx, ret);
     #endif
+        if (ret == WC_NO_ERR_TRACE(ASN_NAME_INVALID_E)) {
+            if (X509StoreNcShown(ctx, ncSeen, (ctx->chain != NULL) ?
+                    (int)ctx->chain->num : 0) != WOLFSSL_SUCCESS)
+                return MEMORY_E;
+        }
         SetupStoreCtxError(ctx, ret);
         if (verifyCb != NULL) {
             /* Snapshot the error so the rejection below can tell one the
@@ -990,7 +1040,7 @@ static int X509StoreCertInStack(WOLF_STACK_OF(WOLFSSL_X509)* stack,
  * drops all of them before it verifies the next link. */
 static void X509VerifyCertSetupRetry(WOLFSSL_X509_STORE_CTX* ctx,
     WOLF_STACK_OF(WOLFSSL_X509)* certs, WOLF_STACK_OF(WOLFSSL_X509)* failed,
-    int* depth, int origDepth) {
+    X509StoreNcSeen* ncSeen, int* depth, int origDepth) {
     WOLFSSL_MSG("X509_verify_cert current cert failed, "
                 "retrying with other certs.");
     X509StoreMoveCert(certs, failed, ctx->current_cert);
@@ -998,6 +1048,7 @@ static void X509VerifyCertSetupRetry(WOLFSSL_X509_STORE_CTX* ctx,
     /* Release the chain's reference. The cert stays valid through its
      * original owner. */
     wolfSSL_X509_free(ctx->current_cert);
+    X509StoreNcForget(ncSeen, (int)ctx->chain->num);
     if (*depth < origDepth)
         *depth += 1;
 }
@@ -1158,6 +1209,162 @@ static int X509StoreCheckPathLen(WOLFSSL_X509_STORE_CTX* ctx,
     return WOLFSSL_SUCCESS;
 }
 
+#ifndef IGNORE_NAME_CONSTRAINTS
+/* Report an error from rechecking the name constraints of cert, at depth.
+ * Returns WOLFSSL_SUCCESS when the verify callback overrides it. */
+static int X509StoreNameConstraintError(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, WOLFSSL_X509* cert, int err,
+        int depth)
+{
+    WOLFSSL_X509* cur = ctx->current_cert;
+
+    SetupStoreCtxError_ex(ctx, err, depth);
+    ctx->current_cert = cert;
+    /* Running out of memory is no verdict for the callback to override. */
+    if (err == WC_NO_ERR_TRACE(MEMORY_E))
+        return WOLFSSL_FAILURE;
+    if (verifyCb == NULL || X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1)
+        return WOLFSSL_FAILURE;
+    ctx->current_cert = cur;
+    return WOLFSSL_SUCCESS;
+}
+
+/* Parses cert as type, with its signature and dates already checked by the
+ * path build, and with the cert manager's unknown extension callbacks. */
+static int X509StoreParseChainCert(const WOLFSSL_X509* cert, int type,
+        DecodedCert* dCert, WOLFSSL_CERT_MANAGER* cm, void* heap)
+{
+    int ret;
+
+    InitDecodedCert(dCert, cert->derCert->buffer, cert->derCert->length, heap);
+    ret = ParseCertRelative(dCert, type, NO_VERIFY, cm, NULL);
+    /* Decoded in full, and the path build reported the extension already. */
+    if (ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E))
+        ret = 0;
+
+    return ret;
+}
+
+/* Returns 1 when the DER of cert holds the name constraints OID anywhere, so
+ * may carry the extension. Unlike the decoded fields, it covers every X509. */
+static int X509StoreMayHaveNameConstraints(const WOLFSSL_X509* cert)
+{
+    static const byte oid[] = { ASN_OBJECT_ID, 0x03, 0x55, 0x1d, 0x1e };
+    const byte* der = cert->derCert->buffer;
+    word32 i;
+
+    for (i = 0; i + (word32)sizeof(oid) <= cert->derCert->length; i++) {
+        if (XMEMCMP(der + i, oid, sizeof(oid)) == 0)
+            return 1;
+    }
+
+    return 0;
+}
+
+/* Returns 1 when the callback was shown the violation of the cert at depth. */
+static int X509StoreNcWasShown(const X509StoreNcSeen* nc, int depth)
+{
+    return (depth < nc->sz) ? (nc->seen[depth] != 0) : 0;
+}
+
+/* Applies the name constraints of caCert, the chain cert at depth, to every
+ * cert below it in the chain but the one it issued and those in ncSeen. */
+static int X509StoreCheckBelowCA(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, DecodedCert* caCert,
+        DecodedCert* dCert, int depth, X509StoreNcSeen* ncSeen)
+{
+    int ret = WOLFSSL_SUCCESS;
+    int i;
+    int err;
+    WOLFSSL_X509* cert;
+
+    for (i = 0; ret == WOLFSSL_SUCCESS && i < depth - 1; i++) {
+        cert = wolfSSL_sk_X509_value(ctx->chain, i);
+        if (cert == NULL) {
+            SetupStoreCtxError_ex(ctx, BAD_STATE_E, i);
+            ret = WOLFSSL_FAILURE;
+            break;
+        }
+        if (X509StoreNcWasShown(ncSeen, i))
+            continue;
+        /* The path build verified every cert below the anchor from its DER. */
+        err = X509StoreParseChainCert(cert, CERT_TYPE, dCert, ctx->store->cm,
+            ctx->heap);
+        if (err == 0) {
+            /* RFC 5280 6.1.3 (b): a self-issued CA is held to them only as
+             * the target. */
+            if (i == 0 || !dCert->selfIssued)
+                err = wc_local_ConfirmNameConstraints(caCert, dCert);
+        }
+        FreeDecodedCert(dCert);
+        if (err != 0) {
+            ret = X509StoreNameConstraintError(ctx, verifyCb, cert, err, i);
+            /* Waived, so no CA further up shows it again. */
+            if (ret == WOLFSSL_SUCCESS)
+                ret = X509StoreNcShown(ctx, ncSeen, i);
+        }
+    }
+
+    return ret;
+}
+
+/* Apply the name constraints of each CA in the built path to every cert
+ * further down, as the path build checks some pairs only. A cert whose
+ * violation the callback was shown is skipped, as a second looks the same. */
+static int X509StoreCheckNameConstraints(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, X509StoreNcSeen* ncSeen)
+{
+    int ret = WOLFSSL_SUCCESS;
+    int num;
+    int j;
+    int err;
+    WOLFSSL_X509* ca;
+    WC_DECLARE_VAR(caCert, DecodedCert, 1, 0);
+    WC_DECLARE_VAR(dCert, DecodedCert, 1, 0);
+
+    num = wolfSSL_sk_X509_num(ctx->chain);
+    if (num < 3)
+        return WOLFSSL_SUCCESS;
+
+    WC_ALLOC_VAR_EX(caCert, DecodedCert, 1, ctx->heap, DYNAMIC_TYPE_DCERT,
+        ret = WOLFSSL_FAILURE);
+    WC_ALLOC_VAR_EX(dCert, DecodedCert, 1, ctx->heap, DYNAMIC_TYPE_DCERT,
+        ret = WOLFSSL_FAILURE);
+    if (ret != WOLFSSL_SUCCESS)
+        SetupStoreCtxError_ex(ctx, MEMORY_E, 0);
+
+    for (j = 2; ret == WOLFSSL_SUCCESS && j < num; j++) {
+        ca = wolfSSL_sk_X509_value(ctx->chain, j);
+        if (ca == NULL) {
+            SetupStoreCtxError_ex(ctx, BAD_STATE_E, j);
+            ret = WOLFSSL_FAILURE;
+            break;
+        }
+        /* Only a signer restored from a cert cache is kept without its DER,
+         * and it keeps no name constraints either. */
+        if (ca->derCert == NULL)
+            continue;
+        /* Spares the parse, and a root's self-signature check, for most CAs. */
+        if (!X509StoreMayHaveNameConstraints(ca))
+            continue;
+        err = X509StoreParseChainCert(ca, CA_TYPE, caCert, ctx->store->cm,
+            ctx->heap);
+        if (err != 0) {
+            ret = X509StoreNameConstraintError(ctx, verifyCb, ca, err, j);
+        }
+        else if (caCert->extNameConstraintSet) {
+            ret = X509StoreCheckBelowCA(ctx, verifyCb, caCert, dCert, j,
+                ncSeen);
+        }
+        FreeDecodedCert(caCert);
+    }
+
+    WC_FREE_VAR_EX(dCert, ctx->heap, DYNAMIC_TYPE_DCERT);
+    WC_FREE_VAR_EX(caCert, ctx->heap, DYNAMIC_TYPE_DCERT);
+    return ret;
+}
+#endif /* !IGNORE_NAME_CONSTRAINTS */
+
 /* Returns 1 if X509_V_FLAG_PARTIAL_CHAIN is set on ctx or on its store,
  * otherwise 0.  ctx and ctx->store must be non-NULL. */
 static int X509StoreCertPartialChainEnabled(WOLFSSL_X509_STORE_CTX* ctx)
@@ -1184,6 +1391,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     int origDepth = 0;
     int cbRejected = 0;
     int issuerChecked = 0;
+    X509StoreNcSeen ncSeen;
     WOLFSSL_X509 *issuer = NULL;
     WOLFSSL_X509 *orig = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* callerTrusted = NULL;
@@ -1199,6 +1407,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     }
 
     verifyCb = X509StoreGetVerifyCb(ctx);
+    XMEMSET(&ncSeen, 0, sizeof(ncSeen));
 
     /* Chain building mutates the working stack: caller-supplied intermediates
      * are appended and X509VerifyCertSetupRetry moves failed certs out of it.
@@ -1347,13 +1556,14 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * needing it must use a store per thread. */
             ret = X509StoreAddCa(ctx->store, issuer, WOLFSSL_TEMP_CA);
             if (ret != WOLFSSL_SUCCESS) {
-                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
+                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts, &ncSeen,
                     &depth, origDepth);
                 continue;
             }
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
-            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected,
+                &ncSeen, verifyCb);
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1362,7 +1572,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 goto exit;
             }
             if (ret != WOLFSSL_SUCCESS) {
-                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
+                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts, &ncSeen,
                     &depth, origDepth);
                 continue;
             }
@@ -1433,7 +1643,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             issuerChecked = X509StoreCertPartialChainEnabled(ctx) &&
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
             ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
-                verifyCb);
+                &ncSeen, verifyCb);
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
                  * below must not accept the chain here and clear ctx->error:
@@ -1465,7 +1675,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     break;
                 } else {
                     X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
-                        &depth, origDepth);
+                        &ncSeen, &depth, origDepth);
                     continue;
                 }
             }
@@ -1519,7 +1729,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     goto exit;
                 }
                 ret = X509StoreVerifyCert(ctx, NULL, 1, &cbRejected,
-                    verifyCb);
+                    &ncSeen, verifyCb);
                 if (cbRejected) {
                     ret = WOLFSSL_FAILURE;
                     goto exit;
@@ -1549,6 +1759,11 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     if (ret == WOLFSSL_SUCCESS) {
         ret = X509StoreCheckPathLen(ctx, verifyCb);
     }
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if (ret == WOLFSSL_SUCCESS) {
+        ret = X509StoreCheckNameConstraints(ctx, verifyCb, &ncSeen);
+    }
+#endif
 
     /* Enforce hostname / IP verification from X509_VERIFY_PARAM if set.
      * Always check against the leaf (end-entity) certificate, captured in
@@ -1598,6 +1813,7 @@ exit:
      * stacks (certsToUse/origTrustedSk are shallow dups of the caller's set),
      * so none of the caller's own stacks are touched here. */
     wolfSSL_sk_X509_free(failedCerts);
+    XFREE(ncSeen.seen, ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
 
     /* Remove intermediates added to CM. Unconditional: a "did we add one" flag
      * is cleared by the same failure paths that leave one resident. Clears all

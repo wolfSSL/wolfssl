@@ -3072,6 +3072,18 @@ WOLFSSL_LOCAL void SslWaivedCAsSplit(Signer* tail);
 WOLFSSL_LOCAL void SslWaivedCAsFree(WOLFSSL* ssl);
 
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
+#ifdef HAVE_CRL
+/* A chain cert the peer sent, and how its revocation was judged. */
+typedef struct PeerChainCA {
+    byte id[SIGNER_DIGEST_SIZE];          /* name and key */
+    byte crlId[2 * SIGNER_DIGEST_SIZE];   /* issuer name and serial hashes */
+    byte flags;
+} PeerChainCA;
+/* Judged under CRL check-all, by a CRL or an OCSP answer. A CRL walk that
+ * reaches it stops there unless PEER_CA_WALK_ABOVE is set too. */
+#define PEER_CA_JUDGED     0x01
+#define PEER_CA_WALK_ABOVE 0x02 /* the CAs above it are checked too */
+#endif
 typedef struct ProcPeerCertArgs {
     buffer*      certs;
 #ifdef WOLFSSL_TLS13
@@ -3079,6 +3091,9 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifndef NO_ASN
     DecodedCert* dCert;
+#endif
+#ifdef HAVE_CRL
+    PeerChainCA* chainCAs; /* by certIdx, kept after certs */
 #endif
     word32 idx;
     word32 begin;
@@ -3110,6 +3125,7 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
     word16 csrAcked:1; /* survives the staple checks clearing status_request */
+    word16 staplesChecked:1; /* chain staples verified, its CAs can be kept */
 #endif
 #ifdef KEEP_PEER_CERT
     word16 peerCertSet:1; /* leaf already kept in ssl->peerCert, or only its
@@ -3119,6 +3135,9 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
+#endif
+#ifdef HAVE_CRL
+    word16 chainUnlinked:1; /* a chain cert was not issued by the one above */
 #endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
@@ -4000,6 +4019,7 @@ typedef struct CSRIv2 {
     byte status_type;
     byte options;
     word16 requests;
+    byte stapleWaived;      /* a staple error was waived */
     union {
         OcspRequest ocsp[1 + MAX_CHAIN_DEPTH];
     } request;
@@ -4014,6 +4034,7 @@ WOLFSSL_LOCAL int TLSX_CSR2_IsMulti(TLSX *extensions);
 WOLFSSL_LOCAL int TLSX_CSR2_AddPendingSigner(TLSX *extensions, Signer *s);
 WOLFSSL_LOCAL Signer* TLSX_CSR2_GetPendingSigners(TLSX *extensions);
 WOLFSSL_LOCAL int TLSX_CSR2_ClearPendingCA(WOLFSSL *ssl);
+WOLFSSL_LOCAL void wolfssl_local_TLSX_CSR2_SetStapleWaived(TLSX *extensions);
 WOLFSSL_LOCAL int TLSX_CSR2_MergePendingCA(WOLFSSL* ssl);
 WOLFSSL_LOCAL int   TLSX_CSR2_InitRequests(TLSX* extensions, DecodedCert* cert,
                                                        byte isPeer, void* heap);
@@ -7538,7 +7559,9 @@ struct WOLFSSL {
     WOLFSSL_X509_STORE* x509_store_pt; /* take ownership of external store */
 #endif
 #ifndef NO_CERTS
-    Signer*         waivedCAs;          /* callback-accepted chain CAs */
+    /* Chain CAs held for this connection only: those the verify callback
+     * accepted, and TLS 1.3 stapled ones until their staples check out. */
+    Signer*         waivedCAs;
 #endif
 #ifdef KEEP_PEER_CERT
 #ifdef WOLFSSL_DYNAMIC_PEER_CERT
@@ -7614,6 +7637,11 @@ struct WOLFSSL {
         /* Staples and fallback lookups that passed, indexed like the staple
          * list, so a retry after a later one blocked does not repeat them. */
         byte csrLookupDone[1 + MAX_CHAIN_DEPTH];
+    #endif
+    #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+        defined(WOLFSSL_TLS13) && !defined(NO_TLS)
+        /* Chain CAs, by index, to add once their staples check out. */
+        byte stapledCAs[(MAX_CHAIN_DEPTH + 7) / 8];
     #endif
     #if defined(HAVE_SECURE_RENEGOTIATION) \
         || defined(HAVE_SERVER_RENEGOTIATION_INFO)

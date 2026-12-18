@@ -44,8 +44,9 @@
  * copy of internal.c and leaves the library untouched.
  *
  * The answers are only half the input: the guards below them also read
- * ocspEnabled, crlEnabled, crlCheckAll, tls1_3, totalCerts and whether the
- * decoded certificate has a CA. Those are swept one at a time from both
+ * ocspEnabled, crlEnabled, crlCheckAll, tls1_3, totalCerts, whether the
+ * decoded certificate has a CA, and whether the chain was found unlinked or
+ * the cert above names another CA. Those are swept one at a time from both
  * saturated ends, crossed with the codes -- an earlier version of this driver
  * pinned them and left every guard that reads them constant.
  *
@@ -266,6 +267,69 @@ static int wb_stapling_verdicts(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 }
 #endif
 
+#if defined(HAVE_CRL) && defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+/* The CRL walk must climb through a CA that status_request_v2 holds back
+ * until its staple verifies. Returns 1 on failure. */
+static int wb_pending_issuer_walk(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    ProcPeerCertArgs args;
+    DecodedCert dCert;
+    PeerChainCA chainCAs[2];
+    Signer held;
+    Signer pending;
+    TLSX* ext;
+    CertificateStatusRequestItemV2* csr2;
+    int calls;
+    int failed = 0;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    XMEMSET(&args, 0, sizeof(args));
+    XMEMSET(&dCert, 0, sizeof(dCert));
+    XMEMSET(chainCAs, 0, sizeof(chainCAs));
+    XMEMSET(&held, 0, sizeof(held));
+    XMEMSET(&pending, 0, sizeof(pending));
+    ssl->ctx = ctx;
+    /* held names pending as its issuer, and pending issued itself. */
+    XMEMSET(held.subjectNameHash, 0x50, SIGNER_DIGEST_SIZE);
+    XMEMSET(held.issuerNameHash, 0x51, SIGNER_DIGEST_SIZE);
+    XMEMSET(pending.subjectNameHash, 0x51, SIGNER_DIGEST_SIZE);
+    XMEMSET(pending.issuerNameHash, 0x51, SIGNER_DIGEST_SIZE);
+    dCert.ca = &held;
+    args.dCert = &dCert;
+    args.chainCAs = chainCAs;
+    args.totalCerts = 2;
+    g_crlRet = 0;
+    if (TLSX_UseCertificateStatusRequestV2(&ssl->extensions,
+            WOLFSSL_CSR2_OCSP_MULTI, 0, NULL, INVALID_DEVID) !=
+            WOLFSSL_SUCCESS) {
+        failed = 1;
+    }
+    else if (TLSX_CSR2_AddPendingSigner(ssl->extensions, &pending) != 0) {
+        failed = 1;
+    }
+    else {
+        calls = g_crlCalls;
+        (void)ProcessPeerCertsChainCRLCheck(ssl, &args);
+        if (g_crlCalls - calls != 2) {
+            printf("pending issuer walk: %d CRL checks, 2 expected\n",
+                   g_crlCalls - calls);
+            failed = 1;
+        }
+    }
+    /* pending lives on the stack, so the extension must not free it. */
+    ext = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST_V2);
+    if (ext != NULL) {
+        for (csr2 = (CertificateStatusRequestItemV2*)ext->data; csr2 != NULL;
+                csr2 = csr2->next) {
+            csr2->pendingSigners = NULL;
+        }
+    }
+    TLSX_FreeAll(ssl->extensions, NULL);
+    ssl->extensions = NULL;
+    return failed;
+}
+#endif
+
 int main(void)
 {
     /* Every code the decisions discriminate on, plus success and one they do
@@ -289,6 +353,10 @@ int main(void)
     ProcPeerCertArgs args;
     DecodedCert dCert;
     Signer caSigner;
+#ifdef HAVE_CRL
+    PeerChainCA chainCAs[2];
+    static const byte caKey[] = { 0x01, 0x02, 0x03, 0x04 };
+#endif
     size_t a, b;
     int side, statusReq, mustStaple, flagBase, which, k;
 
@@ -316,19 +384,23 @@ int main(void)
     if (wb_stapling_verdicts(ssl, ctx))
         puts("stapling verdicts: done (with failures)");
 #endif
+#if defined(HAVE_CRL) && defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+    if (wb_pending_issuer_walk(ssl, ctx))
+        puts("pending issuer walk: done (with failures)");
+#endif
     for (side = 0; side < 2; side++) {
     for (statusReq = 0; statusReq < 2; statusReq++) {
     for (mustStaple = 0; mustStaple < 2; mustStaple++) {
     for (flagBase = 0; flagBase < 2; flagBase++) {
-        /* which == -1 is the saturated baseline; 0..5 flip exactly one flag,
+        /* which == -1 is the saturated baseline; 0..7 flip exactly one flag,
          * which is the independence pair for the operand that reads it. */
-        for (which = -1; which < 6; which++) {
+        for (which = -1; which < 8; which++) {
             for (a = 0; a < sizeof(kCodes) / sizeof(kCodes[0]); a++) {
                 for (b = 0; b < sizeof(kCodes) / sizeof(kCodes[0]); b++) {
                     int pRet = 0;
-                    int f[6];
+                    int f[8];
 
-                    for (k = 0; k < 6; k++)
+                    for (k = 0; k < 8; k++)
                         f[k] = flagBase;
                     if (which >= 0)
                         f[which] = !flagBase;
@@ -347,11 +419,25 @@ int main(void)
                     ssl->status_request = (byte)statusReq;
                     args.dCert = &dCert;
                     /* totalCerts == 1 is one operand of the chain check */
-                    args.totalCerts = f[4] ? 1 : 2;
+                    args.totalCerts = f[4] ? 2 : 1;
                     /* a decoded cert with and without a CA of its own */
                     /* a real zeroed Signer, not a cast of some other
                      * struct: the callee walks Signer fields. */
                     dCert.ca = f[5] ? &caSigner : NULL;
+#ifdef HAVE_CRL
+                    /* With f[6] and f[7] the chain links to the CA, so only
+                     * totalCerts == 1 needs the walk; none was judged. */
+                    caSigner.publicKey = caKey;
+                    caSigner.pubKeySize = (word32)sizeof(caKey);
+                    XMEMSET(chainCAs, 0, sizeof(chainCAs));
+                    args.chainCAs = chainCAs;
+                    args.chainUnlinked = f[6] ? 0 : 1;
+                    if (f[7]) {
+                        (void)ProcessPeerCertCAId(caSigner.subjectNameHash,
+                            caSigner.publicKey, caSigner.pubKeySize,
+                            chainCAs[1].id);
+                    }
+#endif
 
 #ifdef HAVE_OCSP
                     cm->ocspEnabled = (byte)f[0];

@@ -4563,7 +4563,19 @@ int TLSX_CSR2_ClearPendingCA(WOLFSSL *ssl)
 
     TLSX_CSR2_FreePendingSigners(csr2->pendingSigners, SSL_CM(ssl)->heap);
     csr2->pendingSigners = NULL;
+    csr2->stapleWaived = 0;
     return 0;
+}
+
+/* Keeps the pending CAs out of the cert manager once a staple error is
+ * waived. */
+void wolfssl_local_TLSX_CSR2_SetStapleWaived(TLSX *extensions)
+{
+    CertificateStatusRequestItemV2* csr2;
+
+    csr2 = TLSX_CSR2_GetMulti(extensions);
+    if (csr2 != NULL)
+        csr2->stapleWaived = 1;
 }
 
 int TLSX_CSR2_MergePendingCA(WOLFSSL* ssl)
@@ -4575,6 +4587,8 @@ int TLSX_CSR2_MergePendingCA(WOLFSSL* ssl)
     csr2 = TLSX_CSR2_GetMulti(ssl->extensions);
     if (csr2 == NULL)
         return 0;
+    if (csr2->stapleWaived)
+        return TLSX_CSR2_ClearPendingCA(ssl);
 
     s = csr2->pendingSigners;
     while (s != NULL) {
