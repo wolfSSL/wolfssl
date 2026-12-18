@@ -23672,9 +23672,10 @@ static int test_tls13_pq_nonblock_encap_fail(int devId, int group)
 
 #ifdef TEST_TLS13_PQ_NONBLOCK_CTX_POLL_FREE
 /* Two clients on one CTX each queue a key generation. A CTX poll capped at one
- * event completes both but takes only the first off the queue. If drain is set,
- * another poll must deliver the second client's result unchanged. Otherwise,
- * freeing the second client must unlink its completed event. */
+ * event completes both but takes only the first off the queue. The second stays
+ * pending until it is off the queue, and polling it does not run it again. If
+ * drain is set, another poll must deliver the second client's result unchanged.
+ * Otherwise, freeing the second client must unlink its completed event. */
 static int test_tls13_pq_nonblock_ctx_poll_free(int devId, int drain)
 {
     EXPECT_DECLS;
@@ -23716,7 +23717,8 @@ static int test_tls13_pq_nonblock_ctx_poll_free(int devId, int drain)
     if (EXPECT_SUCCESS()) {
         ExpectIntEQ(ctx_c->event_queue.count, 1);
         ExpectPtrEq(ctx_c->event_queue.head, &ssl_c2->asyncDev->event);
-        ExpectIntEQ(ctx_c->event_queue.head->state, WOLF_EVENT_STATE_DONE);
+        ExpectIntEQ(ctx_c->event_queue.head->state, WOLF_EVENT_STATE_PENDING);
+        ExpectIntEQ(ctx_c->event_queue.head->ret, 0);
         ExpectIntEQ(wolfAsync_EventPoll(ctx_c->event_queue.head,
             WOLF_POLL_FLAG_CHECK_HW), 0);
         ExpectIntEQ(ctx_c->event_queue.head->ret, 0);

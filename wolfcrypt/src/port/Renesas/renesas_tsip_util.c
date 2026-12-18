@@ -2037,7 +2037,7 @@ static uint32_t GetTsipCipherSuite(
 /*  Attempt to get a public key exchanged with the peer in ECDHE.
  *  the public key is verified by given signature then stored into ctx.
  *
- *  return WOLFSSL_SUCCESS on success, WOLFSSL_FAILURE on failure.
+ *  return WOLFSSL_SUCCESS on success, error code on failure.
  */
 static int tsip_ServerKeyExVerify(
     word32      type,       /* public key type 0:RSA2048 2:ECDSA P-256 */
@@ -2046,7 +2046,7 @@ static int tsip_ServerKeyExVerify(
     word32      sigSz,
     void*       ctx)
 {
-    int     ret = WOLFSSL_FAILURE;
+    int     ret;
     byte    qx[MAX_ECC_BYTES], qy[MAX_ECC_BYTES];
     byte*   peerkey = NULL;
     word32  qxLen = sizeof(qx), qyLen = sizeof(qy);
@@ -2056,7 +2056,7 @@ static int tsip_ServerKeyExVerify(
 
     /* sanity check */
     if (ssl == NULL || sig == NULL || ctx == NULL)
-        return ret;
+        return BAD_FUNC_ARG;
 
     userCtx = (TsipUserCtx*)ctx;
 
@@ -2074,8 +2074,8 @@ static int tsip_ServerKeyExVerify(
                                                  DYNAMIC_TYPE_TMP_BUFFER);
     if (peerkey == NULL) {
         WOLFSSL_MSG("failed to malloc ecc key");
-        WOLFSSL_LEAVE("tsip_ServerKeyExVerify", ret);
-        return WOLFSSL_FAILURE;
+        WOLFSSL_LEAVE("tsip_ServerKeyExVerify", MEMORY_E);
+        return MEMORY_E;
     }
 
     ForceZero(peerkey, (3 + 1 + qxLen + qyLen));
@@ -2222,8 +2222,8 @@ int wc_tsip_EccSharedSecret(
     /* sanity check */
     if (ssl == NULL || pubKeyDer == NULL || pubKeySz == NULL ||
         out == NULL || outlen == NULL || ctx == NULL) {
-        WOLFSSL_LEAVE("wc_tsip_EccSharedSecret", WOLFSSL_FAILURE);
-        return WOLFSSL_FAILURE;
+        WOLFSSL_LEAVE("wc_tsip_EccSharedSecret", BAD_FUNC_ARG);
+        return BAD_FUNC_ARG;
     }
     if ((ret = tsip_hw_lock()) == 0) {
         /* Generate ECC public key for key exchange */
