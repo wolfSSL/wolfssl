@@ -25987,3 +25987,280 @@ int test_tls13_mldsa_peer_verify_pending(void)
 #endif
     return EXPECT_RESULT();
 }
+
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER)
+static unsigned int test_tls13_psk_no_modes_client_cb(WOLFSSL* ssl,
+        const char* hint, char* identity, unsigned int id_max_len,
+        unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    (void)key_max_len;
+
+    XSTRNCPY(identity, "Client_identity", id_max_len);
+    key[0] = 0x20;
+    return 1;
+}
+
+static unsigned int test_tls13_psk_no_modes_server_cb(WOLFSSL* ssl,
+        const char* id, unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)id;
+    (void)key;
+    (void)key_max_len;
+
+    /* No identity matches, so no PSK is selected. */
+    return 0;
+}
+
+/* Change the type of an extension in a ClientHello record. Returns 1 when the
+ * extension was found and renamed. */
+static int test_tls13_rename_ch_ext(byte* rec, int recSz, word16 from,
+    word16 to)
+{
+    int idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + RAN_LEN;
+    int end;
+    int extSz;
+
+    if (idx + OPAQUE8_LEN > recSz)
+        return 0;
+    idx += OPAQUE8_LEN + rec[idx];                          /* session id */
+    if (idx + OPAQUE16_LEN > recSz)
+        return 0;
+    idx += OPAQUE16_LEN + ((rec[idx] << 8) | rec[idx + 1]); /* suites */
+    if (idx + OPAQUE8_LEN > recSz)
+        return 0;
+    idx += OPAQUE8_LEN + rec[idx];                          /* compression */
+    if (idx + OPAQUE16_LEN > recSz)
+        return 0;
+    end = idx + OPAQUE16_LEN + ((rec[idx] << 8) | rec[idx + 1]);
+    idx += OPAQUE16_LEN;
+    if (end > recSz)
+        return 0;
+    while (idx + 2 * OPAQUE16_LEN <= end) {
+        extSz = (rec[idx + 2] << 8) | rec[idx + 3];
+        if (((rec[idx] << 8) | rec[idx + 1]) == from) {
+            rec[idx] = (byte)(to >> 8);
+            rec[idx + 1] = (byte)to;
+            return 1;
+        }
+        idx += 2 * OPAQUE16_LEN + extSz;
+    }
+    return 0;
+}
+#endif
+
+/* RFC 9846 Section 4.3.9: a server must abort when pre_shared_key is offered
+ * without psk_key_exchange_modes, even when no PSK would be selected and a
+ * certificate handshake could otherwise run. */
+int test_tls13_psk_no_ke_modes(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    int dropModes;
+
+    for (dropModes = 0; dropModes <= 1; dropModes++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_psk_client_callback(ssl_c,
+            test_tls13_psk_no_modes_client_cb);
+        wolfSSL_set_psk_server_callback(ssl_s,
+            test_tls13_psk_no_modes_server_cb);
+
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), WOLFSSL_ERROR_WANT_READ);
+        if (dropModes) {
+            /* Rename psk_key_exchange_modes to a GREASE value (RFC 8701) so
+             * the server ignores it. */
+            ExpectIntEQ(test_tls13_rename_ch_ext(test_ctx.s_buff,
+                test_ctx.s_len, TLSX_PSK_KEY_EXCHANGE_MODES, 0x0a0a), 1);
+        }
+
+        ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        if (dropModes) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s,
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WC_NO_ERR_TRACE(INCOMPLETE_DATA));
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(h.last_tx.code, missing_extension);
+            ExpectIntEQ(h.last_tx.level, alert_fatal);
+        }
+        else {
+            /* Control: the unmatched PSK falls back to a certificate
+             * handshake. */
+            ExpectIntEQ(wolfSSL_get_error(ssl_s,
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectIntGT(test_ctx.c_len, 0);
+        }
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 9846 Section 4.2.3: a client must examine the Random of a ServerHello
+ * first. A message carrying the HelloRetryRequest Random is not a downgraded
+ * ServerHello, whatever its legacy_version says. */
+int test_tls13_hrr_random_before_downgrade(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+    int i;
+    /* HelloRetryRequest with legacy_version TLS 1.1. */
+    static const unsigned char hrr11[] = {
+        0x16, 0x03, 0x03, 0x00, 0x32,       /* record: handshake, len 50     */
+        0x02, 0x00, 0x00, 0x2e,             /* server_hello, len 46          */
+        0x03, 0x02,                         /* legacy_version = TLS 1.1      */
+        0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, /* HRR Random        */
+        0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
+        0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e,
+        0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c,
+        0x00,                               /* legacy_session_id, empty      */
+        0x13, 0x01,                         /* TLS_AES_128_GCM_SHA256        */
+        0x00,                               /* legacy_compression_method     */
+        0x00, 0x06,                         /* extensions, 6 bytes           */
+        0x00, 0x2b, 0x00, 0x02, 0x03, 0x04  /* supported_versions = TLS 1.3  */
+    };
+    /* The same with an ordinary Random: a real downgrade. */
+    static const unsigned char sh11[] = {
+        0x16, 0x03, 0x03, 0x00, 0x32,
+        0x02, 0x00, 0x00, 0x2e,
+        0x03, 0x02,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x00,
+        0x13, 0x01,
+        0x00,
+        0x00, 0x06,
+        0x00, 0x2b, 0x00, 0x02, 0x03, 0x04
+    };
+    /* Too short to hold a Random: left to the TLS 1.2 parser. */
+    static const unsigned char shShort[] = {
+        0x16, 0x03, 0x03, 0x00, 0x0e,
+        0x02, 0x00, 0x00, 0x0a,
+        0x03, 0x02,
+        0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11
+    };
+    const unsigned char* msgs[3];
+    int msgSzs[3];
+    int downgraded[3] = { 0, 1, 1 };
+
+    msgs[0] = hrr11;
+    msgSzs[0] = (int)sizeof(hrr11);
+    msgs[1] = sh11;
+    msgSzs[1] = (int)sizeof(sh11);
+    msgs[2] = shShort;
+    msgSzs[2] = (int)sizeof(shShort);
+
+    for (i = 0; i < 3; i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+            wolfSSLv23_client_method, NULL), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)msgs[i], msgSzs[i]), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        if (downgraded[i]) {
+            ExpectIntNE(wolfSSL_get_error(ssl_c, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            if (ssl_c != NULL) {
+                ExpectIntNE(ssl_c->version.minor, TLSv1_3_MINOR);
+            }
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                WC_NO_ERR_TRACE(VERSION_ERROR));
+            if (ssl_c != NULL) {
+                ExpectIntEQ(ssl_c->version.minor, TLSv1_3_MINOR);
+            }
+        }
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 9846 Section 4.2.3: a client receiving a cipher suite it did not offer
+ * must send illegal_parameter. A suite that is not compiled in failed lookup
+ * before the offered check and aborted with no alert. */
+int test_tls13_unoffered_suite_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && \
+    /* middlebox compat rejects the empty session id echo first */ \
+    !defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    /* ServerHello selecting 0x13,0xfe, a TLS 1.3 suite no build knows. */
+    static const unsigned char sh[] = {
+        0x16, 0x03, 0x03, 0x00, 0x32,       /* record: handshake, len 50     */
+        0x02, 0x00, 0x00, 0x2e,             /* server_hello, len 46          */
+        0x03, 0x03,                         /* legacy_version                */
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,   /* random[32]      */
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x00,                               /* legacy_session_id, empty      */
+        0x13, 0xfe,                         /* cipher_suite, unknown         */
+        0x00,                               /* legacy_compression_method     */
+        0x00, 0x06,                         /* extensions, 6 bytes           */
+        0x00, 0x2b, 0x00, 0x02, 0x03, 0x04  /* supported_versions = TLS 1.3  */
+    };
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        wolfTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)sh,
+        sizeof(sh)), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, illegal_parameter);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}

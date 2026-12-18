@@ -6020,6 +6020,16 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                 args->pv.minor > DTLSv1_2_MINOR;
 #endif /* WOLFSSL_DTLS13 */
 
+        /* The Random must be examined first: a HelloRetryRequest is never a
+         * downgraded ServerHello (RFC 9846, Section 4.2.3). */
+        if (wantDowngrade &&
+                (args->idx - args->begin) + RAN_LEN <= helloSz &&
+                XMEMCMP(input + args->idx, helloRetryRequestRandom,
+                        RAN_LEN) == 0) {
+            WOLFSSL_MSG("HelloRetryRequest with a lower legacy_version");
+            wantDowngrade = 0;
+        }
+
         if (wantDowngrade && ssl->options.downgrade) {
             /* Force client hello version 1.2 to work for static RSA. */
             ssl->chVersion.minor = TLSv1_2_MINOR;
@@ -6441,10 +6451,8 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         }
     }
 
-    ret = SetCipherSpecs(ssl);
-    if (ret != 0)
-        return ret;
-
+    /* Check the suite was offered before looking it up, so a suite that is
+     * not compiled in also gets an illegal_parameter alert. */
 #ifdef HAVE_NULL_CIPHER
     if (ssl->options.cipherSuite0 == ECC_BYTE &&
                               (ssl->options.cipherSuite == TLS_SHA256_SHA256 ||
@@ -6481,6 +6489,10 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
         return INVALID_PARAMETER;
     }
+
+    ret = SetCipherSpecs(ssl);
+    if (ret != 0)
+        return ret;
 
 #if defined(HAVE_ECH)
     /* check for acceptConfirmation */
@@ -7464,8 +7476,7 @@ static int PskModesUsable(const WOLFSSL* ssl, const Suites* clSuites)
     TLSX*  ext;
     word32 modes;
 
-    /* Offering pre_shared_key without psk_key_exchange_modes is a MUST-level
-     * abort (Section 4.3.9). Leave it to CheckPreSharedKeys. */
+    /* CheckPreSharedKeys has already aborted when the extension is missing. */
     ext = TLSX_Find(ssl->extensions, TLSX_PSK_KEY_EXCHANGE_MODES);
     if (ext == NULL)
         return 1;
@@ -7546,6 +7557,14 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
         /* Hash data up to binders for deriving binders in PSK extension. */
         ret = HashInput(ssl, input,  (int)helloSz);
         return ret;
+    }
+
+    /* Offering pre_shared_key without psk_key_exchange_modes is an abort even
+     * when no PSK would be selected (RFC 9846, Section 4.3.9). */
+    if (TLSX_Find(ssl->extensions, TLSX_PSK_KEY_EXCHANGE_MODES) == NULL) {
+        WOLFSSL_MSG("pre_shared_key without psk_key_exchange_modes");
+        WOLFSSL_ERROR_VERBOSE(INCOMPLETE_DATA);
+        return INCOMPLETE_DATA;
     }
 
     /* Wire-order check that PSK was the last extension in ClientHello is
