@@ -27761,6 +27761,30 @@ static int sp_256_mod_mul_norm_9(sp_digit* r, const sp_digit* a, const sp_digit*
         t[6] += t[5] >> 32U; t[5] &= 0xffffffffL;
         t[7] += t[6] >> 32U; t[6] &= 0xffffffffL;
 
+        /* Subtract modulus when t >= m (t < 2^256 < 2 * m). */
+        o = (t[0] - 0xffffffff) >> 32;
+        o = (t[1] - 0xffffffff + o) >> 32;
+        o = (t[2] - 0xffffffff + o) >> 32;
+        o = (t[3] + o) >> 32;
+        o = (t[4] + o) >> 32;
+        o = (t[5] + o) >> 32;
+        o = (t[6] - 0x1 + o) >> 32;
+        o = (t[7] - 0xffffffff + o) >> 32;
+        /* o is -1 when t < m and 0 otherwise. */
+        o = ~o;
+        t[0] -= o & 0xffffffff;
+        t[1] -= o & 0xffffffff;
+        t[2] -= o & 0xffffffff;
+        t[6] -= o & 0x1;
+        t[7] -= o & 0xffffffff;
+        t[1] += t[0] >> 32; t[0] &= 0xffffffff;
+        t[2] += t[1] >> 32; t[1] &= 0xffffffff;
+        t[3] += t[2] >> 32; t[2] &= 0xffffffff;
+        t[4] += t[3] >> 32; t[3] &= 0xffffffff;
+        t[5] += t[4] >> 32; t[4] &= 0xffffffff;
+        t[6] += t[5] >> 32; t[5] &= 0xffffffff;
+        t[7] += t[6] >> 32; t[6] &= 0xffffffff;
+
         r[0] = (sp_digit)((sp_uint32)t[0] & 0x1fffffffU);
         r[1] = (sp_digit)((((sp_uint32)t[0] >> 29U) |
             ((sp_uint32)t[1] << 3U)) & 0x1fffffffU);
@@ -35074,6 +35098,43 @@ static int sp_384_mod_mul_norm_15(sp_digit* r, const sp_digit* a, const sp_digit
         t[1] -= o;
         t[3] += o;
         t[4] += o;
+        t[1] += t[0] >> 32; t[0] &= 0xffffffff;
+        t[2] += t[1] >> 32; t[1] &= 0xffffffff;
+        t[3] += t[2] >> 32; t[2] &= 0xffffffff;
+        t[4] += t[3] >> 32; t[3] &= 0xffffffff;
+        t[5] += t[4] >> 32; t[4] &= 0xffffffff;
+        t[6] += t[5] >> 32; t[5] &= 0xffffffff;
+        t[7] += t[6] >> 32; t[6] &= 0xffffffff;
+        t[8] += t[7] >> 32; t[7] &= 0xffffffff;
+        t[9] += t[8] >> 32; t[8] &= 0xffffffff;
+        t[10] += t[9] >> 32; t[9] &= 0xffffffff;
+        t[11] += t[10] >> 32; t[10] &= 0xffffffff;
+
+        /* Subtract modulus when t >= m (t < 2^384 < 2 * m). */
+        o = (t[0] - 0xffffffff) >> 32;
+        o = (t[1] + o) >> 32;
+        o = (t[2] + o) >> 32;
+        o = (t[3] - 0xffffffff + o) >> 32;
+        o = (t[4] - 0xfffffffe + o) >> 32;
+        o = (t[5] - 0xffffffff + o) >> 32;
+        o = (t[6] - 0xffffffff + o) >> 32;
+        o = (t[7] - 0xffffffff + o) >> 32;
+        o = (t[8] - 0xffffffff + o) >> 32;
+        o = (t[9] - 0xffffffff + o) >> 32;
+        o = (t[10] - 0xffffffff + o) >> 32;
+        o = (t[11] - 0xffffffff + o) >> 32;
+        /* o is -1 when t < m and 0 otherwise. */
+        o = ~o;
+        t[0] -= o & 0xffffffff;
+        t[3] -= o & 0xffffffff;
+        t[4] -= o & 0xfffffffe;
+        t[5] -= o & 0xffffffff;
+        t[6] -= o & 0xffffffff;
+        t[7] -= o & 0xffffffff;
+        t[8] -= o & 0xffffffff;
+        t[9] -= o & 0xffffffff;
+        t[10] -= o & 0xffffffff;
+        t[11] -= o & 0xffffffff;
         t[1] += t[0] >> 32; t[0] &= 0xffffffff;
         t[2] += t[1] >> 32; t[1] &= 0xffffffff;
         t[3] += t[2] >> 32; t[2] &= 0xffffffff;

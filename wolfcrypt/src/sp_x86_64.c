@@ -8943,6 +8943,30 @@ static int sp_256_mod_mul_norm_4(sp_digit* r, const sp_digit* a, const sp_digit*
     t[5] += t[4] >> 32; t[4] &= 0xffffffff;
     t[6] += t[5] >> 32; t[5] &= 0xffffffff;
     t[7] += t[6] >> 32; t[6] &= 0xffffffff;
+
+    /* Subtract modulus when t >= m (t < 2^256 < 2 * m). */
+    o = (t[0] - 0xffffffff) >> 32;
+    o = (t[1] - 0xffffffff + o) >> 32;
+    o = (t[2] - 0xffffffff + o) >> 32;
+    o = (t[3] + o) >> 32;
+    o = (t[4] + o) >> 32;
+    o = (t[5] + o) >> 32;
+    o = (t[6] - 0x1 + o) >> 32;
+    o = (t[7] - 0xffffffff + o) >> 32;
+    /* o is -1 when t < m and 0 otherwise. */
+    o = ~o;
+    t[0] -= o & 0xffffffff;
+    t[1] -= o & 0xffffffff;
+    t[2] -= o & 0xffffffff;
+    t[6] -= o & 0x1;
+    t[7] -= o & 0xffffffff;
+    t[1] += t[0] >> 32; t[0] &= 0xffffffff;
+    t[2] += t[1] >> 32; t[1] &= 0xffffffff;
+    t[3] += t[2] >> 32; t[2] &= 0xffffffff;
+    t[4] += t[3] >> 32; t[3] &= 0xffffffff;
+    t[5] += t[4] >> 32; t[4] &= 0xffffffff;
+    t[6] += t[5] >> 32; t[5] &= 0xffffffff;
+    t[7] += t[6] >> 32; t[6] &= 0xffffffff;
     r[0] = (sp_digit)(((sp_uint64)t[1] << 32) | (sp_uint64)t[0]);
     r[1] = (sp_digit)(((sp_uint64)t[3] << 32) | (sp_uint64)t[2]);
     r[2] = (sp_digit)(((sp_uint64)t[5] << 32) | (sp_uint64)t[4]);
@@ -9827,7 +9851,7 @@ static void sp_256_proj_point_add_sub_4(sp_point_256* ra,
     sp_256_mont_sub_4(ys, ya, xs, p256_mod);
     sp_256_mont_sub_4(ya, ya, xa, p256_mod);
     sp_256_mont_mul_4(ya, ya, t4, p256_mod, p256_mp_mod);
-    sp_256_sub_4(t6, p256_mod, t6);
+    sp_256_mont_sub_4(t6, p256_mod, t6, p256_mod);
     sp_256_mont_mul_4(ys, ys, t6, p256_mod, p256_mp_mod);
     sp_256_mont_mul_4(t5, t5, t3, p256_mod, p256_mp_mod);
     sp_256_mont_sub_4(ya, ya, t5, p256_mod);
@@ -10591,7 +10615,7 @@ static void sp_256_proj_point_add_sub_avx2_4(sp_point_256* ra,
     sp_256_mont_sub_avx2_4(ys, ya, xs, p256_mod);
     sp_256_mont_sub_avx2_4(ya, ya, xa, p256_mod);
     sp_256_mont_mul_avx2_4(ya, ya, t4, p256_mod, p256_mp_mod);
-    sp_256_sub_4(t6, p256_mod, t6);
+    sp_256_mont_sub_avx2_4(t6, p256_mod, t6, p256_mod);
     sp_256_mont_mul_avx2_4(ys, ys, t6, p256_mod, p256_mp_mod);
     sp_256_mont_mul_avx2_4(t5, t5, t3, p256_mod, p256_mp_mod);
     sp_256_mont_sub_avx2_4(ya, ya, t5, p256_mod);
@@ -27850,6 +27874,43 @@ static int sp_384_mod_mul_norm_6(sp_digit* r, const sp_digit* a, const sp_digit*
         t[10] += t[9] >> 32; t[9] &= 0xffffffff;
         t[11] += t[10] >> 32; t[10] &= 0xffffffff;
 
+        /* Subtract modulus when t >= m (t < 2^384 < 2 * m). */
+        o = (t[0] - 0xffffffff) >> 32;
+        o = (t[1] + o) >> 32;
+        o = (t[2] + o) >> 32;
+        o = (t[3] - 0xffffffff + o) >> 32;
+        o = (t[4] - 0xfffffffe + o) >> 32;
+        o = (t[5] - 0xffffffff + o) >> 32;
+        o = (t[6] - 0xffffffff + o) >> 32;
+        o = (t[7] - 0xffffffff + o) >> 32;
+        o = (t[8] - 0xffffffff + o) >> 32;
+        o = (t[9] - 0xffffffff + o) >> 32;
+        o = (t[10] - 0xffffffff + o) >> 32;
+        o = (t[11] - 0xffffffff + o) >> 32;
+        /* o is -1 when t < m and 0 otherwise. */
+        o = ~o;
+        t[0] -= o & 0xffffffff;
+        t[3] -= o & 0xffffffff;
+        t[4] -= o & 0xfffffffe;
+        t[5] -= o & 0xffffffff;
+        t[6] -= o & 0xffffffff;
+        t[7] -= o & 0xffffffff;
+        t[8] -= o & 0xffffffff;
+        t[9] -= o & 0xffffffff;
+        t[10] -= o & 0xffffffff;
+        t[11] -= o & 0xffffffff;
+        t[1] += t[0] >> 32; t[0] &= 0xffffffff;
+        t[2] += t[1] >> 32; t[1] &= 0xffffffff;
+        t[3] += t[2] >> 32; t[2] &= 0xffffffff;
+        t[4] += t[3] >> 32; t[3] &= 0xffffffff;
+        t[5] += t[4] >> 32; t[4] &= 0xffffffff;
+        t[6] += t[5] >> 32; t[5] &= 0xffffffff;
+        t[7] += t[6] >> 32; t[6] &= 0xffffffff;
+        t[8] += t[7] >> 32; t[7] &= 0xffffffff;
+        t[9] += t[8] >> 32; t[8] &= 0xffffffff;
+        t[10] += t[9] >> 32; t[9] &= 0xffffffff;
+        t[11] += t[10] >> 32; t[10] &= 0xffffffff;
+
         r[0] = (sp_digit)(((sp_uint64)t[1] << 32) | (sp_uint64)t[0]);
         r[1] = (sp_digit)(((sp_uint64)t[3] << 32) | (sp_uint64)t[2]);
         r[2] = (sp_digit)(((sp_uint64)t[5] << 32) | (sp_uint64)t[4]);
@@ -28777,7 +28838,7 @@ static void sp_384_proj_point_add_sub_6(sp_point_384* ra,
     sp_384_mont_sub_6(ys, ya, xs, p384_mod);
     sp_384_mont_sub_6(ya, ya, xa, p384_mod);
     sp_384_mont_mul_6(ya, ya, t4, p384_mod, p384_mp_mod);
-    sp_384_sub_6(t6, p384_mod, t6);
+    sp_384_mont_sub_6(t6, p384_mod, t6, p384_mod);
     sp_384_mont_mul_6(ys, ys, t6, p384_mod, p384_mp_mod);
     sp_384_mont_mul_6(t5, t5, t3, p384_mod, p384_mp_mod);
     sp_384_mont_sub_6(ya, ya, t5, p384_mod);
@@ -29591,7 +29652,7 @@ static void sp_384_proj_point_add_sub_avx2_6(sp_point_384* ra,
     sp_384_mont_sub_avx2_6(ys, ya, xs, p384_mod);
     sp_384_mont_sub_avx2_6(ya, ya, xa, p384_mod);
     sp_384_mont_mul_avx2_6(ya, ya, t4, p384_mod, p384_mp_mod);
-    sp_384_sub_6(t6, p384_mod, t6);
+    sp_384_mont_sub_avx2_6(t6, p384_mod, t6, p384_mod);
     sp_384_mont_mul_avx2_6(ys, ys, t6, p384_mod, p384_mp_mod);
     sp_384_mont_mul_avx2_6(t5, t5, t3, p384_mod, p384_mp_mod);
     sp_384_mont_sub_avx2_6(ya, ya, t5, p384_mod);
@@ -53410,7 +53471,7 @@ static void sp_521_proj_point_add_sub_9(sp_point_521* ra,
     sp_521_mont_sub_9(ys, ya, xs, p521_mod);
     sp_521_mont_sub_9(ya, ya, xa, p521_mod);
     sp_521_mont_mul_9(ya, ya, t4, p521_mod, p521_mp_mod);
-    sp_521_sub_9(t6, p521_mod, t6);
+    sp_521_mont_sub_9(t6, p521_mod, t6, p521_mod);
     sp_521_mont_mul_9(ys, ys, t6, p521_mod, p521_mp_mod);
     sp_521_mont_mul_9(t5, t5, t3, p521_mod, p521_mp_mod);
     sp_521_mont_sub_9(ya, ya, t5, p521_mod);
@@ -54199,7 +54260,7 @@ static void sp_521_proj_point_add_sub_avx2_9(sp_point_521* ra,
     sp_521_mont_sub_avx2_9(ys, ya, xs, p521_mod);
     sp_521_mont_sub_avx2_9(ya, ya, xa, p521_mod);
     sp_521_mont_mul_avx2_9(ya, ya, t4, p521_mod, p521_mp_mod);
-    sp_521_sub_9(t6, p521_mod, t6);
+    sp_521_mont_sub_avx2_9(t6, p521_mod, t6, p521_mod);
     sp_521_mont_mul_avx2_9(ys, ys, t6, p521_mod, p521_mp_mod);
     sp_521_mont_mul_avx2_9(t5, t5, t3, p521_mod, p521_mp_mod);
     sp_521_mont_sub_avx2_9(ya, ya, t5, p521_mod);
