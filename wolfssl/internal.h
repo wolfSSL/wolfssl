@@ -4231,6 +4231,9 @@ typedef struct InternalTicket {
     byte            scrPeerCertState;      /* enum ScrPeerCertState */
     byte            scrPeerCertHash[KEYID_SIZE]; /* peer cert hash */
 #endif
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    byte            peerVerifyRet;         /* client cert verify result */
+#endif
 #if defined(OPENSSL_ALL) && defined(KEEP_PEER_CERT) && \
     !defined(NO_CERT_IN_TICKET)
     byte            peerCertLen[OPAQUE16_LEN]; /* peer cert length */
@@ -9019,6 +9022,9 @@ WOLFSSL_LOCAL void wolfSSL_X509_PKEY_free(WOLFSSL_X509_PKEY* xPkey);
 #endif
 
 WOLFSSL_LOCAL void wolfssl_local_MaybeCheckAlertOnErr(WOLFSSL* ssl, int err);
+#if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
+WOLFSSL_LOCAL void wolfssl_local_DropResumedPeerCert(WOLFSSL* ssl);
+#endif
 
 #ifdef __cplusplus
     }  /* extern "C" */
