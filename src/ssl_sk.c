@@ -839,111 +839,108 @@ void* wolfssl_sk_pop_type(WOLFSSL_STACK* stack, WOLF_STACK_TYPE type)
 
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL) || \
     defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) || defined(OPENSSL_ALL)
-/* Get the free function for the stack type.
+/* Free the data of a node with the default free function for the stack type.
  *
  * @param [in] type  Type of stack object.
- * @return  A free function on success.
- * @return  NULL when no free function to use.
+ * @param [in] data  Data of node to free.
  */
-static wolfSSL_sk_freefunc wolfssl_sk_get_free_func(WOLF_STACK_TYPE type)
+static void wolfssl_sk_free_data(WOLF_STACK_TYPE type, void* data)
 {
-    wolfSSL_sk_freefunc func = NULL;
-
     switch(type) {
        case STACK_TYPE_ACCESS_DESCRIPTION:
         #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
-            func = (wolfSSL_sk_freefunc)wolfSSL_ACCESS_DESCRIPTION_free;
+            wolfSSL_ACCESS_DESCRIPTION_free((WOLFSSL_ACCESS_DESCRIPTION*)data);
         #endif
             break;
         case STACK_TYPE_X509:
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_free;
+            wolfSSL_X509_free((WOLFSSL_X509*)data);
             break;
         case STACK_TYPE_X509_OBJ:
         #ifdef OPENSSL_ALL
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_OBJECT_free;
+            wolfSSL_X509_OBJECT_free((WOLFSSL_X509_OBJECT*)data);
         #endif
             break;
         case STACK_TYPE_OBJ:
-            func = (wolfSSL_sk_freefunc)wolfSSL_ASN1_OBJECT_free;
+            wolfSSL_ASN1_OBJECT_free((WOLFSSL_ASN1_OBJECT*)data);
             break;
         case STACK_TYPE_DIST_POINT:
         #ifdef OPENSSL_EXTRA
-            func = (wolfSSL_sk_freefunc)wolfSSL_DIST_POINT_free;
+            wolfSSL_DIST_POINT_free((WOLFSSL_DIST_POINT*)data);
         #endif
             break;
         case STACK_TYPE_GEN_NAME:
-            func = (wolfSSL_sk_freefunc)wolfSSL_GENERAL_NAME_free;
+            wolfSSL_GENERAL_NAME_free((WOLFSSL_GENERAL_NAME*)data);
             break;
         case STACK_TYPE_GENERAL_SUBTREE:
         #if defined(OPENSSL_EXTRA) && !defined(IGNORE_NAME_CONSTRAINTS)
-            func = (wolfSSL_sk_freefunc)wolfSSL_GENERAL_SUBTREE_free;
+            wolfSSL_GENERAL_SUBTREE_free((WOLFSSL_GENERAL_SUBTREE*)data);
         #endif
             break;
         case STACK_TYPE_STRING:
         #if defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) || \
             defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
-            func = (wolfSSL_sk_freefunc)wolfSSL_WOLFSSL_STRING_free;
+            wolfSSL_WOLFSSL_STRING_free((WOLFSSL_STRING)data);
         #endif
             break;
         case STACK_TYPE_X509_NAME:
         #if (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) \
             && !defined(WOLFCRYPT_ONLY)
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_NAME_free;
+            wolfSSL_X509_NAME_free((WOLFSSL_X509_NAME*)data);
         #endif
             break;
         case STACK_TYPE_X509_NAME_ENTRY:
         #if (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) \
             && !defined(WOLFCRYPT_ONLY)
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_NAME_ENTRY_free;
+            wolfSSL_X509_NAME_ENTRY_free((WOLFSSL_X509_NAME_ENTRY*)data);
         #endif
             break;
         case STACK_TYPE_X509_EXT:
         #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_EXTENSION_free;
+            wolfSSL_X509_EXTENSION_free((WOLFSSL_X509_EXTENSION*)data);
         #endif
             break;
         case STACK_TYPE_X509_REQ_ATTR:
         #if defined(OPENSSL_ALL) && \
             (defined(WOLFSSL_CERT_GEN) || defined(WOLFSSL_CERT_REQ))
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_ATTRIBUTE_free;
+            wolfSSL_X509_ATTRIBUTE_free((WOLFSSL_X509_ATTRIBUTE*)data);
         #endif
             break;
         case STACK_TYPE_CONF_VALUE:
         #if defined(OPENSSL_ALL)
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509V3_conf_free;
+            wolfSSL_X509V3_conf_free((WOLFSSL_CONF_VALUE*)data);
         #endif
             break;
         case STACK_TYPE_X509_INFO:
         #if defined(OPENSSL_ALL)
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_INFO_free;
+            wolfSSL_X509_INFO_free((WOLFSSL_X509_INFO*)data);
         #endif
             break;
         case STACK_TYPE_BIO:
         #if !defined(NO_BIO) && defined(OPENSSL_EXTRA)
-            func = (wolfSSL_sk_freefunc)wolfSSL_BIO_vfree;
+            wolfSSL_BIO_vfree((WOLFSSL_BIO*)data);
         #endif
             break;
         case STACK_TYPE_BY_DIR_entry:
         #if defined(OPENSSL_ALL) && !defined(NO_FILESYSTEM) && \
             !defined(NO_WOLFSSL_DIR)
-            func = (wolfSSL_sk_freefunc)wolfSSL_BY_DIR_entry_free;
+            wolfSSL_BY_DIR_entry_free((WOLFSSL_BY_DIR_entry*)data);
         #endif
             break;
         case STACK_TYPE_BY_DIR_hash:
         #if defined(OPENSSL_ALL) && !defined(NO_FILESYSTEM) && \
             !defined(NO_WOLFSSL_DIR)
-            func = (wolfSSL_sk_freefunc)wolfSSL_BY_DIR_HASH_free;
+            wolfSSL_BY_DIR_HASH_free((WOLFSSL_BY_DIR_HASH*)data);
         #endif
             break;
         case STACK_TYPE_X509_CRL:
         #if defined(HAVE_CRL) && (defined(OPENSSL_EXTRA) || \
             defined(WOLFSSL_WPAS_SMALL))
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_CRL_free;
+            wolfSSL_X509_CRL_free((WOLFSSL_X509_CRL*)data);
         #endif
             break;
         case STACK_TYPE_X509_REVOKED:
         #if defined(HAVE_CRL) && defined(OPENSSL_EXTRA)
-            func = (wolfSSL_sk_freefunc)wolfSSL_X509_REVOKED_free;
+            wolfSSL_X509_REVOKED_free((WOLFSSL_X509_REVOKED*)data);
         #endif
             break;
         case STACK_TYPE_CIPHER:
@@ -952,21 +949,25 @@ static wolfSSL_sk_freefunc wolfssl_sk_get_free_func(WOLF_STACK_TYPE type)
         default:
             break;
     }
-
-    return func;
 }
 
 /* Free all nodes and the dynamic data associated with them.
  *
+ * The free function is passed as an opaque function pointer along with a
+ * caller that converts it back to its real type before calling it.
+ *
  * This is an internal API.
  *
- * @param [in, out] sk    Stack of objects.
- * @param [in]      func  Function to use to free objects.
+ * @param [in, out] stack  Stack of objects.
+ * @param [in]      call   Calls func on the data of a node. May be NULL when
+ *                         func is NULL.
+ * @param [in]      func   Function to use to free objects. NULL means use the
+ *                         default free function for the stack type.
  */
-WC_NO_SANITIZE_FUNCTION
-void wolfSSL_sk_pop_free(WOLFSSL_STACK* stack, wolfSSL_sk_freefunc func)
+void wolfssl_sk_pop_free_ex(WOLFSSL_STACK* stack, wolfssl_sk_callfunc call,
+    wolfssl_sk_anyfunc func)
 {
-    WOLFSSL_ENTER("wolfSSL_sk_pop_free");
+    WOLF_STACK_TYPE type;
 
     /* Validate parameters. */
     if (stack == NULL) {
@@ -980,26 +981,60 @@ void wolfSSL_sk_pop_free(WOLFSSL_STACK* stack, wolfSSL_sk_freefunc func)
     *  is needed even when func isn't NULL.
     */
     if (stack->type == STACK_TYPE_ACCESS_DESCRIPTION) {
-        func = (wolfSSL_sk_freefunc)wolfSSL_ACCESS_DESCRIPTION_free;
+        func = NULL;
     }
 #endif
-    /* Discover free function if none provided. */
-    if (func == NULL) {
-        func = wolfssl_sk_get_free_func(stack->type);
+    if (call == NULL) {
+        func = NULL;
     }
+    /* Default free function is chosen by the type of the stack. */
+    type = stack->type;
 
     /* Free all nodes and data. */
     while (stack != NULL) {
         WOLFSSL_STACK* next = stack->next;
 
         /* Free the data of the node. */
-        if ((func != NULL) && (stack->type != STACK_TYPE_CIPHER)) {
-            func(stack->data.generic);
+        if (stack->type != STACK_TYPE_CIPHER) {
+            if (func != NULL) {
+                call(func, stack->data.generic);
+            }
+            else {
+                wolfssl_sk_free_data(type, stack->data.generic);
+            }
         }
         /* Dispose of node. */
         XFREE(stack, stack->heap, DYNAMIC_TYPE_OPENSSL);
         stack = next;
     }
+}
+
+/* Call a generic free function on the data of a node.
+ *
+ * Callers of the generic API, such as ASN.1 templates, may pass a typed free
+ * function cast to wolfSSL_sk_freefunc. wolfSSL's typed and default free paths
+ * do not come here.
+ *
+ * @param [in] func  Free function of type wolfSSL_sk_freefunc.
+ * @param [in] data  Data of node to free.
+ */
+WC_NO_SANITIZE_FUNCTION
+static void wolfssl_sk_call_generic(wolfssl_sk_anyfunc func, void* data)
+{
+    ((wolfSSL_sk_freefunc)func)(data);
+}
+
+/* Free all nodes and the dynamic data associated with them.
+ *
+ * @param [in, out] stack  Stack of objects.
+ * @param [in]      func   Function to use to free objects. NULL means use the
+ *                         default free function for the stack type.
+ */
+void wolfSSL_sk_pop_free(WOLFSSL_STACK* stack, wolfSSL_sk_freefunc func)
+{
+    WOLFSSL_ENTER("wolfSSL_sk_pop_free");
+    wolfssl_sk_pop_free_ex(stack, wolfssl_sk_call_generic,
+        (wolfssl_sk_anyfunc)func);
 }
 #endif /* OPENSSL_EXTRA || WOLFSSL_WPAS_SMALL */
 
@@ -1027,7 +1062,7 @@ void wolfSSL_sk_GENERIC_free(WOLFSSL_STACK* sk)
 void wolfSSL_sk_GENERIC_pop_free(WOLFSSL_STACK* sk, void (*f) (void*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_GENERIC_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfSSL_sk_pop_free(sk, f);
 }
 
 /* Put the data into a node at the top of the stack.

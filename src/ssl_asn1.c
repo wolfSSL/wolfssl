@@ -2612,6 +2612,12 @@ void wolfSSL_sk_ASN1_OBJECT_free(WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)* sk)
     wolfSSL_sk_free(sk);
 }
 
+/* Call ASN1_OBJECT free function on the data of a stack node. */
+static void wolfssl_sk_call_ASN1_OBJECT(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_ASN1_OBJECT*))func)((WOLFSSL_ASN1_OBJECT*)data);
+}
+
 /* Dispose of all ASN.1 OBJECT_ID objects in ASN1_OBJECT stack.
  *
  * This is different then wolfSSL_ASN1_OBJECT_free in that it allows for
@@ -2624,7 +2630,8 @@ void wolfSSL_sk_ASN1_OBJECT_pop_free(WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)* sk,
     void (*f) (WOLFSSL_ASN1_OBJECT*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_ASN1_OBJECT_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_ASN1_OBJECT,
+        (wolfssl_sk_anyfunc)f);
 }
 
 /* Push a WOLFSSL_ASN1_OBJECT onto stack.

@@ -5422,6 +5422,12 @@ WOLFSSL_X509* wolfSSL_sk_X509_shift(WOLF_STACK_OF(WOLFSSL_X509)* sk)
 #endif /* OPENSSL_EXTRA */
 
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
+/* Call X509 free function on the data of a stack node. */
+static void wolfssl_sk_call_X509(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_X509*))func)((WOLFSSL_X509*)data);
+}
+
 /* Free's all nodes in X509 stack. This is different then wolfSSL_sk_X509_free
  * in that it free's the underlying objects pushed to the stack.
  *
@@ -5432,7 +5438,8 @@ void wolfSSL_sk_X509_pop_free(WOLF_STACK_OF(WOLFSSL_X509)* sk,
     void (*f) (WOLFSSL_X509*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_X509_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_X509,
+        (wolfssl_sk_anyfunc)f);
 }
 
 
@@ -5459,11 +5466,18 @@ WOLFSSL_STACK* wolfSSL_sk_X509_CRL_new_null(void)
     return s;
 }
 
+/* Call X509_CRL free function on the data of a stack node. */
+static void wolfssl_sk_call_X509_CRL(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_X509_CRL*))func)((WOLFSSL_X509_CRL*)data);
+}
+
 void wolfSSL_sk_X509_CRL_pop_free(WOLF_STACK_OF(WOLFSSL_X509_CRL)* sk,
     void (*f) (WOLFSSL_X509_CRL*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_X509_CRL_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_X509_CRL,
+        (wolfssl_sk_anyfunc)f);
 }
 
 void wolfSSL_sk_X509_CRL_free(WOLF_STACK_OF(WOLFSSL_X509_CRL)* sk)
@@ -5514,6 +5528,14 @@ int wolfSSL_sk_ACCESS_DESCRIPTION_push(WOLF_STACK_OF(ACCESS_DESCRIPTION)* sk,
     return wolfSSL_sk_push(sk, a);
 }
 
+/* Call ACCESS_DESCRIPTION free function on the data of a stack node. */
+static void wolfssl_sk_call_ACCESS_DESCRIPTION(wolfssl_sk_anyfunc func,
+    void* data)
+{
+    ((void (*)(WOLFSSL_ACCESS_DESCRIPTION*))func)(
+        (WOLFSSL_ACCESS_DESCRIPTION*)data);
+}
+
 /* Frees all nodes in ACCESS_DESCRIPTION stack
 *
 * sk stack of nodes to free
@@ -5523,7 +5545,8 @@ void wolfSSL_sk_ACCESS_DESCRIPTION_pop_free(WOLFSSL_STACK* sk,
     void (*f) (WOLFSSL_ACCESS_DESCRIPTION*))
 {
    WOLFSSL_ENTER("wolfSSL_sk_ACCESS_DESCRIPTION_pop_free");
-   wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+   wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_ACCESS_DESCRIPTION,
+       (wolfssl_sk_anyfunc)f);
 }
 
 void wolfSSL_sk_ACCESS_DESCRIPTION_free(WOLFSSL_STACK* sk)
@@ -5784,6 +5807,12 @@ WOLFSSL_STACK* wolfSSL_sk_GENERAL_NAME_new(void *cmpFunc) {
 
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
 
+/* Call GENERAL_NAME free function on the data of a stack node. */
+static void wolfssl_sk_call_GENERAL_NAME(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_GENERAL_NAME*))func)((WOLFSSL_GENERAL_NAME*)data);
+}
+
 /* Frees all nodes in a GENERAL NAME stack
  *
  * sk stack of nodes to free
@@ -5793,7 +5822,8 @@ void wolfSSL_sk_GENERAL_NAME_pop_free(WOLFSSL_STACK* sk,
         void (*f) (WOLFSSL_GENERAL_NAME*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_GENERAL_NAME_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_GENERAL_NAME,
+        (wolfssl_sk_anyfunc)f);
 }
 
 void wolfSSL_sk_GENERAL_NAME_free(WOLFSSL_STACK* sk)
@@ -5938,6 +5968,12 @@ int wolfSSL_sk_DIST_POINT_num(WOLFSSL_STACK* sk)
     return wolfSSL_sk_num(sk);
 }
 
+/* Call DIST_POINT free function on the data of a stack node. */
+static void wolfssl_sk_call_DIST_POINT(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_DIST_POINT*))func)((WOLFSSL_DIST_POINT*)data);
+}
+
 /* Frees all nodes in a DIST_POINT stack
  *
  * sk stack of nodes to free
@@ -5947,7 +5983,8 @@ void wolfSSL_sk_DIST_POINT_pop_free(WOLFSSL_STACK* sk,
         void (*f) (WOLFSSL_DIST_POINT*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_DIST_POINT_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_DIST_POINT,
+        (wolfssl_sk_anyfunc)f);
 }
 
 void wolfSSL_sk_DIST_POINT_free(WOLFSSL_STACK* sk)
@@ -6208,13 +6245,13 @@ void wolfSSL_NAME_CONSTRAINTS_free(WOLFSSL_NAME_CONSTRAINTS* nc)
     }
 
     if (nc->permittedSubtrees != NULL) {
-        wolfSSL_sk_pop_free(nc->permittedSubtrees,
-            (wolfSSL_sk_freefunc)wolfSSL_GENERAL_SUBTREE_free);
+        /* Stack type is GENERAL_SUBTREE: frees with GENERAL_SUBTREE_free. */
+        wolfSSL_sk_pop_free(nc->permittedSubtrees, NULL);
     }
 
     if (nc->excludedSubtrees != NULL) {
-        wolfSSL_sk_pop_free(nc->excludedSubtrees,
-            (wolfSSL_sk_freefunc)wolfSSL_GENERAL_SUBTREE_free);
+        /* Stack type is GENERAL_SUBTREE: frees with GENERAL_SUBTREE_free. */
+        wolfSSL_sk_pop_free(nc->excludedSubtrees, NULL);
     }
 
     XFREE(nc, NULL, DYNAMIC_TYPE_OPENSSL);
@@ -6673,12 +6710,19 @@ WOLFSSL_X509_EXTENSION* wolfSSL_sk_X509_EXTENSION_value(
     return (WOLFSSL_X509_EXTENSION*)wolfSSL_sk_value(sk, idx);
 }
 
+/* Call X509_EXTENSION free function on the data of a stack node. */
+static void wolfssl_sk_call_X509_EXTENSION(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_X509_EXTENSION*))func)((WOLFSSL_X509_EXTENSION*)data);
+}
+
 /* frees all of the nodes and the values in stack */
 void wolfSSL_sk_X509_EXTENSION_pop_free(
         WOLF_STACK_OF(WOLFSSL_X509_EXTENSION)* sk,
         void (*f) (WOLFSSL_X509_EXTENSION*))
 {
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_X509_EXTENSION,
+        (wolfssl_sk_anyfunc)f);
 }
 
 void wolfSSL_sk_X509_EXTENSION_free(WOLF_STACK_OF(WOLFSSL_X509_EXTENSION)* sk)
@@ -16789,11 +16833,18 @@ WOLFSSL_X509_NAME* wolfSSL_sk_X509_NAME_pop(
     return (WOLFSSL_X509_NAME*)wolfSSL_sk_pop(sk);
 }
 
+/* Call X509_NAME free function on the data of a stack node. */
+static void wolfssl_sk_call_X509_NAME(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_X509_NAME*))func)((WOLFSSL_X509_NAME*)data);
+}
+
 void wolfSSL_sk_X509_NAME_pop_free(WOLF_STACK_OF(WOLFSSL_X509_NAME)* sk,
     void (*f) (WOLFSSL_X509_NAME*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_X509_NAME_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_X509_NAME,
+        (wolfssl_sk_anyfunc)f);
 }
 
 /* Free only the sk structure, NOT X509_NAME members */
@@ -16941,11 +16992,18 @@ WOLFSSL_X509_INFO* wolfSSL_sk_X509_INFO_pop(
 }
 
 #if defined(OPENSSL_ALL)
+/* Call X509_INFO free function on the data of a stack node. */
+static void wolfssl_sk_call_X509_INFO(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_X509_INFO*))func)((WOLFSSL_X509_INFO*)data);
+}
+
 void wolfSSL_sk_X509_INFO_pop_free(WOLF_STACK_OF(WOLFSSL_X509_INFO)* sk,
     void (*f) (WOLFSSL_X509_INFO*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_X509_INFO_pop_free");
-    wolfSSL_sk_pop_free(sk, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(sk, wolfssl_sk_call_X509_INFO,
+        (wolfssl_sk_anyfunc)f);
 }
 
 void wolfSSL_sk_X509_INFO_free(WOLF_STACK_OF(WOLFSSL_X509_INFO) *sk)
@@ -18176,11 +18234,18 @@ void wolfSSL_sk_X509_OBJECT_free(WOLFSSL_STACK* s)
     wolfSSL_sk_free(s);
 }
 
+/* Call X509_OBJECT free function on the data of a stack node. */
+static void wolfssl_sk_call_X509_OBJECT(wolfssl_sk_anyfunc func, void* data)
+{
+    ((void (*)(WOLFSSL_X509_OBJECT*))func)((WOLFSSL_X509_OBJECT*)data);
+}
+
 void wolfSSL_sk_X509_OBJECT_pop_free(WOLFSSL_STACK* s,
         void (*f) (WOLFSSL_X509_OBJECT*))
 {
     WOLFSSL_ENTER("wolfSSL_sk_X509_OBJECT_pop_free");
-    wolfSSL_sk_pop_free(s, (wolfSSL_sk_freefunc)f);
+    wolfssl_sk_pop_free_ex(s, wolfssl_sk_call_X509_OBJECT,
+        (wolfssl_sk_anyfunc)f);
 }
 
 int wolfSSL_sk_X509_OBJECT_push(WOLFSSL_STACK* sk, WOLFSSL_X509_OBJECT* obj)

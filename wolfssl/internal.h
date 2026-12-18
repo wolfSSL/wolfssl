@@ -8991,6 +8991,21 @@ WOLFSSL_LOCAL void* wolfSSL_sk_pop_node(WOLFSSL_STACK* sk, int idx);
 WOLFSSL_LOCAL WOLFSSL_STACK* wolfssl_sk_new_type(WOLF_STACK_TYPE type);
 WOLFSSL_LOCAL WOLFSSL_STACK* wolfssl_sk_new_type_ex(WOLF_STACK_TYPE type,
         void* heap);
+#endif
+
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL) || \
+    defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) || defined(OPENSSL_ALL)
+/* Opaque function pointer only meant to be stored, never called as-is. Any
+ * caller has to convert it back to the real type before calling. */
+typedef void (*wolfssl_sk_anyfunc)(void);
+/* Calls the free function func on the data of a stack node. */
+typedef void (*wolfssl_sk_callfunc)(wolfssl_sk_anyfunc func, void* data);
+
+WOLFSSL_LOCAL void wolfssl_sk_pop_free_ex(WOLFSSL_STACK* stack,
+        wolfssl_sk_callfunc call, wolfssl_sk_anyfunc func);
+#endif
+
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
 
 WOLFSSL_LOCAL int wolfssl_asn1_obj_set(WOLFSSL_ASN1_OBJECT* obj,
         const byte* der, word32 len, int addHdr);
