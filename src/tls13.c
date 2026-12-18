@@ -10541,10 +10541,13 @@ static int WriteCSRToBuffer(WOLFSSL* ssl, DerBuffer** certExts,
                  * from a completed message and must not be reused. */
                 FreeDer(&certExts[extIdx]);
 
-                if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
+                if (tmpSz > WOLFSSL_MAX_16BIT - ex_offset) {
+                    /* The block and its 16-bit sizes would wrap, so leave the
+                     * staple out as is done for larger responses. */
+                    WOLFSSL_MSG("OCSP response too large to staple in TLS 1.3");
+                }
+                else if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
                     /* csr extension is not zero */
-                    if (tmpSz > WOLFSSL_MAX_16BIT)
-                        return BUFFER_E;
                     extSz[extIdx] = (word16)tmpSz;
 
                     ret = AllocDer(&certExts[extIdx], extSz[extIdx] + ex_offset,
