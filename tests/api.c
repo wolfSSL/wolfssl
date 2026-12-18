@@ -36079,8 +36079,7 @@ static int test_wolfSSL_X509_CRL_print(void)
 #if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_REQ) && \
     !defined(NO_ASN_TIME)
-static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey,
-        int expectedDerSz)
+static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey)
 {
     EXPECT_DECLS;
     X509* x509 = NULL;
@@ -36089,7 +36088,10 @@ static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey,
     time_t epoch_off = 0;
     ASN1_INTEGER* asn1_serial_number = NULL;
     long not_before, not_after;
-    int derSz;
+    const unsigned char* der = NULL;
+    int derSz = 0;
+    X509* parsed = NULL;
+    EVP_PKEY* pubKey = NULL;
 
     ExpectNotNull(x509 = X509_new());
 
@@ -36122,8 +36124,29 @@ static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey,
 
     ExpectIntNE(X509_sign(x509, pkey, EVP_sha256()), 0);
 
-    ExpectNotNull(wolfSSL_X509_get_der(x509, &derSz));
-    ExpectIntGE(derSz, expectedDerSz);
+    /* ECDSA signatures vary in length. Verify the encoded certificate. */
+    ExpectNotNull(der = wolfSSL_X509_get_der(x509, &derSz));
+    ExpectNotNull(parsed = d2i_X509(NULL, &der, derSz));
+    ExpectNotNull(pubKey = X509_get_pubkey(parsed));
+    ExpectIntEQ(X509_verify(parsed, pubKey), WOLFSSL_SUCCESS);
+
+#ifdef WOLFSSL_ASN_TEMPLATE
+    /* Only the template decoder exposes contentType in the parsed names. */
+    {
+        /* Leave room to detect a longer value with the same prefix. */
+        char value[sizeof("Server") + 1];
+
+        ExpectIntEQ(X509_NAME_get_text_by_NID(X509_get_subject_name(parsed),
+            NID_pkcs9_contentType, value, sizeof(value)), sizeof("Server") - 1);
+        ExpectStrEQ(value, "Server");
+        ExpectIntEQ(X509_NAME_get_text_by_NID(X509_get_issuer_name(parsed),
+            NID_pkcs9_contentType, value, sizeof(value)), sizeof("Server") - 1);
+        ExpectStrEQ(value, "Server");
+    }
+#endif
+
+    EVP_PKEY_free(pubKey);
+    X509_free(parsed);
 
     BN_free(serial_number);
     X509_NAME_free(name);
@@ -36137,7 +36160,6 @@ static int test_openssl_generate_key_and_cert(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA)
-    int expectedDerSz;
     EVP_PKEY* pkey = NULL;
 #ifdef HAVE_ECC
     EC_KEY* ec_key = NULL;
@@ -36181,9 +36203,8 @@ static int test_openssl_generate_key_and_cert(void)
 
     #if !defined(NO_CERTS) && defined(WOLFSSL_CERT_GEN) && \
             defined(WOLFSSL_CERT_REQ) && !defined(NO_ASN_TIME)
-        expectedDerSz = 743;
-        ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey,
-                    expectedDerSz), TEST_SUCCESS);
+        ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey),
+                    TEST_SUCCESS);
     #endif
     }
 
@@ -36208,15 +36229,12 @@ static int test_openssl_generate_key_and_cert(void)
 
 #if !defined(NO_CERTS) && defined(WOLFSSL_CERT_GEN) && \
         defined(WOLFSSL_CERT_REQ) && !defined(NO_ASN_TIME)
-    expectedDerSz = 344;
-    ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey, expectedDerSz),
-                TEST_SUCCESS);
+    ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey), TEST_SUCCESS);
 #endif
 
     EVP_PKEY_free(pkey);
 #endif /* HAVE_ECC */
     (void)pkey;
-    (void)expectedDerSz;
 #endif /* OPENSSL_EXTRA */
 
     return EXPECT_RESULT();
