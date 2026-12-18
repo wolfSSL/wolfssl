@@ -268,6 +268,8 @@ L_AES_XTS_encrypt_aesni_enclast_4:
         mov	eax, DWORD PTR [esp+32]
         movdqu	OWORD PTR [eax+edi], xmm3
 L_AES_XTS_encrypt_aesni_done:
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [esp], xmm0
         add	esp, 16
         pop	ebx
         pop	edi
@@ -412,6 +414,8 @@ L_AES_XTS_encrypt_update_aesni_enclast_6:
 L_AES_XTS_encrypt_update_aesni_done:
         mov	eax, DWORD PTR [esp+44]
         movdqu	OWORD PTR [eax], xmm2
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [esp], xmm0
         add	esp, 16
         pop	ebx
         pop	edi
@@ -636,6 +640,8 @@ L_AES_XTS_decrypt_aesni_declast_10:
         mov	eax, DWORD PTR [esp+32]
         movdqu	OWORD PTR [eax+edi], xmm3
 L_AES_XTS_decrypt_aesni_done:
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [esp], xmm0
         add	esp, 16
         pop	ebx
         pop	edi
@@ -828,6 +834,8 @@ L_AES_XTS_decrypt_update_aesni_declast_13:
 L_AES_XTS_decrypt_update_aesni_done:
         mov	eax, DWORD PTR [esp+44]
         movdqu	OWORD PTR [eax], xmm2
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [esp], xmm0
         add	esp, 16
         pop	ebx
         pop	edi

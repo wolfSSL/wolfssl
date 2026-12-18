@@ -7959,6 +7959,9 @@ L_pointwise_acc_mont_end_encap_v:
         vmovdqu	%ymm1, 416(%rdx)
         vmovdqu	%ymm2, 448(%rdx)
         vmovdqu	%ymm3, 480(%rdx)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
         vzeroupper
         addq	$48, %rsp
         popq	%rbx
@@ -20003,6 +20006,23 @@ L_keygen_avx512_err_odd:
         vmovdqu64	%ymm9, 480(%rsi)
         vextracti64x4	$0x01, %zmm9, 480(%r11)
 L_keygen_avx512_err_done:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
+        vmovdqu64	%zmm0, 512(%rsp)
+        vmovdqu64	%zmm0, 576(%rsp)
+        vmovdqu64	%zmm0, 640(%rsp)
+        vmovdqu64	%zmm0, 704(%rsp)
+        vmovdqu64	%zmm0, 768(%rsp)
+        vmovdqu64	%zmm0, 832(%rsp)
+        vmovdqu64	%zmm0, 896(%rsp)
+        vmovdqu64	%zmm0, 960(%rsp)
         vzeroupper
         addq	$0x400, %rsp
         popq	%r14
@@ -26772,6 +26792,10 @@ L_encap_avx512_vp_single:
         vmovdqu64	%zmm2, 384(%rdx)
         vmovdqu64	%zmm3, 448(%rdx)
 L_encap_avx512_calc_done:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovq	%xmm0, 48(%rsp)
         vzeroupper
         addq	$56, %rsp
         popq	%rbp

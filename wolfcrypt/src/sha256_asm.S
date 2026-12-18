@@ -2938,6 +2938,12 @@ _Transform_Sha256_AVX1:
         addl	%r14d, 24(%rdi)
         addl	%r15d, 28(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovq	%xmm0, 64(%rsp)
         addq	$0x48, %rsp
         popq	%rbp
         popq	%r15
@@ -5346,6 +5352,12 @@ L_sha256_len_avx1_start:
         movl	%r15d, 28(%rdi)
         jnz	L_sha256_len_avx1_start
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovq	%xmm0, 64(%rsp)
         addq	$0x48, %rsp
         popq	%rbp
         popq	%r15
@@ -7760,6 +7772,12 @@ _Transform_Sha256_AVX1_RORX:
         addl	%r14d, 24(%rdi)
         addl	%r15d, 28(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovq	%xmm0, 64(%rsp)
         addq	$0x48, %rsp
         popq	%rbp
         popq	%r15
@@ -10127,6 +10145,12 @@ L_sha256_len_avx1_len_rorx_start:
         movl	%r15d, 28(%rdi)
         jnz	L_sha256_len_avx1_len_rorx_start
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovq	%xmm0, 64(%rsp)
         addq	$0x48, %rsp
         popq	%rbp
         popq	%r15
@@ -12991,6 +13015,24 @@ _Transform_Sha256_AVX2:
         addl	%r14d, 24(%rdi)
         addl	%r15d, 28(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovq	%xmm0, 512(%rsp)
         vzeroupper
         addq	$0x208, %rsp
         popq	%rbp
@@ -17123,6 +17165,24 @@ L_sha256_len_avx2_start:
         jnz	L_sha256_len_avx2_start
 L_sha256_len_avx2_done:
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovq	%xmm0, 512(%rsp)
         vzeroupper
         addq	$0x208, %rsp
         popq	%rbp
@@ -19574,6 +19634,24 @@ _Transform_Sha256_AVX2_RORX:
         addl	%r14d, 24(%rdi)
         addl	%r15d, 28(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovq	%xmm0, 512(%rsp)
         vzeroupper
         addq	$0x208, %rsp
         popq	%rbp
@@ -23535,6 +23613,24 @@ L_sha256_len_avx2_rorx_start:
         jnz	L_sha256_len_avx2_rorx_start
 L_sha256_len_avx2_rorx_done:
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovq	%xmm0, 512(%rsp)
         vzeroupper
         addq	$0x208, %rsp
         popq	%rbp
@@ -25425,6 +25521,23 @@ L_sha256_x8_avx2_start:
         vmovdqu	%ymm6, 192(%rdi)
         vpaddd	224(%rdi), %ymm7, %ymm7
         vmovdqu	%ymm7, 224(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
         vzeroupper
         addq	$0x200, %rsp
         popq	%rbp
@@ -36136,6 +36249,15 @@ L_sha256_x16_xmss_f_blk2:
         vmovdqu64	%zmm6, 384(%rdi)
         vpaddd	448(%rsp), %zmm7, %zmm7
         vmovdqu64	%zmm7, 448(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
         vzeroupper
         addq	$0x200, %rsp
         popq	%rbp
@@ -37977,6 +38099,15 @@ L_sha256_x16_xmss192_prf_blk2:
         vmovdqu64	%zmm4, 256(%rdi)
         vpaddd	320(%rsp), %zmm5, %zmm5
         vmovdqu64	%zmm5, 320(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
         vzeroupper
         addq	$0x200, %rsp
         popq	%rbp

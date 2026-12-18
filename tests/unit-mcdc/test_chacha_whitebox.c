@@ -25,11 +25,11 @@
  * WOLFSSL_X86_64_BUILD, chacha.h) wc_Chacha_Process() dispatches through a
  * file-static cpuid mask (cpuidFlags):
  *
- *   if (IS_INTEL_AVX2(cpuidFlags)) { chacha_encrypt_avx2(...); return 0; }
+ *   if (IS_INTEL_AVX2(cpuidFlags) && msglen >= 8*CHUNK) { ...avx2... }
  *   if (IS_INTEL_AVX1(cpuidFlags)) { chacha_encrypt_avx1(...); return 0; }
  *   else                           { chacha_encrypt_x64(...);  return 0; }
  *
- * Each of these is a single-condition branch (not a compound MC/DC decision:
+ * The last two are single-condition branches (not compound MC/DC decisions:
  * chacha.c's own the module registry-measured MC/DC total is unaffected by which
  * of these paths a given build takes), so this white-box does not change the
  * suite's covered/total counts. It is kept anyway, matching the intel-
@@ -55,7 +55,7 @@
  * AVX-512 dispatch ladder (wb_chacha_avx512_dispatch)
  * ---------------------------------------------------------------------------
  * The AVX-512 ChaCha work replaced that flat if/else with a length-and-feature
- * ladder in wc_Chacha_Process, five compound decisions deep:
+ * ladder in wc_Chacha_Process, six compound decisions deep:
  *
  *   msglen <= CHACHA_CHUNK_BYTES && !CHACHA_USE_AVX512_VL(f) &&
  *       IS_INTEL_AVX1(f)                                   -> 1-block AVX1
@@ -64,6 +64,7 @@
  *   !CHACHA_USE_AVX512_VL(f) && msglen < 4*CHUNK           -> scalar x64
  *   chacha_avx512_beneficial(f) && msglen >= 16*CHUNK      -> 512-bit zmm
  *   CHACHA_USE_AVX512_VL(f) && msglen < 8*CHUNK            -> AVX-512VL
+ *   IS_INTEL_AVX2(f) && msglen >= 8*CHUNK                  -> AVX2
  *
  * plus the predicate chacha_avx512_beneficial(): IS_INTEL_AVX512(f) &&
  * IS_INTEL_VAES(f). CHACHA_USE_AVX512_VL(f) is IS_INTEL_AVX512_VL(f) when the
@@ -217,6 +218,7 @@ static void wb_chacha_avx512_dispatch(void)
     const cpuid_flags_t none  = 0;
     const cpuid_flags_t avx1  = wb_hw(CPUID_AVX1);
     const cpuid_flags_t ssse3 = wb_hw(CPUID_SSSE3);
+    const cpuid_flags_t avx2  = wb_hw(CPUID_AVX1 | CPUID_AVX2);
     const cpuid_flags_t vl    = wb_hw(CPUID_AVX512 | CPUID_AVX512_VL |
                                       CPUID_VAES);
     const cpuid_flags_t f512  = wb_hw(CPUID_AVX512);
@@ -247,6 +249,12 @@ static void wb_chacha_avx512_dispatch(void)
     wb_chacha_process_case(zmm, 17 * chunk, ">=16 blocks, zmm");
     /* AVX-512 + VAES but under 16 blocks: the length operand false. */
     wb_chacha_process_case(zmm, 8 * chunk, "<16 blocks, zmm beneficial");
+    /* AVX2 and a >=8-block message: the AVX2 kernel. */
+    wb_chacha_process_case(avx2, 8 * chunk, ">=8 blocks, AVX2");
+    /* AVX2 but 4..7 blocks: the length operand false, AVX1 takes it. */
+    wb_chacha_process_case(avx2, 6 * chunk, "4..7 blocks, AVX2");
+    /* AVX1 only and a >=8-block message: the feature operand false. */
+    wb_chacha_process_case(avx1, 8 * chunk, ">=8 blocks, AVX1 only");
 
     cpuidFlags = saved_flags;
     WB_NOTE("chacha AVX-512 dispatch ladder sweep exercised");

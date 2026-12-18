@@ -435,6 +435,12 @@ L_AES_XTS_encrypt_aesni_last_15_aes_enc_block_last:
         leaq	(%rsi,%r13,1), %rcx
         movdqu	%xmm8, (%rcx)
 L_AES_XTS_encrypt_aesni_done_enc:
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
+        movdqu	%xmm0, 16(%rsp)
+        movdqu	%xmm0, 32(%rsp)
+        movdqu	%xmm0, 48(%rsp)
+        movq	%xmm0, 64(%rsp)
         addq	$0x48, %rsp
         popq	%r13
         popq	%r12
@@ -724,6 +730,11 @@ L_AES_XTS_encrypt_update_aesni_last_15_aes_enc_block_last:
         movdqu	%xmm8, (%rcx)
 L_AES_XTS_encrypt_update_aesni_done_enc:
         movdqu	%xmm0, (%r8)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
+        movdqu	%xmm0, 16(%rsp)
+        movdqu	%xmm0, 32(%rsp)
+        movdqu	%xmm0, 48(%rsp)
         addq	$0x40, %rsp
         popq	%r12
         repz retq
@@ -1101,6 +1112,9 @@ L_AES_XTS_decrypt_aesni_last_31_2_aes_dec_block_last:
         leaq	(%rsi,%r13,1), %rcx
         movdqu	%xmm8, (%rcx)
 L_AES_XTS_decrypt_aesni_done_dec:
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
+        movq	%xmm0, 16(%rsp)
         addq	$24, %rsp
         popq	%r13
         popq	%r12
@@ -1444,6 +1458,8 @@ L_AES_XTS_decrypt_update_aesni_last_31_2_aes_dec_block_last:
         movdqu	%xmm8, (%rcx)
 L_AES_XTS_decrypt_update_aesni_done_dec:
         movdqu	%xmm0, (%r8)
+        pxor	%xmm0, %xmm0
+        movdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r12
         repz retq
@@ -1827,6 +1843,12 @@ L_AES_XTS_encrypt_avx1_last_15_aes_enc_block_last:
         leaq	(%rsi,%r13,1), %rcx
         vmovdqu	%xmm8, (%rcx)
 L_AES_XTS_encrypt_avx1_done_enc:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovq	%xmm0, 64(%rsp)
         addq	$0x48, %rsp
         popq	%r13
         popq	%r12
@@ -2107,6 +2129,11 @@ L_AES_XTS_encrypt_update_avx1_last_15_aes_enc_block_last:
         vmovdqu	%xmm8, (%rcx)
 L_AES_XTS_encrypt_update_avx1_done_enc:
         vmovdqu	%xmm0, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
         addq	$0x40, %rsp
         popq	%r12
         repz retq
@@ -2473,6 +2500,9 @@ L_AES_XTS_decrypt_avx1_last_31_2_aes_dec_block_last:
         leaq	(%rsi,%r13,1), %rcx
         vmovdqu	%xmm8, (%rcx)
 L_AES_XTS_decrypt_avx1_done_dec:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovq	%xmm0, 16(%rsp)
         addq	$24, %rsp
         popq	%r13
         popq	%r12
@@ -2805,6 +2835,8 @@ L_AES_XTS_decrypt_update_avx1_last_31_2_aes_dec_block_last:
         vmovdqu	%xmm8, (%rcx)
 L_AES_XTS_decrypt_update_avx1_done_dec:
         vmovdqu	%xmm0, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
         addq	$16, %rsp
         popq	%r12
         repz retq
@@ -3413,6 +3445,10 @@ L_AES_XTS_encrypt_vaes_last_15_aes_enc_block_last:
         leaq	(%rsi,%r13,1), %rcx
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_encrypt_vaes_done_enc:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovq	%xmm0, 64(%rsp)
         vzeroupper
         addq	$0x48, %rsp
         popq	%r13
@@ -3880,6 +3916,9 @@ L_AES_XTS_encrypt_update_vaes_last_15_aes_enc_block_last:
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_encrypt_update_vaes_done_enc:
         vmovdqu	%xmm8, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
         vzeroupper
         addq	$0x40, %rsp
         popq	%r12
@@ -4455,6 +4494,10 @@ L_AES_XTS_decrypt_vaes_last_31_2_aes_dec_block_last:
         leaq	(%rsi,%r13,1), %rcx
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_decrypt_vaes_done_dec:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovq	%xmm0, 64(%rsp)
         vzeroupper
         addq	$0x48, %rsp
         popq	%r13
@@ -4996,6 +5039,9 @@ L_AES_XTS_decrypt_update_vaes_last_31_2_aes_dec_block_last:
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_decrypt_update_vaes_done_dec:
         vmovdqu	%xmm8, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
         vzeroupper
         addq	$0x40, %rsp
         popq	%r12
@@ -5615,6 +5661,9 @@ L_AES_XTS_encrypt_avx512_last_15_aes_enc_block_last:
         leaq	(%rsi,%r13,1), %rcx
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_encrypt_avx512_done_enc:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovq	%xmm0, 64(%rsp)
         vzeroupper
         addq	$0x48, %rsp
         popq	%r13
@@ -6089,6 +6138,8 @@ L_AES_XTS_encrypt_update_avx512_last_15_aes_enc_block_last:
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_encrypt_update_avx512_done_enc:
         vmovdqu	%xmm8, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
         vzeroupper
         addq	$0x40, %rsp
         popq	%r12
@@ -6681,6 +6732,9 @@ L_AES_XTS_decrypt_avx512_last_31_2_aes_dec_block_last:
         leaq	(%rsi,%r13,1), %rcx
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_decrypt_avx512_done_dec:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovq	%xmm0, 64(%rsp)
         vzeroupper
         addq	$0x48, %rsp
         popq	%r13
@@ -7239,6 +7293,8 @@ L_AES_XTS_decrypt_update_avx512_last_31_2_aes_dec_block_last:
         vmovdqu	%xmm0, (%rcx)
 L_AES_XTS_decrypt_update_avx512_done_dec:
         vmovdqu	%xmm8, (%r8)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
         vzeroupper
         addq	$0x40, %rsp
         popq	%r12

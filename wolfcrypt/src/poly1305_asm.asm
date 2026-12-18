@@ -979,7 +979,6 @@ L_poly1305_avx2_blocks_end_calc:
         mov	QWORD PTR [rdi+40], rcx
 L_poly1305_avx2_blocks_complete:
         mov	BYTE PTR [rdi+617], 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+328]
         vmovdqu	xmm7, OWORD PTR [rsp+344]
         vmovdqu	xmm8, OWORD PTR [rsp+360]
@@ -990,6 +989,24 @@ L_poly1305_avx2_blocks_complete:
         vmovdqu	xmm13, OWORD PTR [rsp+440]
         vmovdqu	xmm14, OWORD PTR [rsp+456]
         vmovdqu	xmm15, OWORD PTR [rsp+472]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovq	QWORD PTR [rsp+480], xmm0
+        vzeroupper
         add	rsp, 488
         pop	r14
         pop	r13
@@ -1656,6 +1673,19 @@ poly1305_calc_powers_avx512 PROC
         mov	DWORD PTR [rcx+700], ebx
         mov	DWORD PTR [rcx+704], ebp
         mov	DWORD PTR [rcx+708], 0
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
+        mov	QWORD PTR [rsp+48], 0
+        mov	QWORD PTR [rsp+56], 0
+        mov	QWORD PTR [rsp+64], 0
+        mov	QWORD PTR [rsp+72], 0
+        mov	QWORD PTR [rsp+80], 0
+        mov	QWORD PTR [rsp+88], 0
+        mov	QWORD PTR [rsp+96], 0
         add	rsp, 104
         pop	rbp
         pop	rbx
@@ -2115,7 +2145,6 @@ L_poly1305_avx512_blocks_end_calc:
         mov	QWORD PTR [rdi+40], rcx
 L_poly1305_avx512_blocks_complete:
         mov	BYTE PTR [rdi+617], 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -2126,6 +2155,12 @@ L_poly1305_avx512_blocks_complete:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	r15
         pop	r14
@@ -2732,6 +2767,19 @@ poly1305_calc_powers_avx512ifma PROC
         mov	QWORD PTR [rcx+688], rax
         mov	QWORD PTR [rcx+696], rdx
         mov	QWORD PTR [rcx+704], rsi
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
+        mov	QWORD PTR [rsp+48], 0
+        mov	QWORD PTR [rsp+56], 0
+        mov	QWORD PTR [rsp+64], 0
+        mov	QWORD PTR [rsp+72], 0
+        mov	QWORD PTR [rsp+80], 0
+        mov	QWORD PTR [rsp+88], 0
+        mov	QWORD PTR [rsp+96], 0
         add	rsp, 104
         pop	rbp
         pop	rbx
@@ -3060,7 +3108,6 @@ L_poly1305_avx512ifma_blocks_store:
 L_poly1305_avx512ifma_blocks_end_calc:
 L_poly1305_avx512ifma_blocks_complete:
         mov	BYTE PTR [rdi+617], 1
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -3071,6 +3118,11 @@ L_poly1305_avx512ifma_blocks_complete:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	r14
         pop	r13
@@ -3419,6 +3471,15 @@ L_poly1305_fold_done:
         mov	QWORD PTR [rcx+24], r14
         mov	QWORD PTR [rcx+32], r15
         mov	QWORD PTR [rcx+40], rdi
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
+        mov	QWORD PTR [rsp+32], 0
+        mov	QWORD PTR [rsp+40], 0
+        mov	QWORD PTR [rsp+48], 0
+        mov	QWORD PTR [rsp+56], 0
+        mov	QWORD PTR [rsp+64], 0
         add	rsp, 72
         pop	rbp
         pop	rbx

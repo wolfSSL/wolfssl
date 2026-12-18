@@ -1370,6 +1370,25 @@ L_transform_sha512_avx1_start:
         vmovdqu	xmm13, OWORD PTR [rsp+240]
         vmovdqu	xmm12, OWORD PTR [rsp+256]
         vmovdqu	xmm14, OWORD PTR [rsp+272]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
         add	rsp, 288
         pop	rsi
         pop	rdi
@@ -2673,6 +2692,26 @@ L_sha512_len_avx1_start:
         vmovdqu	xmm13, OWORD PTR [rsp+248]
         vmovdqu	xmm12, OWORD PTR [rsp+264]
         vmovdqu	xmm14, OWORD PTR [rsp+280]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovq	QWORD PTR [rsp+288], xmm0
         add	rsp, 296
         pop	rbp
         pop	rsi
@@ -3937,6 +3976,25 @@ L_transform_sha512_avx1_rorx_start:
         vmovdqu	xmm13, OWORD PTR [rsp+240]
         vmovdqu	xmm12, OWORD PTR [rsp+256]
         vmovdqu	xmm14, OWORD PTR [rsp+272]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
         add	rsp, 288
         pop	rsi
         pop	rdi
@@ -5185,6 +5243,26 @@ L_sha512_len_avx1_rorx_start:
         vmovdqu	xmm13, OWORD PTR [rsp+248]
         vmovdqu	xmm12, OWORD PTR [rsp+264]
         vmovdqu	xmm14, OWORD PTR [rsp+280]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovq	QWORD PTR [rsp+288], xmm0
         add	rsp, 296
         pop	rbp
         pop	rsi
@@ -6387,7 +6465,6 @@ L_sha256_avx2_start:
         add	QWORD PTR [rdi+48], r14
         add	QWORD PTR [rdi+56], r15
         xor	rax, rax
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+144]
         vmovdqu	xmm7, OWORD PTR [rsp+160]
         vmovdqu	xmm8, OWORD PTR [rsp+176]
@@ -6398,6 +6475,18 @@ L_sha256_avx2_start:
         vmovdqu	xmm13, OWORD PTR [rsp+256]
         vmovdqu	xmm12, OWORD PTR [rsp+272]
         vmovdqu	xmm15, OWORD PTR [rsp+288]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vzeroupper
         add	rsp, 304
         pop	rsi
         pop	rdi
@@ -8028,10 +8117,55 @@ L_sha512_len_avx2_tail:
         mov	QWORD PTR [rdi+48], r14
         mov	QWORD PTR [rdi+56], r15
         jnz	L_sha512_len_avx2_begin
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	YMMWORD PTR [rsp+864], ymm0
+        vmovdqu	YMMWORD PTR [rsp+896], ymm0
+        vmovdqu	YMMWORD PTR [rsp+928], ymm0
+        vmovdqu	YMMWORD PTR [rsp+960], ymm0
+        vmovdqu	YMMWORD PTR [rsp+992], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1024], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1056], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1088], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1120], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1152], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1184], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1216], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1248], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1280], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1312], ymm0
+        vmovdqu	OWORD PTR [rsp+1344], xmm0
+        vmovq	QWORD PTR [rsp+1360], xmm0
+        vzeroupper
         add	rsp, 1368
 L_sha512_len_avx2_done:
         xor	rax, rax
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -8042,6 +8176,14 @@ L_sha512_len_avx2_done:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm12, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rbp
         pop	rdi
@@ -9184,7 +9326,6 @@ L_sha256_len_avx2_rorx_start:
         add	QWORD PTR [rdi+48], r14
         add	QWORD PTR [rdi+56], r15
         xor	rax, rax
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+144]
         vmovdqu	xmm7, OWORD PTR [rsp+160]
         vmovdqu	xmm8, OWORD PTR [rsp+176]
@@ -9195,6 +9336,18 @@ L_sha256_len_avx2_rorx_start:
         vmovdqu	xmm13, OWORD PTR [rsp+256]
         vmovdqu	xmm12, OWORD PTR [rsp+272]
         vmovdqu	xmm15, OWORD PTR [rsp+288]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vzeroupper
         add	rsp, 304
         pop	rsi
         pop	rdi
@@ -10749,10 +10902,55 @@ L_sha512_len_avx2_rorx_tail:
         mov	QWORD PTR [rdi+48], r14
         mov	QWORD PTR [rdi+56], r15
         jnz	L_sha512_len_avx2_rorx_begin
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	YMMWORD PTR [rsp+736], ymm0
+        vmovdqu	YMMWORD PTR [rsp+768], ymm0
+        vmovdqu	YMMWORD PTR [rsp+800], ymm0
+        vmovdqu	YMMWORD PTR [rsp+832], ymm0
+        vmovdqu	YMMWORD PTR [rsp+864], ymm0
+        vmovdqu	YMMWORD PTR [rsp+896], ymm0
+        vmovdqu	YMMWORD PTR [rsp+928], ymm0
+        vmovdqu	YMMWORD PTR [rsp+960], ymm0
+        vmovdqu	YMMWORD PTR [rsp+992], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1024], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1056], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1088], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1120], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1152], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1184], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1216], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1248], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1280], ymm0
+        vmovdqu	YMMWORD PTR [rsp+1312], ymm0
+        vmovdqu	OWORD PTR [rsp+1344], xmm0
+        vmovq	QWORD PTR [rsp+1360], xmm0
+        vzeroupper
         add	rsp, 1368
 L_sha512_len_avx2_rorx_done:
         xor	rax, rax
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -10763,6 +10961,14 @@ L_sha512_len_avx2_rorx_done:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm12, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rbp
         pop	rsi
@@ -11885,7 +12091,6 @@ L_sha512_x8_avx512_start:
         vmovdqu64	[rcx+384], zmm6
         vpaddq	zmm7, zmm7, [rcx+448]
         vmovdqu64	[rcx+448], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -11896,6 +12101,11 @@ L_sha512_x8_avx512_start:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	rbp
         ret
@@ -12913,7 +13123,6 @@ L_sha512_x8_avx512_bw_start:
         vmovdqu64	[rcx+384], zmm6
         vpaddq	zmm7, zmm7, [rcx+448]
         vmovdqu64	[rcx+448], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -12924,6 +13133,11 @@ L_sha512_x8_avx512_bw_start:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	rbp
         ret
@@ -13897,7 +14111,6 @@ L_sha512_x8_xmss_prf_start:
         vpbroadcastq	zmm24, QWORD PTR [rdx+56]
         vpaddq	zmm7, zmm7, zmm24
         vmovdqu64	[rcx+448], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -13908,6 +14121,11 @@ L_sha512_x8_xmss_prf_start:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	rbp
         ret
@@ -15732,7 +15950,6 @@ L_sha512_x8_xmss_f_blk2:
         vmovdqu64	[rcx+384], zmm6
         vpaddq	zmm7, zmm7, [rsp+448]
         vmovdqu64	[rcx+448], zmm7
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+512]
         vmovdqu	xmm7, OWORD PTR [rsp+528]
         vmovdqu	xmm8, OWORD PTR [rsp+544]
@@ -15743,6 +15960,19 @@ L_sha512_x8_xmss_f_blk2:
         vmovdqu	xmm13, OWORD PTR [rsp+624]
         vmovdqu	xmm14, OWORD PTR [rsp+640]
         vmovdqu	xmm15, OWORD PTR [rsp+656]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu64	[rsp+384], zmm0
+        vmovdqu64	[rsp+448], zmm0
+        vmovdqu64	[rsp+512], zmm0
+        vmovdqu64	[rsp+576], zmm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vzeroupper
         add	rsp, 672
         pop	rbp
         ret

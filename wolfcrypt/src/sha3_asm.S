@@ -31868,6 +31868,9 @@ L_sha3_lms_chainx4_avx2_loop:
         vmovdqu	%ymm15, (%rdi)
         vzeroupper
 L_sha3_lms_chainx4_avx2_done:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovq	%xmm0, (%rsp)
+        vzeroupper
         addq	$8, %rsp
         repz retq
 #ifndef __APPLE__
@@ -68359,6 +68362,9 @@ L_sha3_lms_chainx8_avx512_loop:
         vmovdqu64	%zmm3, 192(%rdi)
         vzeroupper
 L_sha3_lms_chainx8_avx512_done:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovq	%xmm0, (%rsp)
+        vzeroupper
         addq	$8, %rsp
         repz retq
 #ifndef __APPLE__

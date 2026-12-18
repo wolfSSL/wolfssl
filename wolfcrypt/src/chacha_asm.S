@@ -250,6 +250,12 @@ L_chacha_x64_block_crypt_start:
         movq	24(%rsp), %rdx
         movq	40(%rsp), %rcx
         addl	$0x01, 48(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
         addq	$48, %rsp
         subl	$0x40, %ecx
         addq	$0x40, %rsi
@@ -420,6 +426,12 @@ L_chacha_x64_partial_crypt_start:
         movq	24(%rsp), %rdx
         movq	40(%rsp), %rcx
         addl	$0x01, 48(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
         addq	$48, %rsp
         movl	%ecx, %r8d
         xorq	%rbx, %rbx
@@ -445,6 +457,15 @@ L_chacha_x64_partial_end64:
         subl	%ebx, %ecx
         movl	%ecx, 76(%rdi)
 L_chacha_x64_done:
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
         addq	$0x48, %rsp
         popq	%r15
         popq	%r14
@@ -1230,6 +1251,33 @@ L_chacha20_avx1_loop128:
 L_chacha20_avx1_done128:
         shll	$2, %eax
         addl	%eax, 48(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
+        vmovdqu	%xmm0, 160(%rsp)
+        vmovdqu	%xmm0, 176(%rsp)
+        vmovdqu	%xmm0, 192(%rsp)
+        vmovdqu	%xmm0, 208(%rsp)
+        vmovdqu	%xmm0, 224(%rsp)
+        vmovdqu	%xmm0, 240(%rsp)
+        vmovdqu	%xmm0, 256(%rsp)
+        vmovdqu	%xmm0, 272(%rsp)
+        vmovdqu	%xmm0, 288(%rsp)
+        vmovdqu	%xmm0, 304(%rsp)
+        vmovdqu	%xmm0, 320(%rsp)
+        vmovdqu	%xmm0, 336(%rsp)
+        vmovdqu	%xmm0, 352(%rsp)
+        vmovdqu	%xmm0, 368(%rsp)
+        vmovdqu	%xmm0, 384(%rsp)
+        vmovq	%xmm0, 400(%rsp)
 L_chacha20_avx1_end128:
         cmpl	$0x40, %ecx
         jb	L_chacha20_avx1_block_done
@@ -1820,6 +1868,33 @@ L_chacha20_avx2_loop256:
 L_chacha20_avx2_done256:
         shll	$3, %eax
         addl	%eax, 48(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%ymm0, 704(%rsp)
+        vmovdqu	%ymm0, 736(%rsp)
+        vmovdqu	%ymm0, 768(%rsp)
+        vzeroupper
 L_chacha20_avx2_end256:
 #ifndef __APPLE__
         callq	chacha_encrypt_avx1@plt
@@ -2439,6 +2514,33 @@ L_chacha20_avx512vl_last_end64:
         subl	%r11d, %r8d
         movl	%r8d, 76(%rdi)
 L_chacha20_avx512vl_last_done:
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovdqu	%xmm0, 144(%rsp)
+        vmovdqu	%xmm0, 160(%rsp)
+        vmovdqu	%xmm0, 176(%rsp)
+        vmovdqu	%xmm0, 192(%rsp)
+        vmovdqu	%xmm0, 208(%rsp)
+        vmovdqu	%xmm0, 224(%rsp)
+        vmovdqu	%xmm0, 240(%rsp)
+        vmovdqu	%xmm0, 256(%rsp)
+        vmovdqu	%xmm0, 272(%rsp)
+        vmovdqu	%xmm0, 288(%rsp)
+        vmovdqu	%xmm0, 304(%rsp)
+        vmovdqu	%xmm0, 320(%rsp)
+        vmovdqu	%xmm0, 336(%rsp)
+        vmovdqu	%xmm0, 352(%rsp)
+        vmovdqu	%xmm0, 368(%rsp)
+        vmovdqu	%xmm0, 384(%rsp)
+        vmovq	%xmm0, 400(%rsp)
         addq	$0x198, %rsp
         popq	%r13
         popq	%r12
@@ -4917,6 +5019,31 @@ L_chacha20_poly1305_epilogue:
         vmovdqu	%ymm3, 96(%r9)
         vmovdqu	%ymm4, 128(%r9)
         vmovd	%xmm28, 48(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%xmm0, 704(%rsp)
+        vmovq	%xmm0, 720(%rsp)
         vzeroupper
         addq	$0x2d8, %rsp
         popq	%rbp
@@ -8297,6 +8424,27 @@ L_cp512_epi:
         movq	%r10, 32(%rsi)
         movq	%r11, 40(%rsi)
         vmovd	%xmm12, 48(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
+        vmovdqu64	%zmm0, 512(%rsp)
+        vmovdqu64	%zmm0, 576(%rsp)
+        vmovdqu64	%zmm0, 640(%rsp)
+        vmovdqu64	%zmm0, 704(%rsp)
+        vmovdqu64	%zmm0, 768(%rsp)
+        vmovdqu64	%zmm0, 832(%rsp)
+        vmovdqu64	%zmm0, 896(%rsp)
+        vmovdqu64	%zmm0, 960(%rsp)
+        vmovdqu64	%zmm0, 1024(%rsp)
+        vmovdqu64	%zmm0, 1088(%rsp)
+        vmovdqu	%ymm0, 1152(%rsp)
+        vmovdqu	%xmm0, 1184(%rsp)
         vzeroupper
         addq	$0x4b0, %rsp
         popq	%r14
@@ -10045,6 +10193,27 @@ L_cp512_dstart:
         movq	%r10, 32(%rsi)
         movq	%r11, 40(%rsi)
         vmovd	%xmm12, 48(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
+        vmovdqu64	%zmm0, 512(%rsp)
+        vmovdqu64	%zmm0, 576(%rsp)
+        vmovdqu64	%zmm0, 640(%rsp)
+        vmovdqu64	%zmm0, 704(%rsp)
+        vmovdqu64	%zmm0, 768(%rsp)
+        vmovdqu64	%zmm0, 832(%rsp)
+        vmovdqu64	%zmm0, 896(%rsp)
+        vmovdqu64	%zmm0, 960(%rsp)
+        vmovdqu64	%zmm0, 1024(%rsp)
+        vmovdqu64	%zmm0, 1088(%rsp)
+        vmovdqu	%ymm0, 1152(%rsp)
+        vmovdqu	%xmm0, 1184(%rsp)
         vzeroupper
         addq	$0x4b0, %rsp
         popq	%r14
@@ -10559,12 +10728,14 @@ L_c20p1305_small_ct_done:
         movq	%r13, (%rbx)
         movq	%r14, 8(%rbx)
         vpxor	%xmm0, %xmm0, %xmm0
-        vmovdqu	%xmm0, (%rsp)
-        vmovdqu	%xmm0, 16(%rsp)
-        vmovdqu	%xmm0, 32(%rsp)
-        vmovdqu	%xmm0, 48(%rsp)
-        vmovdqu	%xmm0, 64(%rsp)
-        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovq	%xmm0, 192(%rsp)
+        vzeroupper
         addq	$0xc8, %rsp
         popq	%rbp
         popq	%rbx
@@ -11028,7 +11199,6 @@ L_chacha20_poly1305_small_dec_xdone:
         vmovdqu	%xmm0, 48(%rsp)
         vmovdqu	%xmm0, 64(%rsp)
         vmovdqu	%xmm0, 80(%rsp)
-        vzeroupper
         movq	144(%rsp), %rbx
         movq	%r15, %rcx
         andq	$3, %r15
@@ -11055,6 +11225,11 @@ L_chacha20_poly1305_small_dec_xdone:
         negq	%rax
         orq	%r13, %rax
         shrq	$63, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovq	%xmm0, 160(%rsp)
+        vzeroupper
         addq	$0xa8, %rsp
         popq	%rbp
         popq	%rbx

@@ -1061,6 +1061,18 @@ L_poly1305_avx2_blocks_end_calc:
         movq	%rcx, 40(%rdi)
 L_poly1305_avx2_blocks_complete:
         movb	$0x01, 617(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovq	%xmm0, 320(%rsp)
         vzeroupper
         addq	$0x148, %rsp
         popq	%r14
@@ -1748,6 +1760,19 @@ _poly1305_calc_powers_avx512:
         movl	%ebx, 700(%rdi)
         movl	%ebp, 704(%rdi)
         movl	$0x00, 708(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
         addq	$0x68, %rsp
         popq	%rbp
         popq	%rbx
@@ -2856,6 +2881,19 @@ _poly1305_calc_powers_avx512ifma:
         movq	%rax, 688(%rdi)
         movq	%rdx, 696(%rdi)
         movq	%rsi, 704(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
         addq	$0x68, %rsp
         popq	%rbp
         popq	%rbx
@@ -3606,6 +3644,15 @@ L_poly1305_fold_done:
         movq	%r13, 24(%rdi)
         movq	%r14, 32(%rdi)
         movq	%r15, 40(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
         addq	$0x48, %rsp
         popq	%rbp
         popq	%rbx
