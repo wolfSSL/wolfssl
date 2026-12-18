@@ -3053,8 +3053,7 @@ void* wolfSSL_X509_get_ext_d2i(const WOLFSSL_X509* x509, int nid, int* c,
                     if (obj == NULL) {
                         WOLFSSL_MSG(
                             "Issue creating WOLFSSL_ASN1_OBJECT struct");
-                        wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
-                        return NULL;
+                        goto err;
                     }
                     obj->type  = CERT_POLICY_OID;
                     obj->grp   = oidCertExtType;
@@ -3062,17 +3061,14 @@ void* wolfSSL_X509_get_ext_d2i(const WOLFSSL_X509* x509, int nid, int* c,
                     obj->objSz = MAX_CERTPOL_SZ;
                     if (wolfSSL_sk_ASN1_OBJECT_push(sk, obj) <= 0) {
                         WOLFSSL_MSG("Error pushing ASN1 object onto stack");
-                        wolfSSL_ASN1_OBJECT_free(obj);
-                        wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
-                        sk = NULL;
+                        goto err;
                     }
                 }
 
                 obj = wolfSSL_ASN1_OBJECT_new();
                 if (obj == NULL) {
                     WOLFSSL_MSG("Issue creating WOLFSSL_ASN1_OBJECT struct");
-                    wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
-                    return NULL;
+                    goto err;
                 }
                 obj->type  = CERT_POLICY_OID;
                 obj->grp   = oidCertExtType;
@@ -3081,9 +3077,7 @@ void* wolfSSL_X509_get_ext_d2i(const WOLFSSL_X509* x509, int nid, int* c,
 
                 if (wolfSSL_sk_ASN1_OBJECT_push(sk, obj) <= 0) {
                     WOLFSSL_MSG("Error pushing ASN1 object onto stack");
-                    wolfSSL_ASN1_OBJECT_free(obj);
-                    wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
-                    sk = NULL;
+                    goto err;
                 }
 
                 obj = NULL;
@@ -3100,7 +3094,7 @@ void* wolfSSL_X509_get_ext_d2i(const WOLFSSL_X509* x509, int nid, int* c,
                 obj = wolfSSL_ASN1_OBJECT_new();
                 if (obj == NULL) {
                     WOLFSSL_MSG("Issue creating WOLFSSL_ASN1_OBJECT struct");
-                    return NULL;
+                    goto err;
                 }
                 obj->type  = CERT_POLICY_OID;
                 obj->grp   = oidCertExtType;
