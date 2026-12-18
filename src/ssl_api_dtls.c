@@ -187,6 +187,7 @@ int wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz)
         ssl->buffers.dtlsCtx.userSet = 1;
     else
         ssl->buffers.dtlsCtx.userSet = 0;
+    ssl->buffers.dtlsCtx.peerFromBio = 0;
 #ifdef WOLFSSL_RW_THREADED
     if (wc_UnLockRwLock(&ssl->buffers.dtlsCtx.peerLock) != 0)
         ret = WOLFSSL_FAILURE;
