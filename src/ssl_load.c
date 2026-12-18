@@ -2460,7 +2460,17 @@ static int ProcessBufferCertHandleDer(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         }
 #endif
         /* verify CA unless user set to no verify */
-        ret = AddCA(ctx->cm, &der, WOLFSSL_USER_CA, verify);
+        {
+            int caType = WOLFSSL_USER_CA;
+
+        #ifdef WOLFSSL_CHAIN_CA_DATES
+            /* The loader asked for a type. AddCA() applies it, and the
+             * dates, before the signer is visible to other threads. */
+            if (ctx->loadCaType != 0)
+                caType = ctx->loadCaType;
+        #endif
+            ret = AddCA(ctx->cm, &der, caType, verify);
+        }
 
 #ifdef WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION
         /* TEST ONLY CODE:
@@ -2593,7 +2603,7 @@ static int ProcessBufferCertTypes(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
                 (ctx->cm->verifyCallback != NULL)) {
             /* Verify and use callback. */
             ret = CM_VerifyBuffer_ex(ctx->cm, buff, NULL, sz, format, ret,
-                NULL);
+                NULL, NULL);
             /* Convert error. */
             if (ret == 0) {
                 ret = WOLFSSL_FATAL_ERROR;
