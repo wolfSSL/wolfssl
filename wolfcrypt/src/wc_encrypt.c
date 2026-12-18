@@ -239,6 +239,8 @@ int wc_BufferKeyDecrypt(EncryptedInfo* info, byte* der, word32 derSz,
 #ifndef NO_PWDBASED
     ret = wc_PBKDF1(key, password, passwordSz, info->iv, PKCS5_SALT_SZ, 1,
                                         (int)info->keySz, hashType);
+#else
+    ret = NOT_COMPILED_IN;
 #endif
 
     if (ret == 0) {
@@ -308,6 +310,8 @@ int wc_BufferKeyEncrypt(EncryptedInfo* info, byte* der, word32 derSz,
 #ifndef NO_PWDBASED
     ret = wc_PBKDF1(key, password, passwordSz, info->iv, PKCS5_SALT_SZ, 1,
                                         (int)info->keySz, hashType);
+#else
+    ret = NOT_COMPILED_IN;
 #endif
 
     if (ret == 0) {

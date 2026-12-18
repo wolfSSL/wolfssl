@@ -465,6 +465,10 @@ int  wc_AesSetTagLen(Aes* aes, word32 tagLen);
     It also encodes the input authentication vector, authIn, into the
     authentication tag, authTag.
 
+    \note When built with WOLFSSL_AFALG (Linux AF_ALG), ivSz must be
+    WC_SYSTEM_AESGCM_IV (default 12) bytes. Other IV sizes return
+    BAD_FUNC_ARG.
+
     \note When built with WOLFSSL_AFALG_XILINX_AES, the Xilinx AF_ALG kernel
     interface operates on a combined cipher text + tag buffer, so this function
     does not honor the exact-size buffer contract described below. Both in and
@@ -527,6 +531,10 @@ int  wc_AesGcmEncrypt(Aes* aes, byte* out,
     supplied authentication tag, authTag.  If a nonzero error code is returned,
     the output data is undefined.  However, callers must unconditionally zeroize
     the output buffer to guard against leakage of cleartext data.
+
+    \note When built with WOLFSSL_AFALG (Linux AF_ALG), ivSz must be
+    WC_SYSTEM_AESGCM_IV (default 12) bytes. Other IV sizes return
+    BAD_FUNC_ARG.
 
     \note When built with WOLFSSL_AFALG_XILINX_AES, the Xilinx AF_ALG kernel
     interface operates on a combined cipher text + tag buffer, so this function

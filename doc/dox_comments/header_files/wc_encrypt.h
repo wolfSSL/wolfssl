@@ -274,6 +274,8 @@ int wc_AesCbcEncryptWithKey(byte* out, const byte* in, word32 inSz,
     \return BUFFER_E if IV buffer is too small
     \return NOT_COMPILED_IN if info->cipherType is a cipher type this
     function handles, but support for it was disabled in this build
+    \return NOT_COMPILED_IN if password based key derivation was disabled in
+    this build (NO_PWDBASED)
     \return Negative value on error
 
     \param info pointer to EncryptedInfo structure containing encryption
@@ -333,6 +335,8 @@ int wc_BufferKeyDecrypt(struct EncryptedInfo* info, byte* der,
     this function handles
     \return NOT_COMPILED_IN if info->cipherType is a cipher type this
     function handles, but support for it was disabled in this build
+    \return NOT_COMPILED_IN if password based key derivation was disabled in
+    this build (NO_PWDBASED)
     \return Negative value on error
 
     \param info pointer to EncryptedInfo structure containing encryption

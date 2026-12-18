@@ -24,6 +24,7 @@
 
 int test_tls_wire_mangle(void);
 int test_tls_wire_sequence(void);
+int test_wolfSSL_VerifyMacCb_padding(void);
 
 #include <tests/api/api_decl.h>
 
@@ -95,6 +96,7 @@ int test_wolfSSL_hs_info_cb(void);
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_hs_done_cb_error),              \
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_hs_info_cb),                    \
         TEST_DECL_GROUP("ssl_hs", test_tls_wire_mangle),                       \
-        TEST_DECL_GROUP("ssl_hs", test_tls_wire_sequence)
+        TEST_DECL_GROUP("ssl_hs", test_tls_wire_sequence),                     \
+        TEST_DECL_GROUP("ssl_hs", test_wolfSSL_VerifyMacCb_padding)
 
 #endif /* TESTS_API_SSL_HS_H */

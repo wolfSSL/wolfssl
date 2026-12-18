@@ -964,6 +964,21 @@ void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
 
 #endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES_BUILD */
 
+/* Returns 1 when every byte of the buffer is zero. */
+int test_buf_is_zero(const void* buf, size_t len)
+{
+    const byte* p = (const byte*)buf;
+    size_t i;
+
+    for (i = 0; i < len; i++) {
+        if (p[i] != 0) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
 /* Copy a memory BIO into buf as a string. Returns length, or -1. */
 int test_bio_mem_to_str(WOLFSSL_BIO* bio, char* buf, int bufSz)

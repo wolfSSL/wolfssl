@@ -151,6 +151,8 @@ void test_export_options_v6(unsigned char* session, unsigned int* sessionSz);
 THREAD_RETURN WOLFSSL_THREAD run_wolfssl_server(void* args);
 void run_wolfssl_client(void* args);
 
+int test_buf_is_zero(const void* buf, size_t len);
+
 #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
 int test_bio_mem_to_str(WOLFSSL_BIO* bio, char* buf, int bufSz);
 #endif

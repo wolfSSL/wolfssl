@@ -1192,14 +1192,14 @@ static int wb_leaf_staple_policy(WbFix* f)
     ext.data = csr;
     f->ssl->extensions = &ext;
     csr->status_type = WOLFSSL_CSR_OCSP;
-    csr->responses[0].buffer = unauthorized;
+    csr->peerResponses[0].buffer = unauthorized;
     for (requests = 0; requests <= 1; requests++) {
         for (hasResponse = 0; hasResponse <= 1; hasResponse++) {
             for (required = 0; required <= 1; required++) {
                 int expected = (requests && hasResponse) || required ?
                     WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR) : 1;
                 csr->requests = (byte)requests;
-                csr->responses[0].length = hasResponse ?
+                csr->peerResponses[0].length = hasResponse ?
                     (word32)sizeof(unauthorized) : 0;
                 f->cm->ocspMustStaple = (byte)required;
                 failed |= ProcessPeerCertsChainOCSPStatusCheck(f->ssl) !=

@@ -35,6 +35,7 @@
 #include <wolfssl/openssl/ssl.h>
 
 #include <tests/utils.h>
+#include <testsuite/utils.h>
 #include <tests/api/test_ssl_crl_ocsp.h>
 
 /* Tests for the CRL and OCSP APIs in src/ssl_api_crl_ocsp.c (moved from
@@ -701,6 +702,84 @@ int test_ssl_crl_ocsp_decision_coverage(void)
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Replaces a monitored CRL path while the monitor thread reloads from it. The
+ * thread must not use the freed path. Needs a sanitizer to catch that. Also
+ * runs with and without a DER path, and checks that a new path is refused
+ * while the monitor runs. */
+int test_wolfSSL_CTX_LoadCRL_monitor_path_replace(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
+    !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    const char* pemDir = "./certs/crl/hash_pem";
+    const char* derDir = "./certs/crl/hash_der";
+    /* Not a CRL file name, so no load picks it up. */
+    const char* tmpFile = "./certs/crl/hash_pem/crl_monitor.tmp";
+    char crlDir[16] = { 0 };
+    char crlFile[64] = { 0 };
+    int withDer;
+    int i;
+
+    /* A path the monitor does not watch, with a CRL revoking
+     * server-revoked-cert.pem. */
+    ExpectNotNull(create_tmp_dir(crlDir, sizeof(crlDir) - 1));
+    ExpectIntGT(XSNPRINTF(crlFile, sizeof(crlFile), "%s/crl.der", crlDir), 0);
+    ExpectIntEQ(copy_file("./certs/crl/crl.der", crlFile), 0);
+
+    for (withDer = 0; withDer < 2 && !EXPECT_FAIL(); withDer++) {
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+            "./certs/ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+        if (withDer) {
+            ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, derDir, WOLFSSL_FILETYPE_ASN1,
+                WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, pemDir, WOLFSSL_FILETYPE_PEM,
+            WOLFSSL_CRL_MONITOR | WOLFSSL_CRL_START_MON), WOLFSSL_SUCCESS);
+
+        /* The watches are set. A new path is refused and nothing loaded. */
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, crlDir, WOLFSSL_FILETYPE_ASN1,
+            WOLFSSL_CRL_MONITOR), WC_NO_ERR_TRACE(BAD_STATE_E));
+        ExpectIntNE(wolfSSL_CertManagerVerify(wolfSSL_CTX_GetCertManager(ctx),
+            "./certs/server-revoked-cert.pem", WOLFSSL_FILETYPE_PEM),
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+
+        for (i = 0; i < 20 && !EXPECT_FAIL(); i++) {
+            /* Adding and removing a file wakes the monitor on all
+             * platforms. */
+            XFILE f = XFOPEN(tmpFile, "wb");
+
+            if (f != XBADFILE)
+                XFCLOSE(f);
+            (void)remove(tmpFile);
+            /* Let the monitor reload while the path is replaced. */
+            XSLEEP_MS(5);
+            ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, pemDir, WOLFSSL_FILETYPE_PEM,
+                WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+        }
+
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, derDir, WOLFSSL_FILETYPE_PEM,
+            WOLFSSL_CRL_MONITOR), WC_NO_ERR_TRACE(BAD_STATE_E));
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, pemDir, WOLFSSL_FILETYPE_ASN1,
+            WOLFSSL_CRL_MONITOR), WC_NO_ERR_TRACE(BAD_STATE_E));
+        if (withDer) {
+            ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, derDir,
+                WOLFSSL_FILETYPE_ASN1, WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+        }
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+
+    if (crlFile[0] != '\0')
+        (void)rem_file(crlFile);
+    if (crlDir[0] != '\0')
+        (void)rem_dir(crlDir);
 #endif
     return EXPECT_RESULT();
 }

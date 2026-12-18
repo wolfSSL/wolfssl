@@ -2089,9 +2089,9 @@ int test_TLSX_CSR_Parse_bounds(void)
     ctx = NULL;
 
     /* Client side, isRequest == false, TLS 1.3: the internal ticket-style
-     * malloc for csr->responses[idx].buffer.
+     * malloc for csr->peerResponses[idx].buffer.
      * Operand 0 (ret == 0) of "if (ret == 0 &&
-     * csr->responses[ssl->response_idx].buffer == NULL)": forced to true
+     * csr->peerResponses[ssl->response_idx].buffer == NULL)": forced to true
      * by failing that allocation (operand 1 held true), then to false by
      * pushing ssl->response_idx out of range so an earlier guard already
      * set ret != 0 before this line is reached - independence for operand
@@ -2145,6 +2145,94 @@ int test_TLSX_CSR_Parse_bounds(void)
     ssl = NULL;
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* The peer's staples and ours are kept, and freed, apart. A parse that
+ * fails leaves no staple behind. */
+int test_TLSX_CSR_Parse_peer_slots(void)
+{
+#if defined(TEST_TLS_BOUNDS_CSR_PARSE) && defined(USE_WOLFSSL_MEMORY)
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    TLSX* ext = NULL;
+    CertificateStatusRequest* csr = NULL;
+    /* type(2) + length(2) + status_type(1) + resp_length(3) + response(4) */
+    byte body[HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + OPAQUE8_LEN + OPAQUE24_LEN +
+              4];
+    static const byte ours[3] = { 0x5A, 0x5A, 0x5A };
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+
+    body[0] = (byte)(TLSXT_STATUS_REQUEST >> 8);
+    body[1] = (byte)(TLSXT_STATUS_REQUEST & 0xFF);
+    body[2] = 0;
+    body[3] = OPAQUE8_LEN + OPAQUE24_LEN + 4;
+    body[4] = WOLFSSL_CSR_OCSP;
+    test_tls_bounds_c32to24(4, body + 4 + OPAQUE8_LEN);
+    XMEMSET(body + 4 + OPAQUE8_LEN + OPAQUE24_LEN, 0xAB, 4);
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(TLSX_UseCertificateStatusRequest(&ssl->extensions,
+                WOLFSSL_CSR_OCSP, 0, ssl, ssl->heap, ssl->devId),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(ext = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST));
+    ExpectNotNull(csr = (CertificateStatusRequest*)ext->data);
+    ExpectNotNull(csr->responses[0].buffer = (byte*)XMALLOC(sizeof(ours),
+                ssl->heap, DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(csr->responses[0].buffer, ours, sizeof(ours));
+        csr->responses[0].length = sizeof(ours);
+        ssl->options.tls1_3 = 1;
+        ssl->response_idx = 0;
+    }
+
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, body, sizeof(body), certificate,
+                NULL), 0);
+    ExpectIntEQ(csr->peerResponses[0].length, 4);
+    ExpectBufEQ(csr->peerResponses[0].buffer, body + sizeof(body) - 4, 4);
+    ExpectIntEQ(csr->responses[0].length, sizeof(ours));
+    ExpectBufEQ(csr->responses[0].buffer, ours, sizeof(ours));
+
+    /* Each side is freed on its own. */
+    if (EXPECT_SUCCESS())
+        TLSX_CSR_FreeResponses(csr, 1, ssl->heap);
+    ExpectNull(csr->peerResponses[0].buffer);
+    ExpectIntEQ(csr->peerResponses[0].length, 0);
+    ExpectBufEQ(csr->responses[0].buffer, ours, sizeof(ours));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, body, sizeof(body), certificate,
+                NULL), 0);
+    if (EXPECT_SUCCESS())
+        TLSX_CSR_FreeResponses(csr, 0, ssl->heap);
+    ExpectNull(csr->responses[0].buffer);
+    ExpectIntEQ(csr->responses[0].length, 0);
+    ExpectIntEQ(csr->peerResponses[0].length, 4);
+
+    /* The copy of the next staple fails. */
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    ExpectIntEQ(wolfSSL_SetAllocators(test_TLSX_CSR_Parse_fail_malloc,
+                test_TLSX_CSR_Parse_fail_free,
+                test_TLSX_CSR_Parse_fail_realloc), 0);
+    if (EXPECT_SUCCESS()) {
+        test_TLSX_CSR_Parse_alloc_seen = 0;
+        test_TLSX_CSR_Parse_fail_after = 0;
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, body, sizeof(body),
+                    certificate, NULL), WC_NO_ERR_TRACE(MEMORY_ERROR));
+        test_TLSX_CSR_Parse_fail_after = -1;
+        (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    }
+    ExpectNull(csr->peerResponses[0].buffer);
+    ExpectIntEQ(csr->peerResponses[0].length, 0);
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
 
     return EXPECT_RESULT();
 #else

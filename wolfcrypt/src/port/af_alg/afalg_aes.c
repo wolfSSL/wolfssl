@@ -668,20 +668,17 @@ int wc_AesGcmEncrypt(Aes* aes, byte* out, const byte* in, word32 sz,
         return BAD_FUNC_ARG;
     }
 
-    if (ivSz > WC_SYSTEM_AESGCM_IV)
-        ivSz = WC_SYSTEM_AESGCM_IV;
-
-    if (ivSz != WC_SYSTEM_AESGCM_IV) {
-        WOLFSSL_MSG("IV size not supported on system");
-        return BAD_FUNC_ARG;
-    }
-
     ret = wc_local_AesGcmCheckTagSz(authTagSz);
     if (ret != 0)
         return ret;
 
     if (!WC_AES_KEY_IS_SET(aes)) {
         return MISSING_KEY;
+    }
+
+    if (ivSz != WC_SYSTEM_AESGCM_IV) {
+        WOLFSSL_MSG("IV size not supported on system");
+        return BAD_FUNC_ARG;
     }
 
     if (aes->alFd == WC_SOCK_NOTSET) {
@@ -895,9 +892,6 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
     if (!WC_AES_KEY_IS_SET(aes)) {
         return MISSING_KEY;
     }
-
-    if (ivSz > WC_SYSTEM_AESGCM_IV)
-        ivSz = WC_SYSTEM_AESGCM_IV;
 
     if (ivSz != WC_SYSTEM_AESGCM_IV) {
         WOLFSSL_MSG("IV size not supported on system");

@@ -225,10 +225,12 @@ static struct SystemCryptoPolicy crypto_policy;
  * WOLFSSL_CALLBACKS:          Handshake monitoring callbacks           default: off
  * NO_HANDSHAKE_DONE_CB:       Disable handshake completion callback   default: off
  * WOLFSSL_SHUTDOWNONCE:       Send close_notify only once             default: off
- * WOLFSSL_COPY_CERT:          SSL keeps CTX cert if CTX replaces it   default: off
- *                             (on with OPENSSL_ALL)
- * WOLFSSL_COPY_KEY:           SSL keeps CTX key if CTX replaces it    default: off
- *                             (on with OPENSSL_ALL)
+ * WOLFSSL_COPY_CERT:         SSL keeps CTX cert if CTX replaces it default: on
+ *                             (with atomics, SINGLE_THREADED or OPENSSL_ALL)
+ * WOLFSSL_NO_COPY_CERT:      SSL points at the CTX cert            default: off
+ * WOLFSSL_COPY_KEY:          SSL keeps CTX key if CTX replaces it  default: on
+ *                             (as WOLFSSL_COPY_CERT)
+ * WOLFSSL_NO_COPY_KEY:       SSL points at the CTX key             default: off
  * WOLF_PRIVATE_KEY_ID:        Reference private keys by ID            default: off
  * WOLFSSL_REFCNT_ERROR_RETURN:
  *                  Return errors on ref counting failures             default: off

@@ -3737,8 +3737,8 @@ static void wb_client_stapling_requests(void)
     for (i = 0; i < 5; i++) {
         int ret;
 
-        /* The server appends requests for the chain. A PHA client reuses
-         * its original leaf slot even after a responder blocks. */
+        /* Requests for our own certs are freed once used, so neither PHA
+         * rounds nor a blocked responder leave any in the CSR. */
         ssl->options.side = i == 4 ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
         ssl->options.handShakeDone = (i != 0);
         if (i != 0 && wolfSSL_use_certificate_file(ssl,
@@ -3750,8 +3750,7 @@ static void wb_client_stapling_requests(void)
         }
         ret = SetupOcspResp(ssl);
         if (ret != (i == 2 ? OCSP_WANT_READ : 0) || calls != (i >= 2) ||
-                csr->requests != (i == 4 ? 2 : 1) ||
-                csr->request.ocsp[0].serial == NULL ||
+                csr->requests != 0 || csr->request.ocsp[0].serial != NULL ||
                 csr->responses[0].buffer != NULL) {
             printf("  [wb] client OCSP round %d: result %d, lookups %d, "
                 "requests %d\n", i, ret, calls, (int)csr->requests);

@@ -4590,6 +4590,9 @@ int wolfSSL_CTX_use_PrivateKey_Id(WOLFSSL_CTX* ctx, const unsigned char* id,
 
     /* Dispose of old private key and allocate and copy in id. */
     FreeKeyDer(&ctx->privateKey);
+#ifdef WOLFSSL_BLIND_PRIVATE_KEY
+    FreeDer(&ctx->privateKeyMask);
+#endif
     if (AllocCopyDer(&ctx->privateKey, id, (word32)sz, PRIVATEKEY_TYPE,
             ctx->heap) != 0) {
         ret = 0;
@@ -4668,6 +4671,9 @@ int wolfSSL_CTX_use_PrivateKey_Label(WOLFSSL_CTX* ctx, const char* label,
 
     /* Dispose of old private key and allocate and copy in label. */
     FreeKeyDer(&ctx->privateKey);
+#ifdef WOLFSSL_BLIND_PRIVATE_KEY
+    FreeDer(&ctx->privateKeyMask);
+#endif
     if (AllocCopyDer(&ctx->privateKey, (const byte*)label, (word32)sz,
             PRIVATEKEY_TYPE, ctx->heap) != 0) {
         ret = 0;
@@ -4709,6 +4715,9 @@ int wolfSSL_CTX_use_AltPrivateKey_Id(WOLFSSL_CTX* ctx, const unsigned char* id,
 
     if (ret == 1) {
         FreeKeyDer(&ctx->altPrivateKey);
+    #ifdef WOLFSSL_BLIND_PRIVATE_KEY
+        FreeDer(&ctx->altPrivateKeyMask);
+    #endif
         if (AllocDer(&ctx->altPrivateKey, (word32)sz, ALT_PRIVATEKEY_TYPE,
                 ctx->heap) != 0) {
             ret = 0;
@@ -4760,6 +4769,9 @@ int wolfSSL_CTX_use_AltPrivateKey_Label(WOLFSSL_CTX* ctx, const char* label,
     if (ret == 1) {
         sz = (word32)XSTRLEN(label) + 1;
         FreeKeyDer(&ctx->altPrivateKey);
+    #ifdef WOLFSSL_BLIND_PRIVATE_KEY
+        FreeDer(&ctx->altPrivateKeyMask);
+    #endif
         if (AllocDer(&ctx->altPrivateKey, (word32)sz, ALT_PRIVATEKEY_TYPE,
                 ctx->heap) != 0) {
             ret = 0;
