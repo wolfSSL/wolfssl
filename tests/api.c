@@ -3916,8 +3916,15 @@ static int test_wolfSSL_set_cipher_list_remove_all(void)
             ExpectBufEQ(ssl->suites->suites, want->suites, want->suiteSz);
         }
         ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "ALL:RSA"), WOLFSSL_SUCCESS);
-        if (EXPECT_SUCCESS())
+        if (EXPECT_SUCCESS()) {
+        #if defined(HAVE_ECC) || !defined(NO_DH) || !defined(NO_PSK) || \
+            defined(HAVE_ANON)
             ExpectIntGT(ssl->suites->suiteSz, want->suiteSz);
+        #else
+            /* ALL has only RSA suites. */
+            ExpectIntEQ(ssl->suites->suiteSz, want->suiteSz);
+        #endif
+        }
         XFREE(want, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         wolfSSL_free(ssl);
         ssl = NULL;
