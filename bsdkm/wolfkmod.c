@@ -29,6 +29,8 @@
 #if defined(BSDKM_CRYPTO_REGISTER)
     #include <opencrypto/cryptodev.h>
     #include <sys/bus.h>
+    #include <sys/eventhandler.h>
+    #include <sys/linker.h>
     #include "cryptodev_if.h"
 #endif
 
@@ -374,8 +376,9 @@ wolfkmod_event(struct module * m, int what, void * arg)
 #if defined(BSDKM_CRYPTO_REGISTER)
 /* wolfkdriv device driver software context. */
 struct wolfkdriv_softc {
-    int32_t  crid;
-    device_t dev;
+    int32_t          crid;
+    device_t         dev;
+    eventhandler_tag kld_load_tag;
 };
 
 struct km_aes_ctx {
@@ -471,6 +474,36 @@ static void wolfkdriv_unregister(struct wolfkdriv_softc * softc)
     return;
 }
 
+/*
+ * pfSense Plus has an IPsec-MB accelerator module, iimb.ko. While it is
+ * loaded, the kernel offers new crypto sessions to it before any crypto(9)
+ * driver, so IPsec would not use wolfCrypt.
+ */
+static int wolfkdriv_is_iimb(linker_file_t lf, void * arg)
+{
+    (void)arg;
+    return (strcmp(lf->filename, "iimb.ko") == 0);
+}
+
+/* iimb.ko can also load after this driver. An event handler cannot stop
+ * that, so only report it. */
+static void wolfkdriv_kld_load(void * arg, linker_file_t lf)
+{
+    if (wolfkdriv_is_iimb(lf, NULL)) {
+        device_printf((device_t)arg, "error: iimb.ko (IPsec-MB) was loaded: "
+                      "IPsec may not use wolfCrypt. Turn off IPsec-MB and "
+                      "reboot.\n");
+    }
+}
+
+static void wolfkdriv_unwatch_iimb(struct wolfkdriv_softc * softc)
+{
+    if (softc->kld_load_tag != NULL) {
+        EVENTHANDLER_DEREGISTER(kld_load, softc->kld_load_tag);
+        softc->kld_load_tag = NULL;
+    }
+}
+
 static int wolfkdriv_attach(device_t dev)
 {
     struct wolfkdriv_softc * softc = NULL;
@@ -479,6 +512,22 @@ static int wolfkdriv_attach(device_t dev)
     int ret = 0;
     int crid = 0;
     int error = 0;
+
+    softc = device_get_softc(dev);
+    softc->dev = dev;
+    softc->crid = -1;
+
+    /* Watch before checking, so that iimb.ko cannot load unnoticed in
+     * between. */
+    softc->kld_load_tag = EVENTHANDLER_REGISTER(kld_load, wolfkdriv_kld_load,
+                                                dev, EVENTHANDLER_PRI_ANY);
+
+    if (linker_file_foreach(wolfkdriv_is_iimb, NULL) != 0) {
+        device_printf(dev, "error: iimb.ko (IPsec-MB) is loaded: not "
+                      "attaching. Turn off IPsec-MB and reboot.\n");
+        wolfkdriv_unwatch_iimb(softc);
+        return (ENXIO);
+    }
 
     ret = wolfkmod_selftest_begin();
     if (ret != 0) {
@@ -499,9 +548,6 @@ static int wolfkdriv_attach(device_t dev)
      *   - crid >= 0 is valid.
      *   - crid <  0 is error.
      * */
-    softc = device_get_softc(dev);
-    softc->dev = dev;
-
     softc->crid = crypto_get_driverid(dev, WOLFKDRIV_SESSION_SIZE, flags);
     if (softc->crid < 0) {
         device_printf(dev, "error: crypto_get_driverid failed: %d\n",
@@ -546,6 +592,7 @@ static int wolfkdriv_attach(device_t dev)
 attach_out:
     if (error) {
         device_printf(dev, "error: attach_out: %d\n", error);
+        wolfkdriv_unwatch_iimb(softc);
         wolfkdriv_unregister(softc);
         (void)wolfkmod_cleanup();
     }
@@ -560,6 +607,7 @@ static int wolfkdriv_detach(device_t dev)
 
     /* unregister wolfcrypt algs */
     softc = device_get_softc(dev);
+    wolfkdriv_unwatch_iimb(softc);
     wolfkdriv_unregister(softc);
     ret = wolfkmod_cleanup();
     #if defined(WOLFSSL_BSDKM_VERBOSE_DEBUG)
