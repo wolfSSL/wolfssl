@@ -14846,6 +14846,14 @@ static int MsgCheckBoundary(const WOLFSSL* ssl, byte type,
                         return OUT_OF_ORDER_E;
                     }
                     break;
+                case key_update:
+                    /* DTLS records carry their epoch, so only TLS needs this. */
+                    if (!ssl->options.dtls && !isLastMsg(ssl, msgSz)) {
+                        WOLFSSL_MSG("Message type is not last in record");
+                        WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                        return OUT_OF_ORDER_E;
+                    }
+                    break;
                 case session_ticket:
                 case encrypted_extensions:
                 case certificate:
@@ -14854,7 +14862,6 @@ static int MsgCheckBoundary(const WOLFSSL* ssl, byte type,
                 case certificate_verify:
                 case client_key_exchange:
                 case certificate_status:
-                case key_update:
                 case change_cipher_hs:
                 case request_connection_id:
                 case new_connection_id:
@@ -15006,7 +15013,7 @@ int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type, word32 msgSz)
 
     if (ret != 0
 #ifdef WOLFSSL_DTLS
-            && ssl->options.dtls && ssl->options.dtlsStateful
+            && (!ssl->options.dtls || ssl->options.dtlsStateful)
 #endif
 #ifdef WOLFSSL_DTLS13
             /* The caller discards the record */
@@ -27330,6 +27337,48 @@ int TimingPadVerify(WOLFSSL* ssl, const byte* input, int padLen, int macSz,
 #endif /* WOLFSSL_OLD_TIMINGPADVERIFY */
 #endif /* WOLFSSL_AEAD_ONLY */
 
+#ifdef WOLFSSL_EARLY_DATA
+/* Count an early data record that is skipped against the server's limits.
+ *
+ * ssl    The SSL/TLS object.
+ * recSz  The size of the record's content. It includes the content type and tag
+ *        when the record was not decrypted.
+ * returns 0 on success, otherwise an alert was sent and the limit exceeded is
+ * returned.
+ */
+static int CountSkippedEarlyData(WOLFSSL* ssl, word32 recSz)
+{
+    int ret = 0;
+
+    if (!ssl->keys.decryptedCur) {
+        word32 overhead = ENUM_LEN + (word32)ssl->specs.aead_mac_size;
+
+        recSz = (recSz > overhead) ? recSz - overhead : 0;
+    }
+
+    if (ssl->earlyDataSz > ssl->options.maxEarlyDataSz ||
+            recSz > ssl->options.maxEarlyDataSz - ssl->earlyDataSz) {
+        WOLFSSL_MSG("Too much EarlyData!");
+        ret = TOO_MUCH_EARLY_DATA;
+    }
+    else if (recSz != 0) {
+        ssl->earlyDataSz += recSz;
+        ssl->options.emptyRecordCount = 0;
+    }
+    else if (++ssl->options.emptyRecordCount >= WOLFSSL_MAX_EMPTY_RECORDS) {
+        WOLFSSL_MSG("Too many empty records");
+        ret = EMPTY_RECORD_LIMIT_E;
+    }
+
+    if (ret != 0) {
+        SendAlert(ssl, alert_fatal, unexpected_message);
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+
+    return ret;
+}
+#endif
+
 int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
 {
     word32 msgSz   = ssl->curSize;
@@ -27343,8 +27392,13 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     int    isEarlyData = ssl->options.tls1_3 &&
                          ssl->options.handShakeDone == 0 &&
                          ssl->options.side == WOLFSSL_SERVER_END;
-    int    acceptEarlyData = ssl->earlyData != no_early_data &&
-                         ssl->options.clientState == CLIENT_HELLO_COMPLETE;
+    int    hrr = ssl->options.clientState == CLIENT_HELLO_RETRY ||
+                 ssl->options.serverState ==
+                                         SERVER_HELLO_RETRY_REQUEST_COMPLETE;
+    int    acceptEarlyData = ssl->earlyData == process_early_data &&
+                         ssl->options.clientState == CLIENT_HELLO_COMPLETE &&
+                         !hrr;
+    int    limitSkip = !ssl->options.dtls && sniff == NO_SNIFF;
 #endif
 
 #if defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_DTLS13)
@@ -27367,8 +27421,17 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     if (isEarlyData && acceptEarlyData) {
         WOLFSSL_MSG("Processing EarlyData");
     }
-    else if (isEarlyData && !acceptEarlyData) {
+    /* Over TLS only early data sent ahead of a HelloRetryRequest, or read
+     * before there are keys for it, is skipped, RFC 8446 Section 4.2.10. */
+    else if (isEarlyData && (!limitSkip ||
+                (ssl->earlyData != no_early_data &&
+                 (hrr || !ssl->keys.decryptedCur)))) {
         WOLFSSL_MSG("Ignoring EarlyData!");
+        if (limitSkip) {
+            int ret = CountSkippedEarlyData(ssl, msgSz);
+            if (ret != 0)
+                return ret;
+        }
         *inOutIdx += ssl->curSize;
         if (*inOutIdx > ssl->buffers.inputBuffer.length)
             return BUFFER_E;
@@ -27856,9 +27919,12 @@ static int DoAlert(WOLFSSL* ssl, byte* input, word32* inOutIdx, int* type)
     /* make sure can read the message */
     if (dataSz != ALERT_SIZE ||
             *inOutIdx + ALERT_SIZE > ssl->buffers.inputBuffer.length) {
-#ifdef WOLFSSL_EXTRA_ALERTS
-        SendAlert(ssl, alert_fatal, unexpected_message);
+#ifndef WOLFSSL_EXTRA_ALERTS
+        /* RFC 8446 Section 5.4 requires the alert for an empty record. */
+        if (dataSz == 0 && IsAtLeastTLSv1_3(ssl->version) &&
+                !ssl->options.dtls)
 #endif
+            SendAlert(ssl, alert_fatal, unexpected_message);
         return BUFFER_E;
     }
 
@@ -28837,13 +28903,15 @@ static int DoChangeCipherSpecTls12(WOLFSSL* ssl)
 /* Process a received ChangeCipherSpec record. */
 static int DoProcessChangeCipherSpec(WOLFSSL* ssl)
 {
+    int ret = 0;
+
     WOLFSSL_MSG("got CHANGE CIPHER SPEC");
     #if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
         if (ssl->hsInfoOn)
             AddPacketName(ssl, "ChangeCipher");
         /* add record header back on info */
         if (ssl->toInfoOn) {
-            int ret = AddPacketInfo(ssl, "ChangeCipher",
+            ret = AddPacketInfo(ssl, "ChangeCipher",
                 change_cipher_spec,
                 ssl->buffers.inputBuffer.buffer +
                 ssl->buffers.inputBuffer.idx,
@@ -28862,10 +28930,21 @@ static int DoProcessChangeCipherSpec(WOLFSSL* ssl)
 #endif
 
 #ifndef WOLFSSL_NO_TLS12
-    return DoChangeCipherSpecTls12(ssl);
-#else
-    return 0;
+    ret = DoChangeCipherSpecTls12(ssl);
+#ifdef WOLFSSL_EXTRA_ALERTS
+    if (ret != 0 && !ssl->options.dtls) {
+        int alertRet;
+
+        if (ret == WC_NO_ERR_TRACE(LENGTH_ERROR))
+            alertRet = SendAlert(ssl, alert_fatal, unexpected_message);
+        else
+            alertRet = SendFatalAlertOnly(ssl, ret);
+        if (alertRet == WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+            ret = SOCKET_ERROR_E;
+    }
 #endif
+#endif
+    return ret;
 }
 
 /* Process a received alert record. */
@@ -29575,6 +29654,20 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
             FALL_THROUGH;
 
         case runProcessingOneMessage:
+#ifdef WOLFSSL_TLS13
+            /* RFC 8446 Section 5.1: no other record type between the fragments
+             * of a handshake message. Alerts are checked after their handler
+             * and the ChangeCipherSpec that Section 5 allows is dropped. */
+            if (ssl->pendingMsgSz != 0 && IsAtLeastTLSv1_3(ssl->version) &&
+                    ssl->curRL.type != handshake && ssl->curRL.type != alert &&
+                    ssl->curRL.type != change_cipher_spec) {
+                WOLFSSL_MSG("Record interleaved with a handshake message");
+                SendAlert(ssl, alert_fatal, unexpected_message);
+                WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                return OUT_OF_ORDER_E;
+            }
+#endif
+
             /* can't process a message if we have no data.  */
             if (ssl->buffers.inputBuffer.idx
                     >= ssl->buffers.inputBuffer.length) {
@@ -29828,6 +29921,18 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     ret = DoProcessAlertRecord(ssl);
                     if (ret != 0)
                         return ret;
+#ifdef WOLFSSL_TLS13
+                    /* An alert that leaves the connection open still splits
+                     * the handshake message, RFC 8446 Section 5.1. */
+                    if (ssl->pendingMsgSz != 0 &&
+                            IsAtLeastTLSv1_3(ssl->version)) {
+                        WOLFSSL_MSG("Alert interleaved with a handshake "
+                                    "message");
+                        SendAlert(ssl, alert_fatal, unexpected_message);
+                        WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                        return OUT_OF_ORDER_E;
+                    }
+#endif
                     break;
 
 #ifdef WOLFSSL_DTLS13
@@ -43462,12 +43567,14 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
             case WC_NO_ERR_TRACE(INVALID_PARAMETER):
             case WC_NO_ERR_TRACE(HRR_COOKIE_ERROR):
             case WC_NO_ERR_TRACE(DUPLICATE_TLS_EXT_E):
+            case WC_NO_ERR_TRACE(INVALID_CERT_CTX_E):
                 return illegal_parameter;
             /* RFC 8446 Section 6.2. The no-PSK-match path reuses BAD_BINDER
              * for identity protection, so both share this alert. */
             case WC_NO_ERR_TRACE(BAD_BINDER):
                 return decrypt_error;
             case WC_NO_ERR_TRACE(INCOMPLETE_DATA):
+            case WC_NO_ERR_TRACE(EXT_MISSING):
                 return missing_extension;
             case WC_NO_ERR_TRACE(MATCH_SUITE_ERROR):
             case WC_NO_ERR_TRACE(KEY_SHARE_ERROR):

@@ -10342,22 +10342,17 @@ static word16 TLSX_KeyShare_Write(KeyShareEntry* list, byte* output,
     return i;
 }
 
-/* Process the DH key share extension on the client side.
+#if !defined(NO_DH) && defined(HAVE_PUBLIC_FFDHE)
+/* Get the parameters of an FFDHE group.
  *
- * ssl            The SSL/TLS object.
- * keyShareEntry  The key share entry object to use to calculate shared secret.
- * returns 0 on success and other values indicate failure.
+ * group  The named group.
+ * returns the parameters or NULL when the group is not supported.
  */
-static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
+static const DhParams* TLSX_KeyShare_GetDhParams(int group)
 {
-    int ret = 0;
-#if !defined(NO_DH) && (!defined(NO_CERTS) || !defined(NO_PSK))
-    word32 pSz = 0;
-    DhKey* dhKey = (DhKey*)keyShareEntry->key;
-
-#ifdef HAVE_PUBLIC_FFDHE
     const DhParams* params = NULL;
-    switch (keyShareEntry->group) {
+
+    switch (group) {
     #ifdef HAVE_FFDHE_2048
         case WOLFSSL_FFDHE_2048:
             params = wc_Dh_ffdhe2048_Get();
@@ -10386,6 +10381,27 @@ static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
         default:
             break;
     }
+
+    return params;
+}
+#endif
+
+/* Process the DH key share extension on the client side.
+ *
+ * ssl            The SSL/TLS object.
+ * keyShareEntry  The key share entry object to use to calculate shared secret.
+ * returns 0 on success and other values indicate failure.
+ */
+static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
+{
+    int ret = 0;
+#if !defined(NO_DH) && (!defined(NO_CERTS) || !defined(NO_PSK))
+    word32 pSz = 0;
+    DhKey* dhKey = (DhKey*)keyShareEntry->key;
+
+#ifdef HAVE_PUBLIC_FFDHE
+    const DhParams* params = TLSX_KeyShare_GetDhParams(keyShareEntry->group);
+
     if (params == NULL) {
         WOLFSSL_ERROR_VERBOSE(PEER_KEY_ERROR);
         return PEER_KEY_ERROR;
@@ -10814,24 +10830,19 @@ static int TLSX_KeyShare_ProcessX448(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
                 ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz);
 }
 
-/* Process the ECC key share extension on the client side.
- *
- * ssl            The SSL/TLS object.
- * keyShareEntry  The key share entry object to use to calculate shared secret.
- * ssOutput       The destination buffer for the shared secret.
- * ssOutSz        The size of the generated shared secret.
- *
- * returns 0 on success and other values indicate failure.
- */
-static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
-                                       KeyShareEntry* keyShareEntry,
-                                       unsigned char* ssOutput,
-                                       word32* ssOutSz)
-{
-    int ret = 0;
 #ifdef HAVE_ECC
+/* Import the peer's public point of an ECC key share.
+ *
+ * keyShareEntry  The key share entry object holding the peer's public point.
+ * peerKey        The initialized ECC key to import into.
+ * returns 0 on success and ECC_PEERKEY_ERROR when the group is not supported or
+ * the point is not valid.
+ */
+static int TLSX_KeyShare_ImportPeerEcc(const KeyShareEntry* keyShareEntry,
+                                       ecc_key* peerKey)
+{
+    int ret;
     int curveId = ECC_CURVE_INVALID;
-    ecc_key* eccKey = (ecc_key*)keyShareEntry->key;
 
     /* find supported curve */
     switch (keyShareEntry->group) {
@@ -10889,6 +10900,42 @@ static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
             return ECC_PEERKEY_ERROR;
     }
 
+    /* Point is validated by import function. */
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ret = wc_ecc_import_x963_ex2(keyShareEntry->ke, keyShareEntry->keLen,
+        peerKey, curveId, 1);
+#else
+    /* FIPS has validation define on. */
+    ret = wc_ecc_import_x963_ex(keyShareEntry->ke, keyShareEntry->keLen,
+        peerKey, curveId);
+#endif
+    if (ret != 0) {
+        ret = ECC_PEERKEY_ERROR;
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+
+    return ret;
+}
+#endif /* HAVE_ECC */
+
+/* Process the ECC key share extension on the client side.
+ *
+ * ssl            The SSL/TLS object.
+ * keyShareEntry  The key share entry object to use to calculate shared secret.
+ * ssOutput       The destination buffer for the shared secret.
+ * ssOutSz        The size of the generated shared secret.
+ *
+ * returns 0 on success and other values indicate failure.
+ */
+static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
+                                       KeyShareEntry* keyShareEntry,
+                                       unsigned char* ssOutput,
+                                       word32* ssOutSz)
+{
+    int ret = 0;
+#ifdef HAVE_ECC
+    ecc_key* eccKey = (ecc_key*)keyShareEntry->key;
+
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (keyShareEntry->lastRet == 0) /* don't enter here if WC_PENDING_E */
 #endif
@@ -10922,20 +10969,8 @@ static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
             ret = wc_ecc_init_ex(ssl->peerEccKey, ssl->heap, ssl->devId);
         }
 
-        /* Point is validated by import function. */
         if (ret == 0) {
-#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
-            ret = wc_ecc_import_x963_ex2(keyShareEntry->ke,
-                keyShareEntry->keLen, ssl->peerEccKey, curveId, 1);
-#else
-            /* FIPS has validation define on. */
-            ret = wc_ecc_import_x963_ex(keyShareEntry->ke,
-                keyShareEntry->keLen, ssl->peerEccKey, curveId);
-#endif
-            if (ret != 0) {
-                ret = ECC_PEERKEY_ERROR;
-                WOLFSSL_ERROR_VERBOSE(ret);
-            }
+            ret = TLSX_KeyShare_ImportPeerEcc(keyShareEntry, ssl->peerEccKey);
         }
 
         if (ret == 0) {
@@ -12980,6 +13015,165 @@ int TLSX_KeyShare_Choose(const WOLFSSL *ssl, TLSX* extensions,
     return 0;
 }
 
+#ifndef NO_DH
+/* Check the size and the range of the peer's public value of an FFDHE share.
+ *
+ * ssl            The SSL/TLS object.
+ * keyShareEntry  The key share entry object holding the peer's public value.
+ * returns 0 when valid, PEER_KEY_ERROR when not and other values indicate
+ * failure.
+ */
+static int TLSX_KeyShare_CheckPeerDh(WOLFSSL* ssl,
+                                     const KeyShareEntry* keyShareEntry)
+{
+    int ret;
+    word32 pSz = 0;
+    DhKey* dhKey;
+#ifdef HAVE_PUBLIC_FFDHE
+    const DhParams* params = TLSX_KeyShare_GetDhParams(keyShareEntry->group);
+
+    if (params == NULL)
+        return PEER_KEY_ERROR;
+    pSz = params->p_len;
+#else
+    ret = wc_DhGetNamedKeyParamSize(keyShareEntry->group, &pSz, NULL, NULL);
+    if (ret != 0)
+        return ret;
+#endif
+    if (keyShareEntry->keLen != pSz)
+        return PEER_KEY_ERROR;
+
+    dhKey = (DhKey*)XMALLOC(sizeof(DhKey), ssl->heap, DYNAMIC_TYPE_DH);
+    if (dhKey == NULL)
+        return MEMORY_E;
+
+    ret = wc_InitDhKey_ex(dhKey, ssl->heap, ssl->devId);
+    if (ret == 0) {
+    #ifdef HAVE_PUBLIC_FFDHE
+        ret = wc_DhSetKey(dhKey, params->p, params->p_len, params->g,
+                                                                params->g_len);
+    #else
+        ret = wc_DhSetNamedKey(dhKey, keyShareEntry->group);
+    #endif
+        if (ret == 0) {
+            ret = wc_DhCheckPubKey(dhKey, keyShareEntry->ke,
+                                                        keyShareEntry->keLen);
+            if (ret == WC_NO_ERR_TRACE(MP_CMP_E))
+                ret = PEER_KEY_ERROR;
+        }
+        wc_FreeDhKey(dhKey);
+    }
+    XFREE(dhKey, ssl->heap, DYNAMIC_TYPE_DH);
+
+    return ret;
+}
+#endif
+
+#ifdef HAVE_ECC
+/* Check that the peer's public point of an ECC key share is valid.
+ *
+ * ssl            The SSL/TLS object.
+ * keyShareEntry  The key share entry object holding the peer's public point.
+ * returns 0 when valid, ECC_PEERKEY_ERROR when not and other values indicate
+ * failure.
+ */
+static int TLSX_KeyShare_CheckPeerEcc(WOLFSSL* ssl,
+                                      const KeyShareEntry* keyShareEntry)
+{
+    int ret;
+    ecc_key* peerKey;
+
+    peerKey = (ecc_key*)XMALLOC(sizeof(ecc_key), ssl->heap, DYNAMIC_TYPE_ECC);
+    if (peerKey == NULL)
+        return MEMORY_E;
+
+    ret = wc_ecc_init_ex(peerKey, ssl->heap, ssl->devId);
+    if (ret == 0) {
+        ret = TLSX_KeyShare_ImportPeerEcc(keyShareEntry, peerKey);
+        wc_ecc_free(peerKey);
+    }
+    XFREE(peerKey, ssl->heap, DYNAMIC_TYPE_ECC);
+
+    return ret;
+}
+#endif
+
+#ifdef HAVE_CURVE25519
+/* The points of order 8. wc_curve25519_check_public() lets them through, but
+ * any private key gives an all zero shared secret with them. */
+static const byte x25519Order8[2][CURVE25519_KEYSIZE] = {
+    { 0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae, 0x16, 0x56, 0xe3, 0xfa,
+      0xf1, 0x9f, 0xc4, 0x6a, 0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd,
+      0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x00 },
+    { 0x5f, 0x9c, 0x95, 0xbc, 0xa3, 0x50, 0x8c, 0x24, 0xb1, 0xd0, 0xb1, 0x55,
+      0x9c, 0x83, 0xef, 0x5b, 0x04, 0x44, 0x5c, 0xc4, 0x58, 0x1c, 0x8e, 0x86,
+      0xd8, 0x22, 0x4e, 0xdd, 0xd0, 0x9f, 0x11, 0x57 }
+};
+#endif
+
+/* Validate the client's key share before the ServerHello is sent. After it the
+ * client takes protected alerts only and there are no keys to send one with.
+ *
+ * ssl        The SSL/TLS object.
+ * clientKSE  The client's key share entry object.
+ * returns 0 when valid and other values indicate failure.
+ */
+static int TLSX_KeyShare_CheckPeerKey(WOLFSSL* ssl,
+                                      const KeyShareEntry* clientKSE)
+{
+    int ret = 0;
+#ifdef HAVE_CURVE25519
+    const byte* pub = clientKSE->ke;
+#ifndef WOLFSSL_X25519_NO_MASK_PEER
+    byte maskedPub[CURVE25519_KEYSIZE];
+#endif
+#endif
+
+    /* The encapsulation checks these and also comes before the ServerHello. */
+    if (WOLFSSL_NAMED_GROUP_IS_PQC(clientKSE->group) ||
+            WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(clientKSE->group)) {
+        return 0;
+    }
+
+    if (WOLFSSL_NAMED_GROUP_IS_FFDHE(clientKSE->group)) {
+#ifndef NO_DH
+        ret = TLSX_KeyShare_CheckPeerDh(ssl, clientKSE);
+#endif
+    }
+    else if (clientKSE->group == WOLFSSL_ECC_X25519) {
+#ifdef HAVE_CURVE25519
+#ifndef WOLFSSL_X25519_NO_MASK_PEER
+        pub = MaskCurve25519PeerKey(pub, clientKSE->keLen, maskedPub);
+#endif
+        if (wc_curve25519_check_public(pub, clientKSE->keLen,
+                                                EC25519_LITTLE_ENDIAN) != 0 ||
+                XMEMCMP(pub, x25519Order8[0], CURVE25519_KEYSIZE) == 0 ||
+                XMEMCMP(pub, x25519Order8[1], CURVE25519_KEYSIZE) == 0) {
+            ret = ECC_PEERKEY_ERROR;
+        }
+#endif
+    }
+    else if (clientKSE->group == WOLFSSL_ECC_X448) {
+#ifdef HAVE_CURVE448
+        if (wc_curve448_check_public(clientKSE->ke, clientKSE->keLen,
+                                                    EC448_LITTLE_ENDIAN) != 0) {
+            ret = ECC_PEERKEY_ERROR;
+        }
+#endif
+    }
+    else {
+#ifdef HAVE_ECC
+        ret = TLSX_KeyShare_CheckPeerEcc(ssl, clientKSE);
+#endif
+    }
+    if (ret != 0) {
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+    (void)ssl;
+
+    return ret;
+}
+
 /* Server side KSE processing */
 int TLSX_KeyShare_Setup(WOLFSSL *ssl, KeyShareEntry* clientKSE)
 {
@@ -13032,6 +13226,10 @@ int TLSX_KeyShare_Setup(WOLFSSL *ssl, KeyShareEntry* clientKSE)
 #endif
         return BAD_FUNC_ARG;
     }
+
+    ret = TLSX_KeyShare_CheckPeerKey(ssl, clientKSE);
+    if (ret != 0)
+        return ret;
 
     /* Generate a new key pair except in the case of PQC KEM because we
      * are going to encapsulate and that does not require us to generate a
