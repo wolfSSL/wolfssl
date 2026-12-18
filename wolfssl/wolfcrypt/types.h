@@ -2154,12 +2154,14 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
     #elif defined(__WATCOMC__) /* && (_MSC_VER or !_MSC_VER) */
         /* No align available for Open Watcom V2, expansion comment needed: */
         #define XALIGNED(x) /* null expansion */
+        #define WC_NO_XALIGNED
     #elif defined(_MSC_VER)
         /* disable align warning, we want alignment ! */
         #pragma warning(disable: 4324)
         #define XALIGNED(x) __declspec (align (x))
     #else
         #define XALIGNED(x) /* null expansion */
+        #define WC_NO_XALIGNED
     #endif
 #endif
 

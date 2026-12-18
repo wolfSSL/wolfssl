@@ -69,6 +69,103 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
     #define WOLFSSL_ARM32_AES_HW_FLAGS
 #endif
 
+/* Arm T-table asm (Thumb-2 / NO_HW_CRYPTO, not AArch64) cannot honor
+ * WOLFSSL_AES_TOUCH_LINES, so route AES through the C table core instead. */
+#if !defined(NO_AES) && defined(WOLFSSL_AES_TOUCH_LINES) && \
+    defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
+    (defined(WOLFSSL_ARMASM_THUMB2) || defined(WOLFSSL_ARMASM_NO_HW_CRYPTO))
+    #define WC_AES_TOUCH_LINES_C_CORE
+#endif
+
+/* RISC-V C core defaults touch-lines on. */
+#if !defined(NO_AES) && defined(__riscv) && !defined(WOLFSSL_RISCV_ASM) && \
+    !defined(WC_NO_CACHE_RESISTANT) && !defined(WOLFSSL_AES_NO_TOUCH_LINES) && \
+    !defined(WOLFSSL_AES_TOUCH_LINES) && !defined(WC_AES_BITSLICED)
+    #define WOLFSSL_AES_TOUCH_LINES
+#endif
+
+/* WC_AES_BLOCK_CT and WC_AES_GHASH_CT report that every AES block or GHASH
+ * path this build can take is constant time; they follow aes.c's backends. */
+#if defined(WC_AES_BLOCK_CT) || defined(WC_AES_GHASH_CT)
+    #error "WC_AES_BLOCK_CT and WC_AES_GHASH_CT are derived; do not define them"
+#endif
+
+#ifndef NO_AES
+/* AES or GCM run by a device, kernel or GPU whose timing wolfSSL cannot vouch
+ * for. WC_ASYNC_ENABLE_AES is not defined yet here, so its inputs are used. */
+#undef WC_AES_CT_UNKNOWN
+#if (defined(WOLFSSL_ASYNC_CRYPT) && !defined(WC_ASYNC_NO_CRYPT) && \
+     !defined(WC_ASYNC_NO_AES)) || defined(WOLF_CRYPTO_CB_ONLY_AES) || \
+    defined(WOLF_CRYPTO_CB_FIND) || \
+    defined(HAVE_COLDFIRE_SEC) || defined(FREESCALE_LTC) || \
+    defined(FREESCALE_MMCAU) || defined(WOLFSSL_PIC32MZ_CRYPT) || \
+    defined(WOLFSSL_ESP32_CRYPT) || defined(STM32_CRYPTO) || \
+    (defined(WOLFSSL_IMX6_CAAM) && !defined(NO_IMX6_CAAM_AES)) || \
+    defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_SECO_CAAM) || \
+    defined(WOLFSSL_IMXRT_DCP) || defined(WOLFSSL_NXP_HASHCRYPT_AES) || \
+    (defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)) || \
+    (defined(WOLFSSL_MICROCHIP_TA100) && defined(WOLFSSL_MICROCHIP_AESGCM)) || \
+    defined(WOLFSSL_MAXQ10XX_CRYPTO) || defined(WOLFSSL_MAX3266X) || \
+    defined(WOLFSSL_MAX3266X_OLD) || defined(WOLFSSL_TI_AM64X_R5) || \
+    defined(WOLFSSL_TI_CRYPT) || (defined(WOLFSSL_SCE) && \
+    !defined(WOLFSSL_SCE_NO_AES)) || \
+    defined(WOLFSSL_RENESAS_FSPSM_CRYPTONLY) || \
+    defined(WOLFSSL_RENESAS_FSPSM_TLS) || \
+    defined(WOLFSSL_RENESAS_SCEPROTECT) || defined(WOLFSSL_RENESAS_RSIP) || \
+    defined(WOLFSSL_RENESAS_TSIP_TLS) || \
+    defined(WOLFSSL_RENESAS_TSIP_CRYPTONLY) || defined(HAVE_INTEL_QA_SYNC) || \
+    defined(HAVE_CAVIUM_OCTEON_SYNC) || \
+    (defined(HAVE_ARIA) && defined(WOLF_CRYPTO_CB)) || \
+    defined(WOLFSSL_SILABS_SE_ACCEL) || defined(WOLFSSL_PSOC6_CRYPTO) || \
+    defined(WOLFSSL_XILINX_CRYPT) || defined(WOLFSSL_AFALG) || \
+    defined(WOLFSSL_AFALG_XILINX_AES) || defined(WOLFSSL_DEVCRYPTO_AES) || \
+    defined(WOLFSSL_DEVCRYPTO_CBC) || defined(WOLFSSL_KCAPI_AES) || \
+    (defined(WOLFSSL_HAVE_PSA) && !defined(WOLFSSL_PSA_NO_AES)) || \
+    defined(HAVE_CUDA)
+    #define WC_AES_CT_UNKNOWN
+#endif
+
+/* Touch-lines counts where the tables can be aligned to a stride set by the
+ * user or no wider than the core's cache line and read width */
+#undef WC_AES_TOUCH_LINES_STRIDE_OK
+#if !defined(WC_NO_XALIGNED) && (defined(WC_CACHE_LINE_SZ) || \
+    defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || \
+    defined(_M_ARM64) || (defined(__arm__) && \
+    defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'A'))
+    #define WC_AES_TOUCH_LINES_STRIDE_OK
+#endif
+
+#if defined(WC_AES_CT_UNKNOWN)
+#elif defined(WOLFSSL_AESNI)
+    /* Falls back to the software core on a CPU without AES-NI. */
+    #if defined(WC_AES_BITSLICED) || (defined(WOLFSSL_AES_TOUCH_LINES) && \
+        defined(WC_AES_TOUCH_LINES_STRIDE_OK))
+        #define WC_AES_BLOCK_CT
+    #endif
+#elif defined(WOLFSSL_ARMASM) && !defined(WC_AES_TOUCH_LINES_C_CORE)
+    #if defined(__aarch64__) && !defined(WOLFSSL_ARMASM_NO_NEON) && \
+        defined(WOLFSSL_ARMASM_NEON_NO_TABLE_LOOKUP)
+        #define WC_AES_BLOCK_CT
+    #elif !defined(__aarch64__) && !defined(WOLFSSL_ARMASM_THUMB2) && \
+          !defined(WOLFSSL_ARMASM_NO_HW_CRYPTO) && \
+          defined(WOLFSSL_ARMASM_NO_BASE_IMPL)
+        #define WC_AES_BLOCK_CT
+    #endif
+#elif defined(WOLFSSL_PPC64_ASM) || defined(WOLFSSL_PPC32_ASM)
+#elif defined(WOLFSSL_RISCV_ASM)
+    /* Vector crypto replaces scalar and needs Zvkt; scalar needs Zkt. */
+    #if (defined(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM) && defined(__riscv_zvkt)) || \
+        (!defined(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM) && \
+         defined(WOLFSSL_RISCV_SCALAR_CRYPTO_ASM) && defined(__riscv_zkt))
+        #define WC_AES_BLOCK_CT
+    #endif
+#elif defined(WC_AES_BITSLICED) || (defined(WOLFSSL_AES_TOUCH_LINES) && \
+      defined(WC_AES_TOUCH_LINES_STRIDE_OK))
+    #define WC_AES_BLOCK_CT
+#endif
+
+#endif /* !NO_AES */
+
 #if !defined(NO_AES) || defined(WOLFSSL_SM4)
 
 #ifdef GCM_INT_MUL
@@ -76,11 +173,12 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
  * GCM_IM_32W (32x32->64 multiplies) or GCM_IM_32 (32x32->32 multiplies only).
  * It sizes Gcm and depends on CPU macros, so configure and CMake record it in
  * options.h; one given there, or by the user, is used as is.
- * Cortex-A55 and Cortex-A53 (WOLFSSL_CORTEX_A55/WOLFSSL_CORTEX_A53, set by
- * configure from -mcpu/-mtune) use GCM_IM_32W: their 64-bit multiplies take
- * longer when both operands have bits set in the top 32 bits, while 32-bit
- * and 32x32->64 (UMULL/UMADDL) multiplies are fixed latency (Cortex-A55
- * Software Optimization Guide, 3.4 and 4.5; the A53 is treated the same). */
+ * AArch64 and Cortex-A55/A53 (WOLFSSL_CORTEX_A55/WOLFSSL_CORTEX_A53) use
+ * GCM_IM_32W, as any AArch64 build may run on an A55 or A53: their 64-bit
+ * multiplies take longer when both operands have bits set in the top 32
+ * bits, while 32-bit and 32x32->64 (UMULL/UMADDL) multiplies are fixed
+ * latency (Cortex-A55 Software Optimization Guide, 3.4 and 4.5; the A53 is
+ * treated the same). */
 #if (defined(GCM_IM_64) + defined(GCM_IM_32W) + defined(GCM_IM_32)) > 1
     #error "Define at most one of GCM_IM_64, GCM_IM_32W and GCM_IM_32"
 #elif defined(GCM_IM_64) || defined(GCM_IM_32W) || defined(GCM_IM_32)
@@ -93,7 +191,8 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
 #elif defined(GCM_INT_MUL_32_ONLY)
     #define GCM_IM_32
 #elif defined(WC_64BIT_CPU) && defined(WORD64_AVAILABLE) && \
-      !defined(WOLFSSL_CORTEX_A55) && !defined(WOLFSSL_CORTEX_A53)
+      !defined(WOLFSSL_CORTEX_A55) && !defined(WOLFSSL_CORTEX_A53) && \
+      !defined(__aarch64__) && !defined(_M_ARM64)
     #define GCM_IM_64
 #elif defined(WORD64_AVAILABLE) && !defined(WC_16BIT_CPU) && \
       !defined(WC_GCM_IM_32_ONLY_CPU)
@@ -102,9 +201,9 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
     #define GCM_IM_32
 #endif
 
-/* H prepared for the GCM_INT_MUL GHASH multiply by GenerateM0(): 64-bit
- * CPUs use words and bit-reversed words, 32-bit CPUs Karatsuba operands (and,
- * for GCM_IM_32, those of the bit-reversed words). Sized for the variant:
+/* H prepared for the GCM_INT_MUL GHASH multiply by GenerateM0(): GCM_IM_64
+ * uses words and bit-reversed words, the 32-bit variants Karatsuba operands
+ * (and, for GCM_IM_32, those of the bit-reversed words). Sized for the variant:
  * keeps sizeof(Aes) small for fixed-size wrappers like mcapi. */
 typedef union GcmIntMulKey {
 #if defined(GCM_IM_64)
@@ -116,6 +215,35 @@ typedef union GcmIntMulKey {
 #endif
 } GcmIntMulKey;
 #endif
+
+/* After the GCM_IM_* choice, which the GCM_INT_MUL test reads. */
+#ifdef HAVE_AESGCM
+#if defined(WC_AES_CT_UNKNOWN)
+#elif defined(WOLFSSL_RISCV_ASM)
+    #if defined(WC_AES_BLOCK_CT)
+        #define WC_AES_GHASH_CT
+    #endif
+#elif defined(WOLFSSL_ARMASM)
+    /* PMULL or NEON on H; GCM_SMALL single blocks use the C GMULT. */
+    #if defined(__aarch64__) && !defined(WOLFSSL_ARMASM_NO_NEON)
+        #define WC_AES_GHASH_CT
+    #endif
+#elif defined(WOLFSSL_PPC64_ASM) || defined(WOLFSSL_PPC32_ASM)
+#elif defined(GCM_INT_MUL)
+    /* ARM64EC keeps the x64 GCM_IM_64 layout but runs on Arm cores. */
+    #if !defined(WC_GCM_MUL_VAR_TIME) && !(defined(GCM_IM_64) && \
+        (defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC) || \
+         defined(WOLFSSL_CORTEX_A55) || defined(WOLFSSL_CORTEX_A53))) && \
+        !(defined(WC_GCM_IM_32_ONLY_CPU) && !defined(GCM_IM_32))
+        #define WC_AES_GHASH_CT
+    #endif
+#elif defined(GCM_SMALL) || (!defined(GCM_TABLE) && \
+      !defined(GCM_TABLE_4BIT) && (defined(GCM_WORD32) || \
+       !defined(WORD64_AVAILABLE) || !defined(AES_GCM_GMULT_NCT)))
+    #define WC_AES_GHASH_CT
+#endif
+#endif /* HAVE_AESGCM */
+#undef WC_AES_CT_UNKNOWN
 
 typedef struct Gcm {
     ALIGN16 byte H[16];
