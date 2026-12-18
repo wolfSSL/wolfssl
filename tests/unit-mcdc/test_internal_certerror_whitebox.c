@@ -183,14 +183,15 @@ static int wb_chain_signers(WOLFSSL_CTX* ctx)
     noncert.buffer = (byte*)client_key_der_2048;
     noncert.length = sizeof_client_key_der_2048;
 
-    if (ProcessPeerCertAddWaivedCA(ssl, &noncert) >= 0 ||
-        ProcessPeerCertAddWaivedCA(ssl, &leaf) != 0 || ssl->waivedCAs != NULL ||
-        ProcessPeerCertAddWaivedCA(ssl, &ca) != 0)
+    if (ProcessPeerCertAddWaivedCA(ssl, &noncert, WOLFSSL_MAX_PATH_LEN) >= 0 ||
+        ProcessPeerCertAddWaivedCA(ssl, &leaf, WOLFSSL_MAX_PATH_LEN) != 0 ||
+        ssl->waivedCAs != NULL ||
+        ProcessPeerCertAddWaivedCA(ssl, &ca, WOLFSSL_MAX_PATH_LEN) != 0)
         goto done;
     retained = ssl->waivedCAs;
     if (retained == NULL || retained->publicKey == NULL ||
         retained->pubKeySize < 2 || retained->next != NULL ||
-        ProcessPeerCertAddWaivedCA(ssl, &ca) != 0 ||
+        ProcessPeerCertAddWaivedCA(ssl, &ca, WOLFSSL_MAX_PATH_LEN) != 0 ||
         ssl->waivedCAs != retained || retained->next != NULL)
         goto done;
 
@@ -221,14 +222,14 @@ static int wb_chain_signers(WOLFSSL_CTX* ctx)
 
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
     failed = 1;
-    if (ProcessPeerCertAddPendingCA(ssl, &noncert) >= 0 ||
-        ProcessPeerCertAddPendingCA(ssl, &leaf) != 0 ||
-        ProcessPeerCertAddPendingCA(ssl, &ca) !=
+    if (ProcessPeerCertAddPendingCA(ssl, &noncert, WOLFSSL_MAX_PATH_LEN) >= 0 ||
+        ProcessPeerCertAddPendingCA(ssl, &leaf, WOLFSSL_MAX_PATH_LEN) != 0 ||
+        ProcessPeerCertAddPendingCA(ssl, &ca, WOLFSSL_MAX_PATH_LEN) !=
             WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
         TLSX_UseCertificateStatusRequestV2(&ssl->extensions,
             WOLFSSL_CSR2_OCSP_MULTI, 0, ssl->heap, ssl->devId) !=
             WOLFSSL_SUCCESS ||
-        ProcessPeerCertAddPendingCA(ssl, &ca) != 0 ||
+        ProcessPeerCertAddPendingCA(ssl, &ca, WOLFSSL_MAX_PATH_LEN) != 0 ||
         TLSX_CSR2_GetPendingSigners(ssl->extensions) == NULL ||
         TLSX_CSR2_ClearPendingCA(ssl) != 0 ||
         TLSX_CSR2_GetPendingSigners(ssl->extensions) != NULL ||

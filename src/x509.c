@@ -14245,13 +14245,52 @@ cleanup:
     }
 
 
-    /* signs a der buffer for the WOLFSSL_X509 structure using the PKEY and MD
-     * hash passed in
-     *
-     * WARNING: this free's and replaces the existing DER buffer in the
-     *          WOLFSSL_X509 with the newly signed buffer.
-     * returns size of signed buffer on success and negative values on fail
-     */
+#ifdef OPENSSL_EXTRA
+    /* Refresh the self-issued and self-signed flags and any cached subject
+     * hash from the new DER. Clear them first in case decoding fails.
+     * Returns 0 on success and a negative error code on failure. */
+    static int x509SetSelfFlagsFromDer(WOLFSSL_X509* x509)
+    {
+        int ret = 0;
+        WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+
+        x509->isSelfIssued = 0;
+        x509->isSelfSigned = 0;
+    #ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+        XMEMSET(x509->subjectNameHash, 0, KEYID_SIZE);
+    #endif
+
+        if (x509->derCert == NULL) {
+            ret = BAD_FUNC_ARG;
+        }
+        if (ret == 0) {
+            WC_ALLOC_VAR_EX(cert, DecodedCert, 1, x509->heap,
+                DYNAMIC_TYPE_DCERT, ret = MEMORY_E);
+        }
+        if (ret == 0) {
+            InitDecodedCert(cert, x509->derCert->buffer,
+                x509->derCert->length, x509->heap);
+            /* The self flags and subject hash do not need X509_NAMEs. */
+            cert->noX509Name = 1;
+            ret = ParseCertRelative(cert, CERT_TYPE, NO_VERIFY, NULL, NULL);
+            if (ret == 0) {
+                x509->isSelfIssued = cert->selfIssued;
+                x509->isSelfSigned = cert->selfSigned;
+            #ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+                XMEMCPY(x509->subjectNameHash, cert->subjectHash, KEYID_SIZE);
+            #endif
+            }
+            FreeDecodedCert(cert);
+            WC_FREE_VAR_EX(cert, x509->heap, DYNAMIC_TYPE_DCERT);
+        }
+
+        return ret;
+    }
+#endif /* OPENSSL_EXTRA */
+
+    /* Sign the certificate or request and replace x509->derCert with the
+     * signed DER. Return the signed DER length on success or a negative
+     * error code on failure. */
     static int wolfSSL_X509_resign_cert(WOLFSSL_X509* x509, int req,
             unsigned char* der, int derSz, int certBodySz, WOLFSSL_EVP_MD* md,
             WOLFSSL_EVP_PKEY* pkey)
@@ -14468,6 +14507,19 @@ cleanup:
         XMEMCPY(x509->derCert->buffer, der, derSz);
         x509->derCert->length = (word32)derSz;
 
+    #ifdef OPENSSL_EXTRA
+        /* Re-signing can change the names, public key or signer. */
+        if (!req) {
+            int err = x509SetSelfFlagsFromDer(x509);
+            if (err == WC_NO_ERR_TRACE(MEMORY_E)) {
+                return WOLFSSL_FATAL_ERROR;
+            }
+            if (err != 0) {
+                WOLFSSL_MSG("Re-signed certificate does not decode");
+            }
+        }
+    #endif
+
         return ret;
     }
 
@@ -14502,7 +14554,7 @@ static int x509_gen_buf_sz(const WOLFSSL_X509* x509,
     return sz + (int)x509->pubKey.length;
 }
 
-/* returns the size of signature on success */
+/* Return the signed certificate's DER length on success. */
 int wolfSSL_X509_sign(WOLFSSL_X509* x509, WOLFSSL_EVP_PKEY* pkey,
         const WOLFSSL_EVP_MD* md)
 {

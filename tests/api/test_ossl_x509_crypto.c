@@ -376,6 +376,7 @@ int test_wolfSSL_X509_sign(void)
     X509_NAME *emptyName = NULL;
     X509 *x509 = NULL;
     X509 *ca = NULL;
+    X509 *req = NULL;
     DecodedCert dCert;
     EVP_PKEY *pub = NULL;
     EVP_PKEY *priv = NULL;
@@ -416,6 +417,20 @@ int test_wolfSSL_X509_sign(void)
     ExpectNotNull(priv = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &rsaPriv,
                                                                   clientKeySz));
     ExpectNotNull(pub = wolfSSL_d2i_PUBKEY(NULL, &rsaPub, clientPubKeySz));
+
+    /* Requests share the signing path but have no issuer to classify. */
+    ExpectNotNull(req = wolfSSL_X509_REQ_new());
+    ExpectIntEQ(wolfSSL_X509_REQ_set_subject_name(req, name), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_REQ_set_pubkey(req, pub), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_REQ_sign(NULL, priv, EVP_sha256()),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_X509_REQ_sign(req, NULL, EVP_sha256()),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_X509_REQ_sign(req, priv, EVP_sha256()),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_REQ_verify(req, pub), WOLFSSL_SUCCESS);
+    wolfSSL_X509_REQ_free(req);
+
     ExpectNotNull(x509 = X509_new());
     ExpectIntEQ(X509_sign(x509, priv, EVP_sha256()), 0);
     /* Set version 3 */
@@ -548,6 +563,23 @@ int test_wolfSSL_X509_sign(void)
     ExpectTrue((646 + snSz <= ret) && (ret <= 646 + 5 + snSz));
 #endif
 #endif
+    /* Re-signing with an unsupported version clears the cached flags,
+     * but signing itself still returns the DER length. */
+    ExpectIntEQ(x509->isSelfIssued, 1);
+    ExpectIntEQ(x509->isSelfSigned, 1);
+    ExpectIntNE(X509_set_version(x509, 6L), 0);
+    ExpectIntGT(X509_sign(x509, priv, EVP_sha256()), 0);
+    ExpectIntEQ(x509->isSelfIssued, 0);
+    ExpectIntEQ(x509->isSelfSigned, 0);
+#if defined(OPENSSL_ALL)
+    ExpectIntEQ(X509_get_ext_count(x509), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
+    /* Re-signing a valid version must refresh both flags again. */
+    ExpectIntNE(X509_set_version(x509, 2L), 0);
+    ExpectIntGT(X509_sign(x509, priv, EVP_sha256()), 0);
+    ExpectIntEQ(x509->isSelfIssued, 1);
+    ExpectIntEQ(x509->isSelfSigned, 1);
+
     /* check that issuer name is as expected after signature */
     InitDecodedCert(&dCert, certIssuer, (word32)certIssuerSz, 0);
     ExpectIntEQ(ParseCert(&dCert, CERT_TYPE, NO_VERIFY, NULL), 0);
@@ -619,15 +651,6 @@ int test_wolfSSL_X509_sign(void)
     ExpectNotNull(mctx = EVP_MD_CTX_new());
     ExpectIntEQ(X509_sign_ctx(x509, mctx), 0);
     ExpectIntEQ(X509_sign_ctx(x509, NULL), 0);
-
-    /* test invalid version number */
-#if defined(OPENSSL_ALL)
-    ExpectIntNE(X509_set_version(x509, 6L), 0);
-    ExpectIntGT(X509_sign(x509, priv, EVP_sha256()), 0);
-
-    /* uses ParseCert which fails on bad version number */
-    ExpectIntEQ(X509_get_ext_count(x509), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
-#endif
 
     EVP_MD_CTX_free(mctx);
     EVP_PKEY_free(priv);
