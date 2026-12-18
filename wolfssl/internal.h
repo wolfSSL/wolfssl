@@ -6293,6 +6293,13 @@ struct Options {
     byte              seenUnifiedHdr;     /* received msg with unified header */
     byte              shutdownDone;       /* we've completed a shutdown */
     byte              sendKeyUpdate;      /* Key Update to write */
+#ifdef WOLFSSL_TLS13
+    byte              coverQueued;        /* cover record queued in output
+                                           * buffer. Not a bit-field: written
+                                           * by the write side while the read
+                                           * side writes the close bits
+                                           * (WOLFSSL_RW_THREADED). */
+#endif
 #if defined(HAVE_RPK)
     RpkConfig         rpkConfig;
     RpkState          rpkState;
@@ -8105,6 +8112,9 @@ WOLFSSL_LOCAL int VerifyTicketBinding(WOLFSSL* ssl);
 #endif
 #endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
 WOLFSSL_LOCAL int SendData(WOLFSSL* ssl, const void* data, size_t sz);
+WOLFSSL_LOCAL int wolfssl_local_InHandshakeForSend(WOLFSSL* ssl);
+WOLFSSL_LOCAL int wolfssl_local_SendData_ex(WOLFSSL* ssl, const void* data,
+               size_t sz, int padSz);
 #ifdef WOLFSSL_THREADED_CRYPT
 WOLFSSL_LOCAL int SendAsyncData(WOLFSSL* ssl);
 #endif
@@ -8700,6 +8710,9 @@ WOLFSSL_TEST_VIS int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output,
 WOLFSSL_TEST_VIS int BuildTls13Message(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
                int inSz, int type, int hashOutput, int sizeOnly, int asyncOkay);
 WOLFSSL_LOCAL int Tls13UpdateKeys(WOLFSSL* ssl);
+WOLFSSL_LOCAL int wolfssl_local_BuildTls13Message_ex(WOLFSSL* ssl,
+               byte* output, int outSz, const byte* input, int inSz, int type,
+               int hashOutput, int sizeOnly, int asyncOkay, word16 padSz);
 #endif
 
 WOLFSSL_LOCAL int AllocKey(WOLFSSL* ssl, int type, void** pKey);
