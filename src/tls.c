@@ -2799,7 +2799,7 @@ int wolfssl_local_ClientSniHash(const WOLFSSL* ssl, byte* dst)
 
     if (sni != NULL) {
         ret = wc_Hash(TICKET_BINDING_HASH_TYPE, (const byte*)sni->host_name,
-                      (word32)XSTRLEN(sni->host_name), dst,
+                      (word32)XSTRLEN((const char*)sni->host_name), dst,
                       TICKET_BINDING_HASH_SZ);
     }
     else {
