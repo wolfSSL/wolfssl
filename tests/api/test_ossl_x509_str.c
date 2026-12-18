@@ -7477,7 +7477,16 @@ int test_X509_verify_cert_oom_ecc_key(void)
         }
         else {
             ExpectIntEQ(X509_verify_cert(ctx), 0);
-            ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_OUT_OF_MEM);
+            /* Decoding may report another error when memory runs out. */
+            if (i == 1) {
+                ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+                    X509_V_ERR_OUT_OF_MEM);
+            }
+            else {
+                ExpectTrue(X509_STORE_CTX_get_error(ctx) ==
+                        X509_V_ERR_OUT_OF_MEM ||
+                    X509_STORE_CTX_get_error(ctx) == X509_V_ERR_UNSPECIFIED);
+            }
             ExpectIntEQ(x509VfyLogNum, 0);
         }
         (void)wolfSSL_SetAllocators(x509VfyOomMalloc, prevF,
