@@ -10928,6 +10928,88 @@ int test_tls13_early_data_write_retry(void)
     return EXPECT_RESULT();
 }
 
+/* After a HelloRetryRequest the server has no read keys, but must still skip
+ * the client's rejected early data (RFC 8446 Section 4.2.10). A full 2^14 byte
+ * early data fragment arrives as a TLSCiphertext longer than 2^14, which must
+ * not be refused as an oversized plaintext record. */
+int test_tls13_early_data_hrr_full_record(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    byte* early = NULL;
+    const char msg[] = "after the rejected early data";
+    char buf[64];
+    int written = 0;
+    int ret;
+
+    ExpectNotNull(early = (byte*)XMALLOC(MAX_RECORD_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (early != NULL)
+        XMEMSET(early, 0xE0, MAX_RECORD_SIZE);
+
+    /* Full handshake for a ticket that allows a full record of early data. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntGE(wolfSSL_CTX_set_max_early_data(ctx_s, 2 * MAX_RECORD_SIZE),
+        0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 2 * MAX_RECORD_SIZE), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    /* No key share forces a HelloRetryRequest, which rejects early data. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 2 * MAX_RECORD_SIZE), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    ret = wolfSSL_write_early_data(ssl_c, early, MAX_RECORD_SIZE, &written);
+    ExpectIntEQ(ret, MAX_RECORD_SIZE);
+    ExpectIntEQ(written, MAX_RECORD_SIZE);
+    /* The early data went out as one record longer than 2^14. */
+    ExpectIntGT(test_ctx.s_len, MAX_RECORD_SIZE + RECORD_HEADER_SZ);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->options.hrrSentKeyShare, 1);
+    }
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+        WOLFSSL_EARLY_DATA_REJECTED);
+
+    /* The connection works after the skipped record. */
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    XMEMSET(buf, 0, sizeof(buf));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), (int)sizeof(msg));
+    ExpectBufEQ(buf, msg, sizeof(msg));
+
+    XFREE(early, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls13_plaintext_alert(void)
 {
     EXPECT_DECLS;
