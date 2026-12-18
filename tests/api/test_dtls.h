@@ -61,6 +61,9 @@ int test_dtls_drop_client_ack(void);
 int test_dtls13_quick_timeout_no_backoff(void);
 int test_dtls_bogus_finished_epoch_zero(void);
 int test_dtls_replay(void);
+int test_dtls_dropped_record_after_valid(void);
+int test_dtls_stateless_bad_hs_after_ch(void);
+int test_dtls13_replayed_record_after_valid(void);
 int test_dtls_timeout(void);
 int test_dtls_certreq_order(void);
 int test_dtls_memio_wolfio(void);
@@ -335,6 +338,9 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_dtls13_quick_timeout_no_backoff),         \
         TEST_DECL_GROUP("dtls", test_dtls_bogus_finished_epoch_zero),          \
         TEST_DECL_GROUP("dtls", test_dtls_replay),                             \
+        TEST_DECL_GROUP("dtls", test_dtls_dropped_record_after_valid),         \
+        TEST_DECL_GROUP("dtls", test_dtls_stateless_bad_hs_after_ch),          \
+        TEST_DECL_GROUP("dtls", test_dtls13_replayed_record_after_valid),      \
         TEST_DECL_GROUP("dtls", test_dtls_certreq_order),                      \
         TEST_DECL_GROUP("dtls", test_dtls_timeout),                            \
         TEST_DECL_GROUP("dtls", test_dtls_memio_wolfio),                       \

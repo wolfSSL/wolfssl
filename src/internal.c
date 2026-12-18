@@ -28956,6 +28956,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
     int    atomicUser = 0;
 #if defined(WOLFSSL_DTLS)
     int    used;
+    int    recordProcessed = 0;
 #endif
 
 #ifdef ATOMIC_USER
@@ -29086,11 +29087,27 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                 /* read ahead may already have header */
                 used = ssl->buffers.inputBuffer.length -
                        ssl->buffers.inputBuffer.idx;
+                if (recordProcessed) {
+                    /* The next record may need another read. Return first so
+                     * the caller can act on the records already processed. */
+                    if (RecordsCanSpanReads(ssl)) {
+                        WOLFSSL_MSG("DTLS: Returning after processed records");
+                        return 0;
+                    }
+                }
                 if (used < readSz) {
                     if (used > 0 && !RecordsCanSpanReads(ssl)) {
                         WOLFSSL_MSG("DTLS: Partial record in buffer, dropping");
                         DropAndRestartProcessReply(ssl);
                         continue;
+                    }
+                    /* The rest of the datagram was dropped. Return so the
+                     * caller can act on the records already processed. */
+                    if (recordProcessed) {
+                        WOLFSSL_MSG("DTLS: Returning after processed records");
+                        if (ssl->buffers.inputBuffer.dynamicFlag)
+                            ShrinkInputBuffer(ssl, NO_FORCED_FREE);
+                        return 0;
                     }
                     if ((ret = GetInputData(ssl, (word32)readSz)) < 0)
                         return ret;
@@ -29858,6 +29875,9 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
             }
 
             ssl->options.processReply = doProcessInit;
+#ifdef WOLFSSL_DTLS
+            recordProcessed = 1;
+#endif
 
             /* more messages per record */
             if ((ssl->buffers.inputBuffer.idx - ssl->curStartIdx)
