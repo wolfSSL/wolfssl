@@ -9454,33 +9454,61 @@ int test_key_share_mismatch_psk_dhe(void)
     int client_group[] = {WOLFSSL_ECC_SECP521R1};
     int server_group[] = {WOLFSSL_ECC_SECP384R1, WOLFSSL_ECC_SECP256R1};
     int ret;
+    int mode;
 
-    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
-    wolfSSL_set_psk_client_callback(ssl_c, test_tls13_fnp_client_cb);
-    wolfSSL_set_psk_server_callback(ssl_s, test_tls13_fnp_server_cb);
-    ExpectIntEQ(wolfSSL_set_groups(ssl_c,
-                    client_group, XELEM_CNT(client_group)), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_set_groups(ssl_s,
-                    server_group, XELEM_CNT(server_group)), WOLFSSL_SUCCESS);
-    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), -1);
-    /* PSK-DHE needs a key share, and no group overlaps, so the server sends
-     * a fatal handshake_failure alert (RFC 8446 4.2.1). The client reads the
-     * alert on the next connect. */
-    ret = wolfSSL_connect(ssl_c);
-    ExpectIntNE(ret, WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_get_error(ssl_c, ret), WC_NO_ERR_TRACE(FATAL_ERROR));
-    XMEMSET(&h, 0, sizeof(h));
-    ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
-    ExpectIntEQ(h.last_rx.code, handshake_failure);
-    ExpectIntEQ(h.last_rx.level, alert_fatal);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(KEY_SHARE_ERROR));
+    /* mode 0: the client offers psk_dhe_ke alone.
+     * mode 1: the client offers both, the server requires psk_dhe_ke.
+     * mode 2: the client offers both, the server allows psk_ke. */
+    for (mode = 0; mode < 3 && EXPECT_SUCCESS(); mode++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_psk_client_callback(ssl_c, test_tls13_fnp_client_cb);
+        wolfSSL_set_psk_server_callback(ssl_s, test_tls13_fnp_server_cb);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c,
+            client_group, XELEM_CNT(client_group)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s,
+            server_group, XELEM_CNT(server_group)), WOLFSSL_SUCCESS);
+        if (mode == 0)
+            ExpectIntEQ(wolfSSL_only_dhe_psk(ssl_c), 0);
+        else if (mode == 1)
+            ExpectIntEQ(wolfSSL_only_dhe_psk(ssl_s), 0);
+        if (mode < 2) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), -1);
+            /* PSK-DHE needs a key share, and no group overlaps, so the server
+             * sends a fatal handshake_failure alert (RFC 8446 4.2.1). The
+             * client reads the alert on the next connect. */
+            ret = wolfSSL_connect(ssl_c);
+            ExpectIntNE(ret, WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+                WC_NO_ERR_TRACE(FATAL_ERROR));
+            XMEMSET(&h, 0, sizeof(h));
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(h.last_rx.code, handshake_failure);
+            ExpectIntEQ(h.last_rx.level, alert_fatal);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(KEY_SHARE_ERROR));
+        }
+        else {
+            /* RFC 8446 4.1.1: with psk_ke offered too, no overlap is not
+             * fatal; the server falls back to psk_ke. */
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            if (ssl_s != NULL) {
+                ExpectIntEQ(ssl_s->options.pskNegotiated, 1);
+                ExpectIntEQ(ssl_s->options.noPskDheKe, 1);
+            }
+        }
 
-    wolfSSL_free(ssl_c);
-    wolfSSL_free(ssl_s);
-    wolfSSL_CTX_free(ctx_c);
-    wolfSSL_CTX_free(ctx_s);
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -24321,6 +24349,476 @@ int test_tls13_mldsa_peer_verify_pending(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
     wc_CryptoCb_UnRegisterDevice(TEST_TLS13_MLDSA_PEND_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 8446 4.1.4: a ServerHello that follows a HelloRetryRequest MUST keep the
+ * selected_version of the HelloRetryRequest. A downgrade capable client must
+ * abort with illegal_parameter when the ServerHello drops supported_versions,
+ * rather than falling back to TLS 1.2. Covers both an absent extensions field
+ * and an empty extensions block, and a lower legacy_version. */
+int test_tls13_hrr_then_sh_no_supported_versions(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_AES_128) && \
+    defined(HAVE_AESGCM) && !defined(NO_SHA256) && \
+    !defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    int i;
+    /* ServerHello with TLS_AES_128_GCM_SHA256 and no extensions field. */
+    static const unsigned char sh_no_ext[] = {
+        0x16, 0x03, 0x03, 0x00, 0x2a,
+        0x02, 0x00, 0x00, 0x26,
+        0x03, 0x03,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+        0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+        0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+        0x00,
+        0x13, 0x01,
+        0x00
+    };
+    /* The same ServerHello with an empty extensions block. */
+    static const unsigned char sh_empty_ext[] = {
+        0x16, 0x03, 0x03, 0x00, 0x2c,
+        0x02, 0x00, 0x00, 0x28,
+        0x03, 0x03,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+        0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+        0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+        0x00,
+        0x13, 0x01,
+        0x00,
+        0x00, 0x00
+    };
+    /* A TLS 1.1 legacy_version, which takes the downgrade path. */
+    static const unsigned char sh_tls11[] = {
+        0x16, 0x03, 0x03, 0x00, 0x2a,
+        0x02, 0x00, 0x00, 0x26,
+        0x03, 0x02,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+        0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+        0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+        0x00,
+        0x13, 0x01,
+        0x00
+    };
+    const unsigned char* sh[3];
+    int shSz[3];
+
+    sh[0] = sh_no_ext;
+    shSz[0] = (int)sizeof(sh_no_ext);
+    sh[1] = sh_empty_ext;
+    shSz[1] = (int)sizeof(sh_empty_ext);
+    sh[2] = sh_tls11;
+    shSz[2] = (int)sizeof(sh_tls11);
+
+    for (i = 0; i < 3 && EXPECT_SUCCESS(); i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&h, 0, sizeof(h));
+        /* The client also allows TLS 1.2 so a downgrade would be possible. */
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfSSLv23_client_method, wolfTLSv1_3_server_method), 0);
+        /* Pin the suite so the crafted ServerHello matches the HRR's. */
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, "TLS13-AES128-GCM-SHA256"),
+            WOLFSSL_SUCCESS);
+        /* No key share in the first ClientHello forces a HelloRetryRequest. */
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        /* The client reads the HelloRetryRequest and sends ClientHello 2. */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        if (ssl_c != NULL)
+            ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
+
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)sh[i], shSz[i]), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.code, illegal_parameter);
+        ExpectIntEQ(h.last_tx.level, alert_fatal);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_RSA)
+/* One post-handshake authentication round: request, answer, verify. The
+ * client answers through the write duplicate when there is one. */
+static int test_tls13_pha_round(WOLFSSL* ssl_s, WOLFSSL* ssl_c, WOLFSSL* ssl_w)
+{
+    EXPECT_DECLS;
+    char buf[16];
+    const char msg[] = "pha";
+
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_write(ssl_w != NULL ? ssl_w : ssl_c, msg,
+        (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), (int)sizeof(msg));
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->options.havePeerCert, 1);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* RFC 8446 4.3.2: certificate_request_context is unique within the
+ * connection. A client must reject a post-handshake CertificateRequest that
+ * reuses a context it already answered, also when a write duplicate sends the
+ * responses. A wolfSSL server must never reuse a context itself. The client
+ * remembers the last WOLFSSL_MAX_PHA_CTX_HISTORY contexts. */
+int test_tls13_pha_reused_context(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL, *ssl_w = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    char buf[16];
+    int dup;
+    int round;
+    int rounds;
+    int seen;
+
+    /* Go past the history when one byte contexts can, so the oldest entries
+     * are dropped. */
+#if WOLFSSL_MAX_PHA_CTX_HISTORY <= 253
+    rounds = WOLFSSL_MAX_PHA_CTX_HISTORY + 2;
+#else
+    rounds = 2;
+#endif
+    seen = (rounds > WOLFSSL_MAX_PHA_CTX_HISTORY) ?
+        WOLFSSL_MAX_PHA_CTX_HISTORY : rounds;
+
+    for (dup = 0; dup < 2 && EXPECT_SUCCESS(); dup++) {
+    #ifndef HAVE_WRITE_DUP
+        if (dup)
+            break;
+    #endif
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&h, 0, sizeof(h));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0),
+            WOLFSSL_SUCCESS);
+        /* On the context: a write duplicate takes its certificate there. */
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+        ExpectIntEQ(wolfSSL_no_ticket_TLSv13(ssl_s), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    #ifdef HAVE_WRITE_DUP
+        if (dup)
+            ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    #endif
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+            WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+
+        /* Complete rounds: the server picks a new context each time. */
+        for (round = 0; round < rounds && EXPECT_SUCCESS(); round++) {
+            ExpectIntEQ(test_tls13_pha_round(ssl_s, ssl_c, ssl_w),
+                TEST_SUCCESS);
+        }
+        /* The read side keeps the contexts it answered, up to its limit. */
+        if (ssl_c != NULL) {
+            ExpectNull(ssl_c->certReqCtx);
+            ExpectIntEQ(ssl_c->certReqCtxSeenCnt, seen);
+        }
+
+        if (rounds > WOLFSSL_MAX_PHA_CTX_HISTORY) {
+            /* Context 0 has left the history, so it is accepted again. */
+            if (ssl_s != NULL)
+                ssl_s->certReqCtxSentCnt = 0;
+            ExpectIntEQ(test_tls13_pha_round(ssl_s, ssl_c, ssl_w),
+                TEST_SUCCESS);
+            if (ssl_c != NULL)
+                ExpectIntEQ(ssl_c->certReqCtxSeenCnt, seen);
+        }
+
+        /* A misbehaving server repeats a context it sent before. */
+        if (ssl_s != NULL)
+            ssl_s->certReqCtxSentCnt = (word16)(rounds - 1);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
+        if (ssl_w == NULL) {
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+            ExpectIntEQ(h.last_tx.code, illegal_parameter);
+            ExpectIntEQ(h.last_tx.level, alert_fatal);
+        }
+
+        /* The server issues at most 256 one byte contexts. */
+        if (ssl_s != NULL)
+            ssl_s->certReqCtxSentCnt = 256;
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+
+        /* Both counts start over for the next connection. */
+        if (ssl_w == NULL) {
+            ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+            if (ssl_c != NULL) {
+                ExpectNull(ssl_c->certReqCtxSeen);
+                ExpectIntEQ(ssl_c->certReqCtxSeenCnt, 0);
+            }
+            if (ssl_s != NULL)
+                ExpectIntEQ(ssl_s->certReqCtxSentCnt, 0);
+        }
+
+        wolfSSL_free(ssl_w);     ssl_w = NULL;
+        wolfSSL_free(ssl_c);     ssl_c = NULL;
+        wolfSSL_free(ssl_s);     ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 8446 4.6.1: a client resumes only for the host name its session was
+ * established with, since no certificate is checked on resumption. A server
+ * that would accept the ticket for any name must not get the chance. */
+int test_tls13_resume_sni_mismatch(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SESSION_TICKET) && defined(HAVE_SNI) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    char buf[16];
+    size_t i;
+    int conn;
+#ifdef HAVE_EXT_CACHE
+    WOLFSSL_SESSION* copy = NULL;
+    unsigned char* der = NULL;
+    const unsigned char* p = NULL;
+    int derSz = 0;
+#endif
+    /* reload: the session goes through i2d and d2i in between.
+     * tls12: a TLS 1.2 only client, whose ClientHello carries the session
+     * id or ticket. */
+    struct {
+        const char* first;
+        const char* second;
+        int resumed;
+        int reload;
+        int tls12;
+    } params[] = {
+        { "www.wolfssl.com", "www.wolfssl.com", 1, 0, 0 },
+        { "www.wolfssl.com", "attacker.example", 0, 0, 0 },
+        { "www.wolfssl.com", NULL, 0, 0, 0 },
+        { NULL, "www.wolfssl.com", 0, 0, 0 },
+        { NULL, NULL, 1, 0, 0 },
+        { "www.wolfssl.com", "www.wolfssl.com", 1, 1, 0 },
+        { "www.wolfssl.com", "attacker.example", 0, 1, 0 },
+        { "www.wolfssl.com", "www.wolfssl.com", 1, 0, 1 },
+        { "www.wolfssl.com", "attacker.example", 0, 0, 1 },
+    };
+
+    for (i = 0; i < XELEM_CNT(params) && EXPECT_SUCCESS(); i++) {
+    #ifndef HAVE_EXT_CACHE
+        if (params[i].reload)
+            continue;
+    #endif
+    #ifdef WOLFSSL_NO_TLS12
+        if (params[i].tls12)
+            continue;
+    #endif
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+
+        for (conn = 0; conn < 2 && EXPECT_SUCCESS(); conn++) {
+            const char* name = (conn == 0) ? params[i].first :
+                                             params[i].second;
+
+            test_memio_clear_buffer(&test_ctx, 0);
+            test_memio_clear_buffer(&test_ctx, 1);
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, wolfSSLv23_client_method, wolfSSLv23_server_method),
+                0);
+        #ifndef WOLFSSL_NO_TLS12
+            if (params[i].tls12) {
+                ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_2),
+                    WOLFSSL_SUCCESS);
+            }
+        #endif
+            /* The server registers no name, so it binds nothing to tickets. */
+            if (name != NULL) {
+                ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, name,
+                    (word16)XSTRLEN(name)), WOLFSSL_SUCCESS);
+            }
+            if (conn == 1) {
+                ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+                /* The client decides alone: a wolfSSL server would decline a
+                 * ticket for another name too, which this must not rely on. */
+                ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+                ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                    WOLFSSL_ERROR_WANT_READ);
+                if (ssl_c != NULL) {
+                    ExpectIntEQ(ssl_c->options.resuming, params[i].resumed);
+                }
+            }
+
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            if (conn == 0) {
+                /* Drain the NewSessionTicket so it lands in the session. */
+                ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+                ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                    WOLFSSL_ERROR_WANT_READ);
+                ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+            #ifdef HAVE_EXT_CACHE
+                /* The name binding survives serialization. */
+                if (params[i].reload) {
+                    ExpectIntGT((derSz = wolfSSL_i2d_SSL_SESSION(sess, &der)),
+                        0);
+                    p = der;
+                    ExpectNotNull(copy = wolfSSL_d2i_SSL_SESSION(NULL, &p,
+                        derSz));
+                    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
+                    der = NULL;
+                    wolfSSL_SESSION_free(sess);
+                    sess = copy;
+                    copy = NULL;
+                }
+            #endif
+            }
+            else {
+                ExpectIntEQ(wolfSSL_session_reused(ssl_c), params[i].resumed);
+                /* A declined resumption is a full, certificate based one. */
+                if (ssl_c != NULL) {
+                    ExpectIntEQ(ssl_c->options.havePeerCert,
+                        !params[i].resumed);
+                }
+            }
+
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+        }
+
+        wolfSSL_SESSION_free(sess);
+        sess = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The session is bound to the name the ClientHello sent. A context SNI changed
+ * before the NewSessionTicket is read must not rebind the ticket to it. */
+int test_tls13_resume_sni_ctx_changed(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SESSION_TICKET) && defined(HAVE_SNI) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* first = "www.wolfssl.com";
+    const char* second = "attacker.example";
+    char buf[16];
+    int i;
+
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        /* i == 1: the second connection asks for the original name again. */
+        const char* resumeName = (i == 0) ? second : first;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_c, WOLFSSL_SNI_HOST_NAME, first,
+            (word16)XSTRLEN(first)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        /* The name changes before the NewSessionTicket is read. */
+        ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_c, WOLFSSL_SNI_HOST_NAME, second,
+            (word16)XSTRLEN(second)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+
+        test_memio_clear_buffer(&test_ctx, 0);
+        test_memio_clear_buffer(&test_ctx, 1);
+        ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_c, WOLFSSL_SNI_HOST_NAME,
+            resumeName, (word16)XSTRLEN(resumeName)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        if (ssl_c != NULL)
+            ExpectIntEQ(ssl_c->options.resuming, i);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), i);
+
+        wolfSSL_SESSION_free(sess);
+        sess = NULL;
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
 #endif
     return EXPECT_RESULT();
 }

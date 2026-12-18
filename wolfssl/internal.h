@@ -4445,6 +4445,8 @@ WOLFSSL_LOCAL int TLSX_KeyShare_Use(const WOLFSSL* ssl, word16 group,
 WOLFSSL_LOCAL int TLSX_KeyShare_Empty(WOLFSSL* ssl);
 WOLFSSL_LOCAL int TLSX_KeyShare_SetSupported(const WOLFSSL* ssl,
         TLSX** extensions);
+WOLFSSL_LOCAL int wolfssl_local_TLSX_KeyShare_HaveMutualGroup(
+        const WOLFSSL* ssl);
 WOLFSSL_LOCAL int TLSX_KeyShare_GenKey(WOLFSSL *ssl, KeyShareEntry *kse);
 WOLFSSL_LOCAL int TLSX_KeyShare_Choose(const WOLFSSL *ssl, TLSX* extensions,
         byte cipherSuite0, byte cipherSuite, KeyShareEntry** kse,
@@ -6355,6 +6357,10 @@ struct Options {
 #ifdef WOLFSSL_TLS13
     byte            oldMinor;          /* client preferred version < TLS 1.3 */
 #endif
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+    byte            certReqCsr;        /* CertificateRequest asked to staple */
+#endif
 };
 
 typedef struct Arrays {
@@ -6980,9 +6986,20 @@ typedef struct CertReqCtx CertReqCtx;
 
 struct CertReqCtx {
     CertReqCtx* next;
+    byte        csr;    /* request carried status_request (client) */
     byte        len;
     byte        ctx;
 };
+
+/* Received post-handshake contexts a client keeps to reject reuse. */
+#ifndef WOLFSSL_MAX_PHA_CTX_HISTORY
+    #define WOLFSSL_MAX_PHA_CTX_HISTORY 32
+#endif
+#if WOLFSSL_MAX_PHA_CTX_HISTORY < 1
+    #error "WOLFSSL_MAX_PHA_CTX_HISTORY must be at least 1"
+#endif
+
+WOLFSSL_LOCAL void wolfssl_local_FreeCertReqCtx(WOLFSSL* ssl);
 #endif
 
 #ifdef WOLFSSL_EARLY_DATA
@@ -7869,6 +7886,14 @@ struct WOLFSSL {
     byte* hsHmacOut;
     byte  hsHmacStep;
 #endif
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+    CertReqCtx* certReqCtxSeen;     /* client: contexts already received */
+    word32      certReqCtxSeenCnt;
+    word16      certReqCtxSentCnt;  /* server: contexts already issued */
+#endif
+#if defined(HAVE_SNI) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    byte clientSniHash[TICKET_BINDING_HASH_SZ]; /* SNI the ClientHello sent */
+#endif
 };
 
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
@@ -8104,6 +8129,10 @@ WOLFSSL_LOCAL int TicketAlpnHash(WOLFSSL* ssl, byte* dst);
 WOLFSSL_LOCAL int VerifyTicketBinding(WOLFSSL* ssl);
 #endif
 #endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
+#if defined(HAVE_SNI) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+WOLFSSL_LOCAL int wolfssl_local_ClientSniCapture(WOLFSSL* ssl);
+WOLFSSL_LOCAL int wolfssl_local_ClientSniMatchesSession(const WOLFSSL* ssl);
+#endif
 WOLFSSL_LOCAL int SendData(WOLFSSL* ssl, const void* data, size_t sz);
 #ifdef WOLFSSL_THREADED_CRYPT
 WOLFSSL_LOCAL int SendAsyncData(WOLFSSL* ssl);

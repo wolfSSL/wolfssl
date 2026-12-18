@@ -3003,16 +3003,16 @@ int wolfSSL_i2d_SSL_SESSION(WOLFSSL_SESSION* sess, unsigned char** p)
     /* ticket len | ticket */
     size += OPAQUE16_LEN + sess->ticketLen;
 #endif /* HAVE_SESSION_TICKET */
-#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+#ifndef NO_TLS
 #ifdef HAVE_SNI
     /* sniHash */
     size += TICKET_BINDING_HASH_SZ;
 #endif /* HAVE_SNI */
-#ifdef HAVE_ALPN
-    /* alpnHash */
+#endif /* !NO_TLS */
+#if defined(HAVE_ALPN) && !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+    /* alpnHash, only set by a server */
     size += TICKET_BINDING_HASH_SZ;
-#endif /* HAVE_ALPN */
-#endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
+#endif
 #ifndef NO_WOLFSSL_SERVER
     /* peerAuthOk and isPSK */
     size += OPAQUE8_LEN;
@@ -3106,16 +3106,16 @@ int wolfSSL_i2d_SSL_SESSION(WOLFSSL_SESSION* sess, unsigned char** p)
         XMEMCPY(data + idx, sess->ticket, sess->ticketLen);
         idx += sess->ticketLen;
 #endif /* HAVE_SESSION_TICKET */
-#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+#ifndef NO_TLS
 #ifdef HAVE_SNI
         XMEMCPY(data + idx, sess->sniHash, TICKET_BINDING_HASH_SZ);
         idx += TICKET_BINDING_HASH_SZ;
 #endif /* HAVE_SNI */
-#ifdef HAVE_ALPN
+#endif /* !NO_TLS */
+#if defined(HAVE_ALPN) && !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
         XMEMCPY(data + idx, sess->alpnHash, TICKET_BINDING_HASH_SZ);
         idx += TICKET_BINDING_HASH_SZ;
-#endif /* HAVE_ALPN */
-#endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
+#endif
 #ifndef NO_WOLFSSL_SERVER
         data[idx++] = (byte)(sess->peerAuthOk | (sess->isPSK << 1));
 #endif
@@ -3415,7 +3415,7 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
     }
     XMEMCPY(s->ticket, data + idx, s->ticketLen); idx += s->ticketLen;
 #endif /* HAVE_SESSION_TICKET */
-#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+#ifndef NO_TLS
 #ifdef HAVE_SNI
     /* sniHash - SNI binding for stateful resumption (RFC 6066 section 3) */
     if (i - idx < TICKET_BINDING_HASH_SZ) {
@@ -3425,7 +3425,8 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
     XMEMCPY(s->sniHash, data + idx, TICKET_BINDING_HASH_SZ);
     idx += TICKET_BINDING_HASH_SZ;
 #endif /* HAVE_SNI */
-#ifdef HAVE_ALPN
+#endif /* !NO_TLS */
+#if defined(HAVE_ALPN) && !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
     /* alpnHash - ALPN binding for stateful resumption */
     if (i - idx < TICKET_BINDING_HASH_SZ) {
         ret = BUFFER_ERROR;
@@ -3433,8 +3434,7 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
     }
     XMEMCPY(s->alpnHash, data + idx, TICKET_BINDING_HASH_SZ);
     idx += TICKET_BINDING_HASH_SZ;
-#endif /* HAVE_ALPN */
-#endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
+#endif
 #ifndef NO_WOLFSSL_SERVER
     if (i - idx < OPAQUE8_LEN) {
         ret = BUFFER_ERROR;
@@ -4073,15 +4073,22 @@ void SetupSession(WOLFSSL* ssl)
         session->sessionCtxSz = ssl->sessionCtxSz;
     }
 #endif
-#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+#ifndef NO_TLS
     /* Bind the current SNI/ALPN to the session to verify on later resumption */
 #ifdef HAVE_SNI
-    (void)TicketSniHash(ssl, session->sniHash);
+#ifndef NO_WOLFSSL_CLIENT
+    if (ssl->options.side == WOLFSSL_CLIENT_END)
+        XMEMCPY(session->sniHash, ssl->clientSniHash, TICKET_BINDING_HASH_SZ);
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    if (ssl->options.side == WOLFSSL_SERVER_END)
+        (void)TicketSniHash(ssl, session->sniHash);
+#endif
 #endif /* HAVE_SNI */
-#ifdef HAVE_ALPN
+#if defined(HAVE_ALPN) && !defined(NO_WOLFSSL_SERVER)
     (void)TicketAlpnHash(ssl, session->alpnHash);
-#endif /* HAVE_ALPN */
-#endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
+#endif /* HAVE_ALPN && !NO_WOLFSSL_SERVER */
+#endif /* !NO_TLS */
     session->timeout = ssl->timeout;
 #ifndef NO_ASN_TIME
     session->bornOn  = LowResTimer();
