@@ -244,7 +244,7 @@ int wc_Chacha_SetKey_ex(ChaCha* ctx, const byte* key, word32 keySz,
     k = key;
 #endif /* XSTREAM_ALIGN */
 
-#ifdef CHACHA_AEAD_TEST
+#if defined(CHACHA_AEAD_TEST) && defined(SHOW_SECRETS)
     word32 i;
     printf("ChaCha key used :\n");
     for (i = 0; i < keySz; i++) {
@@ -253,6 +253,8 @@ int wc_Chacha_SetKey_ex(ChaCha* ctx, const byte* key, word32 keySz,
            printf("\n");
     }
     printf("\n\n");
+#elif defined(CHACHA_AEAD_TEST)
+    printf("ChaCha key size : %u\n\n", keySz);
 #endif
 
     ctx->X[4] = U8TO32_LITTLE(k +  0);

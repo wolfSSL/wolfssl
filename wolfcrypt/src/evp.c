@@ -590,9 +590,11 @@ int  wolfSSL_EVP_DecryptFinal_ex(WOLFSSL_EVP_CIPHER_CTX *ctx,
     }
 }
 
-#ifdef DEBUG_WOLFSSL_EVP
+#if defined(DEBUG_WOLFSSL_EVP) && defined(SHOW_SECRETS)
 #define PRINT_BUF(b, sz) { int _i; for(_i=0; _i<(sz); _i++) { \
   printf("%02x(%c),", (b)[_i], (b)[_i]); if ((_i+1)%8==0)printf("\n");}}
+#elif defined(DEBUG_WOLFSSL_EVP)
+#define PRINT_BUF(b, sz) printf("buffer size %d\n", (int)(sz))
 #else
 #define PRINT_BUF(b, sz) WC_DO_NOTHING
 #endif
