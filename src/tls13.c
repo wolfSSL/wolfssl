@@ -219,9 +219,9 @@ static int Tls13KdfAsyncInit(WOLFSSL* ssl)
     }
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-    /* Never poll-routed: a zeroed cryptocbDevId would look poll-stamped to
-     * wolfSSL_AsyncPop() and stop the resume state advancing. */
-    ssl->kdfAsyncDev.cryptocbDevId = INVALID_DEVID;
+    /* Never poll-routed: the KDF is re-invoked, so wolfSSL_AsyncPop() must
+     * let the resume state advance. */
+    wolfAsync_DevCryptoCbUnroute(&ssl->kdfAsyncDev);
 #endif
     return wolfSSL_AsyncInit(ssl, &ssl->kdfAsyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
 }
@@ -3094,6 +3094,9 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
                                   ssl->encrypt.nonce, nonceSz,
                                   output + dataSz, macSz,
                                   aad, aadSz);
+                    #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                        ret = wolfSSL_AsyncRecordCbCheck(ret);
+                    #endif
                     }
                     if (ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN))
                 #endif
@@ -3136,6 +3139,9 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
                                   ssl->encrypt.nonce, nonceSz,
                                   output + dataSz, macSz,
                                   aad, aadSz);
+                    #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                        ret = wolfSSL_AsyncRecordCbCheck(ret);
+                    #endif
                     }
                     if (ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN))
                 #endif
@@ -3491,6 +3497,9 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
                                   ssl->decrypt.nonce, nonceSz,
                                   (byte *)(input + dataSz), macSz,
                                   aad, aadSz);
+                    #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                        ret = wolfSSL_AsyncRecordCbCheck(ret);
+                    #endif
                     }
                     if (ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN))
                 #endif
@@ -3530,6 +3539,9 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
                                   ssl->decrypt.nonce, nonceSz,
                                   (byte *)(input + dataSz), macSz,
                                   aad, aadSz);
+                    #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                        ret = wolfSSL_AsyncRecordCbCheck(ret);
+                    #endif
                     }
                     if (ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN))
                 #endif

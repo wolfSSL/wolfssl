@@ -8721,6 +8721,9 @@ WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
             byte* state);
         WOLFSSL_LOCAL int wolfSSL_AsyncCipherWaitCheck(
             const WC_ASYNC_DEV* asyncDev, int ret);
+        #ifdef HAVE_PK_CALLBACKS
+        WOLFSSL_LOCAL int wolfSSL_AsyncRecordCbCheck(int ret);
+        #endif
     #endif
 #endif
 

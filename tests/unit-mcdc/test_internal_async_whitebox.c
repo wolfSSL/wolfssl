@@ -1,5 +1,7 @@
 /* test_internal_async_whitebox.c -- MC/DC white-box driver for
- * wolfssl_local_AsyncSlotBusy and wolfSSL_AsyncPush in src/internal.c
+ * wolfssl_local_AsyncSlotBusy, wolfSSL_AsyncPush and the record cipher poll
+ * checks (wolfSSL_AsyncCipherPollCheck, wolfSSL_AsyncCipherWaitCheck,
+ * wolfSSL_AsyncRecordCbCheck) in src/internal.c
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -21,8 +23,11 @@
  */
 
 /* From the API, no event is pending while the cipher has no object of that
- * type, and wolfSSL_AsyncPush() never meets an occupied slot. The rows here
- * reach both. */
+ * type, and wolfSSL_AsyncPush() never meets an occupied slot. Nor does a
+ * record cipher pend unrouted to poll completion: the AES and 3DES crypto
+ * callback dispatchers route every op they pend, and a pending record
+ * processing callback is failed before it is queued. The rows here reach
+ * all of these. */
 
 #include <wolfssl/options.h>
 
@@ -140,10 +145,86 @@ static void wb_push_rows(void)
     wolfEventQueue_Free(queue);
 }
 
+#ifdef WOLFSSL_ASYNC_CIPHER_POLL
+/* A pended record cipher waits for the poll only when routed to it;
+ * otherwise it fails closed and leaves nothing queued. */
+static void wb_cipher_poll_rows(void)
+{
+    WOLF_EVENT_QUEUE* queue = &g_ctx.event_queue;
+    byte state;
+
+    if (wolfEventQueue_Init(queue) != 0) {
+        wb_check(0, "event queue init");
+        return;
+    }
+    g_ssl.ctx = &g_ctx;
+
+    /* Queued op (wolfSSL_AsyncCipherPollCheck). */
+    g_ssl.asyncDev = NULL;
+    state = CIPHER_STATE_END;
+    wb_check((wolfSSL_AsyncInit(&g_ssl, &g_queued, 0) == 0) &&
+             (wolfSSL_AsyncPush(&g_ssl, &g_queued) ==
+                 WC_NO_ERR_TRACE(WC_PENDING_E)),
+             "queue a pended op");
+    wolfAsync_DevCryptoCbRoute(&g_queued, 0);
+    wb_check((wolfSSL_AsyncCipherPollCheck(&g_ssl, &state) ==
+                 WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+             (state == CIPHER_STATE_END) && (g_ssl.asyncDev == &g_queued) &&
+             (wolfEventQueue_Count(queue) == 1),
+             "queued op routed to device 0 waits for the poll");
+    wolfAsync_DevCryptoCbUnroute(&g_queued);
+    wb_check((wolfSSL_AsyncCipherPollCheck(&g_ssl, &state) ==
+                 WC_NO_ERR_TRACE(ASYNC_OP_E)) &&
+             (state == CIPHER_STATE_BEGIN) && (g_ssl.asyncDev == NULL) &&
+             (wolfEventQueue_Count(queue) == 0),
+             "unrouted queued op fails and leaves the queue");
+    state = CIPHER_STATE_END;
+    wb_check((wolfSSL_AsyncCipherPollCheck(&g_ssl, &state) ==
+                 WC_NO_ERR_TRACE(ASYNC_OP_E)) &&
+             (state == CIPHER_STATE_BEGIN),
+             "pend with no device in the slot fails");
+
+    /* Blocking op (wolfSSL_AsyncCipherWaitCheck). */
+    XMEMSET(&g_other, 0, sizeof(g_other));
+    wb_check(wolfSSL_AsyncCipherWaitCheck(&g_other,
+                 WC_NO_ERR_TRACE(WC_PENDING_E)) ==
+                 WC_NO_ERR_TRACE(ASYNC_OP_E),
+             "zero-filled device is unrouted, not device 0");
+    wb_check(wolfSSL_AsyncCipherWaitCheck(&g_other, 0) == 0,
+             "completed blocking op passes through");
+    wb_check(wolfSSL_AsyncCipherWaitCheck(NULL,
+                 WC_NO_ERR_TRACE(WC_PENDING_E)) ==
+                 WC_NO_ERR_TRACE(ASYNC_OP_E),
+             "blocking op with no device fails");
+    wolfAsync_DevCryptoCbRoute(&g_other, -0x5150);
+    wb_check(wolfSSL_AsyncCipherWaitCheck(&g_other,
+                 WC_NO_ERR_TRACE(WC_PENDING_E)) ==
+                 WC_NO_ERR_TRACE(WC_PENDING_E),
+             "blocking op routed to a negative device ID waits");
+    wolfAsync_DevCryptoCbUnroute(&g_other);
+
+#ifdef HAVE_PK_CALLBACKS
+    /* Record processing callback (wolfSSL_AsyncRecordCbCheck). */
+    wb_check(wolfSSL_AsyncRecordCbCheck(WC_NO_ERR_TRACE(WC_PENDING_E)) ==
+                 WC_NO_ERR_TRACE(ASYNC_OP_E),
+             "pending record processing callback fails");
+    wb_check(wolfSSL_AsyncRecordCbCheck(0) == 0,
+             "completed record processing callback passes through");
+#endif
+
+    g_ssl.asyncDev = NULL;
+    g_ssl.ctx = NULL;
+    wolfEventQueue_Free(queue);
+}
+#endif /* WOLFSSL_ASYNC_CIPHER_POLL */
+
 int main(void)
 {
     wb_slot_busy_rows();
     wb_push_rows();
+#ifdef WOLFSSL_ASYNC_CIPHER_POLL
+    wb_cipher_poll_rows();
+#endif
 
     printf("internal async white-box: %d rows%s\n", g_rows,
            (g_failed != 0) ? ", with failures" : "");

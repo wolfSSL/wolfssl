@@ -203,21 +203,26 @@ jobs:
       - uses: actions/checkout@v5
         name: Checkout wolfSSL
 
+      # PK callbacks: a pending record processing callback must fail closed.
       - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL
         run: |
           ./autogen.sh
           ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
-            --enable-des3 --enable-aesccm --enable-aesctr \
+            --enable-des3 --enable-aesccm --enable-aesctr --enable-pkcallbacks \
             CPPFLAGS=-DWOLF_CRYPTO_CB_ASYNC_POLL
           make
 
       - name: Run async unit tests
-        run: ./tests/unit.test --group async
+        run: |
+          set -o pipefail
+          ./tests/unit.test --group async 2>&1 | tee async.log
+          grep -E 'test_wc_CryptoCb_AsyncPollTlsRecordCbPendFails +: passed' \
+            async.log
 
       # WOLF_CRYPTO_CB_FIND lets a finder hand cipher work for an object with
-      # no device (never routed to poll completion) to a pending device; the
-      # record layer must fail closed. Check that the FIND test ran rather
-      # than skipped.
+      # no device to a device that pends it; the dispatch must route the op
+      # to that device so the poll completes it. Check that the FIND test ran
+      # rather than skipped.
       - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL and WOLF_CRYPTO_CB_FIND
         run: |
           make distclean
@@ -230,5 +235,5 @@ jobs:
         run: |
           set -o pipefail
           ./tests/unit.test --group async 2>&1 | tee async-find.log
-          grep -E 'test_wc_CryptoCb_AsyncPollTlsFindUnroutedFails +: passed' \
+          grep -E 'test_wc_CryptoCb_AsyncPollTlsFindRoutes +: passed' \
             async-find.log

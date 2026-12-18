@@ -25966,6 +25966,9 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
                          out + sz - ssl->specs.aead_mac_size,
                          ssl->specs.aead_mac_size,
                          ssl->encrypt.additional, (word32)(additionalSz));
+            #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                ret = wolfSSL_AsyncRecordCbCheck(ret);
+            #endif
             }
 
             if (ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN))
@@ -26466,6 +26469,9 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
                         (byte *)(input + sz - ssl->specs.aead_mac_size),
                         ssl->specs.aead_mac_size,
                         ssl->decrypt.additional, (word32)(additionalSz));
+            #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                ret = wolfSSL_AsyncRecordCbCheck(ret);
+            #endif
             }
 
             if (ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN))
@@ -50881,7 +50887,7 @@ int wolfSSL_AsyncPop(WOLFSSL* ssl, byte* state)
         #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
             /* Poll-completed ops stay queued until the poll fills the
              * output buffer. */
-                 && asyncDev->cryptocbDevId == INVALID_DEVID
+                 && !wolfAsync_DevCryptoCbRouted(asyncDev)
         #endif
         ) {
             /* Allow the underlying crypto API to be called again to trigger the
@@ -50986,18 +50992,17 @@ int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
  *
  * The record layer resumes a pended record cipher at CIPHER_STATE_END and
  * uses the output buffer as filled, and a blocking caller waits in
- * wc_AsyncWait(), so only wc_CryptoCb_Poll() can finish the op. That happens
- * only when the object's async device was routed to poll completion
- * (cryptocbDevId set in wolfAsync_DevCtxInit). An op that pends on an
- * unrouted device (for example a device found by WOLF_CRYPTO_CB_FIND for an
- * object initialized with INVALID_DEVID, or a PK record processing callback)
- * is never completed: wolfSSL_AsyncPop() would drop its event and the record
- * would be used without the cipher, or its tag check, ever running, and
- * wc_AsyncWait() would never return. Such ops must fail closed instead.
+ * wc_AsyncWait(), so only wc_CryptoCb_Poll() can finish the op. The AES and
+ * 3DES crypto callback dispatchers route every op a device pends to that
+ * device (wc_CryptoCb_AsyncRoute()). An op that pends any other way is not
+ * routed and is never completed: wolfSSL_AsyncPop() would drop its event and
+ * the record would be used without the cipher, or its tag check, ever
+ * running, and wc_AsyncWait() would never return. Such ops must fail closed
+ * instead.
  */
 static int AsyncCipherPollRouted(const WC_ASYNC_DEV* asyncDev)
 {
-    return (asyncDev != NULL) && (asyncDev->cryptocbDevId != INVALID_DEVID);
+    return (asyncDev != NULL) && wolfAsync_DevCryptoCbRouted(asyncDev);
 }
 
 /* Check a record cipher op that just pended and was queued with
@@ -51048,6 +51053,30 @@ int wolfSSL_AsyncCipherWaitCheck(const WC_ASYNC_DEV* asyncDev, int ret)
     }
     return ret;
 }
+
+#ifdef HAVE_PK_CALLBACKS
+/* Check the result of a PerformTlsRecordProcessingCb call.
+ *
+ * The record processing callback has no completion path here: it is not a
+ * crypto callback device, so the poll never re-enters it, and the record
+ * layer does not call it again. Its pending op must not be queued on the
+ * cipher's async device either: the poll would re-enter whatever crypto
+ * callback device that object is routed to, which was never given the job,
+ * and the record would be used as if processed.
+ *
+ * ret  The result of the record processing callback.
+ * Returns ret unless it is WC_PENDING_E, in which case returns ASYNC_OP_E.
+ */
+int wolfSSL_AsyncRecordCbCheck(int ret)
+{
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        WOLFSSL_MSG("Record processing callback pended with no completion");
+        ret = ASYNC_OP_E;
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+    return ret;
+}
+#endif /* HAVE_PK_CALLBACKS */
 #endif /* WOLFSSL_ASYNC_CIPHER_POLL */
 
 #endif /* WOLFSSL_ASYNC_CRYPT */

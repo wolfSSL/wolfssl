@@ -2708,6 +2708,40 @@ int wc_CryptoCb_Chacha20Poly1305Decrypt(int devId, const byte* inKey,
 }
 #endif /* HAVE_CHACHA && HAVE_POLY1305 */
 
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_CRYPTOCB_ROUTE) && \
+    (!defined(NO_AES) || !defined(NO_DES3))
+/* Route a bulk cipher op that the callback pended to poll completion.
+ *
+ * The TLS record layer resumes a pended record cipher at CIPHER_STATE_END and
+ * uses the output buffer as filled: it never calls the cipher again. So the
+ * only way to finish the job is for the poll (wc_CryptoCb_Poll() during
+ * wolfSSL_AsyncPoll() or wc_AsyncWait()) to re-enter the device that took it.
+ * Handshake public key ops keep the re-invoke model instead, so only the
+ * AES and 3DES dispatchers route.
+ *
+ * Route here, at the dispatch, rather than from the object's devId at init:
+ * the device that took the op is the one to poll, whether it was the
+ * object's own, one a WOLF_CRYPTO_CB_FIND finder picked for an object with
+ * no device (INVALID_DEVID), or a callback reached for an object whose async
+ * context was never initialized (WC_ASYNC_NO_AES, WC_ASYNC_NO_3DES). Leaving
+ * such an op unrouted would have the record layer drop a job the device
+ * still holds, with pointers into its buffers. Any ID but INVALID_DEVID,
+ * zero and negative ones included, is a device. */
+static void wc_CryptoCb_AsyncRoute(WC_ASYNC_DEV* asyncDev, int devId, int ret)
+{
+    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
+        return;
+    if (asyncDev == NULL)
+        return;
+    wolfAsync_DevCryptoCbRoute(asyncDev, devId);
+}
+#define CRYPTOCB_ASYNC_ROUTE(obj, dev, ret)                                 \
+    wc_CryptoCb_AsyncRoute(((obj) != NULL) ? &(obj)->asyncDev : NULL,      \
+                           (dev)->devId, (ret))
+#else
+#define CRYPTOCB_ASYNC_ROUTE(obj, dev, ret) WC_DO_NOTHING
+#endif
+
 #ifndef NO_AES
 #ifdef HAVE_AESGCM
 
@@ -2747,6 +2781,7 @@ int wc_CryptoCb_AesGcmEncrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesgcm_enc.authInSz  = authInSz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -2788,6 +2823,7 @@ int wc_CryptoCb_AesGcmDecrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesgcm_dec.authInSz  = authInSz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -2831,6 +2867,7 @@ int wc_CryptoCb_AesCcmEncrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesccm_enc.authInSz  = authInSz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -2872,6 +2909,7 @@ int wc_CryptoCb_AesCcmDecrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesccm_dec.authInSz  = authInSz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -2906,6 +2944,7 @@ int wc_CryptoCb_AesCbcEncrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aescbc.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -2938,6 +2977,7 @@ int wc_CryptoCb_AesCbcDecrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aescbc.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -2971,6 +3011,7 @@ int wc_CryptoCb_AesCtrEncrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesctr.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3004,6 +3045,7 @@ int wc_CryptoCb_AesCfbEncrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aescfb.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3036,6 +3078,7 @@ int wc_CryptoCb_AesCfbDecrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aescfb.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3069,6 +3112,7 @@ int wc_CryptoCb_AesOfbEncrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesofb.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3101,6 +3145,7 @@ int wc_CryptoCb_AesOfbDecrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesofb.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3135,6 +3180,7 @@ int wc_CryptoCb_AesEcbEncrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesecb.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3167,6 +3213,7 @@ int wc_CryptoCb_AesEcbDecrypt(Aes* aes, byte* out,
         cryptoInfo.cipher.aesecb.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3204,6 +3251,7 @@ int wc_CryptoCb_AesXts(XtsAes* xaes, Aes* aes, int enc, int op, byte* out,
         cryptoInfo.cipher.aesxts.op = op;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3244,6 +3292,7 @@ int wc_CryptoCb_AesKeyWrap(Aes* aes, const byte* in, word32 inSz, byte* out,
         cryptoInfo.cipher.aeskeywrap.pad = pad;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
         if (ret == 0) {
             /* device reports the wrapped length */
             if (cryptoInfo.cipher.aeskeywrap.outResSz > outSz) {
@@ -3286,6 +3335,7 @@ int wc_CryptoCb_AesKeyUnWrap(Aes* aes, const byte* in, word32 inSz, byte* out,
         cryptoInfo.cipher.aeskeywrap.pad = pad;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(aes, dev, ret);
         if (ret == 0) {
             /* device reports the recovered length */
             if (cryptoInfo.cipher.aeskeywrap.outResSz > outSz) {
@@ -3358,6 +3408,7 @@ int wc_CryptoCb_Des3Encrypt(Des3* des3, byte* out,
         cryptoInfo.cipher.des3.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(des3, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
@@ -3390,6 +3441,7 @@ int wc_CryptoCb_Des3Decrypt(Des3* des3, byte* out,
         cryptoInfo.cipher.des3.sz = sz;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+        CRYPTOCB_ASYNC_ROUTE(des3, dev, ret);
     }
 
     return wc_CryptoCb_TranslateErrorCode(ret);
