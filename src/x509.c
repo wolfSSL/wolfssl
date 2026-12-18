@@ -16925,13 +16925,19 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
             X509NameEntryType(nid, type, bytes, len), bytes, len, loc);
     }
 
-    /* Add an entry decoded from a certificate, keeping its string type. */
+    /* Add an entry decoded from a certificate, keeping its string type.
+     * Returns 0, MEMORY_E when an entry the name has room for is not added,
+     * or ASN_PARSE_E. */
     int X509NameAddDecodedEntry(WOLFSSL_X509_NAME* name, int nid, int type,
         const byte* data, int dataSz)
     {
         if ((name == NULL) || (data == NULL))
-            return WOLFSSL_FAILURE;
-        return X509NameAddEntry(name, nid, type, data, dataSz, -1);
+            return ASN_PARSE_E;
+        if (X509NameAddEntry(name, nid, type, data, dataSz, -1) ==
+                WOLFSSL_SUCCESS) {
+            return 0;
+        }
+        return (name->entrySz < MAX_NAME_ENTRIES) ? MEMORY_E : ASN_PARSE_E;
     }
 
     WOLFSSL_X509_NAME_ENTRY *wolfSSL_X509_NAME_delete_entry(
@@ -18545,13 +18551,14 @@ WOLF_STACK_OF(WOLFSSL_STRING) *wolfSSL_X509_get1_ca_issuers(WOLFSSL_X509 *x)
 #endif /* WOLFSSL_ASN_CA_ISSUER */
 
 #if defined(WOLFSSL_AKID_NAME) && defined(OPENSSL_EXTRA)
-/* Returns 1 when the encoded name is the issuer name of x509, else 0. */
+/* Returns 1 when the encoded name is the issuer name of x509, 0 when it is
+ * not or does not decode, or MEMORY_E. */
 static int X509IssuerNameIs(WOLFSSL_X509* x509, const byte* der, word32 derSz)
 {
     WOLFSSL_X509_NAME* issuerName = wolfSSL_X509_get_issuer_name(x509);
-    WOLFSSL_X509_NAME* name;
-    unsigned char* p = (unsigned char*)der;
+    WOLFSSL_X509_NAME* name = NULL;
     int ret;
+    WC_DECLARE_VAR(dCert, DecodedCert, 1, 0);
 #ifndef WOLFSSL_NO_CA_NAMES
     const DerBuffer* cert = x509->derCert;
     word32 off = issuerName->rawCertOff;
@@ -18565,11 +18572,31 @@ static int X509IssuerNameIs(WOLFSSL_X509* x509, const byte* der, word32 derSz)
             XMEMCMP(cert->buffer + off, der, derSz) == 0;
     }
 #endif
-    name = wolfSSL_d2i_X509_NAME(NULL, &p, (long)derSz);
-    /* Literal matching as for the subject and issuer names. */
-    ret = name != NULL && name->sz == issuerName->sz &&
-        XMEMCMP(name->name, issuerName->name, (size_t)name->sz) == 0;
+    /* As wolfSSL_d2i_X509_NAME(), telling a failed allocation from a name
+     * that does not decode. */
+    WC_ALLOC_VAR_EX(dCert, DecodedCert, 1, x509->heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+    InitDecodedCert(dCert, der, derSz, x509->heap);
+    ret = GetName(dCert, ASN_SUBJECT, (int)derSz);
+    if (ret == 0) {
+        name = wolfSSL_X509_NAME_new_ex(x509->heap);
+        if (name == NULL || wolfSSL_X509_NAME_copy(
+                (WOLFSSL_X509_NAME*)dCert->subjectName, name) !=
+                WOLFSSL_SUCCESS) {
+            ret = MEMORY_E;
+        }
+    }
+    if (ret == 0) {
+        /* Literal matching as for the subject and issuer names. */
+        ret = name->sz == issuerName->sz &&
+            XMEMCMP(name->name, issuerName->name, (size_t)name->sz) == 0;
+    }
+    else if (ret != WC_NO_ERR_TRACE(MEMORY_E)) {
+        ret = 0;
+    }
     wolfSSL_X509_NAME_free(name);
+    FreeDecodedCert(dCert);
+    WC_FREE_VAR_EX(dCert, x509->heap, DYNAMIC_TYPE_DCERT);
     return ret;
 }
 
@@ -18600,8 +18627,14 @@ static int X509CheckAkidName(WOLFSSL_X509* issuer, WOLFSSL_X509* subject)
             XMEMCMP(akidSerial, issuer->serial, akidSerialSz) != 0)) {
         return WOLFSSL_X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH;
     }
-    if (akidNameSz > 0 && !X509IssuerNameIs(issuer, akidName, akidNameSz)) {
-        return WOLFSSL_X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH;
+    if (akidNameSz > 0) {
+        ret = X509IssuerNameIs(issuer, akidName, akidNameSz);
+        if (ret == WC_NO_ERR_TRACE(MEMORY_E)) {
+            return WOLFSSL_X509_V_ERR_OUT_OF_MEM;
+        }
+        if (ret != 1) {
+            return WOLFSSL_X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH;
+        }
     }
 
     return WOLFSSL_X509_V_OK;
