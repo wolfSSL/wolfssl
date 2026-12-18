@@ -6750,9 +6750,11 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
  *    operands.
  *  - 32-bit PowerPC, e.g. 750 and 7400: mullw finishes early on small
  *    operands.
- *  - RISC-V without Zkt: data-independent latency is not guaranteed.
- *  - 16-bit CPUs and CPUs without a 32-bit multiplier, e.g. AVR and MSP430:
- *    32x32 multiplies are a variable-time library loop (__mulsi3).
+ *  - RISC-V without Zkt, where data-independent latency is not guaranteed,
+ *    or without M or Zmmul, where multiplies are a library loop (__muldi3).
+ *  - 16-bit CPUs and CPUs without a 32-bit multiplier, e.g. AVR, MSP430,
+ *    and MicroBlaze or ARC built without one: 32x32 multiplies are a
+ *    variable-time library loop (__mulsi3).
  * Compiler macros are matched, so this is a best effort. */
 #if (defined(__ARM_ARCH) && __ARM_ARCH < 6) || \
     defined(__ARM_ARCH_4__) || defined(__ARM_ARCH_4T__) || \
@@ -6765,21 +6767,26 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     ((defined(__powerpc__) || defined(__ppc__) || defined(__PPC__) || \
       defined(_ARCH_PPC)) && !defined(__powerpc64__) && \
      !defined(__ppc64__) && !defined(__PPC64__) && !defined(_ARCH_PPC64)) || \
-    (defined(__riscv) && !defined(__riscv_zkt)) || \
-    defined(WC_16BIT_CPU) || defined(__AVR__) || defined(__MSP430__)
+    (defined(__riscv) && (!defined(__riscv_zkt) || (!defined(__riscv_mul) && \
+     !defined(__riscv_zmmul)))) || \
+    defined(WC_16BIT_CPU) || defined(__AVR__) || defined(__MSP430__) || \
+    (defined(__MICROBLAZE__) && !defined(__HAVE_HW_MUL__)) || \
+    (defined(__arc__) && !defined(__ARC_MPY__))
     #define WC_GCM_MUL_VAR_TIME
 #endif
 
 /* WC_GCM_IM_32_ONLY_CPU: M-profile Arm without the DSP extension (e.g.
  * Cortex-M0/M0+/M3/M23), whose UMULL is not constant time on all cores but
- * MUL is: GCM_INT_MUL uses only 32x32->32 multiplies there. GCC, Clang and
- * IAR give the ACLE macros, armcc the __TARGET_ARCH_* ones. */
+ * MUL is, and MicroBlaze without a high multiply: GCM_INT_MUL uses only
+ * 32x32->32 multiplies there. GCC, Clang and IAR give the ACLE macros, armcc
+ * the __TARGET_ARCH_* ones. */
 #if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7M__) || \
     defined(__ARM_ARCH_8M_BASE__) || \
     (defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M') && \
      !defined(__ARM_FEATURE_DSP)) || \
     defined(__TARGET_ARCH_6_M) || defined(__TARGET_ARCH_6S_M) || \
-    defined(__TARGET_ARCH_7_M)
+    defined(__TARGET_ARCH_7_M) || \
+    (defined(__MICROBLAZE__) && !defined(__HAVE_HW_MUL_HIGH__))
     #define WC_GCM_IM_32_ONLY_CPU
 #endif
 
@@ -6788,8 +6795,8 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
  * PPC and RISC-V assembly GHASH is built on the 4-bit table.
  * GCM_INT_MUL is only as constant time as the CPU multiply, so it is not the
  * default where WC_GCM_MUL_VAR_TIME is set: the masked GCM_SMALL, which uses
- * no multiplies or tables, is. Choosing GCM_INT_MUL explicitly asserts the
- * CPU's multiply is constant time.
+ * no multiplies or tables, is. An explicit GCM_INT_MUL still builds there but
+ * does not set WC_AES_GHASH_CT.
  * configure and CMake record the choice in options.h, as the Gcm layout
  * depends on it and the CPU macros depend on compiler flags like -march. */
 #if defined(HAVE_AESGCM) && !defined(GCM_SMALL) && !defined(GCM_TABLE) && \
