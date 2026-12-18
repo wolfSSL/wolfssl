@@ -50,6 +50,7 @@ int test_wolfSSL_CertManagerFreeCRL_handshake(void);
 int test_wolfSSL_CertManagerCheckCRL_out_of_date(void);
 int test_wolfSSL_CertManagerCheckCRL_would_block(void);
 int test_wolfSSL_CertManagerVerify_crl_date_callback(void);
+int test_wolfSSL_CertManagerVerify_crl_checkall(void);
 int test_wolfSSL_CRL_reason_extensions_cleanup(void);
 int test_wolfSSL_CRL_static_revoked_list(void);
 int test_wolfSSL_CRL_static_revoked_list_dup(void);
@@ -153,6 +154,8 @@ int test_wolfSSL_trust_peer_cert_dates(void);
         test_wolfSSL_CertManagerCheckCRL_would_block),                      \
     TEST_DECL_GROUP("certman",                                             \
         test_wolfSSL_CertManagerVerify_crl_date_callback),                      \
+    TEST_DECL_GROUP("certman",                                             \
+        test_wolfSSL_CertManagerVerify_crl_checkall),                       \
     TEST_DECL_GROUP("certman", test_certman_decision_coverage)
 
 #endif /* WOLFCRYPT_TEST_CERTMAN_H */

@@ -51,6 +51,8 @@ WOLFSSL_LOCAL int  CheckCertCRL_ex(WOLFSSL_CERT_MANAGER* cm, byte* issuerHash,
         int extCrlInfoSz, void* issuerName, Signer* extraCa);
 WOLFSSL_LOCAL int  CheckCertCRLFromCm(WOLFSSL_CERT_MANAGER* cm,
         WOLFSSL_CRL* crl, DecodedCert* cert, Signer* extraCa);
+WOLFSSL_LOCAL int  wolfssl_local_CheckSignerChainCRL(WOLFSSL_CERT_MANAGER* cm,
+        Signer* ca, int crlRet);
 #ifdef HAVE_CRL_UPDATE_CB
 WOLFSSL_LOCAL int  GetCRLInfo(WOLFSSL_CRL* crl, CrlInfo* info, const byte* buff,
         long sz, int type);

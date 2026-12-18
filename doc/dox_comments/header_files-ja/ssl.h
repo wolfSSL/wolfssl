@@ -8910,8 +8910,9 @@ int wolfSSL_CertManagerUnload_trust_peers(WOLFSSL_CERT_MANAGER* cm);
     \return SSL_SUCCESS 成功時。
     \return ASN_SIG_CONFIRM_E 署名を検証できなかった場合に返されます。
     \return ASN_SIG_OID_E 署名タイプがサポートされていない場合に返されます。
-    \return CRL_CERT_REVOKED この証明書が失効している場合に返されるエラー。
+    \return CRL_CERT_REVOKED この証明書、またはWOLFSSL_CRL_CHECKALL指定時にその上位のCAが失効している場合に返されるエラー。
     \return CRL_MISSING 現在の発行者CRLが利用できない場合に返されるエラー。
+    \return MAX_CHAIN_ERROR WOLFSSL_CRL_CHECKALL指定時に、証明書チェーンが最大チェーン数を超える場合に返されます。
     \return ASN_BEFORE_DATE_E 現在の日付がbefore dateより前の場合に返されます。
     \return ASN_AFTER_DATE_E 現在の日付がafter dateより後の場合に返されます。
     \return SSL_BAD_FILETYPE ファイルのフォーマットが間違っている場合に返されます。
@@ -8950,8 +8951,9 @@ int wolfSSL_CertManagerVerify(WOLFSSL_CERT_MANAGER* cm, const char* f,
     \return SSL_SUCCESS 成功時。
     \return ASN_SIG_CONFIRM_E 署名を検証できなかった場合に返されます。
     \return ASN_SIG_OID_E 署名タイプがサポートされていない場合に返されます。
-    \return CRL_CERT_REVOKED この証明書が失効している場合に返されるエラー。
+    \return CRL_CERT_REVOKED この証明書、またはWOLFSSL_CRL_CHECKALL指定時にその上位のCAが失効している場合に返されるエラー。
     \return CRL_MISSING 現在の発行者CRLが利用できない場合に返されるエラー。
+    \return MAX_CHAIN_ERROR WOLFSSL_CRL_CHECKALL指定時に、証明書チェーンが最大チェーン数を超える場合に返されます。
     \return ASN_BEFORE_DATE_E 現在の日付がbefore dateより前の場合に返されます。
     \return ASN_AFTER_DATE_E 現在の日付がafter dateより後の場合に返されます。
     \return SSL_BAD_FILETYPE ファイルのフォーマットが間違っている場合に返されます。
@@ -9048,7 +9050,7 @@ int wolfSSL_CertManagerCheckCRL(WOLFSSL_CERT_MANAGER* cm,
 
 /*!
     \ingroup CertManager
-    \brief Certificate Managerで証明書を検証する際に、Certificate Revocation Listチェックをオンにします。デフォルトでは、CRLチェックはオフです。optionsには、リーフ証明書のみ(デフォルト)ではなくチェーン内の各証明書に対してCRLチェックを実行するWOLFSSL_CRL_CHECKALLが含まれます。
+    \brief Certificate Managerで証明書を検証する際に、Certificate Revocation Listチェックをオンにします。デフォルトでは、CRLチェックはオフです。optionsには、リーフ証明書のみ(デフォルト)ではなくチェーン内の各証明書に対してCRLチェックを実行するWOLFSSL_CRL_CHECKALLが含まれます。このチェーンには、証明書の上位にあり証明書マネージャが保持するCAが、ルートの直下まで含まれます。ルート自身はそのCRLに対してチェックされません。これらのCAのCRLはオンデマンドでは取得されないため、それぞれの発行者のCRLを読み込む必要があり、読み込まれていない場合はCRL_MISSINGが返されます。
 
     \return SSL_SUCCESS 成功した場合、呼び出しは戻ります。
     \return NOT_COMPILED_IN wolfSSLがCRLを有効にしてビルドされていない場合に返されます。
