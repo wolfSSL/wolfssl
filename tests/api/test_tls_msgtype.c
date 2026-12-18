@@ -2699,3 +2699,69 @@ int test_tls_msgtype_psk_write_chosen(void)
 #endif
     return EXPECT_RESULT();
 }
+
+
+/* RFC 9846 Section 4.3.9: a TLS 1.3 ClientHello offering pre_shared_key
+ * without psk_key_exchange_modes is rejected, even in a build that cannot use
+ * the PSK. TLS 1.2 processes neither extension, so it does not abort. */
+int test_tls_msgtype_psk_no_modes(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS) && defined(HAVE_TLS_EXTENSIONS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    Suites suites;
+    byte buf[64];
+    word16 len;
+    int withModes;
+    static const byte modes[] = { 0x01, 0x01 };     /* psk_dhe_ke */
+    /* One zero-length identity and one 32-byte binder. */
+    static const byte pskBody[] = {
+        0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x21, 0x20,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+
+    for (withModes = 0; withModes <= 1; withModes++) {
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        XMEMSET(&suites, 0, sizeof(suites));
+        len = 0;
+        if (withModes) {
+            len = build_ext_with_body(buf, TLSXT_PSK_KEY_EXCHANGE_MODES, modes,
+                    (word16)sizeof(modes));
+        }
+        len = (word16)(len + build_ext_with_body(buf + len,
+                TLSXT_PRE_SHARED_KEY, pskBody, (word16)sizeof(pskBody)));
+        if (withModes) {
+            ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
+                &suites), 0);
+        }
+        else {
+            ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
+                &suites), WC_NO_ERR_TRACE(INCOMPLETE_DATA));
+        }
+        wolfSSL_free(ssl);
+        ssl = NULL;
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+
+#ifndef WOLFSSL_NO_TLS12
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    XMEMSET(&suites, 0, sizeof(suites));
+    len = build_ext_with_body(buf, TLSXT_PRE_SHARED_KEY, pskBody,
+            (word16)sizeof(pskBody));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
+        &suites), 0);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
