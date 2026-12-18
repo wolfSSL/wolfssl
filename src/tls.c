@@ -20576,12 +20576,15 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
     }
 #endif
 
-#if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
+#ifdef WOLFSSL_TLS13
     /* RFC 9846 Section 4.3.9: abort when pre_shared_key comes without
-     * psk_key_exchange_modes. seenType covers only this message, so a second
-     * ClientHello cannot rely on the extension from the first one. */
-    if (ret == 0 && msgType == client_hello && pskDone &&
-            IS_OFF(seenType, TLSX_ToSemaphore(TLSX_PSK_KEY_EXCHANGE_MODES))) {
+     * psk_key_exchange_modes, even in a build that cannot use the PSK.
+     * seenType covers only this message, so a second ClientHello cannot rely
+     * on the extension from the first one. */
+    if (ret == 0 && IsAtLeastTLSv1_3(ssl->version) &&
+            msgType == client_hello &&
+            !IS_OFF(seenType, TLSX_ToSemaphore(TLSXT_PRE_SHARED_KEY)) &&
+            IS_OFF(seenType, TLSX_ToSemaphore(TLSXT_PSK_KEY_EXCHANGE_MODES))) {
         WOLFSSL_MSG("pre_shared_key without psk_key_exchange_modes");
         WOLFSSL_ERROR_VERBOSE(INCOMPLETE_DATA);
         return INCOMPLETE_DATA;
