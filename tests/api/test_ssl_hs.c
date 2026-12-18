@@ -853,6 +853,7 @@ static int test_fatal_alert_after_hs(method_provider method_c,
     }
     ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
         WOLFSSL_FATAL_ERROR);
+    TEST_RW_ALERT_PUMP(ssl_s);
     ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
         WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),

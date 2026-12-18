@@ -7869,6 +7869,11 @@ struct WOLFSSL {
     byte* hsHmacOut;
     byte  hsHmacStep;
 #endif
+#ifdef WOLFSSL_RW_THREADED
+    /* Guards pendingAlert, the read side's hand-off to the write side. */
+    wolfSSL_Mutex alertMutex;
+    byte alertMutexInit; /* alertMutex may be freed */
+#endif
 };
 
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
@@ -8136,6 +8141,9 @@ WOLFSSL_LOCAL int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek);
 WOLFSSL_LOCAL int SendFinished(WOLFSSL* ssl);
 WOLFSSL_LOCAL int RetrySendAlert(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendAlert(WOLFSSL* ssl, int severity, int type);
+WOLFSSL_LOCAL int wolfssl_local_SendAlertWriteSide(WOLFSSL* ssl, int severity,
+    int type);
+WOLFSSL_TEST_VIS int wolfssl_local_FlushPendingAlert(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendFatalAlertOnly(WOLFSSL *ssl, int error);
 WOLFSSL_LOCAL int ProcessReply(WOLFSSL* ssl);
 WOLFSSL_LOCAL int ProcessReplyEx(WOLFSSL* ssl, int allowSocketErr);
