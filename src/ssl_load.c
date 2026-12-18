@@ -5403,6 +5403,42 @@ long wolfSSL_CTX_add_extra_chain_cert(WOLFSSL_CTX* ctx, WOLFSSL_X509* x509)
     defined(WOLFSSL_MYSQL_COMPATIBLE) || defined(HAVE_STUNNEL) || \
     defined(WOLFSSL_NGINX) || defined(HAVE_POCO_LIB) || \
     defined(WOLFSSL_HAPROXY)
+#ifdef HAVE_RPK
+/* Record whether a leaf certificate is a Raw Public Key, as ProcessBufferCert()
+ * does for certificates loaded from a buffer or file. A WOLFSSL_X509 may hold
+ * either kind.
+ *
+ * @param [in, out] rpkState  RPK state of the SSL context.
+ * @param [in]      der       DER encoding of the certificate.
+ * @param [in]      heap      Dynamic memory allocation hint.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  WOLFSSL_BAD_FILE when decoding the certificate fails.
+ */
+static int wolfssl_set_rpk_loaded(RpkState* rpkState, const DerBuffer* der,
+    void* heap)
+{
+    int ret = 0;
+    WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+
+    WC_ALLOC_VAR_EX(cert, DecodedCert, 1, heap, DYNAMIC_TYPE_DCERT,
+        ret=MEMORY_E);
+    if (WC_VAR_OK(cert)) {
+        InitDecodedCert(cert, der->buffer, der->length, heap);
+        if (DecodeToKey(cert, 0) < 0) {
+            ret = WOLFSSL_BAD_FILE;
+        }
+        else {
+            rpkState->isRPKLoaded = cert->isRPK;
+        }
+        FreeDecodedCert(cert);
+    }
+    WC_FREE_VAR_EX(cert, heap, DYNAMIC_TYPE_DCERT);
+
+    return ret;
+}
+#endif /* HAVE_RPK */
+
 /* Load a certificate into SSL context.
  *
  * @param [in, out] ctx   SSL context object.
@@ -5434,6 +5470,16 @@ int wolfSSL_CTX_use_certificate(WOLFSSL_CTX *ctx, WOLFSSL_X509 *x)
             res = 0;
         }
     }
+#ifdef HAVE_RPK
+    if (res == 1) {
+        /* The flag describes the certificate just replaced: update it. */
+        if (wolfssl_set_rpk_loaded(&ctx->rpkState, ctx->certificate,
+                ctx->heap) != 0) {
+            ctx->rpkState.isRPKLoaded = 0;
+            res = 0;
+        }
+    }
+#endif
 
 #ifdef KEEP_OUR_CERT
     if (res == 1) {

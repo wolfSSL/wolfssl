@@ -10944,6 +10944,44 @@ static int CheckCertChainSigAlgo(WOLFSSL* ssl)
 }
 #endif /* !NO_CERTS && !WOLFSSL_NO_SIGALG */
 
+#ifdef HAVE_RPK
+/* Check that the local credential matches the certificate type negotiated for
+ * this end.
+ *
+ * RFC 8446 Section 4.4.2: unless RawPublicKey was negotiated through the
+ * server_certificate_type or client_certificate_type extension, each
+ * CertificateEntry contains a DER-encoded X.509 certificate. When RawPublicKey
+ * was negotiated the entry is a SubjectPublicKeyInfo (RFC 7250 Section 3).
+ * The server's selection is what it sends in EncryptedExtensions; the
+ * client's is what it received there. No selection means X.509.
+ *
+ * ssl  The SSL/TLS object.
+ * returns 0 when the types match and UNSUPPORTED_CERTIFICATE otherwise.
+ */
+static int CheckTls13LocalCertType(const WOLFSSL* ssl)
+{
+    byte expected = WOLFSSL_CERT_TYPE_X509;
+    byte local;
+
+    if (ssl->options.side == WOLFSSL_SERVER_END) {
+        if (ssl->options.rpkState.sending_ServerCertTypeCnt == 1)
+            expected = ssl->options.rpkState.sending_ServerCertTypes[0];
+    }
+    else {
+        if (ssl->options.rpkState.received_ClientCertTypeCnt == 1)
+            expected = ssl->options.rpkState.received_ClientCertTypes[0];
+    }
+    local = ssl->options.rpkState.isRPKLoaded ? WOLFSSL_CERT_TYPE_RPK :
+                                                WOLFSSL_CERT_TYPE_X509;
+
+    if (local != expected) {
+        WOLFSSL_MSG("Local certificate type does not match negotiated type");
+        return UNSUPPORTED_CERTIFICATE;
+    }
+    return 0;
+}
+#endif /* HAVE_RPK */
+
 /* handle generation TLS v1.3 certificate (11) */
 /* Send the certificate for this end and any CAs that help with validation.
  * This message is always encrypted in TLS v1.3.
@@ -11047,6 +11085,30 @@ static int SendTls13Certificate(WOLFSSL* ssl)
         }
     }
 #endif
+
+#ifdef HAVE_RPK
+    /* Do not send a credential in a form the peer was not told to expect.
+     * Re-entry while sending fragments gives the same answer, so this is not
+     * limited to the first pass. */
+    if (ssl->options.sendVerify != SEND_BLANK_CERT &&
+            CheckTls13LocalCertType(ssl) != 0) {
+        if (ssl->options.side == WOLFSSL_SERVER_END) {
+            SendAlert(ssl, alert_fatal, unsupported_certificate);
+            WOLFSSL_ERROR_VERBOSE(UNSUPPORTED_CERTIFICATE);
+            return UNSUPPORTED_CERTIFICATE;
+        }
+    #ifndef WOLFSSL_NO_CLIENT_CERT_ERROR
+        /* RFC 8446 Section 4.4.2.3: with no suitable certificate the client
+         * sends a Certificate message containing no certificates. */
+        WOLFSSL_MSG("Client cert type not negotiated, sending blank cert");
+        ssl->options.sendVerify = SEND_BLANK_CERT;
+    #else
+        SendAlert(ssl, alert_fatal, unsupported_certificate);
+        WOLFSSL_ERROR_VERBOSE(UNSUPPORTED_CERTIFICATE);
+        return UNSUPPORTED_CERTIFICATE;
+    #endif
+    }
+#endif /* HAVE_RPK */
 
     if (ssl->options.sendVerify == SEND_BLANK_CERT) {
         certSz = 0;
