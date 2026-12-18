@@ -2174,6 +2174,10 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
     #define WC_BARRIER() __memory_changed()
 #elif defined(__GNUC__) && !defined(WOLFSSL_NO_ASM)
     #define WC_BARRIER() __asm__ __volatile__("" ::: "memory")
+#elif defined(__GNUC__) && defined(__ATOMIC_SEQ_CST)
+    /* No asm statement under WOLFSSL_NO_ASM: the builtin signal fence is the
+     * same compiler-only barrier as above and emits no instruction. */
+    #define WC_BARRIER() __atomic_signal_fence(__ATOMIC_SEQ_CST)
 #else
     /* XFENCE() is a no-op on some targets.  The fallback construct uses C89
      * intrinsics as an additional (but weak) portable barrier.
