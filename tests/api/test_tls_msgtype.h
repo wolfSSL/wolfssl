@@ -38,6 +38,9 @@ int test_tls_msgtype_csr2_tls12(void);
 int test_tls_msgtype_extms(void);
 int test_tls_msgtype_renegotiation_info(void);
 int test_tls_msgtype_session_ticket_tls12(void);
+int test_tls_msgtype_server_hello_tls13(void);
+int test_tls_msgtype_legacy_tls13(void);
+int test_tls_msgtype_alpn_unsolicited_tls13(void);
 int test_tls_msgtype_alpn_tls13(void);
 int test_tls_msgtype_alpn_tls12(void);
 int test_tls_msgtype_sigalgs_tls13(void);
@@ -88,6 +91,9 @@ int test_tls_msgtype_psk_write_chosen(void);
         TEST_DECL_GROUP("tls", test_tls_msgtype_extms),                     \
         TEST_DECL_GROUP("tls", test_tls_msgtype_renegotiation_info),        \
         TEST_DECL_GROUP("tls", test_tls_msgtype_session_ticket_tls12),      \
+        TEST_DECL_GROUP("tls", test_tls_msgtype_server_hello_tls13),        \
+        TEST_DECL_GROUP("tls", test_tls_msgtype_legacy_tls13),              \
+        TEST_DECL_GROUP("tls", test_tls_msgtype_alpn_unsolicited_tls13),    \
         TEST_DECL_GROUP("tls", test_tls_msgtype_alpn_tls13),                \
         TEST_DECL_GROUP("tls", test_tls_msgtype_alpn_tls12),                \
         TEST_DECL_GROUP("tls", test_tls_msgtype_sigalgs_tls13),             \

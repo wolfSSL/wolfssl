@@ -19521,12 +19521,12 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                 WOLFSSL_BUFFER(input + offset, size);
             #endif
 
+                if (msgType != client_hello)
+                    return EXT_NOT_ALLOWED;
 #ifdef WOLFSSL_TLS13
                 if (IsAtLeastTLSv1_3(ssl->version))
                     break;
 #endif
-                if (msgType != client_hello)
-                    return EXT_NOT_ALLOWED;
                 ret = THM_PARSE(ssl, input + offset, size, isRequest);
                 break;
 
@@ -19574,8 +19574,11 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
             #endif
 
 #ifdef WOLFSSL_TLS13
-                if (IsAtLeastTLSv1_3(ssl->version))
+                if (IsAtLeastTLSv1_3(ssl->version)) {
+                    if (msgType != client_hello)
+                        return EXT_NOT_ALLOWED;
                     break;
+                }
 #endif
                 if (msgType != client_hello &&
                     msgType != server_hello) {
@@ -19615,7 +19618,7 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                 WOLFSSL_BUFFER(input + offset, size);
             #endif
 
-#if defined(WOLFSSL_TLS13) && defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+#if defined(WOLFSSL_TLS13)
                 if (IsAtLeastTLSv1_3(ssl->version)) {
                     /* RFC 8446 Section 4.4.2.1: a TLS 1.3 server must not send
                      * this extension in EncryptedExtensions, CertificateRequest
@@ -19643,8 +19646,11 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
             #endif
 
 #if defined(WOLFSSL_TLS13)
-                if (IsAtLeastTLSv1_3(ssl->version))
+                if (IsAtLeastTLSv1_3(ssl->version)) {
+                    if (msgType != client_hello)
+                        return EXT_NOT_ALLOWED;
                     break;
+                }
 #endif
                 if (msgType != client_hello &&
                     msgType != server_hello)
@@ -19671,8 +19677,11 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
             #endif
 
 #ifdef WOLFSSL_TLS13
-                if (IsAtLeastTLSv1_3(ssl->version))
+                if (IsAtLeastTLSv1_3(ssl->version)) {
+                    if (msgType != client_hello)
+                        return EXT_NOT_ALLOWED;
                     break;
+                }
 #endif
                 if (msgType != client_hello &&
                     msgType != server_hello)
@@ -19686,7 +19695,7 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                 WOLFSSL_BUFFER(input + offset, size);
             #endif
 
-#if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET)
+#if defined(WOLFSSL_TLS13)
                 if (IsAtLeastTLSv1_3(ssl->version)) {
                     if (msgType != client_hello)
                         return EXT_NOT_ALLOWED;
@@ -19708,7 +19717,7 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                 WOLFSSL_BUFFER(input + offset, size);
             #endif
 
-#if defined(WOLFSSL_TLS13) && defined(HAVE_ALPN)
+#if defined(WOLFSSL_TLS13)
                 if (IsAtLeastTLSv1_3(ssl->version)) {
                     if (msgType != client_hello &&
                         msgType != encrypted_extensions)
@@ -19721,6 +19730,13 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                         msgType != server_hello)
                         return EXT_NOT_ALLOWED;
                 }
+    #ifndef HAVE_ALPN
+                /* Without ALPN support, the client could not have
+                 * offered it. */
+                if (msgType == encrypted_extensions) {
+                    return TLSX_HandleUnsupportedExtension(ssl);
+                }
+    #endif
                 ret = ALPN_PARSE(ssl, input + offset, size, isRequest);
                 break;
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
@@ -19752,9 +19768,11 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
             case TLSX_ENCRYPT_THEN_MAC:
                 WOLFSSL_MSG("Encrypt-Then-Mac extension received");
 
-                /* Ignore for TLS 1.3+ */
-                if (IsAtLeastTLSv1_3(ssl->version))
+                if (IsAtLeastTLSv1_3(ssl->version)) {
+                    if (msgType != client_hello)
+                        return EXT_NOT_ALLOWED;
                     break;
+                }
                 if (msgType != client_hello &&
                     msgType != server_hello)
                     return EXT_NOT_ALLOWED;
