@@ -183,7 +183,8 @@ static int DataToDerBuffer(const unsigned char* buff, word32 len, int format,
  *                               On out, index after certificate added.
  * @param [in]      bufferSz     Size of buffer in bytes.
  * @return  0 on success.
- * @return  BUFFER_E if chain buffer not big enough to hold certificate.
+ * @return  BUFFER_E if chain buffer not big enough to hold certificate or
+ *          certificate is too large for a 3-byte length.
  */
 static int ProcessUserCert(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
     int type, int verify, byte* chainBuffer, word32* pIdx, word32 bufferSz)
@@ -196,6 +197,10 @@ static int ProcessUserCert(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
     if ((ret == 0) && ((idx + der->length + CERT_HEADER_SZ) > bufferSz)) {
         WOLFSSL_MSG("   Cert Chain bigger than buffer. "
                     "Consider increasing MAX_CHAIN_DEPTH");
+        ret = BUFFER_E;
+    }
+    else if (der->length > WOLFSSL_MAX_24BIT) {
+        WOLFSSL_MSG("Certificate too large for 24-bit length");
         ret = BUFFER_E;
     }
     if (ret == 0) {
@@ -5280,6 +5285,10 @@ static int wolfssl_add_to_chain(DerBuffer** chain, int weOwn, const byte* cert,
     if ((len > WOLFSSL_MAX_32BIT - CERT_HEADER_SZ) ||
             (certSz > WOLFSSL_MAX_32BIT - CERT_HEADER_SZ - len)) {
         WOLFSSL_MSG("wolfssl_add_to_chain overflow");
+        res = 0;
+    }
+    else if (certSz > WOLFSSL_MAX_24BIT) {
+        WOLFSSL_MSG("Certificate too large for 24-bit length");
         res = 0;
     }
     if (res == 1) {

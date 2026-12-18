@@ -10606,11 +10606,11 @@ static word32 AddCertExt(WOLFSSL* ssl, byte* cert, word32 len, word16 extSz,
     copySz = len + extSz - idx - i;
 
     if (extSz == OPAQUE16_LEN) {
-        if (copySz <= fragSz) {
-            /* Empty extension */
-            output[i++] = 0;
-            output[i++] = 0;
-        }
+        /* Empty extension, may be split across fragments. */
+        if (copySz > fragSz - i)
+            copySz = fragSz - i;
+        XMEMSET(output + i, 0, copySz);
+        i += copySz;
     }
     else {
         byte* certExts = ssl->buffers.certExts[extIdx]->buffer + idx + i - len;
@@ -11062,6 +11062,10 @@ static int SendTls13Certificate(WOLFSSL* ssl)
         }
         /* Certificate Data */
         certSz = ssl->buffers.certificate->length;
+        if (certSz > WOLFSSL_MAX_24BIT) {
+            WOLFSSL_MSG("Certificate too large for 24-bit length");
+            return BUFFER_E;
+        }
         if (ssl->buffers.certChainCnt > MAX_CHAIN_DEPTH) {
             WOLFSSL_MSG("Certificate chain count exceeds maximum depth");
             return MAX_CHAIN_ERROR;
@@ -11122,6 +11126,10 @@ static int SendTls13Certificate(WOLFSSL* ssl)
             p = ssl->buffers.certChain->buffer;
             /* Chain length including extensions. */
             certChainSz = ssl->buffers.certChain->length;
+            if (certChainSz > WOLFSSL_MAX_24BIT) {
+                WOLFSSL_MSG("Certificate chain too large for 24-bit length");
+                return BUFFER_E;
+            }
 
             length += certChainSz;
             listSz += certChainSz;
@@ -11131,6 +11139,11 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     }
 
     payloadSz = (word32)length;
+    /* Larger than the list length, so this bounds both fields. */
+    if (payloadSz > WOLFSSL_MAX_24BIT) {
+        WOLFSSL_MSG("Certificate message too large for 24-bit length");
+        return BUFFER_E;
+    }
 
     if (ssl->fragOffset != 0)
         length -= (ssl->fragOffset + headerSz);
