@@ -391,6 +391,333 @@ int test_tls12_early_hello_request(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* Write callback state for cutting handshake flights into small records. */
+struct test_tls_rechunk_ctx {
+    struct test_memio_ctx* memio;
+    int chunk;  /* bytes of handshake data in each record */
+    int ccs;    /* ChangeCipherSpec sent: what follows is not plaintext */
+};
+
+/* Pack the plaintext handshake records of a flight as one byte stream and cut
+ * it into records of rc->chunk bytes, whatever the message boundaries. */
+static int test_tls_rechunk_write_cb(WOLFSSL* ssl, char* data, int sz,
+    void* ctx)
+{
+    struct test_tls_rechunk_ctx* rc = (struct test_tls_rechunk_ctx*)ctx;
+    const byte* in = (const byte*)data;
+    byte* out = NULL;
+    int outSz = 0;
+    int off = 0;
+    int used = 0;   /* bytes in the record being filled */
+    int hdr = 0;    /* where its header is */
+    int ret;
+
+    out = (byte*)XMALLOC(TEST_MEMIO_BUF_SZ, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (out == NULL)
+        return WOLFSSL_CBIO_ERR_GENERAL;
+
+    while (off + RECORD_HEADER_SZ <= sz) {
+        int recSz = (in[off + 3] << 8) | in[off + 4];
+        int i;
+
+        if (off + RECORD_HEADER_SZ + recSz > sz)
+            break;
+        if (in[off] == change_cipher_spec)
+            rc->ccs = 1;
+        if (in[off] != handshake || rc->ccs) {
+            /* Not plaintext handshake data: leave it and what follows. */
+            break;
+        }
+        for (i = 0; i < recSz; i++) {
+            if (used == 0 || used == rc->chunk) {
+                if (outSz + RECORD_HEADER_SZ + 1 > TEST_MEMIO_BUF_SZ) {
+                    XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+                    return WOLFSSL_CBIO_ERR_GENERAL;
+                }
+                hdr = outSz;
+                XMEMCPY(out + hdr, in + off, RECORD_HEADER_SZ);
+                outSz += RECORD_HEADER_SZ;
+                used = 0;
+            }
+            out[outSz++] = in[off + RECORD_HEADER_SZ + i];
+            used++;
+            out[hdr + 3] = (byte)(used >> 8);
+            out[hdr + 4] = (byte)used;
+        }
+        off += RECORD_HEADER_SZ + recSz;
+    }
+    if (outSz + (sz - off) > TEST_MEMIO_BUF_SZ) {
+        XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        return WOLFSSL_CBIO_ERR_GENERAL;
+    }
+    XMEMCPY(out + outSz, in + off, (size_t)(sz - off));
+    outSz += sz - off;
+
+    ret = test_memio_write_cb(ssl, (char*)out, outSz, rc->memio);
+    XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return (ret == outSz) ? sz : ret;
+}
+#endif
+
+/* Handshake messages are a byte stream to the record layer: a record may end
+ * anywhere in it, also inside a handshake header (RFC 8446 5.1,
+ * RFC 5246 6.2.1). Cut every plaintext flight at a range of record sizes. */
+int test_tls_split_hs_records(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct {
+        method_provider client;
+        method_provider server;
+        int hrr;    /* force a HelloRetryRequest */
+    } methods[] = {
+    #ifdef WOLFSSL_TLS13
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0 },
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 1 },
+    #endif
+    #ifndef WOLFSSL_NO_TLS12
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method, 0 },
+        /* The first messages are read before the version is known. */
+        { wolfSSLv23_client_method, wolfTLSv1_2_server_method, 0 },
+        { wolfTLSv1_2_client_method, wolfSSLv23_server_method, 0 },
+    #endif
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_tls_rechunk_ctx rc_c, rc_s;
+    char buf[8];
+    size_t m;
+    int chunk;
+
+    for (m = 0; m < XELEM_CNT(methods) && EXPECT_SUCCESS(); m++) {
+        for (chunk = 1; chunk <= 40 && EXPECT_SUCCESS(); chunk++) {
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            XMEMSET(&rc_c, 0, sizeof(rc_c));
+            XMEMSET(&rc_s, 0, sizeof(rc_s));
+            rc_c.memio = rc_s.memio = &test_ctx;
+            rc_c.chunk = rc_s.chunk = chunk;
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                        &ssl_s, methods[m].client, methods[m].server), 0);
+        #ifdef WOLFSSL_TLS13
+            if (methods[m].hrr)
+                ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+        #endif
+            /* One write for each flight, so its messages can be packed. */
+            ExpectIntEQ(wolfSSL_set_group_messages(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_set_group_messages(ssl_s), WOLFSSL_SUCCESS);
+            if (EXPECT_SUCCESS()) {
+                wolfSSL_SSLSetIOSend(ssl_c, test_tls_rechunk_write_cb);
+                wolfSSL_SetIOWriteCtx(ssl_c, &rc_c);
+                wolfSSL_SSLSetIOSend(ssl_s, test_tls_rechunk_write_cb);
+                wolfSSL_SetIOWriteCtx(ssl_s, &rc_s);
+            }
+
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+            ExpectIntEQ(wolfSSL_write(ssl_c, "hello", 5), 5);
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 5);
+            ExpectBufEQ(buf, "hello", 5);
+
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+            wolfSSL_CTX_free(ctx_s);
+            ctx_s = NULL;
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A record may end inside the 4 byte handshake header (RFC 5246 6.2.1). */
+int test_tls12_split_hs_header(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+#ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
+    /* Only the type byte of a Finished, not encrypted. */
+    const byte finType[] = { 0x16, 0x03, 0x03, 0x00, 0x01, finished };
+#endif
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char buf[8];
+    int n;
+
+    for (n = 1; n < HANDSHAKE_HEADER_SZ; n++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+        /* ClientHello */
+        ExpectIntEQ(test_memio_split_record(&test_ctx, 0, 0, n), 0);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+        /* ServerHelloDone, which has no body, then ServerHello */
+        ExpectIntEQ(test_memio_split_record(&test_ctx, 1, -1, n), 0);
+        ExpectIntEQ(test_memio_split_record(&test_ctx, 1, 0, n), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        ExpectIntEQ(wolfSSL_write(ssl_c, "hello", 5), 5);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 5);
+        ExpectBufEQ(buf, "hello", 5);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+#ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
+    /* The type byte is checked when it comes, so a header can not start
+     * before the ChangeCipherSpec and end after it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)finType,
+            sizeof(finType)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+/* Send bytes [start, end) of an encrypted handshake message to the client. */
+static int test_tls12_split_hdr_send(struct test_memio_ctx* test_ctx,
+    WOLFSSL* ssl_s, const byte* msg, int start, int end)
+{
+    byte rec[128];
+    int recSz = wolfssl_local_BuildMessage(ssl_s, rec, (int)sizeof(rec),
+            msg + start, end - start, handshake, 0, 0, 0, CUR_ORDER);
+
+    if (recSz <= 0)
+        return -1;
+    return test_memio_inject_message(test_ctx, 1, (const char*)rec, recSz);
+}
+
+/* Release the handshake arrays as FreeHandshakeResources() does when they
+ * are not kept. */
+static void test_tls12_split_hdr_free_arrays(WOLFSSL* ssl)
+{
+    if (ssl != NULL && ssl->arrays != NULL) {
+        ForceZero(ssl->arrays, sizeof(Arrays));
+        XFREE(ssl->arrays, ssl->heap, DYNAMIC_TYPE_ARRAYS);
+        ssl->arrays = NULL;
+    }
+}
+#endif
+
+/* A split handshake header after the handshake, where the handshake arrays
+ * are gone or go while the header is collected (RFC 5246 6.2.1). */
+int test_tls12_split_hs_header_post_hs(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+    const byte helloReq[HANDSHAKE_HEADER_SZ] = { hello_request, 0, 0, 0 };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char buf[8];
+    int freeAt;
+    int n;
+
+    /* freeAt 0: arrays released before the header, 1: inside it.
+     * n is where the header is cut. It is whole when n is its size. */
+    for (freeAt = 0; freeAt < 2; freeAt++) {
+        for (n = 1; n <= HANDSHAKE_HEADER_SZ; n++) {
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                        &ssl_s, wolfTLSv1_2_client_method,
+                        wolfTLSv1_2_server_method), 0);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+            if (freeAt == 0)
+                test_tls12_split_hdr_free_arrays(ssl_c);
+            ExpectIntEQ(test_tls12_split_hdr_send(&test_ctx, ssl_s, helloReq,
+                        0, n), 0);
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)),
+                    WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                    WOLFSSL_ERROR_WANT_READ);
+            if (ssl_c != NULL)
+                ExpectIntEQ(ssl_c->pendingHdrSz, n % HANDSHAKE_HEADER_SZ);
+
+            if (freeAt == 1)
+                test_tls12_split_hdr_free_arrays(ssl_c);
+            if (n < HANDSHAKE_HEADER_SZ) {
+                ExpectIntEQ(test_tls12_split_hdr_send(&test_ctx, ssl_s,
+                            helloReq, n, HANDSHAKE_HEADER_SZ), 0);
+                ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)),
+                        WOLFSSL_FATAL_ERROR);
+                ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                        WOLFSSL_ERROR_WANT_READ);
+            }
+            if (ssl_c != NULL) {
+                ExpectIntEQ(ssl_c->pendingHdrSz, 0);
+                ExpectNull(ssl_c->pendingMsg);
+            }
+
+            ExpectIntEQ(wolfSSL_write(ssl_s, "hello", 5), 5);
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 5);
+            ExpectBufEQ(buf, "hello", 5);
+
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+            wolfSSL_CTX_free(ctx_s);
+            ctx_s = NULL;
+        }
+    }
+
+    /* A partial header does not survive wolfSSL_clear(). */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(test_tls12_split_hdr_send(&test_ctx, ssl_s, helloReq, 0, 2),
+            0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->pendingHdrSz, 2);
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->pendingHdrSz, 0);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls13_unexpected_ccs(void)
 {
     EXPECT_DECLS;
