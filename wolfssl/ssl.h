@@ -530,6 +530,8 @@ struct WOLFSSL_ACCESS_DESCRIPTION {
 struct WOLFSSL_X509V3_CTX {
     WOLFSSL_X509* issuer;
     WOLFSSL_X509* subject;
+    /* Set by wolfSSL_X509V3_set_nconf(). Not owned by the context. */
+    struct WOLFSSL_CONF* conf;
 };
 
 /* The fields before d are given in order by X509_NAME_OBJ() in src/x509.c,
