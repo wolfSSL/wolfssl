@@ -7094,6 +7094,10 @@ static WC_INLINE sp_int_digit sp_div_word(sp_int_digit hi, sp_int_digit lo,
         /* Calculation for remaining second SP_WORD_SIZE / 2 bits. */
         /* Divide top SP_WORD_SIZE of remainder by top half of divisor. */
         r2 = ((sp_int_digit)(w >> SP_HALF_SIZE)) / divh;
+        /* When result too big then assume only max value. */
+        if (r2 > SP_HALF_MAX) {
+            r2 = SP_HALF_MAX;
+        }
         /* Calculate trial value. */
         trial = r2 * (sp_int_word)d;
         /* Decrease r while trial is too big. */
