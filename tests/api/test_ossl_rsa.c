@@ -833,6 +833,309 @@ int test_wolfSSL_RSA_verify(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_BIO) && !defined(NO_SHA256) && !defined(WC_NO_RNG) && \
+    !defined(SINGLE_THREADED) && !defined(WOLFSSL_NO_PEM)
+#define TEST_RSA_THREADS
+#define RSA_THREADS       4
+#define RSA_THREAD_ROUNDS 200
+#define RSA_FIRST_USE_ROUNDS 8
+#ifdef WOLFSSL_CERT_GEN
+    #define TEST_RSA_THREADS_X509
+    #if defined(HAVE_CRL) && !defined(NO_ASN_TIME)
+        #define TEST_RSA_THREADS_CRL
+    #endif
+#endif
+
+typedef struct RsaThreadData {
+    RSA* rsa;
+    const unsigned char* hash;
+    const unsigned char* sig;
+#ifdef TEST_RSA_THREADS_X509
+    WOLFSSL_EVP_PKEY* pkey;
+    WOLFSSL_X509* x509;
+#endif
+#ifdef TEST_RSA_THREADS_CRL
+    WOLFSSL_X509_CRL* crl;
+#endif
+    unsigned int sigLen;
+    int wrap;
+    int ok;
+} RsaThreadData;
+
+/* Round trip msg through public encrypt and private decrypt, and through
+ * private encrypt and public decrypt; an invalid ciphertext fails. */
+static int test_RSA_thread_crypt(RSA* rsa, const unsigned char* msg)
+{
+    unsigned char enc[2048 / 8];
+    unsigned char dec[2048 / 8];
+    int ok;
+
+    ok = (RSA_public_encrypt(SHA256_DIGEST_LENGTH, msg, enc, rsa,
+            RSA_PKCS1_PADDING) == (int)sizeof(enc)) &&
+         (RSA_private_decrypt((int)sizeof(enc), enc, dec, rsa,
+            RSA_PKCS1_PADDING) == SHA256_DIGEST_LENGTH) &&
+         (XMEMCMP(dec, msg, SHA256_DIGEST_LENGTH) == 0);
+    if (ok) {
+        /* Zero decrypts to zero, never a valid PKCS #1 v1.5 block. */
+        XMEMSET(enc, 0, sizeof(enc));
+        ok = (RSA_private_decrypt((int)sizeof(enc), enc, dec, rsa,
+            RSA_PKCS1_PADDING) <= 0);
+    }
+    if (ok) {
+        ok = (RSA_private_encrypt(SHA256_DIGEST_LENGTH, msg, enc, rsa,
+                RSA_PKCS1_PADDING) == (int)sizeof(enc)) &&
+             (RSA_public_decrypt((int)sizeof(enc), enc, dec, rsa,
+                RSA_PKCS1_PADDING) == SHA256_DIGEST_LENGTH) &&
+             (XMEMCMP(dec, msg, SHA256_DIGEST_LENGTH) == 0);
+    }
+    return ok;
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_RSA_thread(void* arg)
+{
+    RsaThreadData* data = (RsaThreadData*)arg;
+    unsigned char bad[2048 / 8];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen;
+    int ok = (data->sigLen == sizeof(bad));
+    int i;
+
+    if (ok) {
+        XMEMCPY(bad, data->sig, sizeof(bad));
+        bad[sizeof(bad) - 1] ^= 0x01;
+    }
+    for (i = 0; ok && (i < RSA_THREAD_ROUNDS); i++) {
+        ok = (RSA_verify(NID_sha256, data->hash, SHA256_DIGEST_LENGTH,
+                data->sig, data->sigLen, data->rsa) == 1) &&
+             (RSA_verify(NID_sha256, data->hash, SHA256_DIGEST_LENGTH,
+                bad, data->sigLen, data->rsa) != 1);
+        if (ok && ((i % 16) == 0)) {
+            sigLen = sizeof(sig);
+            ok = (RSA_sign(NID_sha256, data->hash, SHA256_DIGEST_LENGTH, sig,
+                    &sigLen, data->rsa) == 1) &&
+                 (sigLen == data->sigLen) &&
+                 (XMEMCMP(sig, data->sig, sigLen) == 0);
+        }
+        if (ok && ((i % 16) == 8)) {
+            ok = test_RSA_thread_crypt(data->rsa, data->hash);
+        }
+    #ifdef WOLFSSL_RSA_KEY_CHECK
+        if (ok && ((i % 16) == 4)) {
+            ok = (RSA_check_key(data->rsa) == 1);
+        }
+    #endif
+    #ifdef TEST_RSA_THREADS_X509
+        if (ok && ((i % 16) == 12)) {
+            ok = (wolfSSL_X509_sign(data->x509, data->pkey,
+                wolfSSL_EVP_sha256()) > 0);
+        }
+    #endif
+    #ifdef TEST_RSA_THREADS_CRL
+        if (ok && ((i % 16) == 14)) {
+            ok = (wolfSSL_X509_CRL_sign(data->crl, data->pkey,
+                wolfSSL_EVP_sha256()) == WOLFSSL_SUCCESS);
+        }
+    #endif
+    }
+    data->ok = ok;
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+/* Copy rsa by setting the fields of a new object, as OpenSSL 1.0 code does, so
+ * the wolfCrypt key is only set when the copy is first used. */
+static RSA* test_RSA_field_copy(const RSA* rsa)
+{
+    RSA* copy = RSA_new();
+
+    if (copy != NULL) {
+        copy->n = BN_dup(rsa->n);
+        copy->e = BN_dup(rsa->e);
+        copy->d = BN_dup(rsa->d);
+        copy->p = BN_dup(rsa->p);
+        copy->q = BN_dup(rsa->q);
+        copy->dmp1 = BN_dup(rsa->dmp1);
+        copy->dmq1 = BN_dup(rsa->dmq1);
+        copy->iqmp = BN_dup(rsa->iqmp);
+        if ((copy->n == NULL) || (copy->e == NULL) || (copy->d == NULL) ||
+                (copy->p == NULL) || (copy->q == NULL) ||
+                (copy->dmp1 == NULL) || (copy->dmq1 == NULL) ||
+                (copy->iqmp == NULL)) {
+            RSA_free(copy);
+            copy = NULL;
+        }
+    }
+    return copy;
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_RSA_first_use_thread(void* arg)
+{
+    RsaThreadData* data = (RsaThreadData*)arg;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    int ok = 1;
+
+    if (data->wrap) {
+        pkey = wolfSSL_EVP_PKEY_new();
+        ok = (pkey != NULL) &&
+            (wolfSSL_EVP_PKEY_set1_RSA(pkey, data->rsa) == WOLFSSL_SUCCESS);
+    }
+    data->ok = ok && (RSA_size(data->rsa) == (int)sizeof(sig)) &&
+        (RSA_sign(NID_sha256, data->hash, SHA256_DIGEST_LENGTH, sig, &sigLen,
+            data->rsa) == 1) &&
+        (sigLen == data->sigLen) && (XMEMCMP(sig, data->sig, sigLen) == 0);
+    wolfSSL_EVP_PKEY_free(pkey);
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+#endif
+
+/* Threads signing, verifying, encrypting, decrypting, checking and signing
+ * certificates and CRLs with one shared RSA object get the same results as a
+ * single thread does. */
+int test_wolfSSL_RSA_threads(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RSA_THREADS
+    RsaThreadData data[RSA_THREADS];
+    THREAD_TYPE threads[RSA_THREADS];
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    BIO* bio = NULL;
+    RSA* rsa = NULL;
+#ifdef TEST_RSA_THREADS_X509
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+#endif
+#ifdef TEST_RSA_THREADS_CRL
+    BIO* crlBio = NULL;
+#endif
+    int started = 0;
+    int joinRet;
+    int i;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(data, 0, sizeof(data));
+    ExpectNotNull(bio = BIO_new_file(cliKeyFile, "rb"));
+    ExpectNotNull(rsa = PEM_read_bio_RSAPrivateKey(bio, NULL, NULL, NULL));
+    ExpectIntEQ(RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, rsa),
+        1);
+#ifdef TEST_RSA_THREADS_X509
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    ExpectIntEQ(wolfSSL_EVP_PKEY_set1_RSA(pkey, rsa), WOLFSSL_SUCCESS);
+    for (i = 0; i < RSA_THREADS; i++) {
+        ExpectNotNull(data[i].x509 = wolfSSL_X509_load_certificate_file(
+            svrCertFile, WOLFSSL_FILETYPE_PEM));
+    #ifdef TEST_RSA_THREADS_CRL
+        ExpectNotNull(crlBio = BIO_new_file("./certs/crl/crl.pem", "rb"));
+        ExpectNotNull(data[i].crl = wolfSSL_PEM_read_bio_X509_CRL(crlBio,
+            NULL, NULL, NULL));
+        BIO_free(crlBio);
+        crlBio = NULL;
+    #endif
+    }
+#endif
+
+    while ((started < RSA_THREADS) && EXPECT_SUCCESS()) {
+        data[started].rsa = rsa;
+        data[started].hash = hash;
+        data[started].sig = sig;
+        data[started].sigLen = sigLen;
+    #ifdef TEST_RSA_THREADS_X509
+        data[started].pkey = pkey;
+    #endif
+        ExpectIntEQ(wolfSSL_NewThread(&threads[started], test_RSA_thread,
+            &data[started]), 0);
+        if (EXPECT_SUCCESS()) {
+            started++;
+        }
+    }
+    /* Join outside the check: a failed Expect skips its arguments. */
+    for (i = 0; i < started; i++) {
+        joinRet = wolfSSL_JoinThread(threads[i]);
+        ExpectIntEQ(joinRet, 0);
+    }
+    for (i = 0; i < started; i++) {
+        ExpectIntEQ(data[i].ok, 1);
+    }
+
+#ifdef TEST_RSA_THREADS_X509
+    for (i = 0; i < RSA_THREADS; i++) {
+        wolfSSL_X509_free(data[i].x509);
+    #ifdef TEST_RSA_THREADS_CRL
+        wolfSSL_X509_CRL_free(data[i].crl);
+    #endif
+    }
+    wolfSSL_EVP_PKEY_free(pkey);
+#endif
+    RSA_free(rsa);
+    BIO_free(bio);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Threads that start using a shared key whose fields were set directly, half
+ * of them by wrapping it in a pkey of their own, get the same size and
+ * signature as from the key it was copied from. */
+int test_wolfSSL_RSA_threads_first_use(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RSA_THREADS
+    RsaThreadData data[RSA_THREADS];
+    THREAD_TYPE threads[RSA_THREADS];
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    BIO* bio = NULL;
+    RSA* rsa = NULL;
+    RSA* copy = NULL;
+    int started;
+    int round;
+    int joinRet;
+    int i;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(data, 0, sizeof(data));
+    ExpectNotNull(bio = BIO_new_file(cliKeyFile, "rb"));
+    ExpectNotNull(rsa = PEM_read_bio_RSAPrivateKey(bio, NULL, NULL, NULL));
+    ExpectIntEQ(RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, rsa),
+        1);
+
+    for (round = 0; EXPECT_SUCCESS() && (round < RSA_FIRST_USE_ROUNDS);
+            round++) {
+        ExpectNotNull(copy = test_RSA_field_copy(rsa));
+        started = 0;
+        while ((started < RSA_THREADS) && EXPECT_SUCCESS()) {
+            data[started].rsa = copy;
+            data[started].hash = hash;
+            data[started].sig = sig;
+            data[started].sigLen = sigLen;
+            data[started].wrap = started & 1;
+            data[started].ok = 0;
+            ExpectIntEQ(wolfSSL_NewThread(&threads[started],
+                test_RSA_first_use_thread, &data[started]), 0);
+            if (EXPECT_SUCCESS()) {
+                started++;
+            }
+        }
+        /* Join outside the check: a failed Expect skips its arguments. */
+        for (i = 0; i < started; i++) {
+            joinRet = wolfSSL_JoinThread(threads[i]);
+            ExpectIntEQ(joinRet, 0);
+        }
+        for (i = 0; i < started; i++) {
+            ExpectIntEQ(data[i].ok, 1);
+        }
+        RSA_free(copy);
+        copy = NULL;
+    }
+
+    RSA_free(rsa);
+    BIO_free(bio);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_RSA_sign(void)
 {
     EXPECT_DECLS;
