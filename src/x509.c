@@ -739,7 +739,7 @@ static int wolfssl_x509_alt_names_to_gn(WOLFSSL_X509* x509,
     WOLFSSL_STACK* sk;
 
     sk = (WOLFSSL_GENERAL_NAMES*)XMALLOC(sizeof(WOLFSSL_GENERAL_NAMES), NULL,
-        DYNAMIC_TYPE_ASN1);
+        DYNAMIC_TYPE_OPENSSL);
     if (sk == NULL) {
         goto err;
     }
@@ -5659,8 +5659,7 @@ WOLFSSL_GENERAL_NAME* wolfSSL_GENERAL_NAME_dup(WOLFSSL_GENERAL_NAME* gn)
         }
         dupl->d.otherName->type_id = wolfSSL_ASN1_OBJECT_dup(
             gn->d.otherName->type_id);
-        dupl->d.otherName->value = (WOLFSSL_ASN1_TYPE*)XMALLOC(
-            sizeof(WOLFSSL_ASN1_TYPE), NULL, DYNAMIC_TYPE_ASN1);
+        dupl->d.otherName->value = wolfSSL_ASN1_TYPE_new();
         if (dupl->d.otherName->value != NULL) {
             dupl->d.otherName->value->type = gn->d.otherName->value->type;
             dupl->d.otherName->value->value.asn1_string =
@@ -6119,7 +6118,7 @@ void wolfSSL_GENERAL_NAME_free(WOLFSSL_GENERAL_NAME* name)
     WOLFSSL_ENTER("wolfSSL_GENERAL_NAME_Free");
     if (name != NULL) {
         wolfSSL_GENERAL_NAME_type_free(name);
-        XFREE(name, NULL, DYNAMIC_TYPE_OPENSSL);
+        XFREE(name, NULL, DYNAMIC_TYPE_ASN1);
     }
 }
 #endif /* OPENSSL_EXTRA || WOLFSSL_WPAS_SMALL*/
@@ -7151,8 +7150,7 @@ static WOLFSSL_EVP_PKEY* X509DecodePubKey(WOLFSSL_X509* x509)
             }
             key->save_type = 0;
             key->pkey.ptr = (char*)XMALLOC(
-                        x509->pubKey.length, x509->heap,
-                                                       DYNAMIC_TYPE_PUBLIC_KEY);
+                        x509->pubKey.length, x509->heap, DYNAMIC_TYPE_DER);
             if (key->pkey.ptr == NULL) {
                 wolfSSL_EVP_PKEY_free(key);
                 return NULL;
@@ -7302,7 +7300,7 @@ static WOLFSSL_EVP_PKEY* X509DecodePubKey(WOLFSSL_X509* x509)
                     wolfSSL_EVP_PKEY_free(key);
                     return NULL;
                 }
-                XFREE(key->pkey.ptr, x509->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+                XFREE(key->pkey.ptr, x509->heap, DYNAMIC_TYPE_DER);
                 key->pkey.ptr = (char*)spki;
                 key->pkey_sz = (int)spkiSz;
                 key->isRaw = 0;
@@ -12990,13 +12988,13 @@ void wolfSSL_BASIC_CONSTRAINTS_free(WOLFSSL_BASIC_CONSTRAINTS *bc)
     if (bc->pathlen) {
         wolfSSL_ASN1_INTEGER_free(bc->pathlen);
     }
-    XFREE(bc, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(bc, NULL, DYNAMIC_TYPE_X509_EXT);
 }
 
 WOLFSSL_AUTHORITY_KEYID* wolfSSL_AUTHORITY_KEYID_new(void)
 {
     WOLFSSL_AUTHORITY_KEYID* akey = (WOLFSSL_AUTHORITY_KEYID*)XMALLOC(
-          sizeof(WOLFSSL_AUTHORITY_KEYID), NULL, DYNAMIC_TYPE_OPENSSL);
+          sizeof(WOLFSSL_AUTHORITY_KEYID), NULL, DYNAMIC_TYPE_X509_EXT);
     if (!akey) {
         WOLFSSL_MSG("Issue creating WOLFSSL_AUTHORITY_KEYID struct");
         return NULL;
@@ -13022,7 +13020,7 @@ void wolfSSL_AUTHORITY_KEYID_free(WOLFSSL_AUTHORITY_KEYID *id)
     if (id->serial) {
         wolfSSL_ASN1_INTEGER_free(id->serial);
     }
-    XFREE(id, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(id, NULL, DYNAMIC_TYPE_X509_EXT);
 }
 
 #endif /* OPENSSL_EXTRA || WOLFSSL_WPAS_SMALL */
@@ -16268,14 +16266,14 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         }
 
         if (name->dynamicName) {
-            XFREE(name->name, name->heap, DYNAMIC_TYPE_X509);
+            XFREE(name->name, name->heap, DYNAMIC_TYPE_SUBJECT_CN);
             name->name = name->staticName;
             name->dynamicName = 0;
         }
 
         if (totalLen >= ASN_NAME_MAX) {
             name->name = (char*)XMALLOC(totalLen + 1, name->heap,
-                    DYNAMIC_TYPE_X509);
+                    DYNAMIC_TYPE_SUBJECT_CN);
             if (name->name == NULL)
                 return MEMORY_E;
             name->dynamicName = 1;

@@ -97,7 +97,7 @@ static int d2i_make_pkey(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
     pkey->pkey_sz = (int)memSz;
     if (memSz > 0) {
         pkey->pkey.ptr = (char*)XMALLOC((size_t)memSz, pkey->heap,
-            DYNAMIC_TYPE_PUBLIC_KEY);
+            DYNAMIC_TYPE_DER);
         if (pkey->pkey.ptr == NULL) {
             /* No encoding held - do not describe one. */
             pkey->pkey_sz = 0;
@@ -113,7 +113,7 @@ static int d2i_make_pkey(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
         if (prevSz > 0) {
             ForceZero(prevData, (word32)prevSz);
         }
-        XFREE(prevData, pkey->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        XFREE(prevData, pkey->heap, DYNAMIC_TYPE_DER);
     }
     if (ret == 1) {
         /* Set key type passed in and return object. */
@@ -574,7 +574,7 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_raw_public_key(int type,
 
     /* Stash the raw bytes so callers that later serialize the EVP_PKEY see
      * consistent state. */
-    pkey->pkey.ptr = (char*)XMALLOC(len, pkey->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+    pkey->pkey.ptr = (char*)XMALLOC(len, pkey->heap, DYNAMIC_TYPE_DER);
     if (pkey->pkey.ptr == NULL) {
         wolfSSL_EVP_PKEY_free(pkey);
         return NULL;
@@ -746,7 +746,7 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_raw_private_key(int type,
         return NULL;
     }
 
-    pkey->pkey.ptr = (char*)XMALLOC(len, pkey->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+    pkey->pkey.ptr = (char*)XMALLOC(len, pkey->heap, DYNAMIC_TYPE_DER);
     if (pkey->pkey.ptr == NULL) {
         wolfSSL_EVP_PKEY_free(pkey);
         return NULL;
@@ -1091,11 +1091,8 @@ static void wolfssl_i_mldsa_free_der(byte* der, word32 derSz, int priv,
     }
     if (priv) {
         ForceZero(der, derSz);
-        XFREE(der, heap, DYNAMIC_TYPE_PRIVATE_KEY);
     }
-    else {
-        XFREE(der, heap, DYNAMIC_TYPE_PUBLIC_KEY);
-    }
+    XFREE(der, heap, DYNAMIC_TYPE_DER);
 }
 
 #ifndef WOLFSSL_MLDSA_NO_ASN1
@@ -1114,7 +1111,6 @@ static int wolfssl_i_mldsa_raw_to_der(wc_MlDsaKey* key, int priv, byte** der,
     word32* derSz, void* heap)
 {
     int sz = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
-    int memType = priv ? DYNAMIC_TYPE_PRIVATE_KEY : DYNAMIC_TYPE_PUBLIC_KEY;
 
 #ifndef WOLFSSL_MLDSA_PRIVATE_KEY
     if (priv) {
@@ -1142,7 +1138,7 @@ static int wolfssl_i_mldsa_raw_to_der(wc_MlDsaKey* key, int priv, byte** der,
     }
 
     *derSz = (word32)sz;
-    *der = (byte*)XMALLOC(*derSz, heap, memType);
+    *der = (byte*)XMALLOC(*derSz, heap, DYNAMIC_TYPE_DER);
     if (*der == NULL) {
         return WOLFSSL_FATAL_ERROR;
     }
@@ -1763,8 +1759,7 @@ static WOLFSSL_EVP_PKEY* d2i_evp_pkey(int type, WOLFSSL_EVP_PKEY** out,
     local->pkcs8HeaderSz = pkcs8HeaderSz;
     local->isPriv        = (priv != 0);
     local->isRaw         = 0;
-    local->pkey.ptr      = (char*)XMALLOC((size_t)inSz, NULL,
-                                          DYNAMIC_TYPE_PUBLIC_KEY);
+    local->pkey.ptr      = (char*)XMALLOC((size_t)inSz, NULL, DYNAMIC_TYPE_DER);
     if (local->pkey.ptr == NULL) {
         wolfSSL_EVP_PKEY_free(local);
         return NULL;
@@ -2374,8 +2369,7 @@ WOLFSSL_PKCS8_PRIV_KEY_INFO* wolfSSL_d2i_PKCS8_PKEY(
     }
     if (ret == 0) {
         /* Allocate memory to hold DER. */
-        pkcs8->pkey.ptr = (char*)XMALLOC(rawDer.length, NULL,
-            DYNAMIC_TYPE_PUBLIC_KEY);
+        pkcs8->pkey.ptr = (char*)XMALLOC(rawDer.length, NULL, DYNAMIC_TYPE_DER);
         if (pkcs8->pkey.ptr == NULL) {
             ret = MEMORY_E;
         }
@@ -2812,7 +2806,7 @@ static int wolfssl_i_i2d_ecpublickey(const WOLFSSL_EVP_PKEY* key,
         int bufferPassedIn = ((*der) != NULL);
         if (!bufferPassedIn) {
             *der = (unsigned char*)XMALLOC(pub_derSz, NULL,
-                DYNAMIC_TYPE_PUBLIC_KEY);
+                DYNAMIC_TYPE_OPENSSL);
             if (*der == NULL) {
                 WOLFSSL_MSG("Failed to allocate output buffer.");
                 ret = WOLFSSL_FATAL_ERROR;
@@ -2874,13 +2868,13 @@ static int wolfssl_i_i2d_ed25519_pubkey(const ed25519_key* key,
         return derSz;
     }
 
-    buf = (unsigned char*)XMALLOC((size_t)derSz, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    buf = (unsigned char*)XMALLOC((size_t)derSz, NULL, DYNAMIC_TYPE_OPENSSL);
     if (buf == NULL) {
         return WOLFSSL_FATAL_ERROR;
     }
     if (wc_Ed25519PublicKeyToDer(key, buf, (word32)derSz, 1)
             != derSz) {
-        XFREE(buf, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+        XFREE(buf, NULL, DYNAMIC_TYPE_OPENSSL);
         return WOLFSSL_FATAL_ERROR;
     }
     /* Hand the buffer to the caller (no advance, per the i2d convention). */
@@ -2992,7 +2986,7 @@ static int wolfssl_i_i2d_mldsapublickey(const WOLFSSL_EVP_PKEY* key,
         int bufferPassedIn = ((*der) != NULL);
         if (!bufferPassedIn) {
             *der = (unsigned char*)XMALLOC(pub_derSz, NULL,
-                DYNAMIC_TYPE_PUBLIC_KEY);
+                DYNAMIC_TYPE_OPENSSL);
             if (*der == NULL) {
                 WOLFSSL_MSG("Failed to allocate output buffer.");
                 ret = WOLFSSL_FATAL_ERROR;

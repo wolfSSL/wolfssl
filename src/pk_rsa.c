@@ -411,7 +411,7 @@ WOLFSSL_RSA* wolfSSL_RSAPublicKey_dup(WOLFSSL_RSA *rsa)
     }
 
     /* Dispose of any allocated DER buffer. */
-    XFREE(derBuf, rsa ? rsa->heap : NULL, DYNAMIC_TYPE_ASN1);
+    XFREE(derBuf, rsa ? rsa->heap : NULL, DYNAMIC_TYPE_TMP_BUFFER);
     if (err) {
         /* Disposes of any created RSA key - on error. */
         wolfSSL_RSA_free(ret);
@@ -425,7 +425,7 @@ WOLFSSL_RSA* wolfSSL_RSAPublicKey_dup(WOLFSSL_RSA *rsa)
 #endif /* WOLFSSL_KEY_GEN */
 
 static int wolfSSL_RSA_To_Der_ex(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
-    void* heap);
+    void* heap, int type);
 
 /*
  * RSA to/from bin APIs
@@ -566,7 +566,8 @@ int wolfSSL_i2d_RSAPrivateKey(WOLFSSL_RSA *rsa, unsigned char **pp)
     }
     /* Encode the RSA key as a DER. Call allocates buffer into pp.
      * No heap hint as this gets returned to the user */
-    else if ((ret = wolfSSL_RSA_To_Der_ex(rsa, pp, 0, NULL)) < 0) {
+    else if ((ret = wolfSSL_RSA_To_Der_ex(rsa, pp, 0, NULL,
+            DYNAMIC_TYPE_OPENSSL)) < 0) {
         WOLFSSL_ERROR_MSG("wolfSSL_RSA_To_Der failed");
         ret = 0;
     }
@@ -603,7 +604,8 @@ int wolfSSL_i2d_RSAPublicKey(WOLFSSL_RSA *rsa, unsigned char **pp)
     }
     /* Encode the RSA key as a DER. Call allocates buffer into pp.
      * No heap hint as this gets returned to the user */
-    else if ((ret = wolfSSL_RSA_To_Der_ex(rsa, pp, 1, NULL)) < 0) {
+    else if ((ret = wolfSSL_RSA_To_Der_ex(rsa, pp, 1, NULL,
+            DYNAMIC_TYPE_OPENSSL)) < 0) {
         WOLFSSL_ERROR_MSG("wolfSSL_RSA_To_Der failed");
         ret = 0;
     }
@@ -753,6 +755,8 @@ WOLFSSL_RSA* wolfSSL_d2i_RSAPrivateKey_bio(WOLFSSL_BIO *bio, WOLFSSL_RSA **out)
  *
  * Not OpenSSL API.
  *
+ * Buffer allocated with heap and DYNAMIC_TYPE_TMP_BUFFER.
+ *
  * @param [in]  rsa        RSA key.
  * @param [out] outBuf     Allocated buffer containing DER encoding.
  *                         May be NULL.
@@ -770,7 +774,8 @@ int wolfSSL_RSA_To_Der(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
     if (outBuf != NULL) {
         p = *outBuf;
     }
-    ret = wolfSSL_RSA_To_Der_ex(rsa, outBuf, publicKey, heap);
+    ret = wolfSSL_RSA_To_Der_ex(rsa, outBuf, publicKey, heap,
+        DYNAMIC_TYPE_TMP_BUFFER);
     if ((ret > 0) && (p != NULL)) {
         *outBuf = p;
     }
@@ -779,7 +784,7 @@ int wolfSSL_RSA_To_Der(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
 
 /* Create a DER encoding of key.
  *
- * Buffer allocated with heap and DYNAMIC_TYPE_TMP_BUFFER.
+ * Buffer allocated with heap and type.
  *
  * @param [in]      rsa        RSA key.
  * @param [in, out] outBuf     On in, pointer to allocated buffer or NULL.
@@ -788,11 +793,12 @@ int wolfSSL_RSA_To_Der(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
  *                             after encoding in passed in buffer.
  * @param [in]      publicKey  Whether to encode as public key.
  * @param [in]      heap       Heap hint.
+ * @param [in]      type       Dynamic memory type of the allocated buffer.
  * @return  Encoding size on success.
  * @return  Negative on failure.
  */
 static int wolfSSL_RSA_To_Der_ex(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
-    void* heap)
+    void* heap, int type)
 {
     int ret = 1;
     int derSz = 0;
@@ -803,6 +809,7 @@ static int wolfSSL_RSA_To_Der_ex(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
 
     /* Unused if memory is disabled. */
     (void)heap;
+    (void)type;
 
     /* Validate parameters. */
     if ((rsa == NULL) || ((publicKey != 0) && (publicKey != 1))) {
@@ -842,8 +849,7 @@ static int wolfSSL_RSA_To_Der_ex(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
         derBuf = *outBuf;
         if (derBuf == NULL) {
             /* Allocate buffer to hold DER encoded RSA key. */
-            derBuf = (byte*)XMALLOC((size_t)derSz, heap,
-                DYNAMIC_TYPE_TMP_BUFFER);
+            derBuf = (byte*)XMALLOC((size_t)derSz, heap, type);
             if (derBuf == NULL) {
                 WOLFSSL_ERROR_MSG("Memory allocation failed");
                 ret = MEMORY_ERROR;
@@ -887,7 +893,7 @@ static int wolfSSL_RSA_To_Der_ex(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
         if ((derBuf != NULL) && (publicKey == 0) && (derAllocSz > 0)) {
             ForceZero(derBuf, derAllocSz);
         }
-        XFREE(derBuf, heap, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(derBuf, heap, type);
     }
     WOLFSSL_LEAVE("wolfSSL_RSA_To_Der", ret);
     return ret;

@@ -1095,8 +1095,8 @@ int test_wolfSSL_PEM_write_PUBKEY(void)
         ExpectIntEQ(XMEMCMP(pubDer, readPubDer, pubDerSz), 0);
     }
 
-    XFREE(readPubDer, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
-    XFREE(pubDer, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(readPubDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(pubDer, NULL, DYNAMIC_TYPE_OPENSSL);
     EVP_PKEY_free(readPub);
     EVP_PKEY_free(pkey);
     (void)remove(pubFile);
@@ -1472,7 +1472,7 @@ int test_wolfSSL_PEM_bio_ECKey(void)
     ExpectIntEQ(wolfSSL_PEM_write_mem_ECPrivateKey(ec, NULL, NULL, 0, &pem,
         &pLen), 1);
     ExpectIntGT(pLen, 0);
-    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
 #endif
 
     EC_KEY_free(ec);

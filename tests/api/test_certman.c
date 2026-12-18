@@ -6398,7 +6398,7 @@ int test_certman_decision_coverage(void)
      * cm then owns and frees on ctx-free; use a heap Signer and remove it
      * before freeing so ownership stays clean. */
     if (EXPECT_SUCCESS())
-        hs = (Signer*)XMALLOC(sizeof(Signer), cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        hs = (Signer*)XMALLOC(sizeof(Signer), cm->heap, DYNAMIC_TYPE_SIGNER);
     if (hs != NULL) {
         XMEMSET(hs, 0, sizeof(Signer));
         hs->type = WOLFSSL_USER_CA;

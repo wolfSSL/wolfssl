@@ -2268,12 +2268,10 @@ static int test_ocsp_revoked_multi_single_status_cb(WOLFSSL* ssl, void* ioCtx)
     byte* root_resp = NULL;
     int ret = WOLFSSL_OCSP_STATUS_CB_ALERT_FATAL;
     (void)ioCtx;
-    leaf_resp = (byte*)XMALLOC(sizeof(resp_server1_revoked_good_first), NULL,
-            DYNAMIC_TYPE_TMP_BUFFER);
-    int_resp = (byte*)XMALLOC(sizeof(resp_intermediate1_cert), NULL,
-            DYNAMIC_TYPE_TMP_BUFFER);
-    root_resp = (byte*)XMALLOC(sizeof(resp_root_ca_cert), NULL,
-            DYNAMIC_TYPE_TMP_BUFFER);
+    leaf_resp = (byte*)XMALLOC(sizeof(resp_server1_revoked_good_first),
+            NULL, 0);
+    int_resp = (byte*)XMALLOC(sizeof(resp_intermediate1_cert), NULL, 0);
+    root_resp = (byte*)XMALLOC(sizeof(resp_root_ca_cert), NULL, 0);
     if (leaf_resp != NULL && int_resp != NULL && root_resp != NULL) {
         XMEMCPY(leaf_resp, resp_server1_revoked_good_first,
                 sizeof(resp_server1_revoked_good_first));
@@ -2292,9 +2290,9 @@ static int test_ocsp_revoked_multi_single_status_cb(WOLFSSL* ssl, void* ioCtx)
         if (leaf_resp == NULL && int_resp == NULL && root_resp == NULL)
             ret = WOLFSSL_OCSP_STATUS_CB_OK;
     }
-    XFREE(leaf_resp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    XFREE(int_resp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    XFREE(root_resp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf_resp, NULL, 0);
+    XFREE(int_resp, NULL, 0);
+    XFREE(root_resp, NULL, 0);
     return ret;
 }
 

@@ -9455,7 +9455,8 @@ static int TLSX_KeyShare_GenEccKey(WOLFSSL *ssl, KeyShareEntry* kse)
 
     if (kse->key == NULL) {
         /* Allocate an ECC key to hold private key. */
-        kse->key = (byte*)XMALLOC(sizeof(ecc_key), ssl->heap, DYNAMIC_TYPE_ECC);
+        kse->key = (byte*)XMALLOC(sizeof(ecc_key), ssl->heap,
+                                  DYNAMIC_TYPE_PRIVATE_KEY);
         if (kse->key == NULL) {
             WOLFSSL_MSG_EX("Failed to allocate %d bytes, ssl->heap: %p",
                            (int)sizeof(ecc_key), (wc_ptr_t)ssl->heap);
@@ -10977,7 +10978,7 @@ static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
         }
     #endif
         wc_ecc_free(eccKey);
-        XFREE(keyShareEntry->key, ssl->heap, DYNAMIC_TYPE_ECC);
+        XFREE(keyShareEntry->key, ssl->heap, DYNAMIC_TYPE_PRIVATE_KEY);
         keyShareEntry->key = NULL;
     }
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);

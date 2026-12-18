@@ -713,7 +713,7 @@ int test_wolfSSL_EC_POINT(void)
     BN_print_fp(stderr, k);
     fprintf(stderr, "\n");
 #endif
-    XFREE(hexStr, NULL, DYNAMIC_TYPE_ECC);
+    XFREE(hexStr, NULL, DYNAMIC_TYPE_OPENSSL);
 
     hexStr = BN_bn2hex(Gx);
     ExpectStrEQ(hexStr, kGx);
@@ -722,7 +722,7 @@ int test_wolfSSL_EC_POINT(void)
     BN_print_fp(stderr, Gx);
     fprintf(stderr, "\n");
 #endif
-    XFREE(hexStr, NULL, DYNAMIC_TYPE_ECC);
+    XFREE(hexStr, NULL, DYNAMIC_TYPE_OPENSSL);
 
     hexStr = BN_bn2hex(Gy);
     ExpectStrEQ(hexStr, kGy);
@@ -731,7 +731,7 @@ int test_wolfSSL_EC_POINT(void)
     BN_print_fp(stderr, Gy);
     fprintf(stderr, "\n");
 #endif
-    XFREE(hexStr, NULL, DYNAMIC_TYPE_ECC);
+    XFREE(hexStr, NULL, DYNAMIC_TYPE_OPENSSL);
 
     /* Test point to hex */
     ExpectNull(EC_POINT_point2hex(NULL, NULL, POINT_CONVERSION_UNCOMPRESSED,
@@ -1357,7 +1357,7 @@ int test_EC_i2d(void)
 
     p = NULL;
     ExpectIntEQ(i2d_ECPrivateKey(key, &p), len);
-    XFREE(p, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(p, NULL, DYNAMIC_TYPE_OPENSSL);
     p = NULL;
 
     /* Bad point is also an invalid private key. */
@@ -1366,7 +1366,6 @@ int test_EC_i2d(void)
     tmp = buf;
     ExpectNotNull(d2i_ECPrivateKey(&copy, &tmp, len));
     XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    buf = NULL;
     buf = NULL;
 
     ExpectIntGT((len = i2o_ECPublicKey(key, NULL)), 0);
@@ -1385,7 +1384,7 @@ int test_EC_i2d(void)
     ExpectIntEQ(EC_KEY_check_key(key), 1);
 
     XFREE(p, NULL, DYNAMIC_TYPE_OPENSSL);
-    XFREE(buf, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     EC_KEY_free(key);
     EC_KEY_free(copy);

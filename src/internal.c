@@ -16993,7 +16993,7 @@ static int AllocCopyDecodedDer(DerBuffer** der, const byte* source,
 void CopyDecodedName(WOLFSSL_X509_NAME* name, DecodedCert* dCert, int nameType)
 {
     if (name->dynamicName) {
-        XFREE(name->name, name->heap, DYNAMIC_TYPE_X509);
+        XFREE(name->name, name->heap, DYNAMIC_TYPE_SUBJECT_CN);
         name->name = name->staticName;
         name->dynamicName = 0;
     }
@@ -32532,7 +32532,7 @@ int SendCertificateStatus(WOLFSSL* ssl)
                 ret = 0;
 
             if (response.buffer) {
-                XFREE(response.buffer, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
+                XFREE(response.buffer, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
                 response.buffer = NULL;
             }
             break;
@@ -32676,7 +32676,7 @@ int SendCertificateStatus(WOLFSSL* ssl)
             for (i = 0; i < 1 + MAX_CHAIN_DEPTH; i++) {
                 if (responses[i].buffer) {
                     XFREE(responses[i].buffer, ssl->heap,
-                          DYNAMIC_TYPE_OCSP_REQUEST);
+                          DYNAMIC_TYPE_TMP_BUFFER);
                     responses[i].buffer = NULL;
                 }
             }

@@ -2114,7 +2114,7 @@ int wolfSSL_PKCS12_parse(WC_PKCS12* pkcs12, const char* psw,
         WC_DerCertList* current = certList;
 
         *ca = (WOLF_STACK_OF(WOLFSSL_X509)*)XMALLOC(
-            sizeof(WOLF_STACK_OF(WOLFSSL_X509)), heap, DYNAMIC_TYPE_X509);
+            sizeof(WOLF_STACK_OF(WOLFSSL_X509)), heap, DYNAMIC_TYPE_OPENSSL);
         if (*ca == NULL) {
             XFREE(pk, heap, DYNAMIC_TYPE_PUBLIC_KEY);
             XFREE(certData, heap, DYNAMIC_TYPE_PKCS);
@@ -2270,7 +2270,7 @@ int wolfSSL_PKCS12_parse(WC_PKCS12* pkcs12, const char* psw,
             }
         }
     #endif /* HAVE_ECC */
-        XFREE(pk, heap, DYNAMIC_TYPE_PKCS);
+        XFREE(pk, heap, DYNAMIC_TYPE_PUBLIC_KEY);
         if (ret != 0) { /* if is in fail state and no PKEY then fail */
             wolfSSL_X509_free(*cert); *cert = NULL;
             if (ca != NULL) {

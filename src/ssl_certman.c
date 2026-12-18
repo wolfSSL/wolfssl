@@ -1442,7 +1442,7 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
         if (ret == 0) {
             /* Allocate memory for public key to be stored in. */
             publicKey = (byte*)XMALLOC(signer->pubKeySize, cm->heap,
-                DYNAMIC_TYPE_KEY);
+                DYNAMIC_TYPE_PUBLIC_KEY);
             if (publicKey == NULL) {
                 ret = MEMORY_E;
             }

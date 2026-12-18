@@ -1981,7 +1981,7 @@ int test_wolfSSL_EVP_PKEY_keygen(void)
         ASN1_INTEGER_free(asn1int);
         DH_free(dh);
         dh = NULL;
-        XFREE(derBuffer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(derBuffer, NULL, DYNAMIC_TYPE_ASN1);
 
         EVP_PKEY_free(pkey);
     }

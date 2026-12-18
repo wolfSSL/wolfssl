@@ -8343,7 +8343,7 @@ int test_wc_PKCS7_DecodeCompressedData(void)
     XFREE(decompressed, heap, DYNAMIC_TYPE_TMP_BUFFER);
     decompressed = NULL;
 
-    ExpectIntGT(wc_DeCompressDynamic(&decompressed, DYNAMIC_TYPE_TMP_BUFFER, 5,
+    ExpectIntGT(wc_DeCompressDynamic(&decompressed, 5, DYNAMIC_TYPE_TMP_BUFFER,
         out, outSz, 0, heap), 0);
     ExpectNotNull(decompressed);
     ExpectIntEQ(XMEMCMP(decompressed, cert_buf, cert_sz), 0);

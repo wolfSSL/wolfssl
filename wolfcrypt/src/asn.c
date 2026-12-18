@@ -40739,7 +40739,7 @@ static int GetRevoked(RevokedCert* rcert, const byte* buff, word32* idx,
 #else
     /* Allocate a new revoked certificate object. */
     rc = (RevokedCert*)XMALLOC(sizeof(RevokedCert), dcrl->heap,
-            DYNAMIC_TYPE_CRL);
+            DYNAMIC_TYPE_REVOKED);
     if (rc == NULL) {
         ret = MEMORY_E;
     }
@@ -40824,7 +40824,7 @@ static int GetRevoked(RevokedCert* rcert, const byte* buff, word32* idx,
         rc->extensionsSz = 0;
 #endif
 #ifndef CRL_STATIC_REVOKED_LIST
-        XFREE(rc, dcrl->heap, DYNAMIC_TYPE_CRL);
+        XFREE(rc, dcrl->heap, DYNAMIC_TYPE_REVOKED);
 #endif
     }
 #ifndef CRL_STATIC_REVOKED_LIST
