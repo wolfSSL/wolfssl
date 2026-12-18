@@ -287,6 +287,114 @@ static int wb_ca_by_key_hash(WOLFSSL_CERT_MANAGER* cm)
 }
 #endif
 
+#if !defined(NO_RSA) || defined(HAVE_ECC)
+#if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048)
+#include <wolfssl/certs_test.h>
+#endif
+#ifdef OPENSSL_EXTRA
+static int wb_ca_key_cb_calls;
+
+static int wb_ca_key_cb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
+{
+    (void)ok;
+    (void)ctx;
+    wb_ca_key_cb_calls++;
+    return 1;
+}
+#endif
+
+/* A CA key that does not decode has no size: CheckCAKeySize() gives the
+ * decode error, not a key size error, and X509StoreCheckChainKeys() does not
+ * ask the verify callback about it. X509_verify_cert() cannot get this far:
+ * the signature check uses the same key first. */
+static int wb_ca_key_decode(WOLFSSL_CERT_MANAGER* cm)
+{
+    static const byte bad[] = { 0x04, 0x03, 0x02, 0x01 };
+    static const word32 oids[] = {
+    #ifndef NO_RSA
+        RSAk,
+    #endif
+    #ifdef HAVE_ECC
+        ECDSAk,
+    #endif
+    };
+    size_t i;
+    int failed = 0;
+
+    for (i = 0; i < sizeof(oids) / sizeof(*oids); i++) {
+        int ret = CheckCAKeySize(cm, oids[i], bad, (word32)sizeof(bad));
+
+        if (ret == 0 || ret == WC_NO_ERR_TRACE(RSA_KEY_SIZE_E) ||
+                ret == WC_NO_ERR_TRACE(ECC_KEY_SIZE_E))
+            failed = 1;
+        g_checks++;
+    #ifdef OPENSSL_EXTRA
+        {
+            WOLFSSL_X509_STORE store;
+            WOLFSSL_X509_STORE_CTX ctx;
+            WOLFSSL_X509* leaf = wolfSSL_X509_new();
+            WOLFSSL_X509* ca = wolfSSL_X509_new();
+
+            XMEMSET(&store, 0, sizeof(store));
+            XMEMSET(&ctx, 0, sizeof(ctx));
+            store.cm = cm;
+            ctx.store = &store;
+            ctx.chain = wolfSSL_sk_X509_new_null();
+            if (leaf == NULL || ca == NULL || ctx.chain == NULL) {
+                failed = 1;
+            }
+            else {
+                ca->pubKeyOID = (int)oids[i];
+                ca->pubKey.buffer = (byte*)XMALLOC(sizeof(bad), ca->heap,
+                    DYNAMIC_TYPE_PUBLIC_KEY);
+                if (ca->pubKey.buffer != NULL) {
+                    XMEMCPY(ca->pubKey.buffer, bad, sizeof(bad));
+                    ca->pubKey.length = (word32)sizeof(bad);
+                }
+                wb_ca_key_cb_calls = 0;
+                if (ca->pubKey.buffer == NULL ||
+                        wolfSSL_sk_X509_push(ctx.chain, leaf) <= 0 ||
+                        wolfSSL_sk_X509_push(ctx.chain, ca) <= 0 ||
+                        X509StoreCheckChainKeys(&ctx, wb_ca_key_cb, 2) !=
+                            WOLFSSL_FAILURE ||
+                        ctx.error != WOLFSSL_X509_V_ERR_UNSPECIFIED ||
+                        wb_ca_key_cb_calls != 0)
+                    failed = 1;
+                g_checks++;
+            }
+            wolfSSL_sk_X509_free(ctx.chain);
+            wolfSSL_X509_free(ca);
+            wolfSSL_X509_free(leaf);
+        }
+    #endif
+    }
+#if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048)
+    /* A key that decodes is measured against the minimum, when there is
+     * one. */
+    {
+        short min = cm->minRsaKeySz;
+
+        if (CheckCAKeySize(cm, RSAk, client_keypub_der_2048,
+                (word32)sizeof_client_keypub_der_2048) != 0)
+            failed = 1;
+        cm->minRsaKeySz = -1;
+        if (CheckCAKeySize(cm, RSAk, client_keypub_der_2048,
+                (word32)sizeof_client_keypub_der_2048) !=
+                WC_NO_ERR_TRACE(RSA_KEY_SIZE_E))
+            failed = 1;
+        cm->minRsaKeySz = 257;
+        if (CheckCAKeySize(cm, RSAk, client_keypub_der_2048,
+                (word32)sizeof_client_keypub_der_2048) !=
+                WC_NO_ERR_TRACE(RSA_KEY_SIZE_E))
+            failed = 1;
+        cm->minRsaKeySz = min;
+        g_checks += 3;
+    }
+#endif
+    return failed;
+}
+#endif
+
 int main(void)
 {
     int failed = 0;
@@ -383,6 +491,13 @@ int main(void)
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_certman_alloc_errors(cm)) {
         puts("ssl_certman white-box: unexpected allocation result");
+        failed = 1;
+    }
+#endif
+
+#if !defined(NO_RSA) || defined(HAVE_ECC)
+    if (wb_ca_key_decode(cm)) {
+        puts("ssl_certman white-box: unexpected CA key decode result");
         failed = 1;
     }
 #endif
