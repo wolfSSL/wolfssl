@@ -466,40 +466,12 @@ typedef struct WC_ASYNC_DEV {
     WC_ASYNC_SW         sw;
 #endif
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-    /* Crypto callback to re-enter at poll time, valid only while
-     * cryptocbRouted is set. The flag is explicit so that a zero-filled
-     * context (one never passed to wolfAsync_DevCtxInit, as with
-     * WC_ASYNC_NO_AES) reads as unrouted, while device ID 0 can still be
-     * routed. Use the wolfAsync_DevCryptoCb* macros below. */
+    /* Crypto callback device to re-enter at poll time for the op pending on
+     * this context: the device that pended the bulk cipher op.
+     * INVALID_DEVID: none. */
     int cryptocbDevId;
-    byte cryptocbRouted;
 #endif
 } WC_ASYNC_DEV;
-
-#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-    /* Whether the op pending on dev is completed by wc_CryptoCb_Poll(). */
-    #define wolfAsync_DevCryptoCbRouted(dev) ((dev)->cryptocbRouted != 0)
-    /* Complete ops pending on dev by polling crypto callback devId. */
-    #define wolfAsync_DevCryptoCbRoute(dev, devId) \
-        do {                                    \
-            (dev)->cryptocbDevId = (devId);     \
-            (dev)->cryptocbRouted = 1;          \
-        } while (0)
-    #define wolfAsync_DevCryptoCbUnroute(dev)   \
-        do {                                    \
-            (dev)->cryptocbDevId = INVALID_DEVID; \
-            (dev)->cryptocbRouted = 0;          \
-        } while (0)
-
-    /* Crypto callbacks are the async backend for the bulk ciphers, so a
-     * cipher op a callback pends is completed by polling that callback. With
-     * a hardware or software backend, that backend completes the op instead.
-     */
-    #if !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM) && \
-        !defined(WOLFSSL_ASYNC_CRYPT_SW)
-        #define WC_ASYNC_CRYPTOCB_ROUTE
-    #endif
-#endif
 
 
 /* Interfaces */

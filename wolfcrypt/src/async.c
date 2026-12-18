@@ -515,9 +515,8 @@ int wolfAsync_DevCtxInit(WC_ASYNC_DEV* asyncDev, word32 marker, void* heap,
     XMEMSET(asyncDev, 0, sizeof(WC_ASYNC_DEV));
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-    /* Not routed to poll completion until a crypto callback pends an op on
-     * this context (see wc_CryptoCb_AsyncRoute()). */
-    wolfAsync_DevCryptoCbUnroute(asyncDev);
+    /* Set when a crypto callback pends a bulk cipher op on this context. */
+    asyncDev->cryptocbDevId = INVALID_DEVID;
 #endif
 
     /* negative device Id's are invalid */
@@ -673,7 +672,7 @@ int wolfAsync_EventPoll(WOLF_EVENT* event, WOLF_EVENT_FLAG flags)
         /* Re-enter the crypto callback to complete the job and fill the output
          * buffer, like the hardware polls above. Poll only while the event is
          * still pending so a completed result is not overwritten. */
-        if (wolfAsync_DevCryptoCbRouted(asyncDev) &&
+        if (asyncDev->cryptocbDevId != INVALID_DEVID &&
             event->ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
             event->ret = wc_CryptoCb_Poll(asyncDev->cryptocbDevId);
         }
@@ -849,7 +848,7 @@ int wolfAsync_EventQueuePoll(WOLF_EVENT_QUEUE* queue, void* context_filter,
                     #if defined(WOLFSSL_ASYNC_CRYPT) && \
                         defined(WOLF_CRYPTO_CB) && \
                         defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-                    if (wolfAsync_DevCryptoCbRouted(asyncDev) &&
+                    if (asyncDev->cryptocbDevId != INVALID_DEVID &&
                         event->ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
                         event->ret = wc_CryptoCb_Poll(asyncDev->cryptocbDevId);
                     }

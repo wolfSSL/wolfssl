@@ -19128,7 +19128,7 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                   #if defined(WOLF_CRYPTO_CB) && \
                       defined(WOLF_CRYPTO_CB_ASYNC_POLL)
                     /* Not set up by the key init in every build. */
-                    wolfAsync_DevCryptoCbUnroute(sigCtx->asyncDev);
+                    sigCtx->asyncDev->cryptocbDevId = INVALID_DEVID;
                   #endif
                 #endif
                     break;

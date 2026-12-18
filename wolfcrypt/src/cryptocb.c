@@ -608,15 +608,13 @@ int wc_CryptoCb_Poll(int devId)
      * the pending job, so never report "no pending" and leave the output
      * buffer unfilled. */
     int ret = WC_NO_ERR_TRACE(WC_HW_E);
-    /* Resolve with WC_ALGO_TYPE_CIPHER, the algo the op was submitted under, so
-     * a WOLF_CRYPTO_CB_FIND remap lands on the same device as the submit. */
-    CryptoCb* dev = wc_CryptoCb_FindDevice(devId, WC_ALGO_TYPE_CIPHER);
+    /* devId is the device that took the op, already resolved by the submit
+     * (a WOLF_CRYPTO_CB_FIND finder is not run again). */
+    CryptoCb* dev = wc_CryptoCb_GetDevice(devId);
     if (dev != NULL && dev->cb != NULL) {
         wc_CryptoInfo info;
         XMEMSET(&info, 0, sizeof(info));
         info.algo_type = WC_ALGO_TYPE_ASYNC_POLL;
-        /* Call with the resolved device id (dev->devId), matching submit-time
-         * dispatch, so a remapped device is invoked under its own id. */
         ret = dev->cb(dev->devId, &info, dev->ctx);
         if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE) ||
             ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN) ||
@@ -2708,32 +2706,20 @@ int wc_CryptoCb_Chacha20Poly1305Decrypt(int devId, const byte* inKey,
 }
 #endif /* HAVE_CHACHA && HAVE_POLY1305 */
 
-#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_CRYPTOCB_ROUTE) && \
-    (!defined(NO_AES) || !defined(NO_DES3))
-/* Route a bulk cipher op that the callback pended to poll completion.
- *
- * The TLS record layer resumes a pended record cipher at CIPHER_STATE_END and
- * uses the output buffer as filled: it never calls the cipher again. So the
- * only way to finish the job is for the poll (wc_CryptoCb_Poll() during
- * wolfSSL_AsyncPoll() or wc_AsyncWait()) to re-enter the device that took it.
- * Handshake public key ops keep the re-invoke model instead, so only the
- * AES and 3DES dispatchers route.
- *
- * Route here, at the dispatch, rather than from the object's devId at init:
- * the device that took the op is the one to poll, whether it was the
- * object's own, one a WOLF_CRYPTO_CB_FIND finder picked for an object with
- * no device (INVALID_DEVID), or a callback reached for an object whose async
- * context was never initialized (WC_ASYNC_NO_AES, WC_ASYNC_NO_3DES). Leaving
- * such an op unrouted would have the record layer drop a job the device
- * still holds, with pointers into its buffers. Any ID but INVALID_DEVID,
- * zero and negative ones included, is a device. */
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLF_CRYPTO_CB_ASYNC_POLL) && \
+    !defined(WOLFSSL_ASYNC_CRYPT_SW) && !defined(HAVE_INTEL_QA) && \
+    !defined(HAVE_CAVIUM) && (!defined(NO_AES) || !defined(NO_DES3))
+/* A bulk cipher op the callback pended is completed by polling the device
+ * that took it (wc_CryptoCb_Poll()), so the TLS record layer can resume past
+ * the cipher. Record the device here rather than from the object's devId:
+ * it may be any ID but INVALID_DEVID, or one a WOLF_CRYPTO_CB_FIND finder
+ * picked. */
 static void wc_CryptoCb_AsyncRoute(WC_ASYNC_DEV* asyncDev, int devId, int ret)
 {
     if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
         return;
-    if (asyncDev == NULL)
-        return;
-    wolfAsync_DevCryptoCbRoute(asyncDev, devId);
+    if (asyncDev != NULL)
+        asyncDev->cryptocbDevId = devId;
 }
 #define CRYPTOCB_ASYNC_ROUTE(obj, dev, ret)                                 \
     wc_CryptoCb_AsyncRoute(((obj) != NULL) ? &(obj)->asyncDev : NULL,      \

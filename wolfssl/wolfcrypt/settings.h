@@ -4356,14 +4356,6 @@
         #error WOLF_CRYPTO_CB_ASYNC_POLL requires bulk cipher async support
     #endif
 
-    /* Callback-only async cannot finish a pending TLS 1.2 bulk cipher op
-     * (TLS 1.3 resumes them by re-invoking the callback). */
-    #if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_ASYNC_POLL) && \
-        !defined(WOLFSSL_ASYNC_CRYPT_SW) && !defined(HAVE_INTEL_QA) && \
-        !defined(HAVE_CAVIUM)
-        #define WOLFSSL_NO_ASYNC_CIPHER_COMPLETION
-    #endif
-
     /* Make sure wolf events are enabled */
     #undef HAVE_WOLF_EVENT
     #define HAVE_WOLF_EVENT

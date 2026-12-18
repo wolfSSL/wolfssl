@@ -197,39 +197,51 @@ jobs:
   cryptocb_async_poll:
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     name: Crypto-cb async poll completion
     steps:
       - uses: actions/checkout@v5
         name: Checkout wolfSSL
 
-      # PK callbacks: a pending record processing callback must fail closed.
       - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL
         run: |
           ./autogen.sh
           ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
-            --enable-des3 --enable-aesccm --enable-aesctr --enable-pkcallbacks \
+            --enable-des3 --enable-aesccm --enable-aesctr \
             CPPFLAGS=-DWOLF_CRYPTO_CB_ASYNC_POLL
-          make
+          make -j"$(nproc)"
 
       - name: Run async unit tests
+        run: ./tests/unit.test --group async
+
+      # PK callbacks: a pending record processing callback is never completed
+      # by the poll; TLS 1.3 calls it again on retry and TLS 1.2 fails the op.
+      - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL and PK callbacks
+        run: |
+          make distclean
+          ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
+            --enable-des3 --enable-aesccm --enable-aesctr --enable-pkcallbacks \
+            CPPFLAGS=-DWOLF_CRYPTO_CB_ASYNC_POLL
+          make -j"$(nproc)"
+
+      - name: Run async unit tests (PK callbacks)
         run: |
           set -o pipefail
-          ./tests/unit.test --group async 2>&1 | tee async.log
-          grep -E 'test_wc_CryptoCb_AsyncPollTlsRecordCbPendFails +: passed' \
-            async.log
+          ./tests/unit.test --group async 2>&1 | tee async-pkcb.log
+          grep -E 'test_wc_CryptoCb_AsyncPollTlsRecordCbRetries +: passed' \
+            async-pkcb.log
 
       # WOLF_CRYPTO_CB_FIND lets a finder hand cipher work for an object with
       # no device to a device that pends it; the dispatch must route the op
-      # to that device so the poll completes it. Check that the FIND test ran
-      # rather than skipped.
+      # to that device so the poll completes it, without running the finder
+      # again. Check that the FIND test ran rather than skipped.
       - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL and WOLF_CRYPTO_CB_FIND
         run: |
           make distclean
           ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
             --enable-des3 --enable-aesccm --enable-aesctr \
             CPPFLAGS="-DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLF_CRYPTO_CB_FIND"
-          make
+          make -j"$(nproc)"
 
       - name: Run async unit tests (WOLF_CRYPTO_CB_FIND)
         run: |

@@ -8711,20 +8711,8 @@ WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
     WOLFSSL_LOCAL int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev);
     WOLFSSL_LOCAL int wolfssl_local_AsyncSlotBusy(const WOLFSSL* ssl,
                                                   const Ciphers* cipher);
-    /* Crypto callbacks are the only async backend and complete pended record
-     * ciphers at poll time (WOLF_CRYPTO_CB_ASYNC_POLL). */
-    #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL) && \
-        !defined(WOLFSSL_ASYNC_CRYPT_SW) && !defined(HAVE_INTEL_QA) && \
-        !defined(HAVE_CAVIUM)
-        #define WOLFSSL_ASYNC_CIPHER_POLL
-        WOLFSSL_LOCAL int wolfSSL_AsyncCipherPollCheck(WOLFSSL* ssl,
-            byte* state);
-        WOLFSSL_LOCAL int wolfSSL_AsyncCipherWaitCheck(
-            const WC_ASYNC_DEV* asyncDev, int ret);
-        #ifdef HAVE_PK_CALLBACKS
-        WOLFSSL_LOCAL int wolfSSL_AsyncRecordCbCheck(int ret);
-        #endif
-    #endif
+    WOLFSSL_LOCAL int wolfssl_local_AsyncPollCompletes(
+                                                const WC_ASYNC_DEV* asyncDev);
 #endif
 
 #if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \
