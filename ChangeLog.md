@@ -243,6 +243,9 @@
 
 * ML-KEM and ML-DSA now keep the key's device id on their internal SHAKE hashing, so a registered crypto callback sees the SHAKE-256 Update and Final calls. by @Frauschi (PR 11544)
 * SHA-3 crypto callbacks are now told the variant of each call instead of one cached on the context, which gave the wrong digest length when ML-KEM reused one object for SHA3-512 and SHA3-256. by @Frauschi (PR 11544)
+* A TLS 1.3 or DTLS 1.3 client no longer offers early data with a ticket that does not allow it. The ClientHello had an empty `early_data` extension, and a client that had called `wolfSSL_set_max_early_data()` also sent the data.
+* A TLS 1.3 server that answers a resumption with a HelloRetryRequest now rejects the client's early data. It had accepted the data, used up the ticket for early data and then failed the handshake with `PARSE_ERROR`.
+* A TLS 1.3 client can resume a session with a key share of another group than the session's, such as when moving to a hybrid group. It had failed with `PSK_KEY_ERROR`.
 
 # wolfSSL Release 5.9.4 (Sep 25, 2026)
 
