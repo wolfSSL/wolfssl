@@ -42,6 +42,12 @@ CRL Options:
 #include <wolfssl/wolfcrypt/logging.h>
 #include <wolfssl/wolfcrypt/ecc.h>
 #include <wolfssl/wolfcrypt/rsa.h>
+#ifdef NO_INLINE
+    #include <wolfssl/wolfcrypt/misc.h>
+#else
+    #define WOLFSSL_MISC_INCLUDED
+    #include <wolfcrypt/src/misc.c>
+#endif
 #if defined(OPENSSL_EXTRA)
 #include <wolfssl/openssl/x509v3.h>
 #endif
@@ -2885,6 +2891,36 @@ static int GetCrlSignBufSz(int tbsSz, int sigType, RsaKey* rsaKey,
     return ret;
 }
 
+/* Convert a CRL number from the hex string in a CRL entry to big-endian bytes.
+ * hex: hex string, NUL terminated
+ * out: buffer of CRL_MAX_NUM_SZ bytes
+ * outSz: number of bytes written
+ * Returns WOLFSSL_SUCCESS on success.
+ */
+static int CrlNumberToBin(const char* hex, byte* out, word32* outSz)
+{
+    word32 i;
+    word32 len = (word32)XSTRLEN(hex);
+    word32 sz = (len + 1) / 2;
+    signed char nibble;
+
+    if (len == 0 || sz > CRL_MAX_NUM_SZ) {
+        return BAD_STATE_E;
+    }
+
+    XMEMSET(out, 0, sz);
+    for (i = 0; i < len; i++) {
+        nibble = HexCharToByte(hex[len - 1 - i]);
+        if (nibble < 0) {
+            return BAD_STATE_E;
+        }
+        out[sz - 1 - (i / 2)] |= (byte)((byte)nibble << ((i % 2) * 4));
+    }
+    *outSz = sz;
+
+    return WOLFSSL_SUCCESS;
+}
+
 /* Sign a CRL with a private key, rebuilding TBS from fields.
  * crl: CRL with fields set via setter functions
  * pkey: private key for signing
@@ -2909,6 +2945,10 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
     ecc_key* eccKey = NULL;
     WC_RNG rng;
     int rngInit = 0;
+    byte crlNumber[CRL_MAX_NUM_SZ];
+    word32 crlNumberSz = 0;
+    const byte* authKeyId = NULL;
+    word32 authKeyIdSz = 0;
 
     WOLFSSL_ENTER("wolfSSL_X509_CRL_sign");
 
@@ -3054,24 +3094,33 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
         }
     }
 
+    if (ret == WOLFSSL_SUCCESS && entry->crlNumberSet) {
+        ret = CrlNumberToBin(entry->crlNumber, crlNumber, &crlNumberSz);
+    }
+
+#if !defined(NO_SKID) && !defined(NO_ASN)
+    /* Keep the authority key id of a CRL that was loaded. */
+    if (ret == WOLFSSL_SUCCESS && entry->version >= 2 &&
+            entry->extAuthKeyIdSet && entry->toBeSigned != NULL &&
+            entry->extAuthKeyIdRawIdx <= entry->tbsSz &&
+            entry->extAuthKeyIdRawSz <=
+                entry->tbsSz - entry->extAuthKeyIdRawIdx) {
+        authKeyId = entry->toBeSigned + entry->extAuthKeyIdRawIdx;
+        authKeyIdSz = entry->extAuthKeyIdRawSz;
+    }
+#endif
+
     if (ret == WOLFSSL_SUCCESS) {
-        const byte* crlNumber = NULL;
-        word32 crlNumberSz = 0;
-
-        if (entry->crlNumberSet) {
-            crlNumber = (const byte*)entry->crlNumber;
-            crlNumberSz = CRL_MAX_NUM_SZ;
-        }
-
         /* Determine TBS size, but this does not include the outer signature
          * wrapper (AlgorithmIdentifier,  BIT STRING and outer SEQUENCE) */
-        bufSz = wc_MakeCRL_ex(issuerDer, (word32)issuerSz,
-                              entry->lastDate, entry->lastDateFormat,
-                              entry->nextDate, entry->nextDateFormat,
-                              certs, crlNumber, crlNumberSz,
-                              sigType, entry->version, NULL, 0);
+        bufSz = wc_MakeCRL_ex2(issuerDer, (word32)issuerSz,
+                               entry->lastDate, entry->lastDateFormat,
+                               entry->nextDate, entry->nextDateFormat,
+                               certs, crlNumber, crlNumberSz,
+                               authKeyId, authKeyIdSz,
+                               sigType, entry->version, NULL, 0);
         if (bufSz < 0) {
-            WOLFSSL_MSG("wc_MakeCRL_ex size check failed");
+            WOLFSSL_MSG("wc_MakeCRL_ex2 size check failed");
             ret = bufSz;
         }
     }
@@ -3097,22 +3146,14 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
      * wolfcrypt need not know about the openSSL-compatible CRL_entry struct.
      */
     if (ret == WOLFSSL_SUCCESS) {
-        const byte* crlNumber = NULL;
-        word32 crlNumberSz = 0;
-
-        if (entry->crlNumberSet) {
-            crlNumber = (const byte*)entry->crlNumber;
-            crlNumberSz = CRL_MAX_NUM_SZ;
-        }
-
-        tbsSz = wc_MakeCRL_ex(issuerDer, (word32)issuerSz,
-                              entry->lastDate, entry->lastDateFormat,
-                              entry->nextDate, entry->nextDateFormat,
-                              certs, crlNumber, crlNumberSz,
-                              sigType,
-                              entry->version, buf, bufSz);
+        tbsSz = wc_MakeCRL_ex2(issuerDer, (word32)issuerSz,
+                               entry->lastDate, entry->lastDateFormat,
+                               entry->nextDate, entry->nextDateFormat,
+                               certs, crlNumber, crlNumberSz,
+                               authKeyId, authKeyIdSz, sigType,
+                               entry->version, buf, bufSz);
         if (tbsSz < 0) {
-            WOLFSSL_MSG("wc_MakeCRL_ex failed");
+            WOLFSSL_MSG("wc_MakeCRL_ex2 failed");
             ret = tbsSz;
         }
     }
@@ -3246,9 +3287,10 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
             entry->signatureSz = newSignatureSz;
             entry->signatureOID = newSignatureOid;
         #if !defined(NO_SKID) && !defined(NO_ASN)
-            /* Re-encoded TBS has no authority key id extension. */
-            entry->extAuthKeyIdRawIdx = 0;
-            entry->extAuthKeyIdRawSz = 0;
+            /* The authority key id, when present, ends the re-encoded TBS. */
+            entry->extAuthKeyIdRawIdx = (authKeyIdSz > 0) ?
+                                        newTbsSz - authKeyIdSz : 0;
+            entry->extAuthKeyIdRawSz = authKeyIdSz;
         #endif
         }
         else {
