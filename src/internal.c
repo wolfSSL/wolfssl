@@ -19847,42 +19847,72 @@ static int ProcessPeerCertsChainOCSPStatusCheck(WOLFSSL* ssl)
 #endif
 
 #ifdef HAVE_CRL
+/* Returns 1 for a root, which is not checked against its own CRL. A key
+ * renewal is self-issued but signed by the previous key, so it is not a
+ * root. */
+static int ChainCRLCheckIsRoot(const Signer* ca)
+{
+    int ret = 0;
+
+    if (ca->type != WOLFSSL_CHAIN_CA && ca->type != WOLFSSL_TEMP_CA) {
+        ret = XMEMCMP(ca->subjectNameHash, ca->issuerNameHash,
+            SIGNER_DIGEST_SIZE) == 0;
+    }
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    if (ret && ca->authKeyIdSet)
+        ret = XMEMCMP(ca->authKeyIdHash, ca->subjectKeyIdHash,
+            SIGNER_DIGEST_SIZE) == 0;
+    else if (ret)
+        ret = ca->selfSigned;
+#else
+    /* No authority key ID is held: a self-issued CA the application loaded
+     * as trusted is a trust anchor. */
+    if (ret && !ca->selfSigned)
+        ret = (ca->type == WOLFSSL_USER_CA);
+#endif
+    return ret;
+}
+
 static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
 {
     Signer* prev = NULL;
+    Signer* parent;
+    int depth = 0;
     int ret = 0;
     WOLFSSL_CERT_MANAGER* cm = SSL_CM(ssl);
     Signer* ca = args->dCert->ca;
-    /* End loop if no more issuers found or if we have
-     * found a self signed cert (ca == prev) */
-    for (; ret == 0 && ca != NULL && ca != prev;
-            prev = ca, ca = GetCAByName(cm, ca->issuerNameHash)) {
+
+    while (ca != NULL && !ChainCRLCheckIsRoot(ca)) {
+        if (depth++ >= WOLFSSL_MAX_CHAIN_DEPTH) {
+            ret = MAX_CHAIN_ERROR;
+            WOLFSSL_ERROR_VERBOSE(ret);
+            WOLFSSL_MSG("\tCRL chain check too deep");
+            break;
+        }
         ret = CheckCertCRL_ex(cm, ca->issuerNameHash, NULL, 0,
                 ca->serialHash, NULL, 0, NULL, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
         if (ret == WC_NO_ERR_TRACE(OCSP_WANT_READ))
             break;
     #endif
-        if (ret != 0)
-            DoCrlCallback(cm, ssl, args, &ret);
         if (ret != 0){
             WOLFSSL_ERROR_VERBOSE(ret);
             WOLFSSL_MSG("\tCRL check not ok");
             break;
         }
+    #ifndef IGNORE_NAME_CONSTRAINTS
+        parent = wc_local_FindSignerByAkidOrName(cm, NULL, ca);
+    #else
+        parent = GetCAByName(cm, ca->issuerNameHash);
+    #endif
+        /* Stop on a self-loop or an A->B->A cycle. */
+        if (parent == ca || parent == prev)
+            break;
+        prev = ca;
+        ca = parent;
     }
     return ret;
 }
-
-#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
-    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
-/* Returns 1 when the CRL walk from ca reads more than the CRL ca issued. */
-static int ChainCRLCheckPastIssuer(const Signer* ca)
-{
-    return ca != NULL && XMEMCMP(ca->subjectNameHash, ca->issuerNameHash,
-        SIGNER_DIGEST_SIZE) != 0;
-}
-#endif
 #endif
 
 #ifdef OPENSSL_EXTRA
@@ -20214,27 +20244,6 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
     #endif
         if (crlRet != 0)
             DoCrlCallback(SSL_CM(ssl), ssl, args, &crlRet);
-        /* No staple covers the CAs above the peer's chain, so their verdict
-         * stands whatever the leaf's staple says. */
-        if (crlRet != WC_NO_ERR_TRACE(CRL_CERT_REVOKED) &&
-                SSL_CM(ssl)->crlCheckAll && args->totalCerts == 1 &&
-                args->dCert->ca != NULL &&
-                (crlRet == 0 || ChainCRLCheckPastIssuer(args->dCert->ca))) {
-            int caRet = ProcessPeerCertsChainCRLCheck(ssl, args);
-        #ifdef WOLFSSL_NONBLOCK_OCSP
-            if (caRet == WC_NO_ERR_TRACE(OCSP_WANT_READ)) {
-                *pRet = caRet;
-                return 1;
-            }
-        #endif
-            if (caRet != 0) {
-                ret = caRet;
-                args->fatal = 0;
-                WOLFSSL_ERROR_VERBOSE(ret);
-                WOLFSSL_MSG("\tCRL chain check not ok");
-                SetRevocationVerifyRet(ssl, ret);
-            }
-        }
         if (CrlErrWaived(ssl, crlRet))
             crlRet = 0;
         /* No staple can overturn a revocation, so it fails the leaf now. */
@@ -20290,7 +20299,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
         }
     }
     if ((ret == 0 || ret == WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN))
-            && doLookup && SSL_CM(ssl)->crlEnabled &&
+            && SSL_CM(ssl)->crlEnabled &&
             SSL_CM(ssl)->crlCheckAll && args->totalCerts == 1) {
         /* Check the entire cert chain */
         if (args->dCert->ca != NULL) {
@@ -21700,31 +21709,22 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                     }
                                 }
                             #endif
-                                /* No staple covers the CAs above the chain. */
-                                if (ret == 0 &&
-                                        args->certIdx == args->totalCerts-1
-                                #if defined(HAVE_OCSP) && \
-                                  (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
-                                   defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
-                                        && (heldCrlRet == 0 ||
-                                            ChainCRLCheckPastIssuer(
-                                                args->dCert->ca))
-                                #endif
-                                        ) {
-                                    ret = ProcessPeerCertsChainCRLCheck(ssl,
-                                            args);
-                                #ifdef WOLFSSL_NONBLOCK_OCSP
-                                    if (ret == WC_NO_ERR_TRACE(
-                                            OCSP_WANT_READ)) {
-                                        args->lastErr = ret;
-                                        goto exit_ppc;
-                                    }
-                                #endif
-                                    if (ret != 0) {
-                                        WOLFSSL_ERROR_VERBOSE(ret);
-                                        WOLFSSL_MSG("\tCRL chain check not ok");
-                                        args->fatal = 0;
-                                    }
+                            }
+                            /* No OCSP answer or staple covers the CAs above
+                             * the chain. */
+                            if (ret == 0 &&
+                                    args->certIdx == args->totalCerts-1) {
+                                ret = ProcessPeerCertsChainCRLCheck(ssl, args);
+                            #ifdef WOLFSSL_NONBLOCK_OCSP
+                                if (ret == WC_NO_ERR_TRACE(OCSP_WANT_READ)) {
+                                    args->lastErr = ret;
+                                    goto exit_ppc;
+                                }
+                            #endif
+                                if (ret != 0) {
+                                    WOLFSSL_ERROR_VERBOSE(ret);
+                                    WOLFSSL_MSG("\tCRL chain check not ok");
+                                    args->fatal = 0;
                                 }
                             }
                         }

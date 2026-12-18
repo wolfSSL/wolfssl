@@ -3287,10 +3287,13 @@ int test_ocsp_staple_crl_no_checkall(void)
 
 #if defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE) && \
     !defined(NO_FILESYSTEM)
-static byte* test_ocsp_ca_above_resp[2];
-static word32 test_ocsp_ca_above_resp_sz[2];
+static byte* test_ocsp_ca_above_resp[3];
+static word32 test_ocsp_ca_above_resp_sz[3];
 static int test_ocsp_ca_above_own_crl;
-static int test_ocsp_ca_above_root_crl;
+static const char* test_ocsp_ca_above_root_crl;
+static int test_ocsp_ca_above_live;
+static int test_ocsp_ca_above_hold_int2;
+static int test_ocsp_ca_above_next_resp;
 
 /* Signs a good OCSP response for a certificate with its issuer's key. */
 static int test_ocsp_ca_above_make_resp(WOLFSSL_CERT_MANAGER* cm,
@@ -3368,48 +3371,118 @@ static int test_ocsp_ca_above_status_cb(WOLFSSL* ssl, void* arg)
     return ret;
 }
 
+/* Lookups go from the top of the chain down, so answer in that order. */
+static int test_ocsp_ca_above_io_cb(void* ioCtx, const char* url, int urlSz,
+    unsigned char* request, int requestSz, unsigned char** response)
+{
+    int i = test_ocsp_ca_above_next_resp--;
+
+    (void)ioCtx;
+    (void)url;
+    (void)urlSz;
+    (void)request;
+    (void)requestSz;
+
+    if (i < 0)
+        return -1;
+    *response = test_ocsp_ca_above_resp[i];
+    return (int)test_ocsp_ca_above_resp_sz[i];
+}
+
 static int test_ocsp_ca_above_ctx_ready(WOLFSSL_CTX* ctx)
 {
     EXPECT_DECLS;
 
     wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, NULL);
-    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, WOLFSSL_OCSP_CHECKALL |
-            WOLFSSL_OCSP_NO_NONCE), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    if (test_ocsp_ca_above_live) {
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, WOLFSSL_OCSP_CHECKALL |
+                WOLFSSL_OCSP_URL_OVERRIDE | WOLFSSL_OCSP_NO_NONCE),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_SetOCSP_OverrideURL(ctx, "http://dummy.test"),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx, test_ocsp_ca_above_io_cb,
+                NULL, NULL), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, WOLFSSL_OCSP_CHECKALL |
+                WOLFSSL_OCSP_NO_NONCE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECKALL),
         WOLFSSL_SUCCESS);
     /* The server sends server-int and ca-int2, the client holds ca-int. */
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
             "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+    /* A server that sends server-int alone needs ca-int2 held here too. */
+    if (test_ocsp_ca_above_hold_int2) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+                "./certs/intermediate/ca-int2-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+    }
     if (test_ocsp_ca_above_own_crl) {
         ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx, "./certs/crl/ca-int.pem",
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     }
-    if (test_ocsp_ca_above_root_crl) {
-        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx, "./certs/crl/crl.pem",
+    if (test_ocsp_ca_above_root_crl != NULL) {
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx, test_ocsp_ca_above_root_crl,
                 WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     }
 
     return EXPECT_RESULT();
 }
 
-/* The staples cover the sent chain, but not the CA above it. */
-int test_ocsp_checkall_staple_crl_ca_above(void)
+/* certs/server-cert.pem also carries the root, so load the leaf alone. */
+static int test_ocsp_ca_above_srv_leaf_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx,
+            "./certs/server-cert.der", WOLFSSL_FILETYPE_ASN1),
+        WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+#define TEST_CA_ABOVE_CHAIN "./certs/intermediate/server-chain-short.pem"
+#define TEST_CA_ABOVE_LEAF "./certs/intermediate/server-int-cert.pem"
+#define TEST_CA_ABOVE_CRL "./certs/crl/crl.pem"
+#define TEST_CA_ABOVE_REVOKED "./certs/crl/extra-crls/ca-int-cert-revoked.pem"
+
+/* Neither a staple nor a live response covers the CAs above the chain. */
+int test_ocsp_checkall_crl_ca_above(void)
 {
     EXPECT_DECLS;
     WOLFSSL_CERT_MANAGER* cm = NULL;
     size_t i;
     static const struct {
         const char* desc;
+        int liveResp; /* -1 to staple, else the slot of the first lookup */
+        const char* certs; /* NULL: the root's leaf alone */
+        int holdInt2;
         int ownCrl;
-        int rootCrl;
+        const char* rootCrl;
         int expect;
     } params[] = {
-        { "CRLs for the top certificate and the CA above it", 1, 1, 0 },
-        { "no CRL for the CA above", 1, 0, WC_NO_ERR_TRACE(CRL_MISSING) },
-        { "no CRL for the top certificate or the CA above", 0, 0,
-          WC_NO_ERR_TRACE(CRL_MISSING) },
-        { "no CRL for the top certificate only", 0, 1, 0 },
+        { "staple, CRLs for the top certificate and the CA above it",
+          -1, TEST_CA_ABOVE_CHAIN, 0, 1, TEST_CA_ABOVE_CRL, 0 },
+        { "staple, no CRL for the CA above",
+          -1, TEST_CA_ABOVE_CHAIN, 0, 1, NULL, WC_NO_ERR_TRACE(CRL_MISSING) },
+        { "staple, no CRL for the top certificate or the CA above",
+          -1, TEST_CA_ABOVE_CHAIN, 0, 0, NULL, WC_NO_ERR_TRACE(CRL_MISSING) },
+        { "staple, no CRL for the top certificate only",
+          -1, TEST_CA_ABOVE_CHAIN, 0, 0, TEST_CA_ABOVE_CRL, 0 },
+        { "live, leaf alone, CRLs for the CAs above it",
+          0, TEST_CA_ABOVE_LEAF, 1, 1, TEST_CA_ABOVE_CRL, 0 },
+        { "live, leaf alone, CA above revoked",
+          0, TEST_CA_ABOVE_LEAF, 1, 1, TEST_CA_ABOVE_REVOKED,
+          WC_NO_ERR_TRACE(CRL_CERT_REVOKED) },
+        { "live, chain, CRL for the CA above",
+          1, TEST_CA_ABOVE_CHAIN, 0, 0, TEST_CA_ABOVE_CRL, 0 },
+        { "live, chain, CA above revoked",
+          1, TEST_CA_ABOVE_CHAIN, 0, 0, TEST_CA_ABOVE_REVOKED,
+          WC_NO_ERR_TRACE(CRL_CERT_REVOKED) },
+        { "live, leaf issued by the root, which needs no CRL of its own",
+          2, NULL, 0, 0, NULL, 0 },
     };
 
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
@@ -3431,24 +3504,37 @@ int test_ocsp_checkall_staple_crl_ca_above(void)
         "./certs/intermediate/ca-int-key.der",
         &test_ocsp_ca_above_resp[1], &test_ocsp_ca_above_resp_sz[1]),
         TEST_SUCCESS);
+    ExpectIntEQ(test_ocsp_ca_above_make_resp(cm,
+        "./certs/server-cert.der", "./certs/ca-cert.der",
+        "./certs/ca-key.der",
+        &test_ocsp_ca_above_resp[2], &test_ocsp_ca_above_resp_sz[2]),
+        TEST_SUCCESS);
     wolfSSL_CertManagerFree(cm);
 
     for (i = 0; i < XELEM_CNT(params) && !EXPECT_FAIL(); i++) {
         struct test_ssl_memio_ctx test_ctx;
 
+        test_ocsp_ca_above_live = (params[i].liveResp >= 0);
+        test_ocsp_ca_above_next_resp = params[i].liveResp;
+        test_ocsp_ca_above_hold_int2 = params[i].holdInt2;
         test_ocsp_ca_above_own_crl = params[i].ownCrl;
         test_ocsp_ca_above_root_crl = params[i].rootCrl;
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         test_ctx.c_cb.method = wolfTLSv1_3_client_method;
         test_ctx.s_cb.method = wolfTLSv1_3_server_method;
-        test_ctx.s_cb.certPemFile =
-            "./certs/intermediate/server-chain-short.pem";
+        test_ctx.s_cb.certPemFile = params[i].certs;
+        if (params[i].certs == NULL) {
+            test_ctx.s_cb.certPemFile = "";
+            test_ctx.s_cb.ctx_ready = test_ocsp_ca_above_srv_leaf_ready;
+        }
         test_ctx.s_cb.keyPemFile = "./certs/server-key.pem";
-        test_ocsp_srv_status_cb = test_ocsp_ca_above_status_cb;
-        test_ctx.s_cb.ctx_ready = test_ocsp_srv_ctx_ready;
         test_ctx.c_cb.caPemFile = "./certs/ca-cert.pem";
         test_ctx.c_cb.ctx_ready = test_ocsp_ca_above_ctx_ready;
-        test_ctx.c_cb.ssl_ready = test_ocsp_checkall_staple_crl_ssl_ready;
+        if (!test_ocsp_ca_above_live) {
+            test_ocsp_srv_status_cb = test_ocsp_ca_above_status_cb;
+            test_ctx.s_cb.ctx_ready = test_ocsp_srv_ctx_ready;
+            test_ctx.c_cb.ssl_ready = test_ocsp_checkall_staple_crl_ssl_ready;
+        }
         ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
         if (params[i].expect == 0) {
             ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
@@ -3465,7 +3551,7 @@ int test_ocsp_checkall_staple_crl_ca_above(void)
         test_ssl_memio_cleanup(&test_ctx);
     }
 
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < XELEM_CNT(test_ocsp_ca_above_resp); i++) {
         XFREE(test_ocsp_ca_above_resp[i], NULL, DYNAMIC_TYPE_TMP_BUFFER);
         test_ocsp_ca_above_resp[i] = NULL;
     }
@@ -3473,8 +3559,13 @@ int test_ocsp_checkall_staple_crl_ca_above(void)
     test_ocsp_srv_status_cb = NULL;
     return EXPECT_RESULT();
 }
+
+#undef TEST_CA_ABOVE_CHAIN
+#undef TEST_CA_ABOVE_LEAF
+#undef TEST_CA_ABOVE_CRL
+#undef TEST_CA_ABOVE_REVOKED
 #else
-int test_ocsp_checkall_staple_crl_ca_above(void)
+int test_ocsp_checkall_crl_ca_above(void)
 {
     return TEST_SKIPPED;
 }
@@ -3490,7 +3581,7 @@ int test_ocsp_staple_crl_no_checkall(void)
 {
     return TEST_SKIPPED;
 }
-int test_ocsp_checkall_staple_crl_ca_above(void)
+int test_ocsp_checkall_crl_ca_above(void)
 {
     return TEST_SKIPPED;
 }

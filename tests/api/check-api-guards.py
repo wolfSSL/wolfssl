@@ -105,8 +105,9 @@ def strip_comments(text):
     return ''.join(out)
 
 
-def guard_chain(lines, upto):
-    """The #if directives open at line `upto`, joined, continuations included."""
+def guard_stack(lines, upto):
+    """The #if directives open at line `upto`, one entry each, continuations
+    included. An #else or #elif entry holds only its own first line."""
     stack = []
     for i, line in enumerate(lines[:upto], 1):
         s = line.strip()
@@ -124,7 +125,7 @@ def guard_chain(lines, upto):
         elif re.match(r'#\s*el(se|if)', s):
             if stack:
                 stack[-1] = s
-    return ' '.join(stack)
+    return stack
 
 
 # Macros that are only ever defined in a build that has TLS, so a block already
@@ -136,6 +137,51 @@ IMPLIES_TLS = (
     'HAVE_ENCRYPT_THEN_MAC', 'HAVE_SERVER_RENEGOTIATION_INFO',
     'HAVE_CERTIFICATE_STATUS_REQUEST', 'HAVE_TLS_EXTENSIONS', 'HAVE_ECH',
 )
+
+# Never defined in a build that has HAVE_SSL_MEMIO_TESTS_DEPENDENCIES.
+IMPLIED_OFF_BY_MEMIO = (
+    'NO_FILESYSTEM', 'NO_CERTS', 'NO_TLS', 'NO_RSA',
+    'NO_WOLFSSL_SERVER', 'NO_WOLFSSL_CLIENT',
+)
+
+
+def top_level_and_terms(expr):
+    """The terms of expr joined by && outside parentheses, or None when an
+    || joins terms outside parentheses."""
+    terms, depth, start, k = [], 0, 0, 0
+    while k < len(expr):
+        c = expr[k]
+        if c in '()':
+            depth += 1 if c == '(' else -1
+        elif depth == 0 and expr.startswith('||', k):
+            return None
+        elif depth == 0 and expr.startswith('&&', k):
+            terms.append(expr[start:k])
+            start = k + 2
+            k += 1
+        k += 1
+    terms.append(expr[start:])
+    return terms
+
+
+def requires_defined(stack, macro):
+    """True when a directive in stack requires macro to be defined: #ifdef
+    with that name, or an #if whose terms outside parentheses are joined
+    only by && and one of them is defined() of that name. Any other form
+    counts as no."""
+    m = re.escape(macro)
+    for d in stack:
+        if re.fullmatch(r'#\s*ifdef\s+' + m, d):
+            return True
+        x = re.match(r'#\s*if\b(.*)', d)
+        if x is None:
+            continue
+        terms = top_level_and_terms(x.group(1).replace('\\', ' '))
+        if terms is not None and any(
+                re.fullmatch(r'defined\s*\(\s*' + m + r'\s*\)', t.strip())
+                for t in terms):
+            return True
+    return False
 
 
 def require_ref(base):
@@ -182,7 +228,8 @@ def check(path, only=None):
         for sym, (off, on) in API.items():
             if not re.search(r'\b' + re.escape(sym) + r'\s*\(', line):
                 continue
-            chain = guard_chain(lines, i)
+            stack = guard_stack(lines, i)
+            chain = ' '.join(stack)
             miss_off = [m for m in off
                         if f'!defined({m})' not in chain and f'ifndef {m}' not in chain]
             miss_on = [m for m in on
@@ -199,6 +246,9 @@ def check(path, only=None):
             if any(f'defined({m})' in chain or f'ifdef {m}' in chain
                    for m in IMPLIES_TLS):
                 miss_off = [m for m in miss_off if m != 'NO_TLS']
+            if requires_defined(stack, 'HAVE_SSL_MEMIO_TESTS_DEPENDENCIES'):
+                miss_off = [m for m in miss_off
+                            if m not in IMPLIED_OFF_BY_MEMIO]
             if miss_off or miss_on:
                 bad.append((i, sym, miss_off, miss_on))
     return bad
