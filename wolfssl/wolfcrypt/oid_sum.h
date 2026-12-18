@@ -1937,9 +1937,9 @@ enum CertName_Sum {
     /* 0x55,0x04,0x0b  */
     /* 2.5.4.11 */
     WC_NAME_ORGANIZATION_UNIT_NAME_OID  = 100,
-    /* 0x55,0x04,0x09,0x0c  */
-    /* 2.5.4.9.12 */
-    WC_NAME_TITLE_OID                   = 110,
+    /* 0x55,0x04,0x0c  */
+    /* 2.5.4.12 */
+    WC_NAME_TITLE_OID                   = 101,
     /* 0x55,0x04,0x0d  */
     /* 2.5.4.13 */
     WC_NAME_DESCRIPTION_OID             = 102,
@@ -2010,9 +2010,9 @@ enum CertName_Sum {
     /* 0x55,0x04,0x0b  */
     /* 2.5.4.11 */
     WC_NAME_ORGANIZATION_UNIT_NAME_OID  = 0x7ff404aa,
-    /* 0x55,0x04,0x09,0x0c  */
-    /* 2.5.4.9.12 */
-    WC_NAME_TITLE_OID                   = 0x0cf604aa,
+    /* 0x55,0x04,0x0c  */
+    /* 2.5.4.12 */
+    WC_NAME_TITLE_OID                   = 0x7ff304aa,
     /* 0x55,0x04,0x0d  */
     /* 2.5.4.13 */
     WC_NAME_DESCRIPTION_OID             = 0x7ff204aa,
