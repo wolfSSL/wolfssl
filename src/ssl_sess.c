@@ -77,7 +77,8 @@
     static WOLFSSL_SESSION* ClientSessionToSessionRdLocked(
         const WOLFSSL_SESSION* session, SessionRow** lockedRow);
 
-    void EvictSessionFromCache(WOLFSSL_SESSION* session)
+    /* Explicit removal keeps the entry's ex_data for the caller. */
+    void EvictSessionFromCache(WOLFSSL_SESSION* session, int freeExData)
     {
     #ifdef HAVE_EX_DATA
         byte save_ownExData = session->ownExData;
@@ -103,6 +104,19 @@
     #endif /* HAVE_SESSION_TICKET */
     #ifdef HAVE_EX_DATA
         session->ownExData = save_ownExData;
+        if (freeExData && session->ownExData) {
+        #ifdef HAVE_EX_DATA_CRYPTO
+            crypto_ex_cb_free_data(session, crypto_ex_cb_ctx_session,
+                                   &session->ex_data);
+        #endif
+        #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+            wolfSSL_CRYPTO_cleanup_ex_data(&session->ex_data);
+        #endif
+            XMEMSET(&session->ex_data, 0, sizeof(session->ex_data));
+            session->ownExData = 0;
+        }
+    #else
+        (void)freeExData;
     #endif /* HAVE_EX_DATA */
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) &&                  \
@@ -950,7 +964,7 @@ void wolfSSL_CTX_flush_sessions(WOLFSSL_CTX* ctx, long tm)
                 s->bornOn + s->timeout < (word32)tm
                 )
             {
-                EvictSessionFromCache(s);
+                EvictSessionFromCache(s, 1);
 #ifdef SESSION_CACHE_DYNAMIC_MEM
                 XFREE(s, s->heap, DYNAMIC_TYPE_SESSION);
                 SessionCache[i].Sessions[j] = NULL;
@@ -1461,7 +1475,7 @@ static int GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output,
             error = TlsSessionCacheGetAndWrLock(id, &wrSess, &row,
                     (byte)ssl->options.side);
             if (error == 0 && wrSess != NULL) {
-                EvictSessionFromCache(wrSess);
+                EvictSessionFromCache(wrSess, 1);
                 TlsSessionCacheUnlockRow(row);
             }
             error = WOLFSSL_FAILURE;
@@ -2169,30 +2183,14 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     cacheSession = &sessRow->Sessions[idx];
 #endif
 
-    /* Before the ex_data free so the remove callback sees live ex_data. */
-    if (!overwrite)
-        EvictSessionFromCache(cacheSession);
-
-#ifdef HAVE_EX_DATA
-    if (overwrite) {
-        /* An owning entry keeps its ex_data. */
-        if (cacheSession->ownExData && addSession != cacheSession) {
-            XMEMCPY(&cacheExData, &cacheSession->ex_data, sizeof(cacheExData));
-            keepCacheExData = 1;
-        }
-        /* else will be copied in wolfSSL_DupSession call */
+    if (!overwrite) {
+        EvictSessionFromCache(cacheSession, 1);
     }
-    else if (cacheSession->ownExData) {
-        /* Free the evicted entry's ex_data as wolfSSL_FreeSession does. */
-    #ifdef HAVE_EX_DATA_CRYPTO
-        crypto_ex_cb_free_data(cacheSession, crypto_ex_cb_ctx_session,
-                               &cacheSession->ex_data);
-    #endif
-    #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
-        wolfSSL_CRYPTO_cleanup_ex_data(&cacheSession->ex_data);
-    #endif
-        XMEMSET(&cacheSession->ex_data, 0, sizeof(cacheSession->ex_data));
-        cacheSession->ownExData = 0;
+#ifdef HAVE_EX_DATA
+    else if (cacheSession->ownExData && addSession != cacheSession) {
+        /* An owning entry keeps its ex_data. */
+        XMEMCPY(&cacheExData, &cacheSession->ex_data, sizeof(cacheExData));
+        keepCacheExData = 1;
     }
 #endif
 
@@ -2337,22 +2335,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
             XMEMCPY(cacheSession->sessionID, id, ID_LEN);
             cacheSession->sessionIDSz = ID_LEN;
             /* Evict the partial entry so it is never found or resumed. */
-            EvictSessionFromCache(cacheSession);
-#ifdef HAVE_EX_DATA
-            if (keepCacheExData) {
-                /* The remove callback has seen the old entry's ex_data. */
-    #ifdef HAVE_EX_DATA_CRYPTO
-                crypto_ex_cb_free_data(cacheSession, crypto_ex_cb_ctx_session,
-                                       &cacheSession->ex_data);
-    #endif
-    #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
-                wolfSSL_CRYPTO_cleanup_ex_data(&cacheSession->ex_data);
-    #endif
-                XMEMSET(&cacheSession->ex_data, 0,
-                        sizeof(cacheSession->ex_data));
-                cacheSession->ownExData = 0;
-            }
-#endif
+            EvictSessionFromCache(cacheSession, 1);
             cacheSession->cacheGen = ++sessRow->cacheGen;
         }
     }
@@ -2360,7 +2343,6 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     cacheSession = NULL; /* Can't access after unlocked */
 
 #ifdef HAVE_EX_DATA
-    /* Free outside the row lock so a free callback may use the cache. */
     if (releaseAddExData) {
         /* addSession owns the data again so the callbacks' parent matches. */
         XMEMCPY(&addSession->ex_data, &addExData, sizeof(addExData));
@@ -3670,12 +3652,16 @@ long wolfSSL_SESSION_set_time(WOLFSSL_SESSION *ses, long t)
     defined(HAVE_EX_DATA)
 
 #if defined(HAVE_EX_DATA) && !defined(NO_SESSION_CACHE)
+/* Exactly one of getRet and setRet is supplied. */
 static void SESSION_ex_data_cache_update(WOLFSSL_SESSION* session, int idx,
-        void* data, byte get, void** getRet, int* setRet)
+        void* data,
+#ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+        wolfSSL_ex_data_cleanup_routine_t cleanup_routine,
+#endif
+        void** getRet, int* setRet)
 {
     SessionRow* sessRow = NULL;
-    WOLFSSL_SESSION* cacheSession = NULL;
-    byte foundCache = 0;
+    WOLFSSL_SESSION* owner = NULL;
     int ret;
 
     if (getRet != NULL)
@@ -3684,36 +3670,31 @@ static void SESSION_ex_data_cache_update(WOLFSSL_SESSION* session, int idx,
         *setRet = WOLFSSL_FAILURE;
 
     /* Row is locked on success. */
-    ret = SessionExDataCacheFind(session, (byte)!get, &cacheSession, &sessRow);
+    ret = SessionExDataCacheFind(session, (byte)(setRet != NULL), &owner,
+                                 &sessRow);
     if (ret < 0)
         return;
-    if (ret == 1) {
-        if (get) {
-            if (getRet) {
-                *getRet = wolfSSL_CRYPTO_get_ex_data(
-                    &cacheSession->ex_data, idx);
-            }
-        }
-        else {
-            if (setRet) {
-                *setRet = wolfSSL_CRYPTO_set_ex_data(
-                    &cacheSession->ex_data, idx, data);
-            }
-        }
-        SESSION_ROW_UNLOCK(sessRow);
-        foundCache = 1;
-    }
-    /* If we don't have a session in cache then clear the ex_data and
-     * own it */
-    if (!foundCache) {
-        XMEMSET(&session->ex_data, 0, sizeof(WOLFSSL_CRYPTO_EX_DATA));
+    if (ret == 0) {
+        /* Without a cache entry the handle owns a fresh set of slots. */
+        XMEMSET(&session->ex_data, 0, sizeof(session->ex_data));
         session->ownExData = 1;
-        if (!get) {
-            *setRet = wolfSSL_CRYPTO_set_ex_data(&session->ex_data, idx,
-                    data);
-        }
+        owner = session;
     }
 
+    if (getRet != NULL) {
+        *getRet = wolfSSL_CRYPTO_get_ex_data(&owner->ex_data, idx);
+    }
+    else {
+#ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+        *setRet = wolfSSL_CRYPTO_set_ex_data_with_cleanup(&owner->ex_data,
+                idx, data, cleanup_routine);
+#else
+        *setRet = wolfSSL_CRYPTO_set_ex_data(&owner->ex_data, idx, data);
+#endif
+    }
+    if (sessRow != NULL) {
+        SESSION_ROW_UNLOCK(sessRow);
+    }
 }
 #endif
 
@@ -3759,7 +3740,7 @@ int wolfSSL_SSL_CTX_remove_session(WOLFSSL_CTX *ctx, WOLFSSL_SESSION *s)
 #endif
             /* Call this before changing ownExData so that calls to ex_data
              * don't try to access the SessionCache again. */
-            EvictSessionFromCache(sess);
+            EvictSessionFromCache(sess, 0);
 #ifdef HAVE_EX_DATA
             if (sess->ownExData) {
                 /* Most recent version of ex data is in cache. Copy it
@@ -4877,28 +4858,22 @@ const byte* wolfSSL_get_sessionID(const WOLFSSL_SESSION* session)
 
 int wolfSSL_SESSION_set_ex_data(WOLFSSL_SESSION* session, int idx, void* data)
 {
-    int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     WOLFSSL_ENTER("wolfSSL_SESSION_set_ex_data");
-#ifdef HAVE_EX_DATA
-    session = ClientSessionToSession(session);
-    if (session != NULL) {
-#ifndef NO_SESSION_CACHE
-        if (!session->ownExData) {
-            /* Need to update in cache */
-            SESSION_ex_data_cache_update(session, idx, data, 0, NULL, &ret);
-        }
-        else
-#endif
-        {
-            ret = wolfSSL_CRYPTO_set_ex_data(&session->ex_data, idx, data);
-        }
-    }
+#ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+    return wolfSSL_SESSION_set_ex_data_with_cleanup(session, idx, data, NULL);
 #else
-    (void)session;
-    (void)idx;
-    (void)data;
+    session = ClientSessionToSession(session);
+    if (session == NULL)
+        return WOLFSSL_FAILURE;
+#ifndef NO_SESSION_CACHE
+    if (!session->ownExData) {
+        int ret;
+        SESSION_ex_data_cache_update(session, idx, data, NULL, &ret);
+        return ret;
+    }
 #endif
-    return ret;
+    return wolfSSL_CRYPTO_set_ex_data(&session->ex_data, idx, data);
+#endif
 }
 
 #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
@@ -4910,11 +4885,18 @@ int wolfSSL_SESSION_set_ex_data_with_cleanup(
 {
     WOLFSSL_ENTER("wolfSSL_SESSION_set_ex_data_with_cleanup");
     session = ClientSessionToSession(session);
-    if(session != NULL) {
-        return wolfSSL_CRYPTO_set_ex_data_with_cleanup(&session->ex_data, idx,
-                                                       data, cleanup_routine);
+    if (session == NULL)
+        return WOLFSSL_FAILURE;
+#ifndef NO_SESSION_CACHE
+    if (!session->ownExData) {
+        int ret;
+        SESSION_ex_data_cache_update(session, idx, data, cleanup_routine,
+                                     NULL, &ret);
+        return ret;
     }
-    return WOLFSSL_FAILURE;
+#endif
+    return wolfSSL_CRYPTO_set_ex_data_with_cleanup(&session->ex_data, idx,
+                                                   data, cleanup_routine);
 }
 #endif /* HAVE_EX_DATA_CLEANUP_HOOKS */
 
@@ -4929,7 +4911,10 @@ void* wolfSSL_SESSION_get_ex_data(const WOLFSSL_SESSION* session, int idx)
         if (!session->ownExData) {
             /* Need to retrieve the data from the session cache */
             SESSION_ex_data_cache_update((WOLFSSL_SESSION*)session, idx, NULL,
-                                         1, &ret, NULL);
+#ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+                                         NULL,
+#endif
+                                         &ret, NULL);
         }
         else
 #endif

@@ -4162,6 +4162,69 @@ int test_wolfSSL_SESSION_dup_ex_data_cleanup(void)
     return EXPECT_RESULT();
 }
 
+/* A cleanup hook follows the value into the cache or back to the handle. */
+int test_wolfSSL_SESSION_set_ex_data_with_cleanup(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_EX_DATA_CLEANUP_HOOKS) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+    static int marker;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    WOLFSSL_SESSION* other = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+    ExpectNotNull(sess = wolfSSL_SESSION_new());
+    if (sess != NULL) {
+        XMEMSET(sess->sessionID, 0x93, ID_LEN);
+        sess->sessionIDSz = ID_LEN;
+        sess->side = WOLFSSL_SERVER_END;
+        sess->isSetup = 1;
+    }
+    ExpectNotNull(other = wolfSSL_SESSION_dup(sess));
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, sess), WOLFSSL_SUCCESS);
+    test_session_ex_data_cleanups = 0;
+
+    /* Re-adding the handle must preserve the cache's value and hook. */
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data_with_cleanup(sess, 0, &marker,
+        test_session_ex_data_cleanup_cb), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(sess, 0), &marker);
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, sess), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(sess, 0), &marker);
+    ExpectIntEQ(test_session_ex_data_cleanups, 0);
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(sess, 0, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_session_ex_data_cleanups, 1);
+
+    /* Remove through another handle so sess has to recover ownership. */
+    ExpectIntEQ(wolfSSL_SSL_CTX_remove_session(ctx, other), 1);
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data_with_cleanup(sess, 0, &marker,
+        test_session_ex_data_cleanup_cb), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(sess, 0), &marker);
+    ExpectIntEQ(test_session_ex_data_cleanups, 1);
+    wolfSSL_SESSION_free(sess);
+    ExpectIntEQ(test_session_ex_data_cleanups, 2);
+
+    /* Explicit removal transfers the hook back to the caller. */
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data_with_cleanup(other, 0, &marker,
+        test_session_ex_data_cleanup_cb), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, other), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SSL_CTX_remove_session(ctx, other), 1);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(other, 0), &marker);
+    ExpectIntEQ(test_session_ex_data_cleanups, 2);
+
+    /* Flush owns the final cleanup even if the handle is already gone. */
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, other), WOLFSSL_SUCCESS);
+    wolfSSL_SESSION_free(other);
+    ExpectIntEQ(test_session_ex_data_cleanups, 2);
+    wolfSSL_CTX_flush_sessions(ctx, 1);
+    ExpectIntEQ(test_session_ex_data_cleanups, 3);
+    wolfSSL_CTX_flush_sessions(ctx, 1);
+    ExpectIntEQ(test_session_ex_data_cleanups, 3);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_EX_DATA_CRYPTO) && defined(OPENSSL_EXTRA) && \
     !defined(NO_SESSION_CACHE) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_TLS) && !defined(TITAN_SESSION_CACHE) && \

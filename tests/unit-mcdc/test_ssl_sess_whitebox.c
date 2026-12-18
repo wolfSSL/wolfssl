@@ -90,6 +90,27 @@
 
 static int g_checks;
 
+#ifdef HAVE_EX_DATA_CRYPTO
+static int wb_session_idx;
+static int wb_timeout_frees;
+static int wb_shutdown_frees;
+
+static void wb_session_free_cb(void* parent, void* ptr,
+        WOLFSSL_CRYPTO_EX_DATA* ad, int idx, long argl, void* argp)
+{
+    void* data = wolfSSL_CRYPTO_get_ex_data(ad, idx);
+    (void)parent;
+    (void)ptr;
+    (void)argl;
+    (void)argp;
+
+    if (data == &wb_timeout_frees)
+        wb_timeout_frees++;
+    if (data == &wb_shutdown_frees)
+        wb_shutdown_frees++;
+}
+#endif
+
 #ifdef WB_SESSION_LOCK_FAILURES
 static int wb_fail_read_lock;
 static int wb_fail_write_lock;
@@ -633,6 +654,15 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
     if (AddSessionToCache(ctx, source, id, sizeof(id), NULL,
             WOLFSSL_CLIENT_END, 0, &clientEntry) != 0)
         goto done;
+#ifdef HAVE_EX_DATA_CRYPTO
+    if (wolfSSL_SESSION_set_ex_data(source, wb_session_idx,
+            &wb_timeout_frees) != WOLFSSL_SUCCESS)
+        goto done;
+    /* A rejected self-copy must leave the entry for timeout eviction. */
+    if (wolfSSL_CTX_add_session(ctx, cached) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+            wb_timeout_frees != 0 || !cached->ownExData)
+        goto done;
+#endif
 #ifdef WB_SESSION_LOCK_FAILURES
     {
         int ret;
@@ -646,6 +676,10 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
     if (GetSessionFromCache(ssl, ssl->session, 0) !=
         WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         goto done;
+#ifdef HAVE_EX_DATA_CRYPTO
+    if (wb_timeout_frees != 1)
+        goto done;
+#endif
     locked = NULL;
     if (TlsSessionCacheGetAndRdLock(id, &locked, &row,
             WOLFSSL_CLIENT_END) != 0)
@@ -725,6 +759,27 @@ static int wb_internal_cache_nonce(WOLFSSL_CTX* ctx)
         XMEMCMP(output->ticketNonce.data, nonce, sizeof(nonce)) != 0)
         goto done;
 
+#if defined(HAVE_EX_DATA_CRYPTO) && !defined(NO_WOLFSSL_SERVER)
+    /* An entry that gave up ownership must accept the value back. */
+    if (GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_SUCCESS ||
+            wolfSSL_SESSION_set_ex_data(source, wb_session_idx,
+                &wb_session_idx) != WOLFSSL_SUCCESS)
+        goto done;
+    /* Disabling the cache leaves ownership with the entry. */
+    ssl->options.sessionCacheOff = 1;
+    SessionTakeExData(ssl);
+    if (ssl->session->ownExData)
+        goto done;
+    ssl->options.sessionCacheOff = 0;
+    SessionTakeExData(ssl);
+    if (!ssl->session->ownExData ||
+            wolfSSL_SESSION_get_ex_data(ssl->session, wb_session_idx) !=
+                &wb_session_idx ||
+            wolfSSL_CTX_add_session(ctx, ssl->session) != WOLFSSL_SUCCESS ||
+            wolfSSL_SESSION_get_ex_data(source, wb_session_idx) !=
+                &wb_session_idx)
+        goto done;
+#endif
     wolfSSL_CTX_flush_sessions(ctx, (long)source->bornOn + source->timeout + 1);
     failed = 0;
 
@@ -1083,6 +1138,9 @@ int main(void)
     WOLFSSL*     ssl = NULL;
     byte         id[ID_LEN];
     WOLFSSL_SESSION* got;
+#ifdef HAVE_EX_DATA_CRYPTO
+    WOLFSSL_SESSION* pending;
+#endif
 
     wolfSSL_Init();
 
@@ -1097,6 +1155,14 @@ int main(void)
         goto done;
     }
 
+#ifdef HAVE_EX_DATA_CRYPTO
+    wb_session_idx = wolfSSL_SESSION_get_ex_new_index(0, NULL, NULL, NULL,
+                                                     wb_session_free_cb);
+    if (wb_session_idx < 0) {
+        failed = 1;
+        goto done;
+    }
+#endif
     failed |= wb_filter_suites();
 #if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_LEANPSK)
     failed |= wb_minimum_versions(ctx);
@@ -1277,6 +1343,23 @@ int main(void)
     }
 #endif
 
+#ifdef HAVE_EX_DATA_CRYPTO
+    /* Leave an owning entry for the final wolfSSL_Cleanup(). */
+    pending = wolfSSL_SESSION_new();
+    if (pending == NULL) {
+        failed = 1;
+        goto done;
+    }
+    XMEMSET(pending->sessionID, 0x97, ID_LEN);
+    pending->sessionIDSz = ID_LEN;
+    pending->side = WOLFSSL_CLIENT_END;
+    pending->isSetup = 1;
+    if (wolfSSL_SESSION_set_ex_data(pending, wb_session_idx,
+            &wb_shutdown_frees) != WOLFSSL_SUCCESS ||
+            wolfSSL_CTX_add_session(ctx, pending) != WOLFSSL_SUCCESS)
+        failed = 1;
+    wolfSSL_SESSION_free(pending);
+#endif
     printf("ssl_sess white-box: %d vectors driven\n", g_checks);
 
 done:
@@ -1284,7 +1367,17 @@ done:
         wolfSSL_free(ssl);
     if (ctx != NULL)
         wolfSSL_CTX_free(ctx);
+#ifdef HAVE_EX_DATA_CRYPTO
+    if (wb_shutdown_frees != 0)
+        failed = 1;
+#endif
     wolfSSL_Cleanup();
+#ifdef HAVE_EX_DATA_CRYPTO
+    if (wb_shutdown_frees != 1 || wb_timeout_frees > 1) {
+        puts("ssl_sess white-box: unexpected shutdown cleanup count");
+        failed = 1;
+    }
+#endif
     return failed;
 }
 

@@ -4056,13 +4056,13 @@ int wolfSSL_Cleanup(void)
         for (j = 0; j < SESSIONS_PER_ROW; j++) {
     #ifdef SESSION_CACHE_DYNAMIC_MEM
             if (SessionCache[i].Sessions[j]) {
-                EvictSessionFromCache(SessionCache[i].Sessions[j]);
+                EvictSessionFromCache(SessionCache[i].Sessions[j], 1);
                 XFREE(SessionCache[i].Sessions[j], SessionCache[i].heap,
                       DYNAMIC_TYPE_SESSION);
                 SessionCache[i].Sessions[j] = NULL;
             }
     #else
-            EvictSessionFromCache(&SessionCache[i].Sessions[j]);
+            EvictSessionFromCache(&SessionCache[i].Sessions[j], 1);
     #endif
         }
     }

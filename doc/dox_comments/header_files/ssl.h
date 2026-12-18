@@ -18776,8 +18776,11 @@ int wolfSSL_CRYPTO_get_ex_new_index(int class_index, long argl, void *argp,
     This is equivalent to calling wolfSSL_CRYPTO_get_ex_new_index() with
     WOLF_CRYPTO_EX_INDEX_SSL_SESSION. The cache entry may own the data
     after insertion, so freeing a session handle may defer cleanup until
-    eviction. Callbacks may run while a cache lock is held. Avoid calling
-    back into the session cache from a callback.
+    eviction.
+
+    \warning wolfSSL may hold a session cache lock when it calls dup_func,
+    free_cb, or a per-slot cleanup routine. Do not call wolfSSL_SESSION_dup()
+    or re-enter the session cache from these callbacks. Doing so can deadlock.
 
     \param [in] ctx_l Long argument passed to each callback.
     \param [in] ctx_ptr Pointer passed to each callback.
@@ -18796,7 +18799,27 @@ int wolfSSL_SESSION_get_ex_new_index(long ctx_l, void* ctx_ptr,
 
 /*!
     \ingroup openSSL
+    \brief Register a callback for session removal.
+
+    \warning During eviction, wolfSSL may hold a session cache lock while
+    calling f. Do not call wolfSSL_SESSION_dup() or re-enter the session
+    cache from f. Doing so can deadlock.
+
+    \param [in] ctx Context on which to register the callback.
+    \param [in] f Callback receiving the context and the removed session,
+            or NULL to clear the callback. The context passed to the
+            callback may be NULL during eviction.
+ */
+void wolfSSL_CTX_sess_set_remove_cb(WOLFSSL_CTX* ctx,
+        void (*f)(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* session));
+
+/*!
+    \ingroup openSSL
     \brief Duplicate a session. Release the copy with wolfSSL_SESSION_free().
+
+    \warning This function may lock the session cache to read ex_data.
+    Calling it from a session removal callback, a session ex_data duplication
+    or free callback, or a per-slot cleanup routine can deadlock.
 
     Only slots with a registered dup_func can copy ex_data from the
     source or its owning cache entry. Other slots retain their initial

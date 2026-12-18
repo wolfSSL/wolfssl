@@ -8396,7 +8396,8 @@ int test_tls13_session_ex_data_ext_cache(void)
     defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE) && \
     defined(HAVE_EX_DATA_CRYPTO) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
     defined(WOLFSSL_TICKET_NONCE_MALLOC) && defined(OPENSSL_EXTRA) && \
-    defined(HAVE_EX_DATA_CLEANUP_HOOKS)
+    defined(HAVE_EX_DATA_CLEANUP_HOOKS) && \
+    (!defined(HAVE_FIPS) || (defined(FIPS_VERSION_GE) && FIPS_VERSION_GE(5,3)))
 static int test_session_exdata_cleanups;
 
 static void test_session_exdata_cleanup(void* data)
@@ -8415,7 +8416,8 @@ int test_tls13_session_ex_data_add_fail(void)
     defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
     defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE) && \
     defined(HAVE_EX_DATA_CRYPTO) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
-    defined(WOLFSSL_TICKET_NONCE_MALLOC) && defined(OPENSSL_EXTRA)
+    defined(WOLFSSL_TICKET_NONCE_MALLOC) && defined(OPENSSL_EXTRA) && \
+    (!defined(HAVE_FIPS) || (defined(FIPS_VERSION_GE) && FIPS_VERSION_GE(5,3)))
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     WOLFSSL_SESSION *add = NULL;
@@ -8462,8 +8464,6 @@ int test_tls13_session_ex_data_add_fail(void)
     test_tls13_0rtt_ex_data_frees = 0;
     test_tls13_0rtt_ex_data_frees2 = 0;
     ExpectIntEQ(wolfSSL_CTX_add_session(ctx_s, add), WOLFSSL_FAILURE);
-    if (add != NULL)
-        add->ticketNonce.len = nonceLen;
     /* Only the evicted entry's marker was freed. */
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 1);
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 0);
@@ -8476,6 +8476,18 @@ int test_tls13_session_ex_data_add_fail(void)
     /* The failed entry was evicted. */
     ExpectNull(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
         test_session_exdata_dup_idx));
+
+    /* With the old entry gone, the same nonce now fails a fresh insert. */
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx_s, add), WOLFSSL_FAILURE);
+    if (add != NULL) {
+        add->ticketNonce.len = nonceLen;
+        ExpectIntEQ(add->ownExData, 1);
+    }
+    ExpectIntEQ(test_tls13_0rtt_remove_id(ctx_s, id), 0);
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 1);
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 0);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(add, test_tls13_0rtt_ex_data_idx),
+        &test_tls13_0rtt_ex_data_marker2);
 
     /* The add succeeds and the new entry owns the ex_data. */
     ExpectIntEQ(wolfSSL_CTX_add_session(ctx_s, add), WOLFSSL_SUCCESS);
