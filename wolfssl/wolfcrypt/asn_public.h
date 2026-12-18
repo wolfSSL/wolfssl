@@ -122,10 +122,10 @@ enum EncPkcs8Types {
     ENC_PKCS8_PBES1_MD5_DES      = 3,
     ENC_PKCS8_PBES1_SHA1_DES     = 10,
 
-    ENC_PKCS8_ALG_AES128CBC = 414,
-    ENC_PKCS8_ALG_AES256CBC = 454,
-    ENC_PKCS8_ALG_DES       = 69,
-    ENC_PKCS8_ALG_DES3      = 652
+    ENC_PKCS8_ALG_AES128CBC = AES128CBCb,
+    ENC_PKCS8_ALG_AES256CBC = AES256CBCb,
+    ENC_PKCS8_ALG_DES       = DESb,
+    ENC_PKCS8_ALG_DES3      = DES3b
 };
 
 /* Hash for key identifiers (SKID, AKID, internal name and key hashes), as

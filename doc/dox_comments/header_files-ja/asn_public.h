@@ -1617,9 +1617,9 @@ int wc_CreatePKCS8Key(byte* out, word32* outSz,
     \param outSz outバッファのサイズ。
     \param password パスワードベースの暗号化アルゴリズムに使用するパスワード。
     \param passwordSz パスワードの長さ（NULLターミネータを含まない）。
-    \param vPKCS 使用するPKCSバージョン。PKCS12またはPKCS5の場合は1。
-    \param pbeOid 使用するPBEスキームのOID（例：PBES2またはRFC 2898 A.3のPBES1のOIDの1つ）。
-    \param encAlgId 使用する暗号化アルゴリズムID（例：AES256CBCb）。
+    \param vPKCS 使用するPKCSバージョン：ENC_PKCS8_VER_PKCS12またはENC_PKCS8_VER_PKCS5。
+    \param pbeOid 使用するPBEスキームのOID（例：ENC_PKCS8_PBES2またはRFC 2898 A.3のPBES1のOIDの1つ）。
+    \param encAlgId 使用する暗号化アルゴリズムID（例：ENC_PKCS8_ALG_AES256CBC）。
     \param salt 使用するソルトバッファ。NULLの場合、ランダムなソルトが使用されます。
     \param saltSz ソルトバッファの長さ。saltにNULLを渡す場合は0。
     \param itt KDFに使用する反復回数。
@@ -1640,8 +1640,9 @@ int wc_CreatePKCS8Key(byte* out, word32* outSz,
     // PKCS#5のパスワードベース暗号化スキーム2（PBE2）とCBCモードの256ビット
     // キーを持つAES暗号を使用します。PKCS#5の詳細についてはRFC 8018を参照してください。
     ret = wc_EncryptPKCS8Key(pkcs8, pkcs8Sz, pkcs8Enc, &pkcs8EncSz, password,
-            passwordSz, PKCS5, PBES2, AES256CBCb, NULL, 0,
-            WC_PKCS12_ITT_DEFAULT, &rng, NULL);
+            passwordSz, ENC_PKCS8_VER_PKCS5, ENC_PKCS8_PBES2,
+            ENC_PKCS8_ALG_AES256CBC, NULL, 0, WC_PKCS12_ITT_DEFAULT, &rng,
+            NULL);
     \endcode
 
     \sa wc_GetPkcs8TraditionalOffset
@@ -1700,9 +1701,9 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
     \param outSz outバッファのサイズ。
     \param password パスワードベースの暗号化アルゴリズムに使用するパスワード。
     \param passwordSz パスワードの長さ（NULLターミネータを含まない）。
-    \param vPKCS 使用するPKCSバージョン。PKCS12またはPKCS5の場合は1。
-    \param pbeOid 使用するPBEスキームのOID（例：PBES2またはRFC 2898 A.3のPBES1のOIDの1つ）。
-    \param encAlgId 使用する暗号化アルゴリズムID（例：AES256CBCb）。
+    \param vPKCS 使用するPKCSバージョン：ENC_PKCS8_VER_PKCS12またはENC_PKCS8_VER_PKCS5。
+    \param pbeOid 使用するPBEスキームのOID（例：ENC_PKCS8_PBES2またはRFC 2898 A.3のPBES1のOIDの1つ）。
+    \param encAlgId 使用する暗号化アルゴリズムID（例：ENC_PKCS8_ALG_AES256CBC）。
     \param salt 使用するソルトバッファ。NULLの場合、ランダムなソルトが使用されます。
     \param saltSz ソルトバッファの長さ。saltにNULLを渡す場合は0。
     \param itt KDFに使用する反復回数。
@@ -1724,8 +1725,9 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
     // 256ビットキーを持つAES暗号を使用します。PKCS#5の詳細については
     // RFC 8018を参照してください。
     ret = wc_CreateEncryptedPKCS8Key(key, keySz, pkcs8Enc, &pkcs8EncSz,
-            password, passwordSz, PKCS5, PBES2, AES256CBCb, NULL, 0,
-            WC_PKCS12_ITT_DEFAULT, &rng, NULL);
+            password, passwordSz, ENC_PKCS8_VER_PKCS5, ENC_PKCS8_PBES2,
+            ENC_PKCS8_ALG_AES256CBC, NULL, 0, WC_PKCS12_ITT_DEFAULT, &rng,
+            NULL);
     \endcode
 
     \sa wc_GetPkcs8TraditionalOffset

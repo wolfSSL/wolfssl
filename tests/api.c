@@ -29713,15 +29713,16 @@ static int create_enc_pkcs8_check(WC_RNG* rng, byte* salt, word32 saltSz)
     /* Call with NULL for out buffer to get necessary length. */
     ExpectIntEQ(wc_CreateEncryptedPKCS8Key((byte*)server_key_der_2048,
         sizeof_server_key_der_2048, NULL, &encKeySz, password, (int)passwordSz,
-        PKCS5, PBES2, AES256CBCb, salt, saltSz, WC_PKCS12_ITT_DEFAULT, rng,
-        NULL), WC_NO_ERR_TRACE(LENGTH_ONLY_E));
+        ENC_PKCS8_VER_PKCS5, ENC_PKCS8_PBES2, ENC_PKCS8_ALG_AES256CBC, salt,
+        saltSz, WC_PKCS12_ITT_DEFAULT, rng, NULL),
+        WC_NO_ERR_TRACE(LENGTH_ONLY_E));
     ExpectNotNull(encKey = (byte*)XMALLOC(encKeySz, HEAP_HINT,
         DYNAMIC_TYPE_TMP_BUFFER));
     /* Call with the allocated out buffer. */
     ExpectIntGT(wc_CreateEncryptedPKCS8Key((byte*)server_key_der_2048,
         sizeof_server_key_der_2048, encKey, &encKeySz, password, (int)passwordSz,
-        PKCS5, PBES2, AES256CBCb, salt, saltSz, WC_PKCS12_ITT_DEFAULT, rng,
-        NULL), 0);
+        ENC_PKCS8_VER_PKCS5, ENC_PKCS8_PBES2, ENC_PKCS8_ALG_AES256CBC, salt,
+        saltSz, WC_PKCS12_ITT_DEFAULT, rng, NULL), 0);
     /* Decrypt the encrypted PKCS8 key we just made. */
     ExpectIntGT((decKeySz = (word32)wc_DecryptPKCS8Key(encKey, encKeySz, password,
         (int)passwordSz)), 0);
