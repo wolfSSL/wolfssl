@@ -158,6 +158,24 @@ static const byte psk_ch_body[] = {
 };
 #endif
 
+#if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || \
+    !defined(NO_PSK)) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    defined(HAVE_TLS_EXTENSIONS)
+/* Build the extensions of a ClientHello offering a PSK: psk_key_exchange_modes,
+ * which must accompany it, then pre_shared_key, which must come last. */
+TEST_TLS_MSGTYPE_UNUSED
+static word16 build_psk_ch_exts(byte* buf, const byte* pskBody, word16 pskLen)
+{
+    static const byte modes[] = { 0x01, PSK_DHE_KE };
+    word16 len;
+
+    len = build_ext_with_body(buf, TLSX_PSK_KEY_EXCHANGE_MODES, modes,
+            (word16)sizeof(modes));
+    return (word16)(len + build_ext_with_body(buf + len, TLSX_PRE_SHARED_KEY,
+            pskBody, pskLen));
+}
+#endif
+
 int test_tls_msgtype_psk_duplicate(void)
 {
     EXPECT_DECLS;
@@ -1824,7 +1842,7 @@ int test_tls_msgtype_psk_sh_index(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     XMEMSET(&suites, 0, sizeof(suites));
-    chLen = build_ext_with_body(chBuf, TLSX_PRE_SHARED_KEY, psk_ch_body_two,
+    chLen = build_psk_ch_exts(chBuf, psk_ch_body_two,
             (word16)sizeof(psk_ch_body_two));
     ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, chBuf, chLen, client_hello,
         &suites), 0);
@@ -1855,7 +1873,7 @@ int test_tls_msgtype_psk_sh_index(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     XMEMSET(&suites, 0, sizeof(suites));
-    chLen = build_ext_with_body(chBuf, TLSX_PRE_SHARED_KEY, psk_ch_body,
+    chLen = build_psk_ch_exts(chBuf, psk_ch_body,
             (word16)sizeof(psk_ch_body));
     ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, chBuf, chLen, client_hello,
         &suites), 0);
@@ -1898,7 +1916,7 @@ int test_tls_msgtype_psk_sh_resumption(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     XMEMSET(&suites, 0, sizeof(suites));
-    chLen = build_ext_with_body(chBuf, TLSX_PRE_SHARED_KEY, psk_ch_body,
+    chLen = build_psk_ch_exts(chBuf, psk_ch_body,
             (word16)sizeof(psk_ch_body));
     ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, chBuf, chLen, client_hello,
         &suites), 0);
@@ -1915,7 +1933,7 @@ int test_tls_msgtype_psk_sh_resumption(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     XMEMSET(&suites, 0, sizeof(suites));
-    chLen = build_ext_with_body(chBuf, TLSX_PRE_SHARED_KEY, psk_ch_body,
+    chLen = build_psk_ch_exts(chBuf, psk_ch_body,
             (word16)sizeof(psk_ch_body));
     ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, chBuf, chLen, client_hello,
         &suites), 0);
@@ -1934,7 +1952,7 @@ int test_tls_msgtype_psk_sh_resumption(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     XMEMSET(&suites, 0, sizeof(suites));
-    chLen = build_ext_with_body(chBuf, TLSX_PRE_SHARED_KEY, psk_ch_body,
+    chLen = build_psk_ch_exts(chBuf, psk_ch_body,
             (word16)sizeof(psk_ch_body));
     ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, chBuf, chLen, client_hello,
         &suites), 0);
@@ -1953,7 +1971,7 @@ int test_tls_msgtype_psk_sh_resumption(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     XMEMSET(&suites, 0, sizeof(suites));
-    chLen = build_ext_with_body(chBuf, TLSX_PRE_SHARED_KEY, psk_ch_body,
+    chLen = build_psk_ch_exts(chBuf, psk_ch_body,
             (word16)sizeof(psk_ch_body));
     ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, chBuf, chLen, client_hello,
         &suites), 0);
@@ -1972,7 +1990,7 @@ int test_tls_msgtype_psk_sh_resumption(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     XMEMSET(&suites, 0, sizeof(suites));
-    chLen = build_ext_with_body(chBuf, TLSX_PRE_SHARED_KEY, psk_ch_body,
+    chLen = build_psk_ch_exts(chBuf, psk_ch_body,
             (word16)sizeof(psk_ch_body));
     ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, chBuf, chLen, client_hello,
         &suites), 0);
@@ -2187,7 +2205,7 @@ int test_tls_msgtype_psk_ch_binder_gates(void)
         Suites suites;
 
         XMEMSET(&suites, 0, sizeof(suites));
-        len = build_ext_with_body(buf, TLSX_PRE_SHARED_KEY, psk_ch_body,
+        len = build_psk_ch_exts(buf, psk_ch_body,
                 (word16)sizeof(psk_ch_body));
         ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
             &suites), 0);

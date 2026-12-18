@@ -7472,7 +7472,8 @@ static int PskModesUsable(const WOLFSSL* ssl, const Suites* clSuites)
     TLSX*  ext;
     word32 modes;
 
-    /* CheckPreSharedKeys has already aborted when the extension is missing. */
+    /* wolfssl_local_TLSX_Parse() has already rejected a ClientHello that
+     * offers pre_shared_key without this extension. */
     ext = TLSX_Find(ssl->extensions, TLSX_PSK_KEY_EXCHANGE_MODES);
     if (ext == NULL)
         return 1;
@@ -7553,14 +7554,6 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
         /* Hash data up to binders for deriving binders in PSK extension. */
         ret = HashInput(ssl, input,  (int)helloSz);
         return ret;
-    }
-
-    /* Offering pre_shared_key without psk_key_exchange_modes is an abort even
-     * when no PSK would be selected (RFC 9846, Section 4.3.9). */
-    if (TLSX_Find(ssl->extensions, TLSX_PSK_KEY_EXCHANGE_MODES) == NULL) {
-        WOLFSSL_MSG("pre_shared_key without psk_key_exchange_modes");
-        WOLFSSL_ERROR_VERBOSE(INCOMPLETE_DATA);
-        return INCOMPLETE_DATA;
     }
 
     /* Wire-order check that PSK was the last extension in ClientHello is

@@ -24328,7 +24328,9 @@ int test_tls13_mldsa_peer_verify_pending(void)
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && \
-    !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_SERVER) && \
+    /* the PSK callback uses WOLFSSL_DEF_PSK_CIPHER */ \
+    defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && !defined(NO_SHA256)
 static unsigned int test_tls13_psk_no_modes_client_cb(WOLFSSL* ssl,
         const char* hint, char* identity, unsigned int id_max_len,
         unsigned char* key, unsigned int key_max_len)
@@ -24354,15 +24356,21 @@ static unsigned int test_tls13_psk_no_modes_server_cb(WOLFSSL* ssl,
     return 0;
 }
 
-/* Change the type of an extension in a ClientHello record. Returns 1 when the
- * extension was found and renamed. */
+/* Change the type of an extension in the first ClientHello record of a
+ * buffer. Returns 1 when the extension was found and renamed. */
 static int test_tls13_rename_ch_ext(byte* rec, int recSz, word16 from,
     word16 to)
 {
-    int idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + RAN_LEN;
+    int base = 0;
+    int idx;
     int end;
     int extSz;
 
+    /* Skip a middlebox compatibility ChangeCipherSpec ahead of it. */
+    while (base + RECORD_HEADER_SZ <= recSz && rec[base] != handshake)
+        base += RECORD_HEADER_SZ + ((rec[base + 3] << 8) | rec[base + 4]);
+    idx = base + RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE16_LEN +
+          RAN_LEN;
     if (idx + OPAQUE8_LEN > recSz)
         return 0;
     idx += OPAQUE8_LEN + rec[idx];                          /* session id */
@@ -24393,22 +24401,35 @@ static int test_tls13_rename_ch_ext(byte* rec, int recSz, word16 from,
 
 /* RFC 9846 Section 4.3.9: a server must abort when pre_shared_key is offered
  * without psk_key_exchange_modes, even when no PSK would be selected and a
- * certificate handshake could otherwise run. */
+ * certificate handshake could otherwise run. That applies to the ClientHello
+ * after a HelloRetryRequest too, which must not borrow the first one's. */
 int test_tls13_psk_no_ke_modes(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && \
-    !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_SERVER) && \
+    /* the PSK callback uses WOLFSSL_DEF_PSK_CIPHER */ \
+    defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && !defined(NO_SHA256)
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL;
     WOLFSSL *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
     WOLFSSL_ALERT_HISTORY h;
-    int dropModes;
+    int i;
+    /* Whether to drop the modes, and whether to do so after an HRR. */
+    static const struct {
+        byte dropModes;
+        byte afterHrr;
+    } cases[] = { { 0, 0 }, { 1, 0 }, { 1, 1 } };
 
-    for (dropModes = 0; dropModes <= 1; dropModes++) {
+    for (i = 0; i < (int)XELEM_CNT(cases); i++) {
+    #ifndef HAVE_SUPPORTED_CURVES
+        /* No key_share, so neither the certificate fallback nor an HRR. */
+        if (!cases[i].dropModes || cases[i].afterHrr)
+            continue;
+    #endif
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
@@ -24416,11 +24437,28 @@ int test_tls13_psk_no_ke_modes(void)
             test_tls13_psk_no_modes_client_cb);
         wolfSSL_set_psk_server_callback(ssl_s,
             test_tls13_psk_no_modes_server_cb);
+    #ifdef HAVE_SUPPORTED_CURVES
+        if (cases[i].afterHrr) {
+            /* No key share in the first ClientHello forces an HRR. */
+            ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+        }
+    #endif
 
         ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_get_error(ssl_c,
             WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), WOLFSSL_ERROR_WANT_READ);
-        if (dropModes) {
+        if (cases[i].afterHrr) {
+            ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s,
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(test_memio_msg_is_hello_retry_request(&test_ctx), 1);
+            ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c,
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_READ);
+        }
+        if (cases[i].dropModes) {
             /* Rename psk_key_exchange_modes to a GREASE value (RFC 8701) so
              * the server ignores it. */
             ExpectIntEQ(test_tls13_rename_ch_ext(test_ctx.s_buff,
@@ -24428,7 +24466,7 @@ int test_tls13_psk_no_ke_modes(void)
         }
 
         ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
-        if (dropModes) {
+        if (cases[i].dropModes) {
             ExpectIntEQ(wolfSSL_get_error(ssl_s,
                 WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
                 WC_NO_ERR_TRACE(INCOMPLETE_DATA));
