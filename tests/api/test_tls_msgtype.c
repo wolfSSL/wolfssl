@@ -708,6 +708,127 @@ int test_tls_msgtype_session_ticket_tls12(void)
     return EXPECT_RESULT();
 }
 
+/* TLS 1.3 forbids these in ServerHello even when the feature is disabled. */
+int test_tls_msgtype_server_hello_tls13(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    byte buf[16];
+    word16 len;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+
+    len = build_ext(buf, TLSX_APPLICATION_LAYER_PROTOCOL,
+            WOLFSSL_ALPN_MIN_SIZE_SERVER);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, server_hello, NULL),
+                WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    len = build_ext(buf, TLSX_SESSION_TICKET, 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, server_hello, NULL),
+                WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    len = build_ext(buf, TLSX_STATUS_REQUEST_V2, 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, server_hello, NULL),
+                WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Clients offering older versions can include these in ClientHello. */
+int test_tls_msgtype_legacy_tls13(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    static const struct {
+        TLSX_Type type;
+        word16 size;
+    } exts[] = {
+        { TLSX_TRUNCATED_HMAC, 0 },
+        { TLSX_EC_POINT_FORMATS, 2 },
+        { TLSX_RENEGOTIATION_INFO, 1 },
+#ifdef HAVE_EXTENDED_MASTER
+        { TLSX_EXTENDED_MASTER_SECRET, 0 },
+#endif
+#if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+        { TLSX_ENCRYPT_THEN_MAC, 0 },
+#endif
+    };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    Suites suites;
+    TLSX offered;
+    byte buf[6];
+    size_t i;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    XMEMSET(&suites, 0, sizeof(suites));
+    XMEMSET(&offered, 0, sizeof(offered));
+    for (i = 0; i < XELEM_CNT(exts) && EXPECT_SUCCESS(); i++) {
+        word16 len = build_ext(buf, exts[i].type, exts[i].size);
+
+        if (exts[i].type == TLSX_EC_POINT_FORMATS)
+            buf[4] = 1; /* One uncompressed point format. */
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
+                    &suites), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, server_hello,
+                    NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, hello_retry_request,
+                    NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, encrypted_extensions,
+                    NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+
+        /* An unoffered Certificate extension is rejected before dispatch. */
+        offered.type = exts[i].type;
+        offered.next = ssl->extensions;
+        ssl->extensions = &offered;
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, certificate, NULL),
+                    WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+        ssl->extensions = offered.next;
+    }
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* ALPN in EncryptedExtensions requires an offer in ClientHello. */
+int test_tls_msgtype_alpn_unsolicited_tls13(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    static const byte alpn[] = { 0, 3, 2, 'h', '2' };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL_ALERT_HISTORY history;
+    byte buf[4 + sizeof(alpn)];
+    word16 len;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+
+    len = build_ext_with_body(buf, TLSX_APPLICATION_LAYER_PROTOCOL, alpn,
+            (word16)sizeof(alpn));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, encrypted_extensions,
+                NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl, &history), WOLFSSL_SUCCESS);
+    ExpectIntEQ(history.last_tx.level, alert_fatal);
+    ExpectIntEQ(history.last_tx.code, unsupported_extension);
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls_msgtype_alpn_tls13(void)
 {
     EXPECT_DECLS;
