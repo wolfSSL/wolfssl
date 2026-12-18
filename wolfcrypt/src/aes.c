@@ -123,6 +123,10 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
  *                           resistance; routes Arm asm to C core
  * WC_CACHE_LINE_SZ:        TOUCH_LINES stride; <= memory read     default: 64
  *                           width (8 on Cortex-M, 32 others)        x86_64
+ * WC_AES_TOUCH_LINES_BARRIER: Value barriers in the TOUCH_LINES  default: on
+ *                           masks against compiler branches       (off for
+ *                           (GCC and Clang need none on Arm        GCC/Clang
+ *                           outside Thumb-1)                       on Arm)
  * WOLFSSL_AES_TABLE_SECTION: Linker section for AES tables,       default: none
  *                           to keep them off the flash read path
  * WC_AES_BITSLICED:        Use bitsliced AES implementation      default: off
@@ -2906,6 +2910,23 @@ static WARN_UNUSED_RESULT WC_INLINE word32 PreFetchSBox(void)
     #error Cache line size not supported
 #endif
 
+/* GCC and Clang keep the masks branch-free on Arm outside Thumb-1 unaided. */
+#if !defined(WC_AES_TOUCH_LINES_BARRIER) && !(defined(__GNUC__) && \
+    !defined(__CC_ARM) && (defined(__aarch64__) || (defined(__arm__) && \
+     (!defined(__thumb__) || defined(__thumb2__)))))
+    #define WC_AES_TOUCH_LINES_BARRIER
+#endif
+
+/* All ones when hi is zero, else zero. */
+static WC_INLINE word32 TouchLineMask(byte hi)
+{
+#ifdef WC_AES_TOUCH_LINES_BARRIER
+    return (word32)0 - ctHide32((ctHide32((word32)hi) - 0x01) >> 31);
+#else
+    return (word32)0 - (((word32)hi - 0x01) >> 31);
+#endif
+}
+
 #ifndef WOLFSSL_AES_SMALL_TABLES
 static word32 GetTable(const word32* t, byte o)
 {
@@ -2914,22 +2935,22 @@ static word32 GetTable(const word32* t, byte o)
     byte hi = o & 0xf0;
     byte lo = o & 0x0f;
 
-    e  = t[lo + 0x00] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x10] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x20] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x30] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x40] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x50] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x60] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x70] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x80] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x90] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xa0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xb0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xc0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xd0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xe0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xf0] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+    e  = t[lo + 0x00] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x10] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x20] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x30] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x40] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x50] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x60] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x70] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x80] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x90] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xa0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xb0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xc0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xd0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xe0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xf0] & TouchLineMask(hi);
 
     return e;
 #else
@@ -2939,7 +2960,7 @@ static word32 GetTable(const word32* t, byte o)
     byte lo = o & WC_CACHE_LINE_MASK_LO;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e |= t[lo + i] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+        e |= t[lo + i] & TouchLineMask(hi);
         hi -= WC_CACHE_LINE_ADD;
     }
 
@@ -2956,22 +2977,22 @@ static byte GetTable8(const byte* t, byte o)
     byte hi = o & 0xf0;
     byte lo = o & 0x0f;
 
-    e  = t[lo + 0x00] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x10] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x20] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x30] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x40] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x50] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x60] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x70] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x80] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x90] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xa0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xb0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xc0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xd0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xe0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xf0] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+    e  = t[lo + 0x00] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x10] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x20] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x30] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x40] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x50] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x60] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x70] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x80] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x90] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xa0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xb0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xc0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xd0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xe0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xf0] & TouchLineMask(hi);
 
     return e;
 #else
@@ -2981,7 +3002,7 @@ static byte GetTable8(const byte* t, byte o)
     byte lo = o & WC_CACHE_LINE_MASK_LO;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e |= t[lo + i] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+        e |= t[lo + i] & TouchLineMask(hi);
         hi -= WC_CACHE_LINE_ADD;
     }
 
@@ -3009,13 +3030,13 @@ static void GetTable_Multi(const word32* t, word32* t0, byte o0,
     int i;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e0 |= t[lo0 + i] & ((word32)0 - (((word32)hi0 - 0x01) >> 31));
+        e0 |= t[lo0 + i] & TouchLineMask(hi0);
         hi0 -= WC_CACHE_LINE_ADD;
-        e1 |= t[lo1 + i] & ((word32)0 - (((word32)hi1 - 0x01) >> 31));
+        e1 |= t[lo1 + i] & TouchLineMask(hi1);
         hi1 -= WC_CACHE_LINE_ADD;
-        e2 |= t[lo2 + i] & ((word32)0 - (((word32)hi2 - 0x01) >> 31));
+        e2 |= t[lo2 + i] & TouchLineMask(hi2);
         hi2 -= WC_CACHE_LINE_ADD;
-        e3 |= t[lo3 + i] & ((word32)0 - (((word32)hi3 - 0x01) >> 31));
+        e3 |= t[lo3 + i] & TouchLineMask(hi3);
         hi3 -= WC_CACHE_LINE_ADD;
     }
     *t0 = e0;
@@ -3041,13 +3062,13 @@ static void XorTable_Multi(const word32* t, word32* t0, byte o0,
     int i;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e0 |= t[lo0 + i] & ((word32)0 - (((word32)hi0 - 0x01) >> 31));
+        e0 |= t[lo0 + i] & TouchLineMask(hi0);
         hi0 -= WC_CACHE_LINE_ADD;
-        e1 |= t[lo1 + i] & ((word32)0 - (((word32)hi1 - 0x01) >> 31));
+        e1 |= t[lo1 + i] & TouchLineMask(hi1);
         hi1 -= WC_CACHE_LINE_ADD;
-        e2 |= t[lo2 + i] & ((word32)0 - (((word32)hi2 - 0x01) >> 31));
+        e2 |= t[lo2 + i] & TouchLineMask(hi2);
         hi2 -= WC_CACHE_LINE_ADD;
-        e3 |= t[lo3 + i] & ((word32)0 - (((word32)hi3 - 0x01) >> 31));
+        e3 |= t[lo3 + i] & TouchLineMask(hi3);
         hi3 -= WC_CACHE_LINE_ADD;
     }
     *t0 ^= e0;
@@ -3069,17 +3090,13 @@ static word32 GetTable8_4(const byte* t, byte o0, byte o1, byte o2, byte o3)
     byte lo3 = o3 & WC_CACHE_LINE_MASK_LO;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e |= (word32)(t[lo0 + i] & ((word32)0 - (((word32)hi0 - 0x01) >> 31)))
-             << 24;
+        e |= (word32)(t[lo0 + i] & TouchLineMask(hi0)) << 24;
         hi0 -= WC_CACHE_LINE_ADD;
-        e |= (word32)(t[lo1 + i] & ((word32)0 - (((word32)hi1 - 0x01) >> 31)))
-             << 16;
+        e |= (word32)(t[lo1 + i] & TouchLineMask(hi1)) << 16;
         hi1 -= WC_CACHE_LINE_ADD;
-        e |= (word32)(t[lo2 + i] & ((word32)0 - (((word32)hi2 - 0x01) >> 31)))
-             <<  8;
+        e |= (word32)(t[lo2 + i] & TouchLineMask(hi2)) << 8;
         hi2 -= WC_CACHE_LINE_ADD;
-        e |= (word32)(t[lo3 + i] & ((word32)0 - (((word32)hi3 - 0x01) >> 31)))
-             <<  0;
+        e |= (word32)(t[lo3 + i] & TouchLineMask(hi3)) << 0;
         hi3 -= WC_CACHE_LINE_ADD;
     }
 
