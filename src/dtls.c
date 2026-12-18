@@ -218,6 +218,16 @@ int DtlsIgnoreError(int err)
     }
 }
 
+/* An invalid record that did not authenticate is dropped without an alert,
+ * per RFC 6347 4.1.2.7 and RFC 9147 4.5.2.
+ * Not over SCTP, whose authentication, required by RFC 6083, makes records
+ * hard to forge. A stateless server is handled by DtlsShouldDropHandshake. */
+int DtlsShouldDropInvalidRecord(WOLFSSL* ssl)
+{
+    return IsDtlsNotSctpMode(ssl) && ssl->options.dtlsStateful &&
+        !IsEncryptionOn(ssl, 0);
+}
+
 void DtlsSetSeqNumForReply(WOLFSSL* ssl)
 {
     /* We cover both DTLS 1.2 and 1.3 cases because we may be negotiating
@@ -1219,9 +1229,9 @@ void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13)
     ssl->options.dtls13ChVerified = !!isTls13;
     if (isTls13) {
         Dtls13Epoch* e;
-        /* Cannot fail: a ClientHello's record is in epoch 0, whose window
-         * is not updated */
-        (void)Dtls13UpdateWindowRecordRecvd(ssl);
+        /* The record of a ClientHello is in epoch 0, whose window is not
+         * updated. It only counts as received. */
+        (void)Dtls13RecordRecvd(ssl);
         e = Dtls13GetEpoch(ssl, ssl->keys.curEpoch64);
         if (e != NULL)
             XMEMSET(e->window, 0xFF, sizeof(e->window));

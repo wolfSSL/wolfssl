@@ -1233,6 +1233,22 @@ int test_dtls13_new_connection_id_not_negotiated(void)
     return EXPECT_RESULT();
 }
 
+/* A DTLS 1.3 handshake message that fails the early check inside an
+ * encrypted record comes from the authenticated peer, so it stays fatal with
+ * an alert. Only plaintext records are dropped. */
+int test_dtls13_encrypted_bad_hs_msg_fatal(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CID)
+    /* A ServerHello, which DTLS 1.3 never encrypts. */
+    ExpectIntEQ(test_dtls13_post_hs_cid_msg_err(server_hello,
+            (const byte*)"\x00", 1, 0, WC_NO_ERR_TRACE(OUT_OF_ORDER_E),
+            unexpected_message), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_dtls13_request_connection_id(void)
 {
     EXPECT_DECLS;
@@ -2071,6 +2087,116 @@ int test_dtls_drop_invalid_record_during_handshake(void)
     return EXPECT_RESULT();
 }
 
+/* Plaintext handshake records at epoch 0, sequence 7, each carrying a
+ * corrupted handshake header. */
+
+/* Message type that is not a handshake type. */
+static const byte test_dtls_bad_hs_unknown_type[] = {
+    0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+    0x00, 0x0c,
+    0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+/* Finished, which only makes sense once encryption is on. */
+static const byte test_dtls_bad_hs_plaintext_finished[] = {
+    0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+    0x00, 0x0c,
+    0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+/* Record body too short to hold a handshake header. */
+static const byte test_dtls_bad_hs_truncated[] = {
+    0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+    0x00, 0x05,
+    0x01, 0x00, 0x00, 0x00, 0x00
+};
+
+/* ClientHello followed by a trailing byte, so it is not the last message
+ * in its record. */
+static const byte test_dtls_bad_hs_ch_not_last[] = {
+    0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+    0x00, 0x0d,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00
+};
+
+/* ClientKeyExchange claiming a size above the handshake size cap. */
+static const byte test_dtls_bad_hs_size_over_cap[] = {
+    0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+    0x00, 0x0c,
+    0x10, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+/* ClientKeyExchange whose 16 byte fragment runs past the end of the
+ * record. */
+static const byte test_dtls_bad_hs_frag_past_record[] = {
+    0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+    0x00, 0x0c,
+    0x10, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10
+};
+
+/* ClientKeyExchange of size 0 carrying a 1 byte fragment, so the fragment
+ * runs past the end of the message. */
+static const byte test_dtls_bad_hs_frag_past_message[] = {
+    0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+    0x00, 0x0d,
+    0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+    0x00
+};
+
+/* Each sample, with the error it ends a connection with where it is not
+ * dropped, or 0 for the Finished, whose header is fine once encryption is
+ * on. */
+static const struct {
+    const byte* dgram;
+    int sz;
+    int err;
+} test_dtls_bad_hs_hdrs[] = {
+    { test_dtls_bad_hs_unknown_type,
+      (int)sizeof(test_dtls_bad_hs_unknown_type),
+      WC_NO_ERR_TRACE(SANITY_MSG_E) },
+    { test_dtls_bad_hs_plaintext_finished,
+      (int)sizeof(test_dtls_bad_hs_plaintext_finished), 0 },
+    { test_dtls_bad_hs_truncated,
+      (int)sizeof(test_dtls_bad_hs_truncated),
+      WC_NO_ERR_TRACE(PARSE_ERROR) },
+    { test_dtls_bad_hs_ch_not_last,
+      (int)sizeof(test_dtls_bad_hs_ch_not_last),
+      WC_NO_ERR_TRACE(OUT_OF_ORDER_E) },
+    { test_dtls_bad_hs_size_over_cap,
+      (int)sizeof(test_dtls_bad_hs_size_over_cap),
+      WC_NO_ERR_TRACE(HANDSHAKE_SIZE_ERROR) },
+    { test_dtls_bad_hs_frag_past_record,
+      (int)sizeof(test_dtls_bad_hs_frag_past_record),
+      WC_NO_ERR_TRACE(INCOMPLETE_DATA) },
+    { test_dtls_bad_hs_frag_past_message,
+      (int)sizeof(test_dtls_bad_hs_frag_past_message),
+      WC_NO_ERR_TRACE(LENGTH_ERROR) }
+};
+
+/* Room for the largest sample, a record header, a handshake header and one
+ * more byte. */
+#define TEST_DTLS_BAD_HS_MAX_SZ \
+    (DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ + 1)
+
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS)
+/* Copies sample i into rec with the DTLS 1.0 record version. The samples
+ * carry the DTLS 1.2 one, and a DTLS 1.0 endpoint stops such a record at the
+ * version check, which stays fatal, before the handshake header checks.
+ * Returns the size, or 0 when rec is too small. */
+static int test_dtls_bad_hs_dtls10(byte* rec, int recSz, size_t i)
+{
+    int sz = test_dtls_bad_hs_hdrs[i].sz;
+
+    if (sz > recSz)
+        return 0;
+    XMEMCPY(rec, test_dtls_bad_hs_hdrs[i].dgram, (size_t)sz);
+    /* The minor byte of the record version */
+    rec[2] = DTLS_MINOR;
+    return sz;
+}
+#endif
+
 /* Deliver one datagram to a DTLS server that has not yet verified a
  * ClientHello and require that it is dropped without disturbing a later
  * handshake. */
@@ -2113,60 +2239,576 @@ static int test_dtls_drop_invalid_hs_header(method_provider method_c,
 int test_dtls_drop_invalid_hs_header_when_unverified(void)
 {
     EXPECT_DECLS;
-    /* Each datagram is a plaintext handshake record at epoch 0, sequence 7,
-     * carrying a corrupted handshake header. */
-
-    /* Message type that is not a handshake type. */
-    static const byte unknown_type[] = {
-        0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
-        0x00, 0x0c,
-        0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-    };
-    /* Finished, which only makes sense once encryption is on. */
-    static const byte plaintext_finished[] = {
-        0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
-        0x00, 0x0c,
-        0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-    };
-    /* Record body too short to hold a handshake header. */
-    static const byte truncated[] = {
-        0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
-        0x00, 0x05,
-        0x01, 0x00, 0x00, 0x00, 0x00
-    };
-    /* ClientHello followed by a trailing byte, so it is not the last message
-     * in its record. */
-    static const byte ch_not_last[] = {
-        0x16, 0xfe, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
-        0x00, 0x0d,
-        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00
-    };
-    static const struct {
-        const byte* dgram;
-        int sz;
-    } cases[] = {
-        { unknown_type,       (int)sizeof(unknown_type)       },
-        { plaintext_finished, (int)sizeof(plaintext_finished) },
-        { truncated,          (int)sizeof(truncated)          },
-        { ch_not_last,        (int)sizeof(ch_not_last)        }
-    };
     size_t i;
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS)
+    byte rec[TEST_DTLS_BAD_HS_MAX_SZ];
+    int sz;
+#endif
 
-    for (i = 0; i < XELEM_CNT(cases); i++) {
+    for (i = 0; i < XELEM_CNT(test_dtls_bad_hs_hdrs); i++) {
 #ifndef WOLFSSL_NO_TLS12
         ExpectIntEQ(test_dtls_drop_invalid_hs_header(wolfDTLSv1_2_client_method,
-            wolfDTLSv1_2_server_method, cases[i].dgram, cases[i].sz),
-            TEST_SUCCESS);
+                    wolfDTLSv1_2_server_method, test_dtls_bad_hs_hdrs[i].dgram,
+                    test_dtls_bad_hs_hdrs[i].sz), TEST_SUCCESS);
+#ifndef NO_OLD_TLS
+        sz = test_dtls_bad_hs_dtls10(rec, (int)sizeof(rec), i);
+        ExpectIntGT(sz, 0);
+        ExpectIntEQ(test_dtls_drop_invalid_hs_header(wolfDTLSv1_client_method,
+                    wolfDTLSv1_server_method, rec, sz), TEST_SUCCESS);
+#endif
 #endif
 #ifdef WOLFSSL_DTLS13
         ExpectIntEQ(test_dtls_drop_invalid_hs_header(wolfDTLSv1_3_client_method,
-            wolfDTLSv1_3_server_method, cases[i].dgram, cases[i].sz),
-            TEST_SUCCESS);
+                    wolfDTLSv1_3_server_method, test_dtls_bad_hs_hdrs[i].dgram,
+                    test_dtls_bad_hs_hdrs[i].sz), TEST_SUCCESS);
 #endif
     }
 
     return EXPECT_RESULT();
+}
+
+/* Send one bad datagram to a stateful endpoint, mid handshake or just after,
+ * and check it is dropped with no alert, the expected message number
+ * unchanged, and the connection still working. Mid handshake means a server
+ * just past the cookie check, a client just past the server flight. */
+static int test_dtls_drop_invalid_hs_header_stateful(method_provider method_c,
+    method_provider method_s, const byte* dgram, int dgramSz, int toClient,
+    int afterHandshake)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    word16 expectedHs = 0;
+    int beforeDtls13 = 0;
+    char buf[16];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                method_c, method_s), 0);
+    ssl = toClient ? ssl_c : ssl_s;
+    if (EXPECT_SUCCESS())
+        beforeDtls13 = wolfSSL_version(ssl) != DTLS1_3_VERSION;
+
+    if (!afterHandshake) {
+        ExpectIntEQ(test_dtls_to_server_flight(&test_ctx, ssl_c, ssl_s),
+                TEST_SUCCESS);
+        if (toClient) {
+            /* The client processes the server flight and sends its own. */
+            ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                    WOLFSSL_ERROR_WANT_READ);
+        }
+        ExpectFalse(wolfSSL_is_init_finished(ssl));
+    }
+    else {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        /* A DTLS 1.2 or 1.0 endpoint still takes plaintext until the peer
+         * sends application data. */
+        if (EXPECT_SUCCESS() && beforeDtls13)
+            ExpectIntEQ(ssl->options.dtlsHsRetain, 1);
+
+    }
+    if (EXPECT_SUCCESS())
+        expectedHs = ssl->keys.dtls_expected_peer_handshake_number;
+
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, toClient,
+                (const char*)dgram, dgramSz), 0);
+    wolfSSL_SetLoggingPrefix(toClient ? "client" : "server");
+    if (afterHandshake)
+        ExpectIntEQ(wolfSSL_read(ssl, buf, sizeof(buf)),
+                WOLFSSL_FATAL_ERROR);
+    else if (toClient)
+        ExpectIntEQ(wolfSSL_connect(ssl), WOLFSSL_FATAL_ERROR);
+    else
+        ExpectIntEQ(wolfSSL_accept(ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    wolfSSL_SetLoggingPrefix(NULL);
+
+    /* Dropped means no alert and no trace. */
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl, &h), WOLFSSL_SUCCESS);
+    ExpectIntNE(h.last_tx.level, alert_fatal);
+    if (EXPECT_SUCCESS() && beforeDtls13) {
+        ExpectIntEQ(ssl->keys.dtls_expected_peer_handshake_number,
+                expectedHs);
+    }
+
+    /* The genuine peers still get a working connection. */
+    if (!afterHandshake)
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(test_dtls_communication(ssl_s, ssl_c), TEST_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+/* Run every malformed header against a stateful server. DTLS 1.3 runs first
+ * as the control, so a DTLS 1.2 or 1.0 failure does not hide it. */
+static int test_dtls_drop_invalid_hs_header_stateful_all(int afterHandshake)
+{
+#if !defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_DTLS13)
+    EXPECT_DECLS;
+    size_t i;
+    int toClient;
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS)
+    byte rec[TEST_DTLS_BAD_HS_MAX_SZ];
+    int sz;
+#endif
+
+#ifdef WOLFSSL_DTLS13
+    for (toClient = 0; toClient <= 1; toClient++) {
+        for (i = 0; i < XELEM_CNT(test_dtls_bad_hs_hdrs); i++) {
+            ExpectIntEQ(test_dtls_drop_invalid_hs_header_stateful(
+                wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method,
+                test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz,
+                toClient, afterHandshake), TEST_SUCCESS);
+        }
+    }
+#endif
+#ifndef WOLFSSL_NO_TLS12
+    for (toClient = 0; toClient <= 1; toClient++) {
+        for (i = 0; i < XELEM_CNT(test_dtls_bad_hs_hdrs); i++) {
+            ExpectIntEQ(test_dtls_drop_invalid_hs_header_stateful(
+                wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
+                test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz,
+                toClient, afterHandshake), TEST_SUCCESS);
+        }
+    }
+#ifndef NO_OLD_TLS
+    for (toClient = 0; toClient <= 1; toClient++) {
+        for (i = 0; i < XELEM_CNT(test_dtls_bad_hs_hdrs); i++) {
+            sz = test_dtls_bad_hs_dtls10(rec, (int)sizeof(rec), i);
+            ExpectIntGT(sz, 0);
+            ExpectIntEQ(test_dtls_drop_invalid_hs_header_stateful(
+                wolfDTLSv1_client_method, wolfDTLSv1_server_method, rec, sz,
+                toClient, afterHandshake), TEST_SUCCESS);
+        }
+    }
+#endif
+#endif
+
+    return EXPECT_RESULT();
+#else
+    (void)afterHandshake;
+    return TEST_SKIPPED;
+#endif
+}
+
+/* A DTLS server that checked the cookie must silently discard a plaintext
+ * handshake record whose handshake header is malformed. */
+int test_dtls_drop_invalid_hs_header_when_stateful(void)
+{
+    return test_dtls_drop_invalid_hs_header_stateful_all(0);
+}
+
+/* The same right after the handshake, before the client sends any
+ * application data. */
+int test_dtls_drop_invalid_hs_header_after_handshake(void)
+{
+    return test_dtls_drop_invalid_hs_header_stateful_all(1);
+}
+/* A well formed plaintext message numbered as the one the server waits for is
+ * processed for real, so a type the server does not expect there stays fatal.
+ * Only a broken header is dropped. */
+int test_dtls_invalid_hs_msg_stays_fatal(void)
+{
+#ifndef WOLFSSL_NO_TLS12
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte rec[sizeof(test_dtls_bad_hs_plaintext_finished)];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_dtls_to_server_flight(&test_ctx, ssl_c, ssl_s),
+            TEST_SUCCESS);
+
+    /* An empty CertificateVerify, before any ClientKeyExchange. */
+    XMEMCPY(rec, test_dtls_bad_hs_plaintext_finished, sizeof(rec));
+    rec[DTLS_RECORD_HEADER_SZ] = certificate_verify;
+    if (EXPECT_SUCCESS()) {
+        c16toa(ssl_s->keys.dtls_expected_peer_handshake_number,
+                rec + DTLS_RECORD_HEADER_SZ + 1 + OPAQUE24_LEN);
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+                (int)sizeof(rec)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* A dropped record must leave the retransmit timer as it was, or a stream of
+ * forged records would keep a dead handshake retrying. The same goes for the
+ * DTLS 1.3 quick timeout, after which a timeout only sends acks. The client
+ * waits for the ServerHello with its timer backed off once. */
+static int test_dtls_drop_keeps_timeout_ex(method_provider method_c,
+    method_provider method_s, const byte* dgram, int dgramSz)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    int timeout = 0;
+    int sent = 0;
+#ifdef WOLFSSL_DTLS13
+    int quick = 0;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                method_c, method_s), 0);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_c), WOLFSSL_SUCCESS);
+    timeout = wolfSSL_dtls_get_current_timeout(ssl_c);
+    /* The timer backed off, so a reset would show. */
+    if (EXPECT_SUCCESS())
+        ExpectIntGT(timeout, ssl_c->dtls_timeout_init);
+
+#ifdef WOLFSSL_DTLS13
+    quick = wolfSSL_dtls13_use_quick_timeout(ssl_c);
+#endif
+
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)dgram,
+                dgramSz), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* Dropped, no alert, and the timer kept its backoff. */
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+    ExpectIntNE(h.last_tx.level, alert_fatal);
+    ExpectIntEQ(wolfSSL_dtls_get_current_timeout(ssl_c), timeout);
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(wolfSSL_dtls13_use_quick_timeout(ssl_c), quick);
+#endif
+
+    /* The next timeout still backs off and sends the flight again. DTLS 1.3
+     * skips a resend too close to the last one, so forget that one. */
+#ifdef WOLFSSL_DTLS13
+    if (ssl_c != NULL)
+        ssl_c->dtls13Rtx.lastRtx = 0;
+#endif
+    sent = test_ctx.s_msg_count;
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_dtls_get_current_timeout(ssl_c), timeout);
+    ExpectIntGT(test_ctx.s_msg_count, sent);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+int test_dtls_drop_keeps_timeout(void)
+{
+#if !defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_DTLS13)
+    EXPECT_DECLS;
+    size_t i;
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS)
+    byte rec[TEST_DTLS_BAD_HS_MAX_SZ];
+    int sz;
+#endif
+
+    for (i = 0; i < XELEM_CNT(test_dtls_bad_hs_hdrs); i++) {
+#ifdef WOLFSSL_DTLS13
+        ExpectIntEQ(test_dtls_drop_keeps_timeout_ex(
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method,
+            test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz),
+            TEST_SUCCESS);
+#endif
+#ifndef WOLFSSL_NO_TLS12
+        /* Before the ServerHello, a DTLS 1.2 or 1.0 client processes a
+         * plaintext Finished numbered as the message it waits for as a real
+         * message, and that stays fatal. */
+        if (test_dtls_bad_hs_hdrs[i].dgram !=
+                test_dtls_bad_hs_plaintext_finished) {
+            ExpectIntEQ(test_dtls_drop_keeps_timeout_ex(
+                wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
+                test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz),
+                TEST_SUCCESS);
+#ifndef NO_OLD_TLS
+            sz = test_dtls_bad_hs_dtls10(rec, (int)sizeof(rec), i);
+            ExpectIntGT(sz, 0);
+            ExpectIntEQ(test_dtls_drop_keeps_timeout_ex(
+                wolfDTLSv1_client_method, wolfDTLSv1_server_method, rec, sz),
+                TEST_SUCCESS);
+#endif
+        }
+#endif
+    }
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* A record the server ignores must also leave the retransmit timer as it
+ * was. A stateful server has sent its flight, so a timeout backs it off. One
+ * before the cookie check stores nothing, so its timer is raised by hand. */
+static int test_dtls_ignored_hs_keeps_timeout_ex(method_provider method_c,
+    method_provider method_s, byte minor, byte type, int seqAhead,
+    int fragmented, int stateful)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    byte rec[sizeof(test_dtls_bad_hs_plaintext_finished)];
+    byte* hs = rec + DTLS_RECORD_HEADER_SZ;
+    int timeout = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                method_c, method_s), 0);
+
+    if (stateful) {
+        ExpectIntEQ(test_dtls_to_server_flight(&test_ctx, ssl_c, ssl_s),
+                TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s), WOLFSSL_SUCCESS);
+    }
+    else if (EXPECT_SUCCESS()) {
+        ssl_s->dtls_timeout = ssl_s->dtls_timeout_init * 2;
+    }
+    timeout = wolfSSL_dtls_get_current_timeout(ssl_s);
+    if (EXPECT_SUCCESS())
+        ExpectIntGT(timeout, ssl_s->dtls_timeout_init);
+
+    /* An empty message of type, or the empty first fragment of a 1 byte
+     * one, numbered seqAhead after the one the server waits for. */
+    XMEMCPY(rec, test_dtls_bad_hs_plaintext_finished, sizeof(rec));
+    rec[2] = minor;
+    hs[0] = type;
+    if (fragmented)
+        c32to24(1, hs + OPAQUE8_LEN);
+    if (EXPECT_SUCCESS()) {
+        c16toa((word16)(ssl_s->keys.dtls_expected_peer_handshake_number +
+            seqAhead), hs + OPAQUE8_LEN + OPAQUE24_LEN);
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+                (int)sizeof(rec)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* Ignored, no alert, and the timer kept its backoff. */
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+    ExpectIntNE(h.last_tx.level, alert_fatal);
+    ExpectIntEQ(wolfSSL_dtls_get_current_timeout(ssl_s), timeout);
+
+    /* The genuine peers still finish. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+#ifndef WOLFSSL_NO_TLS12
+/* The records a DTLS 1.2 or 1.0 server ignores. */
+static int test_dtls12_ignored_hs_keeps_timeout(method_provider method_c,
+    method_provider method_s, byte minor)
+{
+    EXPECT_DECLS;
+
+    /* Anything but a ClientHello before the cookie check */
+    ExpectIntEQ(test_dtls_ignored_hs_keeps_timeout_ex(method_c, method_s,
+        minor, server_hello, 0, 0, 0), TEST_SUCCESS);
+    /* A ClientHello fragment numbered after the message it waits for */
+    ExpectIntEQ(test_dtls_ignored_hs_keeps_timeout_ex(method_c, method_s,
+        minor, client_hello, 1, 1, 1), TEST_SUCCESS);
+    /* A ClientHello fragment numbered as the message it waits for */
+    ExpectIntEQ(test_dtls_ignored_hs_keeps_timeout_ex(method_c, method_s,
+        minor, client_hello, 0, 1, 1), TEST_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls_ignored_hs_keeps_timeout(void)
+{
+#if !defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_DTLS13)
+    EXPECT_DECLS;
+
+#ifdef WOLFSSL_DTLS13
+    /* Anything but a ClientHello before the cookie check */
+    ExpectIntEQ(test_dtls_ignored_hs_keeps_timeout_ex(
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method,
+        DTLSv1_2_MINOR, server_hello, 0, 0, 0), TEST_SUCCESS);
+#endif
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntEQ(test_dtls12_ignored_hs_keeps_timeout(
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
+        DTLSv1_2_MINOR), TEST_SUCCESS);
+#ifndef NO_OLD_TLS
+    ExpectIntEQ(test_dtls12_ignored_hs_keeps_timeout(
+        wolfDTLSv1_client_method, wolfDTLSv1_server_method, DTLS_MINOR),
+        TEST_SUCCESS);
+#endif
+#endif
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* A forged plaintext record with a valid header that does not move the
+ * handshake on must also leave the timers as they were. It is numbered as a
+ * message seen before, or held for one still to come, far enough ahead that
+ * the handshake never reaches it. */
+int test_dtls_forged_hs_keeps_timeout(void)
+{
+#if !defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_DTLS13)
+    EXPECT_DECLS;
+    byte rec[sizeof(test_dtls_bad_hs_plaintext_finished)];
+    byte* hs = rec + DTLS_RECORD_HEADER_SZ;
+
+    /* An empty Certificate held by a client waiting for the ServerHello */
+    XMEMCPY(rec, test_dtls_bad_hs_plaintext_finished, sizeof(rec));
+    hs[0] = certificate;
+    c16toa(10, hs + OPAQUE8_LEN + OPAQUE24_LEN);
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(test_dtls_drop_keeps_timeout_ex(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method, rec, (int)sizeof(rec)), TEST_SUCCESS);
+#endif
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntEQ(test_dtls_drop_keeps_timeout_ex(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, rec, (int)sizeof(rec)), TEST_SUCCESS);
+    /* The ClientHello a stateful server has seen before */
+    ExpectIntEQ(test_dtls_ignored_hs_keeps_timeout_ex(
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
+        DTLSv1_2_MINOR, client_hello, -1, 0, 1), TEST_SUCCESS);
+    /* A ClientKeyExchange the server holds for later */
+    ExpectIntEQ(test_dtls_ignored_hs_keeps_timeout_ex(
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method,
+        DTLSv1_2_MINOR, client_key_exchange, 10, 0, 1), TEST_SUCCESS);
+#endif
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+#ifndef WOLFSSL_NO_TLS12
+/* Where the drop rule does not apply, a malformed header still ends the DTLS
+ * 1.2 connection with its own error. With sctp the sample goes over SCTP to a
+ * client waiting for the ServerHello, else the keys of the client protect it
+ * and it goes to the server after the handshake. */
+static int test_dtls12_bad_hs_stays_fatal_ex(const byte* dgram, int dgramSz,
+    int expErr, int sctp)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl = NULL;
+    struct test_memio_ctx test_ctx;
+    byte msg[TEST_DTLS_BAD_HS_MAX_SZ];
+    byte rec[TEST_DTLS_BAD_HS_MAX_SZ + MAX_MSG_EXTRA];
+    int msgSz = dgramSz - DTLS_RECORD_HEADER_SZ;
+    int recSz = 0;
+    char buf[16];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.sctp = (byte)sctp;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+
+    if (sctp) {
+#ifdef WOLFSSL_SCTP
+        ExpectIntEQ(wolfSSL_dtls_set_sctp(ssl_c), WOLFSSL_SUCCESS);
+#endif
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+                    (const char*)dgram, dgramSz), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ssl = ssl_c;
+    }
+    else {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        XMEMCPY(msg, dgram + DTLS_RECORD_HEADER_SZ, (size_t)msgSz);
+        /* A ClientKeyExchange is never encrypted, so that check would stop
+         * it before the header checks. A Finished is. */
+        if (msg[0] == client_key_exchange)
+            msg[0] = finished;
+        ExpectIntGT(recSz = wolfssl_local_BuildMessage(ssl_c, rec,
+                    (int)sizeof(rec), msg, msgSz, handshake, 0, 0, 0,
+                    CUR_ORDER), 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+                    recSz), 0);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+                WOLFSSL_FATAL_ERROR);
+        ssl = ssl_s;
+    }
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR), expErr);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A malformed header is dropped only from a plaintext record over UDP. In an
+ * encrypted record, or over SCTP, it stays fatal. */
+int test_dtls12_bad_hs_stays_fatal(void)
+{
+#ifndef WOLFSSL_NO_TLS12
+    EXPECT_DECLS;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(test_dtls_bad_hs_hdrs); i++) {
+        if (test_dtls_bad_hs_hdrs[i].err == 0)
+            continue;
+        ExpectIntEQ(test_dtls12_bad_hs_stays_fatal_ex(
+            test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz,
+            test_dtls_bad_hs_hdrs[i].err, 0), TEST_SUCCESS);
+#ifdef WOLFSSL_SCTP
+        ExpectIntEQ(test_dtls12_bad_hs_stays_fatal_ex(
+            test_dtls_bad_hs_hdrs[i].dgram, test_dtls_bad_hs_hdrs[i].sz,
+            test_dtls_bad_hs_hdrs[i].err, 1), TEST_SUCCESS);
+#endif
+    }
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
 }
 
 #if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_DTLS_RECORDS_CAN_SPAN_DATAGRAMS)
@@ -2674,6 +3316,34 @@ int test_dtls13_oversized_msg_length(void)
     return TEST_SKIPPED;
 }
 int test_dtls_record_cross_boundaries(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls_drop_invalid_hs_header_when_stateful(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls_drop_invalid_hs_header_after_handshake(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls_invalid_hs_msg_stays_fatal(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls_drop_keeps_timeout(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls_ignored_hs_keeps_timeout(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls12_bad_hs_stays_fatal(void)
+{
+    return TEST_SKIPPED;
+}
+int test_dtls_forged_hs_keeps_timeout(void)
 {
     return TEST_SKIPPED;
 }
