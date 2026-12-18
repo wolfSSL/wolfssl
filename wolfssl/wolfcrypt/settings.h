@@ -5761,7 +5761,9 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 
 #if (defined(HAVE_FALCON) ||                                            \
      defined(WOLFSSL_DUAL_ALG_CERTS) ||                                 \
-     defined(HAVE_ASCON)) &&                                            \
+     defined(HAVE_ASCON) ||                                             \
+     defined(WOLFSSL_HAVE_FRODOKEM) ||                                  \
+     defined(WOLFSSL_EXTRA_PQC_HYBRIDS)) &&                             \
     !defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
     #error Experimental settings without WOLFSSL_EXPERIMENTAL_SETTINGS
 #endif
