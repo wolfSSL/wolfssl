@@ -3513,9 +3513,11 @@ int wc_EncryptPKCS8Key(byte* key, word32 keySz, byte* out,
     \param salt Salt buffer
     \param saltSz Salt size
     \param itt Iteration count
+    \param hmacOid PRF to derive the key with when pbeOid is PBES2:
+    HMAC_SHA1_OID, HMAC_SHA224_OID, HMAC_SHA256_OID, HMAC_SHA384_OID or
+    HMAC_SHA512_OID. 0 for the default, HMAC-SHA1. Ignored by other schemes.
     \param rng Random number generator
     \param heap Heap hint for memory allocation
-    \param devId Device ID for hardware acceleration
 
     _Example_
     \code
@@ -3525,8 +3527,8 @@ int wc_EncryptPKCS8Key(byte* key, word32 keySz, byte* out,
     int ret = wc_EncryptPKCS8Key_ex(key, keySz, encrypted,
                                     &encSz, "password", 8,
                                     PKCS5, PBES2, AES256CBCb,
-                                    NULL, 0, 2048, &rng, NULL,
-                                    INVALID_DEVID);
+                                    NULL, 0, 2048, HMAC_SHA256_OID,
+                                    &rng, NULL);
     \endcode
 
     \sa wc_EncryptPKCS8Key
@@ -3535,8 +3537,7 @@ int wc_EncryptPKCS8Key_ex(byte* key, word32 keySz, byte* out,
                           word32* outSz, const char* password,
                           int passwordSz, int vPKCS, int pbeOid,
                           int encAlgId, byte* salt, word32 saltSz,
-                          int itt, WC_RNG* rng, void* heap,
-                          int devId);
+                          int itt, int hmacOid, WC_RNG* rng, void* heap);
 
 /*!
     \ingroup ASN

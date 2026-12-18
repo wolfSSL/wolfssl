@@ -2690,6 +2690,9 @@ WOLFSSL_LOCAL int TryDecodeRPKToKey(DecodedCert* cert);
 WOLFSSL_LOCAL int wc_GetPubX509(DecodedCert* cert, int verify, int* badDate);
 
 WOLFSSL_LOCAL const byte* OidFromId(word32 id, word32 type, word32* oidSz);
+#ifndef NO_PWDBASED
+WOLFSSL_LOCAL int wc_PrfOidToHashType(int prfOid, int* hashType);
+#endif
 WOLFSSL_LOCAL Signer* findSignerByKeyHash(Signer *list, byte *hash);
 WOLFSSL_LOCAL Signer* findSignerByName(Signer *list, byte *hash);
 WOLFSSL_TEST_VIS int wc_local_FillSigner(Signer* signer, DecodedCert* cert,
