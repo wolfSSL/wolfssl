@@ -152,13 +152,16 @@ GHASH implementation — pick exactly one, largest and fastest first:
 | --- | --- | --- |
 | `GCM_TABLE` | 256-entry | Fastest, largest |
 | `GCM_TABLE_4BIT` | 16-entry | The usual compromise |
+| `GCM_INT_MUL` | none, integer multiplies | As constant time as the CPU multiply |
+| `GCM_WORD64` | none, 64-bit words | Masked unless `AES_GCM_GMULT_NCT` |
 | `GCM_WORD32` | none, 32-bit words | For CPUs without a fast 64-bit multiply |
 | `GCM_SMALL` | none | Smallest, slowest |
 
-If you define none of them the choice is made for you, but not by `settings.h`:
-`aes.h` picks a table on ARM, and otherwise `aes.c` falls through to the
-table-less implementation. On a constrained target choose explicitly — the
-difference in both size and speed is substantial.
+If you define none of them `settings.h` chooses: `GCM_INT_MUL` when cache
+resistant, `GCM_SMALL` where the CPU multiply may be variable time, and
+`GCM_TABLE_4BIT` otherwise and with Arm, PPC or RISC-V assembly. On a
+constrained target choose explicitly — the difference in both size and
+speed is substantial.
 
 Size and side channels:
 
@@ -169,8 +172,60 @@ Size and side channels:
 | `WOLFSSL_AES_TOUCH_LINES` | Touch every cache line — cache-timing resistance |
 | `WOLFSSL_AES_NO_TOUCH_LINES` | Clear the RISC-V touch-lines default on its own; `WC_NO_CACHE_RESISTANT` also drops the ECC/RSA cache resistance |
 | `WC_AES_BITSLICED` | Bitsliced implementation, constant time by construction |
+| `WC_AES_BLOCK_CT` | Set by `aes.h`, never by hand, when every AES block cipher path is constant time (below) |
+| `WC_AES_GHASH_CT` | Set by `aes.h`, never by hand, when every AES-GCM GHASH path is constant time (below) |
 | `AES_GCM_GMULT_NCT` | Non-constant-time GHASH. Faster, weaker |
 | `WOLFSSL_AESGCM_STREAM` | Streaming GCM API for data that does not fit in memory |
+
+`WC_AES_BLOCK_CT` and `WC_AES_GHASH_CT` count only wolfSSL's own code and CPU
+instructions, run-time fallbacks included. AES engines, kernel offload, async
+crypto, PSA, CUDA, `WOLF_CRYPTO_CB_ONLY_AES` and `WOLF_CRYPTO_CB_FIND` leave
+both unset, as do builds where wolfSSL itself picks an AES device (QNX CAAM,
+ARIA with crypto callbacks, MAXQ10xx TLS, Renesas TSIP and FSPSM, the sniffer's
+QAT and Octeon sync). Engine, PSA and async builds that opt AES out, such as
+with `WOLFSSL_PSA_NO_AES`, are judged by the code they use instead. A crypto
+callback device set on a single object is not covered. An unset flag means
+wolfSSL cannot vouch for the build, which is not the same as a leak.
+
+A C build needs `WC_AES_BITSLICED` or touch-lines for `WC_AES_BLOCK_CT`. With
+assembly, it needs `WOLFSSL_ARMASM_NEON_NO_TABLE_LOOKUP` on AArch64,
+`WOLFSSL_ARMASM_NO_BASE_IMPL` on 32-bit Arm with the crypto extension,
+touch-lines on 32-bit Arm built without it, and `WC_AES_BITSLICED` or
+touch-lines beside AES-NI, for CPUs that lack AES-NI. PowerPC assembly never
+sets it. On AArch64, `WOLFSSL_ARMASM_NO_NEON` leaves both flags unset.
+
+RISC-V scalar crypto counts only with Zkt and vector crypto only with Zvkt;
+with both, only the vector code is built. RISC-V assembly with neither sets
+neither flag. `GCM_INT_MUL` counts only on x86, Arm, AArch64, 64-bit PowerPC,
+RISC-V, MicroBlaze and ARC, and not where `settings.h` sets
+`WC_GCM_MUL_VAR_TIME` (Armv4/5, MIPS, 32-bit PowerPC, RISC-V without Zkt, CPUs
+without a 32-bit multiplier), with `GCM_IM_64` on 32-bit CPUs or AArch64, and
+with `GCM_IM_32W` or `GCM_IM_64` on M-profile Arm without DSP or MicroBlaze
+without a high multiply. AArch64 C builds default to `GCM_IM_64`, so they leave
+`WC_AES_GHASH_CT` unset, as any AArch64 build may run on a Cortex-A55 or A53.
+To get the flag there, use `--enable-armasm` (PMULL) or the slower
+`GCM_IM_32W`; configure selects `GCM_IM_32W` when `-mcpu` or `-mtune` names one
+of those cores. PowerPC and 32-bit Arm assembly builds never set
+`WC_AES_GHASH_CT`, and neither does a build without `HAVE_AESGCM`. In C builds
+for any CPU, `GCM_SMALL`, `GCM_WORD32` or `GCM_WORD64` without
+`AES_GCM_GMULT_NCT` sets it. The flags cover the AES rounds and GHASH;
+GCM-SIV's POLYVAL, the XTS tweak update and CMAC/SIV subkey doubling are not
+covered.
+
+Touch-lines hides which cache line a lookup reads but not the offset within
+it, and only while `WC_CACHE_LINE_SZ` is no wider than the smaller of the
+core's cache line and memory read width. It also needs the tables aligned to
+that stride, so it does not count on Open Watcom or on compilers `types.h`
+does not know, where `XALIGNED` is empty; a user-defined empty `XALIGNED`
+needs `WC_NO_XALIGNED` too. Its masks go through value barriers so the
+compiler cannot turn them into branches; GCC and Clang need none on AArch64
+and 32-bit Arm outside Thumb-1, and `WC_AES_TOUCH_LINES_BARRIER` adds them
+there too. Without an explicit `WC_CACHE_LINE_SZ`, touch-lines counts only on
+x86-64, AArch64 and the Arm A profile, and on Cortex-M where `settings.h`
+lowers the stride to 8.
+
+Both flags follow the compiler flags of the file that includes `aes.h`, so
+build applications with the library's `-march`.
 
 Assembly (`WOLFSSL_AESNI`, `USE_INTEL_SPEEDUP`, `WOLFSSL_ARMASM`, …) is in
 `doc/ASM_AND_MATH_DEFINES.md` § 6.

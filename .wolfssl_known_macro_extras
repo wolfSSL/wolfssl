@@ -1439,6 +1439,8 @@ _LP64
 _MSC_VER
 _MSVC_LANG
 _M_ARM64
+_M_ARM64EC
+_M_IX86
 _M_X64
 _NETOS
 _POSIX_C_SOURCE
@@ -1469,6 +1471,7 @@ __ARCH_STRNCAT_NO_REDIRECT
 __ARCH_STRNCMP_NO_REDIRECT
 __ARCH_STRNCPY_NO_REDIRECT
 __ARCH_STRSTR_NO_REDIRECT
+__ARC_MPY__
 __ARMCC_VERSION
 __ARMEB__
 __ARM_ARCH
@@ -1528,6 +1531,8 @@ __GLIBC__
 __GNUC_MINOR__
 __GNUC__
 __HAL_RCC_SAES_CLK_ENABLE
+__HAVE_HW_MUL_HIGH__
+__HAVE_HW_MUL__
 __HP_cc
 __IAR_SYSTEMS_ICC__
 __ICCARM__
@@ -1620,6 +1625,7 @@ __XTENSA__
 __ZEPHYR__
 __aarch64__
 __alpha__
+__arc__
 __arm__
 __clang__
 __clang_major__
@@ -1650,6 +1656,8 @@ __riscv_mul
 __riscv_xlen
 __riscv_zicond
 __riscv_zkt
+__riscv_zmmul
+__riscv_zvkt
 __s390x__
 __sparc
 __sparc64__
