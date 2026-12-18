@@ -1462,8 +1462,7 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
             if ((ctx->authBuffer && ctx->authBufferLen > 0)
              || (ctx->authBufferLen == 0)) {
                 if (ctx->authBufferLen > 0 && out == NULL) {
-                    ret = WOLFSSL_FAILURE;
-                    *outl = 0;
+                    ret = BAD_FUNC_ARG;
                 }
                 else if (ctx->enc)
                     ret = wc_AesGcmEncrypt(&ctx->cipher.aes, out,
@@ -1560,8 +1559,7 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
             if ((ctx->authBuffer && ctx->authBufferLen > 0)
              || (ctx->authBufferLen == 0)) {
                 if (ctx->authBufferLen > 0 && out == NULL) {
-                    ret = WOLFSSL_FAILURE;
-                    *outl = 0;
+                    ret = BAD_FUNC_ARG;
                 }
                 else if (ctx->enc) {
                     ret = wc_AesCcmEncrypt(&ctx->cipher.aes, out,
@@ -8043,6 +8041,12 @@ void wolfSSL_EVP_init(void)
 
 #ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
         if (!iv && ctx->ivSz) {
+            /* As OpenSSL, CTR carries on from the current counter block. */
+            if (((ctx->flags & WOLFSSL_EVP_CIPH_MODE) ==
+                        WOLFSSL_EVP_CIPH_CTR_MODE) &&
+                    (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS)) {
+                return WOLFSSL_FAILURE;
+            }
             iv = ctx->iv;
         }
 #endif
