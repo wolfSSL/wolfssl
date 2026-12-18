@@ -24560,6 +24560,9 @@ static int DecodeCertExtensions(DecodedCert* cert)
     while ((ret == 0) && (idx < (word32)sz)) {
         byte critical = 0;
         int isUnknownExt = 0;
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        word32 extIdx = idx;
+    #endif
 
         /* Clear dynamic data. */
         XMEMSET(dataASN, 0, sizeof(*dataASN) * certExtASN_Length);
@@ -24577,6 +24580,14 @@ static int DecodeCertExtensions(DecodedCert* cert)
             /* Decode the extension by type. */
             ret = wc_local_DecodeExtensionType(input + idx, length, oid,
                                                critical, cert, &isUnknownExt);
+        #ifdef WOLFSSL_DUAL_ALG_CERTS
+            if ((ret == 0) && (oid == ALT_SIG_VAL_OID)) {
+                /* Locate the whole extension so the PreTBS can drop it. */
+                cert->altSigValExtIdx = (word32)(input - cert->source) +
+                    extIdx;
+                cert->altSigValExtSz = idx + length - extIdx;
+            }
+        #endif
 #ifdef WC_ASN_UNKNOWN_EXT_CB
             if (isUnknownExt) {
                 if (cert->unknownExtCallback32Ex != NULL ||
@@ -25071,6 +25082,11 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         cert->signatureOID = dataASN[X509CERTASN_IDX_TBS_ALGOID_OID].data.oid.sum;
         cert->keyOID = dataASN[X509CERTASN_IDX_TBS_SPUBKEYINFO_ALGO_OID].data.oid.sum;
         cert->certBegin = dataASN[X509CERTASN_IDX_TBS_SEQ].offset;
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        cert->tbsSigAlgIdx = dataASN[X509CERTASN_IDX_TBS_ALGOID_SEQ].offset;
+        cert->tbsSigAlgSz = dataASN[X509CERTASN_IDX_TBS_ISSUER_SEQ].offset -
+            cert->tbsSigAlgIdx;
+    #endif
 
         /* No bad date error - don't always care. */
         badDate = 0;
@@ -26586,63 +26602,359 @@ static int SignerIsTrustAnchor(const Signer* signer)
 #endif /* !IGNORE_NAME_CONSTRAINTS */
 
 #ifdef WOLFSSL_DUAL_ALG_CERTS
+/* Deepest nesting of DER elements that can enclose a PreTBS cut: a CSR puts
+ * the extension five levels down. */
+#define PRETBS_MAX_NODES    6
+/* The TBS signature AlgorithmIdentifier and the altSignatureValue. */
+#define PRETBS_MAX_CUTS     2
+
+/* A constructed element enclosing a cut, whose length must be re-encoded. */
+typedef struct PreTBSNode {
+    word32 idx;         /* Offset of the tag in the source. */
+    word32 len;         /* Content length in the source. */
+    word32 newLen;      /* Content length once cut. */
+    byte   hdrSz;       /* Size of the tag and length in the source. */
+    byte   newHdrSz;    /* Size of the tag and length once cut. */
+    byte   parent;      /* Index of the enclosing node; 0 is the TBS. */
+} PreTBSNode;
+
+/* How to make a PreTBS from the issued TBS. */
+typedef struct PreTBSPlan {
+    PreTBSNode nodes[PRETBS_MAX_NODES];
+    word32 cutIdx[PRETBS_MAX_CUTS];
+    word32 cutSz[PRETBS_MAX_CUTS];
+    word32 start;       /* Offset of the TBS in the source. */
+    word32 end;         /* Offset of the end of the TBS in the source. */
+    word32 len;         /* Size of the PreTBS. */
+    int    cnt;         /* Number of nodes. */
+    int    cutCnt;      /* Number of cuts. */
+} PreTBSPlan;
+
+/* Read the tag and length of the element at idx, which must end by maxIdx.
+ *
+ * Multi-byte tags are rejected as no X.509 or PKCS#10 field uses them.
+ *
+ * @param [in]  src     Buffer holding DER.
+ * @param [in]  idx     Offset of the element's tag; less than maxIdx.
+ * @param [in]  maxIdx  Offset the element must end by.
+ * @param [out] hdrSz   Size of the tag and length.
+ * @param [out] len     Content length.
+ * @return  0 on success.
+ * @return  ASN_PARSE_E when the header is malformed.
+ */
+static int PreTBSGetHeader(const byte* src, word32 idx, word32 maxIdx,
+    word32* hdrSz, word32* len)
+{
+    int ret = 0;
+    int l = 0;
+    word32 i = idx + ASN_TAG_SZ;
+
+    if ((src[idx] & ASN_TYPE_MASK) == ASN_TYPE_MASK) {
+        ret = ASN_PARSE_E;
+    }
+    else if (GetLength_ex(src, &i, &l, maxIdx, 1) < 0) {
+        ret = ASN_PARSE_E;
+    }
+    else {
+        *hdrSz = i - idx;
+        *len = (word32)l;
+    }
+    return ret;
+}
+
+/* Add each constructed element from the TBS down to a cut as a node, and
+ * take the cut off the content length of each.
+ *
+ * Walks down one level at a time, so the cut must be a whole element and
+ * every element above it must be constructed. A node is always added after
+ * the node enclosing it.
+ *
+ * @param [in]      src     Buffer holding DER.
+ * @param [in]      cutIdx  Offset of the element to remove.
+ * @param [in]      cutSz   Size of the element to remove.
+ * @param [in, out] plan    Plan to add nodes to.
+ * @return  0 on success.
+ * @return  ASN_PARSE_E when the cut is not a whole element of the TBS.
+ */
+static int PreTBSAddNodes(const byte* src, word32 cutIdx, word32 cutSz,
+    PreTBSPlan* plan)
+{
+    int ret = 0;
+    int found = 0;
+    int n = 0;
+    int parent = 0;
+    word32 idx = plan->start;
+    word32 maxIdx = plan->end;
+    word32 hdrSz = 0;
+    word32 len = 0;
+    word32 cIdx = 0;
+    word32 cEnd;
+
+    while ((ret == 0) && (!found)) {
+        ret = PreTBSGetHeader(src, idx, maxIdx, &hdrSz, &len);
+        if (ret == 0) {
+            cIdx = idx + hdrSz;
+            maxIdx = cIdx + len;
+            if (((src[idx] & ASN_CONSTRUCTED) == 0) || (cutIdx < cIdx) ||
+                    (cutIdx >= maxIdx) || (cutSz > maxIdx - cutIdx)) {
+                ret = ASN_PARSE_E;
+            }
+        }
+        if (ret == 0) {
+            for (n = 0; n < plan->cnt; n++) {
+                if (plan->nodes[n].idx == idx) {
+                    break;
+                }
+            }
+            if (n == plan->cnt) {
+                if (n == PRETBS_MAX_NODES) {
+                    ret = ASN_PARSE_E;
+                }
+                else {
+                    plan->nodes[n].idx = idx;
+                    plan->nodes[n].len = len;
+                    plan->nodes[n].newLen = len;
+                    plan->nodes[n].hdrSz = (byte)hdrSz;
+                    plan->nodes[n].parent = (byte)parent;
+                    plan->cnt++;
+                }
+            }
+        }
+        if (ret == 0) {
+            plan->nodes[n].newLen -= cutSz;
+            parent = n;
+            /* Find the child that is or holds the cut. */
+            ret = ASN_PARSE_E;
+            while (cIdx < maxIdx) {
+                if (PreTBSGetHeader(src, cIdx, maxIdx, &hdrSz, &len) != 0) {
+                    break;
+                }
+                cEnd = cIdx + hdrSz + len;
+                if ((cIdx == cutIdx) && (cEnd - cIdx == cutSz)) {
+                    found = 1;
+                    ret = 0;
+                    break;
+                }
+                if ((cIdx < cutIdx) && (cutIdx < cEnd)) {
+                    idx = cIdx;
+                    maxIdx = cEnd;
+                    ret = 0;
+                    break;
+                }
+                cIdx = cEnd;
+            }
+        }
+    }
+
+    return ret;
+}
+
+/* Plan the PreTBS of a decoded certificate or CSR: the issued TBS with the
+ * TBS signature AlgorithmIdentifier and the altSignatureValue extension
+ * removed, and only the lengths that enclose them re-encoded.
+ *
+ * @param [in]  cert  Decoded certificate; source must still be valid.
+ * @param [out] plan  Plan for PreTBSWrite, with the PreTBS size in len.
+ * @return  0 on success.
+ * @return  ASN_PARSE_E when the certificate was not decoded or the fields
+ *          cannot be removed.
+ */
+static int PreTBSMakePlan(const DecodedCert* cert, PreTBSPlan* plan)
+{
+    int ret = 0;
+    int i;
+    int p;
+    word32 hdrSz = 0;
+    word32 len = 0;
+    word32 shrink;
+
+    XMEMSET(plan, 0, sizeof(*plan));
+    plan->start = cert->certBegin;
+    plan->end = cert->sigIndex;
+    if ((cert->source == NULL) || (plan->start >= plan->end) ||
+            (plan->end > cert->maxIdx)) {
+        ret = ASN_PARSE_E;
+    }
+#ifdef WOLFSSL_CERT_REQ
+    else if (cert->isCSR) {
+        /* A request info has no signature AlgorithmIdentifier to remove. */
+    }
+#endif
+    else if (cert->tbsSigAlgSz == 0) {
+        ret = ASN_PARSE_E;
+    }
+    /* The TBS must fill the span up to the signature. */
+    if (ret == 0) {
+        ret = PreTBSGetHeader(cert->source, plan->start, plan->end, &hdrSz,
+            &len);
+    }
+    if ((ret == 0) && (hdrSz + len != plan->end - plan->start)) {
+        ret = ASN_PARSE_E;
+    }
+
+    if (ret == 0) {
+        if (cert->tbsSigAlgSz > 0) {
+            plan->cutIdx[plan->cutCnt] = cert->tbsSigAlgIdx;
+            plan->cutSz[plan->cutCnt] = cert->tbsSigAlgSz;
+            plan->cutCnt++;
+        }
+        if (cert->altSigValExtSz > 0) {
+            plan->cutIdx[plan->cutCnt] = cert->altSigValExtIdx;
+            plan->cutSz[plan->cutCnt] = cert->altSigValExtSz;
+            plan->cutCnt++;
+        }
+    }
+    for (i = 0; (ret == 0) && (i < plan->cutCnt); i++) {
+        ret = PreTBSAddNodes(cert->source, plan->cutIdx[i], plan->cutSz[i],
+            plan);
+    }
+    /* Innermost first, take each node's header shrink off its enclosers. */
+    for (i = plan->cnt - 1; (ret == 0) && (i >= 0); i--) {
+        /* An empty Extensions SEQUENCE is not valid DER. */
+        if (plan->nodes[i].newLen == 0) {
+            ret = ASN_PARSE_E;
+        }
+        else {
+            plan->nodes[i].newHdrSz = (byte)SetHeader(
+                cert->source[plan->nodes[i].idx], plan->nodes[i].newLen,
+                NULL, 0);
+            shrink = (word32)plan->nodes[i].hdrSz - plan->nodes[i].newHdrSz;
+            for (p = i; p > 0; ) {
+                p = plan->nodes[p].parent;
+                plan->nodes[p].newLen -= shrink;
+            }
+        }
+    }
+
+    if (ret == 0) {
+        /* A CSR not yet given an alternative signature is copied whole. */
+        plan->len = (plan->cnt > 0) ?
+            (word32)plan->nodes[0].newHdrSz + plan->nodes[0].newLen :
+            plan->end - plan->start;
+    }
+    return ret;
+}
+
+/* Write a planned PreTBS: copy the source, rewriting node headers and
+ * skipping cuts, taking each in source order.
+ *
+ * @param [in]  cert  Decoded certificate the plan was made from.
+ * @param [in]  plan  Plan from PreTBSMakePlan.
+ * @param [out] out   Buffer of at least plan->len bytes.
+ * @return  0 on success.
+ * @return  ASN_PARSE_E when the written size does not match the plan.
+ */
+static int PreTBSWrite(const DecodedCert* cert, const PreTBSPlan* plan,
+    byte* out)
+{
+    int i;
+    int ev;
+    word32 pos = plan->start;
+    word32 evIdx;
+    word32 o = 0;
+
+    do {
+        ev = -1;
+        evIdx = plan->end;
+        for (i = 0; i < plan->cnt; i++) {
+            if ((plan->nodes[i].idx >= pos) && (plan->nodes[i].idx < evIdx)) {
+                ev = i;
+                evIdx = plan->nodes[i].idx;
+            }
+        }
+        for (i = 0; i < plan->cutCnt; i++) {
+            if ((plan->cutIdx[i] >= pos) && (plan->cutIdx[i] < evIdx)) {
+                ev = plan->cnt + i;
+                evIdx = plan->cutIdx[i];
+            }
+        }
+        XMEMCPY(out + o, cert->source + pos, evIdx - pos);
+        o += evIdx - pos;
+        if (ev >= plan->cnt) {
+            pos = evIdx + plan->cutSz[ev - plan->cnt];
+        }
+        else if (ev >= 0) {
+            o += SetHeader(cert->source[evIdx], plan->nodes[ev].newLen,
+                out + o, 0);
+            pos = evIdx + plan->nodes[ev].hdrSz;
+        }
+    } while (ev >= 0);
+
+    return (o == plan->len) ? 0 : ASN_PARSE_E;
+}
+
+/* Generate the PreTBS of a decoded certificate, the data an alternative
+ * signature is made over.
+ *
+ * @param [in]  cert   Decoded certificate; source must still be valid.
+ * @param [out] der    Buffer to write into.
+ * @param [in]  derSz  Size of der in bytes.
+ * @return  Size of the PreTBS in bytes on success.
+ * @return  BAD_FUNC_ARG when a parameter is NULL or derSz is not positive.
+ * @return  BUFFER_E when der is too small.
+ * @return  ASN_PARSE_E when the PreTBS cannot be formed.
+ */
+int wc_GeneratePreTBS(DecodedCert* cert, byte* der, int derSz)
+{
+    int ret;
+    WC_DECLARE_VAR(plan, PreTBSPlan, 1, 0);
+
+    WOLFSSL_ENTER("wc_GeneratePreTBS");
+
+    if ((cert == NULL) || (der == NULL) || (derSz <= 0)) {
+        return BAD_FUNC_ARG;
+    }
+
+    WC_ALLOC_VAR_EX(plan, PreTBSPlan, 1, cert->heap, DYNAMIC_TYPE_TMP_BUFFER,
+        return MEMORY_E);
+    ret = PreTBSMakePlan(cert, plan);
+    if ((ret == 0) && (plan->len > (word32)derSz)) {
+        ret = BUFFER_E;
+    }
+    if (ret == 0) {
+        ret = PreTBSWrite(cert, plan, der);
+    }
+    if (ret == 0) {
+        ret = (int)plan->len;
+    }
+    WC_FREE_VAR_EX(plan, cert->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
 /* Build the PreTBS used to verify an alternative signature, allocating the
  * buffer that holds it.
- *
- * The PreTBS omits the signature, the alternative signature and the
- * alternative-signature extension, so the certificate size minus both
- * signature values is a close estimate and is tried first: this runs on
- * constrained targets where the allocation size matters. It is only an
- * estimate, because wc_GeneratePreTBS re-encodes the TBSCertificate rather
- * than copying it, and a canonical re-encode may add algorithm parameters or
- * re-frame fields. If the estimate is short, retry once at a size the
- * re-encode cannot exceed, since the PreTBS is a re-encode of a strict subset
- * of the certificate.
  *
  * On success sets *derOut and returns the PreTBS length, which is > 0.
  * Returns a negative error code on failure; *derOut is NULL in that case. */
 static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
 {
     int   ret;
-    byte* der;
-    word32 derSz;
+    byte* der = NULL;
+    WC_DECLARE_VAR(plan, PreTBSPlan, 1, 0);
 
     *derOut = NULL;
 
-    /* Check each length on its own so the guard cannot wrap and the
-     * subtraction cannot underflow on a malformed certificate. */
-    if (cert->sigLength >= cert->maxIdx ||
-            (word32)cert->altSigValLen >= cert->maxIdx - cert->sigLength) {
-        return ASN_PARSE_E;
-    }
-    derSz = cert->maxIdx - cert->sigLength - (word32)cert->altSigValLen;
-
-    der = (byte*)XMALLOC(derSz, cert->heap, DYNAMIC_TYPE_DCERT);
-    if (der == NULL) {
-        return MEMORY_E;
-    }
-
-    ret = wc_GeneratePreTBS(cert, der, (int)derSz);
-    if (ret <= 0) {
-        XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-
-        derSz = cert->maxIdx + MAX_ALGO_SZ + MAX_SEQ_SZ + MAX_LENGTH_SZ;
-        der = (byte*)XMALLOC(derSz, cert->heap, DYNAMIC_TYPE_DCERT);
+    WC_ALLOC_VAR_EX(plan, PreTBSPlan, 1, cert->heap, DYNAMIC_TYPE_TMP_BUFFER,
+        return MEMORY_E);
+    ret = PreTBSMakePlan(cert, plan);
+    if (ret == 0) {
+        der = (byte*)XMALLOC(plan->len, cert->heap, DYNAMIC_TYPE_DCERT);
         if (der == NULL) {
-            return MEMORY_E;
+            ret = MEMORY_E;
         }
-        ret = wc_GeneratePreTBS(cert, der, (int)derSz);
+    }
+    if (ret == 0) {
+        ret = PreTBSWrite(cert, plan, der);
     }
 
-    if (ret <= 0) {
-        /* wc_GeneratePreTBS reports an encoder failure as WOLFSSL_FAILURE,
-         * which is 0. Return an error so a PreTBS that was not produced can
-         * never skip the signature check and read as a verified signature. */
+    if (ret == 0) {
+        *derOut = der;
+        ret = (int)plan->len;
+    }
+    else {
         XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-        return (ret == 0) ? ASN_PARSE_E : ret;
     }
-
-    *derOut = der;
+    WC_FREE_VAR_EX(plan, cert->heap, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
 }
 
