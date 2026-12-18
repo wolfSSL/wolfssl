@@ -25,6 +25,8 @@
 #     runway left rather than at the cliff)
 #   * a job's worst-case apt setup fits in its timeout-minutes, and every
 #     parallel-make-check.py call has a --deadline that fits after it
+#   * a parallel-make-check.py call on a .github/configs file runs on the
+#     file's "runs_on" and leaves the build options to the file's "base"
 #
 # Findings are emitted as GitHub workflow commands (::error / ::warning)
 # so they surface as annotations on the run, and as plain text so the log
@@ -32,8 +34,10 @@
 
 import argparse
 import functools
+import json
 import pathlib
 import re
+import shlex
 import sys
 
 import yaml
@@ -59,6 +63,11 @@ UPDATE_MIN, UPDATE_MAX, INSTALL_MIN, KILL_GRACE = 20, 90, 40, 10
 CCACHE_APT = {"tries": 2, "update": 60, "install": 90}
 
 ACTIONS = pathlib.Path(__file__).resolve().parent.parent / "actions"
+ROOT = ACTIONS.parent.parent
+CONFIGS = pathlib.PurePosixPath(".github/configs")
+# parallel-make-check.py options that a .github/configs file sets instead.
+BUILD_OPTIONS = ("--cc", "--cflags", "--extra-cflags", "--ldflags")
+EXPR = re.compile(r"\$\{\{.*?\}\}")
 PMC_OPTION = re.compile(r"--(timeout|deadline)[= ]\s*['\"]?([^\s'\"\\]+)")
 APT_OPTION = re.compile(r"--(tries|budget|delay|update-timeout|"
                         r"install-timeout)[= ]\s*['\"]?([^\s'\"\\]+)")
@@ -245,6 +254,65 @@ def check_timeouts(path: pathlib.Path, doc: object, defaults: dict) -> int:
     return errors
 
 
+def config_runner(path: pathlib.Path) -> object:
+    """The "runs_on" in a config file's "base", or None."""
+    top = json.loads(path.read_text())
+    base = top.get("base") if isinstance(top, dict) else None
+    return base.get("runs_on") if isinstance(base, dict) else None
+
+
+def check_configs(path: pathlib.Path, doc: object,
+                  root: pathlib.Path) -> int:
+    """Check each parallel-make-check.py call on a .github/configs file
+    against the file's "base"."""
+    errors = 0
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    if not isinstance(jobs, dict):
+        return 0
+
+    def error(where: str, msg: str) -> None:
+        nonlocal errors
+        print(f"::error file={path}::{where}: {msg}")
+        errors += 1
+
+    for job_id, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        runs_on = job.get("runs-on")
+        for where, run in iter_run_steps({"jobs": {job_id: job}}):
+            for cmd in invocations(run, "parallel-make-check.py"):
+                try:
+                    args = shlex.split(EXPR.sub("", cmd.replace("\\\n", " ")))
+                except ValueError:
+                    continue
+                names = [a for a in args
+                         if pathlib.PurePosixPath(a).parent == CONFIGS]
+                options = [a.split("=", 1)[0] for a in args
+                           if a.split("=", 1)[0] in BUILD_OPTIONS]
+                for name in names:
+                    try:
+                        want = config_runner(root / name)
+                    except (OSError, ValueError) as exc:
+                        error(where, f"cannot read {name}: {exc}")
+                        continue
+                    if want is None:
+                        error(where, f"{name} has no \"runs_on\" in its "
+                                     f"\"base\": set it to the job's runs-on")
+                    elif not isinstance(runs_on, str) or "${{" in runs_on:
+                        print(f"::warning file={path}::{where}: runs-on is "
+                              f"not a literal, so {name}'s \"runs_on\" is "
+                              f"not checked")
+                    elif runs_on != want:
+                        error(where, f"the job runs on {runs_on} but {name} "
+                                     f"has \"runs_on\": \"{want}\"")
+                    for option in options:
+                        key = option[2:].replace("-", "_")
+                        error(where, f"move {option} into {name}'s \"base\" "
+                                     f"as \"{key}\", so the file says how "
+                                     f"its configs build")
+    return errors
+
+
 def check_file(path: pathlib.Path) -> tuple[int, int, int]:
     """Lint one file. Returns (errors, warnings, largest run: step)."""
     errors = 0
@@ -279,6 +347,7 @@ def check_file(path: pathlib.Path) -> tuple[int, int, int]:
             warnings += 1
 
     errors += check_timeouts(path, doc, apt_defaults())
+    errors += check_configs(path, doc, ROOT)
 
     return (errors, warnings, biggest)
 
