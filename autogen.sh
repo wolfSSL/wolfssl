@@ -16,6 +16,19 @@ if [ -n "$WSL_DISTRO_NAME" ]; then
     fi
 fi
 
+# Git hooks should come before autoreconf. Tested with -d rather than -e so
+# that a worktree, where .git is a file, is skipped instead of failing.
+if [ -d .git ]; then
+    if [ ! -d .git/hooks ]; then
+        mkdir .git/hooks || exit $?
+    fi
+    if [ -n "$no_links" ]; then
+        cp commit-msg.sh .git/hooks/commit-msg || exit $?
+    else
+        ln -s -f ../../commit-msg.sh .git/hooks/commit-msg || exit $?
+    fi
+fi
+
 # if and as needed, create empty dummy versions of various files, mostly
 # associated with fips/self-test:
 
