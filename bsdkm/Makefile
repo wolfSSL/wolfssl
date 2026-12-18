@@ -44,6 +44,34 @@ WOLFSSL_OBJS != echo ${src_libwolfssl_la_OBJECTS} | \
 
 OBJS += ${WOLFSSL_OBJS}
 
+# FIPS v7 and later on amd64: the in-core integrity check hashes module code
+# and read-only data that the kernel linker patches with load addresses.
+# fips_test.c passes both through WOLFSSL_SEGMENT_CANONICALIZER(), which
+# wolfkmod_fips_canon_seg() implements with a table of the relocations in the
+# two hashed ranges (see wolfkmod_fips.c). fips_reloc_tool generates the
+# table from a first link of the module. Compiler flags and the module linker
+# script are unchanged.
+WOLFKMOD_FIPS_MAJOR = \
+    ${AM_CFLAGS:M-DHAVE_FIPS_VERSION_MAJOR=*:S/-DHAVE_FIPS_VERSION_MAJOR=//}
+.if !empty(AM_CFLAGS:M-DHAVE_FIPS) && !empty(WOLFKMOD_FIPS_MAJOR)
+.if ${WOLFKMOD_FIPS_MAJOR} >= 7
+.if ${MACHINE} == "amd64"
+WOLFKMOD_FIPS_HOOK != grep -q WOLFSSL_SEGMENT_CANONICALIZER \
+    ${WOLFSSL_DIR}/wolfcrypt/src/fips_test.c && echo yes || echo no
+.if ${WOLFKMOD_FIPS_HOOK} != "yes"
+.error "bsdkm FIPS: fips_test.c has no WOLFSSL_SEGMENT_CANONICALIZER hook."
+.endif
+  WOLFKMOD_FIPS_RELOC = yes
+  CFLAGS += -DWOLFKMOD_FIPS_RELOC_TAB
+  OBJS += wolfkmod_fips_reloc_tab.o
+  CLEANFILES += fips_reloc_tool wolfkmod_fips_reloc_tab.c \
+                wolfkmod_fips_pass1.o
+.else
+.warning "bsdkm FIPS: the integrity hash depends on the load address on ${MACHINE}."
+.endif
+.endif
+.endif
+
 # Export no public symbols by default.
 .if !defined(BSDKM_EXPORT_SYMS)
     EXPORT_SYMS = NO
@@ -59,6 +87,29 @@ OBJS += ${WOLFSSL_OBJS}
     SYSDIR?= ${KERNEL_ROOT}
 .endif
 .include "${SYSDIR}/conf/kmod.mk"
+
+.if defined(WOLFKMOD_FIPS_RELOC)
+# Build host tool, so the host compiler and not the kernel flags.
+fips_reloc_tool: fips_reloc_tool.c
+	cc -O2 -Wall -o ${.TARGET} ${.ALLSRC}
+
+# The table object is linked after the FIPS module objects, so leaving it out
+# of this first link does not move anything in the hashed ranges. The link
+# command is the one kmod.mk uses for the module.
+wolfkmod_fips_reloc_tab.c: fips_reloc_tool ${OBJS:Nwolfkmod_fips_reloc_tab.o}
+	${LD} -m ${LD_EMULATION} ${_LDFLAGS} ${LDSCRIPT_FLAGS} -r \
+	    -o wolfkmod_fips_pass1.o ${OBJS:Nwolfkmod_fips_reloc_tab.o}
+	./fips_reloc_tool table wolfkmod_fips_pass1.o > ${.TARGET}.tmp
+	mv ${.TARGET}.tmp ${.TARGET}
+
+# Check that the table matches the final module.
+all: wolfkmod_fips_reloc_check
+.PHONY: wolfkmod_fips_reloc_check
+wolfkmod_fips_reloc_check: ${FULLPROG} fips_reloc_tool
+	./fips_reloc_tool table ${FULLPROG} | cmp -s - wolfkmod_fips_reloc_tab.c \
+	    || { echo "error: FIPS relocation table does not match ${FULLPROG}" \
+	         >&2; exit 1; }
+.endif
 
 #
 # To use aesni and friends in FreeBSD kernel we need to adjust build flags.

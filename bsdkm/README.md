@@ -89,6 +89,29 @@ Id  Refs Name
 523    1 libwolfssl_fips
 ```
 
+The kernel linker patches load addresses into the module code and read-only
+data that the hash covers. For FIPS v7 and later on amd64, the build makes
+the hash independent of the load address, so the same module also passes
+when it is loaded at another address, for example when the loader preloads
+it at boot (`libwolfssl_load="YES"` in `/boot/loader.conf`):
+
+- `fips_reloc_tool` (built and run on the build host) lists the relocations
+  in the hashed code and read-only data, and the section that each one refers
+  to, in `wolfkmod_fips_reloc_tab.c`, from a first link of the module. After
+  the final link, the build checks that the list still matches the module.
+- `wolfkmod_fips.c` implements the `WOLFSSL_SEGMENT_CANONICALIZER` hook of
+  `fips_test.c`. Before the bytes are hashed, it replaces each patched field
+  with a value that does not depend on the load address: the target's position
+  in its section of the module, plus a tag for the section. For a target in
+  the kernel the value is only the tag, because kernel addresses do not depend
+  on the module. The hash therefore does not cover which kernel function or
+  variable a field refers to.
+
+The compiler flags and the module linker script are the same as for other
+builds, so the module layout is unchanged. The build stops if `fips_test.c`
+does not have the hook. With earlier FIPS versions, the module only passes
+the integrity check at the address where the hash was taken.
+
 Unload with
 ```
 sudo kldunload libwolfssl

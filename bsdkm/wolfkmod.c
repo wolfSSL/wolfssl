@@ -58,6 +58,11 @@
 
 MALLOC_DEFINE(M_WOLFSSL, "libwolfssl", "wolfSSL kernel memory");
 
+/* Define WOLFKDRIV_NO_AES_CBC to offer AES-GCM only, for example with an
+ * aes.c that allocates memory while the vector registers are in use for
+ * AES-CBC (encrypting unaligned input, and setting up a decryption key in
+ * small-stack builds). */
+
 #if defined(BSDKM_CRYPTO_REGISTER)
     #include "bsdkm/wolfkmod_aes.c"
 #endif
@@ -85,6 +90,11 @@ static int  wolfkdriv_process(device_t dev, struct cryptop *crp, int hint);
 
 #if defined(WOLFSSL_AESNI) || defined(WOLFSSL_KERNEL_BENCHMARKS)
     #include "bsdkm/x86_vecreg.c"
+    #define wolfkmod_selftest_begin() wolfkmod_vecreg_selftest_begin()
+    #define wolfkmod_selftest_end()   wolfkmod_vecreg_selftest_end()
+#else
+    #define wolfkmod_selftest_begin() (0)
+    #define wolfkmod_selftest_end()   do { } while (0)
 #endif /* WOLFSSL_AESNI || WOLFSSL_KERNEL_BENCHMARKS*/
 
 #ifdef HAVE_FIPS
@@ -109,6 +119,8 @@ static int  wolfkdriv_process(device_t dev, struct cryptop *crp, int hint);
             WOLFKMOD_FIPS_ERR_MSG(hash);
         }
     }
+
+    #include "bsdkm/wolfkmod_fips.c"
 #endif /* HAVE_FIPS */
 
 static int wolfkmod_init(void)
@@ -247,6 +259,11 @@ static int wolfkmod_load(void)
 {
     int error = 0;
 
+    error = wolfkmod_selftest_begin();
+    if (error != 0) {
+        return (ECANCELED);
+    }
+
     error = wolfkmod_init();
     if (error != 0) {
         goto wolfkmod_load_out;
@@ -272,6 +289,7 @@ static int wolfkmod_load(void)
     printf("info: libwolfssl loaded\n");
 
 wolfkmod_load_out:
+    wolfkmod_selftest_end();
     if (error != 0) {
         (void)wolfkmod_cleanup();
         error = ECANCELED;
@@ -285,7 +303,11 @@ static int wolfkmod_unload(void)
     int error = 0;
 
     #ifdef HAVE_FIPS
-    error = wc_RunAllCast_fips();
+    error = wolfkmod_selftest_begin();
+    if (error == 0) {
+        error = wc_RunAllCast_fips();
+        wolfkmod_selftest_end();
+    }
     if (error != 0) {
         printf("error: wc_RunAllCast_fips failed at shutdown with "
                "return value %d\n", error);
@@ -458,7 +480,13 @@ static int wolfkdriv_attach(device_t dev)
     int crid = 0;
     int error = 0;
 
+    ret = wolfkmod_selftest_begin();
+    if (ret != 0) {
+        error = ECANCELED;
+        goto attach_out;
+    }
     ret = wolfkmod_init();
+    wolfkmod_selftest_end();
     if (ret != 0) {
         error = ECANCELED;
         goto attach_out;
@@ -497,7 +525,11 @@ static int wolfkdriv_attach(device_t dev)
     }
 
     /* 2. test various algs */
-    error = wolfkdriv_test_aes(dev, crid);
+    error = wolfkmod_selftest_begin();
+    if (error == 0) {
+        error = wolfkdriv_test_aes(dev, crid);
+        wolfkmod_selftest_end();
+    }
 
     if (error) {
         device_printf(dev, "error: attach: test_aes: %d\n", error);
@@ -552,9 +584,13 @@ static int wolfkdriv_probesession(device_t dev,
     case CSP_MODE_CIPHER:
         switch (csp->csp_cipher_alg) {
         case CRYPTO_AES_CBC:
+        #ifdef WOLFKDRIV_NO_AES_CBC
+            error = EINVAL;
+        #else
             if (csp->csp_ivlen != AES_BLOCK_LEN) {
                 error = EINVAL;
             }
+        #endif /* WOLFKDRIV_NO_AES_CBC */
             break;
         default:
             error = EINVAL;
