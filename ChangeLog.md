@@ -1,248 +1,214 @@
-# wolfSSL Release (unreleased)
+# wolfSSL Release 5.9.6 (December 18, 2026)
+
+Release 5.9.6 has been developed according to wolfSSL's development and QA
+process (see link below) and successfully passed the quality criteria.
+https://www.wolfssl.com/about/wolfssl-software-development-process-quality-assurance
+
+PR stands for Pull Request, and PR \<NUMBER\> references a GitHub pull request number where the code change was added.
+
+## Vulnerabilities
+
+* [High] CVE-2026-150191
+  `wolfSSL_X509_verify_cert()` loads each candidate issuer as a temporary CA and then checks the link against every CA still loaded. A stale temporary CA lets a forged leaf verify under a real intermediate and a trusted root. This is `OPENSSL_EXTRA` only (--enable-opensslextra, --enable-opensslall, or --enable-all) and only if making calls directly to `wolfSSL_X509_verify_cert()`. The native TLS/DTLS handshake path is not affected. Affected wolfSSL versions are 5.8.4 through 5.9.4. Found by the Anthropic OSS Scanner (finding ANT-2026-T2LM64M0). Fixed in PR 11834.
+
+* [High] CVE-2026-150192
+  `wolfSSL_clear()` resets the peer ephemeral-key flags and leaves the previous peer certificate public key in its slot. The next handshake on that same WOLFSSL object can accept a peer that does not hold the key for the certificate it presents. This affects all previous versions of wolfSSL, but only applications that reuse the WOLFSSL object through `wolfSSL_clear()`. Found by the Anthropic OSS Scanner (finding ANT-2026-WWMSUTT1). Fixed in PR 11835.
+
+* [High] CVE-2026-155377
+  A flaw existed in the linuxkm (wolfSSL Linux kernel module) `km_pkcs1_sign()` and `km_pkcs1pad_sign()` implementations that could result in a kernel stack buffer overflow. The linuxkm pkcs1 sign implementations checked the input digest length was bounded by the RSA key size, but not that it matched exactly the specific digest size. If an attacker passed an oversized digest length via the Linux keyctl facility, then linuxkm pkcs1 sign would overwrite a 64-byte stack buffer in `wc_EncodeSignature()`. Only affects builds with --enable-linuxkm-lkcapi-register=all or --enable-linuxkm-lkcapi-register=rsa. Both the linuxkm pkcs1 implementations and `wc_EncodeSignature()` were hardened in the fix. The linuxkm code path affected is in wolfSSL versions 5.8.0 through 5.9.4. Thanks to Owais for the report. Fixed in PR 12107.
+
+* [Med] CVE-2026-154341
+  When processing a cert chain with alt cert chain enabled, `ASN_NO_SIGNER_E` and `ASN_SELF_SIGNED_E` were properly ignored but cleared any previous verification errors stored on the ssl object. This caused applications using the OpenSSL pattern of checking the ssl object for errors after verification with `SSL_get_verify_result()` to get an incorrect `X509_V_OK`. This affects wolfSSL with --enable-opensslextra + --enable-altcertchains (e.g. nginx and Apple native trust store configurations). Affected wolfSSL versions are 4.1.0 through 5.9.4. Found by the Anthropic OSS Scanner (finding ANT-2026-MPN4R7ZT). Fixed in PR 12024.
+
+* [Med] CVE-2026-118098
+  In wolfSSL 5.9.4 and earlier versions the portable software AES implementation uses T-table (and S-box) lookups whose memory access pattern depends on secret key and state bytes. On targets where memory access timing is data-dependent like microcontrollers with a flash accelerator or line/row latch, or any cached memory, the final-round lookups leak enough timing information to recover the AES key by cache-collision correlation (Bonneau-Mironov). The weakness is in the AES block primitive, so it underlies every software-AES mode (ECB, CBC, CTR, GCM, CCM, GCM-SIV); practical exploitability is highest for direct/low-level AES usage (ECB/CBC, or an application that exposes an encryption or decryption oracle) where an attacker observes per-operation timing and the AES input/output. Exploitation over TLS is substantially harder: a TLS record batches many AES blocks so per-block timing is not individually observable, GCM/CCM (CTR-based) only exposes the AES output where plaintext is known, and the per-session ephemeral key confines an attacker to a single session's traces. Attacks have been demonstrated with physical/local access and through a local network switch; no internet-remote recovery has been demonstrated. Hardware-AES backends, builds using `WOLFSSL_AES_TOUCH_LINES` (constant-time masked cache-line scan), and bit-sliced AES are not affected. Thanks to Colin O'Flynn for the report. Fixed in PR 11814.
+
+* [Med] CVE-2026-154324
+  When wolfSSL is built with --enable-pkcs7 and an application verifies a detached PKCS#7/CMS signature through `wc_PKCS7_VerifySignedData()` or `wc_PKCS7_VerifySignedData_ex()`, the functions can return success without verifying any signature. The compatibility function `wolfSSL_PKCS7_verify()` is not affected, nor are applications that call `wc_PKCS7_AllowDegenerate(pkcs7, 0)` before verifying or that require `pkcs7->verifyCert` to be non-NULL after a successful return. As a workaround, call `wc_PKCS7_AllowDegenerate(pkcs7, 0)` before verifying and, as an additional check, confirm that `pkcs7->verifyCert` is non-NULL after a successful return. Affected wolfSSL versions are 5.9.4 and earlier. Found by the Anthropic OSS Scanner (finding ANT-2026-ST27MLWN). Fixed in PR 12353.
+
+* [Med] CVE-2026-151701
+  PKCS#7/CMS SignedData verification (`wc_PKCS7_VerifySignedData()`/`_ex()`, --enable-pkcs7) silently ignored caller-supplied content (`pkcs7->content`/`contentSz`) when the bundle carried embedded eContent, verifying the signature against the embedded content and returning success for content the caller never supplied. Verification now fails and returns `SIG_VERIFY_E` on mismatch. wolfSSL versions 5.7.0 through 5.9.4 are affected. Thanks to @007bsd for the report. Fixed in PR 12100.
+
+* [Med] CVE-2026-154343
+  Incomplete reset of session-ticket resumption state on reused server connections enables forged resumption with attacker-known keys. If a malicious client knows that a server uses `wolfSSL_clear()` and requires client authentication, it can keep sending ClientHello requests and eventually be let in because it connected to a wolfSSL object that has the resuming flag set. Zephyr TLS sockets are believed to be affected by this. Affected wolfSSL versions are 5.9.4 and earlier. Thanks to ByteRay Ltd for the report. Fixed in PR 11600.
+
+* [Med] CVE-2026-153398
+  In wolfSSL 3.12.0 through 5.9.4, when built with STM32 CubeMX HAL hardware cryptographic offload (`WOLFSSL_STM32_CUBEMX`), wolfCrypt passes 32-bit byte lengths directly into ST's `uint16_t` Size HAL CRYP parameters without chunking across single-shot AES-CBC, AES-GCM, multi-block AES-ECB, DES, and 3DES calls. Any single-shot input of 65,536 bytes or more silently wraps modulo 65,536 while wolfCrypt still returns 0, leaving bytes past sz % 65536 unencrypted in-place or unprocessed out-of-place. In AES-GCM, ST's HAL also computes the authentication tag over only the truncated byte count, allowing an attacker who intercepts a valid ciphertext and tag on a single-shot caller such as CMS AuthEnvelopedData or HPKE to append multiples of 65,536 bytes while `wc_AesGcmDecrypt()` still returns 0. Software builds, `WOLFSSL_STM32_BARE`, Standard Peripheral Library builds, FIPS-validated modules, TLS and DTLS (16 KiB records), standard Secure Boot, and streaming APIs are unaffected. Thanks to Abhinav Agarwal @abhinavagarwal07 for the report. Fixed in PR 12626.
+
+* [Low] CVE-2026-154342
+  Client-certificate authentication bypass on session resumption: peerAuthGood is granted from ticket possession alone. The session in the cache is not tied to a specific `WOLFSSL_CTX` object, meaning there isn't any guarantee that the same rules are being applied. It is believed that lighttpd, nginx, stunnel and haproxy are affected by this. Affected wolfSSL versions are 5.9.4 and earlier. Thanks to ByteRay Ltd for the report. Fixed in PR 11600.
+
+* [Low] CVE-2026-154296
+  `wolfSSL_X509_check_email()` ignores email SANs. The OpenSSL compatibility API checks only the subject DN's emailAddress, never the rfc822Name SANs, diverging from OpenSSL and RFC 5280/6125, while its siblings `check_host()`/`check_ip_asc()` in the same file are SAN-aware. This is in the same invariant family as CVE-2026-89134 and has been present since wolfSSL version 4.8.0. Thanks to Mark Tamas (v1rtu3x) for the report. Fixed in PR 11928.
+
+* [Low] CVE-2026-154295
+  Renegotiation continuity relies on the subject-name hash only. The TLS 1.2 secure-renegotiation check compares a hash of the subject DN rather than the certificate or key, so a peer can switch to a different key for the same DN mid-session without triggering `SCR_DIFFERENT_CERT_E`. This is in the same invariant family as CVE-2026-93302 and has been present since 2014. Thanks to Mark Tamas (v1rtu3x) for the report. Fixed in PR 11939.
+
+* [Low] CVE-2026-122046
+  The ML-KEM assembly used on a Cortex-M3 was not side-channel resistant. The UMULL instruction on a Cortex-M3 takes different amounts of time to execute depending on operand values. Affected wolfSSL versions are 5.8.0 through 5.9.4. Thanks to Sebastien Riou for the report. Fixed in PR 11652.
+
+* [Low] CVE-2026-154291
+  When verifying a PKCS7 bundle and using NOVERIFY + NOINTERN, wolfSSL will accept a bundle that is signed by an untrusted signer, whereas OpenSSL rejects it. Affected wolfSSL versions are 5.9.4 and earlier. Thanks to Anil Mylevahanan for the report. Fixed in PR 11947.
+
+* [Low] CVE-2026-121726
+  An attacker with a copy of any validly signed PKCS#7 SignedData message that carries a messageDigest attribute can, without the signing key, retag the eContent OCTET STRING to a SEQUENCE and append their own bytes after the original element, because the legacy PKCS#7 "ANY" path hashed only the first element's value but returned the whole eContent region as `pkcs7->content`. Verification still succeeds, so the application receives the signed bytes plus the unsigned appended bytes under one "signature OK" result. Any consumer that trusts the returned length and parses the content loosely, such as line by line, then acts on attacker-controlled data as if the signer had vouched for it. Affects wolfSSL versions 5.6.4 through 5.9.4. Thanks to Jeroen Robben for the report. Fixed in PR 11963.
+
+* [Low] CVE-2026-124215
+  In wolfSSL 5.9.0 through 5.9.4 built with Intel QuickAssist support (--enable-asynccrypt --with-intelqa), `wc_DhAgree()` offloaded to QAT skipped the peer public value checks that the software path makes, so peer values of 0, 1, p-1 and p were accepted and could give a zero or one shared secret. When the shared secret was all zeros, `IntelQaDhAgreeCallback()` also read one byte past the output buffer while trimming leading zeros. No out-of-bounds write and no large copy occurs. In TLS the issue is reachable only by a malicious TLS 1.2 server sending non-prime DH parameters to a client that has turned off the default DH parameter check, or by an application that calls `wc_DhAgree()` directly with untrusted values on a QAT device. Builds without Intel QuickAssist are not affected. Thanks to Md. Raisul Islam Mobin for the report. Fixed in PR 12029.
+
+* [Low] CVE-2026-110038
+  The OCSP responder certificate's signature previously was not properly checked. The OCSP responder feature is off by default. wolfSSL versions before 5.9.4 are affected. Thanks to Satoru Kanno (GMO CONNECT Inc. / GMO Internet Group, Inc.) for the report. Fixed in PR 11195.
+
+* [Low] CVE-2026-154344
+  When built with both the fixed-point ECC cache (`FP_ECC`) and with custom curves (`WOLFSSL_CUSTOM_CURVES`) enabled, wolfSSL previously looked up cached ECC points by their coordinates alone, without checking which curve they belonged to. Neither of these build options is on by default. By not checking the curve, a public key with explicitly specified curve parameters could therefore leave a cache entry that was later reused for a different curve sharing the same point, causing incorrect ECC results and potentially allowing signature or certificate verification to be bypassed. Affects wolfSSL versions 5.9.4 and earlier. Found by the Anthropic OSS Scanner (finding ANT-2026-99DUO6FL). Fixed in PR 11852.
+
+* [Low] CVE-2026-151872
+  When handling an anonymous (`DH_anon`) cipher suite, a TLS 1.2 or DTLS 1.2 client accepts an incoming server Certificate message despite RFC specifications prohibiting servers from transmitting certificates in anonymous exchanges. This affects anonymous suite support builds (`HAVE_ANON`) in wolfSSL versions 5.9.4 and earlier, and it has to be explicitly enabled at runtime. Found by the Anthropic OSS Scanner (finding ANT-2026-KPJEHIUE). Fixed in PR 12529.
+
+## Security bugs in experimental code
+
+These are security-related issues in features that have been marked as experimental.
+
+* wolfSSL previously did not enforce a CKS list (X9.146 dual-algorithm certificates) set by the application. A client accepts a CKS value it never offered, or a server that skips CKS, and a server accepts a certificate from a client that sent no CKS. Either peer can then authenticate with only the native (classical) signature, even when the list asked for the alternative (post-quantum) one. This only affects the experimental dual-alg-certs feature (--enable-experimental --enable-dual-alg-certs). Thanks to György Bolyki as well as Yu Yan, Min Liu, and Huashuo Liu for the report. Fixed in PR 12509 and PR 12538.
 
 ## New Features
 
-* Added `WOLFSSL_NO_RSA_SW` and `WOLFSSL_NO_ECC_SW` for hardware-only public-key
-  builds on the NXP SE05x and Arm CryptoCell-310 ports. `WOLFSSL_NO_RSA_SW`
-  leaves out the software modular exponentiation, the prime search behind
-  `wc_MakeRsaKey()` and the software key consistency check (it forces
-  `WOLFSSL_RSA_KEY_CHECK` off), and when RSA-PSS is not enabled it drops the
-  PKCS#1 padding generation and the OAEP/PSS mask-generation helpers as well,
-  roughly halving `rsa.o`. `WOLFSSL_NO_ECC_SW` leaves out the projective point
-  arithmetic, the scalar multiplication, the software signer, the software ECDH
-  and `wc_ecc_make_pub()`, taking a 3-curve `ecc.o` from about 30 KB to 17 KB;
-  it extends to the SE05x port the exclusions `ecc.c` already applied to the
-  ATECC508A/608A, TA100, CryptoCell, SiLabs and KCAPI ports. Operations with no
-  hardware provider return `NOT_COMPILED_IN`: raw `wc_RsaFunction()`/
-  `wc_RsaDirect()`, RSA-PSS, and ECDH with a private key that is not resident
-  in the SE050 (PKCS#7 KARI included), and `wc_ecc_make_pub()`, which derives a
-  public key from an imported private scalar. In an `OPENSSL_EXTRA`
-  build the same applies to `EC_POINT_add()`, `EC_POINT_mul()` and
-  `ECDH_compute_key()`, which are built on the same curve arithmetic.
-  The Jacobian-to-affine conversion behind
-  `EC_POINT_get_affine_coordinates_GFp()` and `EC_POINT_invert()` remains but
-  always reports failure. Validation of an imported untrusted public key is
-  unaffected by either macro: rejecting the point at infinity and checking the
-  curve equation need no curve arithmetic, so both are still done on the host.
-  Both macros are documented in
-  `wolfcrypt/src/port/nxp/README_SE050.md` and `IDE/CRYPTOCELL/README.md`. by @SparkiDev
-* Added the HQC key encapsulation mechanism (HQC-1, HQC-3 and HQC-5), which
-  NIST selected for standardization as a backup to ML-KEM. There is no NIST
-  standard document yet, so it is experimental: `--enable-hqc` requires
-  `--enable-experimental` and is not part of `--enable-all`. It follows the
-  HQC specification v5.1 and is byte-for-byte compatible with the reference
-  implementation v5.1.0 and liboqs. The `wc_HqcKey_*` API mirrors the ML-KEM
-  API; there are no ASN.1 key formats or TLS groups. With `--enable-intelasm`,
-  x86_64 assembly using PCLMULQDQ, VPCLMULQDQ, AVX2, AVX-512 and GFNI is chosen
-  at run time from the CPU's features. Sub-options of `--enable-hqc` select the
-  parameter sets and operations, smaller code or less dynamic memory, and what
-  is kept in the key object: `h` (`cache-h`), the hash of the public key, by
-  default calculated when the key is made or decoded (`no-cache-hek`,
-  `lazy-hek`), and the support of `y` (`no-cache-y`). by @SparkiDev
+* New ports:
+  * Silicon Labs EFR32xG25 Secure Element (also core ChaCha20-Poly1305 and PBKDF2 dispatch)
+  * NXP EdgeLock Secure Enclave (ELE, TRNG)
+  * NXP ELS on RW612
+  * NXP CSEc for S32K14x/MCXE24x
+  * NXP QorIQ SEC (CAAM) for PowerPC T-series via crypto callback
+  * Microchip PolarFire SoC Athena F5200 (TeraFire)
+  * Nuvoton NuMicro M2354 wolfCrypt port
+  * Altera Agilex 5 SDM offload (libfcs)
+  * TI AM64x acceleration
+* Experimental HQC KEM (v5.1) implementation added to wolfCrypt (PR 12394) and MLKEM1024X448 hybrid TLS key-exchange group added (PR 12420).
+* Non-blocking operations for ML-DSA and ML-KEM (PR 12052); also non-blocking PQC driven from the TLS 1.3 handshake (PR 12146).
+* New build options: --enable-wolfEntropy=amd-aperf (AMD APERF RDPRU timer for coarse-TSC AMD CPUs, PR 11748), --enable-rng-extras (RNG locks, pools, daemon support and the SP 800-90C minimalistic RBGC tree on SHA-512 Hash_DRBG; FIPS v7 services 6.17-6.21, PR 11850), and --enable-enterprise (bundles enterprise feature set plus an OpenSSL-option mapping document, PR 11329).
+* One-shot HMAC APIs `wc_HmacGenerate()`/`wc_HmacVerify()` with `_ex` variants (PR 12096); Ed25519/Ed448 device private keys addressable by id or label (PR 11680); Ed25519/Ed448 keys can be printed (PR 11869).
+* SP C RSA/DH sliding-window exponentiation plus a hardened fixed-window variant (PR 11245); handshake memory trimmed via single-allocation supported-groups extension (PR 11756).
 
-* Added `wolfSSL_CTX_set1_sigalgs_cert_list()` and
-  `wolfSSL_set1_sigalgs_cert_list()` (`SSL_CTX_set1_sigalgs_cert_list()` and
-  `SSL_set1_sigalgs_cert_list()`) to send the TLS 1.3
-  signature_algorithms_cert extension. An empty string clears the list.
-  Requires `OPENSSL_EXTRA`. by @SparkiDev (PR 12259)
+## Crypto Callback Additions
 
-## Behavioral Changes
-* **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
-  in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
-  or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and
-  `EmbedCrlLookup()` no longer block forever on a responder that stops
-  answering.  The connect, request and response are bounded by a stall
-  timeout, `DEFAULT_TIMEOUT_SEC`, which now defaults to 10 seconds in these
-  builds, and by a total cap, `WOLFSSL_HTTP_FETCH_MAX_SEC`, which defaults to
-  120 seconds and is never shorter than the stall timeout.  A response that
-  keeps arriving is not cut off by the stall timeout.  The total cap counts
-  time spent resolving the responder name, but a blocking resolver call is not
-  itself interrupted.  A fetch that hits either limit fails with
-  `WOLFSSL_CBIO_ERR_TIMEOUT`, and a stapling server treats that like an
-  unreachable responder and sends no staple.  Set the stall timeout at run time
-  with `wolfIO_SetTimeout()`, now exported in these builds, or at build time
-  with `DEFAULT_TIMEOUT_SEC`; 0 disables both limits and restores the previous
-  blocking fetch.  Applications that install their own OCSP or CRL I/O
-  callbacks are unaffected.
-
-* **Behavioral change (DSA now uses the leftmost |q| bytes of the digest)**:
-  `wc_DsaSign_ex()`/`wc_DsaVerify_ex()` read the whole digest, and the EVP DSA
-  paths always read 20 bytes, so neither followed FIPS 186-4 4.2.  Both now use
-  the leftmost min(|q|, digest) bytes.  Signatures an earlier release produced
-  over a digest longer than |q| through `wc_DsaSign_ex()` or `DSA_do_sign()`,
-  or through `EVP_PKEY_sign()`/`EVP_SignFinal()` with a q over
-  160 bits and a non-SHA-1 digest, cover a different value and no longer
-  verify.  Stored signatures from those functions must be regenerated.
-
-* **Behavioral change (`NO_SESSION_CACHE_REF` no longer disables the client
-  cache)**: the macro suppressed the `AddSession()` write to the ClientCache as
-  well as the `wolfSSL_get_session()` return value, because one field served as
-  both the handle and the write trigger.  Nothing populated that cache while
-  `wolfSSL_GetSessionClient()` kept searching it, so
-  `wolfSSL_SetServerID(ssl, id, len, 0)` resumption silently never resumed in
-  any build defining the macro.  The write is now gated on `NO_CLIENT_CACHE`
-  alone, which is what declares the field; the cache is not resized.
-
-* **Behavioral change (`NO_SESSION_CACHE_REF` is now the default everywhere)**:
-  `settings.h` defines it unless `WOLFSSL_SESSION_CACHE_REF` is defined, so
-  every build selects it, including `user_settings.h`, IDE and bare-metal
-  builds with no configure step.  `wolfSSL_get_session()` therefore returns a
-  non-persistent reference to `ssl->session` rather than a handle into the
-  process-global client cache.  **Mind the lifetime when migrating**: the old
-  handle stayed valid after `wolfSSL_free()`, this one does not, so code
-  holding the result past its `WOLFSSL` must move to `wolfSSL_get1_session()`
-  plus `wolfSSL_SESSION_free()`.  The old behaviour is opt-in through
-  `WOLFSSL_SESSION_CACHE_REF`, `--enable-session-cache-ref` or
-  `-DWOLFSSL_SESSION_CACHE_REF=yes`; such a build warns at compile time and
-  marks `wolfSSL_get_session()` deprecated at every call site, unless
-  `WOLFSSL_SESSION_CACHE_REF_WARNED` is defined.  The recipes that
-  already defined `NO_SESSION_CACHE_REF` still force it on over the option,
-  which both build systems now report.
-
-  Two consequences of the new default worth planning for.  The `ClientCache`
-  is sized by `CLIENT_SESSIONS_MULTIPLIER`, which is 1 under
-  `NO_SESSION_CACHE_REF` and 8 without it.  It scales both the rows and the
-  columns, so a build that previously left the macro unset gets 8x fewer rows
-  and 8x fewer columns, a client cache with 64x fewer slots (2112 down to 33
-  with the default cache size).  Define `CLIENT_SESSIONS_MULTIPLIER` to a
-  positive integer to choose the size yourself; the resulting rows and columns
-  must each stay at or below 65535.  Because that cache is part of the `PERSIST_SESSION_CACHE` image,
-  `WOLFSSL_CACHE_VERSION` goes to 4 and the header now records the client
-  cache rows and columns, so an image written by a build with different
-  dimensions is rejected with `CACHE_MATCH_ERROR` instead of being copied in.
-  A saved cache from an older release cannot be restored by this one.
-
-* **Behavioral change (CryptoCell RSA honours the padding scheme)**: the
-  CryptoCell arms in `RsaPublicEncryptEx()`/`RsaPrivateDecryptEx()` chose the
-  hardware on the operation direction and block type alone, so an OAEP, PSS or
-  unpadded request was handed to `CRYS_RSA_PKCS1v15_*` and served as PKCS#1
-  v1.5 under a different name.  They now require `WC_RSA_PKCSV15_PAD` and
-  anything else falls through to the wolfCrypt software path, so RSA-PSS and
-  OAEP produce what the caller asked for.  Two visible differences: an
-  application that both encrypted and decrypted through CryptoCell with a
-  non-v1.5 `pad_type` was interoperating with nothing but itself and now
-  changes wire format, and a private-key OAEP or PSS operation on a key pair
-  generated by `cc310_RSA_GenerateKeyPair()` now fails, because that generator
-  writes only the public half back into the `RsaKey` and the software path has
-  no `d` to work with.  Compressed-point ECC import also builds again on the
-  ports that exclude `mp_sqrtmod_prime()`, which `HAVE_COMP_KEY` called
-  regardless.  Verified on CryptoCell, where it was an implicit-declaration
-  compile error; the ATECC508A/608A gating is identical, and on the TA100 the
-  helper was declared without a definition, so that build failed at link.
-
-* **Behavioral change (`X509_get0_pubkey()` returns a borrowed key)**:
-  `wolfSSL_X509_get_pubkey()` now returns the public key cached on the
-  certificate with a new reference, and the new `wolfSSL_X509_get0_pubkey()`
-  (`X509_get0_pubkey()`, `X509_REQ_get0_pubkey()`) returns it without one, as
-  in OpenSSL.  Code that freed the result of `X509_get0_pubkey()` to avoid a
-  leak must stop doing so, and the returned key is shared with the
-  certificate, so it must be treated as read only.
-
-* **Behavioral change (ML-DSA operations require the public key)**: ML-DSA
-  verify (`wc_MlDsaKey_Verify*()`), public-key export and DER encoding, and
-  `wc_MlDsaKey_SetPrecompA()` now return `PUBLIC_KEY_E` when no public key is
-  set (previously verify used an empty or, with `WOLFSSL_MLDSA_DYNAMIC_KEYS`,
-  unallocated public key, and the others returned `BAD_FUNC_ARG`).
-  `wc_MlDsaKey_ExportPubRaw()` checks this before the buffer size, so a size
-  probe on such a key gets `PUBLIC_KEY_E`, not `BUFFER_E`.
-  `wc_MlDsaKey_ExportKey()` and `wc_MlDsaKey_KeyToDer()` also return
-  `PUBLIC_KEY_E` if the public key does not match the private key, and
-  `wc_MlDsaKey_ExportKey()` now writes neither key on failure and sets both
-  `*privSz` and `*pubSz` on `BUFFER_E`. For private-only keys (e.g. from
-  PKCS#8), call `wc_MlDsaKey_MakePublicKey()` or import the public key before
-  verifying or exporting.
-
-* **Behavioral change (`ConstantCompare()` rejects a negative length)**:
-  `ConstantCompare()` and `wc_ConstantCompare()` now return 1, not 0
-  ("equal"), for a negative `length`, so a caller whose length arithmetic
-  underflows no longer gets a false match.  On `WOLFSSL_WIDE_BYTE` targets
-  (such as C28x) differences are normalized to 1, so a high-bit difference
-  never returns negative; other targets still return the OR of the byte
-  differences.  `length == 0` still returns 0.  The sentinel is positive
-  because callers fold the result into constant-time masks that read a
-  negative value as a match.
-
-* **Behavioral change (SHA-1 certificate chains are checked per signature
-  scheme)**: a TLS 1.3 end sends a SHA-1 signed certificate only if the peer
-  advertised that scheme (rsa_pkcs1_sha1, ecdsa_sha1 or dsa_sha1), not just
-  any SHA-1 scheme, and never sends an RSA-PSS certificate with SHA-1. A
-  server holding such a chain ends the handshake with handshake_failure.
-  by @SparkiDev (PR 12259)
-* **Behavioral change (`set1_sigalgs_list()` parsing)**: a list that fails to
-  parse leaves the earlier list, or the default, in place. RSA-PSS is
-  accepted with SHA-256, SHA-384 and SHA-512 only (SHA-224 was encoded as
-  Ed448's 0x0808), and an entry with no code point, such as
-  `ECDSA-BRAINPOOL+SHA1`, fails the call instead of being dropped.
-  by @SparkiDev (PR 12259)
+* **New callbacks:** AES direct and XTS (one-shot/streaming), ShangMi ciphers, SHAKE absorb/squeeze/reset, `WC_SHA3_USER_BLOCK` permutation override, SHA-512/224 and SHA-512/256 dispatch, Ed448 keygen, ML-DSA public key derivation, Falcon key check, Frodo-KEM, and `CB_ONLY` offload modes for ML-KEM/ML-DSA/LMS/XMSS.
+* **Improvements:** `wc_CryptoCb_SetKeyLocation()` lets a SetKey callback report software vs device-only keys (PR 11754).
+* **Fixes:** internal ML-KEM/ML-DSA hashing routed through the key's device and stale SHA-3 variant repair (PR 11544); TLS CBC record MAC verification with device-held HMAC keys (PR 11447); AES/AES-GCM/CCM state after SETKEY claims a key (PR 11666); id-/label-named keys across ML-KEM encapsulate, LMS/XMSS and HMAC (PR 11858); stack overflow and wrong return in `wolfSSL_ECDSA_do_verify()` under `WOLF_CRYPTO_CB_ONLY_ECC` (PR 11926); zero shared secrets from the device now rejected (PR 12298).
 
 ## Post-Quantum Cryptography (PQC)
 
-* Added opt-in per-key Falcon signing caches (`--enable-falcon=cache-key`, `cache-basis`), roughly doubling signing speed with the default integer fpr backend. by @Frauschi
-* Added `--enable-falcon=level1`/`level5` to build a single Falcon level and `--enable-falcon=dynamic-keys` for per-level heap key buffers; `wc_falcon_set_level()` now returns `BAD_FUNC_ARG` for a level not built and can return `MEMORY_E` with dynamic keys. by @Frauschi
-* Reduced Falcon's peak signing heap by about 21%, halved the verify working set, and moved the SHAKE states and ASN public-key buffers off the stack. by @Frauschi
-* Made `wc_falcon_check_key()` constant time, and cut Falcon key generation's peak heap by about 20% with a constant-time inversion of f. by @Frauschi
-* Added `--enable-falcon=smallest-mem`, a Falcon signer working in 20*n bytes (12KB peak heap at Falcon-512, 22KB at Falcon-1024). by @Frauschi
-* Added ML-KEM (FIPS 203) key OIDs, SubjectPublicKeyInfo and PKCS#8 encoding, and X.509 certificate support, including issuing an ML-KEM certificate with `wc_MakeCert_ex`. A key initialised with the new `WC_ML_KEM_TYPE_UNSET` takes its parameter set from the DER being decoded. by @Frauschi
+* **ML-KEM:** ASN.1 key encoding and X.509 support including RFC 9935 private key forms (PR 11352); reduced heap use and cacheable matrix A in small-memory configs (PR 11565); id-addressed keys can decapsulate on callback devices (PR 11773); inverse NTT overflow fix for ML-KEM-1024 (PR 12273, 11717); malformed key shares now trigger alerts (PR 11702, 12421); repaired ML-KEM-only TLS configurations (PR 12127).
+* **ML-DSA:** reduced RAM under small memory plus `WOLFSSL_MLDSA_SIGN_SMALLEST_MEM` (PR 11569, 12113, 12207); `EVP_PKEY`/X.509 improvements (PKCS#8/SPKI, printing, dual-algorithm certs, ML-DSA-44/65/87 in `set1_sigalgs_list`) (PR 11597, 11598, 12137); public key derivation and `wc_MlDsaKey_GenMu` (PR 10985, 12070); fault-injection hardening (PR 12367); broad robustness fixes (PR 11642, 11765, 11463, 11725, 11571, 11644, 11997, 12411); `WOLFSSL_MLDSA_ALLOW_WEAK_PREHASH` for TPM firmware (PR 11736); ML-DSA and Falcon TLS 1.3 signature schemes bound at the peer key level, identified by RatioLabs (ZD 22901) (PR 12381). Added a test confirming ML-DSA verify rejects repeated hint indices. Reported by Yuxiang Ji. (PR 12477)
+* **SLH-DSA:** performance/memory improvements and `NO_ASN` support (PR 11566, 11894, 12366); PKCS#7/CMS SignedData support for all twelve parameter sets (RFC 9814) (PR 11720, 12408).
+* **Falcon:** signing caches, per-level builds, dynamic keys, smallest-memory signer, constant-time fpr emulation (PR 11567, 11656, 11639).
+* **XMSS/LMS:** secret state zeroized before free (PR 11372); assorted LMS/LMS-SigsLeft/OID-prefix fixes (PR 11772, 11864, 12409, 12346).
+* **Assembly:** n-way SHA-256/512/SHA-3 (AVX2/AVX512) for LMS/XMSS/SLH-DSA, AArch64/AArch32 NEON ML-DSA, constant-time ML-KEM for Cortex-M, non-NEON ARM32 ML-DSA, interleaved SHA-3 permutation for Cortex-R (PR 11300, 11188, 11652, 12193, 12331).
+* **FIPS 140-3 (v7) lab prep:** in-core integrity markers for all PQ algorithms, TLS 1.3 hybrid shared secrets, verify-only LMS/XMSS, SP 800-series conformance corrections (PR 11443, 11748, 11980, 11983, 12057, 12058, 11815, 11359).
+
+## Behavioral Changes
+
+* RNG caller-seed API changes: `wc_RNG_DRBG_Reseed_Nonce` and `wc_RNG_DRBG_Stir_Nonce` are renamed `wc_RNG_DRBG_Reseed_AddIn` and `wc_RNG_DRBG_Stir_AddIn`. The caller-seed APIs (`wc_InitRngNonce_UserSeed`, `wc_RNG_DRBG_Reseed`, `wc_RNG_DRBG_Reseed_AddIn`, `wc_RNG_DRBG_Stir`, `wc_RNG_DRBG_Stir_AddIn`, `wc_RNG_DRBG_Reseed_Now`, `wc_RNG_DRBG_Reseed_Now_Primary`) remain compiled in and public. In FIPS builds with the RBGC tree, `wc_RNG_DRBG_Reseed()`/`wc_RNG_DRBG_Reseed_AddIn()` refuse to reseed a module-seeded instance with caller bytes (`WRONG_TYPE_OBJECT_E`); use `wc_RNG_DRBG_Stir()` to mix caller bytes as additional input with no entropy credit, or `wc_RNG_DRBG_Reseed_Now()` to reseed from the module's own source. `wc_InitRngNonce_UserSeed()` returns `NOT_COMPILED_IN` in builds without the RBGC tree. `wolfSSL_RAND_poll()` reseeds from the module's own source, and in kernel tree builds stdrng mixes seed bytes without entropy credit (PR 11850). In FIPS builds the `wc_RNG_HealthTest*` self-test entry points are no longer exported unless `WOLFSSL_FIPS_EXPORT_LOCAL_APIS` or `HAVE_FORCE_FIPS_FAILURE` is defined (PR 11960).
+* `NO_SESSION_CACHE_REF` is now the default everywhere. `settings.h` defines it unless `WOLFSSL_SESSION_CACHE_REF` is defined, so every build selects it, including `user_settings.h`, IDE and bare-metal builds with no configure step.  `wolfSSL_get_session()` therefore returns a non-persistent reference to `ssl->session` rather than a handle into the process-global client cache.  **Mind the lifetime when migrating**: the old handle stayed valid after `wolfSSL_free()`, this one does not, so code holding the result past its `WOLFSSL` must move to `wolfSSL_get1_session()` plus `wolfSSL_SESSION_free()`.  The old behaviour is opt-in through `WOLFSSL_SESSION_CACHE_REF`, `--enable-session-cache-ref` or `-DWOLFSSL_SESSION_CACHE_REF=yes`; such a build warns at compile time and marks `wolfSSL_get_session()` deprecated at every call site, unless `WOLFSSL_SESSION_CACHE_REF_WARNED` is defined.  The recipes that already defined `NO_SESSION_CACHE_REF` still force it on over the option, which both build systems now report. (PR 11519)
+* Partial-label wildcard names (e.g. `foo*.example.com`) are rejected by default per RFC 9525; define `WOLFSSL_ALLOW_PARTIAL_WILDCARDS` to allow them. Thanks to Han Qiu and Shuaigangran Yue (Southeast University) for reporting this issue (PR 12119).
+* minMlDsaKeySz and minFalconKeySz now take effect for peer keys (previously compared against maximum key size constants). Thanks to @tcp-raw for reporting this issue (PR 12391).
+* `wc_MlKemKey_DecodePublicKey()` zeroizes and drops a private key when the new public key does not match (PR 11748).
+* ECDSA verify now rejects a negative r or s (FIPS 186-5 section 6.4.2) (PR 11748).
+* FIPS v7 builds LMS and XMSS as verify-only (SP 800-208 section 8.1); FIPS v7 builds including LMS/XMSS signing now fail with a clear error (PR 11748).
+* With `HAVE_THREAD_LS`, `THREAD_LS_T` maps to `__thread` under Zephyr (`CONFIG_THREAD_LOCAL_STORAGE`) and FreeRTOS (`configUSE_PICOLIBC_TLS` == 1), enabling `ERROR_QUEUE_PER_THREAD` on those configurations (PR 11850 series).
+
+## Legacy Integration Removals
+
+* Removed the following features, integrations and legacy project support; each now produces a clear compile-time removal error or migration path: direct CryptoCell 310 backend (`WOLFSSL_CRYPTOCELL`), nRF51 AES acceleration (`WOLFSSL_NRF51_AES`), Apache Mynewt, Contiki/uIP, Frosted OS, picoTCP, Intel Galileo configuration, the game build profile (`WOLFSSL_GAME_BUILD`), EROAD/LSR/QL forced-configuration profiles, Whitewood netRandom backend (`HAVE_WNR`, --with-wnr), legacy OPENSTM32/TrueSTUDIO STM32 IDE projects, Kinetis Design Studio and LPCXpresso projects, the legacy Visual Studio ARM project, pre-MDK5 Keil projects, and the IDE/MYSQL CMake build helper. (PRs: 11778-11798 and PR 12162)
+
+## TLS/DTLS
+
+* **TLS 1.3:** hardened handling of legacy record versions in plaintext records, unknown record types (fatal `unexpected_message`), repeated plaintext ChangeCipherSpecs, all-zero X25519 shared secrets (`illegal_parameter`), 0-RTT acceptance gated on a session cache hit, per-connection ticket nonces and ticket fragmentation/zero-lifetime handling, DHE-PSK pre-master buffer overflow fix, key-schedule secret zeroization, and PSK extension input validation.
+* **Resumption/PSK:** ticket resumption/PSK identity buffer fixes; new `WOLFSSL_DYNAMIC_PEER_CERT`; no TLS 1.3 resume after downgrade below 1.3; default session ticket encryption callback made available (bug report ANT-2026-0ZWH954L, thanks to the Anthropic OSS program); cache mode honored in the TLS 1.3 stateful ticket lookup.
+* TLS 1.3 `certificate_authorities` native API without `OPENSSL_EXTRA` (PR 11089); post-handshake auth fixes (PR 11557, 11552, 12014, 12027); KeyUpdate hardening and `HAVE_SERVER_RENEGOTIATION_INFO` on by default in CMake (PR 11826, 11884).
+* **DTLS 1.3:** session export/import (`wolfSSL_dtls_export()`/`import()`) (PR 11095); fragmented first ClientHello accepted with cookies disabled and lost HelloRetryRequest resent (PR 11475, 12224, 12219); replay window survives rollover and AEAD limits corrected per RFC 9147 (PR 11584, 11767, 11975); retransmission timers, `WANT_WRITE` propagation, cookie length validation, and empty `legacy_session_id` on resume.
+* **ECH:** hardened TLS 1.2 downgrade rejection; ECH with DTLS 1.3 rejected outright (PR 11870, 11626, 12047).
+* **Signature schemes:** ECDSA scheme bound to the certificate curve (thanks to Eva Crystal (0xiviel), XSource Security, for the report) (PR 11494); RSA-PSS selected by key OID with `rsa_pss_pss_*` accepted in TLS 1.2 CertificateVerify, plus `wolfSSL_CTX_set1_sigalgs_cert_list()` (PR 12004, 12259); max fragment length always validated for TLS 1.3.
+* **Hardening/fixes:** rejected ServerHello cipher suites unusable at the negotiated version (PR 11484); memory-safety fixes for static memory, session cache and DH prime reuse (thanks to ByteRay Ltd for the reports) (PR 11606); `wolfSSL_clear()` resets remaining fields and always frees ephemeral keys between handshakes (thanks to Pu Cheng for the report) (PR 11964); application-data handling in DoProcessReply (credit to Vladimir Tokarev (G1ND1L4)) (PR 11532); secrets kept out of variable-time modular inversion in ECC/ECCSI/SAKKE/BN (reported by Alexandre Laroche) (PR 12023); ECCSI/SAKKE inversion blinding and key-state fixes (PR 12117, 11998, 11848, 12018); constant-time MAC verify block count and peer cert chain lifetime fixes (PR 12433); DTLS 1.2/1.3 handshake fixes (PR 12462-12465); default I/O context fix so TLS objects without an fd no longer perform I/O on stdin (PR 11956); blocked-write resume accounting (PR 12296); sniffer parser fixes (PR 11390, 11589, 11906); group-support, brainpool and hybrid key-share fixes (PR 11760, 11857, 11871, 12501); binary ALPN name preservation (PR 11230, 11730); SRP g-value validation (PR 11855); async record and PSK resume fixes (PR 12443, 12533); ClientHello size and legacy version checks (PR 12489, 12491); server CKS alternative key signing in dual-alg certs (PR 12508).
+
+## OpenSSL Compatibility Layer
+
+* **Misc:** Interoperability fixes and CI for a dozen applications; added OpenSSL 1.1 APIs for xmlsec; `SSL_CTX_get_ciphers()`, `SSL_[CTX_]set_max_send_fragment()` and further X509 APIs (PR 11499, 11579, 11609, 11661, 12285).
+* **Certs:** Certificate verification and trust anchoring reworked: explicit depth 0 honored, `WOLFSSL_CHAIN_VERIFY_CB` added, `wolfSSL_get0_verified_chain()` returns the built path, trust anchors restricted to the `X509_STORE_CTX` trusted stack; CRL check verify flag values corrected (PR 11440, 11367, 12375, 12406).
+* **EVP hardening:** AEAD tag checks on `EVP_Cipher()` finalization, fresh IVs for ARIA-GCM, RSA-sized encrypt/decrypt output, DSA digest truncated to q per FIPS 186-4, non-canonical BOOLEAN DERs rejected, AES-CFB1 length conversion fixes (PR 11649, 12344, 11594, 12479, 12415, 11549, 11813, 11929, 11924, 12275, 12276, 12106). DER BOOLEAN rejection, RSA output sizing and DSA digest truncation reported by Oleg Lazari (PR 11813); custom-curve/PKCS#8/`i2c_ASN1_INTEGER` fixes reported by Anthropic (PR 11516).
+* **CRL/OCSP handling fixes:** real date lengths, cached revoked-list invalidation, OCSP response timestamp validation, nonce leak fixes (PR 11151, 11468, 11427, 11539, 12071, 11297, 11628, 12216).
+* **Print/DN fixes:** control characters escaped in X509/CRL/CSR printers; IPv6 text rendering per RFC 5952 (thanks to Jeroen Robben for the report) (PR 11682, 11446, 11627, 11946); `ASN1_INTEGER` stored as value bytes; `X509_V_FLAG` zero values corrected (PR 11776, 12172, 11470).
+* **Borrowed X509 public key:** `wolfSSL_X509_get_pubkey()` now returns the certificate's cached public key with a new reference (matching `X509_get_pubkey()`); the new `wolfSSL_X509_get0_pubkey()` (`X509_get0_pubkey()`, `X509_REQ_get0_pubkey()`) returns it without one, as in OpenSSL. The borrowed key is shared with the certificate and must be treated as read only; code that freed the result of `X509_get0_pubkey()` to avoid a leak must stop doing so (PR 11428).
+* **SSL object hardening:** NULL dereference in `wolfSSL_free()`, shutdown failure on unprocessable peer record, mutual-auth request validation, EC scalar wipe after `EC_KEY` read, previous peer cert public key dropped in `wolfSSL_clear()` (PR 11605, 11708, 11856, 12446, 11403, 12322, 11835, 12131); `WOLFSSL_ALLOW_SINGLE_LABEL_HOSTNAME` added (PR 11573); 2038+ date handling on 32-bit `time_t` (PR 12189).
+* **PKCS:** `PKCS12_create()` builds a MAC for `mac_iter` 0 (PR 11726); `wolfSSL_PKCS7_verify()` accepts any BIO for detached content (PR 12300); multi-certificate `d2i_X509` handling fixed (PR 12073, 12160); error queue and X509 extension handling improved (PR 12159, 11375, 12002); per-certificate memory reduced (PR 11914, 11992, 11428).
+
+## ASN and Certificate Parsing
+
+* **PKCS#7/CMS:** indefinite-length EnvelopedData/AuthEnvelopedData decode, multi-recipient decode, RFC 5084 ICV tag enforcement, hardened SignedData verification (content without signers rejected, trailing ANY-typed eContent rejected, detached content match, `wc_PKCS7` reuse safety), freed-recipient and streaming-chunk fixes, single-DES key schedule zeroized.
+* PKCS#7 KTRI hardened (thanks to Basavesh Ammanaghatta Shivakumar and Swarn Priya (Washington State University) for the hardening report) (PR 12147).
+* **Certificate verification:** self-issued vs self-signed distinguished, expiry checked for trusted certificates, name-constraint bypasses fixed (empty dNSName, quoted mailboxes, peer-chain CAs), subject emailAddress checked against name constraints (thanks to @007bsd for reporting a name-constraint bypass). `WOLFSSL_CA_NO_SELF_SIG_VERIFY` opt-in to skip self-signature verification of loaded CAs (PR 12515).
+* **CRL:** issuer name checked against signing CA, unverified CRL cannot replace a verified one, out-of-bounds read fixed when printing the CRL authority key id (thanks to @parthod0x for the report) (PR 11476, 11477, 12327, 12175).
+* DSA signature length in certificate verification sized from the verifying key's q (thanks to Anthropic for the report) (PR 11482); SNI/certificate-setup callback error when the certificate buffer was freed (credit to SecBuddyF, Tencent KeenLab, for the report) (PR 11886); certificatePolicies limits enforced (PR 11293, 11417).
+* IEEE 802.1AR IDevID encoding fixes (name, otherName, HardwareModuleName, CSR, extension callbacks) and certificate body hashed on the signing key's device (PR 12191, 12190, 12480).
+* **Misc:** OCSP stapling/CRL revocation gaps closed and revocation HTTP fetches bounded (PR 11553, 11977, 12335, 11592); certificate/CSR encoding zero-malloc for `WOLFSSL_NO_MALLOC` (PR 11625); peer certificate memory reduced (PR 12020, 12021); OpenSSL TRUSTED CERTIFICATE format accepted with trust-bit checks (PR 11941, 12550); PKCS#12-to-DER edge-case checks (bug report ANT-2026-YQOV10KV, thanks to the Anthropic OSS program) (PR 11828); OpenVPN --peer-fingerprint/--verify-hash fixed via OpenSSL-style verify callbacks (PR 11752).
 
 ## Hardware and Embedded Ports
 
-* AutoSAR: the Csm/CryIf/Crypto port gained the MAC generate and verify services, device offload and key handles, and had its thread safety, key handling and development error reporting fixed. `Csm_MacGenerate()` and `Csm_MacVerify()` use AES-CMAC behind the new `--enable-autosar-cmac` (CMake `WOLFSSL_AUTOSAR_CMAC`), which requires `--enable-autosar` and enables wolfCrypt CMAC (`WOLFSSL_CMAC` and `WOLFSSL_AES_DIRECT`) by itself; the key is read from `CRYPTO_KE_MAC_KEY`, which the specification gives the same value as `CRYPTO_KE_CIPHER_KEY`. This port's keystore is flat, so the element ID alone cannot tell a cipher key from a MAC key and a job that lets the driver resolve its own key takes the first slot holding 0x01, whichever service provisioned it. A build using both services names the slot it means, with the new `wolfSSL_Csm_EncryptWithKey()`, `wolfSSL_Csm_DecryptWithKey()`, `wolfSSL_Csm_MacGenerateWithKey()` and `wolfSSL_Csm_MacVerifyWithKey()` (wolfSSL extensions): `keyId` selects the slot holding the key element, while other elements such as the cipher IV stay resolved by the driver, their IDs being unambiguous. A build with the MAC services refuses a job that did not name its slot when more than one populated slot holds element 0x01, rather than resolving to the first match -- a SW-C written against the standard Csm API would otherwise compute a CMAC under the AES-CBC key and the verifying side, set up the same way, would accept it. One such slot is unambiguous whichever service provisioned it, so a single-key ECU is unaffected, and `WOLFSSL_AUTOSAR_ALLOW_AMBIGUOUS_KEY_ELEMENT` restores the first-match scan for an ECU that keeps several keys for a single service. Key input redirection with `--enable-autosar-cmac` is refused at build time, that combination mapping element 0x01 to one slot for every service with nothing left to disambiguate; `--enable-autosar-cmac` also now requires `WOLFSSL_CMAC` and `WOLFSSL_AES_DIRECT` at compile time rather than failing every MAC job at run time in a `user_settings.h` build that forgot them. Key input redirection does NOT separate them -- it maps an element ID to one slot for every service -- so an earlier draft of this port documented a workaround that could not work. `Csm_MacVerify()`'s `macLength` is in bits, as the specification defines it: the driver converts to `ceil(macLength / 8)` bytes, compares the whole bytes and then the trailing partial byte under a mask, and rejects anything longer than the 128 bit tag -- which is also where a byte count passed by mistake lands. `Csm_MacGenerate()`'s `macLengthPtr` is in bytes and its specified unit is unverified here, so passing the length it returns straight into `Csm_MacVerify()` asks for eight times less than intended; multiply by 8. `wolfSSL_Csm_MacVerifyWithKey()` is byte-based throughout, being a wolfSSL extension, and takes the buffer size beside the length. Verify also enforces a floor, `WOLFSSL_AUTOSAR_MAC_MIN_SZ`, which defaults to the 3 bytes AUTOSAR SecOC profile 1 truncates to -- below wolfCrypt's own `WC_CMAC_TAG_MIN_SZ` deliberately, so that the port does not refuse its own standard's profile, and raisable per build; a 1 or 2 byte tag, forged by guessing, is refused outright. A MAC shorter than the full tag compares against the leading bytes, and a mismatch is reported through `verifyPtr` as `CRYPTO_E_VER_NOT_OK` with an `E_OK` return rather than as a job failure. `Csm_ConfigType` gained a `devId` alongside its `heap` and `Csm_Init()` now passes both down through `CryIf_Init()` to `Crypto_Init()` instead of discarding the config, so the driver can be a front end for an HSM, SHE block or accelerator rather than a software implementation; `Csm_Init(NULL)` still selects the default allocator and software and `WOLFSSL_AUTOSAR_DEVID` sets that default for builds with no runtime configuration to plumb, a repeated `Csm_Init()` is now safe to make: it frees the DRBG built under the previous configuration while holding the RNG lock, publishes the new heap and `devId` while holding every lock their readers use, and creates the driver mutexes once instead of re-initializing them under a thread that may hold one. It is refused outright while any job owns a slot or is starting -- a job runs its wolfCrypt context outside the driver's locks, so freeing one under a live job would be a use-after-free -- and because the service returns void the refusal is reported to the DET as `CSM_E_INIT_FAILED`; `Csm_CancelJob()` (`CryIf_CancelJob()` was a stub) releases the slot of a job that will never send its FINISH, so an abandoned stream cannot wedge reconfiguration for the life of the ECU, and `CryIf_ConfigType` and `Crypto_ConfigType` gained the same field -- applications compiled against the older headers must be rebuilt. A keystore slot can now name a key that lives in a device instead of holding the key material, so the key never enters RAM: `wolfSSL_Csm_KeyElementSetId()` and `wolfSSL_Csm_KeyElementSetLabel()` (wolfSSL extensions, not AUTOSAR 4.4 Csm API, hence the prefix) point a slot at a hardware key and a cipher job is then built with `wc_AesInit_Id()` or `wc_AesInit_Label()` rather than `wc_AesSetKey()`, so a fall-through to software fails instead of encrypting under an all-zero key; needs `WOLF_PRIVATE_KEY_ID` and a configured `devId`. A job naming a key is refused outright when the port is in software mode, and on any build where wolfCrypt's key-is-set check is not enforced -- either because `WOLFSSL_AES_REQUIRE_KEY_SET` is absent, or because the back end is one of those listed under `WC_AES_KEY_SET_CHECK_UNSUPPORTED` in `aes.h`, which replace the AES entry points with implementations that never consult the check, so forcing the macro on such a target makes it true without making the job safe. The MAC services can use such a slot as well, under those same conditions: wolfCrypt stores the name on the `Cmac`, offers the job to the crypto callback, and rejects a NULL key once the callback has declined -- which covers a device that refuses the work, but not one that claims the initialization and then declines an update or the final, leaving wolfCrypt to fall through to software over a context with no subkeys and no key. The key-is-set check is what fails that job instead of returning a tag computed from nothing, so key handles are unavailable on a back end without it and the keystore has to hold the key material there. Fixed: two data races in the Crypto driver, the `MAX_JOBS` job table having no lock of its own (two SW-Cs calling `Csm_Encrypt()` concurrently could claim one slot and initialize one `Aes` context twice) and `GetKey()` returning a pointer into the keystore after dropping the mutex (a concurrent `Csm_KeyElementSet()` could overwrite the key bytes in use); the key input redirection build, where `GetKey()` used runtime struct members as `switch` case labels, so no build defining `REDIRECTION_CONFIG` compiled and `redirect_test`, gated behind the same macro, never ran; cipher jobs now take the key length from the keystore, so 128, 192 and 256 bit keys set with `Csm_KeyElementSet()` all work, where `csm.c` previously asked every cipher job for a 16 byte key and the driver required an exact match, and a stored key whose length is not a valid AES key length is rejected by the job that tries to use it; development errors now carry the IDs the CSM specification assigns, where a local 0-based enum in `csm.c` shadowed the header's correct values and reported 0 for `CSM_E_PARAM_POINTER`, which the specification assigns to no error at all, and `ReportToDET()` takes the arguments of the AUTOSAR entry point and forwards to `Det_ReportError()` under `WOLFSSL_AUTOSAR_DET`; the dead `WOLFSSL_CSM_E_PROCESSING_MOD` macro is spelled `WOLFSSL_CSM_E_PROCESSING_MODE` as the specification does, and the enum's `CSM_E_UNINT` misspelling of `CSM_E_UNINIT` went with it; the DRBG was initialized with a device ID of 0 rather than `INVALID_DEVID`, which under `WOLF_CRYPTO_CB` could match a registered device by accident; `CRYPTO_OPERATIONMODE_FINISH` naming a job that was never started returns `E_NOT_OK` instead of reporting success; and a cipher job that fails mid-stream now frees its job slot, where it used to leak it and leave a stale context that the next `CRYPTO_OPERATIONMODE_START` for the same `jobId` would keep using while claiming a second slot -- a START on a job that is already active now restarts it instead. `WOLFSSL_AUTOSAR=yes` under CMake defined the macro into `options.h` without compiling `csm.c`, `cryif.c` or `crypto.c`, so an application's `Csm_*` calls compiled against `Csm.h` and then failed to link; the port sources are now part of the CMake build. `Csm.h` gained the module identity AUTOSAR expects (`WOLFSSL_CSM_MODULE_ID` 110, a vendor ID and the `AR_RELEASE` version macros), which `Csm_GetVersionInfo()` now reports. The port test provisions its key and IV into the slots redirection points at so it passes with and without `REDIRECTION_CONFIG`, and gained an AES-CMAC known answer case, a case checking a configured `devId` reaches a registered crypto callback, a case checking a key named rather than stored produces the same ciphertext as the key itself, a case checking a development error arrives with the specified module and error IDs, a case provisioning a cipher key and a MAC key at once and checking each service picks the right one, a case for cancelling a job and for the refusal and DET report a re-init gives while one is open, and a threaded case running cipher jobs against a concurrent `Csm_Init()`; it also no longer trips the `settings.h` header order warning. A new `autosar.yml` workflow runs all nine configurations, including development error reporting without the MAC services -- which did not link, because `csm.c` compiles the `Det_ReportError()` call whenever `WOLFSSL_AUTOSAR_DET` is defined while the test program defined the symbol only alongside CMAC -- each asserting its feature-gated test actually ran, plus a CMake job that links an application against the AUTOSAR API -- `--enable-autosar` previously had no CI coverage at all. Key material in a keystore slot is wiped with `ForceZero()` rather than `XMEMSET()` when the slot is overwritten or the driver re-initialized, a CMAC context whose initialization failed is freed rather than left behind, and the port test gained cases for the job slot lifecycle -- a restart of an active job, a job failing after START not leaking its slot, and every AES key length the keystore can hold. The port README documents the supported services, the compile time `MAX_KEYSTORE` and `MAX_JOBS` limits, the `heap` and `devId` configuration, key handles, the module identity and DET wiring, the `resultLengthPtr` and MAC length deviations from the specification, and what still does not conform if certification is the goal. by @SparkiDev (PR TBD)
+* **STM32:** hardware crypto detection/enablement expanded (AES-GCM, SHA on more parts), bare-metal V2 PKA fixes, CRYP DES/3DES and RNG fixes, Zephyr entropy seeding, HAL cipher calls chunked to 16-bit (PR 12144, 12371, 12372, 11550, 11909, 12215, 12079, 12266, 12265, 12179, 12626, 12438).
+* **PKCS#11:** LMS/HSS stateful keys, persistent token keys across sessions, AES-CTR/CBC streaming carry-over, build and token-handling fixes, hardening.
+* **KeyStore:** CAAM Linux user-space backend (hardening suggestion from Lemohang Khaile (strokep)) (PR 11197, 11346, 11672), `WOLFSSL_OPTEE` trusted-application support (PR 11919, 11927), Infineon PSoC Edge AI (E8x) (PR 11888), PolarFire SoC Athena engine extended (PR 12055), Realtek RTL8735B HUK key slots (PR 12056), NXP EdgeLock RW612 ELS/PKC offload (PR 11944), LPC55S69 hardware mutexes and PUF API (PR 11315, 11700).
+* **Renesas:** TSIP TLS 1.3/AES-GCM input-validation fixes and RA6M4 (SCE/FSPSM) tooling fixes (PR 11479, 11679, 12033, 11563).
+* **SE05x:** dedicated mutex, out-of-bounds length fix, hashing/AES/RSA-OAEP/Ed25519/fork fixes (PR 11660, 12357, 12318).
+* **Intel QuickAssist / Cavium Nitrox:** DMA-copy use-after-free (a 5.9.4 regression), DH input validation, RSA prime/length handling, DRBG chunking fixes (DH agree issue reported by Md. Raisul Islam Mobin) (PR 12029, 12473, 12083).
+* **Espressif:** ESP-IDF crypto locks, `esp_crt_bundle` updated to Mozilla 2026-11-05, ESP32 loop bounds checks (reported by Md. Raisul Islam Mobin), Arduino ESP32-C3 flash overflow fix (PR 12453, 12222, 12221, 12364, 12045, 12573).
+* **Assorted:** maxq10xx fixes (PR 11658, 12067, 12369), Silicon Labs SE key import validation (PR 11530, 11687), TI/Xilinx AES fixes (PR 11902), PIC32MZ buffer and unaligned-access fixes (PR 11394, 12590), MMCAU/LTC/ColdFire error returns (PR 12416, 12001), MAX3266X sqrmod fix (PR 12349), PSA ECC verify zero-extension (PR 12401), i.MX RT DCP fixes (PR 12472), SHE cleartext cleanup (PR 12355).
+
+## Assembly and Performance
+
+* **Cache-resistant hardening:** modular exponentiation and ECC/SAKKE scalar-mult copies address-oblivious by default in SP/TFM/SAKKE (pointer-masking copy behind `WOLFSSL_SP_FAST_MODEXP_COPY`) (PR 11967); finer-grained `WC_NO_MODEXP_TIMING_RESISTANT` opt-out, constant-time Montgomery reduction, ECDSA signing (PR 12075, 12109); SP ECC scalar recoding hardened (PR 12104, 12091, 12118); value barriers against compiler-introduced branches in X25519/Ed25519 and RSA OAEP unpad (PR 12088, 12092, 12105); SAKKE constant-time with optional RNG blinding (PR 12120); opt-in `WOLFSSL_SRP_CT_SECRET` (thanks to Basavesh Ammanaghatta Shivakumar and Swarn Priya (Washington State University) for the report) (PR 12158); scratch zeroization and FP ECC order lookup fix (PR 12417).
+* **GCM:** table-free `GCM_INT_MUL` GHASH multiply now default where CPU multiply is constant time (PR 12089); Zephyr constant-time AES extended to GHASH and Arm symmetric asm (PR 11691); AES-NI partial-block writes avoided, `WOLFSSL_AES_CBC_LENGTH_CHECKS` default (PR 11852).
+* **New/fixed assembly:** SHA-1 AArch64 (base/NEON/hw-crypto) (PR 11507), AES-XTS streaming across C/ATT/MASM (PR 11496, 11423), Thumb2 Keccak theta fusion (PR 12238), curve25519 `sc_reduce`/`sc_muladd` regeneration (PR 12277), MIPS Release 6 SP support (PR 11966), ppc64 SHA-2 byte-swap (PR 11999, 11987), PPC32 PIC fix (PR 12245), x86_64 lane selection and Arrow/Lunar Lake tuning (PR 11422, 11986, 12035), ARM/AArch64/Thumb fixes (PR 11747, 11785, 11770, 12123, 12121, 12053, 12541), Poly1305 Windows x64/ARM NEON tag fix (PR 12520), P-521 SP asm division fix (thanks to Yanju Chen for the report) (PR 12328), C SP regeneration for carry fixes (PR 12354).
+* **SP/ECC integration:** Montgomery reduction in RSA private-key and ECDSA signing (PR 12377), SP/SP-int fixed-size ECC in `wc_ecc_mulmod()` and stack-use reduction (PR 11912, 11911, 11971, 12042), ECC non-blocking across SP assembly (PR 11585, 11715, 12025, 12390), SP int and fast/heap-math edge-case fixes.
+* **Misc:** ML-KEM/ML-DSA AVX2 and AVX-512 keygen/encapsulate/decapsulate/signing speedups (PR 12469, 12559); opt-in size-first constant-time P-256 (PR 12192); AES-CTR/OFB `WOLFSSL_AES_DIRECT` and one-tag-length key association per SP 800-38B/C/D (PR 11478, 11829); XChaCha20-Poly1305 conformant streaming tags and DTLS fragment reassembly hardening (PR 11916, 12284, 11757).
+
+## Rust Wrapper
+
+* Fallible `rand_core` traits (0.10 TryRngCore/TryCryptoRng; optional `rand_core_0_9` feature) (PR 11511, 11910).
+* cfg-detection guard fixes across RSA, ML-DSA, ML-KEM, curve25519 and SHA (PR 11358 et al.).
+* Zeroization of private-key/secret/password material, SHA struct free-before-reinit, unsound `HMAC::clone()` fix (PR 11635, 11638, 11503, 11527).
+* Input-validation hardening against panics and integer wrapping (>=4 GB buffers, oversized `ssh_kdf` types, huge key sizes, short PBKDF2/scrypt outputs, keypairs without a public component) (PR 11540, 11531, 11568, 11556, 11485).
+* RSA PKCS#1 v1.5 sign/verify for keys of any size (PR 12097); `SigningKey::verifying_key` infallible; LMS `export_pub()`/`export_pub_ex()` (PR 11512, 11515).
+* FIPS support in the wolfssl-wolfcrypt crate (v5, v5.2.3, v6 modules); crate released at 3.0.0 (PR 11833, 11895, 12212, 12048, 11823).
+
+## Build System and Portability
+
+* **RNG:** Weak-entropy-source checks tightened: hardware TRNGs enabled by default; building with weak sources now requires `WOLFSSL_ACCEPT_WEAK_ENTROPY` / --enable-weak-entropy (PR 12065).
+* **Linux kernel module:** LKCAPI registration extended with EdDSA, ML-KEM/ML-DSA/SLH-DSA/LMS/XMSS drivers and back-ported to kernels as old as 4.4; crypto-only and non-FP-ECC are now kernel defaults; AES-ECB uses a per-request Aes context; assorted build/runtime fixes.
+* **Zephyr module:** `WOLFSSL_ZEPHYR_MAIN_ARGS` test/benchmark argument parsing, FIPS v5 boundary alignment, Zephyr 4.5 support with DTLS 1.3/CID, SHA3-small Kconfig option (PR 11495, 11543, 12044, 12239, 11879).
+* **Toolchain portability:** Green Hills, IAR/Keil, CMSIS-RTOS, MSVC/32-bit, FIPS v6 and feature-combination build fixes (PR 11749, 11959, 12099, 12080, 12152, 12178, 11863, 11936, 11851, 11839).
+* **Misc:** Unprefixed exported test-visibility symbols prefixed with `wolfssl_local_`/`wc_local_` since v5.9.0 (no semantic change) (PR 12570); vendored wolfssl-compliance-tooling for make sbom (PR 11701); AUTOSAR Crypto port fixes (PR 11695, 11995); RFC 6979 deterministic-k alignment and DSA/DH parameter-generation fixes (PR 11993, 12365); memory/fault hardening (zeroization, `size_t` truncation, allocation-failure returns). `V5_NONFIPS_SHAKE` opt-in restoring SHAKE/ML-DSA/ML-KEM under --enable-fips=v5 (PR 11831).
 
 ## Bug Fixes
 
-* Fixed `wc_PKCS7_DecodeEnvelopedData()` and `wc_PKCS7_DecodeAuthEnvelopedData()` failing on a message addressed to more than one recipient; AuthEnvelopedData never supported it at all. A message carrying no recipient for the reader now reports `PKCS7_RECIP_E` rather than a parse error. Streaming an AuthEnvelopedData now buffers the whole RecipientInfo set, as the EnvelopedData decoder already did, so peak memory rises by the size of that set. by @Frauschi (PR 11350)
+### Bug fixes with external reports
 
-* Fixed `wc_AsconAEAD128_SetAD` called more than once: the function
-  absorbs the key, nonce and associated data into the sponge state and then
-  applies domain separation, but unlike `wc_AsconAEAD128_SetKey()` and
-  `wc_AsconAEAD128_SetNonce()` it did not reject a repeat call.  A caller that
-  passed associated data in more than one call re-ran the absorption on the
-  already-advanced state, and every call still returned 0, so the resulting
-  tag did not authenticate under any conforming Ascon implementation with no
-  error raised.  `wc_AsconAEAD128_SetAD()` now returns `BAD_STATE_E` when the
-  associated data has already been set; it must be supplied in a single call.
+* `mldsa_mont_red` multiplication fix. Thanks to Sunwoo Lee, Hyuk Lim, Seunghyun Yoon, and the Korea Institute of Energy Technology (KENTECH) for the report. (PR 11725)
+* Redundant ConstantCompares (`WOLFSSL_CHECK_VER_FAULTS`) no longer optimized out by gcc -Os. Thanks to Melih Sirlanci, The Ohio State University, for the report. (PR 12023)
+* PKCS7 zero encryptedKey length accepted with XMALLOC(0), then read by the Bleichenbacher fallback copy (PR 12086). Thanks to AISLE and to @007bsd for both independently reporting the issue.
+* `wc_PKCS7_VerifySignedData()` returned 0 ("verified") for non-DER-SEQUENCE input in streaming builds (PR 12086). Thanks to the Anthropic OSS Scanner and to @007bsd for both independently reporting the issue.
+* LMS W=1 checksum digit encoding for SHAKE256/192 without SHA-256/192 (PR 12325). Found by Ying Zhang (Wake Forest University).
+* secp224k1 compressed ECC point decompression fix (PR 11982). Also reported by @mimoex (ZD 22735).
+* ECC scalar-length check computed without scalar-dependent timing (PR 12129). Reported by Alexandre Laroche.
+* `RsaPrivateDecryptEx()` no longer writes to the output buffer on zero length or bad padding; interrupted-send retries bounded (PR 12166, PR 12168). Thanks to Basavesh Ammanaghatta Shivakumar and Swarn Priya (Washington State University) for the report.
 
-* **Fix (ECC key marked as having a public key after a failed derivation)**:
-  `ecc_make_pub_ex()` promoted `ECC_PRIVATEKEY_ONLY` to `ECC_PRIVATEKEY`
-  whatever the outcome, so a failed `wc_ecc_make_pub(key, NULL)` left the key
-  claiming a public point it had never computed and a later export or verify
-  consumed empty ordinates. The promotion now happens only on success. This
-  was reachable wherever the derivation can fail: the ports that exclude it
-  (ATECC508A/608A, TA100, CryptoCell, SiLabs, KCAPI) and
-  `WOLF_CRYPTO_CB_ONLY_ECC` with no device registered, as well as a software
-  point multiply that simply fails.
+### Selected core fixes
 
-* **Fix (compressed-point ECC import over-read the input buffer on
-  CryptoCell)**: `wc_ecc_import_x963()` rewrites `inLen` to the uncompressed
-  length and then hands the caller's own buffer to
-  `CRYS_ECPKI_BuildPublKeyFullCheck()`, telling CRYS the buffer holds about
-  twice the bytes a compressed point actually occupies. There is no
-  decompression on this port to build an uncompressed point from, so a
-  compressed point type is now rejected with `NOT_COMPILED_IN` before the
-  length is adjusted.
-
-* **Fix (`make check` did not link on CryptoCell builds)**: three ECC API test
-  bodies in `tests/api/test_ecc.c` called `wc_ecc_mulmod()` and
-  `wc_ecc_point_is_at_infinity()`, which `ecc.c` excludes for the CryptoCell
-  port, so `unit.test` failed to link with undefined references. Their guards
-  now list `WOLFSSL_CRYPTOCELL` alongside the other ports that replace the
-  software curve arithmetic.
-
-* **Fix (`XASM_VOLATILE()` on IAR and Keil AC5)**: `WOLF_C99` follows
-  `__STDC_VERSION__`, so it is defined on IAR by default (unless built with
-  `--c89` or `NO_WOLF_C99`), and its arm was checked first.  That handed IAR,
-  and Keil's AC5 armcc under `__KEIL__`, `__asm__`, which neither accepts.
-  Both now get `__asm`, which IAR keeps under `--strict` and both Keil
-  compilers accept.
-
-* Fixed `wolfSSL_CTX_set1_sigalgs_list()` on a context whose cipher suites
-  had not been built yet: `wolfSSL_new()` left them empty and the handshake
-  failed. by @SparkiDev (PR 12259)
-
-## Fixes
-
-* ML-KEM and ML-DSA now keep the key's device id on their internal SHAKE hashing, so a registered crypto callback sees the SHAKE-256 Update and Final calls. by @Frauschi (PR 11544)
-* SHA-3 crypto callbacks are now told the variant of each call instead of one cached on the context, which gave the wrong digest length when ML-KEM reused one object for SHA3-512 and SHA3-256. by @Frauschi (PR 11544)
+* **RNG:** hardened internals (RBG-C stratum freeze, lock-free DRBG enable state, entropy-epoch invalidation), SP 800-90B health-test verdict preservation, wolfEntropy sliding-window persistent-failure detection, global RNG lock cleanup, seed-source validation.
+* **Secret wiping:** long-term secrets wiped before free across SRP, SAKKE, DH/DSA/EC keys and PEM buffers; key material scrubbed on realloc and key regeneration; `ForceZero()` sped up on x86; SP ECC secret scalars zeroized (PR 12483); RSA private-decrypt copy constant time (PR 12449).
+* **ECC:** point arithmetic corrections (point at infinity, Montgomery base point, scalar range checks, P-521 carry folding), curve parameter validation, RFC 7748 non-canonical value acceptance, build/init fixes.
+* **AES:** cache-touch-lines hardening and AES-GCM tag corruption under word-C GHASH (PR 11814, 12272); AES-CTS single-block CBC handling, NULL key SetKey dispatch, CFB/CTR stale keystream (PR 12235, 11811, 12468); context alignment for NEON SIGBUS (PR 12110, 12180).
+* **Streaming Ciphers:** Camellia keySz reset and ChaCha20/XChaCha20 counter fixes (PR 11805, 12194); slow AES-GCM decrypt fix (PR 12522).
+* **RSA/DH:** PKCS#1 v1.5 short pad blocks rejected, prime tests error-reporting, DH agree output bounded and `wc_DhCheckPubValue()` prime stripping, RSA prime lower bound above 4096 bits (thanks to Yavuz Murat TAŞ for reporting the RSA prime lower bound issue) (PR 12423, 11669, 11930, 12173, 12593).
+* **Misc:** OID widened to word32 with encode/decode helpers (PR 10710); Ed25519/Ed448 `key->k` synchronized after public-key import (PR 12016); RSA callback free ordering and pending-operation resume (PR 12028, PR 12289); signature wrapper hash-input validation (PR 12263, PR 12397); input-validation hardening (ConstantCompare negative length, `wc_DeCompressDynamic`, async thread checks) (PR 11561, 11816, 12031); FIPS v7 compliance work (PR 11668, 12187, 12199, 11434, 12114); TLS extension memory reduction (PR 11342, 11353); handshake/session fixes (PR 11541, 11460, 12026, 12445, 11721); OCSP memory leak F-12562 and double free F-7523 (PR 11935, 11937); SHA-224 `WOLFSSL_HASH_KEEP` free F-9958 (PR 12451); ECC verify bounds and modular square-root loop (PR 12521); ECDH rejecting x = 0 shared secret on SP curves (PR 12528); AsconAEAD SetAD state rejection and `DES_cbc_cksum` length check F-8866 (PR 11314, 11891); Base64 post-NUL rejection (PR 12384); SAKKE HashToIntegerRange truncation (PR 12247, 12090); SP/mp math edge cases incl. CHERI secret-dependent branches (PR 12081, 12456, 12087); linuxkm fixes for arm64 6.19+ and i386 pre-5.11 (PR 11748); `wc_SlhDsaKey_Free()` safe after failed init (PR 11748).
 
 # wolfSSL Release 5.9.4 (Sep 25, 2026)
 
