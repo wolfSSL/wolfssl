@@ -132,7 +132,9 @@ WOLFKMOD_SIMD_AVX  = -mavx -mavx2
 .PATH: ${SYSDIR}/../contrib/llvm-project/clang/lib/Headers
 .endif # ENABLED_AESNI
 
-.if ${ENABLED_ASM} == "yes"
+# The x86 SIMD flags below are for amd64 only. Other architectures use the
+# kernel's own flags (arm64: -mgeneral-regs-only, no FP/SIMD registers).
+.if ${ENABLED_ASM} == "yes" && ${MACHINE_CPUARCH} == "amd64"
 .for f in chacha dilithium poly1305 sha sha256 sha3 sha512 random
   CFLAGS.${f}.c += ${WOLFKMOD_SIMD_BASE}
   CFLAGS.${f}.c += ${WOLFKMOD_SIMD_AVX}
@@ -141,7 +143,7 @@ WOLFKMOD_SIMD_AVX  = -mavx -mavx2
 .endfor
 
 .PATH: ${SYSDIR}/../contrib/llvm-project/clang/lib/Headers
-.endif # ENABLED_ASM == "yes"
+.endif # ENABLED_ASM == "yes" && amd64
 
 # wolfcrypt benchmark always needs simd for the floating point timings.
 .if ${ENABLED_KERNEL_BENCHMARKS} == "yes"
