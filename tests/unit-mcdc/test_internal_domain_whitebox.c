@@ -137,6 +137,9 @@ static int wb_alt_names(void)
         { ASN_RID_TYPE, 0, 0, 1 }, { ASN_RID_TYPE, 1, 0, 1 },
 #ifdef WOLFSSL_IP_ALT_NAME
         { ASN_IP_TYPE, 0, 0, 0 }, { ASN_IP_TYPE, 1, 1, 0 },
+#else
+        /* Raw iPAddress octets that spell the queried text never match. */
+        { ASN_IP_TYPE, 0, 0, 1 }, { ASN_IP_TYPE, 1, 0, 1 },
 #endif
     };
     size_t i;
@@ -144,7 +147,8 @@ static int wb_alt_names(void)
     XMEMSET(entries, 0, sizeof(entries));
     cert.altNames = entries;
     for (i = 0; i < XELEM_CNT(rows); i++) {
-        char* name = rows[i].type == ASN_RID_TYPE ? registeredId : host;
+        char* name = rows[i].type == ASN_RID_TYPE ? registeredId :
+                     rows[i].type == ASN_IP_TYPE ? ip : host;
         const char* query = rows[i].ipQuery ? ip : host;
         entries[0].type = rows[i].type;
         entries[0].name = name;
