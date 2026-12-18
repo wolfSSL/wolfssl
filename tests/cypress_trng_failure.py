@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "wolfcrypt/src/random.c").read_text()
 START = SOURCE.index("#elif defined(CY_USING_HAL) && defined(COMPONENT_WOLFSSL)\n",
                      SOURCE.index("/* Begin wc_GenerateSeed Implementations */"))
-END = SOURCE.index("#elif defined(WOLFSSL_SAFERTOS)", START)
+END = SOURCE.index("#elif defined(PSOC6_CRYPTO_TRNG)", START)
 IMPLEMENTATION = SOURCE[START:END].split("\n", 1)[1]
 
 HARNESS = r"""

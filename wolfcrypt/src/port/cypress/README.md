@@ -59,7 +59,13 @@ All AES operations are offloaded to the PSoC6 hardware with mutex protection for
   - Uses PSoC6 hardware to verify ECDSA signatures for supported curves (up to secp521r1).
   - Enabled when `HAVE_ECC` is defined.
 
-### 4. Crypto Block Initialization and Resource Management
+### 4. Hardware Random Seed
+
+- Function: `wc_Psoc6_GenerateSeed`, called by `wc_GenerateSeed` to seed the RNG from the TRNG of the crypto block.
+- Each output bit combines 16 samples of the ring oscillators. The repetition count and adaptive proportion health tests of the hardware run on all output, and a failure returns `RNG_FAILURE_E`.
+- Needs the PDL's `cy_crypto_core_trng.c`. Define `NO_PSOC6_CRYPTO_TRNG` to provide another seed source. Builds with `CY_USING_HAL` and `COMPONENT_WOLFSSL` use the Infineon HAL's TRNG driver instead.
+
+### 5. Crypto Block Initialization and Resource Management
 
 - **Initialization**
   - Function: `psoc6_crypto_port_init`
