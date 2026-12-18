@@ -2381,7 +2381,7 @@ AC_ARG_ENABLE([pqc-hybrids],
 
 # Extra PQ/T Hybrid combinations
 AC_ARG_ENABLE([extra-pqc-hybrids],
-    [AS_HELP_STRING([--enable-extra-pqc-hybrids],[Enable extra PQ/T hybrid combinations (default: disabled)])],
+    [AS_HELP_STRING([--enable-extra-pqc-hybrids],[Enable extra PQ/T hybrid combinations (requires --enable-experimental) (default: disabled)])],
     [ ENABLED_EXTRA_PQC_HYBRIDS=$enableval ],
     [ ENABLED_EXTRA_PQC_HYBRIDS=no ]
     )
@@ -9467,7 +9467,7 @@ fi
 
 # Extra PQ/T Hybrid combinations
 AC_ARG_ENABLE([extra-pqc-hybrids],
-    [AS_HELP_STRING([--enable-extra-pqc-hybrids],[Enable extra PQ/T hybrid combinations (default: disabled)])],
+    [AS_HELP_STRING([--enable-extra-pqc-hybrids],[Enable extra PQ/T hybrid combinations (requires --enable-experimental) (default: disabled)])],
     [ ENABLED_EXTRA_PQC_HYBRIDS=$enableval ],
     [ ENABLED_EXTRA_PQC_HYBRIDS=no ]
     )
