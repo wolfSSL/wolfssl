@@ -1,0 +1,100 @@
+name: Duplicate configs
+
+# Configures every config in .github/configs/ with parallel-make-check.py
+# --configure-only and reports the configs that build and test the same
+# thing (.github/scripts/find-duplicate-configs.py). There is one job for
+# each "runs_on" in the files' "base", on that runner with the packages of
+# the workflows that run its files; check-workflows.py checks that every
+# runner has a job. Report only: no config is skipped. Each job's report is
+# in its step summary and its duplicate-configs-<runner> artifact.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 10 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu-22:
+    name: Find duplicate configs (ubuntu-22.04)
+    if: github.repository_owner == 'wolfssl'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # multi-arch.yml's packages, plus ccache
+      - name: Install dependencies
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: autoconf automake libtool build-essential ccache crossbuild-essential-arm64 crossbuild-essential-armhf crossbuild-essential-riscv64 crossbuild-essential-armel crossbuild-essential-ppc64el qemu-user
+          ghcr-debs-tag: ubuntu-22.04-minimal
+
+      - name: Find duplicate configs
+        run: |
+          .github/scripts/find-duplicate-configs.py -o duplicate-configs \
+            --runs-on ubuntu-22.04 .github/configs/*.json
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: duplicate-configs-ubuntu-22.04
+          path: duplicate-configs
+          retention-days: 30
+
+  ubuntu-24:
+    name: Find duplicate configs (ubuntu-24.04)
+    if: github.repository_owner == 'wolfssl'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      # os-check.yml's packages. gcc-multilib conflicts with pq-all.yml's
+      # cross compilers, so pq-all's cross configs fail configure here.
+      - name: Install dependencies
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: autoconf automake libtool build-essential bubblewrap ccache gcc-multilib libpcap-dev zlib1g-dev
+          ghcr-debs-tag: ubuntu-24.04-minimal
+
+      - name: Find duplicate configs
+        run: |
+          .github/scripts/find-duplicate-configs.py -o duplicate-configs \
+            --runs-on ubuntu-24.04 .github/configs/*.json
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: duplicate-configs-ubuntu-24.04
+          path: duplicate-configs
+          retention-days: 30
+
+  macos:
+    name: Find duplicate configs (macos-latest)
+    if: github.repository_owner == 'wolfssl'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install autotools (brew)
+        run: brew install autoconf automake libtool
+
+      - name: Find duplicate configs
+        run: |
+          .github/scripts/find-duplicate-configs.py -o duplicate-configs \
+            --runs-on macos-latest .github/configs/*.json
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: duplicate-configs-macos-latest
+          path: duplicate-configs
+          retention-days: 30

@@ -1,3 +1,6 @@
+{"base": {"runs_on": "ubuntu-24.04",
+  "extra_cflags": "-pedantic -Wdeclaration-after-statement -Wnull-dereference -Wno-overlength-strings -DTEST_LIBWOLFSSL_SOURCES_INCLUSION_SEQUENCE"},
+ "configs":
 [
 {"name": "enterprise",
  "comment": "The bundle as shipped: --enable-all, all quantum crypto, old TLS, secure renegotiation, HPKE, AES-CTS/GCM-SIV, acert, TSP, S/MIME, OPENSSL_COMPATIBLE_DEFAULTS and the system crypto-policy reader.",
@@ -22,3 +25,4 @@
 {"name": "enterprise-smallstack",
  "configure": ["--enable-enterprise", "--enable-smallstack"]}
 ]
+}
