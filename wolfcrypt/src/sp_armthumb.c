@@ -28995,6 +28995,7 @@ int sp_ModExp_2048(const mp_int* base, const mp_int* exp, const mp_int* mod,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -30778,6 +30779,7 @@ int sp_DhExp_2048(const mp_int* base, const byte* exp, word32 expLen,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -30833,6 +30835,7 @@ int sp_ModExp_1024(const mp_int* base, const mp_int* exp, const mp_int* mod,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -81697,6 +81700,7 @@ int sp_ModExp_3072(const mp_int* base, const mp_int* exp, const mp_int* mod,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -84278,6 +84282,7 @@ int sp_DhExp_3072(const mp_int* base, const byte* exp, word32 expLen,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -84333,6 +84338,7 @@ int sp_ModExp_1536(const mp_int* base, const mp_int* exp, const mp_int* mod,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -94497,6 +94503,7 @@ int sp_ModExp_4096(const mp_int* base, const mp_int* exp, const mp_int* mod,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -97866,6 +97873,7 @@ int sp_DhExp_4096(const mp_int* base, const byte* exp, word32 expLen,
     }
 
     ForceZero(e, sizeof(e));
+    ForceZero(b, sizeof(b));
 
     return err;
 }
@@ -109396,7 +109404,7 @@ int sp_ecc_check_key_256(const mp_int* pX, const mp_int* pY,
     }
 
     SP_FREE_VAR(pub, heap, DYNAMIC_TYPE_ECC);
-    SP_FREE_VAR(priv, heap, DYNAMIC_TYPE_ECC);
+    SP_ZEROFREE_VAR(sp_digit, priv, 8, heap, DYNAMIC_TYPE_ECC);
 
     return err;
 }
@@ -120774,7 +120782,7 @@ int sp_ecc_check_key_384(const mp_int* pX, const mp_int* pY,
     }
 
     SP_FREE_VAR(pub, heap, DYNAMIC_TYPE_ECC);
-    SP_FREE_VAR(priv, heap, DYNAMIC_TYPE_ECC);
+    SP_ZEROFREE_VAR(sp_digit, priv, 12, heap, DYNAMIC_TYPE_ECC);
 
     return err;
 }
@@ -137970,7 +137978,7 @@ int sp_ecc_check_key_521(const mp_int* pX, const mp_int* pY,
     }
 
     SP_FREE_VAR(pub, heap, DYNAMIC_TYPE_ECC);
-    SP_FREE_VAR(priv, heap, DYNAMIC_TYPE_ECC);
+    SP_ZEROFREE_VAR(sp_digit, priv, 17, heap, DYNAMIC_TYPE_ECC);
 
     return err;
 }
@@ -220984,7 +220992,7 @@ int sp_ecc_check_key_1024(const mp_int* pX, const mp_int* pY,
     }
 
     SP_FREE_VAR(pub, heap, DYNAMIC_TYPE_ECC);
-    SP_FREE_VAR(priv, heap, DYNAMIC_TYPE_ECC);
+    SP_ZEROFREE_VAR(sp_digit, priv, 32, heap, DYNAMIC_TYPE_ECC);
 
     return err;
 }
