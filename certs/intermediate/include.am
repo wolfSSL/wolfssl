@@ -42,6 +42,7 @@ EXTRA_DIST += \
 	     certs/intermediate/server-chain-alt-same-dn-akid-ecc.pem \
 	     certs/intermediate/server-chain-alt-same-dn-akid-name-ecc.pem \
 	     certs/intermediate/server-chain-alt-same-dn-ecc.pem \
+	     certs/intermediate/server-chain-alt-same-dn-ecc384.pem \
 	     certs/intermediate/server-chain-alt-same-dn-int-ecc.pem \
 	     certs/intermediate/server-chain-alt-same-dn-rsa.pem \
 	     certs/intermediate/server-chain-alt-same-key-ecc.pem \

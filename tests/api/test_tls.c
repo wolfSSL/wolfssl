@@ -6994,6 +6994,7 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
         /* Some builds report the certificate as self-signed instead. */
         err = wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR);
         ExpectTrue((err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) ||
+                   (err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) ||
                    (err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)));
     }
     else {
@@ -11048,6 +11049,7 @@ static int test_chain_verify_cb_accept(int side, int deferrals,
     err = wolfSSL_get_error((side == TEST_CVC_CLIENT) ? ssl_c : ssl_s,
         WOLFSSL_FATAL_ERROR);
     ExpectTrue((err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) ||
+               (err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) ||
                (err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)));
     test_chain_verify_cb_free(&ctx_c, &ctx_s, &ssl_c, &ssl_s);
 

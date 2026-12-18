@@ -283,6 +283,9 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
         ctx->verify_cb = NULL;
         ctx->error = 0;
         ctx->error_depth = 0;
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+        ctx->error_overridable = 1;
+#endif
         ctx->discardSessionCerts = 0;
 
         if (ctx->param == NULL) {
@@ -404,6 +407,8 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
             /* get issuer error if no CA found locally */
             return WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;
+        case WC_NO_ERR_TRACE(NOT_CA_ERROR):
+            return WOLFSSL_X509_V_ERR_INVALID_CA;
         case WC_NO_ERR_TRACE(RPK_UNTRUSTED_E):
             /* RFC 7250 Raw Public Key not trusted out of band. Distinct from
              * the X.509 issuer-lookup error above so verify callbacks that
@@ -420,6 +425,7 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E):
             return WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED;
         case WC_NO_ERR_TRACE(ASN_SIG_OID_E):
+        case WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E):
         case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
         case WC_NO_ERR_TRACE(ASN_SIG_HASH_E):
         case WC_NO_ERR_TRACE(ASN_SIG_KEY_E):
@@ -604,7 +610,7 @@ static int X509StoreCheckCtxCrls(WOLFSSL_X509_STORE_CTX* ctx)
             /* Use the store's cm to verify the CRL. The caller-owned crl is
              * not modified. */
             ret = CheckCertCRLFromCm(ctx->store->cm, crl, cert,
-                    ctx->extraCa);
+                    ctx->extraCa, 0);
             if (ret == 0)
                 found = 1;
             else if (ret == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))
@@ -656,10 +662,16 @@ static WOLFSSL_X509_STORE_CTX_verify_cb X509StoreGetVerifyCb(
 /* Call the verify callback. The callback may set the current cert, but chain
  * building tracks the cert being verified with it, so put it back. */
 static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
-        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, int ok)
+        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, int ok, int canOverride)
 {
     WOLFSSL_X509* cur = ctx->current_cert;
-    int ret = verifyCb(ok, ctx);
+    int ret;
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+    ctx->error_overridable = canOverride;
+#endif
+    ret = verifyCb(ok, ctx);
+    if (!canOverride)
+        ret = 0;
 
     ctx->current_cert = cur;
     return ret;
@@ -766,7 +778,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         if (crlRet != 0) {
             SetupStoreCtxError(ctx, crlRet);
             if ((verifyCb == NULL) ||
-                    (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1)) {
+                    (X509StoreCallVerifyCb(ctx, verifyCb, 0,
+                        CM_VerifyErrOverridable(crlRet)) != 1)) {
                 return crlRet;
             }
         }
@@ -785,7 +798,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
              * verified. */
             int preCbError = ctx->error;
 
-            if (X509StoreCallVerifyCb(ctx, verifyCb, ret >= 0 ? 1 : 0) == 1) {
+            if (X509StoreCallVerifyCb(ctx, verifyCb, ret >= 0,
+                    ret >= 0 || CM_VerifyErrOverridable(ret)) == 1) {
                 accepted = (ret >= 0);
                 ret = WOLFSSL_SUCCESS;
             }
@@ -823,7 +837,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
             SetupStoreCtxError(ctx, ret);
             ret = ret == WOLFSSL_SUCCESS ? 1 : 0;
             if (verifyCb != NULL) {
-                if (X509StoreCallVerifyCb(ctx, verifyCb, ret) == 1) {
+                if (X509StoreCallVerifyCb(ctx, verifyCb, ret, 1) == 1) {
                     ret = WOLFSSL_SUCCESS;
                 }
                 else {
@@ -863,8 +877,12 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     ctx->current_cert = issuer;
     ctx->error = WOLFSSL_X509_V_OK;
     ctx->error_depth = depth;
-    if (X509StoreCallVerifyCb(ctx, verifyCb, 1) != 1)
+    /* A success report for the issuer must not carry the previous
+     * certificate's failure. */
+    if (X509StoreCallVerifyCb(ctx, verifyCb, 1, 1) != 1) {
+        /* The rejection belongs to the issuer. */
         return WOLFSSL_FAILURE;
+    }
     ctx->current_cert = cur;
     ctx->error = err;
     ctx->error_depth = errDepth;
@@ -1135,7 +1153,7 @@ static int X509StoreCheckPathLen(WOLFSSL_X509_STORE_CTX* ctx,
                 /* Allow an application verify callback to override, matching
                  * the INVALID_CA handling in wolfSSL_X509_verify_cert(). */
                 if (verifyCb != NULL &&
-                        X509StoreCallVerifyCb(ctx, verifyCb, 0) == 1) {
+                        X509StoreCallVerifyCb(ctx, verifyCb, 0, 1) == 1) {
                     /* Overridden: keep walking without decrementing (budget is
                      * already exhausted). */
                     continue;
@@ -1314,7 +1332,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_INVALID_CA,
                                 (ctx->chain) ? (int)(ctx->chain->num + 1) : 1);
                 if (verifyCb != NULL) {
-                    ret = X509StoreCallVerifyCb(ctx, verifyCb, 0);
+                    ret = X509StoreCallVerifyCb(ctx, verifyCb, 0, 1);
                     if (ret != WOLFSSL_SUCCESS) {
                         ret = WOLFSSL_FAILURE;
                         goto exit;
@@ -1572,7 +1590,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 ctx->error_depth = 0;
                 ctx->current_cert = orig;
                 if (verifyCb == NULL ||
-                        X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
+                        X509StoreCallVerifyCb(ctx, verifyCb, 0, 1) != 1) {
                     ret = WOLFSSL_FAILURE;
                 }
             }
@@ -1585,7 +1603,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 ctx->error_depth = 0;
                 ctx->current_cert = orig;
                 if (verifyCb == NULL ||
-                        X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
+                        X509StoreCallVerifyCb(ctx, verifyCb, 0, 1) != 1) {
                     ret = WOLFSSL_FAILURE;
                 }
             }
@@ -1704,6 +1722,16 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
             return ctx->error_depth;
         return WOLFSSL_FATAL_ERROR;
     }
+
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+    int wolfSSL_X509_STORE_CTX_get_error_overridable(
+        WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_overridable;
+        return 0;
+    }
+#endif /* WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA */
 
 #ifdef OPENSSL_EXTRA
     void wolfSSL_X509_STORE_CTX_set_verify_cb(WOLFSSL_X509_STORE_CTX *ctx,

@@ -1958,8 +1958,9 @@ static int pathlen_override_seen = 0;
 static int pathlen_override_cb(int ok, X509_STORE_CTX *ctx)
 {
     (void)ok;
-    if (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_PATH_LENGTH_EXCEEDED)
+    if (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_PATH_LENGTH_EXCEEDED) {
         pathlen_override_seen = 1;
+    }
     return 1; /* override: accept despite the error */
 }
 
@@ -4128,6 +4129,7 @@ int test_X509_STORE_InvalidCa(void)
     ExpectIntEQ(X509_verify_cert(ctx), 1);
     ExpectIntEQ(last_errcode, X509_V_ERR_INVALID_CA);
     (void)last_errdepth;
+    /* The callback saw the issuer that is not a CA. */
     /* Defense in depth: ctx->error must not be clobbered back to X509_V_OK
      * by the later successful verification of the intermediate against the
      * trusted root.  The worst-seen error must persist. */
