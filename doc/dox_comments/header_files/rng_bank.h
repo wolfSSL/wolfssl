@@ -241,8 +241,9 @@ int wc_rng_bank_default_checkout(struct wc_rng_bank **bank);
 
     \param bank The reference to release; nulled on success.
 
-    \note Thread safety: Safe to call from multiple threads. Not safe in builds
-    without atomic operation support (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads when each caller
+    releases its own checkout reference through a distinct pointer variable.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_default_checkout
 */
@@ -337,8 +338,9 @@ int wc_rng_bank_default_clear(struct wc_rng_bank *bank);
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* per-call flags.
 
     \note Thread safety: Safe to call from multiple threads on separate or
-    shared banks. Sharing a bank requires atomic operations. Affinity callbacks
-    and access to shared callback data must be thread safe.
+    shared banks. Sharing a bank requires atomic operations and a build
+    without WC_RNG_DEBUG_STATS. Affinity callbacks and access to shared
+    callback data must be thread safe.
 
     _Example_
     \code
@@ -535,7 +537,8 @@ int wc_rng_bank_inst_reinit(struct wc_rng_bank *bank,
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
 
     \note Thread safety: Safe on separate or shared banks. Separate banks are
-    required with WOLFSSL_NO_ATOMICS or WC_RNG_BANK_FLAG_RBGC.
+    required with WOLFSSL_NO_ATOMICS, WC_RNG_DEBUG_STATS or
+    WC_RNG_BANK_FLAG_RBGC.
 
     _Example_
     \code
@@ -593,7 +596,8 @@ int wc_rng_bank_recover_inst(struct wc_rng_bank *bank, int inst_offset,
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* per-call flags.
 
     \note Thread safety: Safe to call from multiple threads with separate
-    child_rng outputs. With WOLFSSL_NO_ATOMICS, each thread needs its own bank.
+    child_rng outputs. With WOLFSSL_NO_ATOMICS or WC_RNG_DEBUG_STATS, each
+    thread needs its own bank.
 
     \sa wc_rng_bank_spawn_new
     \sa wc_InitRngNonceRBGC
@@ -627,7 +631,8 @@ int wc_rng_bank_spawn(struct wc_rng_bank *bank, WC_RNG *child_rng,
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* per-call flags.
 
     \note Thread safety: Safe to call from multiple threads with separate
-    child_rng outputs. With WOLFSSL_NO_ATOMICS, each thread needs its own bank.
+    child_rng outputs. With WOLFSSL_NO_ATOMICS or WC_RNG_DEBUG_STATS, each
+    thread needs its own bank.
 
     \sa wc_rng_bank_spawn
 */
@@ -658,7 +663,7 @@ int wc_rng_bank_spawn_new(struct wc_rng_bank *bank, WC_RNG **child_rng,
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
 
     \note Thread safety: Safe on separate or shared banks. With
-    WOLFSSL_NO_ATOMICS, each thread needs its own bank.
+    WOLFSSL_NO_ATOMICS or WC_RNG_DEBUG_STATS, each thread needs its own bank.
 
     \sa wc_rng_bank_seed_range
     \sa wc_rng_bank_reseed
@@ -693,7 +698,7 @@ int wc_rng_bank_seed(struct wc_rng_bank *bank, const byte* seed,
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
 
     \note Thread safety: Safe on separate or shared banks. With
-    WOLFSSL_NO_ATOMICS, each thread needs its own bank.
+    WOLFSSL_NO_ATOMICS or WC_RNG_DEBUG_STATS, each thread needs its own bank.
 
     \sa wc_rng_bank_seed
 */
@@ -732,8 +737,9 @@ int wc_rng_bank_seed_range(struct wc_rng_bank *bank, int first_inst,
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
 
     \note Thread safety: Safe on separate banks. A shared bank requires atomic
-    operations and, when both WC_RNG_BANK_FLAG_RBGC and
-    WC_RNG_BANK_FLAG_CAN_WAIT are set, the RNG lease lock
+    operations and a build without WC_RNG_DEBUG_STATS. When both
+    WC_RNG_BANK_FLAG_RBGC and WC_RNG_BANK_FLAG_CAN_WAIT are set, sharing
+    also requires the RNG lease lock
     (`--enable-rng-extras` (WC_RNG_EXTRAS) or WC_RNG_WANT_LOCK, without
     WC_RNG_NO_LOCK).
 
@@ -788,8 +794,9 @@ int wc_rng_bank_reseed(struct wc_rng_bank *bank,
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
 
     \note Thread safety: Safe on separate banks. A shared bank requires atomic
-    operations and, when both WC_RNG_BANK_FLAG_RBGC and
-    WC_RNG_BANK_FLAG_CAN_WAIT are set, the RNG lease lock
+    operations and a build without WC_RNG_DEBUG_STATS. When both
+    WC_RNG_BANK_FLAG_RBGC and WC_RNG_BANK_FLAG_CAN_WAIT are set, sharing
+    also requires the RNG lease lock
     (`--enable-rng-extras` (WC_RNG_EXTRAS) or WC_RNG_WANT_LOCK, without
     WC_RNG_NO_LOCK).
 

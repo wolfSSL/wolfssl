@@ -1038,9 +1038,10 @@ int wc_ecc_point_is_at_infinity(ecc_point *p);
     otherwise it's left in jacobian-montgomery form.
 
     \note Thread safety: Safe to call from multiple threads with distinct point
-    and result objects. Not safe with FREESCALE_LTC_ECC, with WOLFSSL_STM32_PKA
-    without WC_STM32_PKA_VERIFY_ONLY, or with `--enable-fpecc` (FP_ECC) without
-    atomic operations (WOLFSSL_NO_ATOMICS).
+    and result objects. Not safe with FREESCALE_LTC_ECC or with
+    WOLFSSL_STM32_PKA without WC_STM32_PKA_VERIFY_ONLY. With FP_ECC
+    (`--enable-fpecc`), concurrent first use requires thread-local storage, a
+    static mutex initializer, or atomic operations.
 
     _Example_
     \code
