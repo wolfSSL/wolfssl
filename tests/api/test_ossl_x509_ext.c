@@ -2912,6 +2912,16 @@ int test_wolfSSL_NAME_CONSTRAINTS_check_name(void)
         /* A percent-encoded host decodes to the excluded host. */
         ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_URI,
             "https://h%6Fst.example.com/", 27), 0);
+        /* An ambiguous authority does not match the excluded host, but other
+         * URI parsers may read it as that host, so it must be rejected. */
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_URI,
+            "https://u@other.example.com:443@host.example.com/", 49), 0);
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_URI,
+            "https://host.example.com\\@other.example.com/", 44), 0);
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_URI,
+            "https://other.example.com:4x3/", 30), 0);
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_URI,
+            "https://u@other.example.com:443/", 32), 1);
 
         /* The base is not decoded, so excluded;URI:h%6Fst.example.com excludes
          * nothing. A URI without a DNS host is still rejected. */

@@ -424,8 +424,39 @@ static void wb_match_dir_attr(void)
  * to file-static helpers for scheme decisions and otherwise masked operands.
  * ------------------------------------------------------------------------- */
 #ifndef IGNORE_NAME_CONSTRAINTS
+static int wb_uri_host(const char* uri, UriHostType* hostType)
+{
+    const char* host = NULL;
+    int hostSz = 0;
+    char buf[URI_HOST_MAX_SZ];
+
+    /* Reset so a failed call cannot leave an earlier row's value. */
+    *hostType = URI_HOST_REG_NAME;
+    return GetUriHost(uri, (int)XSTRLEN(uri), &host, &hostSz, hostType, buf);
+}
+
 static void wb_uri_host_helpers(void)
 {
+    UriHostType hostType = URI_HOST_REG_NAME;
+
+    WB_NOTE("GetUriHost(): IP-literal followed by port or junk");
+    /* IP-literals never match a URI constraint, so only GetUriHost() shows
+     * whether the bytes after ']' were checked. */
+    WB_CHECK(wb_uri_host("http://[::1]/x", &hostType) == 1 &&
+             hostType == URI_HOST_IP_LITERAL, "IP-literal, no port");
+    WB_CHECK(wb_uri_host("http://[::1]:443/x", &hostType) == 1 &&
+             hostType == URI_HOST_IP_LITERAL, "IP-literal with port");
+    WB_CHECK(wb_uri_host("http://[::1]x/", &hostType) == 0,
+             "IP-literal followed by non-':'");
+    WB_CHECK(wb_uri_host("http://[::1]:4x/", &hostType) == 0,
+             "IP-literal with non-digit port");
+    WB_CHECK(wb_uri_host("http://[::1/]", &hostType) == 0,
+             "IP-literal ']' after the authority end");
+    WB_CHECK(wb_uri_host("http://a@[::1]:443/", &hostType) == 1 &&
+             hostType == URI_HOST_IP_LITERAL, "userinfo before IP-literal");
+    WB_CHECK(wb_uri_host("http://a@b@[::1]/", &hostType) == 0,
+             "two '@' before IP-literal");
+
     WB_NOTE("UriHostIsDecOctet/UriHostIsIpv4Address via URI match [:18664,:18667,:18687,:18699]");
     /* IPv4-literal host: exercises UriHostIsIpv4Address() true path and
      * UriHostIsDecOctet() with valid octets (sSz<=3, no leading zero). A

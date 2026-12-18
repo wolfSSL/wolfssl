@@ -20680,6 +20680,60 @@ static const char* GetUriSchemeEnd(const char* uri, int uriSz)
     return NULL;
 }
 
+/* RFC 3986 3.2.1: userinfo = *( unreserved / pct-encoded / sub-delims / ":" )
+ * Return 1 if c may appear unescaped in userinfo. */
+static int UriUserInfoCharOk(char c)
+{
+    switch (c) {
+        case '!': case '$': case '&': case '\'': case '(': case ')':
+        case '*': case '+': case ',': case ';': case '=': case ':':
+            return 1;
+        default:
+            return UriIsUnreserved(c);
+    }
+}
+
+/* Check the userinfo of an authority. Rejecting an unescaped '@', '[' or
+ * backslash leaves one place where any URI parser can split the host. */
+static int UriUserInfoOk(const char* s, int sSz)
+{
+    int i;
+
+    for (i = 0; i < sSz; i++) {
+        if (s[i] == '%') {
+            if (i + 2 >= sSz || HexCharToByte(s[i + 1]) < 0 ||
+                    HexCharToByte(s[i + 2]) < 0) {
+                return 0;
+            }
+            i += 2;
+        }
+        else if (!UriUserInfoCharOk(s[i])) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* RFC 3986 3.2.3: the host is followed by the end of the authority or by
+ * ":" port, where port = *DIGIT. */
+static int UriPortOk(const char* p, const char* authEnd)
+{
+    if (p == authEnd) {
+        return 1;
+    }
+    if (*p != ':') {
+        return 0;
+    }
+    for (p++; p < authEnd; p++) {
+        if (*p < '0' || *p > '9') {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 /* buf must hold URI_HOST_MAX_SZ bytes. *host may point into it on return. */
 static int GetUriHost(const char* uri, int uriSz, const char** host,
     int* hostSz, UriHostType* hostType, char* buf)
@@ -20688,6 +20742,8 @@ static int GetUriHost(const char* uri, int uriSz, const char** host,
     const char* hostEnd;
     const char* p;
     const char* uriEnd;
+    const char* authEnd;
+    const char* at = NULL;
 
     /* Early-out for short inputs; the uriEnd - p < 3 guard below bounds
      * the authority separator reads after the scheme colon. */
@@ -20704,33 +20760,37 @@ static int GetUriHost(const char* uri, int uriSz, const char** host,
         return 0;
     }
     hostStart = p + 3;
-    if (hostStart >= uriEnd) {
-        return 0;
+
+    /* RFC 3986 3.2: the authority ends at the first "/", "?" or "#". */
+    authEnd = hostStart;
+    while (authEnd < uriEnd && *authEnd != '/' && *authEnd != '?' &&
+           *authEnd != '#') {
+        authEnd++;
     }
 
-    for (p = hostStart; p < uriEnd; p++) {
+    /* Userinfo ends at the last '@'; UriUserInfoOk() rejects any other. */
+    for (p = hostStart; p < authEnd; p++) {
         if (*p == '@') {
-            hostStart = p + 1;
-            break;
-        }
-        if (*p == '/' || *p == '?' || *p == '#') {
-            break;
-        }
-        if (*p == '[') {
-            break;
+            at = p;
         }
     }
-    if (hostStart >= uriEnd) {
+    if (at != NULL) {
+        if (!UriUserInfoOk(hostStart, (int)(at - hostStart))) {
+            return 0;
+        }
+        hostStart = at + 1;
+    }
+    if (hostStart >= authEnd) {
         return 0;
     }
 
     if (*hostStart == '[') {
         hostStart++;
         hostEnd = hostStart;
-        while (hostEnd < uriEnd && *hostEnd != ']') {
+        while (hostEnd < authEnd && *hostEnd != ']') {
             hostEnd++;
         }
-        if (hostEnd >= uriEnd) {
+        if (hostEnd >= authEnd || !UriPortOk(hostEnd + 1, authEnd)) {
             return 0;
         }
         *hostSz = (int)(hostEnd - hostStart);
@@ -20738,9 +20798,11 @@ static int GetUriHost(const char* uri, int uriSz, const char** host,
     }
     else {
         hostEnd = hostStart;
-        while (hostEnd < uriEnd && *hostEnd != ':' && *hostEnd != '/' &&
-               *hostEnd != '?' && *hostEnd != '#') {
+        while (hostEnd < authEnd && *hostEnd != ':') {
             hostEnd++;
+        }
+        if (!UriPortOk(hostEnd, authEnd)) {
+            return 0;
         }
         *hostSz = (int)(hostEnd - hostStart);
         if (!UriHostPercentDecode(&hostStart, hostSz, buf)) {
