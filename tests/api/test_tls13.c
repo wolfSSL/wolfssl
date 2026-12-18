@@ -8437,7 +8437,10 @@ int test_tls13_session_ex_data_add_fail(void)
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(test_tls13_session_cache_id(ssl_s, id), TEST_SUCCESS);
 
-    /* A copy under the same ID that owns marker2. */
+    /* The cache owns marker and the copy under the same ID owns marker2. */
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
+        test_tls13_0rtt_ex_data_idx, &test_tls13_0rtt_ex_data_marker),
+        WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
         test_session_exdata_dup_idx, &test_session_exdata_dup_marker),
         WOLFSSL_SUCCESS);
@@ -8461,7 +8464,8 @@ int test_tls13_session_ex_data_add_fail(void)
     ExpectIntEQ(wolfSSL_CTX_add_session(ctx_s, add), WOLFSSL_FAILURE);
     if (add != NULL)
         add->ticketNonce.len = nonceLen;
-    /* Nothing was freed and the added session keeps its own. */
+    /* Only the evicted entry's marker was freed. */
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 1);
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 0);
     if (add != NULL)
         ExpectIntEQ(add->ownExData, 1);
@@ -8475,6 +8479,7 @@ int test_tls13_session_ex_data_add_fail(void)
 
     /* The add succeeds and the new entry owns the ex_data. */
     ExpectIntEQ(wolfSSL_CTX_add_session(ctx_s, add), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 1);
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 0);
     if (add != NULL)
         ExpectIntEQ(add->ownExData, 0);
@@ -8485,6 +8490,7 @@ int test_tls13_session_ex_data_add_fail(void)
         NULL), WOLFSSL_SUCCESS);
 
     /* Overwrite the entry: it keeps its own and the copy's is freed once. */
+    test_tls13_0rtt_ex_data_frees = 0;
     ExpectNotNull(add2 = wolfSSL_SESSION_dup(add));
     if (add2 != NULL) {
         XMEMCPY(add2->altSessionID, id, ID_LEN);

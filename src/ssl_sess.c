@@ -2338,6 +2338,21 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
             cacheSession->sessionIDSz = ID_LEN;
             /* Evict the partial entry so it is never found or resumed. */
             EvictSessionFromCache(cacheSession);
+#ifdef HAVE_EX_DATA
+            if (keepCacheExData) {
+                /* The remove callback has seen the old entry's ex_data. */
+    #ifdef HAVE_EX_DATA_CRYPTO
+                crypto_ex_cb_free_data(cacheSession, crypto_ex_cb_ctx_session,
+                                       &cacheSession->ex_data);
+    #endif
+    #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+                wolfSSL_CRYPTO_cleanup_ex_data(&cacheSession->ex_data);
+    #endif
+                XMEMSET(&cacheSession->ex_data, 0,
+                        sizeof(cacheSession->ex_data));
+                cacheSession->ownExData = 0;
+            }
+#endif
             cacheSession->cacheGen = ++sessRow->cacheGen;
         }
     }
