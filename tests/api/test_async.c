@@ -36,9 +36,13 @@
 #include <wolfssl/wolfcrypt/chacha20_poly1305.h>
 #include <wolfssl/wolfcrypt/async.h>
 #include <wolfssl/wolfcrypt/wolfevent.h>
+#include <wolfssl/internal.h>
 #include <tests/api/api.h>
 #include <tests/api/test_async.h>
 #include <tests/utils.h>
+#ifdef WOLFSSL_SWDEV
+    #include <tests/swdev/swdev_loader.h>
+#endif
 
 /*
  * Crypto callback async "poll to fill output" completion
@@ -59,6 +63,9 @@
 
 #define TEST_ASYNC_HSM_DEVID 0x00005150
 #define TEST_ASYNC_HSM_DEVID2 0x00005151  /* second device, per-peer TLS test */
+/* Crypto callback devices may use any ID except INVALID_DEVID (-2),
+ * negative ones included. */
+#define TEST_ASYNC_HSM_NEG_DEVID (-0x00005150)
 #define TEST_ASYNC_MAX_POLLS 16
 
 /* Offloading tests run at pend depths 0..TEST_ASYNC_MAX_PEND. Depth N returns
@@ -95,11 +102,24 @@ typedef struct TestHsm {
     int        polls;
 } TestHsm;
 
+#ifdef WOLF_CRYPTO_CB_FIND
+/* Device the test finder hands cipher work for an object with no device
+ * (INVALID_DEVID) to, or INVALID_DEVID while disarmed. */
+static int test_async_find_devId = INVALID_DEVID;
+#endif
+
 /* Run the software cipher into the saved output, with routing disabled so the
  * completion does not re-enter this callback. */
 static int test_hsm_complete(TestHsmJob* j)
 {
     int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+#ifdef WOLF_CRYPTO_CB_FIND
+    /* The object's devId is cleared below, which the test finder would send
+     * straight back to this device. */
+    int findDevId = test_async_find_devId;
+
+    test_async_find_devId = INVALID_DEVID;
+#endif
 
     switch (j->type) {
 #ifdef HAVE_AESGCM
@@ -165,6 +185,9 @@ static int test_hsm_complete(TestHsmJob* j)
     default:
         break;
     }
+#ifdef WOLF_CRYPTO_CB_FIND
+    test_async_find_devId = findDevId;
+#endif
     return ret;
 }
 
@@ -408,6 +431,77 @@ int test_wc_CryptoCb_AsyncPollAesGcm(void)
     wc_AesFree(&sw);
     if (registered)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * A cipher op is routed to poll completion by the dispatch, to the device
+ * that pended it, not ahead of time from the object's devId:
+ *  - wc_AesInit() leaves the object unrouted, whatever its devId;
+ *  - an op the device declines stays unrouted;
+ *  - an op the device pends is routed to it, device ID 0 and negative IDs
+ *    included, and the poll completes it and frees the device's job.
+ */
+int test_wc_CryptoCb_AsyncPollRoute(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLF_CRYPTO_CB) && \
+    defined(WOLF_CRYPTO_CB_ASYNC_POLL) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM) && defined(HAVE_AESGCM)
+    static const int devIds[] = {
+        TEST_ASYNC_HSM_DEVID, 0, TEST_ASYNC_HSM_NEG_DEVID
+    };
+    TestHsm hsm;
+    Aes hw, sw;
+    byte out[32], ref[32], tag[16], rtag[16];
+    int i;
+
+    XMEMSET(&sw, 0, sizeof(sw));
+    ExpectIntEQ(wc_AesInit(&sw, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetKey(&sw, test_async_key32(), 32), 0);
+    ExpectIntEQ(wc_AesGcmEncrypt(&sw, ref, test_async_plain32(), 32,
+        test_async_iv12(), 12, rtag, 16, test_async_aad12(), 12), 0);
+    ExpectIntEQ(sw.asyncDev.cryptocbDevId, INVALID_DEVID);
+
+    for (i = 0; i < (int)(sizeof(devIds) / sizeof(devIds[0])); i++) {
+        int registered = 0;
+
+        XMEMSET(&hsm, 0, sizeof(hsm));
+        XMEMSET(&hw, 0, sizeof(hw));
+        ExpectIntEQ(wc_CryptoCb_RegisterDevice(devIds[i], test_hsm_cb, &hsm),
+                    0);
+        if (EXPECT_SUCCESS())
+            registered = 1;
+
+        ExpectIntEQ(wc_AesInit(&hw, NULL, devIds[i]), 0);
+        ExpectIntEQ(hw.asyncDev.cryptocbDevId, INVALID_DEVID);
+        ExpectIntEQ(wc_AesGcmSetKey(&hw, test_async_key32(), 32), 0);
+
+        /* Declined (decrypt not offloaded): runs in software, not routed. */
+        ExpectIntEQ(wc_AesGcmDecrypt(&hw, out, ref, 32, test_async_iv12(),
+            12, rtag, 16, test_async_aad12(), 12), 0);
+        ExpectBufEQ(out, test_async_plain32(), 32);
+        ExpectIntEQ(hw.asyncDev.cryptocbDevId, INVALID_DEVID);
+
+        /* Pended: routed to the device that took it, and poll-completed. */
+        test_hsm_reset(&hsm, 1);
+        ExpectIntEQ(wc_AesGcmEncrypt(&hw, out, test_async_plain32(), 32,
+            test_async_iv12(), 12, tag, 16, test_async_aad12(), 12),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(hw.asyncDev.cryptocbDevId, devIds[i]);
+        ExpectIntEQ(test_async_drive_poll(&hw.asyncDev, WC_PENDING_E), 0);
+        ExpectIntEQ(hsm.submits, 1);
+        ExpectIntEQ(hsm.polls, 2);
+        ExpectIntEQ(hsm.job.active, 0);
+        ExpectBufEQ(out, ref, 32);
+        ExpectBufEQ(tag, rtag, 16);
+
+        wc_AesFree(&hw);
+        if (registered)
+            wc_CryptoCb_UnRegisterDevice(devIds[i]);
+    }
+    wc_AesFree(&sw);
 #endif
     return EXPECT_RESULT();
 }
@@ -754,18 +848,43 @@ int test_wc_CryptoCb_AsyncPollDesUnimpl(void)
 }
 
 /*
- * Full-stack TLS 1.3 tests. One generic harness drives an in-memory
- * client/server handshake and an application-data echo through the crypto
- * callback record cipher; only the callback implementation and the pinned
- * ciphersuite are swapped per test.
+ * Full-stack TLS tests. One generic harness drives an in-memory client/server
+ * handshake and an application-data echo through the crypto callback record
+ * cipher; only the callback implementation, the protocol version and the
+ * pinned ciphersuite are swapped per test. The harness is built when either
+ * TLS 1.3 (TEST_ASYNC_TLS13) or the pinned TLS 1.2 suite (TEST_ASYNC_TLS12) is
+ * available, and each version's cases are gated on their own macro.
  */
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLF_CRYPTO_CB) && \
-    defined(WOLF_CRYPTO_CB_ASYNC_POLL) && defined(WOLFSSL_TLS13) && \
-    defined(HAVE_AESGCM) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLF_CRYPTO_CB_ASYNC_POLL) && defined(HAVE_AESGCM) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 
-#define TEST_ASYNC_TLS
+#ifdef WOLFSSL_TLS13
+    #define TEST_ASYNC_TLS13
+    #define TEST_ASYNC_TLS13_CIPHERS \
+        "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"
+#endif
+/* The pinned TLS 1.2 suite carries its own feature dependencies (ECC, RSA,
+ * AES-128, SHA-256, GCM). */
+#if !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    #define TEST_ASYNC_TLS12
+    #define TEST_ASYNC_TLS12_CIPHERS "ECDHE-RSA-AES128-GCM-SHA256"
+#endif
 
+#endif /* harness dependencies */
+
+#if defined(TEST_ASYNC_TLS13) || defined(TEST_ASYNC_TLS12)
+
+#define TEST_ASYNC_TLS
+/* Record op pend tests (test_async_tls_find(), test_async_tls_reccb()) and
+ * their helpers. */
+#if defined(WOLF_CRYPTO_CB_FIND) || defined(HAVE_PK_CALLBACKS)
+    #define TEST_ASYNC_TLS_PEND
+#endif
+
+#ifdef TEST_ASYNC_TLS13
 /* A device that offloads the AES-GCM record cipher but does NOT implement the
  * poll completion (returns unavailable for WC_ALGO_TYPE_ASYNC_POLL). The op
  * pends and can never finish, so the record layer must fail rather than ship
@@ -791,6 +910,7 @@ static int test_hsm_nopoll_cb(int devId, wc_CryptoInfo* info, void* ctx)
     }
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
 }
+#endif /* TEST_ASYNC_TLS13 */
 
 /* Drive one wolfSSL_write/read through, servicing async pends. Returns 1 if
  * the message round-trips, 0 on failure. */
@@ -834,11 +954,13 @@ typedef struct TlsAsyncResult {
     int cipherSubmits; /* record ciphers offloaded to the device */
 } TlsAsyncResult;
 
-/* Generic harness: register the given callback, run a TLS 1.3 handshake and
- * echo over memio with the given ciphersuite pinned, and report the outcome
- * plus how many record ciphers were offloaded. */
-static void test_async_tls_run(CryptoDevCallbackFunc cb, const char* cipherList,
-                               int pendPolls, TlsAsyncResult* res)
+/* Generic harness: register the given callback under devId, run a handshake
+ * with the given methods and echo over memio with the given ciphersuite
+ * pinned, and report the outcome plus how many record ciphers were
+ * offloaded. */
+static void test_async_tls_run_ex(CryptoDevCallbackFunc cb,
+    const char* cipherList, int pendPolls, int devId,
+    method_provider method_c, method_provider method_s, TlsAsyncResult* res)
 {
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
@@ -856,18 +978,18 @@ static void test_async_tls_run(CryptoDevCallbackFunc cb, const char* cipherList,
     XMEMSET(&hsm, 0, sizeof(hsm));
     hsm.pendPolls = pendPolls;   /* polls each record cipher stays in-flight */
 
-    if (wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID, cb, &hsm) != 0)
+    if (wc_CryptoCb_RegisterDevice(devId, cb, &hsm) != 0)
         return;
     registered = 1;
 
     if (test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method) != 0)
+            method_c, method_s) != 0)
         goto cleanup;
 
-    (void)wolfSSL_CTX_SetDevId(ctx_c, TEST_ASYNC_HSM_DEVID);
-    (void)wolfSSL_CTX_SetDevId(ctx_s, TEST_ASYNC_HSM_DEVID);
-    (void)wolfSSL_SetDevId(ssl_c, TEST_ASYNC_HSM_DEVID);
-    (void)wolfSSL_SetDevId(ssl_s, TEST_ASYNC_HSM_DEVID);
+    (void)wolfSSL_CTX_SetDevId(ctx_c, devId);
+    (void)wolfSSL_CTX_SetDevId(ctx_s, devId);
+    (void)wolfSSL_SetDevId(ssl_c, devId);
+    (void)wolfSSL_SetDevId(ssl_s, devId);
 
     if (cipherList != NULL) {
         if (wolfSSL_set_cipher_list(ssl_c, cipherList) != WOLFSSL_SUCCESS ||
@@ -890,8 +1012,539 @@ cleanup:
     if (ctx_s != NULL)
         wolfSSL_CTX_free(ctx_s);
     if (registered)
-        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+        wc_CryptoCb_UnRegisterDevice(devId);
 }
+
+#ifdef TEST_ASYNC_TLS13
+/* TLS 1.3 on TEST_ASYNC_HSM_DEVID. */
+static void test_async_tls_run(CryptoDevCallbackFunc cb, const char* cipherList,
+                               int pendPolls, TlsAsyncResult* res)
+{
+    test_async_tls_run_ex(cb, cipherList, pendPolls, TEST_ASYNC_HSM_DEVID,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, res);
+}
+#endif
+
+#ifdef TEST_ASYNC_TLS_PEND
+/* Write msg from ssl, servicing async pends. Returns the last write result
+ * and stores the matching wolfSSL_get_error() value in err. */
+static int test_async_tls_write(WOLFSSL* ssl, const char* msg, int sz,
+                                int* err)
+{
+    int ret = -1;
+    int i;
+
+    *err = 0;
+    for (i = 0; i < 40; i++) {
+        ret = wolfSSL_write(ssl, msg, sz);
+        if (ret == sz)
+            break;
+        *err = wolfSSL_get_error(ssl, ret);
+        if (*err == WC_NO_ERR_TRACE(WC_PENDING_E))
+            (void)wolfSSL_AsyncPoll(ssl, WOLF_POLL_FLAG_CHECK_HW);
+        else if (*err != WOLFSSL_ERROR_WANT_READ &&
+                 *err != WOLFSSL_ERROR_WANT_WRITE)
+            break;
+    }
+    return ret;
+}
+
+/* Read into buf from ssl, servicing async pends. Returns the last read result
+ * and stores the matching wolfSSL_get_error() value in err. */
+static int test_async_tls_read(WOLFSSL* ssl, byte* buf, int sz, int* err)
+{
+    int ret = -1;
+    int i;
+
+    *err = 0;
+    for (i = 0; i < 40; i++) {
+        ret = wolfSSL_read(ssl, buf, sz);
+        if (ret > 0)
+            break;
+        *err = wolfSSL_get_error(ssl, ret);
+        if (*err == WC_NO_ERR_TRACE(WC_PENDING_E))
+            (void)wolfSSL_AsyncPoll(ssl, WOLF_POLL_FLAG_CHECK_HW);
+        else if (*err != WOLFSSL_ERROR_WANT_READ &&
+                 *err != WOLFSSL_ERROR_WANT_WRITE)
+            break;
+    }
+    return ret;
+}
+
+/* Which record op test_async_tls_find() and test_async_tls_reccb() pend. */
+#define TEST_ASYNC_PEND_ENC   0  /* client encrypt, wolfSSL_write() */
+#define TEST_ASYNC_PEND_DEC   1  /* server decrypt, wolfSSL_read() */
+#define TEST_ASYNC_PEND_ALERT 2  /* client blocking encrypt, close_notify */
+
+/* Returns 1 when event is linked into the CTX event queue, otherwise 0. */
+static int test_async_event_queued(WOLFSSL_CTX* ctx, const WOLF_EVENT* event)
+{
+    const WOLF_EVENT* cur;
+
+    for (cur = ctx->event_queue.head; cur != NULL; cur = cur->next) {
+        if (cur == event)
+            return 1;
+    }
+    return 0;
+}
+
+/* Once a pended record op is over, whether completed or failed, it must
+ * leave nothing behind before the connection is freed: the op's event is off
+ * the shared CTX queue and the connection no longer tracks an active async
+ * device. Checked here rather than left to teardown, which also detaches. */
+static int test_async_tls_settled(WOLFSSL* ssl, const WC_ASYNC_DEV* dev)
+{
+    EXPECT_DECLS;
+
+    ExpectNull(ssl->asyncDev);
+    ExpectIntEQ(test_async_event_queued(ssl->ctx, &dev->event), 0);
+    ExpectIntEQ(wolfEventQueue_Count(&ssl->ctx->event_queue), 0);
+    return EXPECT_RESULT();
+}
+
+/* A regression in the blocking record path can wait in wc_AsyncWait() for an
+ * op that never completes. Bound that wait with an alarm so it fails the run
+ * instead of stalling it. */
+#if defined(__unix__) || defined(__APPLE__)
+#include <signal.h>
+#include <unistd.h>
+
+#define TEST_ASYNC_WATCHDOG
+#ifndef TEST_ASYNC_WATCHDOG_SEC
+    #define TEST_ASYNC_WATCHDOG_SEC 60
+#endif
+
+static WC_NORETURN void test_async_watchdog_handler(int sig)
+{
+    static const char msg[] =
+        "\nFAILED: blocking record cipher did not return "
+        "(wc_AsyncWait() hung)\n";
+    ssize_t wr;
+
+    (void)sig;
+    wr = write(2, msg, sizeof(msg) - 1);
+    (void)wr;
+    _exit(1);
+}
+#endif
+
+/* Send close_notify from ssl, whose alert record is encrypted with
+ * asyncOkay == 0 (waited on in place, not queued), under the watchdog.
+ * Returns the wolfSSL_shutdown() result. */
+static int test_async_tls_blocking_shutdown(WOLFSSL* ssl)
+{
+    int ret;
+#ifdef TEST_ASYNC_WATCHDOG
+    struct sigaction sa, oldSa;
+    int armed = 0;
+
+    XMEMSET(&sa, 0, sizeof(sa));
+    sa.sa_handler = test_async_watchdog_handler;
+    if (sigemptyset(&sa.sa_mask) == 0 &&
+            sigaction(SIGALRM, &sa, &oldSa) == 0) {
+        armed = 1;
+        (void)alarm(TEST_ASYNC_WATCHDOG_SEC);
+    }
+#endif
+    ret = wolfSSL_shutdown(ssl);
+#ifdef TEST_ASYNC_WATCHDOG
+    if (armed) {
+        (void)alarm(0);
+        (void)sigaction(SIGALRM, &oldSa, NULL);
+    }
+#endif
+    return ret;
+}
+
+#ifdef WOLF_CRYPTO_CB_FIND
+/* Test finder: hands cipher work for an object with no device to
+ * test_async_find_devId while that is armed. Not idempotent: while armed, it
+ * does not map the device it picks to itself, so the poll must not run it
+ * again on the device the op went to. */
+static int test_async_find_cb(int devId, int algoType)
+{
+    if (algoType != WC_ALGO_TYPE_CIPHER || test_async_find_devId ==
+            INVALID_DEVID)
+        return devId;
+    if (devId == INVALID_DEVID)
+        return test_async_find_devId;
+    if (devId == test_async_find_devId)
+        return INVALID_DEVID;
+    return devId;
+}
+
+/* Put back the finder the rest of the unit test expects. */
+static void test_async_find_restore(void)
+{
+    test_async_find_devId = INVALID_DEVID;
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
+    wc_CryptoCb_SetDeviceFindCb(NULL);
+#endif
+}
+
+/* WOLF_CRYPTO_CB_FIND: complete a handshake on connections with no device,
+ * so their record ciphers are initialized with INVALID_DEVID and are not
+ * routed to poll completion. Then have a finder hand the record op selected
+ * by mode (TEST_ASYNC_PEND_*) to a device that pends it. The dispatch routes
+ * the op to that device, so the poll completes it: the record round-trips
+ * (or close_notify reaches the peer), and the device no longer holds the job
+ * or its buffer pointers when the connection is freed. */
+static int test_async_tls_find(method_provider method_c,
+    method_provider method_s, const char* cipherList, int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    TestHsm hsm;
+    int registered = 0;
+    const char msg[] = "routed by the finder";
+    byte buf[64];
+    int ret, err;
+    WC_ASYNC_DEV* dev = NULL;
+    WOLFSSL* sslPend = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&hsm, 0, sizeof(hsm));
+    hsm.pendPolls = 1;
+    /* One device serves both peers; only the op under test is offloaded. */
+    hsm.offloadDec = (mode == TEST_ASYNC_PEND_DEC);
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID, test_hsm_cb,
+                                           &hsm), 0);
+    if (EXPECT_SUCCESS())
+        registered = 1;
+    test_async_find_devId = INVALID_DEVID;
+    wc_CryptoCb_SetDeviceFindCb(test_async_find_cb);
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, cipherList), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, cipherList), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 64, NULL), 0);
+    ExpectNotNull(ssl_c != NULL ? ssl_c->encrypt.aes : NULL);
+    ExpectNotNull(ssl_s != NULL ? ssl_s->decrypt.aes : NULL);
+
+    if (EXPECT_SUCCESS()) {
+        /* Never given a device, so not routed. */
+        ExpectIntEQ(ssl_c->encrypt.aes->devId, INVALID_DEVID);
+        ExpectIntEQ(ssl_c->encrypt.aes->asyncDev.cryptocbDevId,
+                    INVALID_DEVID);
+        ExpectIntEQ(ssl_s->decrypt.aes->devId, INVALID_DEVID);
+        ExpectIntEQ(ssl_s->decrypt.aes->asyncDev.cryptocbDevId,
+                    INVALID_DEVID);
+    }
+
+    if (EXPECT_SUCCESS() && mode == TEST_ASYNC_PEND_ENC) {
+        dev = &ssl_c->encrypt.aes->asyncDev;
+        sslPend = ssl_c;
+        test_async_find_devId = TEST_ASYNC_HSM_DEVID;
+        ret = test_async_tls_write(ssl_c, msg, (int)sizeof(msg), &err);
+        test_async_find_devId = INVALID_DEVID;
+        ExpectIntEQ(ret, (int)sizeof(msg));
+        ExpectIntGT(hsm.submits, 0);
+
+        XMEMSET(buf, 0, sizeof(buf));
+        ExpectIntEQ(test_async_tls_read(ssl_s, buf, (int)sizeof(buf), &err),
+                    (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+    }
+    else if (EXPECT_SUCCESS() && mode == TEST_ASYNC_PEND_DEC) {
+        dev = &ssl_s->decrypt.aes->asyncDev;
+        sslPend = ssl_s;
+        ExpectIntEQ(test_async_tls_write(ssl_c, msg, (int)sizeof(msg), &err),
+                    (int)sizeof(msg));
+
+        test_async_find_devId = TEST_ASYNC_HSM_DEVID;
+        XMEMSET(buf, 0, sizeof(buf));
+        ret = test_async_tls_read(ssl_s, buf, (int)sizeof(buf), &err);
+        test_async_find_devId = INVALID_DEVID;
+        ExpectIntEQ(ret, (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+        ExpectIntGT(hsm.decSubmits, 0);
+    }
+    else if (EXPECT_SUCCESS() && mode == TEST_ASYNC_PEND_ALERT) {
+        dev = &ssl_c->encrypt.aes->asyncDev;
+        sslPend = ssl_c;
+        test_async_find_devId = TEST_ASYNC_HSM_DEVID;
+        ret = test_async_tls_blocking_shutdown(ssl_c);
+        test_async_find_devId = INVALID_DEVID;
+        ExpectIntEQ(ret, WOLFSSL_SHUTDOWN_NOT_DONE);
+        ExpectIntGT(hsm.submits, 0);
+
+        /* The peer receives a valid close_notify. */
+        ExpectIntLE(test_async_tls_read(ssl_s, buf, (int)sizeof(buf), &err),
+                    0);
+        ExpectIntEQ(err, WOLFSSL_ERROR_ZERO_RETURN);
+    }
+
+    if (EXPECT_SUCCESS() && dev != NULL) {
+        /* Routed to the device that took the op... */
+        ExpectIntEQ(dev->cryptocbDevId, TEST_ASYNC_HSM_DEVID);
+        /* ...which the poll re-entered to finish it: it holds no job or
+         * buffer pointers. */
+        ExpectIntGT(hsm.polls, 0);
+        ExpectIntEQ(hsm.job.active, 0);
+        ExpectIntEQ(test_async_tls_settled(sslPend, dev), TEST_SUCCESS);
+    }
+
+    test_async_find_restore();
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    if (registered)
+        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+    return EXPECT_RESULT();
+}
+#endif /* WOLF_CRYPTO_CB_FIND */
+
+#ifdef HAVE_PK_CALLBACKS
+static int test_async_reccb_calls = 0;
+static int test_async_reccb_pends = 0;
+
+/* Record processing callback that pends the first test_async_reccb_pends
+ * calls, then declines (NOT_COMPILED_IN) so the record cipher runs. It is
+ * not a crypto callback device: only calling it again finishes a pend. */
+static int test_async_reccb_pend(WOLFSSL* ssl, int is_encrypt, byte* out,
+    const byte* in, word32 sz, const byte* iv, word32 ivSz, byte* authTag,
+    word32 authTagSz, const byte* authIn, word32 authInSz)
+{
+    (void)ssl; (void)is_encrypt; (void)out; (void)in; (void)sz; (void)iv;
+    (void)ivSz; (void)authTag; (void)authTagSz; (void)authIn; (void)authInSz;
+    test_async_reccb_calls++;
+    if (test_async_reccb_pends > 0) {
+        test_async_reccb_pends--;
+        return WC_PENDING_E;
+    }
+    return WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+}
+
+/* Complete a handshake and an echo on poll-completing devices (one per peer,
+ * encrypt and decrypt offloaded), whose pended record ciphers the poll
+ * completes. Then install a record processing callback that pends the record
+ * op selected by mode (TEST_ASYNC_PEND_*) once. The pend is not one the poll
+ * completes: the record must not be sent unencrypted, handed to the
+ * application undecrypted, or the alert sent in the clear, as it would be if
+ * the poll re-entered the cipher's device, which was never given the job.
+ * TLS 1.3 calls the callback again: on the next call for a record, in place
+ * for a blocking alert. TLS 1.2 cannot call it again (the record's sequence
+ * number is already consumed), so the op fails. */
+static int test_async_tls_reccb(method_provider method_c,
+    method_provider method_s, const char* cipherList, int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    TestHsm hsm_c, hsm_s;
+    int reg_c = 0, reg_s = 0;
+    const char msg[] = "must not leave unencrypted";
+    byte buf[64];
+    int ret, err, len;
+    WC_ASYNC_DEV* dev = NULL;
+    WOLFSSL* sslPend = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&hsm_c, 0, sizeof(hsm_c));
+    XMEMSET(&hsm_s, 0, sizeof(hsm_s));
+    hsm_c.pendPolls = 1; hsm_c.offloadDec = 1;
+    hsm_s.pendPolls = 1; hsm_s.offloadDec = 1;
+    test_async_reccb_calls = 0;
+    test_async_reccb_pends = 0;
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID, test_hsm_cb,
+                                           &hsm_c), 0);
+    if (EXPECT_SUCCESS())
+        reg_c = 1;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID2, test_hsm_cb,
+                                           &hsm_s), 0);
+    if (EXPECT_SUCCESS())
+        reg_s = 1;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_CTX_SetDevId(ctx_c, TEST_ASYNC_HSM_DEVID),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetDevId(ctx_s, TEST_ASYNC_HSM_DEVID2),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_ASYNC_HSM_DEVID),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_s, TEST_ASYNC_HSM_DEVID2),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, cipherList), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, cipherList), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 64, NULL), 0);
+    ExpectNotNull(ssl_c != NULL ? ssl_c->encrypt.aes : NULL);
+    ExpectNotNull(ssl_s != NULL ? ssl_s->decrypt.aes : NULL);
+    hsm_c.polls = 0;
+    hsm_s.polls = 0;
+    ExpectIntEQ(test_async_tls_echo(ssl_c, ssl_s), 1);
+    if (EXPECT_SUCCESS()) {
+        /* The record ciphers pended on their devices, which the poll
+         * re-entered to complete them... */
+        ExpectIntGT(hsm_c.polls, 0);
+        ExpectIntGT(hsm_s.polls, 0);
+        /* ...and their objects still name those devices. A record op that
+         * pends any other way must not be taken for one of theirs. */
+        ExpectIntEQ(ssl_c->encrypt.aes->asyncDev.cryptocbDevId,
+                    TEST_ASYNC_HSM_DEVID);
+        ExpectIntEQ(ssl_s->decrypt.aes->asyncDev.cryptocbDevId,
+                    TEST_ASYNC_HSM_DEVID2);
+    }
+
+    if (EXPECT_SUCCESS() && mode == TEST_ASYNC_PEND_ENC) {
+        dev = &ssl_c->encrypt.aes->asyncDev;
+        sslPend = ssl_c;
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx_c,
+            test_async_reccb_pend);
+        test_async_reccb_pends = 1;
+        hsm_c.polls = 0;
+        len = test_ctx.s_len;
+
+        ret = wolfSSL_write(ssl_c, msg, (int)sizeof(msg));
+        ExpectIntLE(ret, 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, ret), ssl_c->options.tls1_3 ?
+            WC_NO_ERR_TRACE(WC_PENDING_E) : WC_NO_ERR_TRACE(ASYNC_OP_E));
+        /* Nothing, in particular not the plaintext, went on the wire, and
+         * the poll did not re-enter the cipher's device. */
+        ExpectIntEQ(test_ctx.s_len, len);
+        (void)wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+        ExpectIntEQ(hsm_c.polls, 0);
+        ExpectIntEQ(test_ctx.s_len, len);
+
+        if (ssl_c->options.tls1_3) {
+            /* The retry calls the callback again and the record goes
+             * out. */
+            ExpectIntEQ(test_async_tls_write(ssl_c, msg, (int)sizeof(msg),
+                        &err), (int)sizeof(msg));
+            ExpectIntEQ(test_async_reccb_calls, 2);
+            XMEMSET(buf, 0, sizeof(buf));
+            ExpectIntEQ(test_async_tls_read(ssl_s, buf, (int)sizeof(buf),
+                        &err), (int)sizeof(msg));
+            ExpectBufEQ(buf, msg, sizeof(msg));
+        }
+    }
+    else if (EXPECT_SUCCESS() && mode == TEST_ASYNC_PEND_DEC) {
+        dev = &ssl_s->decrypt.aes->asyncDev;
+        sslPend = ssl_s;
+        ExpectIntEQ(test_async_tls_write(ssl_c, msg, (int)sizeof(msg), &err),
+                    (int)sizeof(msg));
+
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx_s,
+            test_async_reccb_pend);
+        test_async_reccb_pends = 1;
+        hsm_s.decSubmits = 0;
+        hsm_s.polls = 0;
+        XMEMSET(buf, 0, sizeof(buf));
+        ret = wolfSSL_read(ssl_s, buf, (int)sizeof(buf));
+        ExpectIntLE(ret, 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, ret), ssl_s->options.tls1_3 ?
+            WC_NO_ERR_TRACE(WC_PENDING_E) : WC_NO_ERR_TRACE(ASYNC_OP_E));
+        (void)wolfSSL_AsyncPoll(ssl_s, WOLF_POLL_FLAG_CHECK_HW);
+        ExpectIntEQ(hsm_s.decSubmits, 0);
+        /* TLS 1.2 encrypts its fatal alert on the device. */
+        if (ssl_s->options.tls1_3)
+            ExpectIntEQ(hsm_s.polls, 0);
+        /* Nothing, in particular not the undecrypted record, reached the
+         * application. */
+        {
+            size_t i;
+            for (i = 0; i < sizeof(buf); i++)
+                ExpectIntEQ(buf[i], 0);
+        }
+
+        if (ssl_s->options.tls1_3) {
+            /* The retry calls the callback again and decrypts the
+             * record. */
+            ExpectIntEQ(test_async_tls_read(ssl_s, buf, (int)sizeof(buf),
+                        &err), (int)sizeof(msg));
+            ExpectBufEQ(buf, msg, sizeof(msg));
+            ExpectIntEQ(test_async_reccb_calls, 2);
+        }
+    }
+    else if (EXPECT_SUCCESS() && mode == TEST_ASYNC_PEND_ALERT) {
+        dev = &ssl_c->encrypt.aes->asyncDev;
+        sslPend = ssl_c;
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx_c,
+            test_async_reccb_pend);
+        test_async_reccb_pends = 1;
+        hsm_c.polls = 0;
+        len = test_ctx.s_len;
+
+        /* Does not wait in wc_AsyncWait() for a pend the poll does not
+         * complete. */
+        ret = test_async_tls_blocking_shutdown(ssl_c);
+        if (ssl_c->options.tls1_3) {
+            /* The callback is called again in place and the peer receives
+             * a valid close_notify. */
+            ExpectIntEQ(ret, WOLFSSL_SHUTDOWN_NOT_DONE);
+            ExpectIntEQ(test_async_reccb_calls, 2);
+            ExpectIntLE(test_async_tls_read(ssl_s, buf, (int)sizeof(buf),
+                        &err), 0);
+            ExpectIntEQ(err, WOLFSSL_ERROR_ZERO_RETURN);
+        }
+        else {
+            ExpectIntNE(ret, WOLFSSL_SUCCESS);
+            /* SendAlert() reports any failure to build the alert record as
+             * BUILD_MSG_ERROR. */
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, 0),
+                WC_NO_ERR_TRACE(BUILD_MSG_ERROR));
+            /* Nothing, in particular not the plaintext alert, went on the
+             * wire. */
+            ExpectIntEQ(test_ctx.s_len, len);
+            ExpectIntEQ(test_async_reccb_calls, 1);
+        }
+    }
+
+    if (EXPECT_SUCCESS() && dev != NULL) {
+        ExpectIntEQ(hsm_c.job.active, 0);
+        ExpectIntEQ(hsm_s.job.active, 0);
+        ExpectIntEQ(test_async_tls_settled(sslPend, dev), TEST_SUCCESS);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    if (reg_c)
+        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+    if (reg_s)
+        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID2);
+    return EXPECT_RESULT();
+}
+#endif /* HAVE_PK_CALLBACKS */
+
+typedef int (*test_async_tls_pend_fn)(method_provider method_c,
+    method_provider method_s, const char* cipherList, int mode);
+
+/* Run fn for every pended record op (TEST_ASYNC_PEND_*) of TLS 1.3 and of
+ * TLS 1.2, as built. */
+static int test_async_tls_pend_all(test_async_tls_pend_fn fn)
+{
+    EXPECT_DECLS;
+    int mode;
+
+    for (mode = TEST_ASYNC_PEND_ENC; mode <= TEST_ASYNC_PEND_ALERT; mode++) {
+    #ifdef TEST_ASYNC_TLS13
+        ExpectIntEQ(fn(wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            TEST_ASYNC_TLS13_CIPHERS, mode), TEST_SUCCESS);
+    #endif
+    #ifdef TEST_ASYNC_TLS12
+        ExpectIntEQ(fn(wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+            TEST_ASYNC_TLS12_CIPHERS, mode), TEST_SUCCESS);
+    #endif
+    }
+    return EXPECT_RESULT();
+}
+#endif /* TEST_ASYNC_TLS_PEND */
 
 #endif /* TEST_ASYNC_TLS */
 
@@ -903,15 +1556,14 @@ cleanup:
 int test_wc_CryptoCb_AsyncPollTlsAesGcm(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_ASYNC_TLS
+#ifdef TEST_ASYNC_TLS13
     TlsAsyncResult res;
     int pend;
 
     /* pend depth 0..TEST_ASYNC_MAX_PEND: each record cipher stays in-flight for
      * that many extra polls before completing. */
     for (pend = 0; pend <= TEST_ASYNC_MAX_PEND; pend++) {
-        test_async_tls_run(test_hsm_cb,
-            "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384", pend, &res);
+        test_async_tls_run(test_hsm_cb, TEST_ASYNC_TLS13_CIPHERS, pend, &res);
 
         ExpectIntEQ(res.handshake, 0);
         ExpectIntEQ(res.dataOk, 1);
@@ -929,7 +1581,8 @@ int test_wc_CryptoCb_AsyncPollTlsAesGcm(void)
 int test_wc_CryptoCb_AsyncPollTlsChachaNotOffloaded(void)
 {
     EXPECT_DECLS;
-#if defined(TEST_ASYNC_TLS) && defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+#if defined(TEST_ASYNC_TLS13) && defined(HAVE_CHACHA) && \
+    defined(HAVE_POLY1305)
     TlsAsyncResult res;
 
     test_async_tls_run(test_hsm_cb, "TLS13-CHACHA20-POLY1305-SHA256", 1, &res);
@@ -949,11 +1602,10 @@ int test_wc_CryptoCb_AsyncPollTlsChachaNotOffloaded(void)
 int test_wc_CryptoCb_AsyncPollTlsNoPollFails(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_ASYNC_TLS
+#ifdef TEST_ASYNC_TLS13
     TlsAsyncResult res;
 
-    test_async_tls_run(test_hsm_nopoll_cb,
-        "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384", 1, &res);
+    test_async_tls_run(test_hsm_nopoll_cb, TEST_ASYNC_TLS13_CIPHERS, 1, &res);
 
     ExpectIntNE(res.handshake, 0);     /* expected failure */
     ExpectIntEQ(res.dataOk, 0);
@@ -972,7 +1624,7 @@ int test_wc_CryptoCb_AsyncPollTlsNoPollFails(void)
 int test_wc_CryptoCb_AsyncPollTlsBothDirections(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_ASYNC_TLS
+#ifdef TEST_ASYNC_TLS13
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
     WOLFSSL* ssl_c = NULL;
@@ -980,8 +1632,8 @@ int test_wc_CryptoCb_AsyncPollTlsBothDirections(void)
     struct test_memio_ctx test_ctx;
     TestHsm hsm_c, hsm_s;
     int reg_c = 0, reg_s = 0;
-    int handshake = -1, dataOk = 0;
-    const char* ciphers = "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384";
+    int hsRet = -1, dataOk = 0;
+    const char* ciphers = TEST_ASYNC_TLS13_CIPHERS;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     XMEMSET(&hsm_c, 0, sizeof(hsm_c));
@@ -1012,9 +1664,9 @@ int test_wc_CryptoCb_AsyncPollTlsBothDirections(void)
 
         /* Both directions offloaded on both peers means many more poll cycles
          * than the encrypt-only tests, so allow more handshake rounds. */
-        handshake = test_memio_do_handshake(ssl_c, ssl_s, 64, NULL);
-        ExpectIntEQ(handshake, 0);
-        if (handshake == 0)
+        hsRet = test_memio_do_handshake(ssl_c, ssl_s, 64, NULL);
+        ExpectIntEQ(hsRet, 0);
+        if (hsRet == 0)
             dataOk = test_async_tls_echo(ssl_c, ssl_s);
         ExpectIntEQ(dataOk, 1);
 
@@ -1033,6 +1685,76 @@ int test_wc_CryptoCb_AsyncPollTlsBothDirections(void)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
     if (reg_s)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID2);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * Full TLS 1.3 and TLS 1.2 with AES-GCM offloaded to a poll-completing device
+ * registered under device ID 0 and under a negative device ID. Any ID but
+ * INVALID_DEVID is a valid crypto callback device and the AES code dispatches
+ * to it, so its record ciphers must be routed to poll completion like those
+ * of any other ID: otherwise a pended record would be sent unencrypted (or
+ * accepted without decryption) and the handshake would break.
+ */
+int test_wc_CryptoCb_AsyncPollTlsDevIds(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ASYNC_TLS
+    static const int devIds[] = { 0, TEST_ASYNC_HSM_NEG_DEVID };
+    TlsAsyncResult res;
+    int i;
+
+    for (i = 0; i < (int)(sizeof(devIds) / sizeof(devIds[0])); i++) {
+    #ifdef TEST_ASYNC_TLS13
+        test_async_tls_run_ex(test_hsm_cb, TEST_ASYNC_TLS13_CIPHERS, 1,
+            devIds[i], wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            &res);
+        ExpectIntEQ(res.handshake, 0);
+        ExpectIntEQ(res.dataOk, 1);
+        ExpectIntGT(res.cipherSubmits, 0);
+    #endif
+    #ifdef TEST_ASYNC_TLS12
+        test_async_tls_run_ex(test_hsm_cb, TEST_ASYNC_TLS12_CIPHERS, 1,
+            devIds[i], wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+            &res);
+        ExpectIntEQ(res.handshake, 0);
+        ExpectIntEQ(res.dataOk, 1);
+        ExpectIntGT(res.cipherSubmits, 0);
+    #endif
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * A record processing callback (HAVE_PK_CALLBACKS) that pends a record is not
+ * completed by the poll, even with the record cipher on a poll-completing
+ * device: the encrypt, decrypt and blocking (alert) encrypt paths never use
+ * the record unprocessed. TLS 1.3 calls the callback again on retry; TLS 1.2
+ * fails the op.
+ */
+int test_wc_CryptoCb_AsyncPollTlsRecordCbRetries(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_ASYNC_TLS) && defined(HAVE_PK_CALLBACKS)
+    ExpectIntEQ(test_async_tls_pend_all(test_async_tls_reccb), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * WOLF_CRYPTO_CB_FIND: a finder that hands the record cipher of a connection
+ * with no device to a device that pends it gets that op routed to the device
+ * at dispatch, so the poll completes it, on the encrypt, decrypt and blocking
+ * (alert) encrypt paths of TLS 1.3 and TLS 1.2. The device has finished the
+ * job, and holds no buffer pointers, before the connection is freed.
+ */
+int test_wc_CryptoCb_AsyncPollTlsFindRoutes(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_ASYNC_TLS) && defined(WOLF_CRYPTO_CB_FIND)
+    ExpectIntEQ(test_async_tls_pend_all(test_async_tls_find), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }

@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_wc_CryptoCb_AsyncPollAesGcm(void);
+int test_wc_CryptoCb_AsyncPollRoute(void);
 int test_wc_CryptoCb_AsyncPollAesCbc(void);
 int test_wc_CryptoCb_AsyncPollAesCcm(void);
 int test_wc_CryptoCb_AsyncPollDes3(void);
@@ -35,9 +36,13 @@ int test_wc_CryptoCb_AsyncPollTlsAesGcm(void);
 int test_wc_CryptoCb_AsyncPollTlsChachaNotOffloaded(void);
 int test_wc_CryptoCb_AsyncPollTlsNoPollFails(void);
 int test_wc_CryptoCb_AsyncPollTlsBothDirections(void);
+int test_wc_CryptoCb_AsyncPollTlsDevIds(void);
+int test_wc_CryptoCb_AsyncPollTlsRecordCbRetries(void);
+int test_wc_CryptoCb_AsyncPollTlsFindRoutes(void);
 
 #define TEST_ASYNC_DECLS                                                \
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollAesGcm),         \
+    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollRoute),          \
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollAesCbc),         \
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollAesCcm),         \
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollDes3),           \
@@ -48,6 +53,10 @@ int test_wc_CryptoCb_AsyncPollTlsBothDirections(void);
     TEST_DECL_GROUP("async",                                            \
         test_wc_CryptoCb_AsyncPollTlsChachaNotOffloaded),              \
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsNoPollFails), \
-    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsBothDirections)
+    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsBothDirections), \
+    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsDevIds),      \
+    TEST_DECL_GROUP("async",                                            \
+        test_wc_CryptoCb_AsyncPollTlsRecordCbRetries),                 \
+    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsFindRoutes)
 
 #endif /* WOLFCRYPT_TEST_ASYNC_H */

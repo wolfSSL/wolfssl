@@ -8711,6 +8711,8 @@ WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
     WOLFSSL_LOCAL int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev);
     WOLFSSL_LOCAL int wolfssl_local_AsyncSlotBusy(const WOLFSSL* ssl,
                                                   const Ciphers* cipher);
+    WOLFSSL_LOCAL int wolfssl_local_AsyncPollCompletes(
+                                                const WC_ASYNC_DEV* asyncDev);
 #endif
 
 #if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \

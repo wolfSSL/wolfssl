@@ -466,7 +466,9 @@ typedef struct WC_ASYNC_DEV {
     WC_ASYNC_SW         sw;
 #endif
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-    /* Crypto callback to re-enter at poll time. INVALID_DEVID: none. */
+    /* Crypto callback device to re-enter at poll time for the op pending on
+     * this context: the device that pended the bulk cipher op.
+     * INVALID_DEVID: none. */
     int cryptocbDevId;
 #endif
 } WC_ASYNC_DEV;

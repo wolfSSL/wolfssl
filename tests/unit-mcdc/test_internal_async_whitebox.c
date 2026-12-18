@@ -1,5 +1,6 @@
 /* test_internal_async_whitebox.c -- MC/DC white-box driver for
- * wolfssl_local_AsyncSlotBusy and wolfSSL_AsyncPush in src/internal.c
+ * wolfssl_local_AsyncSlotBusy, wolfSSL_AsyncPush and
+ * wolfssl_local_AsyncPollCompletes in src/internal.c
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -22,7 +23,10 @@
 
 /* From the API, no event is pending while the cipher has no object of that
  * type, and wolfSSL_AsyncPush() never meets an occupied slot. The rows here
- * reach both. */
+ * reach both. The wolfssl_local_AsyncPollCompletes() rows are also reachable
+ * from the API (its NULL row by a TLS 1.2 record processing callback that
+ * pends a decrypt); they are kept here so its coverage does not depend on
+ * the configuration CI measures. */
 
 #include <wolfssl/options.h>
 
@@ -140,10 +144,34 @@ static void wb_push_rows(void)
     wolfEventQueue_Free(queue);
 }
 
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL) && \
+    !defined(WOLFSSL_ASYNC_CRYPT_SW) && !defined(HAVE_INTEL_QA) && \
+    !defined(HAVE_CAVIUM)
+#define WB_POLL_COMPLETES_ROWS
+/* A pended record cipher is completed by the poll only when a crypto
+ * callback device was recorded for it. */
+static void wb_poll_completes_rows(void)
+{
+    XMEMSET(&g_other, 0, sizeof(g_other));
+    g_other.cryptocbDevId = INVALID_DEVID;
+    wb_check(wolfssl_local_AsyncPollCompletes(&g_other) == 0,
+             "no device recorded: not completed by the poll");
+    g_other.cryptocbDevId = 0;
+    wb_check(wolfssl_local_AsyncPollCompletes(&g_other) == 1,
+             "device 0 recorded: completed by the poll");
+    wb_check(wolfssl_local_AsyncPollCompletes(NULL) == 0,
+             "no async device: not completed by the poll");
+    XMEMSET(&g_other, 0, sizeof(g_other));
+}
+#endif
+
 int main(void)
 {
     wb_slot_busy_rows();
     wb_push_rows();
+#ifdef WB_POLL_COMPLETES_ROWS
+    wb_poll_completes_rows();
+#endif
 
     printf("internal async white-box: %d rows%s\n", g_rows,
            (g_failed != 0) ? ", with failures" : "");

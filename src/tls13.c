@@ -218,11 +218,6 @@ static int Tls13KdfAsyncInit(WOLFSSL* ssl)
         }
     }
 
-#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-    /* Never poll-routed: a zeroed cryptocbDevId would look poll-stamped to
-     * wolfSSL_AsyncPop() and stop the resume state advancing. */
-    ssl->kdfAsyncDev.cryptocbDevId = INVALID_DEVID;
-#endif
     return wolfSSL_AsyncInit(ssl, &ssl->kdfAsyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
 }
 
@@ -3199,22 +3194,18 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
             if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
                 /* if async is not okay, then block */
                 if (!asyncOkay) {
-                #if defined(WOLFSSL_ASYNC_REINVOKE) && \
-                    !defined(WOLF_CRYPTO_CB_ASYNC_POLL)
-                    /* wc_AsyncWait() never runs a callback: leave the state
-                     * at CIPHER_STATE_DO for the caller to re-invoke. */
-                    return ret;
-                #else
+                    /* wc_AsyncWait() only finishes an op the poll completes:
+                     * otherwise leave the state at CIPHER_STATE_DO for the
+                     * caller to re-invoke. */
+                    if (!wolfssl_local_AsyncPollCompletes(asyncDev))
+                        return ret;
                     ret = wc_AsyncWait(ret, asyncDev, event_flags);
-                #endif
                 }
                 else {
-                #if !defined(WOLFSSL_ASYNC_REINVOKE) || \
-                    defined(WOLF_CRYPTO_CB_ASYNC_POLL)
                     /* Poll completes into output; the resume must skip the
                      * in-place AEAD or it would encrypt its own output. */
-                    ssl->encrypt.state = CIPHER_STATE_END;
-                #endif
+                    if (wolfssl_local_AsyncPollCompletes(asyncDev))
+                        ssl->encrypt.state = CIPHER_STATE_END;
                     /* Else stay at CIPHER_STATE_DO: the retry must re-invoke
                      * the callback or the record goes out unencrypted. */
                     return wolfSSL_AsyncPush(ssl, asyncDev);
@@ -3489,15 +3480,14 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
                         ret = wc_AesGcmDecrypt(ssl->decrypt.aes, output, input,
                             dataSz, ssl->decrypt.nonce, nonceSz,
                             input + dataSz, macSz, aad, aadSz);
-
-                #ifdef WOLFSSL_ASYNC_CRYPT
-                        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-                            ret = wolfSSL_AsyncPush(ssl,
-                                &ssl->decrypt.aes->asyncDev);
-                        }
-                #endif
-
                     }
+                #ifdef WOLFSSL_ASYNC_CRYPT
+                    /* Queue the op whichever of them pended. */
+                    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                        ret = wolfSSL_AsyncPush(ssl,
+                            &ssl->decrypt.aes->asyncDev);
+                    }
+                #endif
                     break;
             #endif
 
@@ -3527,13 +3517,14 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
                         ret = wc_AesCcmDecrypt(ssl->decrypt.aes, output, input,
                             dataSz, ssl->decrypt.nonce, nonceSz,
                             input + dataSz, macSz, aad, aadSz);
-                #ifdef WOLFSSL_ASYNC_CRYPT
-                        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-                            ret = wolfSSL_AsyncPush(ssl,
-                                &ssl->decrypt.aes->asyncDev);
-                        }
-                #endif
                     }
+                #ifdef WOLFSSL_ASYNC_CRYPT
+                    /* Queue the op whichever of them pended. */
+                    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                        ret = wolfSSL_AsyncPush(ssl,
+                            &ssl->decrypt.aes->asyncDev);
+                    }
+                #endif
                     break;
             #endif
 
@@ -3575,17 +3566,14 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
 
         #ifdef WOLFSSL_ASYNC_CRYPT
             if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-            #if !defined(WOLFSSL_ASYNC_REINVOKE) || \
-                defined(WOLF_CRYPTO_CB_ASYNC_POLL)
                 /* The poll completes the operation into the output buffer,
                  * so the resume must not run the AEAD again: advance past
                  * it now (the pop does not, the event is CALL_AGAIN). */
-                ssl->decrypt.state = CIPHER_STATE_END;
-            #else
-                /* Crypto callback re-invocation: leave the state at
+                if (wolfssl_local_AsyncPollCompletes(ssl->asyncDev))
+                    ssl->decrypt.state = CIPHER_STATE_END;
+                /* Else crypto callback re-invocation: leave the state at
                  * CIPHER_STATE_DO so the retry re-enters the AEAD;
                  * advancing would hand back the undecrypted record. */
-            #endif
                 return ret;
             }
         #endif

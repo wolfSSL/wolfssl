@@ -17922,6 +17922,10 @@ int wc_AesInit(Aes* aes, void* heap, int devId)
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_AES)
     ret = wolfAsync_DevCtxInit(&aes->asyncDev, WOLFSSL_ASYNC_MARKER_AES,
                                                         aes->heap, devId);
+#elif defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLF_CRYPTO_CB) && \
+    defined(WOLF_CRYPTO_CB_ASYNC_POLL)
+    /* A crypto callback can still pend an op without an async context. */
+    aes->asyncDev.cryptocbDevId = INVALID_DEVID;
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
 #if defined(WOLFSSL_AFALG) || defined(WOLFSSL_AFALG_XILINX_AES)
