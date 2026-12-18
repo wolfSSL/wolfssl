@@ -229,6 +229,9 @@ int test_tls13_psk_cb_no_cipher_name(void);
 int test_tls13_mldsa_peer_min_key_size(void);
 int test_tls13_falcon_peer_min_key_size(void);
 int test_tls13_mldsa_peer_verify_pending(void);
+int test_tls13_psk_no_ke_modes(void);
+int test_tls13_hrr_random_before_downgrade(void);
+int test_tls13_unoffered_suite_alert(void);
 int test_tls13_send_session_ticket_psk_modes(void);
 int test_tls13_new_session_ticket_ext_framing(void);
 int test_tls13_new_session_ticket_keeps_ems(void);
@@ -506,6 +509,9 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_pha), \
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_min_key_size), \
     TEST_DECL_GROUP("tls13", test_tls13_falcon_peer_min_key_size), \
-    TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_verify_pending)
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_verify_pending), \
+    TEST_DECL_GROUP("tls13", test_tls13_psk_no_ke_modes), \
+    TEST_DECL_GROUP("tls13", test_tls13_hrr_random_before_downgrade), \
+    TEST_DECL_GROUP("tls13", test_tls13_unoffered_suite_alert)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */
