@@ -6320,8 +6320,10 @@ int wolfSSL_PEM_write_bio_PrivateKey(WOLFSSL_BIO* bio, WOLFSSL_EVP_PKEY* key,
                 ret = wolfSSL_PEM_write_bio_ECPrivateKey(bio, key->ecc,
                     cipher, passwd, len, cb, arg);
             #else
+                /* ECC_PRIVATEKEY_TYPE: EC_PRIVATEKEY_TYPE is not defined
+                 * anywhere, so this arm has never compiled. */
                 ret = der_write_to_bio_as_pem((byte*)key->pkey.ptr,
-                    key->pkey_sz, bio, EC_PRIVATEKEY_TYPE);
+                    key->pkey_sz, bio, ECC_PRIVATEKEY_TYPE);
             #endif
                 break;
         #endif
@@ -7547,7 +7549,11 @@ int pkcs8_encode(WOLFSSL_EVP_PKEY* pkey, byte* key, word32* keySz)
     /* Get the details of the private key. */
 #ifdef HAVE_ECC
     if (pkey->type == WC_EVP_PKEY_EC) {
-        /* ECC private and get curve OID information. */
+        /* ECC private and get curve OID information. An empty EC_KEY may
+         * have no group, and a decoded key may have no pkey->ecc. */
+        if ((pkey->ecc == NULL) || (pkey->ecc->group == NULL)) {
+            return BAD_FUNC_ARG;
+        }
         algId = ECDSAk;
         ret = wc_ecc_get_oid((word32)pkey->ecc->group->curve_oid, &curveOid,
             &oidSz);

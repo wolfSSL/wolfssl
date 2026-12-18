@@ -1740,6 +1740,52 @@ int test_wolfSSL_EC_KEY_public_key(void)
     return EXPECT_RESULT();
 }
 
+int test_wolfSSL_EC_KEY_set_public_key_infinity(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_ECC256) && !defined(NO_ECC_SECP)
+    EC_KEY* priv = NULL;
+    EC_KEY* pub = NULL;
+    EC_POINT* inf = NULL;
+    byte hash[WC_SHA256_DIGEST_SIZE];
+    byte sig[ECC_MAX_SIG_SIZE];
+    unsigned int sigSz = sizeof(sig);
+#if defined(WOLFSSL_KEY_GEN) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(NO_BIO)
+    BIO* bio = NULL;
+#endif
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+
+    /* A public-only key that verifies a signature. */
+    ExpectNotNull(priv = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+    ExpectIntEQ(EC_KEY_generate_key(priv), 1);
+    ExpectIntEQ(ECDSA_sign(0, hash, sizeof(hash), sig, &sigSz, priv), 1);
+    ExpectNotNull(pub = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+    ExpectIntEQ(EC_KEY_set_public_key(pub, EC_KEY_get0_public_key(priv)), 1);
+    ExpectIntEQ(ECDSA_verify(0, hash, sizeof(hash), sig, (int)sigSz, pub), 1);
+
+    /* Replace its public key with infinity: accepted, as OpenSSL does. */
+    ExpectNotNull(inf = EC_POINT_new(EC_KEY_get0_group(pub)));
+    ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(pub), inf), 1);
+    ExpectIntEQ(EC_KEY_set_public_key(pub, inf), 1);
+
+    /* The old public key must be gone. */
+    ExpectIntNE(ECDSA_verify(0, hash, sizeof(hash), sig, (int)sigSz, pub), 1);
+#if defined(WOLFSSL_KEY_GEN) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(NO_BIO)
+    ExpectNotNull(bio = BIO_new(BIO_s_mem()));
+    ExpectIntEQ(PEM_write_bio_EC_PUBKEY(bio, pub), 0);
+    BIO_free(bio);
+#endif
+
+    EC_POINT_free(inf);
+    EC_KEY_free(pub);
+    EC_KEY_free(priv);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_EC_KEY_print_fp(void)
 {
     EXPECT_DECLS;
