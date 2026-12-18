@@ -1,0 +1,60 @@
+name: "AES touch-lines code generation"
+
+# Check that compilers keep aes.c's touch-lines lookups free of branches.
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'master', 'main', 'release/**' ]
+    paths:
+      - 'wolfcrypt/src/aes.c'
+      - 'wolfcrypt/src/misc.c'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/scripts/aes-touch-lines-branches.sh'
+      - '.github/workflows/aes-touch-lines-branches.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '**' ]
+    paths:
+      - 'wolfcrypt/src/aes.c'
+      - 'wolfcrypt/src/misc.c'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/scripts/aes-touch-lines-branches.sh'
+      - '.github/workflows/aes-touch-lines-branches.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+jobs:
+  branches:
+    name: Touch-lines lookups without branches
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        name: Checkout wolfSSL
+
+      - name: Install the cross compilers
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: >-
+            crossbuild-essential-arm64 crossbuild-essential-armhf
+            gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
+          ghcr-debs-tag: ubuntu-24.04-cross
+
+      - name: Check the lookups
+        run: |
+          .github/scripts/aes-touch-lines-branches.sh gcc clang \
+              aarch64-linux-gnu-gcc "clang --target=aarch64-linux-gnu" \
+              arm-linux-gnueabihf-gcc "arm-linux-gnueabihf-gcc -marm" \
+              "clang --target=arm-linux-gnueabihf" \
+              "clang --target=arm-linux-gnueabihf -mcpu=cortex-m0 -mthumb \
+                  -mfloat-abi=soft" \
+              riscv64-linux-gnu-gcc "clang --target=riscv64-linux-gnu"
