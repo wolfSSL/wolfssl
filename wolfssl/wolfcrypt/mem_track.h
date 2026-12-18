@@ -490,6 +490,10 @@ static WC_INLINE int CleanupMemoryTracker(void)
 
 typedef THREAD_RETURN (*thread_func)(void* args);
 #define STACK_CHECK_VAL 0x01
+/* Bytes left unpainted next to the sampled SP, for the paint call frames. */
+#ifndef STACK_CHECK_SP_MARGIN
+    #define STACK_CHECK_SP_MARGIN 256
+#endif
 
 struct stack_size_debug_context {
   unsigned char *myStack;
@@ -504,6 +508,35 @@ struct stack_size_debug_context {
 struct func_args; /* forward declaration */
 
 #ifdef HAVE_STACK_SIZE_VERBOSE
+
+/* Not inlined, so that its local lies past every live caller frame. */
+static WC_MAYBE_UNUSED WC_NO_INLINE void StackSizeCheck_Paint(
+    unsigned char* stackBase, unsigned char* stackTop)
+{
+    volatile unsigned char currentSpVar;
+    unsigned char* currentSp = (unsigned char*)&currentSpVar;
+
+    if (currentSp >= stackBase && currentSp <= stackTop) {
+        size_t lowerSpan = (size_t)(currentSp - stackBase);
+        size_t upperSpan = (size_t)(stackTop - currentSp);
+
+        if (lowerSpan >= upperSpan) {
+            if (lowerSpan > STACK_CHECK_SP_MARGIN) {
+                XMEMSET(stackBase, STACK_CHECK_VAL,
+                    lowerSpan - STACK_CHECK_SP_MARGIN);
+            }
+        }
+        else {
+            if (upperSpan > STACK_CHECK_SP_MARGIN) {
+                XMEMSET(currentSp + STACK_CHECK_SP_MARGIN, STACK_CHECK_VAL,
+                    upperSpan - STACK_CHECK_SP_MARGIN);
+            }
+        }
+    }
+    else {
+        XMEMSET(stackBase, STACK_CHECK_VAL, (size_t)(stackTop - stackBase));
+    }
+}
 
 /*
  * Allow bare-metal targets to register a statically allocated stack region
@@ -522,13 +555,12 @@ struct func_args; /* forward declaration */
  * The initializer samples the current stack pointer and avoids clobbering
  * the live call frames. Call it as early as practical (right after the C
  * runtime start-up, with interrupts masked) so that most of the stack can be
- * painted with the sentinel before it is used.
+ * painted with the sentinel before it is used. The STACK_CHECK_SP_MARGIN
+ * bytes next to the sampled stack pointer stay unpainted and count as used.
  */
 static WC_INLINE int StackSizeCheck_SetStackRegion(unsigned char* stackBase,
     size_t stackSize, size_t* hwmStorage)
 {
-    volatile unsigned char currentSpVar;
-    unsigned char* currentSp;
     unsigned char* stackTop;
 
     if (stackBase == NULL || stackSize == 0)
@@ -549,26 +581,7 @@ static WC_INLINE int StackSizeCheck_SetStackRegion(unsigned char* stackBase,
     stackTop = stackBase + stackSize;
     StackSizeCheck_stackOffsetPointer = (void*)stackTop;
 
-    currentSp = (unsigned char*)&currentSpVar;
-
-    if (currentSp >= stackBase && currentSp <= stackTop) {
-        size_t lowerSpan = (size_t)(currentSp - stackBase);
-        size_t upperSpan = (size_t)(stackTop - currentSp);
-
-        if (lowerSpan >= upperSpan) {
-            if (lowerSpan > 0) {
-                XMEMSET(stackBase, STACK_CHECK_VAL, lowerSpan);
-            }
-        }
-        else {
-            if (upperSpan > 0) {
-                XMEMSET(currentSp, STACK_CHECK_VAL, upperSpan);
-            }
-        }
-    }
-    else {
-        XMEMSET(StackSizeCheck_myStack, STACK_CHECK_VAL, stackSize);
-    }
+    StackSizeCheck_Paint(stackBase, stackTop);
 
     return 0;
 }

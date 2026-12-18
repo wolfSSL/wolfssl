@@ -27,5 +27,8 @@
  "configure": []},
 {"name": "no-sys-ca-certs", "minutes": 0.5,
  "comment": "Validates the configure-time auto-enable override and that the build compiles out the Security.framework code path cleanly - macOS is the only OS where sys-ca-certs is auto-on by default.",
- "configure": ["--disable-sys-ca-certs"]}
+ "configure": ["--disable-sys-ca-certs"]},
+{"name": "wolf-memfuncs", "minutes": 1.0,
+ "comment": "wc_memset/wc_memcpy 64-bit generic word path under clang (arm64 runner) behind XMEMSET/XMEMCPY.",
+ "configure": ["CPPFLAGS=-DUSE_WOLF_MEMSET -DUSE_WOLF_MEMCPY"]}
 ]

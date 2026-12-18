@@ -236,3 +236,77 @@ int test_wc_PortDecisionCoverage(void)
 
     return EXPECT_RESULT();
 }
+
+int test_wc_memset_memcpy(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_WOLF_MEMSET) || defined(USE_WOLF_MEMCPY)
+    static const int fills[] = { 0xA5, 0x1A5, -1 };
+    byte buf[320];
+    byte ref[320];
+    byte src[320];
+    size_t len;
+    size_t dOff;
+    size_t sOff;
+    size_t f;
+    size_t i;
+
+    for (i = 0; i < sizeof(src); i++) {
+        src[i] = (byte)(i * 13 + 5);
+    }
+    /* Each length up to 300 at each dst and src offset up to 7 changes only
+     * the bytes in range, to (byte)c or to the source bytes. */
+    for (len = 0; len <= 300 && EXPECT_SUCCESS(); len++) {
+        for (dOff = 0; dOff < 8; dOff++) {
+            for (i = 0; i < sizeof(buf); i++) {
+                buf[i] = (byte)(i * 7 + 1);
+                ref[i] = buf[i];
+            }
+    #ifdef USE_WOLF_MEMSET
+            for (f = 0; f < sizeof(fills) / sizeof(fills[0]); f++) {
+                for (i = 0; i < len; i++) {
+                    ref[8 + dOff + i] = (byte)fills[f];
+                }
+                ExpectPtrEq(wc_memset(buf + 8 + dOff, fills[f], len),
+                    buf + 8 + dOff);
+                ExpectIntEQ(XMEMCMP(buf, ref, sizeof(buf)), 0);
+            }
+    #endif
+    #ifdef USE_WOLF_MEMCPY
+            for (sOff = 0; sOff < 8; sOff++) {
+                for (i = 0; i < len; i++) {
+                    ref[8 + dOff + i] = src[sOff + i];
+                }
+                ExpectPtrEq(wc_memcpy(buf + 8 + dOff, src + sOff, len),
+                    buf + 8 + dOff);
+                ExpectIntEQ(XMEMCMP(buf, ref, sizeof(buf)), 0);
+            }
+    #endif
+        }
+    }
+
+    /* Constant lengths either side of the inline limits, and a run-time fill
+     * value, give the same bytes through the builtin and the wc_ function. */
+    XMEMSET(buf, 0, sizeof(buf));
+    XMEMSET(buf + 1, 0x3C, 8);
+    XMEMSET(buf + 9, 0x3C, 100);
+    XMEMSET(buf + 230, (int)len, 8);
+    XMEMCPY(buf + 120, src + 3, 8);
+    XMEMCPY(buf + 128, src + 11, 100);
+    for (i = 0; i < 108; i++) {
+        ExpectIntEQ(buf[1 + i], 0x3C);
+    }
+    ExpectIntEQ(buf[0], 0);
+    ExpectIntEQ(buf[109], 0);
+    ExpectIntEQ(XMEMCMP(buf + 120, src + 3, 108), 0);
+    ExpectIntEQ(buf[228], 0);
+    for (i = 0; i < 8; i++) {
+        ExpectIntEQ(buf[230 + i], (byte)len);
+    }
+    ExpectIntEQ(buf[238], 0);
+    (void)fills;
+    (void)sOff;
+    (void)f;
+#endif /* USE_WOLF_MEMSET || USE_WOLF_MEMCPY */
+    return EXPECT_RESULT();
+}

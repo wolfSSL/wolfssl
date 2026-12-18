@@ -54,6 +54,12 @@ extern "C" {
 #if defined(CONFIG_WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
     #define WOLFSSL_SMALL_STACK
 #endif
+#ifdef CONFIG_WOLFSSL_USE_WOLF_MEMSET
+    #define USE_WOLF_MEMSET
+#endif
+#ifdef CONFIG_WOLFSSL_USE_WOLF_MEMCPY
+    #define USE_WOLF_MEMCPY
+#endif
 #define BENCH_EMBEDDED /* use smaller buffers in benchmark / tests */
 
 /* Network stack */
