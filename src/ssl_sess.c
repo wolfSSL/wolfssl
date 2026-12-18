@@ -4078,7 +4078,7 @@ void SetupSession(WOLFSSL* ssl)
 #ifdef HAVE_SNI
 #ifndef NO_WOLFSSL_CLIENT
     if (ssl->options.side == WOLFSSL_CLIENT_END)
-        (void)wolfssl_local_ClientSniHash(ssl, session->sniHash);
+        XMEMCPY(session->sniHash, ssl->clientSniHash, TICKET_BINDING_HASH_SZ);
 #endif
 #ifndef NO_WOLFSSL_SERVER
     if (ssl->options.side == WOLFSSL_SERVER_END)

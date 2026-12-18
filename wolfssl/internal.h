@@ -7891,6 +7891,9 @@ struct WOLFSSL {
     word32      certReqCtxSeenCnt;
     word16      certReqCtxSentCnt;  /* server: contexts already issued */
 #endif
+#if defined(HAVE_SNI) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    byte clientSniHash[TICKET_BINDING_HASH_SZ]; /* SNI the ClientHello sent */
+#endif
 };
 
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
@@ -8127,7 +8130,7 @@ WOLFSSL_LOCAL int VerifyTicketBinding(WOLFSSL* ssl);
 #endif
 #endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
 #if defined(HAVE_SNI) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
-WOLFSSL_LOCAL int wolfssl_local_ClientSniHash(const WOLFSSL* ssl, byte* dst);
+WOLFSSL_LOCAL int wolfssl_local_ClientSniCapture(WOLFSSL* ssl);
 WOLFSSL_LOCAL int wolfssl_local_ClientSniMatchesSession(const WOLFSSL* ssl);
 #endif
 WOLFSSL_LOCAL int SendData(WOLFSSL* ssl, const void* data, size_t sz);

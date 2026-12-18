@@ -24357,7 +24357,7 @@ int test_tls13_mldsa_peer_verify_pending(void)
  * selected_version of the HelloRetryRequest. A downgrade capable client must
  * abort with illegal_parameter when the ServerHello drops supported_versions,
  * rather than falling back to TLS 1.2. Covers both an absent extensions field
- * and an empty extensions block. */
+ * and an empty extensions block, and a lower legacy_version. */
 int test_tls13_hrr_then_sh_no_supported_versions(void)
 {
     EXPECT_DECLS;
@@ -24399,15 +24399,30 @@ int test_tls13_hrr_then_sh_no_supported_versions(void)
         0x00,
         0x00, 0x00
     };
-    const unsigned char* sh[2];
-    int shSz[2];
+    /* A TLS 1.1 legacy_version, which takes the downgrade path. */
+    static const unsigned char sh_tls11[] = {
+        0x16, 0x03, 0x03, 0x00, 0x2a,
+        0x02, 0x00, 0x00, 0x26,
+        0x03, 0x02,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+        0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+        0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+        0x00,
+        0x13, 0x01,
+        0x00
+    };
+    const unsigned char* sh[3];
+    int shSz[3];
 
     sh[0] = sh_no_ext;
     shSz[0] = (int)sizeof(sh_no_ext);
     sh[1] = sh_empty_ext;
     shSz[1] = (int)sizeof(sh_empty_ext);
+    sh[2] = sh_tls11;
+    shSz[2] = (int)sizeof(sh_tls11);
 
-    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+    for (i = 0; i < 3 && EXPECT_SUCCESS(); i++) {
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         XMEMSET(&h, 0, sizeof(h));
         /* The client also allows TLS 1.2 so a downgrade would be possible. */
@@ -24609,7 +24624,7 @@ int test_tls13_resume_sni_mismatch(void)
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_SESSION_TICKET) && defined(HAVE_SNI) && \
-    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_SESSION_CACHE) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
@@ -24730,6 +24745,75 @@ int test_tls13_resume_sni_mismatch(void)
 
         wolfSSL_SESSION_free(sess);
         sess = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The session is bound to the name the ClientHello sent. A context SNI changed
+ * before the NewSessionTicket is read must not rebind the ticket to it. */
+int test_tls13_resume_sni_ctx_changed(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SESSION_TICKET) && defined(HAVE_SNI) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* first = "www.wolfssl.com";
+    const char* second = "attacker.example";
+    char buf[16];
+    int i;
+
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        /* i == 1: the second connection asks for the original name again. */
+        const char* resumeName = (i == 0) ? second : first;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_c, WOLFSSL_SNI_HOST_NAME, first,
+            (word16)XSTRLEN(first)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        /* The name changes before the NewSessionTicket is read. */
+        ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_c, WOLFSSL_SNI_HOST_NAME, second,
+            (word16)XSTRLEN(second)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+
+        test_memio_clear_buffer(&test_ctx, 0);
+        test_memio_clear_buffer(&test_ctx, 1);
+        ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_c, WOLFSSL_SNI_HOST_NAME,
+            resumeName, (word16)XSTRLEN(resumeName)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        if (ssl_c != NULL)
+            ExpectIntEQ(ssl_c->options.resuming, i);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), i);
+
+        wolfSSL_SESSION_free(sess);
+        sess = NULL;
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
         wolfSSL_CTX_free(ctx_c);
         ctx_c = NULL;
         wolfSSL_CTX_free(ctx_s);
