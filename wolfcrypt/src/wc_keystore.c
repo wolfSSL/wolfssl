@@ -76,6 +76,28 @@ int wc_KeyStore_Derive(int devId,
         srcKeyRef, srcKeyRefSz, kdfType, deriv, derivSz, attrs, ctx);
 }
 
+int wc_KeyStore_DeriveKdf(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz,
+    word32 kdfType, int hashType,
+    const byte* salt, word32 saltSz,
+    const byte* info, word32 infoSz,
+    word32 attrs, const void* ctx)
+{
+    return wc_CryptoCb_KeyStoreDeriveKdf(devId, keyRef, keyRefSz, keyType,
+        keySz, srcKeyRef, srcKeyRefSz, kdfType, hashType, salt, saltSz,
+        info, infoSz, attrs, ctx);
+}
+
+int wc_KeyStore_Copy(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz, word32 startOffset,
+    word32 attrs, const void* ctx)
+{
+    return wc_CryptoCb_KeyStoreCopy(devId, keyRef, keyRefSz, keyType, keySz,
+        srcKeyRef, srcKeyRefSz, startOffset, attrs, ctx);
+}
+
 int wc_KeyStore_Delete(int devId, const byte* keyRef, word32 keyRefSz,
                        const void* ctx)
 {

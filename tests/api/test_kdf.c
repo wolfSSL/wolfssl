@@ -52,6 +52,97 @@
     #define WOLFSSL_TEST_HKDF_EX
 #endif
 
+#if defined(WC_KDF_NIST_SP_800_56C) && defined(WOLF_CRYPTO_CB) && \
+    !defined(NO_SHA256)
+#define TEST_ONESTEP_CB_DEVID 0x4b444631 /* "KDF1" */
+
+typedef struct OnestepCbSeen {
+    int         calls;
+    int         hashCalls;
+    int         hashUpdateCalls;
+    int         hashFinalCalls;
+    int         failHashOnFinal;
+    int         failHashOnUpdateAfterFinal;
+    int         serveHash;
+    int         hashErr;
+    int         hashType;
+    const byte* z;
+    word32      zSz;
+    const byte* fixedInfo;
+    word32      fixedInfoSz;
+    byte*       out;
+    word32      outSz;
+    void*       heap;
+    void*       hashHeaps[4];
+    int         decline;
+    int         forceErr;
+} OnestepCbSeen;
+
+static WC_MAYBE_UNUSED int test_onestep_cryptocb(int cbDevId,
+    wc_CryptoInfo* info, void* ctx)
+{
+    OnestepCbSeen* seen = (OnestepCbSeen*)ctx;
+
+    (void)cbDevId;
+    if (info == NULL) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (info->algo_type == WC_ALGO_TYPE_HASH) {
+        seen->hashCalls++;
+        if (info->hash.digest != NULL) {
+            if (seen->hashFinalCalls < 4 && info->hash.sha256 != NULL) {
+                seen->hashHeaps[seen->hashFinalCalls] =
+                    info->hash.sha256->heap;
+            }
+            seen->hashFinalCalls++;
+            if (seen->failHashOnFinal > 0 &&
+                seen->hashFinalCalls == seen->failHashOnFinal) {
+                return seen->hashErr;
+            }
+            if (seen->serveHash) {
+                XMEMSET(info->hash.digest, (byte)(0xB0 + seen->hashFinalCalls),
+                    WC_SHA256_DIGEST_SIZE);
+                return 0;
+            }
+        }
+        else {
+            seen->hashUpdateCalls++;
+            if (seen->failHashOnUpdateAfterFinal > 0 &&
+                seen->hashFinalCalls == seen->failHashOnUpdateAfterFinal) {
+                return seen->hashErr;
+            }
+            if (seen->serveHash) {
+                return 0;
+            }
+        }
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (info->algo_type != WC_ALGO_TYPE_KDF ||
+        info->kdf.type != WC_KDF_TYPE_ONESTEP_HASH) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+
+    seen->calls++;
+    seen->hashType    = info->kdf.onestep_hash.hashType;
+    seen->z           = info->kdf.onestep_hash.z;
+    seen->zSz         = info->kdf.onestep_hash.zSz;
+    seen->fixedInfo   = info->kdf.onestep_hash.fixedInfo;
+    seen->fixedInfoSz = info->kdf.onestep_hash.fixedInfoSz;
+    seen->out         = info->kdf.onestep_hash.out;
+    seen->outSz       = info->kdf.onestep_hash.outSz;
+    seen->heap        = info->kdf.onestep_hash.heap;
+
+    if (seen->decline) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    XMEMSET(info->kdf.onestep_hash.out, 0x5A, info->kdf.onestep_hash.outSz);
+    if (seen->forceErr != 0) {
+        return seen->forceErr;
+    }
+    return 0;
+}
+#endif
+
 /* ------------------------------------------------------------------ */
 /* WOLF_CRYPTO_CB support for wc_KDA_KDF_twostep_cmac's dispatch guard */
 /* ------------------------------------------------------------------ */
@@ -522,6 +613,289 @@ int test_wc_KdfDecisionCoverage(void)
         ExpectIntEQ(wc_KDA_KDF_onestep(z, sizeof(z), fixedInfo,
             sizeof(fixedInfo), 2 * WC_SHA256_DIGEST_SIZE, WC_SHA256, output,
             sizeof(output)), 0);
+
+    #ifdef WOLF_CRYPTO_CB
+        {
+            OnestepCbSeen seen;
+            int  dummyHeap = 0;
+            byte swOut[20] = {0};
+            byte sw48[WC_SHA256_DIGEST_SIZE + 16] = {0};
+            byte zeroBuf[2 * WC_SHA256_DIGEST_SIZE] = {0};
+            byte cbOut[2 * WC_SHA256_DIGEST_SIZE] = {0};
+            int  hashCallsAfterFallback;
+
+            XMEMSET(&seen, 0, sizeof(seen));
+            ExpectIntEQ(wc_KDA_KDF_onestep(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, swOut,
+                sizeof(swOut)), 0);
+            ExpectIntEQ(wc_KDA_KDF_onestep(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(sw48), WC_SHA256, sw48,
+                sizeof(sw48)), 0);
+
+            /* Independent KAT through legacy wc_KDA_KDF_onestep() with output
+             * buffer larger than derivedSecretSz: verify derived bytes against
+             * direct SHA-256(00000001 || z || fixedInfo) and unchanged suffix. */
+            {
+                wc_Sha256 refSha;
+                int       refShaInited = 0;
+                byte      ctr[4] = { 0, 0, 0, 1 };
+                byte      refDigest[WC_SHA256_DIGEST_SIZE];
+                byte      legacyBuf[48];
+                byte      sentinel[28];
+
+                XMEMSET(legacyBuf, 0xCC, sizeof(legacyBuf));
+                XMEMSET(sentinel, 0xCC, sizeof(sentinel));
+                ExpectIntEQ(wc_InitSha256(&refSha), 0);
+                if (EXPECT_SUCCESS()) {
+                    refShaInited = 1;
+                }
+                ExpectIntEQ(wc_Sha256Update(&refSha, ctr, sizeof(ctr)), 0);
+                ExpectIntEQ(wc_Sha256Update(&refSha, z, sizeof(z)), 0);
+                ExpectIntEQ(wc_Sha256Update(&refSha, fixedInfo,
+                    sizeof(fixedInfo)), 0);
+                ExpectIntEQ(wc_Sha256Final(&refSha, refDigest), 0);
+                if (refShaInited) {
+                    wc_Sha256Free(&refSha);
+                }
+
+                ExpectIntEQ(wc_KDA_KDF_onestep(z, sizeof(z), fixedInfo,
+                    sizeof(fixedInfo), sizeof(swOut), WC_SHA256, legacyBuf,
+                    sizeof(legacyBuf)), 0);
+                ExpectBufEQ(legacyBuf, refDigest, sizeof(swOut));
+                ExpectBufEQ(legacyBuf, swOut, sizeof(swOut));
+                ExpectBufEQ(legacyBuf + sizeof(swOut), sentinel,
+                    sizeof(sentinel));
+            }
+
+            ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ONESTEP_CB_DEVID,
+                test_onestep_cryptocb, &seen), 0);
+
+            /* Callback handles WC_KDF_TYPE_ONESTEP_HASH and receives
+             * derivedSecretSz (even when outputSz is larger) and heap hint. */
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
+                sizeof(cbOut), &dummyHeap, TEST_ONESTEP_CB_DEVID), 0);
+            ExpectIntEQ(seen.calls, 1);
+            ExpectIntEQ(seen.hashCalls, 0);
+            ExpectIntEQ(seen.hashType, (int)WC_SHA256);
+            ExpectPtrEq(seen.z, z);
+            ExpectIntEQ(seen.zSz, (word32)sizeof(z));
+            ExpectPtrEq(seen.fixedInfo, fixedInfo);
+            ExpectIntEQ(seen.fixedInfoSz, (word32)sizeof(fixedInfo));
+            ExpectPtrEq(seen.out, cbOut);
+            ExpectIntEQ(seen.outSz, (word32)sizeof(swOut));
+            ExpectPtrEq(seen.heap, &dummyHeap);
+            ExpectIntEQ(cbOut[0], 0x5A);
+            ExpectIntEQ(cbOut[sizeof(swOut)], 0);
+
+            /* Callback runs before wc_HashGetDigestSize() so a device can
+             * handle hash types not compiled into software; declining still
+             * rejects unsupported hashType in the software path. */
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_HASH_TYPE_NONE, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
+            ExpectIntEQ(seen.calls, 2);
+            ExpectIntEQ(seen.hashType, (int)WC_HASH_TYPE_NONE);
+
+            /* Hard callback error does not fall back to SW, wipes exactly
+             * derivedSecretSz bytes, and preserves unused output suffix. */
+            XMEMSET(cbOut, 0xA5, sizeof(cbOut));
+            seen.forceErr = WC_NO_ERR_TRACE(WC_HW_E);
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(WC_HW_E));
+            ExpectIntEQ(seen.calls, 3);
+            ExpectIntEQ(seen.hashCalls, 0);
+            ExpectBufEQ(cbOut, zeroBuf, sizeof(swOut));
+            {
+                size_t tailIdx;
+                for (tailIdx = sizeof(swOut); tailIdx < sizeof(cbOut);
+                     tailIdx++) {
+                    ExpectIntEQ(cbOut[tailIdx], 0xA5);
+                }
+            }
+            seen.forceErr = 0;
+
+            /* Callback declines -> falls back to software, forwarding heap
+             * and devId to wc_HashInit_ex across full and tail blocks (48B),
+             * and rejects unsupported hashType on software fallback. */
+            seen.decline = 1;
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_HASH_TYPE_NONE, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(seen.calls, 4);
+            {
+            #ifndef WOLFSSL_STATIC_MEMORY
+                void* fallbackHeap = &dummyHeap;
+            #else
+                void* fallbackHeap = HEAP_HINT;
+            #endif
+                seen.hashCalls = 0;
+                seen.hashFinalCalls = 0;
+                XMEMSET(seen.hashHeaps, 0, sizeof(seen.hashHeaps));
+                XMEMSET(cbOut, 0, sizeof(cbOut));
+                ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                    sizeof(fixedInfo), sizeof(sw48), WC_SHA256, cbOut,
+                    sizeof(cbOut), fallbackHeap, TEST_ONESTEP_CB_DEVID), 0);
+                ExpectIntEQ(seen.calls, 5);
+                ExpectIntGE(seen.hashCalls, 2);
+                ExpectIntEQ(seen.hashFinalCalls, 2);
+                ExpectPtrEq(seen.hashHeaps[0], fallbackHeap);
+                ExpectPtrEq(seen.hashHeaps[1], fallbackHeap);
+                ExpectBufEQ(cbOut, sw48, sizeof(sw48));
+            }
+
+            /* Mid-loop device hash error on 2nd full block (64B) must fail and
+             * wipe previously written first block. */
+            seen.hashCalls = 0;
+            seen.hashFinalCalls = 0;
+            seen.failHashOnFinal = 2;
+            seen.hashErr = WC_NO_ERR_TRACE(WC_HW_E);
+            XMEMSET(cbOut, 0xA5, sizeof(cbOut));
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), 2 * WC_SHA256_DIGEST_SIZE, WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(WC_HW_E));
+            ExpectIntEQ(seen.hashFinalCalls, 2);
+            ExpectBufEQ(cbOut, zeroBuf, 2 * WC_SHA256_DIGEST_SIZE);
+
+            /* Tail-block device hash error on 2nd finalization (48B) must fail,
+             * wipe previously written 48B, and preserve trailing 16B suffix. */
+            seen.hashCalls = 0;
+            seen.hashFinalCalls = 0;
+            XMEMSET(cbOut, 0xA5, sizeof(cbOut));
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(sw48), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(WC_HW_E));
+            ExpectIntEQ(seen.hashFinalCalls, 2);
+            ExpectBufEQ(cbOut, zeroBuf, sizeof(sw48));
+            {
+                size_t tailIdx;
+                for (tailIdx = sizeof(sw48); tailIdx < sizeof(cbOut);
+                     tailIdx++) {
+                    ExpectIntEQ(cbOut[tailIdx], 0xA5);
+                }
+            }
+            seen.failHashOnFinal = 0;
+            seen.hashErr = 0;
+
+            /* Successful device hash offload after KDF fallback: 48B SHA-256
+             * consumes full block-1 digest (0xB1) + 16B of block-2 (0xB2)
+             * while preserving unused suffix (0xA5). */
+            seen.hashCalls = 0;
+            seen.hashUpdateCalls = 0;
+            seen.hashFinalCalls = 0;
+            seen.serveHash = 1;
+            XMEMSET(cbOut, 0xA5, sizeof(cbOut));
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(sw48), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
+            ExpectIntGT(seen.hashUpdateCalls, 0);
+            ExpectIntEQ(seen.hashFinalCalls, 2);
+            {
+                byte expDev[48];
+                size_t tailIdx;
+                XMEMSET(expDev, 0xB1, WC_SHA256_DIGEST_SIZE);
+                XMEMSET(expDev + WC_SHA256_DIGEST_SIZE, 0xB2,
+                    sizeof(expDev) - WC_SHA256_DIGEST_SIZE);
+                ExpectBufEQ(cbOut, expDev, sizeof(expDev));
+                for (tailIdx = sizeof(expDev); tailIdx < sizeof(cbOut);
+                     tailIdx++) {
+                    ExpectIntEQ(cbOut[tailIdx], 0xA5);
+                }
+            }
+            seen.serveHash = 0;
+
+            /* Device hash update error on block 2 must abort before 2nd
+             * finalization, wipe requested 48B, and preserve suffix. */
+            seen.hashCalls = 0;
+            seen.hashUpdateCalls = 0;
+            seen.hashFinalCalls = 0;
+            seen.failHashOnUpdateAfterFinal = 1;
+            seen.hashErr = WC_NO_ERR_TRACE(WC_HW_E);
+            XMEMSET(cbOut, 0xA5, sizeof(cbOut));
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(sw48), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(WC_HW_E));
+            ExpectIntEQ(seen.hashFinalCalls, 1);
+            ExpectBufEQ(cbOut, zeroBuf, sizeof(sw48));
+            {
+                size_t tailIdx;
+                for (tailIdx = sizeof(sw48); tailIdx < sizeof(cbOut);
+                     tailIdx++) {
+                    ExpectIntEQ(cbOut[tailIdx], 0xA5);
+                }
+            }
+            seen.failHashOnUpdateAfterFinal = 0;
+            seen.hashErr = 0;
+
+            /* Equivalent INVALID_DEVID call must not hit the device hash CB */
+            hashCallsAfterFallback = seen.hashCalls;
+            XMEMSET(cbOut, 0, sizeof(cbOut));
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, INVALID_DEVID), 0);
+            ExpectIntEQ(seen.hashCalls, hashCallsAfterFallback);
+            ExpectBufEQ(cbOut, swOut, sizeof(swOut));
+
+            /* Optional fixedInfo through registered KDF callback: NULL with
+             * non-zero length fails before dispatch; NULL with 0 length
+             * reaches the callback unchanged. */
+            seen.decline = 0;
+            seen.calls = 0;
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), NULL, 1,
+                sizeof(swOut), WC_SHA256, cbOut, sizeof(cbOut),
+                HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(seen.calls, 0);
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), NULL, 0,
+                sizeof(swOut), WC_SHA256, cbOut, sizeof(cbOut),
+                HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
+            ExpectIntEQ(seen.calls, 1);
+            ExpectNull(seen.fixedInfo);
+            ExpectIntEQ(seen.fixedInfoSz, 0);
+
+            /* WC_PENDING_E from the KDF callback returns without wiping output
+             * or falling back to per-iteration hashing, then succeeds on
+             * retry. */
+            seen.hashCalls = 0;
+            seen.forceErr = WC_NO_ERR_TRACE(WC_PENDING_E);
+            XMEMSET(cbOut, 0xA5, sizeof(cbOut));
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(WC_PENDING_E));
+            ExpectIntEQ(seen.calls, 2);
+            ExpectIntEQ(seen.hashCalls, 0);
+            ExpectIntEQ(cbOut[0], 0x5A);
+            ExpectIntEQ(cbOut[sizeof(swOut)], 0xA5);
+            seen.forceErr = 0;
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
+            ExpectIntEQ(seen.calls, 3);
+            ExpectIntEQ(seen.hashCalls, 0);
+            ExpectIntEQ(cbOut[0], 0x5A);
+
+            wc_CryptoCb_UnRegisterDevice(TEST_ONESTEP_CB_DEVID);
+
+            /* Unregistered devId: dev == NULL -> falls back to software */
+            XMEMSET(cbOut, 0, sizeof(cbOut));
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
+                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
+            ExpectBufEQ(cbOut, swOut, sizeof(swOut));
+
+            /* fixedInfo == NULL with fixedInfoSz == 0 succeeds */
+            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), NULL, 0,
+                sizeof(swOut), WC_SHA256, cbOut, sizeof(cbOut),
+                HEAP_HINT, INVALID_DEVID), 0);
+        }
+    #endif /* WOLF_CRYPTO_CB */
     }
 #endif /* WC_KDF_NIST_SP_800_56C && !NO_SHA256 */
 
