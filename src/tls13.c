@@ -5221,6 +5221,9 @@ int SendTls13ClientHello(WOLFSSL* ssl)
     }
 
 #ifdef HAVE_SNI
+    ret = wolfssl_local_ClientSniCapture(ssl);
+    if (ret != 0)
+        return ret;
     /* RFC 8446 4.6.1: resumption checks no certificate, so resume only for
      * the name the session was established with. Decided before the message
      * is sized, as resuming changes the legacy session id. */
@@ -6031,6 +6034,14 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif /* WOLFSSL_DTLS13 */
 
         if (wantDowngrade && ssl->options.downgrade) {
+            /* RFC 8446 4.1.4: the ServerHello must keep the version the
+             * HelloRetryRequest selected. */
+            if (ssl->msgsReceived.got_hello_retry_request) {
+                WOLFSSL_MSG("ServerHello after HelloRetryRequest downgrades");
+                SendAlert(ssl, alert_fatal, illegal_parameter);
+                WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+                return INVALID_PARAMETER;
+            }
             /* Force client hello version 1.2 to work for static RSA. */
             ssl->chVersion.minor = TLSv1_2_MINOR;
             ssl->version.minor = TLSv1_2_MINOR;
@@ -11497,15 +11508,16 @@ static int SendTls13Certificate(WOLFSSL* ssl)
         ssl->fragOffset = 0;
         if (ssl->options.side == WOLFSSL_SERVER_END)
             ssl->options.serverState = SERVER_CERT_COMPLETE;
+    #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+        /* A WANT_WRITE retry still sizes the message from this context. */
+        if (ssl->options.side == WOLFSSL_CLIENT_END &&
+                ssl->certReqCtx != NULL) {
+            CertReqCtx* ctx = ssl->certReqCtx;
+            ssl->certReqCtx = ssl->certReqCtx->next;
+            XFREE(ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+    #endif
     }
-
-#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->certReqCtx != NULL) {
-        CertReqCtx* ctx = ssl->certReqCtx;
-        ssl->certReqCtx = ssl->certReqCtx->next;
-        XFREE(ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-    }
-#endif
 
     WOLFSSL_LEAVE("SendTls13Certificate", ret);
     WOLFSSL_END(WC_FUNC_CERTIFICATE_SEND);

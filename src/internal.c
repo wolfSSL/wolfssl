@@ -38946,6 +38946,9 @@ static int IsTls13CipherSuite(byte first, byte second)
 #endif
 
 #if defined(HAVE_SNI) && !defined(NO_TLS)
+        ret = wolfssl_local_ClientSniCapture(ssl);
+        if (ret != 0)
+            return ret;
         /* RFC 6066 3: offer the session only for the name it was established
          * with. Decided before the session id and ticket are added. */
         if (ssl->options.resuming &&

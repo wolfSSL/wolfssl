@@ -291,6 +291,7 @@ int test_tls12_sct_ext_placement(void);
 int test_tls13_hrr_then_sh_no_supported_versions(void);
 int test_tls13_pha_reused_context(void);
 int test_tls13_resume_sni_mismatch(void);
+int test_tls13_resume_sni_ctx_changed(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
@@ -560,6 +561,7 @@ int test_tls13_resume_sni_mismatch(void);
     TEST_DECL_GROUP("tls13", test_tls12_sct_ext_placement), \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_then_sh_no_supported_versions), \
     TEST_DECL_GROUP("tls13", test_tls13_pha_reused_context), \
-    TEST_DECL_GROUP("tls13", test_tls13_resume_sni_mismatch)
+    TEST_DECL_GROUP("tls13", test_tls13_resume_sni_mismatch), \
+    TEST_DECL_GROUP("tls13", test_tls13_resume_sni_ctx_changed)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */

@@ -2810,7 +2810,7 @@ WOLFSSL_TEST_VIS word16 wolfssl_local_TLSX_SNI_GetRequest(TLSX* extensions,
 #if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
 /* Hashes the host name this client requests into dst; zeros dst when none.
  * Binds a resumable session to the name it was established for. */
-int wolfssl_local_ClientSniHash(const WOLFSSL* ssl, byte* dst)
+static int ClientSniHash(const WOLFSSL* ssl, byte* dst)
 {
     TLSX* extension;
     SNI*  sni;
@@ -2834,19 +2834,19 @@ int wolfssl_local_ClientSniHash(const WOLFSSL* ssl, byte* dst)
     return ret;
 }
 
-/* Returns 1 when the host name requested now is the one the client's session
- * was established with. */
+/* Records the host name this ClientHello requests. The session is bound to
+ * it, not to the SNI configuration, which may change before the ticket. */
+int wolfssl_local_ClientSniCapture(WOLFSSL* ssl)
+{
+    return ClientSniHash(ssl, ssl->clientSniHash);
+}
+
+/* Returns 1 when the host name of this ClientHello is the one the client's
+ * session was established with. */
 int wolfssl_local_ClientSniMatchesSession(const WOLFSSL* ssl)
 {
-    byte curHash[TICKET_BINDING_HASH_SZ];
-    int  match = 0;
-
-    if (wolfssl_local_ClientSniHash(ssl, curHash) == 0) {
-        match = (XMEMCMP(curHash, ssl->session->sniHash,
-                         TICKET_BINDING_HASH_SZ) == 0);
-    }
-
-    return match;
+    return XMEMCMP(ssl->clientSniHash, ssl->session->sniHash,
+                   TICKET_BINDING_HASH_SZ) == 0;
 }
 #endif
 
