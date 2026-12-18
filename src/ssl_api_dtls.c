@@ -203,11 +203,18 @@ int wolfSSL_dtls_set_peer(WOLFSSL* ssl, void* peer, unsigned int peerSz)
 #if defined(WOLFSSL_DTLS_CID) && !defined(WOLFSSL_NO_SOCK)
 /* Set the pending DTLS peer address on the object.
  *
- * Used with connection ID to stage a change of peer address.
+ * Used with connection ID to stage a change of peer address. The pending peer
+ * applies to the next record processed only: it becomes the peer if that
+ * record de-protects and is the newest in the replay window, and is discarded
+ * otherwise. The record's source address is not known here, so the caller
+ * must inject the datagram the address came from next, with no other data
+ * buffered, and clear the pending peer (NULL or 0) if it does not.
  *
  * @param [in] ssl     SSL/TLS object.
- * @param [in] peer    Peer socket address.
- * @param [in] peerSz  Length of peer address in bytes.
+ * @param [in] peer    Source address of the datagram to be injected next.
+ *                     NULL clears the pending peer.
+ * @param [in] peerSz  Length of peer address in bytes. 0 clears the pending
+ *                     peer.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  WOLFSSL_FAILURE when ssl is NULL or on error.
  * @return  WOLFSSL_NOT_IMPLEMENTED when DTLS is not compiled in.

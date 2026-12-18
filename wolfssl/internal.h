@@ -3224,7 +3224,10 @@ typedef struct WOLFSSL_DTLS_CTX {
 #ifdef WOLFSSL_DTLS_CID
     WOLFSSL_SOCKADDR pendingPeer; /* When using CID's, we don't want to update
                                    * the peer's address until we successfully
-                                   * de-protect the record. */
+                                   * de-protect the record. Applies to the next
+                                   * record processed, whatever its source
+                                   * address: the application must bind the
+                                   * two. */
 #endif
     int rfd;
     int wfd;
