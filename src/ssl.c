@@ -5242,60 +5242,18 @@ int SslFixedVersionMasked(const WOLFSSL* ssl)
     return !TlsMinorAllowed(ssl->options.mask, ssl->version.minor);
 }
 
-/* Settles the version of the SSL from its options before the first handshake.
- * Returns VERSION_ERROR when none is left. */
-int SslReconcileVersion(WOLFSSL* ssl)
+/* Returns -1 when no version is left. */
+static int SslFullHandshakeMinor(const WOLFSSL* ssl, byte maxMinor)
+{
+    if (ssl->options.downgrade)
+        return SslAllowedMinor(ssl, maxMinor);
+    return SslFixedVersionMasked(ssl) ? -1 : (int)ssl->version.minor;
+}
+
+static int SslApplyMinor(WOLFSSL* ssl, int minor)
 {
     int ret = 0;
-    byte maxMinor;
-    int minor = -1;
-    int resuming = 0;
 
-    if (SslHandshakeStarted(ssl))
-        return 0;
-    maxMinor = SslMaxMinor(ssl);
-    resuming = ssl->options.resuming && ssl->session != NULL &&
-        ssl->session->version.major != 0 &&
-        ssl->options.side != WOLFSSL_SERVER_END;
-    if (!ssl->options.downgrade) {
-        /* A session version the options rule out gives way to the SSL's own
-         * version. */
-        if (resuming && ssl->version.minor != maxMinor) {
-            if (SslAllowedMinor(ssl, ssl->version.minor) == ssl->version.minor)
-                minor = ssl->version.minor;
-            else if (SslAllowedMinor(ssl, maxMinor) == maxMinor)
-                minor = maxMinor;
-        }
-        else if (!SslFixedVersionMasked(ssl))
-            minor = ssl->version.minor;
-    }
-    else {
-        /* DTLS minors count down. */
-        if (resuming && (ssl->version.major == DTLS_MAJOR ?
-                ssl->session->version.minor >= maxMinor :
-                ssl->session->version.minor <= maxMinor) &&
-                SslAllowedMinor(ssl, ssl->session->version.minor) ==
-                ssl->session->version.minor) {
-            maxMinor = ssl->session->version.minor;
-        }
-        minor = SslAllowedMinor(ssl, maxMinor);
-    }
-    /* A TLS server alerts when it answers the ClientHello. */
-    if (minor < 0 && ssl->options.side == WOLFSSL_SERVER_END &&
-            ssl->version.major != DTLS_MAJOR) {
-        return 0;
-    }
-    if (minor < 0) {
-        WOLFSSL_MSG("No version left that the options allow");
-        WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
-        return VERSION_ERROR;
-    }
-    if (resuming && ssl->session->version.minor != minor) {
-        ssl->options.resuming = 0;
-    #ifdef HAVE_EXTENDED_MASTER
-        ssl->options.haveEMS = !ssl->options.disableEMS;
-    #endif
-    }
     if (minor != ssl->version.minor) {
         ssl->version.minor = (byte)minor;
         ret = ResetSuitesForVersion(ssl);
@@ -5306,11 +5264,146 @@ int SslReconcileVersion(WOLFSSL* ssl)
             ret = InitSSL_DtlsServer(ssl);
         }
     #endif
+        if (ret != 0)
+            return ret;
     }
-    /* A TLS 1.3 session set before the version was capped leaves it set. */
     if (!IsAtLeastTLSv1_3(ssl->version))
         ssl->options.tls1_3 = 0;
-    return ret;
+    return 0;
+}
+
+#ifndef NO_WOLFSSL_SERVER
+static int SslReconcileServer(WOLFSSL* ssl)
+{
+    int minor = SslFullHandshakeMinor(ssl, SslMaxMinor(ssl));
+
+    if (minor < 0) {
+        /* A TLS server alerts when it answers the ClientHello. */
+        if (ssl->version.major != DTLS_MAJOR)
+            return 0;
+        WOLFSSL_MSG("No version left that the options allow");
+        WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
+        return VERSION_ERROR;
+    }
+    return SslApplyMinor(ssl, minor);
+}
+#endif
+
+#ifndef NO_WOLFSSL_CLIENT
+static int SessionVersionAllowed(const WOLFSSL* ssl, byte maxMinor,
+    int fullMinor)
+{
+    byte minor = ssl->session->version.minor;
+
+    if (!ssl->options.downgrade)
+        return minor == fullMinor;
+    /* DTLS minors count down. */
+    return (ssl->version.major == DTLS_MAJOR ? minor >= maxMinor :
+            minor <= maxMinor) && SslAllowedMinor(ssl, minor) == minor;
+}
+
+static int SessionTls12TicketExpired(const WOLFSSL* ssl)
+{
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
+    !defined(NO_ASN_TIME) && !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12)
+    if (ssl->session->ticketLen > 0 &&
+            !IsAtLeastTLSv1_3(ssl->session->version) &&
+            SessionTicketExpired(ssl)) {
+        WOLFSSL_MSG("Stored session ticket expired; full handshake");
+        return 1;
+    }
+#endif
+    (void)ssl;
+    return 0;
+}
+
+/* RFC 5246 7.4.1.2 */
+static int SessionSuiteOffered(const WOLFSSL* ssl)
+{
+#if !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12)
+    if (!IsAtLeastTLSv1_3(ssl->session->version) &&
+            !ResumeSuiteOffered(ssl, WOLFSSL_SUITES(ssl))) {
+        WOLFSSL_MSG("Session cipher suite not offered; full handshake");
+        return 0;
+    }
+#endif
+    (void)ssl;
+    return 1;
+}
+
+static int SslDeclineSession(WOLFSSL* ssl)
+{
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_TLS)
+    /* A TLS 1.2 server sends a new ticket only when asked. */
+    if (ssl->session->ticketLen > 0 &&
+            !IsAtLeastTLSv1_3(ssl->session->version) &&
+            (!IsAtLeastTLSv1_3(ssl->version) || (ssl->options.downgrade &&
+             SslAllowedMinor(ssl, ssl->version.major == DTLS_MAJOR ?
+                 DTLSv1_2_MINOR : TLSv1_2_MINOR) >= 0))) {
+        int ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions, NULL,
+            ssl->heap);
+
+        if (ret != WOLFSSL_SUCCESS)
+            return ret;
+    }
+#endif
+    ssl->options.resuming = 0;
+#ifdef HAVE_EXTENDED_MASTER
+    ssl->options.haveEMS = !ssl->options.disableEMS;
+#endif
+    return 0;
+}
+
+static int SslReconcileClient(WOLFSSL* ssl)
+{
+    byte maxMinor = SslMaxMinor(ssl);
+    int fullMinor = SslFullHandshakeMinor(ssl, maxMinor);
+    int hasSession;
+    int ret;
+
+    if (fullMinor < 0) {
+        WOLFSSL_MSG("No version left that the options allow");
+        WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
+        return VERSION_ERROR;
+    }
+    hasSession = ssl->options.resuming && ssl->session != NULL &&
+        ssl->session->version.major != 0;
+
+    if (hasSession && !SessionTls12TicketExpired(ssl) &&
+            SessionVersionAllowed(ssl, maxMinor, fullMinor)) {
+        ret = SslApplyMinor(ssl, ssl->session->version.minor);
+        if (ret != 0)
+            return ret;
+        /* The suites are rebuilt for a version when it is applied. */
+        if (SessionSuiteOffered(ssl)) {
+            if (IsAtLeastTLSv1_3(ssl->version))
+                ssl->options.tls1_3 = 1;
+            return 0;
+        }
+    }
+
+    ret = SslApplyMinor(ssl, fullMinor);
+    if (ret != 0)
+        return ret;
+    return hasSession ? SslDeclineSession(ssl) : 0;
+}
+#endif
+
+/* Settles the version, and on a client whether it resumes, before the first
+ * handshake. A failure is fatal: the SSL can only be freed. */
+int SslReconcileVersion(WOLFSSL* ssl)
+{
+    if (SslHandshakeStarted(ssl))
+        return 0;
+#ifndef NO_WOLFSSL_SERVER
+    if (ssl->options.side == WOLFSSL_SERVER_END)
+        return SslReconcileServer(ssl);
+#endif
+#ifndef NO_WOLFSSL_CLIENT
+    return SslReconcileClient(ssl);
+#else
+    return 0;
+#endif
 }
 
 #ifdef OPENSSL_EXTRA
