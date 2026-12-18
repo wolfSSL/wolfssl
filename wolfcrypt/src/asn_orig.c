@@ -2667,10 +2667,11 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
         }
 
         if (nid != WC_NID_undef) {
-            if (X509NameAddDecodedEntry(dName, nid, enc, &input[srcIdx],
-                            strLen) != WOLFSSL_SUCCESS) {
+            int addRet = X509NameAddDecodedEntry(dName, nid, enc,
+                &input[srcIdx], strLen);
+            if (addRet != 0) {
                 wolfSSL_X509_NAME_free(dName);
-                return ASN_PARSE_E;
+                return addRet;
             }
         }
         #endif /* OPENSSL_EXTRA */

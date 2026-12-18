@@ -7089,7 +7089,8 @@ int test_X509_check_issued_akid(void)
         X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH);
     ExpectIntEQ(X509_check_issued(ca, leafIssuer),
         X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH);
-#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(WOLFSSL_SMALL_STACK)
+#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(USE_WOLFSSL_MEMORY) && \
+    defined(WOLFSSL_SMALL_STACK)
     /* Decoding the AKID allocates: running out of memory is no mismatch. */
     {
         wolfSSL_Free_cb prevF = NULL;
@@ -7122,9 +7123,9 @@ int test_X509_check_issued_akid(void)
 int test_X509_verify_cert_oom_akid(void)
 {
     EXPECT_DECLS;
-#if defined(TEST_X509_VERIFY_CERT_OOM) && !defined(NO_FILESYSTEM) && \
-    defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE) && \
-    defined(HAVE_ECC) && !defined(NO_SHA256)
+#if defined(TEST_X509_VERIFY_CERT_OOM) && defined(USE_WOLFSSL_MEMORY) && \
+    !defined(NO_FILESYSTEM) && defined(WOLFSSL_AKID_NAME) && \
+    defined(WOLFSSL_ASN_TEMPLATE) && defined(HAVE_ECC) && !defined(NO_SHA256)
     X509_STORE* store = NULL;
     X509_STORE_CTX* ctx = NULL;
     X509* root = NULL;

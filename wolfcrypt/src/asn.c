@@ -16259,6 +16259,7 @@ static int GetRDN(DecodedCert* cert, char* full, word32* idx, int* nid,
  * @return  0 on success.
  * @return  ASN_PARSE_E when the string is empty or the entry could not be
  *          added.
+ * @return  MEMORY_E when dynamic memory allocation fails.
  */
 #ifdef WOLFSSL_X509_NAME_AVAILABLE
 static int AddRDNToName(WOLFSSL_X509_NAME* dName, int nid, ASNGetData* val,
@@ -16309,10 +16310,7 @@ static int AddRDNToName(WOLFSSL_X509_NAME* dName, int nid, ASNGetData* val,
     }
     if ((nid != 0) && (dName != NULL)) {
         /* Add an entry to the X509_NAME. */
-        if (X509NameAddDecodedEntry(dName, nid, enc, str, (int)strLen) !=
-                WOLFSSL_SUCCESS) {
-            ret = ASN_PARSE_E;
-        }
+        ret = X509NameAddDecodedEntry(dName, nid, enc, str, (int)strLen);
     }
     else if (nid != 0) {
         /* Fail when the X509_NAME, built later by GetCertX509Name(), can't
