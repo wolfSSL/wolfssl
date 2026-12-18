@@ -16721,6 +16721,13 @@ int CheckForAltNames(DecodedCert* dCert, const char* domain, word32 domainLen,
             continue;
         }
 
+#ifndef WOLFSSL_IP_ALT_NAME
+        if (altName->type == ASN_IP_TYPE) {
+            WOLFSSL_MSG("\tAltName is iPAddress without ipString, skipping");
+            continue;
+        }
+#endif
+
         /* RFC 9525 Sec. 6.3: a DNS-ID reference identifier is matched only
          * against dNSName SAN entries, never uniformResourceIdentifier
          * (even when the URI value resembles a ostname). URI-ID matching
