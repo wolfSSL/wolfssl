@@ -2789,6 +2789,11 @@ static int _DhSetKey(DhKey* key, const byte* p, word32 pSz, const byte* g,
             }
         }
 
+        if (pSz == 0 || gSz == 0)
+            ret = BAD_FUNC_ARG;
+    }
+
+    if (ret == 0) {
         /* Free p and g from wc_InitDhKey() or an earlier load before
          * re-init; q is freed below only when a new q is set. */
         mp_clear(&key->p);
@@ -2895,6 +2900,11 @@ static int _DhSetKey(DhKey* key, const byte* p, word32 pSz, const byte* g,
             ret = ASN_DH_KEY_E;
         else
             keyG = &key->g;
+    }
+    /* generator must be in the range [2, p-1] */
+    if (ret == 0 && (mp_cmp_d(&key->g, 1) != MP_GT ||
+            mp_cmp(&key->g, &key->p) != MP_LT)) {
+        ret = BAD_FUNC_ARG;
     }
 
     if (ret == 0 && q != NULL) {
