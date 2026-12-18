@@ -4211,6 +4211,12 @@ static int DecodeSubtree(const byte* input, word32 sz, Base_entry** head,
                 }
             }
 
+            if (!NameConstraintBaseOk(bType, &input[nameIdx],
+                    (word32)strLength)) {
+                WOLFSSL_MSG("malformed name constraint base");
+                return ASN_NAME_INVALID_E;
+            }
+
             entry = (Base_entry*)XMALLOC(sizeof(Base_entry), heap,
                                                           DYNAMIC_TYPE_ALTNAME);
             if (entry == NULL) {
