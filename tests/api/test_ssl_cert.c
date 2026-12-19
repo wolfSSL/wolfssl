@@ -3536,6 +3536,31 @@ static void test_ssl_cert_ca_cache_cb(unsigned char* der, int sz, int type)
 }
 #endif
 
+/* Guarded to match their only caller, test_wolfSSL_cert_cb_ctx(). */
+#if !defined(NO_CERTS) && !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA)
+static void* test_cert_cb_ctx_cm_seen = NULL;
+static void* test_cert_cb_ctx_ssl_seen = NULL;
+
+/* CertManager verify callback that records the user context it receives. */
+static int test_cert_cb_ctx_cm_verify_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    test_cert_cb_ctx_cm_seen = store->userCtx;
+    return preverify;
+}
+
+/* TLS verify callback that records the user context it receives. */
+static int test_cert_cb_ctx_ssl_verify_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    test_cert_cb_ctx_ssl_seen = store->userCtx;
+    return preverify;
+}
+#endif
+
 /* Test storing the user contexts and callbacks used during verification.
  *
  * @return  TEST_SUCCESS on success.
@@ -3548,6 +3573,12 @@ int test_wolfSSL_cert_cb_ctx(void)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     int userCtx = 0;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+#endif
 
     /* NULL objects are ignored rather than faulting. */
     wolfSSL_CTX_SetCertCbCtx(NULL, &userCtx);
@@ -3573,6 +3604,28 @@ int test_wolfSSL_cert_cb_ctx(void)
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA)
+    /* With a CertManager callback too, the TLS verify callback still gets the
+     * context set on the WOLFSSL_CTX. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_CertManagerSetVerify(wolfSSL_CTX_GetCertManager(ctx_c),
+        test_cert_cb_ctx_cm_verify_cb);
+    wolfSSL_CTX_SetCertCbCtx(ctx_c, &userCtx);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER,
+        test_cert_cb_ctx_ssl_verify_cb);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectPtrEq(test_cert_cb_ctx_cm_seen, wolfSSL_CTX_GetCertManager(ctx_c));
+    ExpectPtrEq(test_cert_cb_ctx_ssl_seen, &userCtx);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
 #endif
     return EXPECT_RESULT();
 }
