@@ -16321,6 +16321,9 @@ static int MatchIPv6(const char* pattern, int patternLen,
     /* Make sure strings are null-terminated and safely copied */
     XMEMCPY(patBuf, pattern, patternLen);
     patBuf[patternLen] = '\0';
+    /* A name with an embedded NUL is not an address. */
+    if (XSTRLEN(patBuf) != (size_t)patternLen)
+        return 0;
     XMEMCPY(strBuf, str, strLen);
     strBuf[strLen] = '\0';
 
