@@ -4689,6 +4689,9 @@ int test_wc_MlkemDecisionCoverage(void)
     idx = 0;
     ExpectIntEQ(wc_MlKemKey_PrivateKeyDecode(adopt, der, derSz, &idx),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
+    len = sizeof(out);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(adopt, out, &len),
+        WC_NO_ERR_TRACE(MISSING_KEY));
     wc_MlKemKey_Free(adopt);
 
     /* "Both" shape with a short seed and the short key: the seed block
@@ -5972,6 +5975,11 @@ int test_wc_mlkem_make_key_id_dev(void)
     MlKemKey* key;
     WC_RNG rng;
     static const byte id[] = { 0x01, 0x02, 0x03, 0x04 };
+#if defined(WC_MLKEM_HAVE_NATIVE) && !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && \
+    defined(WC_MLKEM_HAVE_EXPORT_SEED)
+    byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    word32 seedLen;
+#endif
 
     key = (MlKemKey*)XMALLOC(sizeof(MlKemKey), NULL, DYNAMIC_TYPE_TMP_BUFFER);
     ExpectNotNull(key);
@@ -6002,6 +6010,21 @@ int test_wc_mlkem_make_key_id_dev(void)
     ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_768, NULL, devId), 0);
     ExpectIntEQ(wc_MlKemKey_MakeKey(key, &rng), 0);
     wc_MlKemKey_Free(key);
+
+#ifdef WC_MLKEM_HAVE_EXPORT_SEED
+    /* A refused keygen leaves the old key its seed. */
+    ExpectIntEQ(wc_MlKemKey_Init_Id(key, WC_ML_KEM_768, id, (int)sizeof(id),
+        NULL, devId + 100), 0);
+    ExpectIntEQ(wc_MlKemKey_MakeKey(key, &rng), 0);
+    if (key != NULL) {
+        key->devId = devId;
+    }
+    ExpectIntEQ(wc_MlKemKey_MakeKey(key, &rng),
+        WC_NO_ERR_TRACE(NO_VALID_DEVID));
+    seedLen = sizeof(seed);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(key, seed, &seedLen), 0);
+    wc_MlKemKey_Free(key);
+#endif
 #endif
 
     wc_CryptoCb_UnRegisterDevice(devId);
@@ -6085,6 +6108,247 @@ int test_wc_mlkem_operation_cleanup(void)
     }
     PRIVATE_KEY_LOCK();
     XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    defined(WC_MLKEM_HAVE_EXPORT_SEED) && defined(WC_MLKEM_HAVE_NATIVE) && \
+    !defined(WOLFSSL_MLKEM_NO_ASN1) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    defined(WC_ENABLE_ASYM_KEY_EXPORT) && \
+    defined(WC_ENABLE_ASYM_KEY_IMPORT) && defined(WOLF_CRYPTO_CB)
+static byte mlkem_dev_pub[WC_ML_KEM_MAX_PUBLIC_KEY_SIZE];
+static word32 mlkem_dev_pubLen;
+static byte mlkem_dev_seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
+
+/* Takes key generation as a device: *ctx 0 sets no seed, 1 sets one, 2 sets
+ * one and then fails, 3 sets mlkem_dev_pub and its seed. */
+static int mlkem_seed_dev_keygen_cb(int devIdArg, wc_CryptoInfo* info,
+    void* ctx)
+{
+    int mode = *(int*)ctx;
+    MlKemKey* key;
+    int ret;
+
+    (void)devIdArg;
+    if ((info->algo_type != WC_ALGO_TYPE_PK) ||
+            (info->pk.type != WC_PK_TYPE_PQC_KEM_KEYGEN)) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    key = (MlKemKey*)info->pk.pqc_kem_kg.key;
+    if (mode == 3) {
+        ret = wc_MlKemKey_DecodePublicKey(key, mlkem_dev_pub,
+            mlkem_dev_pubLen);
+        if (ret != 0) {
+            return ret;
+        }
+        XMEMCPY(key->d, mlkem_dev_seed, WC_ML_KEM_SYM_SZ);
+        XMEMCPY(key->z, mlkem_dev_seed + WC_ML_KEM_SYM_SZ, WC_ML_KEM_SYM_SZ);
+    }
+    else if (mode != 0) {
+        XMEMSET(key->d, 0xa5, sizeof(key->d));
+    }
+    if (mode != 0) {
+        key->flags |= MLKEM_FLAG_SEED_SET;
+    }
+    return (mode == 2) ? WC_NO_ERR_TRACE(BAD_STATE_E) : 0;
+}
+#endif
+
+/* A generated key exports its seed, in raw and DER forms, until replaced. */
+int test_wc_mlkem_seed_export(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    defined(WC_MLKEM_HAVE_EXPORT_SEED) && defined(WC_MLKEM_HAVE_NATIVE) && \
+    !defined(WOLFSSL_MLKEM_NO_ASN1) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    defined(WC_ENABLE_ASYM_KEY_EXPORT) && defined(WC_ENABLE_ASYM_KEY_IMPORT)
+    MlKemKey* kA = NULL;
+    MlKemKey* kB = NULL;
+    WC_RNG rng;
+    byte rand[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
+    byte pub[WC_ML_KEM_MAX_PUBLIC_KEY_SIZE];
+    byte* priv = NULL;
+    byte* der = NULL;
+    byte* der2 = NULL;
+    const word32 derMax = MLKEM_MAX_PRV_BOTH_KEY_DER_SIZE;
+    word32 seedLen = 0;
+    word32 privLen = 0;
+    word32 pubLen = 0;
+    word32 idx;
+    int derSz = 0;
+    int form;
+#ifndef WOLFSSL_NO_ML_KEM_768
+    const int mlkemType = WC_ML_KEM_768;
+#elif !defined(WOLFSSL_NO_ML_KEM_512)
+    const int mlkemType = WC_ML_KEM_512;
+#else
+    const int mlkemType = WC_ML_KEM_1024;
+#endif
+#ifdef WOLF_CRYPTO_CB
+    int devMode = 0;
+#endif
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    for (idx = 0; idx < sizeof(rand); idx++) {
+        rand[idx] = (byte)idx;
+    }
+    ExpectNotNull(kA = (MlKemKey*)XMALLOC(sizeof(*kA), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(kB = (MlKemKey*)XMALLOC(sizeof(*kB), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(priv = (byte*)XMALLOC(WC_ML_KEM_MAX_PRIVATE_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(der = (byte*)XMALLOC(derMax, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(der2 = (byte*)XMALLOC(derMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (kA != NULL) {
+        XMEMSET(kA, 0, sizeof(*kA));
+    }
+    if (kB != NULL) {
+        XMEMSET(kB, 0, sizeof(*kB));
+    }
+
+    PRIVATE_KEY_UNLOCK();
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_MlKemKey_Init(kA, mlkemType, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlKemKey_Init(kB, mlkemType, NULL, INVALID_DEVID), 0);
+
+    seedLen = sizeof(seed);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kA, seed, &seedLen),
+        WC_NO_ERR_TRACE(MISSING_KEY));
+
+    /* The seed is the d||z the key was made from. */
+    ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(kA, rand, sizeof(rand)),
+        SEED_OK);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(NULL, seed, &seedLen),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kA, NULL, &seedLen),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kA, seed, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    seedLen = sizeof(seed) - 1;
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kA, seed, &seedLen),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(seedLen, sizeof(seed));
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kA, seed, &seedLen), 0);
+    ExpectIntEQ(seedLen, sizeof(seed));
+    ExpectBufEQ(seed, rand, sizeof(rand));
+
+    ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(NULL, der, derMax,
+        WC_ML_KEM_PRIVKEY_SEED), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(kA, der, derMax, 3),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* The expanded form is what wc_MlKemKey_PrivateKeyToDer() writes. */
+    ExpectIntGT(derSz = wc_MlKemKey_PrivateKeyToDer(kA, der, derMax), 0);
+    ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(kA, der2, derMax,
+        WC_ML_KEM_PRIVKEY_EXPANDED), derSz);
+    ExpectBufEQ(der, der2, (word32)derSz);
+
+    /* The seed and both forms decode back to the same seed. */
+    for (form = WC_ML_KEM_PRIVKEY_SEED; form <= WC_ML_KEM_PRIVKEY_BOTH;
+            form++) {
+        ExpectIntGT(derSz = wc_MlKemKey_PrivateKeyToDer_ex(kA, NULL, 0, form),
+            0);
+        ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(kA, der, derMax, form),
+            derSz);
+        wc_MlKemKey_Free(kB);
+        ExpectIntEQ(wc_MlKemKey_Init(kB, WC_ML_KEM_TYPE_UNSET, NULL,
+            INVALID_DEVID), 0);
+        idx = 0;
+        ExpectIntEQ(wc_MlKemKey_PrivateKeyDecode(kB, der, (word32)derSz,
+            &idx), 0);
+        seedLen = sizeof(seed);
+        ExpectIntEQ(wc_MlKemKey_ExportSeed(kB, seed, &seedLen), 0);
+        ExpectBufEQ(seed, rand, sizeof(rand));
+    }
+    ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(kA, der, (word32)derSz - 1,
+        WC_ML_KEM_PRIVKEY_BOTH), WC_NO_ERR_TRACE(BUFFER_E));
+
+    /* An expanded key decode drops the seed. */
+    ExpectIntEQ(wc_MlKemKey_PrivateKeySize(kA, &privLen), 0);
+    ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(kA, priv, privLen), 0);
+    ExpectIntEQ(wc_MlKemKey_DecodePrivateKey(kB, priv, privLen), 0);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kB, seed, &seedLen),
+        WC_NO_ERR_TRACE(MISSING_KEY));
+    ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(kB, der, derMax,
+        WC_ML_KEM_PRIVKEY_BOTH), WC_NO_ERR_TRACE(MISSING_KEY));
+
+    /* A public key of another key pair wipes the private key and seed. */
+    ExpectIntEQ(wc_MlKemKey_MakeKey(kB, &rng), 0);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kB, seed, &seedLen), 0);
+    ExpectIntEQ(wc_MlKemKey_PublicKeySize(kB, &pubLen), 0);
+    ExpectIntEQ(wc_MlKemKey_EncodePublicKey(kB, pub, pubLen), 0);
+    ExpectIntEQ(wc_MlKemKey_DecodePublicKey(kA, pub, pubLen), 0);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kA, seed, &seedLen),
+        WC_NO_ERR_TRACE(MISSING_KEY));
+
+#ifdef WOLF_CRYPTO_CB
+    /* A device keygen keeps only a seed the device sets, and none on error. */
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(2407, mlkem_seed_dev_keygen_cb,
+        &devMode), 0);
+    for (devMode = 0; devMode <= 2; devMode++) {
+        ExpectIntEQ(wc_MlKemKey_MakeKey(kB, &rng), 0);
+        seedLen = sizeof(seed);
+        ExpectIntEQ(wc_MlKemKey_ExportSeed(kB, seed, &seedLen), 0);
+        if (kB != NULL) {
+            kB->devId = 2407;
+        }
+        ExpectIntEQ(wc_MlKemKey_MakeKey(kB, &rng),
+            (devMode == 2) ? WC_NO_ERR_TRACE(BAD_STATE_E) : 0);
+        seedLen = sizeof(seed);
+        ExpectIntEQ(wc_MlKemKey_ExportSeed(kB, seed, &seedLen),
+            (devMode == 1) ? 0 : WC_NO_ERR_TRACE(MISSING_KEY));
+        if (kB != NULL) {
+            kB->devId = INVALID_DEVID;
+        }
+    }
+    /* A device key with a seed and no expanded key encodes the seed form, and
+     * keeps the seed only for a decoded public key that matches its own, not
+     * one a re-init left. */
+    ExpectIntEQ(wc_MlKemKey_MakeKey(kA, &rng), 0);
+    seedLen = sizeof(mlkem_dev_seed);
+    ExpectIntEQ(wc_MlKemKey_ExportSeed(kA, mlkem_dev_seed, &seedLen), 0);
+    ExpectIntEQ(wc_MlKemKey_PublicKeySize(kA, &mlkem_dev_pubLen), 0);
+    ExpectIntEQ(wc_MlKemKey_EncodePublicKey(kA, mlkem_dev_pub,
+        mlkem_dev_pubLen), 0);
+    ExpectIntEQ(wc_MlKemKey_MakeKey(kA, &rng), 0);
+    ExpectIntEQ(wc_MlKemKey_EncodePublicKey(kA, pub, mlkem_dev_pubLen), 0);
+    for (devMode = 3; devMode >= 1; devMode -= 2) {
+        wc_MlKemKey_Free(kB);
+        ExpectIntEQ(wc_MlKemKey_Init(kB, mlkemType, NULL, 2407), 0);
+        ExpectIntEQ(wc_MlKemKey_MakeKey(kB, &rng), 0);
+        ExpectIntGT(wc_MlKemKey_PrivateKeyToDer_ex(kB, der, derMax,
+            WC_ML_KEM_PRIVKEY_SEED), 0);
+        ExpectIntEQ(wc_MlKemKey_PrivateKeyToDer_ex(kB, NULL, 0,
+            WC_ML_KEM_PRIVKEY_BOTH), WC_NO_ERR_TRACE(BAD_STATE_E));
+        if (devMode == 3) {
+            ExpectIntEQ(wc_MlKemKey_DecodePublicKey(kB, mlkem_dev_pub,
+                mlkem_dev_pubLen), 0);
+            seedLen = sizeof(seed);
+            ExpectIntEQ(wc_MlKemKey_ExportSeed(kB, seed, &seedLen), 0);
+            ExpectBufEQ(seed, mlkem_dev_seed, sizeof(seed));
+        }
+        ExpectIntEQ(wc_MlKemKey_DecodePublicKey(kB, pub, mlkem_dev_pubLen),
+            0);
+        seedLen = sizeof(seed);
+        ExpectIntEQ(wc_MlKemKey_ExportSeed(kB, seed, &seedLen),
+            WC_NO_ERR_TRACE(MISSING_KEY));
+    }
+    wc_CryptoCb_UnRegisterDevice(2407);
+#endif
+    PRIVATE_KEY_LOCK();
+
+    wc_MlKemKey_Free(kA);
+    wc_MlKemKey_Free(kB);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    XFREE(der2, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(priv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(kB, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(kA, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }

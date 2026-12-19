@@ -227,6 +227,35 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
 /*!
     \ingroup ML_KEM
 
+    \brief Exports the 64-byte seed d||z the ML-KEM private key was generated
+    from. A key has a seed after wc_MlKemKey_MakeKey(),
+    wc_MlKemKey_MakeKeyWithRandom() or decoding a DER key in the seed or
+    both form. Decoding an expanded private key or a mismatched public key,
+    or storing it with wc_Pkcs11StoreKey() and clear set leaves it without
+    one, as does generating it on a crypto callback device that does not
+    set the seed.
+    Available when WC_MLKEM_HAVE_EXPORT_SEED is defined: that is, when
+    WOLFSSL_MLKEM_NO_MAKE_KEY is not defined.
+
+    \return 0 on success.
+    \return BAD_FUNC_ARG if any pointer is NULL.
+    \return MISSING_KEY if the key holds no seed.
+    \return BUFFER_E if *seedLen is less than WC_ML_KEM_MAKEKEY_RAND_SZ.
+
+    \param [in] key Pointer to an MlKemKey with a private key or its seed.
+    \param [out] seed Buffer that receives the seed.
+    \param [in,out] seedLen In: size of seed. Out:
+    WC_ML_KEM_MAKEKEY_RAND_SZ.
+
+    \sa wc_MlKemKey_MakeKeyWithRandom
+    \sa wc_MlKemKey_PrivateKeyToDer_ex
+*/
+int wc_MlKemKey_ExportSeed(MlKemKey* key, unsigned char* seed,
+    word32* seedLen);
+
+/*!
+    \ingroup ML_KEM
+
     \brief Returns the ciphertext size in bytes for the variant
     selected on this key.
 
@@ -382,8 +411,9 @@ int wc_MlKemKey_DecodePrivateKey(MlKemKey* key, const unsigned char* in,
 
     \brief Decodes a raw ML-KEM public key into key. The variant must
     already be selected on the key and len must match the public key
-    size for that variant. A private key held by key that does not match
-    the new public key is zeroized and dropped.
+    size for that variant. A private key or seed held by key that does not
+    match the new public key, or a seed with no public key to compare, is
+    zeroized and dropped.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if any required pointer is NULL or len does
@@ -521,6 +551,40 @@ int wc_MlKemKey_PublicKeyToDer(MlKemKey* key, byte* output, word32 len,
     \sa wc_MlKemKey_PublicKeyToDer
 */
 int wc_MlKemKey_PrivateKeyToDer(MlKemKey* key, byte* output, word32 len);
+
+/*!
+    \ingroup ML_KEM
+
+    \brief Encodes the ML-KEM private key as a DER PKCS#8 OneAsymmetricKey,
+    with the privateKey in one of the RFC 9935 forms:
+    WC_ML_KEM_PRIVKEY_EXPANDED (as wc_MlKemKey_PrivateKeyToDer()),
+    WC_ML_KEM_PRIVKEY_SEED or WC_ML_KEM_PRIVKEY_BOTH. The seed forms need a
+    key that holds its seed, see wc_MlKemKey_ExportSeed(). Pass NULL for
+    output to obtain the required length.
+
+    \return Length of the encoding in bytes on success.
+    \return BAD_FUNC_ARG if key is NULL, its type has no standardised OID or
+    form is not valid.
+    \return MISSING_KEY if a seed form is requested and the key holds no
+    seed.
+    \return BAD_STATE_E if the key has no private key for the both form, or
+    for the expanded form when output is non-NULL.
+    \return BUFFER_E if output is non-NULL and len is too small.
+    \return NOT_COMPILED_IN if a seed form is requested in a build with
+    WOLFSSL_MLKEM_NO_MAKE_KEY or without WOLFSSL_ASN_TEMPLATE.
+    \return MEMORY_E if dynamic memory allocation fails.
+
+    \param [in] key Pointer to an MlKemKey with a private key or its seed.
+    \param [out] output Buffer that receives the DER, or NULL for a length.
+    \param [in] len Length of output in bytes.
+    \param [in] form Form of the privateKey to encode.
+
+    \sa wc_MlKemKey_PrivateKeyToDer
+    \sa wc_MlKemKey_PrivateKeyDecode
+    \sa wc_MlKemKey_ExportSeed
+*/
+int wc_MlKemKey_PrivateKeyToDer_ex(MlKemKey* key, byte* output, word32 len,
+    int form);
 
 /*!
     \ingroup ML_KEM
