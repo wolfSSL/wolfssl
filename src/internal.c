@@ -28340,9 +28340,17 @@ static int removeMsgInnerPadding(WOLFSSL* ssl)
 
     /* check that the end of the logical length doesn't extend
      * past the real buffer */
-    if (i > ssl->buffers.inputBuffer.length || i == 0) {
+    if (i > ssl->buffers.inputBuffer.length) {
         WOLFSSL_ERROR(BUFFER_ERROR);
         return BUFFER_ERROR;
+    }
+
+    /* Only scan the decrypted plaintext, which starts at idx. When it is empty
+     * there is no content type to find (RFC 8446 Section 5.4). */
+    if (i <= ssl->buffers.inputBuffer.idx) {
+        SendAlert(ssl, alert_fatal, unexpected_message);
+        WOLFSSL_ERROR(PARSE_ERROR);
+        return PARSE_ERROR;
     }
 
     /* Remove padding from end of plain text. */

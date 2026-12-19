@@ -14078,6 +14078,137 @@ int test_tls13_zero_inner_content_type(void)
     return EXPECT_RESULT();
 }
 
+/* Records protecting an empty TLSInnerPlaintext can't be built with the library,
+ * so encrypt one with the write keys of the sender. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+#define TEST_TLS13_EMPTY_INNER
+#define TEST_TLS13_EMPTY_INNER_SZ (RECORD_HEADER_SZ + WC_AES_BLOCK_SIZE)
+
+static int test_tls13_build_empty_inner(WOLFSSL* ssl, byte* record)
+{
+    EXPECT_DECLS;
+    Aes aes;
+    byte nonce[AESGCM_NONCE_SZ];
+    byte seq[8];
+    int aesInit = 0;
+
+    XMEMSET(&aes, 0, sizeof(aes));
+    XMEMSET(nonce, 0, sizeof(nonce));
+
+    record[0] = application_data;
+    record[1] = SSLv3_MAJOR;
+    record[2] = TLSv1_2_MINOR;
+    c16toa(WC_AES_BLOCK_SIZE, record + 3);
+
+    ExpectNotNull(ssl);
+    if (EXPECT_SUCCESS()) {
+        c32toa(ssl->keys.sequence_number_hi, seq);
+        c32toa(ssl->keys.sequence_number_lo, seq + 4);
+        XMEMCPY(nonce, ssl->keys.aead_enc_imp_IV, sizeof(nonce));
+        xorbuf(nonce + sizeof(nonce) - sizeof(seq), seq, sizeof(seq));
+    }
+
+    ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
+    if (EXPECT_SUCCESS())
+        aesInit = 1;
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, ssl->keys.client_write_key,
+        AES_128_KEY_SIZE), 0);
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, NULL, NULL, 0, nonce, sizeof(nonce),
+        record + RECORD_HEADER_SZ, WC_AES_BLOCK_SIZE, record,
+        RECORD_HEADER_SZ), 0);
+    if (aesInit)
+        wc_AesFree(&aes);
+
+    return EXPECT_RESULT();
+}
+
+/* inject selects where the record starts in the input buffer when it is
+ * decrypted: the header is still in front of it only when injected whole. */
+static int test_tls13_empty_inner_plaintext_one(int inject)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    byte record[64];
+    byte dummy = 0;
+    const char msg[] = "after empty";
+    char readBuf[32];
+    int recordSz = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    XMEMSET(record, 0, sizeof(record));
+    XMEMSET(readBuf, 0, sizeof(readBuf));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_no_ticket_TLSv13(ssl_s), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Zero-length content with a content type is valid and must be skipped. */
+    if (EXPECT_SUCCESS()) {
+        recordSz = BuildTls13Message(ssl_c, record, (int)sizeof(record), &dummy,
+            0, application_data, 0, 0, 0);
+    }
+    ExpectIntEQ(recordSz, TEST_TLS13_EMPTY_INNER_SZ + 1);
+    if (inject) {
+        ExpectIntEQ(wolfSSL_inject(ssl_s, record, recordSz), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (char*)record,
+            recordSz), 0);
+    }
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)),
+        (int)sizeof(msg));
+    ExpectStrEQ(readBuf, msg);
+
+    /* Without the content type there is nothing to find. */
+    ExpectIntEQ(test_tls13_build_empty_inner(ssl_c, record), TEST_SUCCESS);
+    if (inject) {
+        ExpectIntEQ(wolfSSL_inject(ssl_s, record, TEST_TLS13_EMPTY_INNER_SZ),
+            WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (char*)record,
+            TEST_TLS13_EMPTY_INNER_SZ), 0);
+    }
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(PARSE_ERROR));
+    /* The type is still the one from the record header. */
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_s->curRL.type, application_data);
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, unexpected_message);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Test that a TLS 1.3 record that decrypts to nothing, not even a content type,
+ * is rejected in removeMsgInnerPadding() with PARSE_ERROR and an
+ * unexpected_message alert. */
+int test_tls13_empty_inner_plaintext(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_EMPTY_INNER
+    ExpectIntEQ(test_tls13_empty_inner_plaintext_one(0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_empty_inner_plaintext_one(1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 8446 Section 4.6.2: A client that receives a post-handshake
  * CertificateRequest message without having sent the "post_handshake_auth"
  * extension MUST send an "unexpected_message" fatal alert.
