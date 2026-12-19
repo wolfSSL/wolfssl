@@ -646,6 +646,8 @@ AS_CASE([$ENABLED_FIPS],
         ENABLED_FIPS="yes"
         DEF_SP_MATH_ALL="yes"
         DEF_FAST_MATH="no"
+        AM_CFLAGS="$AM_CFLAGS -DRSA_MIN_SIZE=2048"
+        with_eccminsz=224
     ],
     [v5-RC12],[
         FIPS_VERSION="v5-RC12"
