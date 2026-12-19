@@ -7276,6 +7276,9 @@ static int DoPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 inputSz,
 
             /* SERVER: using secret in session ticket for peer auth. */
             ssl->options.peerAuthGood = 1;
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+            ssl->peerVerifyRet = (unsigned long)ssl->session->peerVerifyRet;
+        #endif
 
         #ifdef WOLFSSL_EARLY_DATA
             ssl->options.maxEarlyDataSz = ssl->session->maxEarlyDataSz;
@@ -9564,6 +9567,7 @@ static int SendTls13CertificateRequest(WOLFSSL* ssl, byte* reqCtx,
 
     if (ssl->options.side != WOLFSSL_SERVER_END)
         return SIDE_ERROR;
+    ssl->options.certReqSent = 1;
 
     /* The extension writes WOLFSSL_SUITES(ssl), honoring set1_sigalgs_list. */
     ret = TLSX_Push(&ssl->extensions, TLSX_SIGNATURE_ALGORITHMS, ssl,
@@ -15873,6 +15877,13 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
                 return SANITY_MSG_E;
             }
         #endif
+            /* RFC 8446 4.4.2: only sent in response to a CertificateRequest. */
+            if (ssl->options.side == WOLFSSL_SERVER_END &&
+                    !ssl->options.certReqSent) {
+                WOLFSSL_MSG("Certificate received but not requested - Server");
+                WOLFSSL_ERROR_VERBOSE(SANITY_MSG_E);
+                return SANITY_MSG_E;
+            }
     #endif
             /* Check previously seen. */
             if (ssl->msgsReceived.got_certificate) {

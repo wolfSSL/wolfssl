@@ -2479,6 +2479,7 @@ WOLFSSL_LOCAL int CheckCookieState(WOLFSSL* ssl);
       !(ssl)->options.verifyNone) || \
      ((ssl)->options.resuming && (ssl)->session->peerAuthOk))
 WOLFSSL_LOCAL int ClientAuthRequired(const WOLFSSL* ssl, int usingPsk);
+WOLFSSL_LOCAL void wolfssl_local_ResetCacheMessages(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  DoClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                              word32 helloSz);
 #ifdef WOLFSSL_TLS13
@@ -4202,6 +4203,11 @@ typedef struct InternalTicket {
     byte            haveEMS:1;             /* have extended master secret */
     byte            peerAuthOk:1;          /* client cert was verified */
     byte            isPSK:1;               /* a PSK authenticated the client */
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    byte            hasVerifyRet:1;        /* clear in tickets made before
+                                            * peerVerifyRet was added */
+    byte            peerVerifyRet;         /* client cert verify error */
+#endif
 #ifdef WOLFSSL_TLS13
     byte            ageAdd[AGEADD_LEN];    /* Obfuscation of age */
     byte            namedGroup[NAMEDGROUP_LEN]; /* Named group used */
@@ -6055,6 +6061,7 @@ struct Options {
     word16            verifyNone:1;
     word16            failNoCert:1;
     word16            failNoCertxPSK:1;   /* fail for no cert except with PSK */
+    word16            certReqSent:1;      /* server sent a CertificateRequest */
     word16            failNoPSK:1;        /* fail if no PSK is negotiated */
     word16            downgrade:1;        /* allow downgrade of versions */
     word16            versionSet:1;       /* max version set by SetVersion */
@@ -8450,7 +8457,7 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
     WOLFSSL_LOCAL int DtlsUseSCRKeys(WOLFSSL* ssl);
     WOLFSSL_LOCAL int DtlsCheckOrder(WOLFSSL* ssl, int order);
 #endif
-    WOLFSSL_LOCAL int IsSCR(WOLFSSL* ssl);
+    WOLFSSL_LOCAL int IsSCR(const WOLFSSL* ssl);
 #ifdef HAVE_SECURE_RENEGOTIATION
     WOLFSSL_LOCAL void ScrPeerCertToSession(const WOLFSSL* ssl, byte* state,
                                             byte* hash);
