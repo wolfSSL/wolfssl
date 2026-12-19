@@ -1449,13 +1449,15 @@ static wc_test_ret_t keyid_test(void);
     #define WC_FIPS_TAINTED_BUT_OK  0
 #endif
 
-/* Success on an asymmetric/PQ key-object service that consults the key's
- * taint mark: the v7.1+ taint layer attests itself (WC_HAVE_FIPS_TAINT),
- * and the v7.0 service layer delivers the same indicator for these key
- * objects by its own accounting.  The pairings diverge for symmetric (Hmac)
- * objects, which only v7.1+ marks (WC_FIPS_TAINTED_BUT_OK above), and for
- * private-key export of a marked key, which v7.0 refuses rather than
- * indicates (WC_FIPS_TAINTED_EXPORT_REFUSED below). */
+/* Success on a key-object service, symmetric included, that consults the
+ * key's taint mark: the v7.1+ taint layer attests itself
+ * (WC_HAVE_FIPS_TAINT), and the v7.0 service layer delivers the same
+ * indicator by its own accounting -- any service that returns the
+ * indicator marks the key it used (fips.c UsedKeyResult()), symmetric
+ * SSPs included, so the admitted short HMAC key indicates on every later
+ * service in both pairings.  The pairings still diverge for private-key
+ * export of a marked key, which v7.0 refuses rather than indicates
+ * (WC_FIPS_TAINTED_EXPORT_REFUSED below). */
 #if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
     (defined(WC_HAVE_FIPS_TAINT) || \
      (defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)))
@@ -12876,10 +12878,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 
         ret = wc_HmacUpdate(&hmac, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(&hmac, hash);
-        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
@@ -12899,10 +12901,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(hmac_copy, hash);
-        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
