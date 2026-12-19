@@ -820,12 +820,15 @@ void BlockSha3(word64* s)
  * point.  With too few registers to hold them, the compiler would otherwise
  * spill copies of the lanes to the stack where they cannot be cleared.  The
  * working data stays in s and n, which the caller owns and clears. */
-#if defined(__GNUC__) && defined(WOLFSSL_NO_ASM)
-    /* WC_BARRIER() includes a CPU fence when WOLFSSL_NO_ASM is defined.
-     * A compiler-only barrier is enough here and has no run-time cost. */
-    #define SHA3_MEM_BARRIER()  __asm__ __volatile__ ("" ::: "memory")
+#if defined(__GNUC__) && !defined(WOLFSSL_NO_ASM)
+    /* Same as WC_BARRIER(): a compiler-only fence with no run-time cost. */
+    #define SHA3_MEM_BARRIER(p)  WC_BARRIER()
 #else
-    #define SHA3_MEM_BARRIER()  WC_BARRIER()
+    /* No GNU inline asm here (other compilers, or WOLFSSL_NO_ASM):
+     * WC_BARRIER()'s portable fallback is too weak to end lane liveness, so
+     * the just-written state goes through WC_BARRIER_DATA()'s out-of-line
+     * sink, which also pins its stores. */
+    #define SHA3_MEM_BARRIER(p)  WC_BARRIER_DATA(p)
 #endif
 
 /* Theta, first half: the column parities. */
@@ -875,18 +878,18 @@ static void Sha3Block(word64* s, word64* n)
     for (i = 0; i < 24; i += 2)
     {
         SHA3_COL_PARITY(s, b);
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(s);
         SHA3_COL_APPLY(s, b, t0);
         ROW_MIX(n, s, b, t0, t1);
         n[0] ^= hash_keccak_r[i];
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(n);
 
         SHA3_COL_PARITY(n, b);
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(n);
         SHA3_COL_APPLY(n, b, t0);
         ROW_MIX(s, n, b, t0, t1);
         s[0] ^= hash_keccak_r[i+1];
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(s);
     }
 }
 #else
@@ -895,13 +898,13 @@ static void Sha3Block(word64* s, word64* n)
 #define SHA3_ROW(s2, s1, b, o, k0, k1, k2, k3, k4)                     \
 do {                                                                   \
     (b)[0] = k0; (b)[1] = k1; (b)[2] = k2; (b)[3] = k3; (b)[4] = k4;   \
-    SHA3_MEM_BARRIER();                                                \
+    SHA3_MEM_BARRIER(b);                                               \
     (s2)[(o)+0] = (b)[0] ^ (~(b)[1] & (b)[2]);                         \
     (s2)[(o)+1] = (b)[1] ^ (~(b)[2] & (b)[3]);                         \
     (s2)[(o)+2] = (b)[2] ^ (~(b)[3] & (b)[4]);                         \
     (s2)[(o)+3] = (b)[3] ^ (~(b)[4] & (b)[0]);                         \
     (s2)[(o)+4] = (b)[4] ^ (~(b)[0] & (b)[1]);                         \
-    SHA3_MEM_BARRIER();                                                \
+    SHA3_MEM_BARRIER(s2);                                              \
 } while (0)
 
 #define SHA3_ROW_MIX_MEM(s2, s1, b)                                            \
@@ -930,20 +933,20 @@ static WC_NO_INLINE void Sha3BlockW(word64* s, word64* n, word64* w)
     for (i = 0; i < 24; i += 2)
     {
         SHA3_COL_PARITY(s, w);
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(w);
         SHA3_COL_APPLY(s, w, w[5]);
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(s);
         SHA3_ROW_MIX_MEM(n, s, w);
         n[0] ^= hash_keccak_r[i];
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(n);
 
         SHA3_COL_PARITY(n, w);
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(w);
         SHA3_COL_APPLY(n, w, w[5]);
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(n);
         SHA3_ROW_MIX_MEM(s, n, w);
         s[0] ^= hash_keccak_r[i+1];
-        SHA3_MEM_BARRIER();
+        SHA3_MEM_BARRIER(s);
     }
 }
 
