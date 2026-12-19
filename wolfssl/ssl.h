@@ -750,6 +750,7 @@ struct WOLFSSL_X509_STORE_CTX {
     struct Signer* extraCa;      /* chain CAs the connection's verify callback
                                   * accepted, set by the handshake. Not owned
                                   * by this ctx. */
+    int   peerCertErr;           /* cert error set by the handshake only */
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
 };
 
