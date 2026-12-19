@@ -313,6 +313,7 @@ OPTIMIZE_HUGE_CFLAGS="-funroll-loops -DTFM_SMALL_SET -DTFM_HUGE_SET"
 DEBUG_CFLAGS="-g -DDEBUG -DDEBUG_WOLFSSL"
 LIB_ADD=
 LIB_STATIC_ADD=
+LIB_LDFLAGS=
 PC_LIBS_PRIVATE=""
 
 OPTIMIZE_CFLAGS="$OPTIMIZE_CFLAGS $EXTRA_OPTS_CFLAGS"
@@ -14916,6 +14917,17 @@ case $host_os in
                 PC_LIBS_PRIVATE="$PC_LIBS_PRIVATE -framework CoreFoundation -framework Security"
             fi
         fi ;;
+    solaris*)
+        # Programs here are not position independent, so a program calling
+        # a library function gives it a stub address inside the program.
+        # The FIPS v6 and later in core check then finds its own self test
+        # outside the module and fails. Binding the library to its own
+        # functions keeps them inside it. The linker refuses this
+        # for programs, so library only.
+        if test "$HAVE_FIPS_VERSION" -ge 6
+        then
+            LIB_LDFLAGS="$LIB_LDFLAGS -Wl,-Bsymbolic"
+        fi ;;
 esac
 
 if test "$enable_shared" = "no"; then
@@ -15436,6 +15448,7 @@ AC_SUBST([AM_CFLAGS])
 AC_SUBST([AM_LDFLAGS])
 AC_SUBST([AM_CCASFLAGS])
 AC_SUBST([LIB_ADD])
+AC_SUBST([LIB_LDFLAGS])
 AC_SUBST([LIB_STATIC_ADD])
 AC_SUBST([LIBM])
 AC_SUBST([PC_LIBS_PRIVATE])
