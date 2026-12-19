@@ -98,8 +98,8 @@ jobs:
       - name: Run Membrowse PR Action
         id: analyze
         # Pinned to a full commit SHA so a moved v1 tag cannot break or
-        # swap the action out from under this job. v1.2.15.
-        uses: membrowse/membrowse-action@34719bdb04722be5cbe9c1d6df4a1567ae98238d
+        # swap the action out from under this job. v1.5.2.
+        uses: membrowse/membrowse-action@807939d4e9e5d412ea3e456673e9cff121024977
         with:
           target_name: ${{ matrix.target_name }}
           elf: ${{ needs.check-changes.outputs.needs_build == 'true' && matrix.elf || '' }}
