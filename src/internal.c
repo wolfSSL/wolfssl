@@ -45858,6 +45858,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             }
         #endif
             else {
+            #ifdef SESSION_CERTS
+                if (!session->peerAuthOk)
+                    ResetSessionCertChain(ssl);
+            #endif
                 if (MatchSuite(ssl, &clSuites) < 0) {
                     WOLFSSL_MSG("Unsupported cipher suite, OldClientHello");
                     return UNSUPPORTED_SUITE;
@@ -46001,6 +46005,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ssl->options.resuming = 0;
             return ret;
         }
+#ifdef SESSION_CERTS
+        if (!session->peerAuthOk)
+            ResetSessionCertChain(ssl);
+#endif
         if (ClientAuthRequired(ssl, CipherRequires(session->cipherSuite0,
                     session->cipherSuite, REQUIRES_PSK)) &&
                 !session->peerAuthOk) {
@@ -46773,6 +46781,30 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                     WOLFSSL_MSG("Ticket binding mismatch, "
                                 "declining resumption and falling back "
                                 "to full handshake");
+                    ssl->options.resuming = 0;
+                    ssl->options.peerAuthGood = 0;
+                }
+    #endif
+    #if defined(HAVE_SESSION_TICKET) && defined(OPENSSL_EXTRA)
+                /* Check the session context for ticket after the
+                 * SNI callback and before HandleTlsResumption. */
+                if (ssl->options.useTicket && ssl->options.resuming &&
+                    #ifdef HAVE_SECRET_CALLBACK
+                        ssl->ticketParseCb == NULL &&
+                    #endif
+                        ssl->sessionCtxSz > 0 &&
+                        (ssl->session->sessionCtxSz != ssl->sessionCtxSz ||
+                         XMEMCMP(ssl->session->sessionCtx, ssl->sessionCtx,
+                                 ssl->sessionCtxSz) != 0)) {
+                    WOLFSSL_MSG("Session context did not match, "
+                                "do full handshake");
+                    ssl->session->haveAltSessionID = 0;
+                #ifdef SESSION_CERTS
+                    ResetSessionCertChain(ssl);
+                #endif
+                #ifdef KEEP_PEER_CERT
+                    FreePeerCert(ssl);
+                #endif
                     ssl->options.resuming = 0;
                     ssl->options.peerAuthGood = 0;
                 }
@@ -48248,7 +48280,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         ssl->session->chain.count = 0;
 #endif
 
-        if (peerCertLen > 0 && peerCertLen <= MAX_TICKET_PEER_CERT_SZ) {
+        if (peerCertLen > 0 && peerCertLen <= MAX_TICKET_PEER_CERT_SZ &&
+                it->peerAuthOk) {
             int ret;
             DecodedCert* dCert;
 
@@ -48356,9 +48389,17 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef HAVE_ALPN
         XMEMCPY(ssl->session->alpnHash, it->alpnHash, TICKET_BINDING_HASH_SZ);
 #endif
+#ifdef OPENSSL_EXTRA
+        ssl->session->sessionCtxSz = it->sessionCtxSz;
+        XMEMCPY(ssl->session->sessionCtx, it->sessionCtx, ID_LEN);
+#endif
         /* After the DupSession above, which would otherwise overwrite it. */
         ssl->session->peerAuthOk = it->peerAuthOk;
         ssl->session->isPSK = it->isPSK;
+#ifdef SESSION_CERTS
+        if (!it->peerAuthOk)
+            ResetSessionCertChain(ssl);
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         ssl->session->scrPeerCertState = it->scrPeerCertState;
         XMEMCPY(ssl->session->scrPeerCertHash, it->scrPeerCertHash,
