@@ -234,6 +234,8 @@ void wc_MlDsaKey_Free(wc_MlDsaKey* key);
     its devId, or the device a WOLF_CRYPTO_CB_FIND callback picks for it, is a
     registered device that did not generate it, unless
     WOLF_CRYPTO_CB_KEYGEN_SW_FALLBACK is defined.
+    \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to a wc_MlDsaKey with parameters set.
     \param [in] rng Pointer to an initialized WC_RNG.
@@ -267,6 +269,8 @@ int wc_MlDsaKey_MakeKey(wc_MlDsaKey* key, WC_RNG* rng);
 
     \return 0 on success.
     \return BAD_FUNC_ARG if key or seed is NULL.
+    \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to a wc_MlDsaKey with parameters set.
     \param [in] seed Pointer to a 32-byte seed buffer.
@@ -1066,6 +1070,8 @@ int wc_MlDsaKey_ExportKey(wc_MlDsaKey* key, byte* priv, word32 *privSz,
     \return 0 on success.
     \return BAD_FUNC_ARG if any required pointer is NULL.
     \return ASN_PARSE_E on malformed encoding.
+    \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is
+    detected expanding a seed.
 
     \param [in,out] key Pointer to an initialized wc_MlDsaKey.
     \param [in] input DER-encoded private key bytes.

@@ -147,6 +147,10 @@
  *   maximumal sizes for the configured parameters.
  *   Useful in low dynamic memory situations.
  *
+ * WC_MLDSA_FAULT_HARDEN                                  Default: OFF
+ *   Checks for faults, such as a repeated or unencoded secret polynomial in
+ *   key generation. Set by --enable-faultharden. Not applied to operations
+ *   done by a crypto callback device.
  * WOLFSSL_MLDSA_SIGN_CHECK_Y                             Default: OFF
  *   Check vector y is in required range as an early check on valid vector z.
  *   Falsely reports invalid in approximately 1-2% of checks.
@@ -12216,6 +12220,42 @@ static int mldsa_calc_t_row(wc_Shake* shake, byte* aseed, byte r,
 }
 #endif /* WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM */
 
+#ifdef WC_MLDSA_FAULT_HARDEN
+/* Leading bytes of each encoded secret polynomial to check. */
+#define MLDSA_S_CMP_SZ    32
+
+/* Check that no encoded secret polynomial starts with zero bytes, as a skipped
+ * encode leaves, or with the bytes of another, as a faulted SHAKE-256 nonce
+ * makes.
+ *
+ * @param [in] enc  Encoded s1 followed by encoded s2.
+ * @param [in] n    Number of encoded polynomials.
+ * @param [in] sz   Size of an encoded polynomial in bytes.
+ * @return  0 when all polynomials are set and differ.
+ * @return  BAD_COND_E when a polynomial is unset or two start the same.
+ */
+static int mldsa_check_s(const byte* enc, unsigned int n, word32 sz)
+{
+    int ret = 0;
+    unsigned int i;
+    unsigned int j;
+
+    for (i = 0; (ret == 0) && (i < n); i++) {
+        if (ConstantIsZero(enc + (size_t)i * sz, MLDSA_S_CMP_SZ)) {
+            ret = BAD_COND_E;
+        }
+        for (j = 0; (ret == 0) && (j < i); j++) {
+            if (ConstantCompare(enc + (size_t)i * sz, enc + (size_t)j * sz,
+                    MLDSA_S_CMP_SZ) == 0) {
+                ret = BAD_COND_E;
+            }
+        }
+    }
+
+    return ret;
+}
+#endif
+
 /* Make a key from a random seed.
  *
  * xi is seed passed in.
@@ -12401,6 +12441,10 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
         ForceZero(k, MLDSA_PRIV_SEED_SZ + MLDSA_K_SZ);
         XMEMCPY(k, kBuf, MLDSA_K_SZ);
         ForceZero(kBuf, sizeof(kBuf));
+    #ifdef WC_MLDSA_FAULT_HARDEN
+        /* A skipped encode then leaves zeros for mldsa_check_s to find. */
+        ForceZero(s1p, (word32)params->s1EncSz + params->s2EncSz);
+    #endif
         /* Step 9. Alg 24 Steps 2-4: Encode s1 into private key. */
         if (ret == 0) {
             ret = mldsa_vec_encode_eta_bits(s1, params->l, params->eta, s1p);
@@ -12409,6 +12453,12 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
         if (ret == 0) {
             ret = mldsa_vec_encode_eta_bits(s2, params->k, params->eta, s2p);
         }
+    #ifdef WC_MLDSA_FAULT_HARDEN
+        if (ret == 0) {
+            ret = mldsa_check_s(s1p, (unsigned int)params->l +
+                params->k, (word32)params->s1EncSz / params->l);
+        }
+    #endif
 
         /* Step 5: t <- NTT-1(A_circum o NTT(s1)) + s2 */
         if (ret == 0) {
@@ -12588,6 +12638,10 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
 
         /* Step 7; Alg 22 Step 1: Copy public seed into public key. */
         XMEMCPY(key->p, pub_seed, MLDSA_PUB_SEED_SZ);
+    #ifdef WC_MLDSA_FAULT_HARDEN
+        ForceZero(s2p - params->s1EncSz,
+            (word32)params->s1EncSz + params->s2EncSz);
+    #endif
 
         /* Step 4: Expand private seed into vector s1. */
         ret = mldsa_expand_s_c(&key->shake, priv_seed, params->eta, s1,
@@ -12612,6 +12666,12 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
                     s2p + (size_t)r * s2Stride);
             }
         }
+    #ifdef WC_MLDSA_FAULT_HARDEN
+        if (ret == 0) {
+            ret = mldsa_check_s(s2p - params->s1EncSz,
+                (unsigned int)params->l + params->k, s2Stride);
+        }
+    #endif
         ForceZero(sseed, sizeof(sseed));
     #ifdef WOLFSSL_CHECK_MEM_ZERO
         wc_MemZero_Check(sseed, sizeof(sseed));
@@ -19919,6 +19979,8 @@ static int mapOidToSecLevel(int oid)
  * @param [in]      inSz      Total size of the input DER buffer array.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when input, inOutIdx or key is NULL or inSz is 0.
+ * @return  BAD_COND_E when built with WC_MLDSA_FAULT_HARDEN and a fault is
+ *          detected expanding a seed.
  * @return  Other negative on parse error.
  */
 int wc_MlDsaKey_PrivateKeyDecode(wc_MlDsaKey* key, const byte* input,
