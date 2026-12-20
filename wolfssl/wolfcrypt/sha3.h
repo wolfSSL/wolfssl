@@ -559,11 +559,12 @@ WOLFSSL_LOCAL void BlockSha3(word64 *s);
 #endif
 
 
-/* Three-way batched Keccak for ML-KEM and ML-DSA. Declared outside the
- * WC_SHA3_NO_ASM selection above: AArch64 keeps these even under it, because
- * armv8-sha3-asm is not suppressed by WC_SHA3_NO_ASM. The AArch32 NEON file
- * is suppressed, so that branch follows it. */
-#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA)
+/* Three-way batched Keccak for ML-KEM, ML-DSA and, on AArch64, HQC. Declared
+ * outside the WC_SHA3_NO_ASM selection above: AArch64 keeps these even under
+ * it, because armv8-sha3-asm is not suppressed by WC_SHA3_NO_ASM. The AArch32
+ * NEON file is suppressed, so that branch follows it. */
+#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) || \
+    (defined(WOLFSSL_HAVE_HQC) && defined(__aarch64__))
 #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)
     WOLFSSL_LOCAL void sha3_blocksx3_neon(word64* s);
     WOLFSSL_LOCAL void sha3_128_blocksx3_seed_neon(word64* s, byte* seed);

@@ -14126,15 +14126,20 @@ AS_IF([test "x$ENABLED_FRODOKEM" = "xyes" && \
        test "x$ENABLED_FRODOKEM_DECAPSULATE" = "xno"],
       [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_FRODOKEM_NO_DECAPSULATE"])
 
+# The assembly files are guarded by these too.
 AS_IF([test "x$ENABLED_HQC" = "xyes"],
-      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HAVE_HQC"])
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HAVE_HQC"
+       AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_HAVE_HQC"])
 # HQC parameter sets and operations excluded from the build.
 AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_1" = "xno"],
-      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_1"])
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_1"
+       AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_NO_HQC_1"])
 AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_3" = "xno"],
-      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_3"])
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_3"
+       AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_NO_HQC_3"])
 AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_5" = "xno"],
-      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_5"])
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_5"
+       AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_NO_HQC_5"])
 AS_IF([test "x$ENABLED_HQC" = "xyes" && \
        test "x$ENABLED_HQC_MAKE_KEY" = "xno"],
       [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_MAKE_KEY"])

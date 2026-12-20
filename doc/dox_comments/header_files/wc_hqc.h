@@ -56,9 +56,9 @@ int wc_HqcKey_Delete(HqcKey* key, HqcKey** key_p);
     called before any other operation on the key. Release resources with
     wc_HqcKey_Free().
 
-    With the x86_64 assembly (--enable-intelasm), each operation uses the
-    fastest code the CPU supports, from the CPU feature flags at the time of
-    the operation.
+    With the x86_64 assembly (--enable-intelasm) or the AArch64 assembly
+    (--enable-armasm), each operation uses the fastest code the CPU
+    supports, from the CPU feature flags at the time of the operation.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if key is NULL or type is not a valid parameter

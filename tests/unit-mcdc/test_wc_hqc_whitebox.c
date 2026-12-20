@@ -175,18 +175,26 @@ int main(void)
     }
     XMEMSET(dw, 0, sizeof(*dw));
 
-#ifdef HQC_RS_GFNI
+#ifdef HQC_RS_ASM
     {
         cpuid_flags_t f = hqc_cpuid_get();
+    #ifdef HQC_X86_64_ASM
+        const char* name = "GFNI";
+        cpuid_flags_t flag = (cpuid_flags_t)CPUID_GFNI;
+    #else
+        const char* name = "PMULL";
+        cpuid_flags_t flag = (cpuid_flags_t)CPUID_PMULL;
+    #endif
 
-        if (IS_INTEL_AVX2(f) && IS_INTEL_GFNI(f)) {
-            wb_rs_all("GFNI", dw);
+        if (HQC_RS_ASM_CPU(f)) {
+            wb_rs_all(name, dw);
         }
         else {
-            printf("  [wb] CPU has no GFNI: GFNI kernels not tested\n");
+            printf("  [wb] CPU has no %s: %s kernels not tested\n", name,
+                name);
         }
-        /* Remove GFNI to test the C decoder. */
-        cpuid_clear_flag((cpuid_flags_t)CPUID_GFNI);
+        /* Remove the feature to test the C decoder. */
+        cpuid_clear_flag(flag);
         wb_rs_all("C", dw);
         cpuid_select_flags((cpuid_flags_t)WC_CPUID_INITIALIZER);
     }

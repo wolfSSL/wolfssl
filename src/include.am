@@ -2034,6 +2034,15 @@ if BUILD_INTELASM
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/wc_hqc_asm.S
 endif BUILD_INTELASM
 endif !BUILD_X86_ASM
+# AArch64: NEON and PMULL. Not gated on BUILD_ARMASM_NEON, which is not set
+# when CPPFLAGS has -mcpu or -mfpu: the source is empty unless __aarch64__.
+if BUILD_ARMASM
+if BUILD_ARMASM_INLINE
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/armv8-hqc-asm_c.c
+else
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/armv8-hqc-asm.S
+endif !BUILD_ARMASM_INLINE
+endif BUILD_ARMASM
 endif
 
 if BUILD_ERROR_STRINGS

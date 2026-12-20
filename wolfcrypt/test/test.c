@@ -76738,6 +76738,14 @@ out:
  * this CPU would not otherwise choose. */
 #define WC_TEST_HQC_CPU_VARIANTS
 #endif
+#elif defined(WOLFSSL_ARMASM) && defined(__aarch64__) && \
+    !defined(WOLFSSL_ARMASM_NO_NEON)
+#include <wolfssl/wolfcrypt/cpuid.h>
+#ifdef HAVE_CPUID_AARCH64
+/* HQC's AArch64 assembly paths are chosen in each operation from the CPU
+ * features, as with x86_64. */
+#define WC_TEST_HQC_CPU_VARIANTS
+#endif
 #endif
 
 /* HQC test: known answer and round trip tests for each enabled parameter set.
@@ -76751,6 +76759,11 @@ out:
  *  - and no AVX-512: AVX2 kernels, VPCLMULQDQ on ymm, 4-way Keccak,
  *  - and no VPCLMULQDQ: PCLMULQDQ multiplication,
  *  - and no AVX2: the C code.
+ * With the AArch64 assembly, likewise:
+ *  - no SHA-3: PMULL multiplication without EOR3, no 2-way Keccak and the
+ *    NEON 3-way Keccak in decapsulation,
+ *  - and no PMULL: C multiplication and Reed-Solomon, NEON for the rest,
+ *  - and no NEON (ASIMD): the C code.
  * Features are only ever cleared (cpuid_clear_flag()), after the first pass
  * has detected the CPU, so no feature the CPU lacks is ever claimed. The
  * features are put back with WC_CPUID_INITIALIZER, "not yet detected", so
@@ -76971,11 +76984,17 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hqc_test(void)
     /* Feature removed before each pass: none for the first. */
     static const cpuid_flags_t variant[] = {
         (cpuid_flags_t)0,
+    #ifdef HAVE_CPUID_AARCH64
+        (cpuid_flags_t)CPUID_SHA3,
+        (cpuid_flags_t)CPUID_PMULL,
+        (cpuid_flags_t)CPUID_ASIMD
+    #else
         (cpuid_flags_t)CPUID_GFNI,
         (cpuid_flags_t)CPUID_AVX512_BW,
         (cpuid_flags_t)CPUID_AVX512,
         (cpuid_flags_t)CPUID_VPCLMULQDQ,
         (cpuid_flags_t)CPUID_AVX2
+    #endif
     };
     size_t v;
 #endif

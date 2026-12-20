@@ -47,7 +47,7 @@ int wc_HqcKey_Delete(HqcKey* key, HqcKey** key_p);
 
     \brief 指定されたパラメータセットでHqcKeyオブジェクトを初期化します。鍵に対する他のすべての操作の前に呼び出さなければなりません。リソースはwc_HqcKey_Free()で解放します。
 
-    x86_64アセンブリ(--enable-intelasm)を使用する場合、各操作はその時点のCPU機能フラグに基づき、CPUがサポートする最も高速なコードを使用します。
+    x86_64アセンブリ(--enable-intelasm)またはAArch64アセンブリ(--enable-armasm)を使用する場合、各操作はその時点のCPU機能フラグに基づき、CPUがサポートする最も高速なコードを使用します。
 
     \return 0 成功した場合に返されます。
     \return BAD_FUNC_ARG keyがNULLの場合、またはtypeが有効なパラメータセットでない場合に返されます。
