@@ -9481,7 +9481,6 @@ L_sha3_block_avx2_start:
         vmovdqu	YMMWORD PTR [rcx+104], ymm4
         vmovdqu	YMMWORD PTR [rcx+136], ymm5
         vmovdqu	YMMWORD PTR [rcx+168], ymm6
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -9492,6 +9491,14 @@ L_sha3_block_avx2_start:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_block_avx2 ENDP
@@ -9881,7 +9888,6 @@ L_sha3_block_n_avx2_rounds:
         vmovdqu	YMMWORD PTR [rcx+104], ymm4
         vmovdqu	YMMWORD PTR [rcx+136], ymm5
         vmovdqu	YMMWORD PTR [rcx+168], ymm6
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -9892,6 +9898,13 @@ L_sha3_block_n_avx2_rounds:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	r12
         ret
@@ -15274,7 +15287,6 @@ sha3_blocksx4_avx2 PROC
         vmovdqu	YMMWORD PTR [r8+128], ymm4
         sub	rcx, 128
         vmovdqu	YMMWORD PTR [rcx], ymm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -15285,6 +15297,14 @@ sha3_blocksx4_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_blocksx4_avx2 ENDP
@@ -20764,7 +20784,6 @@ L_sha3_xmss_blocksx4_avx2_filled:
         vmovdqu	YMMWORD PTR [r13+128], ymm4
         sub	rcx, 128
         vmovdqu	YMMWORD PTR [rcx], ymm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -20775,7 +20794,17 @@ L_sha3_xmss_blocksx4_avx2_filled:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
+        pop	r13
+        pop	r12
         ret
 sha3_xmss_blocksx4_avx2 ENDP
 _TEXT ENDS
@@ -26301,7 +26330,6 @@ L_sha3_lms_blocksx4_avx2_filled:
         vmovdqu	YMMWORD PTR [r12+128], ymm4
         sub	rcx, 128
         vmovdqu	YMMWORD PTR [rcx], ymm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
@@ -26312,7 +26340,15 @@ L_sha3_lms_blocksx4_avx2_filled:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
+        pop	r12
         ret
 sha3_lms_blocksx4_avx2 ENDP
 _TEXT ENDS
@@ -31790,7 +31826,17 @@ L_sha3_lms_chainx4_avx2_done:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
+        pop	r13
+        pop	r12
         ret
 sha3_lms_chainx4_avx2 ENDP
 _TEXT ENDS
@@ -37172,7 +37218,6 @@ sha3_128_blocksx4_seed_avx2 PROC
         vmovdqu	YMMWORD PTR [r9+128], ymm4
         sub	rcx, 128
         vmovdqu	YMMWORD PTR [rcx], ymm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -37183,6 +37228,14 @@ sha3_128_blocksx4_seed_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_128_blocksx4_seed_avx2 ENDP
@@ -42581,7 +42634,6 @@ L_sha3_blocksx4_out_avx2_word:
         jnz	L_sha3_blocksx4_out_avx2_word
         jmp	L_sha3_blocksx4_out_avx2_block
 L_sha3_blocksx4_out_avx2_done:
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -42592,6 +42644,14 @@ L_sha3_blocksx4_out_avx2_done:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rsi
         pop	rdi
@@ -47971,7 +48031,6 @@ sha3_256_blocksx4_seed_avx2 PROC
         vmovdqu	YMMWORD PTR [r9+128], ymm4
         sub	rcx, 128
         vmovdqu	YMMWORD PTR [rcx], ymm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -47982,6 +48041,14 @@ sha3_256_blocksx4_seed_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_256_blocksx4_seed_avx2 ENDP
@@ -53379,7 +53446,6 @@ sha3_256_blocksx4_seed_64_avx2 PROC
         vmovdqu	YMMWORD PTR [r9+128], ymm4
         sub	rcx, 128
         vmovdqu	YMMWORD PTR [rcx], ymm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -53390,6 +53456,14 @@ sha3_256_blocksx4_seed_64_avx2 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_256_blocksx4_seed_64_avx2 ENDP
@@ -56458,7 +56532,6 @@ L_sha3_blocksx8_out_avx512_word:
         jnz	L_sha3_blocksx8_out_avx512_word
         jmp	L_sha3_blocksx8_out_avx512_block
 L_sha3_blocksx8_out_avx512_done:
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -56469,6 +56542,12 @@ L_sha3_blocksx8_out_avx512_done:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rbp
         pop	rbx
@@ -59374,7 +59453,6 @@ sha3_blocksx8_avx512 PROC
         vmovdqu64	[rcx+1408], zmm22
         vmovdqu64	[rcx+1472], zmm23
         vmovdqu64	[rcx+1536], zmm24
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -59385,6 +59463,12 @@ sha3_blocksx8_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_blocksx8_avx512 ENDP
@@ -62321,7 +62405,6 @@ L_sha3_xmss_blocksx8_avx512_filled:
         vmovdqu64	[rcx+64], zmm1
         vmovdqu64	[rcx+128], zmm2
         vmovdqu64	[rcx+192], zmm3
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -62332,6 +62415,12 @@ L_sha3_xmss_blocksx8_avx512_filled:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_xmss_blocksx8_avx512 ENDP
@@ -65328,7 +65417,6 @@ L_sha3_lms_blocksx8_avx512_filled:
         vmovdqu64	[rcx+64], zmm1
         vmovdqu64	[rcx+128], zmm2
         vmovdqu64	[rcx+192], zmm3
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -65339,6 +65427,12 @@ L_sha3_lms_blocksx8_avx512_filled:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_lms_blocksx8_avx512 ENDP
@@ -68293,6 +68387,12 @@ L_sha3_lms_chainx8_avx512_done:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_lms_chainx8_avx512 ENDP
@@ -71186,7 +71286,6 @@ sha3_128_blocksx8_seed_avx512 PROC
         vmovdqu64	[rcx+1408], zmm22
         vmovdqu64	[rcx+1472], zmm23
         vmovdqu64	[rcx+1536], zmm24
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -71197,6 +71296,12 @@ sha3_128_blocksx8_seed_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_128_blocksx8_seed_avx512 ENDP
@@ -74083,7 +74188,6 @@ sha3_256_blocksx8_seed_avx512 PROC
         vmovdqu64	[rcx+1408], zmm22
         vmovdqu64	[rcx+1472], zmm23
         vmovdqu64	[rcx+1536], zmm24
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -74094,6 +74198,12 @@ sha3_256_blocksx8_seed_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_256_blocksx8_seed_avx512 ENDP
@@ -76980,7 +77090,6 @@ sha3_256_blocksx8_seed_64_avx512 PROC
         vmovdqu64	[rcx+1408], zmm22
         vmovdqu64	[rcx+1472], zmm23
         vmovdqu64	[rcx+1536], zmm24
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -76991,6 +77100,12 @@ sha3_256_blocksx8_seed_64_avx512 PROC
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         ret
 sha3_256_blocksx8_seed_64_avx512 ENDP

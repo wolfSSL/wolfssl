@@ -2501,6 +2501,12 @@ _fe_invert_x64:
 #endif /* __APPLE__ */
         movq	136(%rsp), %rsi
         movq	128(%rsp), %rdi
+        leaq	152(%rsp), %r11
+L_fe_invert_x64_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_fe_invert_x64_wipe_stack_1
         addq	$0x98, %rsp
         repz retq
 #ifndef __APPLE__
@@ -4837,6 +4843,12 @@ L_curve25519_base_x64_3:
         movq	%r9, 16(%rdi)
         movq	%r10, 24(%rdi)
         xorq	%rax, %rax
+        leaq	168(%rsp), %r12
+L_curve25519_base_x64_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_curve25519_base_x64_wipe_stack_1
         addq	$0xa8, %rsp
         popq	%rbp
         popq	%rbx
@@ -7278,6 +7290,12 @@ L_curve25519_x64_3:
         movq	%r10, 16(%rdi)
         movq	%r11, 24(%rdi)
         xorq	%rax, %rax
+        leaq	184(%rsp), %r12
+L_curve25519_x64_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_curve25519_x64_wipe_stack_1
         addq	$0xb8, %rsp
         popq	%rbp
         popq	%rbx
@@ -7544,6 +7562,21 @@ _fe_pow22523_x64:
 #endif /* __APPLE__ */
         movq	104(%rsp), %rsi
         movq	96(%rsp), %rdi
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
+        movq	$0x00, 104(%rsp)
+        movq	$0x00, 112(%rsp)
         addq	$0x78, %rsp
         repz retq
 #ifndef __APPLE__
@@ -7974,6 +8007,8 @@ _ge_p1p1_to_p2_x64:
         movq	%r10, 8(%rdi)
         movq	%r11, 16(%rdi)
         movq	%r12, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         popq	%rbx
         popq	%r15
@@ -8544,6 +8579,8 @@ _ge_p1p1_to_p3_x64:
         movq	%r10, 8(%rdi)
         movq	%r11, 16(%rdi)
         movq	%r12, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         popq	%rbx
         popq	%r15
@@ -9126,6 +9163,8 @@ _ge_p2_dbl_x64:
         movq	%r10, 8(%rdi)
         movq	%r11, 16(%rdi)
         movq	%r12, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
         addq	$16, %rsp
         popq	%rbx
         popq	%r15
@@ -9718,6 +9757,9 @@ _ge_madd_x64:
         movq	%r15, 8(%rsi)
         movq	%rbx, 16(%rsi)
         movq	%rbp, 24(%rsi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -10311,6 +10353,9 @@ _ge_msub_x64:
         movq	%r15, 8(%rdi)
         movq	%rbx, 16(%rdi)
         movq	%rbp, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -11030,6 +11075,9 @@ _ge_add_x64:
         movq	%r15, 8(%rsi)
         movq	%rbx, 16(%rsi)
         movq	%rbp, 24(%rsi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -11748,6 +11796,9 @@ _ge_sub_x64:
         movq	%r15, 8(%rsi)
         movq	%rbx, 16(%rsi)
         movq	%rbp, 24(%rsi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -12628,6 +12679,12 @@ L_fe_invert_nct_store_d:
         movq	%r13, 16(%rdi)
         movq	%r14, 24(%rdi)
 L_fe_invert_nct_store_end:
+        leaq	520(%rsp), %r12
+L_fe_invert_nct_x64_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_fe_invert_nct_x64_wipe_stack_1
         addq	$0x208, %rsp
         popq	%r15
         popq	%r14
@@ -13484,6 +13541,12 @@ _fe_invert_avx2:
 #endif /* __APPLE__ */
         movq	136(%rsp), %rsi
         movq	128(%rsp), %rdi
+        leaq	152(%rsp), %r11
+L_fe_invert_avx2_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_fe_invert_avx2_wipe_stack_1
         addq	$0x98, %rsp
         repz retq
 #ifndef __APPLE__
@@ -15430,6 +15493,12 @@ L_curve25519_base_avx2_last_3:
         movq	%r10, 16(%rdi)
         movq	%r11, 24(%rdi)
         xorq	%rax, %rax
+        leaq	184(%rsp), %rbx
+L_curve25519_base_avx2_wipe_stack_1:
+        subq	$8, %rbx
+        movq	$0x00, (%rbx)
+        cmpq	%rsp, %rbx
+        jne	L_curve25519_base_avx2_wipe_stack_1
         addq	$0xb8, %rsp
         popq	%rbp
         popq	%r15
@@ -17465,6 +17534,12 @@ L_curve25519_avx2_last_3:
         movq	%r11, 16(%rdi)
         movq	%r12, 24(%rdi)
         xorq	%rax, %rax
+        leaq	184(%rsp), %rbx
+L_curve25519_avx2_wipe_stack_1:
+        subq	$8, %rbx
+        movq	$0x00, (%rbx)
+        cmpq	%rsp, %rbx
+        jne	L_curve25519_avx2_wipe_stack_1
         addq	$0xb8, %rsp
         popq	%rbp
         popq	%r15
@@ -17731,6 +17806,21 @@ _fe_pow22523_avx2:
 #endif /* __APPLE__ */
         movq	104(%rsp), %rsi
         movq	96(%rsp), %rdi
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
+        movq	$0x00, 104(%rsp)
+        movq	$0x00, 112(%rsp)
         addq	$0x78, %rsp
         repz retq
 #ifndef __APPLE__
@@ -18073,6 +18163,9 @@ _ge_p1p1_to_p2_avx2:
         movq	%r11, 8(%rdi)
         movq	%r12, 16(%rdi)
         movq	%r13, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -18526,6 +18619,9 @@ _ge_p1p1_to_p3_avx2:
         movq	%r11, 8(%rdi)
         movq	%r12, 16(%rdi)
         movq	%r13, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -19007,6 +19103,9 @@ _ge_p2_dbl_avx2:
         movq	%r11, 8(%rdi)
         movq	%r12, 16(%rdi)
         movq	%r13, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -19514,6 +19613,9 @@ _ge_madd_avx2:
         movq	%r15, 8(%rsi)
         movq	%rbx, 16(%rsi)
         movq	%rbp, 24(%rsi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -20022,6 +20124,9 @@ _ge_msub_avx2:
         movq	%r15, 8(%rdi)
         movq	%rbx, 16(%rdi)
         movq	%rbp, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -20634,6 +20739,9 @@ _ge_add_avx2:
         movq	%r15, 8(%rsi)
         movq	%rbx, 16(%rsi)
         movq	%rbp, 24(%rsi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -21247,6 +21355,9 @@ _ge_sub_avx2:
         movq	%r15, 8(%rsi)
         movq	%rbx, 16(%rsi)
         movq	%rbp, 24(%rsi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
         addq	$24, %rsp
         popq	%rbp
         popq	%rbx
@@ -23037,6 +23148,31 @@ L_curve25519_base_avx512_ifma_bits:
         callq	_fe_tobytes
 #endif /* __APPLE__ */
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%ymm0, 704(%rsp)
+        vzeroupper
         addq	$0x2e0, %rsp
         popq	%r14
         popq	%r13
@@ -23854,6 +23990,32 @@ L_curve25519_avx512_ifma_bits:
         callq	_fe_tobytes
 #endif /* __APPLE__ */
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%ymm0, 704(%rsp)
+        vmovq	%xmm0, 736(%rsp)
+        vzeroupper
         addq	$0x2e8, %rsp
         popq	%r15
         popq	%r14
@@ -24605,6 +24767,31 @@ L_curve25519_base_avx512_ifma_dq_bits:
         callq	_fe_tobytes
 #endif /* __APPLE__ */
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%ymm0, 704(%rsp)
+        vzeroupper
         addq	$0x2e0, %rsp
         popq	%r14
         popq	%r13
@@ -25377,6 +25564,32 @@ L_curve25519_avx512_ifma_dq_bits:
         callq	_fe_tobytes
 #endif /* __APPLE__ */
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%ymm0, 704(%rsp)
+        vmovq	%xmm0, 736(%rsp)
+        vzeroupper
         addq	$0x2e8, %rsp
         popq	%r15
         popq	%r14

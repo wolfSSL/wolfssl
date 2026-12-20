@@ -211,7 +211,6 @@ L_frodokem_as_accum_avx2_j:
         add	rcx, 16
         sub	rbp, 1
         jnz	L_frodokem_as_accum_avx2_r
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -219,6 +218,13 @@ L_frodokem_as_accum_avx2_j:
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovq	QWORD PTR [rsp+112], xmm0
+        vzeroupper
         add	rsp, 120
         pop	rbp
         pop	rbx
@@ -331,7 +337,6 @@ L_frodokem_mul_bs_avx2_j:
         add	rcx, 16
         sub	rbp, 1
         jnz	L_frodokem_mul_bs_avx2_r
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -339,6 +344,13 @@ L_frodokem_mul_bs_avx2_j:
         vmovdqu	xmm10, OWORD PTR [rsp+72]
         vmovdqu	xmm11, OWORD PTR [rsp+88]
         vmovdqu	xmm12, OWORD PTR [rsp+104]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovq	QWORD PTR [rsp+112], xmm0
+        vzeroupper
         add	rsp, 120
         pop	rbp
         pop	rbx
@@ -422,9 +434,11 @@ L_frodokem_mul_add_sb_plus_e_avx2_j:
         vmovdqu	YMMWORD PTR [rcx+64], ymm2
         vpand	ymm3, ymm3, ymm7
         vmovdqu	YMMWORD PTR [rcx+96], ymm3
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vzeroupper
         add	rsp, 32
         pop	rbx
         pop	rsi
@@ -527,9 +541,11 @@ L_frodokem_sample_avx2_cdf:
         add	r10, 32
         cmp	r10, rax
         jl	L_frodokem_sample_avx2_blk
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vzeroupper
         add	rsp, 32
         pop	r12
         ret
@@ -685,7 +701,6 @@ L_frodokem_gen_a_rows_aes_avx2_next:
         add	r14, 1
         cmp	r14, r13
         jl	L_frodokem_gen_a_rows_aes_avx2_row
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -696,6 +711,14 @@ L_frodokem_gen_a_rows_aes_avx2_next:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rsi
         pop	rdi
@@ -889,6 +912,11 @@ L_frodokem_gen_a_rows_aes_aesni_next:
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovq	QWORD PTR [rsp+48], xmm0
         add	rsp, 56
         pop	rsi
         pop	rdi
@@ -1006,11 +1034,14 @@ L_frodokem_sa_accum_avx512_tail:
         add	rdx, r10
         sub	rbp, 1
         jnz	L_frodokem_sa_accum_avx512_i
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovq	QWORD PTR [rsp+64], xmm0
+        vzeroupper
         add	rsp, 72
         pop	rbp
         pop	rbx
@@ -1176,7 +1207,6 @@ L_frodokem_as_accum_avx512_tail:
         add	rcx, 16
         sub	rbp, 1
         jnz	L_frodokem_as_accum_avx512_r
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -1187,6 +1217,12 @@ L_frodokem_as_accum_avx512_tail:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rbp
         pop	rbx
@@ -1348,7 +1384,6 @@ L_frodokem_mul_bs_avx512_tail:
         add	rcx, 16
         sub	rbp, 1
         jnz	L_frodokem_mul_bs_avx512_r
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -1359,6 +1394,12 @@ L_frodokem_mul_bs_avx512_tail:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rbp
         pop	rbx
@@ -1495,9 +1536,11 @@ L_frodokem_sample_avx512_cdf:
         add	r10, 64
         cmp	r10, rax
         jl	L_frodokem_sample_avx512_blk
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vzeroupper
         add	rsp, 32
         pop	r12
         ret
@@ -1625,7 +1668,6 @@ L_frodokem_gen_a_rows_aes_avx512_aes:
         add	rdi, 256
         cmp	rdi, r13
         jl	L_frodokem_gen_a_rows_aes_avx512_aes
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]
@@ -1636,6 +1678,12 @@ L_frodokem_gen_a_rows_aes_avx512_aes:
         vmovdqu	xmm13, OWORD PTR [rsp+120]
         vmovdqu	xmm14, OWORD PTR [rsp+136]
         vmovdqu	xmm15, OWORD PTR [rsp+152]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovq	QWORD PTR [rsp+160], xmm0
+        vzeroupper
         add	rsp, 168
         pop	rsi
         pop	rdi
