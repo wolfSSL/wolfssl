@@ -81985,6 +81985,13 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
 
     /* The same seeds give the same key and signature as blocking. */
     NB_STEP(wc_MlDsaKey_MakeKeyFromSeed(&ref, seed));
+    /* A regeneration in flight no longer holds the old public key. */
+    NB_START(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
+#ifdef WOLFSSL_MLDSA_PUBLIC_KEY
+    len = (word32)pubSz;
+    NB_EXPECT(wc_MlDsaKey_ExportPubRaw(&key, pub, &len) ==
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#endif
     NB_RUN(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
     len = (word32)pubSz;

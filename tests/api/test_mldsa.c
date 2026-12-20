@@ -35433,6 +35433,17 @@ int test_mldsa_make_key_rej_ntt_fail(void)
     /* With failing off, the same key generates. */
     ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed), SEED_OK);
 
+    /* A failure over a generated key clears its public key too. */
+    ExpectIntEQ(wc_mldsa_test_rej_ntt_fail(l + 1), 0);
+    ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wc_mldsa_test_rej_ntt_fail(0), 0);
+    if (key != NULL) {
+        ExpectIntEQ(key->prvKeySet, 0);
+        ExpectIntEQ(key->pubKeySet, 0);
+    }
+    ExpectIntEQ(wc_MlDsaKey_MakeKeyFromSeed(key, seed), SEED_OK);
+
 #if !defined(WOLFSSL_MLDSA_NO_SIGN) && \
     ((defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) && \
       !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC_A)) || \

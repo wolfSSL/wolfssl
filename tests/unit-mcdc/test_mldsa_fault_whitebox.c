@@ -562,7 +562,9 @@ int main(int argc, char** argv)
                 wb_fail = 1;
                 break;
             }
-            if (wc_MlDsaKey_SetParams(&fk, WB_LEVEL) != 0) {
+            /* Regenerate over a valid key, which a failure must clear. */
+            if ((wc_MlDsaKey_SetParams(&fk, WB_LEVEL) != 0) ||
+                    (wc_MlDsaKey_MakeKeyFromSeed(&fk, s_keySeed) != 0)) {
                 WB_NOTE("nonce fault setup failed; skipped");
                 wb_fail = 1;
                 wc_MlDsaKey_Free(&fk);
@@ -590,7 +592,7 @@ int main(int argc, char** argv)
             #endif
             }
             if (dupError != WC_NO_ERR_TRACE(BAD_COND_E) ||
-                    (wb_nonce_hit && fk.prvKeySet)) {
+                    (wb_nonce_hit && (fk.prvKeySet || fk.pubKeySet))) {
                 printf("  [wb][FAIL] nonce fault %u <- %u\n", dup[d][0],
                     dup[d][1]);
                 wb_failed_check = 1;

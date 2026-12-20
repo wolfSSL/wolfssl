@@ -225,7 +225,8 @@ void wc_MlDsaKey_Free(wc_MlDsaKey* key);
     \brief Generates a new ML-DSA key pair using the provided RNG.
     The parameter set must already be set with wc_MlDsaKey_SetParams().
     Both the public and private key components are populated on
-    success.
+    success. A failure while deriving the key in software leaves
+    neither set; argument and RNG errors leave the key unchanged.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if key or rng is NULL.
@@ -265,7 +266,9 @@ int wc_MlDsaKey_MakeKey(wc_MlDsaKey* key, WC_RNG* rng);
     \brief Deterministically generates an ML-DSA key pair from a
     32-byte seed. Useful for known-answer tests and for applications
     that derive the seed from another secret. The seed buffer must
-    contain exactly 32 bytes.
+    contain exactly 32 bytes. A failure while deriving the key in
+    software leaves neither the public nor the private key set;
+    argument errors leave the key unchanged.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if key or seed is NULL.
@@ -1061,15 +1064,19 @@ int wc_MlDsaKey_ExportKey(wc_MlDsaKey* key, byte* priv, word32 *privSz,
 
     Only available when WOLFSSL_MLDSA_NO_ASN1 is not defined.
 
-    A private-only encoding does not set the public key; call
-    wc_MlDsaKey_MakePublicKey() (where WC_MLDSA_HAVE_MAKE_PUBLIC_KEY is
+    A private-only encoding without a seed does not set the public key;
+    call wc_MlDsaKey_MakePublicKey() (where WC_MLDSA_HAVE_MAKE_PUBLIC_KEY is
     defined) or import the public key before verifying or exporting. An
     existing public key is kept and is not checked against the private key
-    here.
+    here. With ASN.1 templates, an encoding with a seed generates both keys
+    from the seed, and a failure while deriving them in software leaves
+    neither set.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if any required pointer is NULL.
     \return ASN_PARSE_E on malformed encoding.
+    \return NOT_COMPILED_IN if the encoding holds a seed and
+    WOLFSSL_MLDSA_NO_MAKE_KEY is defined.
     \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is
     detected expanding a seed.
 

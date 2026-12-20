@@ -12311,6 +12311,10 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
     byte* pub_seed = NULL;
     byte kl[2];
 
+    key->pubKeySet = 0;
+#ifdef WC_MLDSA_CACHE_PUB_VECTORS
+    key->pubVecSet = 0;
+#endif
 #ifdef WOLFSSL_MLDSA_DYNAMIC_KEYS
     ret = mldsa_alloc_priv_buf(key);
     if (ret == 0) {
@@ -12528,6 +12532,10 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
      * via fall-through) unless a non-blocking context advances it. */
     int nbState = 0;
 
+    key->pubKeySet = 0;
+#ifdef WC_MLDSA_CACHE_PUB_VECTORS
+    key->pubVecSet = 0;
+#endif
 #ifdef WOLFSSL_MLDSA_DYNAMIC_KEYS
     ret = mldsa_alloc_priv_buf(key);
     if (ret == 0) {
