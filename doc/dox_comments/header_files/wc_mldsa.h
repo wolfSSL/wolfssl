@@ -359,6 +359,8 @@ int wc_MlDsaKey_MakePublicKey(wc_MlDsaKey* key);
     \return BAD_FUNC_ARG if any required pointer is NULL, ctxLen is
     invalid or the key has no private key set.
     \return BUFFER_E if the sig buffer is too small.
+    \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to a wc_MlDsaKey with the private key.
     \param [in] ctx Optional context string (may be NULL when
@@ -390,6 +392,8 @@ int wc_MlDsaKey_SignCtx(wc_MlDsaKey* key, const byte* ctx, byte ctxLen,
     invalid, hashAlg is not supported or is weaker than the parameter set
     (FIPS 204 sec 5.4), or the key has no private key set.
     \return BUFFER_E if the sig buffer is too small.
+    \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is
+    detected.
 
     \note WOLFSSL_MLDSA_ALLOW_WEAK_PREHASH accepts a supported hash weaker
     than the parameter set instead of returning BAD_FUNC_ARG. An unsupported
@@ -497,6 +501,8 @@ int wc_MlDsaKey_SignCtxHashWithSeed(wc_MlDsaKey* key, const byte* ctx,
     \return BAD_FUNC_ARG if any required pointer is NULL, muLen is not
     64 or the key has no private key set.
     \return BUFFER_E if the sig buffer is too small.
+    \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to a wc_MlDsaKey with the private key.
     \param [out] sig Buffer that receives the signature.

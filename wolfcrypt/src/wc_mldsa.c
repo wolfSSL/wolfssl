@@ -149,8 +149,10 @@
  *
  * WC_MLDSA_FAULT_HARDEN                                  Default: OFF
  *   Checks for faults, such as a repeated or unencoded secret polynomial in
- *   key generation. Set by --enable-faultharden. Not applied to operations
- *   done by a crypto callback device.
+ *   key generation and a repeated or zero polynomial of y in signing. Set by
+ *   --enable-faultharden. Polynomials are compared on their leading values, so
+ *   a fault-free call fails with a chance below 2^-64. Not applied to
+ *   operations done by a crypto callback device.
  * WOLFSSL_MLDSA_SIGN_CHECK_Y                             Default: OFF
  *   Check vector y is in required range as an early check on valid vector z.
  *   Falsely reports invalid in approximately 1-2% of checks.
@@ -13232,6 +13234,78 @@ static int mldsa_make_priv_vecs(wc_MlDsaKey* key, sword32* s1,
 }
 #endif
 
+#ifdef WC_MLDSA_FAULT_HARDEN
+/* Values of each polynomial of y compared to find a repeated polynomial. */
+#define MLDSA_Y_FP_N    4
+
+/* Check that a polynomial of y is not zero, as a skipped expansion leaves it,
+ * and that its first values differ from those of the polynomials before it,
+ * as a faulted SHAKE-256 nonce makes them equal, then keep them.
+ *
+ * @param [in, out] fp  MLDSA_Y_FP_N values of each polynomial before it.
+ * @param [in]      n   Number of polynomials before it.
+ * @param [in]      p   Polynomial of y.
+ * @return  0 on success.
+ * @return  BAD_COND_E when the polynomial is zero or repeats an earlier one.
+ */
+static int mldsa_y_fp_add(sword32* fp, unsigned int n, const sword32* p)
+{
+    int ret = 0;
+    unsigned int i;
+    sword32 nz = 0;
+
+    for (i = 0; i < MLDSA_N; i++) {
+        nz |= p[i];
+    }
+    if (nz == 0) {
+        ret = BAD_COND_E;
+    }
+    for (i = 0; (ret == 0) && (i < n); i++) {
+        if (ConstantCompare((const byte*)(fp + i * MLDSA_Y_FP_N),
+                (const byte*)p, MLDSA_Y_FP_N * (int)sizeof(sword32)) == 0) {
+            ret = BAD_COND_E;
+        }
+    }
+    if (ret == 0) {
+        XMEMCPY(fp + n * MLDSA_Y_FP_N, p, MLDSA_Y_FP_N * sizeof(sword32));
+    }
+
+    return ret;
+}
+
+#ifndef WOLFSSL_MLDSA_SIGN_SMALLEST_MEM
+/* Check that no polynomial of y is zero or starts with the same values as
+ * another.
+ *
+ * @param [in] y  Vector of polynomials of y.
+ * @param [in] l  Number of polynomials in y.
+ * @return  0 on success.
+ * @return  BAD_COND_E when a polynomial is zero or two start with the same
+ *          values.
+ */
+static int mldsa_check_y(const sword32* y, unsigned int l)
+{
+    int ret = 0;
+    unsigned int i;
+    sword32 fp[MLDSA_MAX_L_VECTOR_COUNT / MLDSA_N * MLDSA_Y_FP_N];
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    XMEMSET(fp, 0, sizeof(fp));
+    wc_MemZero_Add("mldsa_check_y fp", fp, sizeof(fp));
+#endif
+    for (i = 0; (ret == 0) && (i < l); i++) {
+        ret = mldsa_y_fp_add(fp, i, y + (size_t)i * MLDSA_N);
+    }
+    ForceZero(fp, sizeof(fp));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(fp, sizeof(fp));
+#endif
+
+    return ret;
+}
+#endif
+#endif
+
 /* Sign a message with the key and a seed.
  *
  * FIPS 204 Section 5.2, Algorithm 2 ML-DSA.Sign(sk, M, ctx)
@@ -13492,6 +13566,11 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
             /* Step 12: Compute vector y from private random seed and kappa. */
             ret = mldsa_vec_expand_mask(&key->shake, priv_rand_seed, kappa,
                 params->gamma1_bits, y, params->l, key->heap);
+        #ifdef WC_MLDSA_FAULT_HARDEN
+            if (ret == 0) {
+                ret = mldsa_check_y(y, params->l);
+            }
+        #endif
             if (ret != 0) {
                 break;
             }
@@ -13956,6 +14035,11 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
             /* Step 12: Compute vector y from private random seed and kappa. */
             ret = mldsa_vec_expand_mask(&key->shake, priv_rand_seed, kappa,
                 params->gamma1_bits, y, params->l, key->heap);
+        #ifdef WC_MLDSA_FAULT_HARDEN
+            if (ret == 0) {
+                ret = mldsa_check_y(y, params->l);
+            }
+        #endif
             }
             if (ret != 0) {
                 break;
@@ -14485,9 +14569,15 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
     /* Checksum of each polynomial of y, to bind the two derivations. */
 #ifdef WC_MLDSA_NONBLOCK
     word64* yChk = NULL;
+#ifdef WC_MLDSA_FAULT_HARDEN
+    sword32* yFp = NULL;
+#endif
     int resume = 0;
 #else
     word64 yChk[MLDSA_MAX_L_VECTOR_COUNT / MLDSA_N];
+#ifdef WC_MLDSA_FAULT_HARDEN
+    sword32 yFp[MLDSA_MAX_L_VECTOR_COUNT / MLDSA_N * MLDSA_Y_FP_N];
+#endif
 #endif
 #ifdef WC_MLDSA_FAULT_HARDEN
     sword32* p_check;
@@ -14502,6 +14592,10 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
 #ifndef WC_MLDSA_NONBLOCK
     XMEMSET(yChk, 0, sizeof(yChk));
     wc_MemZero_Add("mldsa sign yChk", yChk, sizeof(yChk));
+#ifdef WC_MLDSA_FAULT_HARDEN
+    XMEMSET(yFp, 0, sizeof(yFp));
+    wc_MemZero_Add("mldsa sign yFp", yFp, sizeof(yFp));
+#endif
 #endif
 #endif
 #ifdef WC_MLDSA_NONBLOCK
@@ -14531,6 +14625,10 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
         /* yChk and the column walk's validity carried across yields. */
         allocSz += ((unsigned int)params->l + 1U) *
                    (unsigned int)sizeof(word64);
+    #ifdef WC_MLDSA_FAULT_HARDEN
+        allocSz += (unsigned int)params->l * MLDSA_Y_FP_N *
+                   (unsigned int)sizeof(sword32);
+    #endif
         if ((key->nb != NULL) && (key->nb->work != NULL)) {
             /* Resume: reuse the working allocation from the previous call. */
             p = (sword32*)key->nb->work;
@@ -14559,6 +14657,9 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
         #ifdef WC_MLDSA_NONBLOCK
             yChk   = (word64*)(w + (unsigned int)params->k *
                                MLDSA_W24_POLY_SIZE);
+        #ifdef WC_MLDSA_FAULT_HARDEN
+            yFp    = (sword32*)(yChk + params->l + 1);
+        #endif
         #endif
         }
     }
@@ -14624,6 +14725,13 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                 }
                 /* Bind this polynomial of y to the one regenerated for z. */
                 yChk[s] = mldsa_poly_checksum(p);
+            #ifdef WC_MLDSA_FAULT_HARDEN
+                ret = mldsa_y_fp_add(yFp, s, p);
+                if (ret != 0) {
+                    valid = 0;
+                    break;
+                }
+            #endif
             #ifdef WOLFSSL_MLDSA_SIGN_CHECK_Y
                 /* Accumulate rather than leave the loop: an early exit would
                  * make the number of polynomials of matrix A generated depend
@@ -14951,6 +15059,12 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
     ForceZero(yChk, sizeof(yChk));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Check(yChk, sizeof(yChk));
+#endif
+#ifdef WC_MLDSA_FAULT_HARDEN
+    ForceZero(yFp, sizeof(yFp));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(yFp, sizeof(yFp));
+#endif
 #endif
 #endif
 #ifdef WC_MLDSA_NONBLOCK

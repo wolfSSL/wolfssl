@@ -128,9 +128,9 @@
 #include <wolfssl/wolfcrypt/wc_mldsa.h>
 
 #if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_FAULT_HARDEN) && \
-    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
-/* Secret sampling nonce to replace with another as SHAKE-256 absorbs it, as a
- * fault gives. Only the C sampler absorbs through the API. */
+    !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+/* Secret or mask sampling nonce to replace with another as SHAKE-256 absorbs
+ * it, as a fault gives. Only the C samplers absorb through the API. */
 static int wb_nonce_dst = -1;
 static int wb_nonce_src;
 static int wb_nonce_hit;
@@ -601,6 +601,51 @@ int main(int argc, char** argv)
         }
         ForceZero(s_enc, sizeof(s_enc));
         ForceZero(s_dup, sizeof(s_dup));
+    }
+#endif
+#if defined(WC_MLDSA_FAULT_HARDEN) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+    if (!do_baseline_only && !do_probe) {
+        /* A reused nonce gives y[l-1] = y[0] on the first attempt. */
+    #ifndef MLDSA_SHAKE_API_ONLY
+        static const sword32 yp[MLDSA_N] = { 1, 2, 3, 4 };
+    #endif
+        static const sword32 zp[MLDSA_N] = { 0 };
+        /* A failed sign zeroes its output, and s_sig is verified later. */
+        static byte sig[sizeof(s_sig)];
+        sword32 fp[2 * MLDSA_Y_FP_N];
+        word32 sl = (word32)sizeof(sig);
+        int dupError;
+
+        wb_nonce_dst = (int)key.params->l - 1;
+        wb_nonce_src = 0;
+        wb_nonce_hit = 0;
+        dupError = wc_MlDsaKey_SignCtxWithSeed(&key, NULL, 0, sig, &sl,
+            s_msg, (word32)sizeof(s_msg), s_sigSeed);
+        wb_nonce_dst = -1;
+        if (!wb_nonce_hit) {
+        #ifdef MLDSA_SHAKE_API_ONLY
+            dupError = 0;
+        #else
+            if (dupError == 0) {
+                dupError = mldsa_y_fp_add(fp, 0, yp);
+                if (dupError == 0) {
+                    dupError = mldsa_y_fp_add(fp, 1, yp);
+                }
+            }
+            else {
+                dupError = WC_FAILURE;
+            }
+        #endif
+        }
+        if (dupError != WC_NO_ERR_TRACE(BAD_COND_E)) {
+            puts("  [wb][FAIL] mask nonce fault");
+            wb_failed_check = 1;
+        }
+        if (mldsa_y_fp_add(fp, 0, zp) != WC_NO_ERR_TRACE(BAD_COND_E)) {
+            puts("  [wb][FAIL] zero mask polynomial");
+            wb_failed_check = 1;
+        }
     }
 #endif
 
