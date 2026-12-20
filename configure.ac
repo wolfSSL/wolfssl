@@ -13899,7 +13899,7 @@ fi
 
 if test "$ENABLED_CURVE25519" = "noasm" || test "$ENABLED_ED25519" = "noasm"
 then
-    AM_CFLAGS="$AM_CFLAGS -DNO_CURVED25519_X64"
+    AM_CFLAGS="$AM_CFLAGS -DNO_CURVED25519_X64 -DNO_CURVED25519_RISCV64"
 fi
 
 if test "$ENABLED_CURVE25519" != "no"
@@ -15039,6 +15039,11 @@ AM_CONDITIONAL([BUILD_ARM_NONTHUMB],[test "$ENABLED_ARM_THUMB" != "yes"  || test
 AM_CONDITIONAL([BUILD_ARM_32],[test "$ENABLED_ARM_32" = "yes"  || test "$ENABLED_USERSETTINGS" = "yes"])
 AM_CONDITIONAL([BUILD_ARM_64],[test "$ENABLED_ARM_64" = "yes"  || test "$ENABLED_USERSETTINGS" = "yes"])
 AM_CONDITIONAL([BUILD_RISCV_ASM],[test "x$ENABLED_RISCV_ASM" = "xyes"])
+# The Curve25519/Ed25519 assembly replaces fe_operations.c's field code when
+# settings.h sees WOLFSSL_RISCV_ASM, which a user_settings.h build on riscv64
+# may define without --enable-riscv-asm. Both files compile to nothing unless
+# settings.h selects them.
+AM_CONDITIONAL([BUILD_RISCV_CURVE25519_ASM],[test "x$ENABLED_RISCV_ASM" = "xyes" || (test "x$ENABLED_USERSETTINGS" = "xyes" && case "$host_cpu" in riscv64*) true;; *) false;; esac)])
 AM_CONDITIONAL([BUILD_PPC32_ASM],[test "x$ENABLED_PPC32_ASM" = "xyes"])
 AM_CONDITIONAL([BUILD_PPC32_ASM_INLINE],[test "x$ENABLED_PPC32_ASM_INLINE" = "xyes"])
 AM_CONDITIONAL([BUILD_PPC32_ASM_INLINE_REG],[test "x$ENABLED_PPC32_ASM_INLINE_REG" = "xyes"])

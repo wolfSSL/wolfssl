@@ -79,6 +79,8 @@
 /* Assembly code in fe_x25519_asm.* */
 #elif defined(WOLFSSL_ARMASM)
 /* Assembly code in fe_armv[78]_x25519.* */
+#elif defined(CURVED25519_RISCV64)
+/* Assembly code in port/riscv64/riscv-64-curve25519-asm.* */
 #elif defined(CURVED25519_128BIT)
 #include "fe_x25519_128.h"
 #else

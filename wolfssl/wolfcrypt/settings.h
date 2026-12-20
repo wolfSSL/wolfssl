@@ -5148,10 +5148,22 @@
     #error "WOLFSSL_MAX_TLS13_CCS_RECORDS must be in 2..255 (stored in a byte)"
 #endif
 
+/* The RISC-V 64-bit curve25519/ed25519 assembly is not in the FIPS v6+ module
+ * sources (src/include.am) and has no blinded variant: those builds, and any
+ * that ask for WOLFSSL_CURVE25519_BLINDING, use the C implementation. */
+#if defined(WOLFSSL_RISCV_ASM) && !defined(NO_CURVED25519_RISCV64) && \
+    ((defined(HAVE_FIPS) && FIPS_VERSION3_GE(6,0,0)) || \
+     defined(WOLFSSL_FIPS_READY) || defined(WOLFSSL_FIPS_DEV) || \
+     defined(WOLFSSL_CURVE25519_BLINDING))
+    #define NO_CURVED25519_RISCV64
+#endif
+
 /* Enable blinding by default for C-only, non-small curve25519 implementation */
 #if defined(HAVE_CURVE25519) && !defined(CURVE25519_SMALL) && \
     !defined(FREESCALE_LTC_ECC) && !defined(WOLFSSL_ARMASM) && \
     (!defined(USE_INTEL_SPEEDUP) || defined(NO_CURVED25519_X64)) && \
+    (!defined(WOLFSSL_RISCV_ASM) || defined(NO_CURVED25519_RISCV64) || \
+     defined(ED25519_SMALL)) && \
     !defined(WOLFSSL_CURVE25519_BLINDING) && !defined(NO_CURVE25519_BLINDING) \
     && !defined(WC_NO_RNG)
     #define WOLFSSL_CURVE25519_BLINDING
@@ -5211,11 +5223,27 @@
 #if defined(USE_INTEL_SPEEDUP) && defined(WOLFSSL_X86_64_BUILD) && \
     !defined(NO_CURVED25519_X64)
     #define CURVED25519_X64
+#elif defined(WOLFSSL_RISCV_ASM) && !defined(NO_CURVED25519_RISCV64) && \
+    !defined(CURVE25519_SMALL) && !defined(ED25519_SMALL)
+    /* RISC-V 64-bit assembly (riscv-64-curve25519-asm). Define
+     * NO_CURVED25519_RISCV64 to use the C implementation instead. */
+    #define CURVED25519_RISCV64
+    /* The X25519 ladder and the Ed25519 point operations work on five 51-bit
+     * limbs by default (no carry chains). Define
+     * WOLFSSL_RISCV_CURVE25519_64BIT for the four 64-bit limb code. */
+    #if defined(WOLFSSL_RISCV_CURVE25519_64BIT) && \
+        defined(WOLFSSL_RISCV_CURVE25519_51BIT)
+        #error "Define only one of WOLFSSL_RISCV_CURVE25519_64BIT and" \
+               " WOLFSSL_RISCV_CURVE25519_51BIT"
+    #elif !defined(WOLFSSL_RISCV_CURVE25519_64BIT)
+        #undef  WOLFSSL_RISCV_CURVE25519_51BIT
+        #define WOLFSSL_RISCV_CURVE25519_51BIT
+    #endif
 #elif defined(HAVE___UINT128_T) && !defined(NO_CURVED25519_128BIT)
     #define CURVED25519_128BIT
 #endif
 
-#if defined(CURVED25519_X64)
+#if defined(CURVED25519_X64) || defined(CURVED25519_RISCV64)
     #define CURVED25519_ASM_64BIT
     #define CURVED25519_ASM
 #endif

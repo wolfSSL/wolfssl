@@ -57,7 +57,9 @@
 #endif
 
 
+#ifndef WOLFSSL_GE_HAVE_RISCV64_DSM
 static void ge_p2_0(ge_p2 *h);
+#endif
 #ifndef CURVED25519_ASM
 #if defined(HAVE_ED25519_SIGN) || defined(HAVE_ED25519_MAKE_KEY) || \
     defined(WOLFSSL_CURVE25519_USE_ED25519)
@@ -65,7 +67,9 @@ static void ge_precomp_0(ge_precomp *h);
 #endif
 static void ge_p3_to_p2(ge_p2 *r,const ge_p3 *p);
 #endif
+#ifndef WOLFSSL_GE_HAVE_RISCV64_DSM
 static WC_INLINE void ge_p3_to_cached(ge_cached *r,const ge_p3 *p);
+#endif
 
 #ifndef CURVED25519_ASM
 static void ge_p1p1_to_p2(ge_p2 *r,const ge_p1p1 *p);
@@ -1136,7 +1140,10 @@ static WC_INLINE void cmov(ge_precomp *t,const ge_precomp *u,unsigned char b,
 
 #if defined(HAVE_ED25519_SIGN) || defined(HAVE_ED25519_MAKE_KEY) || \
     defined(WOLFSSL_CURVE25519_USE_ED25519)
-#ifdef CURVED25519_ASM_64BIT
+#if defined(WOLFSSL_GE_HAVE_RISCV64_SMB) && \
+    defined(WOLFSSL_RISCV_CURVE25519_51BIT)
+/* The RISC-V 64-bit 51-bit limb assembly has its own table. */
+#elif defined(CURVED25519_ASM_64BIT)
 static const ge_precomp base[64][8] = {
 {
     {
@@ -9215,6 +9222,7 @@ static const ge_precomp base[32][8] = {
 } ;
 #endif
 
+#ifndef WOLFSSL_GE_HAVE_RISCV64_SMB
 static void ge_select(ge_precomp *t,int pos,signed char b)
 {
 #ifndef CURVED25519_ASM
@@ -9240,6 +9248,7 @@ static void ge_select(ge_precomp *t,int pos,signed char b)
   fe_cmov_table((fe*)t, (const fe*)(wc_ptr_t)base[pos], b);
 #endif
 }
+#endif /* !WOLFSSL_GE_HAVE_RISCV64_SMB */
 
 /*
 h = a * B
@@ -9251,6 +9260,14 @@ Preconditions:
 */
 void ge_scalarmult_base(ge_p3 *h,const unsigned char *a)
 {
+#ifdef WOLFSSL_GE_HAVE_RISCV64_SMB
+  /* The assembly works out the digits and does the lookups itself. */
+#ifdef WOLFSSL_RISCV_CURVE25519_51BIT
+  ge_scalarmult_base_riscv64(h, a);
+#else
+  ge_scalarmult_base_riscv64(h, a, &base[0][0]);
+#endif
+#else
   signed char e[64];
   signed char carry;
   ge_p1p1 r;
@@ -9313,6 +9330,7 @@ void ge_scalarmult_base(ge_p3 *h,const unsigned char *a)
     ge_madd(&r,h,&t); ge_p1p1_to_p3(h,&r);
   }
 #endif
+#endif /* WOLFSSL_GE_HAVE_RISCV64_SMB */
 }
 #endif /* HAVE_ED25519_SIGN || HAVE_ED25519_MAKE_KEY ||
         * WOLFSSL_CURVE25519_USE_ED25519 */
@@ -9320,6 +9338,7 @@ void ge_scalarmult_base(ge_p3 *h,const unsigned char *a)
 
 #define SLIDE_SIZE 256
 
+#ifndef WOLFSSL_GE_HAVE_RISCV64_DSM
 /* ge double scalar mult */
 static void slide(signed char *r,const unsigned char *a, int max)
 {
@@ -9356,8 +9375,13 @@ static void slide(signed char *r,const unsigned char *a, int max)
   }
 }
 
+#endif /* !WOLFSSL_GE_HAVE_RISCV64_DSM */
+
 /* Generated using command: ruby ../scripts/x25519/ed25519.rb */
-#ifdef CURVED25519_ASM_64BIT
+#if defined(WOLFSSL_GE_HAVE_RISCV64_DSM) && \
+    defined(WOLFSSL_RISCV_CURVE25519_51BIT)
+/* The RISC-V 64-bit 51-bit limb assembly has its own table. */
+#elif defined(CURVED25519_ASM_64BIT)
 static const ge_precomp Bi[32] = {
     {
         {  0x2fbc93c6f58c3b85, -0x306cd2390473f1e7,  0x270b4898643d42c2,
@@ -9824,6 +9848,8 @@ static const ge_precomp Bi[8] = {
 #define GE_DSM_TMP_SIZE (8 * sizeof(ge_cached) + sizeof(ge_p1p1) + \
                          2 * sizeof(ge_p3) + 2 * SLIDE_SIZE)
 
+#ifndef WOLFSSL_GE_HAVE_RISCV64_DSM
+
 /* Computes r = a * A + b * B with the C field operations.
  *
  * B is the Ed25519 base point.  The window digits of both scalars and the
@@ -9991,6 +10017,7 @@ static int ge_double_scalarmult_vartime_c(ge_p2 *r, const unsigned char *a,
 
   return ret;
 }
+#endif /* !WOLFSSL_GE_HAVE_RISCV64_DSM */
 
 #ifdef WOLFSSL_GE_HAVE_INTEL_AVX512_IFMA
 /* Everything the AVX512-IFMA implementation works on, in one block: twelve
@@ -9999,6 +10026,19 @@ static int ge_double_scalarmult_vartime_c(ge_p2 *r, const unsigned char *a,
  * both scalars.  A point in limb form is five limbs in each of four lanes.
  * Matches B_SIZE in scripts/x25519/x86_64/x25519_ifma.rb. */
 #define GE_DSM_IFMA_TMP_SIZE (12 * 5 * 4 * 8 + 2 * SLIDE_SIZE)
+#endif
+
+#ifdef WOLFSSL_GE_HAVE_RISCV64_DSM
+#ifdef WOLFSSL_RISCV_CURVE25519_51BIT
+/* Work area of the 51-bit RISC-V assembly: the eight odd multiples of A
+ * (ge_cached) and two points (t and u), each four field elements of five
+ * 51-bit limbs, then the window digits of both scalars.  Matches the D51_*
+ * offsets in scripts/x25519/riscv64/x25519_riscv64.rb. */
+#define GE_DSM_RV64_TMP_SIZE (8 * 4 * 5 * 8 + 2 * 4 * 5 * 8 + 2 * SLIDE_SIZE)
+#else
+/* The 64-bit RISC-V assembly uses the C layout (its DSM_* offsets). */
+#define GE_DSM_RV64_TMP_SIZE GE_DSM_TMP_SIZE
+#endif
 #endif
 
 /*
@@ -10049,7 +10089,38 @@ int ge_double_scalarmult_vartime(ge_p2 *r, const unsigned char *a,
   }
 #endif
 
+#ifdef WOLFSSL_GE_HAVE_RISCV64_DSM
+  {
+      int ret;
+  #if !defined(WOLFSSL_SMALL_STACK) || defined(WOLFSSL_NO_MALLOC)
+      /* word64 for the 8-byte alignment the assembly needs. */
+      word64 buf[GE_DSM_RV64_TMP_SIZE / sizeof(word64)];
+  #else
+      byte *buf = (byte *)XMALLOC(GE_DSM_RV64_TMP_SIZE, NULL,
+                                  DYNAMIC_TYPE_TMP_BUFFER);
+      if (buf == NULL) {
+          return MEMORY_E;
+      }
+  #endif
+  #ifdef WOLFSSL_RISCV_CURVE25519_51BIT
+      ret = ge_double_scalarmult_vartime_riscv64(r, a, A, b, (byte*)buf);
+  #else
+      ret = ge_double_scalarmult_vartime_riscv64(r, a, A, b, Bi, (byte*)buf);
+  #endif
+  #ifdef WOLFSSL_CHECK_VER_FAULTS
+      if (ret != 0) {
+          /* did not go through whole loop */
+          ret = BAD_STATE_E;
+      }
+  #endif
+  #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
+      XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+  #endif
+      return ret;
+  }
+#else
   return ge_double_scalarmult_vartime_c(r, a, A, b);
+#endif
 }
 
 #ifdef CURVED25519_ASM_64BIT
@@ -10223,12 +10294,14 @@ static WC_INLINE void ge_p1p1_to_p3(ge_p3 *r,const ge_p1p1 *p)
 
 /* ge p2 0 */
 
+#ifndef WOLFSSL_GE_HAVE_RISCV64_DSM
 static void ge_p2_0(ge_p2 *h)
 {
   fe_0(h->X);
   fe_1(h->Y);
   fe_1(h->Z);
 }
+#endif
 
 
 /* ge p2 dbl */
@@ -10276,6 +10349,8 @@ static void ge_p3_dbl(ge_p1p1 *r,const ge_p3 *p)
 r = p
 */
 
+/* Only the C double scalar multiplication uses these. */
+#ifndef WOLFSSL_GE_HAVE_RISCV64_DSM
 #ifdef CURVED25519_ASM_64BIT
 static const ge d2 = {
     -0x1429646bd94d0ea7, 0x00e0149a8283b156, 0x198e80f2eef3d130, 0x2406d9dc56dffce7,
@@ -10304,6 +10379,7 @@ static WC_INLINE void ge_p3_to_cached(ge_cached *r,const ge_p3 *p)
   fe_copy(r->Z,p->Z);
   fe_mul(r->T2d,p->T,d2);
 }
+#endif /* !WOLFSSL_GE_HAVE_RISCV64_DSM */
 
 
 /* ge p3 to p2 */
@@ -10409,12 +10485,13 @@ void ge_tobytes_nct(unsigned char *s,const ge_p2 *h)
 
 /* if HAVE_ED25519 but not HAVE_CURVE25519, and an asm implementation is built,
  * then curve25519() won't get its WOLFSSL_LOCAL attribute unless we dummy-call
- * it here.  The 32-bit Arm asm only emits curve25519() under HAVE_CURVE25519,
- * so there the call would be an undefined symbol.
+ * it here.  The 32-bit Arm and the RISC-V 64-bit asm only emit curve25519()
+ * under HAVE_CURVE25519, so there the call would be an undefined symbol.
  */
 #if defined(CURVED25519_ASM) && defined(WOLFSSL_API_PREFIX_MAP) && \
     !defined(HAVE_CURVE25519) && !defined(FREESCALE_LTC_ECC) && \
-    (!defined(WOLFSSL_ARMASM) || defined(__aarch64__))
+    (!defined(WOLFSSL_ARMASM) || defined(__aarch64__)) && \
+    !defined(CURVED25519_RISCV64)
 WOLFSSL_LOCAL void _wc_curve25519_dummy(void);
 WOLFSSL_LOCAL void _wc_curve25519_dummy(void) {
     (void)curve25519((byte *)0, (byte *)0, (const byte *)0);

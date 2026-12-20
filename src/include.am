@@ -2389,6 +2389,12 @@ endif !BUILD_ARMASM_INLINE
 endif !BUILD_ARMASM_NEON
 endif !BUILD_FIPS_V6_PLUS
 else
+if BUILD_RISCV_CURVE25519_ASM
+if !BUILD_FIPS_V6_PLUS
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/riscv64/riscv-64-curve25519-asm.S
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/riscv64/riscv-64-curve25519-asm_c.c
+endif !BUILD_FIPS_V6_PLUS
+endif BUILD_RISCV_CURVE25519_ASM
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/fe_operations.c
 endif !BUILD_ARMASM
 endif !BUILD_CURVE25519_INTELASM
@@ -2431,6 +2437,10 @@ endif
 endif !BUILD_ARMASM_INLINE
 endif !BUILD_ARMASM_NEON
 else
+if BUILD_RISCV_CURVE25519_ASM
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/riscv64/riscv-64-curve25519-asm.S
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/riscv64/riscv-64-curve25519-asm_c.c
+endif BUILD_RISCV_CURVE25519_ASM
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/fe_operations.c
 endif !BUILD_ARMASM
 endif !BUILD_FIPS_V6_PLUS
