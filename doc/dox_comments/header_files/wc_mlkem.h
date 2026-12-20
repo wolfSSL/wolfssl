@@ -280,6 +280,8 @@ int wc_MlKemKey_SharedSecretSize(MlKemKey* key, word32* len);
     \return NOT_COMPILED_IN if wolfSSL was built with WC_NO_RNG.
     \return MEMORY_E on allocation failure inside the encapsulation
     routine.
+    \return BAD_COND_E if built with WC_MLKEM_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to an MlKemKey containing a public key.
     \param [out] ct Buffer that receives the ciphertext.
@@ -315,6 +317,8 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct,
     \return 0 on success.
     \return BAD_FUNC_ARG if any required pointer is NULL or len is
     not 32.
+    \return BAD_COND_E if built with WC_MLKEM_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to an MlKemKey containing a public key.
     \param [out] ct Buffer that receives the ciphertext.

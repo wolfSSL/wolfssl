@@ -622,17 +622,20 @@ void mlkem_encapsulate_ntt_y(sword16* sp, int kp);
 WOLFSSL_LOCAL
 int mlkem_encapsulate_seeds_row(MLKEM_PRF_T* prf, byte* c, const byte* cmp,
     int* cmpFail, sword16* bp, sword16* tp, sword16* sp, int kp, byte* seed,
-    byte* coins, const sword16* cacheA, sword16* fillA, int i);
+    byte* coins, const sword16* cacheA, sword16* fillA, int i, sword16* fp);
 WOLFSSL_LOCAL
 int mlkem_encapsulate_seeds_tail(const sword16* pub, MLKEM_PRF_T* prf,
     byte* c, const byte* cmp, int* fail, int cmpFail, sword16* bp,
-    sword16* tp, sword16* sp, int kp, const byte* msg, byte* coins);
+    sword16* tp, sword16* sp, int kp, const byte* msg, byte* coins,
+    sword16* fp);
 #endif
 #ifdef WC_MLKEM_FAULT_HARDEN
 WOLFSSL_LOCAL
 int mlkem_check_noise_poly(const sword16* p);
 #endif
-#if defined(WC_MLKEM_FAULT_HARDEN) && defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM)
+#if defined(WC_MLKEM_FAULT_HARDEN) && \
+    (defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) || \
+     defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM))
 /* Coefficients of each streamed noise polynomial kept to compare. */
 #define MLKEM_NOISE_FP_N    32
 WOLFSSL_LOCAL

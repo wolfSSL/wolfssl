@@ -497,6 +497,11 @@ static int wb_encapsulate_compare(void)
     sword16 y[WC_ML_KEM_1024_K * MLKEM_N] = {0};
     sword16 u[MLKEM_N];
     sword16 tmp[MLKEM_N];
+#ifdef WC_MLKEM_FAULT_HARDEN
+    sword16 fp[(2 * WC_ML_KEM_1024_K + 1) * MLKEM_NOISE_FP_N] = {0};
+#else
+    sword16* fp = NULL;
+#endif
 #if defined(WOLFSSL_WC_ML_KEM_512) || defined(WOLFSSL_KYBER512)
     const int k = WC_ML_KEM_512_K;
 #elif defined(WOLFSSL_WC_ML_KEM_768) || defined(WOLFSSL_KYBER768)
@@ -513,16 +518,16 @@ static int wb_encapsulate_compare(void)
         return 0;
     }
     ok = mlkem_encapsulate_seeds_row(&prf, ct, NULL, NULL, u, tmp, y, k,
-        seed, coins, NULL, NULL, 0) == 0;
+        seed, coins, NULL, NULL, 0, fp) == 0;
     ok &= mlkem_encapsulate_seeds_tail(pub, &prf, ct, NULL, NULL, 0, u,
-        tmp, y, k, msg, coins) == 0;
+        tmp, y, k, msg, coins, fp) == 0;
 
     /* Re-encode a row and the tail into single-block scratch for compare. */
     XMEMSET(y, 0, sizeof(y));
     ok &= mlkem_encapsulate_seeds_row(&prf, block, ct, &cmpFail, u, tmp, y,
-        k, seed, coins, NULL, NULL, 0) == 0;
+        k, seed, coins, NULL, NULL, 0, NULL) == 0;
     ok &= mlkem_encapsulate_seeds_tail(pub, &prf, block, ct, &fail, cmpFail,
-        u, tmp, y, k, msg, coins) == 0;
+        u, tmp, y, k, msg, coins, NULL) == 0;
     ok &= (cmpFail == 0 && fail == 0);
 
     ct[0] ^= 1;
@@ -530,22 +535,22 @@ static int wb_encapsulate_compare(void)
     cmpFail = 0;
     fail = 0;
     ok &= mlkem_encapsulate_seeds_row(&prf, block, ct, &cmpFail, u, tmp, y,
-        k, seed, coins, NULL, NULL, 0) == 0;
+        k, seed, coins, NULL, NULL, 0, NULL) == 0;
     ok &= mlkem_encapsulate_seeds_tail(pub, &prf, block, ct, &fail, cmpFail,
-        u, tmp, y, k, msg, coins) == 0;
+        u, tmp, y, k, msg, coins, NULL) == 0;
     ok &= (cmpFail != 0 && fail == -1);
     ct[0] ^= 1;
 
     ok &= mlkem_encapsulate_seeds_row(&prf, NULL, NULL, NULL, u, tmp, y, k,
-        seed, coins, NULL, NULL, 0) == argErr;
+        seed, coins, NULL, NULL, 0, fp) == argErr;
     ok &= mlkem_encapsulate_seeds_row(&prf, NULL, ct, &cmpFail, u, tmp, y, k,
-        seed, coins, NULL, NULL, 0) == argErr;
+        seed, coins, NULL, NULL, 0, NULL) == argErr;
     ok &= mlkem_encapsulate_seeds_row(&prf, block, ct, NULL, u, tmp, y, k,
-        seed, coins, NULL, NULL, 0) == argErr;
+        seed, coins, NULL, NULL, 0, NULL) == argErr;
     ok &= mlkem_encapsulate_seeds_tail(pub, &prf, NULL, ct, &fail, 0, u,
-        tmp, y, k, msg, coins) == argErr;
+        tmp, y, k, msg, coins, NULL) == argErr;
     ok &= mlkem_encapsulate_seeds_tail(pub, &prf, block, ct, NULL, 0, u,
-        tmp, y, k, msg, coins) == argErr;
+        tmp, y, k, msg, coins, NULL) == argErr;
     mlkem_prf_free(&prf);
     return ok;
 }
