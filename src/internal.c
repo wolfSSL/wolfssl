@@ -27778,7 +27778,7 @@ static void LogAlert(int type)
  * The exemption needs a connection that is demonstrably running TLS 1.3, and
  * neither obvious flag is enough on its own. ssl->version holds the highest
  * version this side offered until the peer's choice is known, and
- * options.tls1_3 is set from the session by wolfSSL_set_session() before any
+ * options.tls1_3 is set from the session by SslReconcileVersion() before any
  * ServerHello, so a downgrade-capable client resuming a TLS 1.3 session has
  * both set while the peer may still pick TLS 1.2. Exempting on either would
  * swallow a pre-1.3 peer's fatal alert and leave the caller waiting for a
@@ -38768,6 +38768,47 @@ static int IsTls13CipherSuite(byte first, byte second)
 
 #ifndef WOLFSSL_NO_TLS12
 
+    /* RFC 5246 7.4.1.2: a ClientHello resuming a session MUST offer the
+     * session's cipher suite. Returns 1 when the session can be offered with
+     * suites. */
+    int ResumeSuiteOffered(const WOLFSSL* ssl, const Suites* suites)
+    {
+#ifndef NO_RESUME_SUITE_CHECK
+        const WOLFSSL_SESSION* sess = ssl->session;
+
+        /* A session with no suite (both bytes zero, e.g. an EAP-FAST PAC)
+         * has none to offer. */
+        if (sess->cipherSuite0 == 0 && sess->cipherSuite == 0)
+            return 1;
+    #ifdef WOLFSSL_TLS13
+        /* TLS 1.3 suites are left out of a ClientHello below TLS 1.3. */
+        if (IsTls13CipherSuite(sess->cipherSuite0, sess->cipherSuite))
+            return 0;
+    #endif
+        return FindSuite(suites, sess->cipherSuite0, sess->cipherSuite) >= 0;
+#else
+        (void)ssl;
+        (void)suites;
+        return 1;
+#endif
+    }
+
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
+    !defined(NO_ASN_TIME)
+    /* RFC 5077 3.3. A zero bornOn or timeout is an unknown lifetime; a secret
+     * callback session is managed externally. */
+    int SessionTicketExpired(const WOLFSSL* ssl)
+    {
+        const WOLFSSL_SESSION* sess = ssl->session;
+
+        return sess->bornOn != 0 && sess->timeout != 0 &&
+        #ifdef HAVE_SECRET_CALLBACK
+            ssl->sessionSecretCb == NULL &&
+        #endif
+            (LowResTimer() - sess->bornOn) >= sess->timeout;
+    }
+#endif
+
     /* handle generation of client_hello (1) */
     int SendClientHello(WOLFSSL* ssl)
     {
@@ -38853,17 +38894,8 @@ static int IsTls13CipherSuite(byte first, byte second)
             SessionTicket* ticket;
 
 #if !defined(WOLFSSL_NO_TICKET_EXPIRE) && !defined(NO_ASN_TIME)
-            /* RFC 5077 Section 3.3 / RFC 8446 Section 4.6.1: a client SHOULD
-             * NOT use a ticket whose lifetime has expired. Drop the expired
-             * ticket and fall back to a full handshake. Skip the check when
-             * bornOn or timeout is 0 (unknown lifetime) or a secret callback
-             * is set (session is managed externally, e.g. hostap). */
-            if (ssl->session->bornOn != 0 && ssl->session->timeout != 0 &&
-            #ifdef HAVE_SECRET_CALLBACK
-                ssl->sessionSecretCb == NULL &&
-            #endif
-                (LowResTimer() - ssl->session->bornOn) >=
-                    ssl->session->timeout) {
+            /* A ClientHello sent again, e.g. after a HelloVerifyRequest. */
+            if (SessionTicketExpired(ssl)) {
                 WOLFSSL_MSG("Stored session ticket expired; full handshake");
                 ssl->options.resuming = 0;
                 /* The stale ticket stays on the session object, which may be
