@@ -483,8 +483,11 @@ int main(int argc, char** argv)
         wb_fail = 1;
     }
     res = 0;
-    (void)wc_MlDsaKey_VerifyCtx(&key, s_sig, sigLen, NULL, 0, s_msg,
-        (word32)sizeof(s_msg), &res);
+    if ((ret == 0) && ((wc_MlDsaKey_VerifyCtx(&key, s_sig, sigLen, NULL, 0,
+            s_msg, (word32)sizeof(s_msg), &res) != 0) || (res != 1))) {
+        puts("  [wb][FAIL] baseline verify");
+        wb_failed_check = 1;
+    }
 
     {
         word32 l = (word32)sizeof(s_pubRaw);

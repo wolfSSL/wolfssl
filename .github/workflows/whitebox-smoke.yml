@@ -120,6 +120,54 @@ jobs:
             done
           done
 
+      # ML-DSA is not in --enable-all. The nonce faults hook the C samplers,
+      # so the asm build checks the duplicates directly.
+      - name: Run the ML-KEM and ML-DSA fault white-boxes
+        run: |
+          set -o pipefail
+          for cfg in c small smallest asm; do
+            opts=""
+            flags=""
+            hash=""
+            case $cfg in
+              small) hash="mlkem_poly_hash"
+                flags="-DWOLFSSL_MLKEM_MAKEKEY_SMALL_MEM \
+                  -DWOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM \
+                  -DWOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM \
+                  -DWOLFSSL_MLDSA_SIGN_SMALL_MEM" ;;
+              smallest) hash="mlkem_poly_hash"
+                flags="-DWOLFSSL_MLKEM_MAKEKEY_SMALL_MEM \
+                  -DWOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM -DWC_MLKEM_NONBLOCK \
+                  -DWOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM \
+                  -DWOLFSSL_MLDSA_SIGN_SMALLEST_MEM \
+                  -DWOLFSSL_MLDSA_VERIFY_SMALL_MEM -DWC_MLDSA_NONBLOCK" ;;
+              asm) opts="--enable-intelasm" ;;
+            esac
+            make distclean
+            ./configure --enable-cryptonly --enable-mlkem --enable-mldsa \
+                        --enable-faultharden --enable-static \
+                        --disable-shared $opts \
+                        CPPFLAGS="-DWOLFSSL_TEST_STATIC_BUILD $flags" \
+                        CFLAGS="-O1 -g -fsanitize=address,undefined \
+                          -fno-sanitize-recover=all -fno-omit-frame-pointer"
+            make -j"$(nproc)" src/libwolfssl.la
+            for d in mlkem mldsa $hash; do
+              src="wc_${d%_hash}"
+              wb="test_${d}_fault_whitebox"
+              cp src/.libs/libwolfssl.a pq-wb.a
+              ar d pq-wb.a "$(ar t pq-wb.a | grep -E "_la-$src\.o$")"
+              gcc -O1 -g -fsanitize=address,undefined \
+                  -fno-sanitize-recover=all -fno-omit-frame-pointer \
+                  -I. -Itests -DWOLFSSL_TEST_STATIC_BUILD -DHAVE_CONFIG_H \
+                  -DWOLFSSL_USE_OPTIONS_H \
+                  $(sed -n 's/^AM_CFLAGS *= *//p' Makefile | tr ' ' '\n' | \
+                    grep -E '^-m' | tr '\n' ' ') \
+                  -o pq-wb "tests/unit-mcdc/$wb.c" pq-wb.a -lm -lpthread
+              ./pq-wb | tee pq-wb.log
+              grep -q 'done (ok)' pq-wb.log
+            done
+          done
+
   wolfentropy-latch:
     name: wolfEntropy latch white-box
     runs-on: ubuntu-24.04
