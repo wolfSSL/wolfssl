@@ -86,9 +86,9 @@
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
 /* Fail only the first streamed row, with all setup and cleanup left intact. */
 static int wb_fail_row;
-#define mlkem_keygen_seeds_row(s, t, prf, e, a, k, rho, sigma, i) \
+#define mlkem_keygen_seeds_row(s, t, prf, e, a, k, rho, sigma, i, fp) \
     (wb_fail_row ? WC_HW_E : \
-        mlkem_keygen_seeds_row(s, t, prf, e, a, k, rho, sigma, i))
+        mlkem_keygen_seeds_row(s, t, prf, e, a, k, rho, sigma, i, fp))
 #define mlkem_encapsulate_seeds_row(prf, c, cmp, f, bp, tp, sp, k, s, r, a, b, i) \
     (wb_fail_row ? WC_HW_E : \
         mlkem_encapsulate_seeds_row(prf, c, cmp, f, bp, tp, sp, k, s, r, a, b, i))
@@ -103,6 +103,87 @@ static int wb_fail_matrix;
     (wb_fail_matrix ? WC_HW_E : mlkem_gen_matrix(prf, a, k, seed, transpose))
 #define WB_MLKEM_CACHE_ROWS
 #endif
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(WC_MLKEM_FAULT_HARDEN) && \
+    !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* Noise polynomial to overwrite: i < k is s[i], else e[i - k]. Source -1
+ * writes zero, -2 an out of range value; a missing source is resampled. */
+static int wb_dup_dst = -1;
+static int wb_dup_src;
+static sword16* wb_noise_poly(sword16* v1, sword16* v2, int k, int i)
+{
+    sword16* p = NULL;
+
+    if (i < k) {
+        p = v1 + i * MLKEM_N;
+    }
+    else if (v2 != NULL) {
+        p = v2 + (i - k) * MLKEM_N;
+    }
+    return p;
+}
+static void wb_dup_noise(sword16* v1, sword16* v2, int k, const byte* seed)
+{
+    static sword16 side[2 * WC_ML_KEM_MAX_K * MLKEM_N];
+    byte sideSeed[WC_ML_KEM_SYM_SZ + 1];
+    MLKEM_PRF_T prf;
+    sword16* dst;
+    sword16* src;
+
+    if (wb_dup_dst < 0) {
+        return;
+    }
+    dst = wb_noise_poly(v1, v2, k, wb_dup_dst);
+    if (wb_dup_src == -1) {
+        XMEMSET(dst, 0, MLKEM_N * sizeof(sword16));
+        return;
+    }
+    if (wb_dup_src == -2) {
+        dst[MLKEM_N - 1] = MLKEM_CBD_ETA3 + 1;
+        return;
+    }
+    src = wb_noise_poly(v1, v2, k, wb_dup_src);
+    if ((src == NULL) && (mlkem_prf_new(&prf, NULL, INVALID_DEVID) == 0)) {
+        XMEMCPY(sideSeed, seed, WC_ML_KEM_SYM_SZ);
+        if (mlkem_get_noise(&prf, k, side, side + k * MLKEM_N, NULL,
+                sideSeed) == 0) {
+            src = side + wb_dup_src * MLKEM_N;
+        }
+        mlkem_prf_free(&prf);
+    }
+    if (src != NULL) {
+        XMEMCPY(dst, src, MLKEM_N * sizeof(sword16));
+    }
+}
+#ifdef MLKEM_GEN_NOISE_MATRIX
+WC_MAYBE_UNUSED static int wb_gen_noise_matrix(MLKEM_PRF_T* prf,
+    sword16* vec1, sword16* vec2, sword16* poly, byte* r, sword16* a, int k,
+    byte* seed, int transposed)
+{
+    int ret = mlkem_gen_noise_matrix(prf, vec1, vec2, poly, r, a, k, seed,
+        transposed);
+    if (ret == 0) {
+        wb_dup_noise(vec1, vec2, k, r);
+    }
+    return ret;
+}
+#define mlkem_gen_noise_matrix(prf, v1, v2, p, r, a, k, seed, t) \
+    wb_gen_noise_matrix(prf, v1, v2, p, r, a, k, seed, t)
+#endif
+WC_MAYBE_UNUSED static int wb_get_noise(MLKEM_PRF_T* prf, int k,
+    sword16* vec1, sword16* vec2, sword16* poly, byte* seed)
+{
+    int ret = mlkem_get_noise(prf, k, vec1, vec2, poly, seed);
+    if (ret == 0) {
+        wb_dup_noise(vec1, vec2, k, seed);
+    }
+    return ret;
+}
+#define mlkem_get_noise(prf, k, v1, v2, p, seed) \
+    wb_get_noise(prf, k, v1, v2, p, seed)
+#define WB_MLKEM_DUP_NOISE
+#endif
 #include <wolfcrypt/src/wc_mlkem.c>
 #ifdef WB_MLKEM_STREAMED_ROWS
 #undef mlkem_keygen_seeds_row
@@ -110,6 +191,10 @@ static int wb_fail_matrix;
 #endif
 #ifdef WB_MLKEM_CACHE_ROWS
 #undef mlkem_gen_matrix
+#endif
+#ifdef WB_MLKEM_DUP_NOISE
+#undef mlkem_gen_noise_matrix
+#undef mlkem_get_noise
 #endif
 
 #include "mcdc_fault_alloc.h"
@@ -257,6 +342,48 @@ int main(int argc, char** argv)
                 puts("  [wb][FAIL] streamed row errors");
                 wb_failed_check = 1;
             }
+        }
+    }
+#endif
+#ifdef WB_MLKEM_DUP_NOISE
+    if (do_sweep) {
+        /* Rows of { destination, source } for ML-KEM-512, k = 2.
+         * Small memory streams e, so only s is overwritten there. */
+        static const int dup[][2] = {
+            { 1, 0 }, { 0, 2 }, { 0, -1 }, { 1, -2 }
+        };
+        byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ] = {0};
+        MlKemKey other;
+        size_t d;
+        int dupError;
+
+        for (d = 0; d < sizeof(dup) / sizeof(dup[0]); d++) {
+            if (wc_MlKemKey_Init(&other, MLKEM_WB_TYPE, NULL,
+                    INVALID_DEVID) != 0) {
+                puts("  [wb] duplicate noise setup failed; skipped");
+                wb_fail = 1;
+                break;
+            }
+            /* Regenerate over a valid key, which a failure must clear. */
+            if (wc_MlKemKey_MakeKeyWithRandom(&other, seed,
+                    sizeof(seed)) != 0) {
+                puts("  [wb] duplicate noise setup failed; skipped");
+                wb_fail = 1;
+                wc_MlKemKey_Free(&other);
+                break;
+            }
+            wb_dup_dst = dup[d][0];
+            wb_dup_src = dup[d][1];
+            dupError = wc_MlKemKey_MakeKeyWithRandom(&other, seed,
+                sizeof(seed));
+            wb_dup_dst = -1;
+            if (dupError != WC_NO_ERR_TRACE(BAD_COND_E) ||
+                    (other.flags & MLKEM_FLAG_BOTH_SET) != 0) {
+                printf("  [wb][FAIL] duplicate noise %d <- %d\n", dup[d][0],
+                    dup[d][1]);
+                wb_failed_check = 1;
+            }
+            wc_MlKemKey_Free(&other);
         }
     }
 #endif
