@@ -205,6 +205,31 @@ static int wb_cas_int(wolfSSL_Atomic_Int* word, WC_ATOMIC_INT_ARG* expected,
     #define getpid() wb_getpid()
 #endif
 
+#if defined(WOLFSSL_SMALL_STACK_CACHE) && defined(HAVE_HASHDRBG) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(WC_NO_RNG) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_RNG_RESET_STATUS
+static int wb_reset_error;
+static int wb_reset_count;
+
+/* Keep the cached context usable for the retry. Only the status reported
+ * by the reset changes, as when a backend reports a cleanup error. */
+static int wb_reset_status(int ret)
+{
+    if (wb_reset_error && ret == 0) {
+        wb_reset_count++;
+        return WC_NO_ERR_TRACE(WC_HW_E);
+    }
+    return ret;
+}
+#ifndef NO_SHA256
+    #define wc_Sha256Reset(sha) wb_reset_status(wc_Sha256Reset(sha))
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    #define wc_Sha512Reset(sha) wb_reset_status(wc_Sha512Reset(sha))
+#endif
+#endif
+
 /* random.c is #included AFTER the interposers are installed. */
 #include <wolfcrypt/src/random.c>
 
@@ -662,16 +687,9 @@ static void wb_hash512_drbg_reseed_df_chain(void)
  *    counts this TU's own calls too), n_gen by calling Hash_gen() directly
  *    with the same outSz (it reads V and writes only the caller's buffer).
  *
- *    NOT CHASED HERE -- mid-phase faults under WOLFSSL_SMALL_STACK_CACHE.
- *    Both positions above fault a phase's FIRST primitive call, where the
- *    persistent drbg->sha256 is clean (each preceding phase ended with a
- *    Final, which resets the context; the interposer fails without calling
- *    the real primitive).  A fault in the MIDDLE of a phase would leave
- *    absorbed-but-unfinalized data in the cached context -- V/C/reseedCtr
- *    still unmutated, but the next hash over that context diverges, so
- *    retry-byte-identity would not hold.  Software wc_Sha*Update cannot
- *    fail mid-stream, so the exposure is confined to async/devId cache
- *    builds; recorded rather than asserted.
+ *    Also fail the last primitive in Hash_gen and verify that the caller's
+ *    entire output is cleared. Cached builds repeat the faults with reset
+ *    reporting an error. Each retry still has to match the control.
  * ----------------------------------------------------------------------- */
 #if defined(HAVE_HASHDRBG) && !defined(NO_SHA256) && \
     defined(MCDC_FH_HAVE_SHA256)
@@ -774,6 +792,26 @@ static void wb_hash_drbg_generate_atomicity(void)
         wb_fail = 1;
         goto out_uninst;
     }
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        byte zero[sizeof(out)] = { 0 };
+
+        XMEMSET(out, 0xa5, sizeof(out));
+        mcdc_fh_arm(n_a + n_gen);
+        ret = Hash_DRBG_Generate(&probe, &probe_ctr, out, (word32)sizeof(out),
+            add, (word32)sizeof(add));
+        mcdc_fh_disarm();
+        if (ret != WC_NO_ERR_TRACE(DRBG_FAILURE) ||
+                XMEMCMP(out, zero, sizeof(out)) != 0 ||
+                XMEMCMP(probe.V, v0, sizeof(v0)) != 0 ||
+                XMEMCMP(probe.C, c0, sizeof(c0)) != 0 ||
+                (unsigned long long)probe_ctr != rctr0) {
+            WB_NOTE("Hash_gen failure did not clear output and preserve state");
+            wb_fail = 1;
+        }
+    }
+#endif
 
     /* Pre-Hash_gen fault: first primitive of the additional-input hash. */
     mcdc_fh_arm(1);
@@ -939,6 +977,26 @@ static void wb_hash512_drbg_generate_atomicity(void)
         wb_fail = 1;
         goto out_uninst;
     }
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        byte zero[sizeof(out)] = { 0 };
+
+        XMEMSET(out, 0xa5, sizeof(out));
+        mcdc_fh_arm(n_a + n_gen);
+        ret = Hash512_DRBG_Generate(&probe, &probe_ctr, out, (word32)sizeof(out),
+            add, (word32)sizeof(add));
+        mcdc_fh_disarm();
+        if (ret != WC_NO_ERR_TRACE(DRBG_FAILURE) ||
+                XMEMCMP(out, zero, sizeof(out)) != 0 ||
+                XMEMCMP(probe.V, v0, sizeof(v0)) != 0 ||
+                XMEMCMP(probe.C, c0, sizeof(c0)) != 0 ||
+                (unsigned long long)probe_ctr != rctr0) {
+            WB_NOTE("Hash512_gen failure did not clear output and preserve state");
+            wb_fail = 1;
+        }
+    }
+#endif
 
     /* Pre-Hash512_gen fault. */
     mcdc_fh_arm(1);
@@ -1838,6 +1896,18 @@ int main(void)
     wb_hash512_drbg_reseed_df_chain();
     wb_hash_drbg_generate_atomicity();
     wb_hash512_drbg_generate_atomicity();
+#ifdef WB_RNG_RESET_STATUS
+    wb_reset_error = 1;
+    wb_hash_drbg_init_df_chain();
+    wb_hash512_drbg_init_df_chain();
+    wb_hash_drbg_generate_atomicity();
+    wb_hash512_drbg_generate_atomicity();
+    wb_reset_error = 0;
+    if (wb_reset_count == 0) {
+        WB_NOTE("no cached hash reset reported an error");
+        wb_fail = 1;
+    }
+#endif
     wb_seed_cb_entropy_failure();
 #if defined(WC_RNG_SEED_CB) && defined(HAVE_HASHDRBG) && \
     !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_FIPS) && \
