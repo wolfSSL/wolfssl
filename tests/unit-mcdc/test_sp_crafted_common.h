@@ -126,7 +126,7 @@
  *     words in hand when the windowed loop's bit counter runs out, which is
  *     the only vector of that loop's `i >= 0` operand.
  *
- * NOT REACHABLE -- arguments, mirrored in the exclusion record families A-G
+ * Coverage limits on the normal call paths and direct helper tests
  * -----------------------------------------------------------------
  *  A. `for (j=0; j<N && x<BITS; j++)` in sp_<n>_ecc_mulmod_stripe_<w>.
  *     Both bounds are compile-time arithmetic on the comb geometry, not
@@ -149,32 +149,12 @@
  *     unconditionally, so sp_<n>_calc_s_<w>() cannot fail and err is
  *     provably MP_OKAY here. The C backends' divider DOES allocate and
  *     there the same operand is covered.
- *  D. The inner point-at-infinity test of sp_<n>_add_points_<w>() and the
- *     cpuid dispatch inside its true branch. Its sole caller is
- *     sp_<n>_calc_vfy_point_<w>(), which sets `infinity` on either operand
- *     whose Z is zero before this call. The test is reached only when the
- *     addition left Z3 = H*Z1*Z2 == 0; with an operand flagged the add's
- *     mask path copies the other operand's non-zero Z through, or, with
- *     both flagged, forces r->z[0] |= 1. So Z3 == 0 with neither flagged
- *     needs H == 0 and Z1, Z2 != 0; H == 0 together with R == 0 would have
- *     been taken by the "Check double" branch, so R != 0 and
- *     X3 = R^2 - H^3 - 2*U1*H^2 = R^2, non-zero in a prime field. The first
- *     operand is false on every reachable vector and the second is never
- *     evaluated.
- *  E. `(err == MP_OKAY) && sp_<n>_iszero_<w>(p1->z)`. p1 is the output of
- *     sp_<n>_ecc_mulmod_base_<w>(), the fixed-base comb. Its accumulator's
- *     z starts at p<n>_norm_mod and only an addition of a point with its
- *     own negation can drive it to zero, i.e. a partial comb scalar
- *     congruent to 0 mod the order. In the stripe comb that partial scalar
- *     is non-negative and bounded by the scalar itself (< order); in the
- *     signed-digit add-only comb it is a multiple of 2^(w*i) bounded by
- *     2^(field+2), while any non-zero multiple of the odd order divisible
- *     by 2^(w*i) is at least 2^w times the order. Either way it is
- *     congruent to 0 only when it IS 0, and that is the all-zero-digit
- *     prefix, which carries infinity = 1 (proj_point_dbl propagates the
- *     flag; proj_point_add_qz1 ORs 1 into r->z[0] when both operands carry
- *     it). Measured as well as argued: driving u1 = e/s == 0 with an
- *     all-zero hash leaves this condition uncovered.
+ *  D. The normal verification caller marks points with Z == 0 as
+ *     infinity before addition. The direct add_points fixture below also
+ *     tests the unmarked forms at that internal boundary.
+ *  E. A zero scalar normally yields an infinity flag with nonzero Z on
+ *     the stripe path. The point-copy mock supplies the alternative
+ *     representation to test the caller's normalization and error checks.
  *  F. `(err == MP_OKAY) && ((sp_<n>_iszero_<w>(p->x) == 0) || ...)` in
  *     sp_ecc_check_key_<n>. Reached only after the point was accepted as
  *     on-curve and [order]P computed with map = 1. P-256, P-384 and P-521
@@ -256,10 +236,106 @@ static const byte wb_spc_zdigest[32] = {
     #define WB_SPC_HAVE_CHECK_KEY
 #endif
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_spc_failed;
+#define WB_SPC_FAILED wb_spc_failed
+#endif
+
+#ifdef WB_SP_POINT_COPY
+/* Exercise the fallback for an unmarked zero-Z result directly. Supplying
+ * infinity as the first operand passes the second through to add_points.
+ * Only (0,0,0) takes the doubling branch. Either nonzero coordinate must
+ * select the sentinel with X zero and Z equal to Montgomery one. */
+#define WB_SPC_POINT_CASES(BITS, N)                                          \
+    do {                                                                     \
+        sp_point_##BITS a, b;                                                \
+        sp_digit tmp[12 * (N)];                                              \
+        int row;                                                             \
+        for (row = 0; row < 3; row++) {                                      \
+            XMEMSET(&a, 0, sizeof(a));                                       \
+            XMEMSET(&b, 0, sizeof(b));                                       \
+            a.infinity = 1;                                                  \
+            b.x[0] = (sp_digit)(row == 1);                                   \
+            b.y[0] = (sp_digit)(row == 2);                                   \
+            (void)sp_##BITS##_add_points_##N(&a, &b, tmp);                   \
+            if (!sp_##BITS##_iszero_##N(a.x) ||                              \
+                (row == 0 ? !sp_##BITS##_iszero_##N(a.z) :                   \
+                 sp_##BITS##_cmp_##N(a.z, p##BITS##_norm_mod) != 0)) {       \
+                WB_SPC_NOTE("FAIL: P-" #BITS " zero-Z addition");            \
+                wb_spc_failed = 1;                                           \
+            }                                                                \
+        }                                                                    \
+        for (row = 0; row < 3; row++) {                                      \
+            sp_digit s[2 * (N)] = { 1 };                                     \
+            sp_digit u1[2 * (N)] = { 0 };                                    \
+            sp_digit u2[2 * (N)] = { 1 };                                    \
+            int ret;                                                         \
+            XMEMSET(&a, 0, sizeof(a));                                       \
+            ret = sp_##BITS##_ecc_mulmod_base_##N(&b, u2, 1, 0, NULL);       \
+            if (ret != MP_OKAY) {                                            \
+                WB_SPC_NOTE("FAIL: P-" #BITS " base point setup");           \
+                wb_spc_failed = 1;                                           \
+                break;                                                       \
+            }                                                                \
+            u1[0] = (sp_digit)(row == 0);                                    \
+            if (row == 1) {                                                  \
+                wb_point_out = &a;                                           \
+                wb_point_size = sizeof(a);                                   \
+            }                                                                \
+            if (row == 2)                                                    \
+                mcdc_fa_arm_only(1);                                         \
+            ret = sp_##BITS##_calc_vfy_point_##N(&a, &b, s, u1, u2, tmp,     \
+                NULL);                                                       \
+            mcdc_fa_disarm();                                                \
+            if (row == 2 && ret == WC_NO_ERR_TRACE(MEMORY_E))                \
+                continue;                                                    \
+            if (ret != MP_OKAY || wb_point_out != NULL ||                    \
+                (row == 1 && (a.infinity ||                                  \
+                 sp_##BITS##_cmp_##N(a.x, b.x) != 0 ||                       \
+                 sp_##BITS##_cmp_##N(a.y, b.y) != 0 ||                       \
+                 sp_##BITS##_cmp_##N(a.z, b.z) != 0))) {                     \
+                WB_SPC_NOTE("FAIL: P-" #BITS " verification point");         \
+                wb_spc_failed = 1;                                           \
+            }                                                                \
+            wb_point_out = NULL;                                             \
+        }                                                                    \
+    } while (0)
+
+#define WB_SPC_POINTS(BITS, N) WB_SPC_POINT_CASES(BITS, N)
+static void wb_spc_point_cases(void)
+{
+#if defined(WOLFSSL_SP_X86_64_ASM) || defined(WOLFSSL_SP_ARM64_ASM)
+    #define WB_SPC_N256 4
+    #define WB_SPC_N384 6
+    #define WB_SPC_N521 9
+#elif defined(WOLFSSL_SP_ARM32_ASM) || defined(WOLFSSL_SP_ARM_THUMB_ASM) || \
+      defined(WOLFSSL_SP_ARM_CORTEX_M_ASM)
+    #define WB_SPC_N256 8
+    #define WB_SPC_N384 12
+    #define WB_SPC_N521 17
+#elif SP_WORD_SIZE == 32
+    #define WB_SPC_N256 9
+    #define WB_SPC_N384 15
+    #define WB_SPC_N521 21
+#else
+    #define WB_SPC_N256 5
+    #define WB_SPC_N384 7
+    #define WB_SPC_N521 9
+#endif
+#ifndef WOLFSSL_SP_NO_256
+    WB_SPC_POINTS(256, WB_SPC_N256);
+#endif
+#ifdef WOLFSSL_SP_384
+    WB_SPC_POINTS(384, WB_SPC_N384);
+#endif
+#ifdef WOLFSSL_SP_521
+    WB_SPC_POINTS(521, WB_SPC_N521);
+#endif
+}
+#endif
+
 #if (defined(WOLFSSL_SP_X86_64_ASM) || !defined(WOLFSSL_SP_ASM)) && \
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
-static int wb_spc_range_failed;
-#define WB_SPC_RANGE_FAILED wb_spc_range_failed
 
 static void wb_spc_check_point_range(int bits, const ecc_point* g,
     const mp_int* prime, mp_int* other,
@@ -272,7 +348,7 @@ static void wb_spc_check_point_range(int bits, const ecc_point* g,
     /* Raw import screens out wide ordinates before this SP entry point. */
     if (mp_2expt(other, bits) != MP_OKAY || mp_count_bits(prime) != bits) {
         printf("  [wb][FAIL] P-%d point range test setup\n", bits);
-        wb_spc_range_failed = 1;
+        wb_spc_failed = 1;
         return;
     }
 
@@ -281,7 +357,7 @@ static void wb_spc_check_point_range(int bits, const ecc_point* g,
     if (xRet != rangeErr || yRet != rangeErr) {
         printf("  [wb][FAIL] P-%d wide point range (X: %d, Y: %d)\n",
             bits, xRet, yRet);
-        wb_spc_range_failed = 1;
+        wb_spc_failed = 1;
     }
 
     xRet = is_point(prime, g->y);
@@ -289,13 +365,13 @@ static void wb_spc_check_point_range(int bits, const ecc_point* g,
     if (xRet != rangeErr || yRet != rangeErr) {
         printf("  [wb][FAIL] P-%d field prime range (X: %d, Y: %d)\n",
             bits, xRet, yRet);
-        wb_spc_range_failed = 1;
+        wb_spc_failed = 1;
     }
 
 #ifdef WOLFSSL_SP_INT_NEGATIVE
     if (mp_set(other, 1) != MP_OKAY) {
         printf("  [wb][FAIL] P-%d signed point range test setup\n", bits);
-        wb_spc_range_failed = 1;
+        wb_spc_failed = 1;
         return;
     }
     mp_setneg(other);
@@ -304,7 +380,7 @@ static void wb_spc_check_point_range(int bits, const ecc_point* g,
     if (xRet != rangeErr || yRet != rangeErr) {
         printf("  [wb][FAIL] P-%d signed point range (X: %d, Y: %d)\n",
             bits, xRet, yRet);
-        wb_spc_range_failed = 1;
+        wb_spc_failed = 1;
     }
 #endif
 }
@@ -633,8 +709,8 @@ static void wb_spc_ecc_all(void)
 }
 #endif
 
-#ifndef WB_SPC_RANGE_FAILED
-#define WB_SPC_RANGE_FAILED 0
+#ifndef WB_SPC_FAILED
+#define WB_SPC_FAILED 0
 #endif
 
 /* ======================================================================= *
@@ -896,6 +972,16 @@ static void wb_spc_all(void)
     /* The check_key allocation sweep below needs the injector in place.
      * Idempotent: the x86-64 driver installs it before its first pass. */
     mcdc_fa_install();
+#ifdef WB_SP_POINT_COPY
+    /* The x86 driver also replays the suite with every vector save
+     * refused. The fixtures below need successful point arithmetic. */
+#ifdef WOLFSSL_SP_X86_64_ASM
+    if (!wb_intr_ret)
+        wb_spc_point_cases();
+#else
+    wb_spc_point_cases();
+#endif
+#endif
     wb_spc_ecc_all();
     mcdc_fa_disarm();
     wb_spc_bigint_all();

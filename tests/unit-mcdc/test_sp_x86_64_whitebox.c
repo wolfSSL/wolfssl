@@ -173,7 +173,11 @@ static int wb_intr_ret = 0;
 
 #include "mcdc_fault_mutex.h"
 
+#include "test_sp_point_copy.h"
 #include <wolfcrypt/src/sp_x86_64.c>
+#ifdef WB_SP_POINT_COPY
+#pragma pop_macro("XMEMCPY")
+#endif
 #define MCDC_FM_IMPL
 #include "mcdc_fault_mutex.h"
 
@@ -2244,12 +2248,12 @@ int main(void)
         mcdc_fa_restore();
     }
 
-    printf("done (%s)\n", (wb_contract_fail || WB_SPC_RANGE_FAILED) ?
+    printf("done (%s)\n", (wb_contract_fail || WB_SPC_FAILED) ?
         "with failures" : (wb_fail ? "with skips" : "ok"));
 #else
     printf("  no SP feature; nothing to exercise\n");
 #endif
     (void)wb_fail;
     /* Coverage sweeps stay advisory; the fail-closed contract does not. */
-    return wb_contract_fail || WB_SPC_RANGE_FAILED;
+    return wb_contract_fail || WB_SPC_FAILED;
 }

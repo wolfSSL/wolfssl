@@ -97,7 +97,11 @@
 
 #include <wolfssl/wolfcrypt/settings.h>
 
+#include "test_sp_point_copy.h"
 #include <wolfcrypt/src/sp_cortexm.c>
+#ifdef WB_SP_POINT_COPY
+#pragma pop_macro("XMEMCPY")
+#endif
 
 #include <wolfssl/wolfcrypt/ecc.h>
 #include <wolfssl/wolfcrypt/rsa.h>
@@ -119,10 +123,10 @@ int main(void)
     printf("sp_cortexm.c crafted-input white-box supplement\n");
 #if defined(WOLFSSL_SP_ARM_CORTEX_M_ASM)
     wb_spc_all();
-    printf("done\n");
+    printf("done (%s)\n", WB_SPC_FAILED ? "with failures" : "ok");
+    return WB_SPC_FAILED;
 #else
     printf("  WOLFSSL_SP_ARM_CORTEX_M_ASM not defined; nothing to exercise\n");
-#endif
-    /* Always 0: a nonzero exit discards this white-box row's coverage. */
     return 0;
+#endif
 }

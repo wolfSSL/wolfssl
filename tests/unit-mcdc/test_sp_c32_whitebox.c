@@ -108,7 +108,11 @@
 
 #include "mcdc_fault_mutex.h"
 
+#include "test_sp_point_copy.h"
 #include <wolfcrypt/src/sp_c32.c>
+#ifdef WB_SP_POINT_COPY
+#pragma pop_macro("XMEMCPY")
+#endif
 
 #define MCDC_FM_IMPL
 #include "mcdc_fault_mutex.h"
@@ -1221,11 +1225,11 @@ int main(void)
     wb_run_gap_521();
     wb_spc_all();
 
-    printf("done (%s)\n", WB_SPC_RANGE_FAILED ? "with failures" :
+    printf("done (%s)\n", WB_SPC_FAILED ? "with failures" :
         (wb_fail ? "with skips" : "ok"));
 #else
     printf("  no SP feature; nothing to exercise\n");
 #endif
     (void)wb_fail;
-    return WB_SPC_RANGE_FAILED;
+    return WB_SPC_FAILED;
 }

@@ -101,7 +101,11 @@
 
 #include "mcdc_fault_mutex.h"
 
+#include "test_sp_point_copy.h"
 #include <wolfcrypt/src/sp_armthumb.c>
+#ifdef WB_SP_POINT_COPY
+#pragma pop_macro("XMEMCPY")
+#endif
 #define MCDC_FM_IMPL
 #include "mcdc_fault_mutex.h"
 
@@ -1867,6 +1871,7 @@ int main(void)
     wb_run_residual_extra_all();
     wb_run_mod_inv();
     wb_spc_all();
+    wb_bad |= WB_SPC_FAILED;
 
     printf("done (%s)\n", wb_bad ? "with failures" :
         (wb_fail ? "with skips" : "ok"));
