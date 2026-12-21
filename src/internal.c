@@ -22355,6 +22355,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         case TLS_ASYNC_VERIFY:
         {
             if (args->count > 0) {
+            #ifdef OPENSSL_EXTRA
+                /* Name and IP mismatches already reported to the callback. */
+                int nameReported = 0;
+                int ipReported = 0;
+            #endif
+
                 /* An error TLS_ASYNC_DO left for the callback (an untrusted
                  * RPK) is reported before the checks below run. */
                 ret = ProcessPeerCertLeafErr(ssl, args, 0, ret);
@@ -22524,6 +22530,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #else
                     unsigned int hostFlags = 0;
                 #endif
+                    int nameMismatch = 0;
                 #ifndef WOLFSSL_ALLOW_NO_CN_IN_SAN
                     /* Per RFC 5280 section 4.2.1.6, "Whenever such identities
                      * are to be bound into a certificate, the subject
@@ -22536,9 +22543,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 NULL, hostFlags, 0) != 1) {
                             WOLFSSL_MSG("DomainName match on alt names failed");
                             /* try to get peer key still */
-                            WOLFSSL_ERROR_VERBOSE(DOMAIN_NAME_MISMATCH);
-                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
-                                    DOMAIN_NAME_MISMATCH);
+                            nameMismatch = 1;
                         }
                     }
                     else {
@@ -22552,9 +22557,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     #endif
                         {
                             WOLFSSL_MSG("DomainName match failed");
-                            WOLFSSL_ERROR_VERBOSE(DOMAIN_NAME_MISMATCH);
-                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
-                                    DOMAIN_NAME_MISMATCH);
+                            nameMismatch = 1;
                         }
                     }
                 #else /* WOLFSSL_ALL_NO_CN_IN_SAN */
@@ -22575,12 +22578,18 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 NULL, hostFlags, 0) != 1) {
                             WOLFSSL_MSG("DomainName match failed");
                             /* try to get peer key still */
-                            WOLFSSL_ERROR_VERBOSE(DOMAIN_NAME_MISMATCH);
-                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
-                                    DOMAIN_NAME_MISMATCH);
+                            nameMismatch = 1;
                         }
                     }
                 #endif /* WOLFSSL_ALL_NO_CN_IN_SAN */
+                    if (nameMismatch) {
+                        WOLFSSL_ERROR_VERBOSE(DOMAIN_NAME_MISMATCH);
+                        ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                DOMAIN_NAME_MISMATCH);
+                    #ifdef OPENSSL_EXTRA
+                        nameReported = 1;
+                    #endif
+                    }
                 }
 
             #ifdef OPENSSL_EXTRA
@@ -22603,8 +22612,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             ssl->peerVerifyRet = (unsigned long)
                                 WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH;
                         }
-                        ret = ProcessPeerCertLeafErr(ssl, args, ret,
-                                DOMAIN_NAME_MISMATCH);
+                        /* The callback is told about a name mismatch once,
+                         * however many names were set. */
+                        if (!nameReported) {
+                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                    DOMAIN_NAME_MISMATCH);
+                        }
                     }
                 }
             #endif
@@ -22618,6 +22631,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         WOLFSSL_ERROR_VERBOSE(IPADDR_MISMATCH);
                         ret = ProcessPeerCertLeafErr(ssl, args, ret,
                                 IPADDR_MISMATCH);
+                    #ifdef OPENSSL_EXTRA
+                        ipReported = 1;
+                    #endif
                     }
                 }
             #ifdef OPENSSL_EXTRA
@@ -22634,8 +22650,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             ssl->peerVerifyRet = (unsigned long)
                                 WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH;
                         }
-                        ret = ProcessPeerCertLeafErr(ssl, args, ret,
-                                IPADDR_MISMATCH);
+                        /* wolfSSL_check_ip_address() sets both addresses, so
+                         * the same mismatch may have been reported above. */
+                        if (!ipReported) {
+                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                    IPADDR_MISMATCH);
+                        }
                     }
                 }
             #endif

@@ -1057,15 +1057,18 @@ int test_tls_set1_host_wildcard_flags(void)
     #define TEST_LEAF_ERR_EKU      WOLFSSL_X509_V_ERR_INVALID_PURPOSE
     #define TEST_LEAF_ERR_REVOKED  WOLFSSL_X509_V_ERR_CERT_REVOKED
     #define TEST_LEAF_ERR_NO_CRL   WOLFSSL_X509_V_ERR_UNABLE_TO_GET_CRL
+    #define TEST_LEAF_ERR_IP       WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH
 #else
     #define TEST_LEAF_ERR_DOMAIN   WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH)
     #define TEST_LEAF_ERR_EKU      WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
     #define TEST_LEAF_ERR_REVOKED  WC_NO_ERR_TRACE(CRL_CERT_REVOKED)
     #define TEST_LEAF_ERR_NO_CRL   WC_NO_ERR_TRACE(CRL_MISSING)
+    #define TEST_LEAF_ERR_IP       WC_NO_ERR_TRACE(IPADDR_MISMATCH)
 #endif
 #define TEST_LEAF_ERR_KEY_SIZE     WC_NO_ERR_TRACE(RSA_KEY_SIZE_E)
+#define TEST_LEAF_ERR_CHAIN        WC_NO_ERR_TRACE(MAX_CHAIN_ERROR)
 
-#define TEST_LEAF_ERR_MAX 4
+#define TEST_LEAF_ERR_MAX 6
 
 /* What the application tolerates, and what it was told about. */
 static int test_leaf_err_waive[2];
@@ -1086,19 +1089,23 @@ static int test_leaf_err_waive_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
 }
 
 /* Run a handshake whose client trusts certs/ca-cert.pem and verifies the
- * server certificate cert with test_leaf_err_waive_cb() waiving waive0 and
+ * server certificate in cert with test_leaf_err_waive_cb() waiving waive0 and
  * waive1.
+ *   chain   - send every certificate in cert, not only the first.
  *   domain  - passed to wolfSSL_check_domain_name() when not NULL.
  *   host    - passed to X509_VERIFY_PARAM_set1_host() when not NULL.
+ *   ip      - passed to wolfSSL_check_ip_address() when not NULL.
  *   crl     - 0: no CRL checks, 1: CRL checks with no CRL loaded,
  *             2: CRL checks with certs/crl/crl.pem loaded.
  *   minRsa  - minimum peer RSA key size in bits, 0 keeps the default.
+ *   depth   - verify depth set on the client, -1 keeps the default.
  *   expectErr - the handshake's error on the client, 0 for success.
  *   seen    - the errors the callback must have been told about, in order,
  *             ending with 0. */
-static int test_leaf_err_handshake(const char* cert, const char* key,
-    const char* domain, const char* host, int crl, short minRsa,
-    int waive0, int waive1, int expectErr, const int* seen)
+static int test_leaf_err_handshake_ex(const char* cert, const char* key,
+    int chain, const char* domain, const char* host, const char* ip, int crl,
+    short minRsa, int depth, int waive0, int waive1, int expectErr,
+    const int* seen)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -1114,8 +1121,14 @@ static int test_leaf_err_handshake(const char* cert, const char* key,
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                     wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
-    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, cert,
-        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    if (chain) {
+        ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, cert),
+            WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, cert,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, key,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, test_leaf_err_waive_cb);
@@ -1128,9 +1141,16 @@ static int test_leaf_err_handshake(const char* cert, const char* key,
         ExpectIntEQ(wolfSSL_X509_VERIFY_PARAM_set1_host(
             wolfSSL_get0_param(ssl_c), host, 0), WOLFSSL_SUCCESS);
     }
+    if (depth >= 0) {
+        wolfSSL_set_verify_depth(ssl_c, depth);
+    }
 #else
     ExpectNull(host);
+    ExpectIntEQ(depth, -1);
 #endif
+    if (ip != NULL) {
+        ExpectIntEQ(wolfSSL_check_ip_address(ssl_c, ip), WOLFSSL_SUCCESS);
+    }
 #ifdef HAVE_CRL
     if (crl != 0) {
         ExpectIntEQ(wolfSSL_EnableCRL(ssl_c, WOLFSSL_CRL_CHECK),
@@ -1169,6 +1189,16 @@ static int test_leaf_err_handshake(const char* cert, const char* key,
     return EXPECT_RESULT();
 }
 
+/* test_leaf_err_handshake_ex() sending only the first certificate, with no IP
+ * address and the default depth. */
+static int test_leaf_err_handshake(const char* cert, const char* key,
+    const char* domain, const char* host, int crl, short minRsa,
+    int waive0, int waive1, int expectErr, const int* seen)
+{
+    return test_leaf_err_handshake_ex(cert, key, 0, domain, host, NULL, crl,
+        minRsa, -1, waive0, waive1, expectErr, seen);
+}
+
 #if defined(OPENSSL_ALL) && !defined(IGNORE_KEY_EXTENSIONS)
 #define TEST_LEAF_ERR_CERT_VERIFY_CB
 
@@ -1189,10 +1219,13 @@ static int test_leaf_err_cert_verify_cb(WOLFSSL_X509_STORE_CTX* store,
     return cbArg->accept;
 }
 
-/* A certificate with two leaf errors, a wrong purpose and a name mismatch,
- * must still ask the cert verify callback once, as it replaces verification
- * as a whole. */
-static int test_leaf_err_cert_verify(int accept)
+/* Verify the server certificate chain in cert, for the name other.example,
+ * with a cert verify callback giving the verdict accept. The callback replaces
+ * verification as a whole, so it must be asked about the leaf once whatever
+ * errors the leaf has. depth is the verify depth set on the client, -1 keeps
+ * the default. expectCalls is the number of calls the callback must see. */
+static int test_leaf_err_cert_verify(const char* cert, const char* key,
+    int depth, int accept, int expectCalls)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -1206,11 +1239,14 @@ static int test_leaf_err_cert_verify(int accept)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                     wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
-    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s,
-        "./certs/client-ca-cert.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, "./certs/client-key.pem",
-        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, cert),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, key, WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
     wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    if (depth >= 0) {
+        wolfSSL_set_verify_depth(ssl_c, depth);
+    }
     wolfSSL_CTX_set_cert_verify_callback(ctx_c, test_leaf_err_cert_verify_cb,
         &cbArg);
     ExpectIntEQ(wolfSSL_check_domain_name(ssl_c, "other.example"),
@@ -1222,7 +1258,7 @@ static int test_leaf_err_cert_verify(int accept)
     else {
         ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     }
-    ExpectIntEQ(cbArg.calls, 1);
+    ExpectIntEQ(cbArg.calls, expectCalls);
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -1243,13 +1279,8 @@ int test_tls_verify_cb_leaf_errors(void)
 #ifdef TEST_LEAF_ERR_DEPS
     const char* srvCert = "./certs/server-cert.pem";
     const char* srvKey = "./certs/server-key.pem";
-    /* clientAuth only, CN " www.wolfssl.com", no SAN. */
-    const char* cliAuthCert = "./certs/client-ca-cert.pem";
-    const char* cliAuthKey = "./certs/client-key.pem";
     const int none[] = { 0 };
     const int domain[] = { TEST_LEAF_ERR_DOMAIN, 0 };
-    const int eku[] = { TEST_LEAF_ERR_EKU, 0 };
-    const int ekuDomain[] = { TEST_LEAF_ERR_EKU, TEST_LEAF_ERR_DOMAIN, 0 };
     const int domainKey[] = { TEST_LEAF_ERR_DOMAIN, TEST_LEAF_ERR_KEY_SIZE, 0 };
 
     /* Controls: a clean certificate, and a name mismatch alone. */
@@ -1264,19 +1295,71 @@ int test_tls_verify_cb_leaf_errors(void)
         WC_NO_ERR_TRACE(RSA_KEY_SIZE_E), domainKey), TEST_SUCCESS);
 
 #ifndef IGNORE_KEY_EXTENSIONS
-    /* A clientAuth-only certificate for another name. Waiving the name
-     * mismatch must not accept the wrong purpose. */
-    ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
-        "other.example", NULL, 0, 0, TEST_LEAF_ERR_DOMAIN, 0,
-        WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), eku), TEST_SUCCESS);
-    /* Waiving the wrong purpose must not accept the name mismatch. */
-    ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
-        "other.example", NULL, 0, 0, TEST_LEAF_ERR_EKU, 0,
-        WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH), ekuDomain), TEST_SUCCESS);
-    /* Waiving both, after being told about both, accepts it. */
-    ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
-        "other.example", NULL, 0, 0, TEST_LEAF_ERR_EKU, TEST_LEAF_ERR_DOMAIN,
-        0, ekuDomain), TEST_SUCCESS);
+    {
+        /* clientAuth only, CN " www.wolfssl.com", no SAN. */
+        const char* cliAuthCert = "./certs/client-ca-cert.pem";
+        const char* cliAuthKey = "./certs/client-key.pem";
+        const int eku[] = { TEST_LEAF_ERR_EKU, 0 };
+        const int ekuDomain[] = { TEST_LEAF_ERR_EKU, TEST_LEAF_ERR_DOMAIN, 0 };
+
+        /* A clientAuth-only certificate for another name. Waiving the name
+         * mismatch must not accept the wrong purpose. */
+        ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
+            "other.example", NULL, 0, 0, TEST_LEAF_ERR_DOMAIN, 0,
+            WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), eku), TEST_SUCCESS);
+        /* Waiving the wrong purpose must not accept the name mismatch. */
+        ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
+            "other.example", NULL, 0, 0, TEST_LEAF_ERR_EKU, 0,
+            WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH), ekuDomain), TEST_SUCCESS);
+        /* Waiving both, after being told about both, accepts it. */
+        ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
+            "other.example", NULL, 0, 0, TEST_LEAF_ERR_EKU,
+            TEST_LEAF_ERR_DOMAIN, 0, ekuDomain), TEST_SUCCESS);
+    }
+#endif
+
+#ifdef OPENSSL_EXTRA
+    {
+        const char* chainCert = "./certs/intermediate/server-chain.pem";
+        const int chainDomain[] = { TEST_LEAF_ERR_CHAIN, TEST_LEAF_ERR_CHAIN,
+                                    TEST_LEAF_ERR_DOMAIN, 0 };
+        const int chainDomainChain[] = { TEST_LEAF_ERR_CHAIN,
+                                         TEST_LEAF_ERR_CHAIN,
+                                         TEST_LEAF_ERR_DOMAIN,
+                                         TEST_LEAF_ERR_CHAIN, 0 };
+
+        /* The same name set through both APIs is one mismatch, reported
+         * once. */
+        ExpectIntEQ(test_leaf_err_handshake(srvCert, srvKey, "other.example",
+            "other.example", 0, 0, TEST_LEAF_ERR_DOMAIN, 0, 0, domain),
+            TEST_SUCCESS);
+    #ifdef WOLFSSL_IP_ALT_NAME
+        {
+            const int ip[] = { TEST_LEAF_ERR_IP, 0 };
+
+            /* wolfSSL_check_ip_address() also sets the verify param's
+             * address: the mismatch is still reported once. */
+            ExpectIntEQ(test_leaf_err_handshake_ex(srvCert, srvKey, 0, NULL,
+                NULL, "127.0.0.2", 0, 0, -1, TEST_LEAF_ERR_IP, 0, 0, ip),
+                TEST_SUCCESS);
+        }
+    #endif
+
+        /* server-chain.pem sends two intermediates, too many for a verify
+         * depth of 0. The chain length is reported for each of them as the
+         * chain is built, then again for the chain as a whole. A callback
+         * that waives the chain length and rejects the name mismatch must
+         * still fail the handshake with the name mismatch: the chain length
+         * may not replace it. */
+        ExpectIntEQ(test_leaf_err_handshake_ex(chainCert, srvKey, 1,
+            "other.example", NULL, NULL, 0, 0, 0, TEST_LEAF_ERR_CHAIN, 0,
+            WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH), chainDomain),
+            TEST_SUCCESS);
+        /* Waiving both, after being told about both, accepts it. */
+        ExpectIntEQ(test_leaf_err_handshake_ex(chainCert, srvKey, 1,
+            "other.example", NULL, NULL, 0, 0, 0, TEST_LEAF_ERR_CHAIN,
+            TEST_LEAF_ERR_DOMAIN, 0, chainDomainChain), TEST_SUCCESS);
+    }
 #endif
 
 /* The CRL cases rely on a CRL check of certificates that name no CRL
@@ -1316,8 +1399,19 @@ int test_tls_verify_cb_leaf_errors(void)
 #endif
 #endif /* HAVE_CRL && !WOLFSSL_CRL_ALLOW_MISSING_CDP */
 #ifdef TEST_LEAF_ERR_CERT_VERIFY_CB
-    ExpectIntEQ(test_leaf_err_cert_verify(1), TEST_SUCCESS);
-    ExpectIntEQ(test_leaf_err_cert_verify(0), TEST_SUCCESS);
+    /* client-ca-cert.pem has two leaf errors, a wrong purpose and a name
+     * mismatch. */
+    ExpectIntEQ(test_leaf_err_cert_verify("./certs/client-ca-cert.pem",
+        "./certs/client-key.pem", -1, 1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_err_cert_verify("./certs/client-ca-cert.pem",
+        "./certs/client-key.pem", -1, 0, 1), TEST_SUCCESS);
+    /* A chain too long for the verify depth: the callback is asked about the
+     * chain length for each of the two intermediates as the chain is built,
+     * then once for the leaf, about its name mismatch. The chain length found
+     * again for the chain as a whole does not add a fourth call. */
+    ExpectIntEQ(test_leaf_err_cert_verify(
+        "./certs/intermediate/server-chain.pem", "./certs/server-key.pem", 0,
+        1, 3), TEST_SUCCESS);
 #endif
 #endif /* TEST_LEAF_ERR_DEPS */
     return EXPECT_RESULT();
