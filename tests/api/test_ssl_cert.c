@@ -321,6 +321,94 @@ int test_wolfSSL_X509_print_write_error(void)
     return EXPECT_RESULT();
 }
 
+int test_wolfSSL_X509_CRL_setters(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_CERTS) && \
+    !defined(NO_ASN_TIME) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    WOLFSSL_X509_CRL empty;
+    WOLFSSL_X509_CRL* crl = NULL;
+    WOLFSSL_X509_NAME* name = NULL;
+    const int nid = WC_NID_sha256WithRSAEncryption;
+    byte sig[] = { 1, 2, 3, 4 };
+    byte out[sizeof(sig)];
+    int sz = (int)sizeof(out);
+
+    /* Keep a CRL without an entry alongside the constructed one. */
+    XMEMSET(&empty, 0, sizeof(empty));
+    ExpectNotNull(crl = wolfSSL_X509_CRL_new());
+    ExpectIntEQ(wolfSSL_X509_CRL_set_version(NULL, 0),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_version(&empty, 0),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_version(crl, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_version(crl), 1);
+    ExpectIntEQ(wolfSSL_X509_CRL_set_version(crl, -1),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_version(crl, 2),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_version(crl), 1);
+    ExpectIntEQ(wolfSSL_X509_CRL_set_version(crl, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_version(crl), 2);
+
+    ExpectNotNull(name = wolfSSL_X509_NAME_new());
+    ExpectIntEQ(wolfSSL_X509_NAME_add_entry_by_txt(name, "CN",
+        WOLFSSL_MBSTRING_ASC, (const byte*)"Issuer", -1, -1, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(NULL, name),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(&empty, name),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(crl, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(crl, name), WOLFSSL_SUCCESS);
+    ExpectPtrNE(wolfSSL_X509_CRL_get_issuer_name(crl), name);
+    ExpectIntEQ(wolfSSL_X509_NAME_cmp(wolfSSL_X509_CRL_get_issuer_name(crl),
+        name), 0);
+    wolfSSL_X509_NAME_free(name);
+
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_type(NULL, CTC_SHA256wRSA),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_type(&empty, CTC_SHA256wRSA),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_type(crl, CTC_SHA256wRSA),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_get_signature_nid(crl), nid);
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_nid(NULL, nid),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_nid(&empty, nid),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_nid(crl, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_nid(crl, INT_MAX),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature_nid(crl, nid), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_get_signature_type(crl), CTC_SHA256wRSA);
+
+    ExpectIntEQ(wolfSSL_X509_CRL_get_signature(crl, out, &sz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature(NULL, sig, sz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature(&empty, sig, sz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature(crl, NULL, sz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature(crl, sig, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* Grow and then reuse the buffer. Only the new bytes are visible. */
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature(crl, sig, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature(crl, sig, sz), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_set_signature(crl, sig + 1, 2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_CRL_get_signature(crl, out, &sz), WOLFSSL_SUCCESS);
+    ExpectIntEQ(sz, 2);
+    ExpectBufEQ(out, sig + 1, 2);
+    wolfSSL_X509_CRL_free(crl);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Supply the same DER credentials at context and connection scope. */
 int test_wolfSSL_certificate_buffer_options(void)
 {

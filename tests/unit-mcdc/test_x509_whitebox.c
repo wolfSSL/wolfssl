@@ -20,6 +20,27 @@
  */
 
 #include <wolfssl/options.h>
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_BIO) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_CERTS) && !defined(NO_SKID) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    defined(WOLFSSL_SP_MATH_ALL)
+#include <wolfssl/wolfcrypt/wolfmath.h>
+#ifdef XSNPRINTF
+    #define WB_CRL_MP
+    static int wb_fail_init;
+    static int wb_crl_mp_init(mp_int* num)
+    {
+        if (wb_fail_init)
+            return WC_NO_ERR_TRACE(MP_VAL);
+        return mp_init(num);
+    }
+    #undef mp_init
+    #define mp_init(n) wb_crl_mp_init(n)
+#endif
+#endif
+
 #include <src/ssl.c>
 
 #include <stdio.h>
@@ -142,7 +163,52 @@ static int wb_aia(WOLFSSL_X509* cert)
     return failed;
 }
 
-#if defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER)
+#if defined(HAVE_CRL) && defined(XSNPRINTF) && !defined(NO_SKID)
+static int wb_crl_extensions(void)
+{
+    WOLFSSL_X509_CRL crl;
+    CRL_Entry entry;
+    WOLFSSL_BIO* bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem());
+    byte tbs[] = { 0, 0xAB, 0xCD };
+    char* text = NULL;
+    int len;
+    int failed = 0;
+
+    if (bio == NULL)
+        return 1;
+    XMEMSET(&crl, 0, sizeof(crl));
+    XMEMSET(&entry, 0, sizeof(entry));
+    crl.crlList = &entry;
+    entry.extAuthKeyIdSet = 1;
+    CHECK(X509CRLPrintExtensions(bio, &crl, 0) == WOLFSSL_SUCCESS);
+    len = (int)wolfSSL_BIO_get_mem_data(bio, &text);
+    CHECK(len > 0 && XSTRNSTR(text, "keyid", len) == NULL);
+    /* Print the encoded bytes, including the last octet of the TBS. */
+    entry.toBeSigned = tbs;
+    entry.tbsSz = sizeof(tbs);
+    entry.extAuthKeyIdRawSz = 2;
+    entry.extAuthKeyIdRawIdx = 1;
+    CHECK(X509CRLPrintExtensions(bio, &crl, 0) == WOLFSSL_SUCCESS);
+    len = (int)wolfSSL_BIO_get_mem_data(bio, &text);
+    CHECK(len > 0 && XSTRNSTR(text, "keyid:AB:CD", len) != NULL);
+#ifdef WB_CRL_MP
+    /* A failed CRL number conversion must propagate the initialization
+     * error. A subsequent print must still show the decimal value. */
+    entry.crlNumberSet = 1;
+    XMEMCPY(entry.crlNumber, "2A", 3);
+    wb_fail_init = 1;
+    CHECK(X509CRLPrintExtensions(bio, &crl, 0) == WC_NO_ERR_TRACE(MP_INIT_E));
+    wb_fail_init = 0;
+    CHECK(X509CRLPrintExtensions(bio, &crl, 0) == WOLFSSL_SUCCESS);
+    len = (int)wolfSSL_BIO_get_mem_data(bio, &text);
+    CHECK(len > 0 && XSTRNSTR(text, " 42\n", len) != NULL);
+#endif
+    wolfSSL_BIO_free(bio);
+    return failed;
+}
+#endif
+
+#if defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER) && !defined(NO_ASN_TIME)
 static int wb_pem_outputs(WOLFSSL_X509* cert)
 {
     WOLFSSL_BIO* bio = wolfSSL_BIO_new_mem_buf("short", 5);
@@ -349,7 +415,10 @@ int main(void)
     if (cert == NULL)
         failed = 1;
     else {
-#if defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER)
+#if defined(HAVE_CRL) && defined(XSNPRINTF) && !defined(NO_SKID)
+        failed |= wb_crl_extensions();
+#endif
+#if defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER) && !defined(NO_ASN_TIME)
         failed |= wb_pem_outputs(cert);
 #endif
 #ifndef IGNORE_NAME_CONSTRAINTS
