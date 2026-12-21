@@ -5210,6 +5210,7 @@ static int test_ocsp_resp_add(const char* certFile,
     word32 subjectSz = sizeof(subject);
     byte serial[EXTERNAL_SERIAL_SIZE];
     word32 serialSz = sizeof(serial);
+    int ret = 0;
 
     ExpectIntEQ(load_file(certFile, &cert, &certSz), 0);
     ExpectIntEQ(load_file(issuerFile, &issuer, &issuerSz), 0);
@@ -5218,9 +5219,11 @@ static int test_ocsp_resp_add(const char* certFile,
     wc_InitDecodedCert(&dIssuer, issuer, (word32)issuerSz, NULL);
     ExpectIntEQ(wc_ParseCert(&dCert, CERT_TYPE, 0, NULL), 0);
     ExpectIntEQ(wc_ParseCert(&dIssuer, CERT_TYPE, 0, NULL), 0);
-    ExpectIntEQ(wc_OcspResponder_AddSigner(
+    /* An issuer added for an earlier status is already a signer. */
+    ExpectTrue((ret = wc_OcspResponder_AddSigner(
         test_ocsp_resp_responder, issuer, (word32)issuerSz, key,
-        (word32)keySz, NULL, 0), 0);
+        (word32)keySz, NULL, 0)) == 0 ||
+        ret == WC_NO_ERR_TRACE(DUPE_ENTRY_E));
     ExpectIntEQ(wc_GetDecodedCertSubject(&dIssuer, subject, &subjectSz), 0);
     ExpectIntEQ(wc_GetDecodedCertSerial(&dCert, serial, &serialSz), 0);
     ExpectIntEQ(wc_OcspResponder_SetCertStatus(
@@ -5364,6 +5367,999 @@ int test_ocsp_revocation_alert(void)
 }
 #else
 int test_ocsp_revocation_alert(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
+#if defined(HAVE_OCSP) && defined(HAVE_OCSP_RESPONDER) && \
+    defined(WOLFSSL_ASN_TEMPLATE) && !defined(NO_FILESYSTEM) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA) && !defined(NO_SHA) && !defined(NO_CERTS) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+static byte* test_ocsp_stapling_nonce_staple;
+static word32 test_ocsp_stapling_nonce_stapleSz;
+
+static int test_ocsp_stapling_nonce_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)arg;
+    return test_ocsp_set_staple(ssl, test_ocsp_stapling_nonce_staple,
+        (int)test_ocsp_stapling_nonce_stapleSz, 0);
+}
+
+/* The responder's answer for server1 to a request with the nonce given. */
+static int test_ocsp_stapling_nonce_resp(WOLFSSL_CERT_MANAGER* cm,
+    const byte* nonce, int nonceSz)
+{
+    EXPECT_DECLS;
+    byte* cert = NULL;
+    size_t certSz = 0;
+    DecodedCert dCert;
+    OcspRequest* req = NULL;
+    byte reqBuf[1024];
+    int reqSz = 0;
+    word32* sz = &test_ocsp_stapling_nonce_stapleSz;
+
+    XMEMSET(&dCert, 0, sizeof(dCert));
+    ExpectIntEQ(load_file("./certs/ocsp/server1-cert.der", &cert, &certSz),
+        0);
+    wc_InitDecodedCert(&dCert, cert, (word32)certSz, NULL);
+    /* The issuer in cm gives the request its issuer key hash. */
+    ExpectIntEQ(wc_ParseCert(&dCert, CERT_TYPE, 0, cm), 0);
+    ExpectNotNull(req = wc_OcspRequest_new(NULL));
+    ExpectIntEQ(wc_InitOcspRequest(req, &dCert, 0, NULL), 0);
+    if (req != NULL) {
+        XMEMCPY(req->nonce, nonce, (size_t)nonceSz);
+        req->nonceSz = nonceSz;
+    }
+    ExpectIntGT(reqSz = wc_EncodeOcspRequest(req, reqBuf, sizeof(reqBuf)), 0);
+    /* The responder echoes the request's nonce. */
+    ExpectIntEQ(wc_OcspResponder_WriteResponse(test_ocsp_resp_responder,
+        reqBuf, (word32)reqSz, NULL, sz), 0);
+    ExpectNotNull(test_ocsp_stapling_nonce_staple = (byte*)XMALLOC(*sz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_OcspResponder_WriteResponse(test_ocsp_resp_responder,
+        reqBuf, (word32)reqSz, test_ocsp_stapling_nonce_staple, sz), 0);
+
+    wc_OcspRequest_free(req);
+    wc_FreeDecodedCert(&dCert);
+    XFREE(cert, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return EXPECT_RESULT();
+}
+
+/* A client that sends a nonce checks that the staple echoes it: a staple with
+ * another nonce fails, one without passes unless the nonce is forced. */
+int test_ocsp_stapling_nonce(void)
+{
+    EXPECT_DECLS;
+    static const struct {
+        int flip;   /* the staple's nonce differs from the client's */
+        int none;   /* the staple has no nonce */
+        int err;
+    } params[] = {
+        { 0, 0, 0 },
+        { 1, 0, WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR) },
+    #ifdef WOLFSSL_FORCE_OCSP_NONCE_CHECK
+        { 0, 1, WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR) },
+    #else
+        { 0, 1, 0 },
+    #endif
+    };
+    size_t i;
+    int tls13;
+
+    for (tls13 = 0; tls13 < 2 && EXPECT_SUCCESS(); tls13++) {
+        method_provider cMethod = NULL;
+        method_provider sMethod = NULL;
+
+    #ifndef WOLFSSL_NO_TLS12
+        if (!tls13) {
+            cMethod = wolfTLSv1_2_client_method;
+            sMethod = wolfTLSv1_2_server_method;
+        }
+    #endif
+    #ifdef WOLFSSL_TLS13
+        if (tls13) {
+            cMethod = wolfTLSv1_3_client_method;
+            sMethod = wolfTLSv1_3_server_method;
+        }
+    #endif
+        if (cMethod == NULL)
+            continue;
+        for (i = 0; i < XELEM_CNT(params) && EXPECT_SUCCESS(); i++) {
+            struct test_memio_ctx test_ctx;
+            WOLFSSL_CTX* ctx_c = NULL;
+            WOLFSSL_CTX* ctx_s = NULL;
+            WOLFSSL* ssl_c = NULL;
+            WOLFSSL* ssl_s = NULL;
+            TLSX* ext = NULL;
+            byte nonce[MAX_OCSP_NONCE_SZ];
+
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            XMEMSET(nonce, 0, sizeof(nonce));
+            ExpectNotNull(test_ocsp_resp_responder = wc_OcspResponder_new(
+                NULL, 0));
+            ExpectIntEQ(test_ocsp_resp_add("./certs/ocsp/server1-cert.der",
+                "./certs/ocsp/intermediate1-ca-cert.der",
+                "./certs/ocsp/intermediate1-ca-key.der", CERT_GOOD),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL,
+                NULL, cMethod, sMethod), 0);
+            ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s,
+                "./certs/ocsp/server1-cert.pem", WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s,
+                "./certs/ocsp/server1-key.pem", WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_cb(ctx_s,
+                test_ocsp_stapling_nonce_cb), WOLFSSL_SUCCESS);
+            wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_PEER, NULL);
+            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+                "./certs/ocsp/intermediate1-ca-cert.pem", NULL),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, cMethod, sMethod), 0);
+            ExpectIntEQ(wolfSSL_UseOCSPStapling(ssl_c, WOLFSSL_CSR_OCSP,
+                WOLFSSL_CSR_OCSP_USE_NONCE), WOLFSSL_SUCCESS);
+
+            /* The nonce the ClientHello will carry. */
+            ExpectNotNull(ext = TLSX_Find(ssl_c == NULL ? NULL :
+                ssl_c->extensions, TLSX_STATUS_REQUEST));
+            if (ext != NULL && ext->data != NULL) {
+                OcspRequest* req =
+                    &((CertificateStatusRequest*)ext->data)->request.ocsp[0];
+
+                ExpectIntEQ(req->nonceSz, MAX_OCSP_NONCE_SZ);
+                XMEMCPY(nonce, req->nonce, sizeof(nonce));
+            }
+            nonce[0] ^= (byte)(params[i].flip ? 0xFF : 0);
+            ExpectIntEQ(test_ocsp_stapling_nonce_resp(
+                wolfSSL_CTX_GetCertManager(ctx_c), nonce,
+                params[i].none ? 0 : (int)sizeof(nonce)), TEST_SUCCESS);
+
+            if (params[i].err == 0) {
+                ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL),
+                    0);
+            }
+            else {
+                ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL),
+                    0);
+                ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), params[i].err);
+            }
+            if (EXPECT_FAIL())
+                fprintf(stderr, "param %d, tls13 %d\n", (int)i, tls13);
+
+            wolfSSL_free(ssl_c);
+            wolfSSL_free(ssl_s);
+            wolfSSL_CTX_free(ctx_c);
+            wolfSSL_CTX_free(ctx_s);
+            XFREE(test_ocsp_stapling_nonce_staple, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER);
+            test_ocsp_stapling_nonce_staple = NULL;
+            wc_OcspResponder_free(test_ocsp_resp_responder);
+            test_ocsp_resp_responder = NULL;
+        }
+    }
+
+    return EXPECT_RESULT();
+}
+#else
+int test_ocsp_stapling_nonce(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
+#if defined(HAVE_OCSP) && defined(HAVE_OCSP_RESPONDER) && \
+    defined(WOLFSSL_ASN_TEMPLATE) && !defined(NO_FILESYSTEM) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_CERTS)
+/* Chain positions a leaf and its issuer get staples for. */
+#ifdef WOLFSSL_TLS_OCSP_MULTI
+    #define TEST_OCSP_STAPLED_CHAIN 0x3
+#else
+    #define TEST_OCSP_STAPLED_CHAIN 0x1
+#endif
+
+/* Leaves the responder answers for, alone or with their chains, and one with
+ * no responder. server3-cert.pem also holds intermediate 2 and the root. */
+enum { TEST_OCSP_S1, TEST_OCSP_S1_CHAIN, TEST_OCSP_S3, TEST_OCSP_S3_CHAIN,
+    TEST_OCSP_S6 };
+static const struct {
+    const char* cert;
+    const char* key;
+} test_ocsp_staple_ids[] = {
+    { "./certs/ocsp/server1-cert.der", "./certs/ocsp/server1-key.pem" },
+    { "./certs/ocsp/server1-chain-noroot.pem", "./certs/ocsp/server1-key.pem" },
+    { "./certs/ocsp/server3-cert.der", "./certs/ocsp/server3-key.pem" },
+    { "./certs/ocsp/server3-cert.pem", "./certs/ocsp/server3-key.pem" },
+    { "./certs/ocsp/server6-cert.der", "./certs/ocsp/server6-key.pem" }
+};
+
+/* Bits for the serial numbers of intermediates 1 and 2, and of the root. */
+#define TEST_OCSP_INT1 ((word32)1 << 0x01)
+#define TEST_OCSP_INT2 ((word32)1 << 0x02)
+#define TEST_OCSP_ROOT ((word32)1 << 31)
+
+/* What one side saw: responder lookups made and staples checked. */
+typedef struct {
+    int    lookups;
+    int    block;      /* lookups still to answer with WANT_READ */
+    word32 refuse;     /* serials whose lookups get no answer */
+    word32 serials;    /* serials looked up */
+    int    checked;
+    word32 checkedIdx; /* chain positions of the staples checked */
+    int    checkErr;   /* first error a staple check gave */
+} test_ocsp_staple_seen;
+
+/* The serial a request asks about, as a bit, for the root's (0x63) and for
+ * one byte serials below 31. Without a nonce the CertID serial ends the
+ * request. */
+static word32 test_ocsp_staple_serial(const unsigned char* req, int reqSz)
+{
+    if (reqSz < 3 || req[reqSz - 3] != ASN_INTEGER || req[reqSz - 2] != 1)
+        return 0;
+    if (req[reqSz - 1] == 0x63)
+        return TEST_OCSP_ROOT;
+    if (req[reqSz - 1] >= 31)
+        return 0;
+    return (word32)1 << req[reqSz - 1];
+}
+
+static int test_ocsp_staple_io_cb(void* ioCtx, const char* url, int urlSz,
+    unsigned char* req, int reqSz, unsigned char** response)
+{
+    test_ocsp_staple_seen* seen = (test_ocsp_staple_seen*)ioCtx;
+    word32 serial = test_ocsp_staple_serial(req, reqSz);
+
+    if (seen->block > 0) {
+        seen->block--;
+        return WOLFSSL_CBIO_ERR_WANT_READ;
+    }
+    seen->lookups++;
+    seen->serials |= serial;
+    if ((seen->refuse & serial) != 0)
+        return -1;
+    return test_ocsp_resp_io_cb(NULL, url, urlSz, req, reqSz, response);
+}
+
+static int test_ocsp_staple_verify_cb(WOLFSSL* ssl, int err, byte* stapled,
+    word32 stapledSz, word32 idx, void* arg)
+{
+    test_ocsp_staple_seen* seen = (test_ocsp_staple_seen*)arg;
+
+    (void)ssl;
+    (void)stapled;
+    (void)stapledSz;
+    seen->checked++;
+    if (idx < 32)
+        seen->checkedIdx |= (word32)1 << idx;
+    if (seen->checkErr == 0)
+        seen->checkErr = err;
+    /* Keep the verdict. */
+    return err;
+}
+
+/* The staples checked were the ones at the chain positions in idx, once
+ * each, and all were good. */
+static int test_ocsp_staple_checked(const test_ocsp_staple_seen* seen,
+    word32 idx)
+{
+    EXPECT_DECLS;
+    int cnt = 0;
+    word32 i;
+
+    for (i = idx; i != 0; i >>= 1)
+        cnt += (int)(i & 1);
+    ExpectIntEQ(seen->checked, cnt);
+    ExpectIntEQ(seen->checkedIdx, idx);
+    ExpectIntEQ(seen->checkErr, 0);
+
+    return EXPECT_RESULT();
+}
+
+/* How many of the peer's certificates its staples are checked against. */
+static int test_ocsp_staple_requests(WOLFSSL* ssl)
+{
+    TLSX* ext = TLSX_Find(ssl == NULL ? NULL : ssl->extensions,
+        TLSX_STATUS_REQUEST);
+
+    if (ext == NULL || ext->data == NULL)
+        return -1;
+    return ((CertificateStatusRequest*)ext->data)->requests;
+}
+
+/* Answers for server1 and server3. With issuer it also answers for
+ * intermediates 1 and 2 and the root, else lookups of what the root issued
+ * fail. */
+static int test_ocsp_staple_responder(int issuer)
+{
+    EXPECT_DECLS;
+
+    ExpectNotNull(test_ocsp_resp_responder = wc_OcspResponder_new(NULL, 0));
+    ExpectIntEQ(test_ocsp_resp_add("./certs/ocsp/server1-cert.der",
+        "./certs/ocsp/intermediate1-ca-cert.der",
+        "./certs/ocsp/intermediate1-ca-key.der", CERT_GOOD), TEST_SUCCESS);
+    ExpectIntEQ(test_ocsp_resp_add("./certs/ocsp/server3-cert.der",
+        "./certs/ocsp/intermediate2-ca-cert.der",
+        "./certs/ocsp/intermediate2-ca-key.der", CERT_GOOD), TEST_SUCCESS);
+    if (issuer) {
+        ExpectIntEQ(test_ocsp_resp_add(
+            "./certs/ocsp/intermediate1-ca-cert.der",
+            "./certs/ocsp/root-ca-cert.der", "./certs/ocsp/root-ca-key.der",
+            CERT_GOOD), TEST_SUCCESS);
+        ExpectIntEQ(test_ocsp_resp_add(
+            "./certs/ocsp/intermediate2-ca-cert.der",
+            "./certs/ocsp/root-ca-cert.der", "./certs/ocsp/root-ca-key.der",
+            CERT_GOOD), TEST_SUCCESS);
+        ExpectIntEQ(test_ocsp_resp_add("./certs/ocsp/root-ca-cert.der",
+            "./certs/ocsp/root-ca-cert.der", "./certs/ocsp/root-ca-key.der",
+            CERT_GOOD), TEST_SUCCESS);
+    }
+
+    return EXPECT_RESULT();
+}
+
+/* Gives a side identity id, trust in every identity, and staples. With
+ * ocspOpts it also looks the peer's certificates up. */
+static int test_ocsp_staple_ctx(WOLFSSL_CTX* ctx, int id, int ocspOpts,
+    test_ocsp_staple_seen* seen)
+{
+    EXPECT_DECLS;
+    static const char* cas[] = {
+        "./certs/ocsp/intermediate1-ca-cert.pem",
+        "./certs/ocsp/intermediate2-ca-cert.pem",
+        "./certs/ocsp/intermediate4-ca-cert.pem"
+    };
+    const char* cert = test_ocsp_staple_ids[id].cert;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cas); i++) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, cas[i], NULL),
+            WOLFSSL_SUCCESS);
+    }
+    if (XSTRSTR(cert, ".der") != NULL) {
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx, cert,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_file(ctx, cert),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx,
+        test_ocsp_staple_ids[id].key, WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    if (ocspOpts != 0) {
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, ocspOpts |
+            WOLFSSL_OCSP_URL_OVERRIDE | WOLFSSL_OCSP_NO_NONCE),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_SetOCSP_OverrideURL(ctx, "http://dummy.test"),
+            WOLFSSL_SUCCESS);
+    }
+    /* Last: enabling resets the I/O callback. */
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx, test_ocsp_staple_io_cb,
+        test_ocsp_resp_io_free, seen), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_ocsp_status_verify_cb(ctx, test_ocsp_staple_verify_cb,
+        seen);
+
+    return EXPECT_RESULT();
+}
+
+/* One post-handshake auth round. The server's first read stops at the end of
+ * the client's flight, or at a lookup that blocks. */
+static int test_ocsp_staple_pha(WOLFSSL* ssl_c, WOLFSSL* ssl_s, int blocks,
+    int err)
+{
+    EXPECT_DECLS;
+    char buf[8];
+
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    if (err != 0) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), err);
+    }
+    else {
+        int want = WOLFSSL_ERROR_WANT_READ;
+
+        if (blocks)
+            want = WC_NO_ERR_TRACE(OCSP_WANT_READ);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), want);
+        ExpectIntEQ(wolfSSL_write(ssl_c, "hi", 2), 2);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 2);
+    }
+
+    return EXPECT_RESULT();
+}
+
+/* Staples go both ways in TLS 1.3 with post-handshake auth (PHA): the server
+ * staples in the handshake, the client in each PHA round. Each side checks
+ * only what its peer stapled for the Certificate being processed, never its
+ * own staples nor those of an earlier Certificate. */
+int test_ocsp_tls13_pha_stapling_server(void)
+{
+    EXPECT_DECLS;
+    static const struct {
+        int    sId;
+        int    cId;
+        byte   mustStaple; /* the server requires the client's staple */
+        byte   checkAll;   /* the server looks up the client's chain */
+        byte   block;      /* the server's first lookup blocks */
+        byte   noIssuer;   /* no one answers for the intermediates */
+        word32 cRefuse;    /* serials the client gets no staple for */
+        byte   cStaple[2]; /* the client staples in PHA round r */
+        word32 sIdx;       /* server staples the client checks */
+        word32 cIdx[2];    /* client staples the server checks in round r */
+        word32 sLooked;    /* serials the server looks up in round 1 */
+        int    err[2];     /* the server's error in round r */
+    } params[] = {
+        /* Only the server staples. */
+        { TEST_OCSP_S1, TEST_OCSP_S6, 0, 0, 0, 0, 0, { 1, 1 }, 0x1,
+          { 0x0, 0x0 }, 0, { 0, 0 } },
+        /* Only the client staples. */
+        { TEST_OCSP_S6, TEST_OCSP_S3, 0, 0, 0, 0, 0, { 1, 1 }, 0x0,
+          { 0x1, 0x1 }, 0, { 0, 0 } },
+        /* Both staple. */
+        { TEST_OCSP_S1, TEST_OCSP_S3, 0, 0, 0, 0, 0, { 1, 1 }, 0x1,
+          { 0x1, 0x1 }, 0, { 0, 0 } },
+        /* The client holds the server's certificate but staples nothing.
+         * The server's own staple matches it and must not stand in. */
+        { TEST_OCSP_S1, TEST_OCSP_S1, 0, 0, 0, 0, 0, { 0, 0 }, 0x1,
+          { 0x0, 0x0 }, 0, { 0, 0 } },
+        { TEST_OCSP_S1, TEST_OCSP_S1, 1, 0, 0, 0, 0, { 0, 0 }, 0x1,
+          { 0x0, 0x0 }, 0,
+          { WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR), 0 } },
+        /* Round 2 brings no staple; round 1's must not stand in. */
+        { TEST_OCSP_S1, TEST_OCSP_S3, 0, 0, 0, 0, 0, { 1, 0 }, 0x1,
+          { 0x1, 0x0 }, 0, { 0, 0 } },
+        { TEST_OCSP_S1, TEST_OCSP_S3, 1, 0, 0, 0, 0, { 1, 0 }, 0x1,
+          { 0x1, 0x0 }, 0, { 0, WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN) } },
+        /* The server staples its chain, the client only its leaf. */
+        { TEST_OCSP_S1_CHAIN, TEST_OCSP_S3, 0, 0, 0, 0, 0, { 1, 1 },
+          TEST_OCSP_STAPLED_CHAIN, { 0x1, 0x1 }, 0, { 0, 0 } },
+        /* The server gets no staple for its intermediate, so staples its
+         * leaf alone. */
+        { TEST_OCSP_S1_CHAIN, TEST_OCSP_S3, 0, 0, 0, 1, 0, { 1, 1 }, 0x1,
+          { 0x1, 0x1 }, 0, { 0, 0 } },
+        /* The client staples its chain, the server only its leaf. The server
+         * asked about the leaf alone. */
+        { TEST_OCSP_S1, TEST_OCSP_S1_CHAIN, 0, 0, 0, 0, 0, { 1, 1 }, 0x1,
+          { 0x1, 0x1 }, 0, { 0, 0 } },
+        /* The server also looks up the client's intermediate. */
+        { TEST_OCSP_S1, TEST_OCSP_S1_CHAIN, 1, 1, 0, 0, 0, { 1, 1 }, 0x1,
+          { 0x1, 0x1 }, TEST_OCSP_INT1, { 0, 0 } },
+    #ifdef WOLFSSL_NONBLOCK_OCSP
+        /* That lookup blocks. The client's staple must survive the retry. */
+        { TEST_OCSP_S1, TEST_OCSP_S1_CHAIN, 1, 1, 1, 0, 0, { 1, 1 }, 0x1,
+          { 0x1, 0x1 }, TEST_OCSP_INT1, { 0, 0 } },
+    #endif
+        /* Both staple their chains. The server checks the client's leaf
+         * staple, not the client's chain against its own. */
+        { TEST_OCSP_S1_CHAIN, TEST_OCSP_S3_CHAIN, 0, 0, 0, 0, 0, { 1, 1 },
+          TEST_OCSP_STAPLED_CHAIN, { 0x1, 0x1 }, 0, { 0, 0 } },
+        /* The server looks up the client's CAs, never its own. */
+        { TEST_OCSP_S1_CHAIN, TEST_OCSP_S3_CHAIN, 1, 1, 0, 0, 0, { 1, 1 },
+          TEST_OCSP_STAPLED_CHAIN, { 0x1, 0x1 },
+          TEST_OCSP_ROOT | TEST_OCSP_INT2, { 0, 0 } },
+        /* Also when the client staples nothing for its intermediate. */
+        { TEST_OCSP_S1_CHAIN, TEST_OCSP_S3_CHAIN, 1, 1, 0, 0, TEST_OCSP_INT2,
+          { 1, 1 }, TEST_OCSP_STAPLED_CHAIN, { 0x1, 0x1 },
+          TEST_OCSP_ROOT | TEST_OCSP_INT2, { 0, 0 } },
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(params) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        test_ocsp_staple_seen seen_c;
+        test_ocsp_staple_seen seen_s;
+        int round;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&seen_c, 0, sizeof(seen_c));
+        XMEMSET(&seen_s, 0, sizeof(seen_s));
+        ExpectIntEQ(test_ocsp_staple_responder(!params[i].noIssuer),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(test_ocsp_staple_ctx(ctx_s, params[i].sId,
+            params[i].checkAll ? WOLFSSL_OCSP_CHECKALL : 0, &seen_s),
+            TEST_SUCCESS);
+        if (params[i].mustStaple) {
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPMustStaple(ctx_s),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(test_ocsp_staple_ctx(ctx_c, params[i].cId, 0, &seen_c),
+            TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_UseOCSPStapling(ctx_c, WOLFSSL_CSR_OCSP, 0),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx_c), 0);
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(test_ocsp_staple_checked(&seen_c, params[i].sIdx),
+            TEST_SUCCESS);
+        ExpectIntEQ(seen_s.checked, 0);
+
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+            WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        for (round = 0; round < 2 && EXPECT_SUCCESS(); round++) {
+            int looked = 0;
+            word32 bits;
+
+            if (!params[i].cStaple[round]) {
+                ExpectIntEQ(wolfSSL_CTX_DisableOCSPStapling(ctx_c),
+                    WOLFSSL_SUCCESS);
+            }
+            XMEMSET(&seen_c, 0, sizeof(seen_c));
+            XMEMSET(&seen_s, 0, sizeof(seen_s));
+            seen_c.refuse = params[i].cRefuse;
+            if (round == 0)
+                seen_s.block = params[i].block;
+            ExpectIntEQ(test_ocsp_staple_pha(ssl_c, ssl_s, seen_s.block,
+                params[i].err[round]), TEST_SUCCESS);
+            if (params[i].err[round] != 0)
+                break;
+            ExpectIntEQ(test_ocsp_staple_checked(&seen_s,
+                params[i].cIdx[round]), TEST_SUCCESS);
+            /* Round 2 finds their status cached. */
+            if (round == 0) {
+                for (bits = params[i].sLooked; bits != 0; bits >>= 1)
+                    looked += (int)(bits & 1);
+            }
+            ExpectIntEQ(seen_s.lookups, looked);
+            ExpectIntEQ(seen_s.serials, round == 0 ? params[i].sLooked : 0);
+            ExpectIntEQ(seen_s.block, 0);
+            ExpectIntEQ(seen_c.checked, 0);
+        }
+        if (EXPECT_FAIL())
+            fprintf(stderr, "param %d\n", (int)i);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+        wc_OcspResponder_free(test_ocsp_resp_responder);
+        test_ocsp_resp_responder = NULL;
+    }
+
+    return EXPECT_RESULT();
+}
+
+/* PHA rounds whose client chains differ in length. Each round the server
+ * checks only the client's leaf staple, and the requests each side keeps for
+ * its peer do not grow. */
+int test_ocsp_tls13_pha_stapling_rounds(void)
+{
+    EXPECT_DECLS;
+    /* The client's certificate each round, and the CAs sent with it. A leaf
+     * loaded alone keeps the chain loaded before it, so it goes first. */
+    static const struct {
+        int id;
+        int cas;
+    } rounds[] = {
+        { TEST_OCSP_S1, 0 }, { TEST_OCSP_S3_CHAIN, 2 },
+        { TEST_OCSP_S1_CHAIN, 1 }, { TEST_OCSP_S3_CHAIN, 2 }
+    };
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    test_ocsp_staple_seen seen_c;
+    test_ocsp_staple_seen seen_s;
+    size_t i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&seen_c, 0, sizeof(seen_c));
+    XMEMSET(&seen_s, 0, sizeof(seen_s));
+    ExpectIntEQ(test_ocsp_staple_responder(1), TEST_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_ocsp_staple_ctx(ctx_s, TEST_OCSP_S1_CHAIN, 0, &seen_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPMustStaple(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ocsp_staple_ctx(ctx_c, TEST_OCSP_S1, 0, &seen_c),
+        TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseOCSPStapling(ctx_c, WOLFSSL_CSR_OCSP, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx_c), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(test_ocsp_staple_checked(&seen_c, TEST_OCSP_STAPLED_CHAIN),
+        TEST_SUCCESS);
+    /* The client asked about the server's leaf and intermediate. Stapling
+     * asked the server nothing about its peer. */
+    ExpectIntEQ(test_ocsp_staple_requests(ssl_c), 2);
+    ExpectIntEQ(test_ocsp_staple_requests(ssl_s), 0);
+
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    for (i = 0; i < XELEM_CNT(rounds) && EXPECT_SUCCESS(); i++) {
+        const char* cert = test_ocsp_staple_ids[rounds[i].id].cert;
+
+        if (XSTRSTR(cert, ".der") != NULL) {
+            ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cert,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_c, cert),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c,
+            test_ocsp_staple_ids[rounds[i].id].key, WOLFSSL_FILETYPE_PEM),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(ssl_c == NULL ? -1 : ssl_c->buffers.certChainCnt,
+            rounds[i].cas);
+        XMEMSET(&seen_c, 0, sizeof(seen_c));
+        XMEMSET(&seen_s, 0, sizeof(seen_s));
+        ExpectIntEQ(test_ocsp_staple_pha(ssl_c, ssl_s, 0, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_ocsp_staple_checked(&seen_s, 0x1), TEST_SUCCESS);
+        ExpectIntEQ(seen_c.checked, 0);
+        ExpectIntEQ(test_ocsp_staple_requests(ssl_s), 1);
+        ExpectIntEQ(test_ocsp_staple_requests(ssl_c), 2);
+        if (EXPECT_FAIL())
+            fprintf(stderr, "round %d\n", (int)i);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_OcspResponder_free(test_ocsp_resp_responder);
+    test_ocsp_resp_responder = NULL;
+
+    return EXPECT_RESULT();
+}
+
+#ifdef WOLFSSL_NONBLOCK_OCSP
+/* The server staples through lookups that block. Each retry builds its
+ * requests anew and keeps none, so retries neither pile up nor leave
+ * requests that the client's PHA Certificate would be checked against. */
+int test_ocsp_tls13_stapling_nonblock(void)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    test_ocsp_staple_seen seen_c;
+    test_ocsp_staple_seen seen_s;
+    int blocked = 0;
+    int hsC = 0;
+    int hsS = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&seen_c, 0, sizeof(seen_c));
+    XMEMSET(&seen_s, 0, sizeof(seen_s));
+    ExpectIntEQ(test_ocsp_staple_responder(1), TEST_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_ocsp_staple_ctx(ctx_s, TEST_OCSP_S1_CHAIN, 0, &seen_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPMustStaple(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ocsp_staple_ctx(ctx_c, TEST_OCSP_S3_CHAIN, 0, &seen_c),
+        TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseOCSPStapling(ctx_c, WOLFSSL_CSR_OCSP, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx_c), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+
+    /* More retries than there are request slots. */
+    seen_s.block = MAX_CERT_EXTENSIONS + 2;
+    for (i = 0; i < 40 && EXPECT_SUCCESS() && (!hsC || !hsS); i++) {
+        int ret;
+
+        if (!hsC) {
+            ret = wolfSSL_connect(ssl_c);
+            if (ret == WOLFSSL_SUCCESS)
+                hsC = 1;
+            else
+                ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+                    WOLFSSL_ERROR_WANT_READ);
+        }
+        if (!hsS) {
+            ret = wolfSSL_accept(ssl_s);
+            if (ret == WOLFSSL_SUCCESS) {
+                hsS = 1;
+            }
+            else if (wolfSSL_get_error(ssl_s, ret) ==
+                    WC_NO_ERR_TRACE(OCSP_WANT_READ)) {
+                blocked++;
+            }
+            else {
+                ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+                    WOLFSSL_ERROR_WANT_READ);
+            }
+        }
+    }
+    ExpectIntEQ(hsC, 1);
+    ExpectIntEQ(hsS, 1);
+    ExpectIntEQ(blocked, MAX_CERT_EXTENSIONS + 2);
+    ExpectIntEQ(seen_s.block, 0);
+    /* The leaf, and with WOLFSSL_TLS_OCSP_MULTI its issuer, once each. */
+    ExpectIntEQ(seen_s.lookups, TEST_OCSP_STAPLED_CHAIN == 0x3 ? 2 : 1);
+    ExpectIntEQ(test_ocsp_staple_checked(&seen_c, TEST_OCSP_STAPLED_CHAIN),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_ocsp_staple_requests(ssl_s), 0);
+
+    XMEMSET(&seen_c, 0, sizeof(seen_c));
+    XMEMSET(&seen_s, 0, sizeof(seen_s));
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(test_ocsp_staple_pha(ssl_c, ssl_s, 0, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_ocsp_staple_checked(&seen_s, 0x1), TEST_SUCCESS);
+    ExpectIntEQ(test_ocsp_staple_requests(ssl_s), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_OcspResponder_free(test_ocsp_resp_responder);
+    test_ocsp_resp_responder = NULL;
+
+    return EXPECT_RESULT();
+}
+#else
+int test_ocsp_tls13_stapling_nonblock(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
+/* Gives the staples for server1's chain positions set in *arg. */
+static int test_ocsp_staple_status_cb(WOLFSSL* ssl, void* arg)
+{
+    static const struct {
+        const byte* resp;
+        int sz;
+    } resps[] = {
+        { resp_server1_cert, (int)sizeof(resp_server1_cert) },
+        { resp_intermediate1_cert, (int)sizeof(resp_intermediate1_cert) }
+    };
+    word32 idx = *(word32*)arg;
+    word32 i;
+
+    for (i = 0; i < (word32)XELEM_CNT(resps); i++) {
+        byte* staple = NULL;
+        int sz = 0;
+
+        if ((idx & ((word32)1 << i)) != 0) {
+            staple = (byte*)XMALLOC((size_t)resps[i].sz, NULL, 0);
+            if (staple == NULL)
+                return WOLFSSL_OCSP_STATUS_CB_ALERT_FATAL;
+            XMEMCPY(staple, resps[i].resp, (size_t)resps[i].sz);
+            sz = resps[i].sz;
+        }
+        if (wolfSSL_set_tlsext_status_ocsp_resp_multi(ssl, staple, sz, i) !=
+                WOLFSSL_SUCCESS) {
+            XFREE(staple, NULL, 0);
+            return WOLFSSL_OCSP_STATUS_CB_ALERT_FATAL;
+        }
+    }
+    return WOLFSSL_OCSP_STATUS_CB_OK;
+}
+
+/* The client's second PHA Certificate staples only its issuer. The leaf
+ * staple of the first must not stand in for the missing one. */
+int test_ocsp_tls13_pha_stapling_stale(void)
+{
+    EXPECT_DECLS;
+    int mustStaple;
+
+    for (mustStaple = 0; mustStaple < 2 && EXPECT_SUCCESS(); mustStaple++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        test_ocsp_staple_seen seen_c;
+        test_ocsp_staple_seen seen_s;
+        word32 stapled = 0x1;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&seen_c, 0, sizeof(seen_c));
+        XMEMSET(&seen_s, 0, sizeof(seen_s));
+        ExpectIntEQ(test_ocsp_staple_responder(1), TEST_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(test_ocsp_staple_ctx(ctx_s, TEST_OCSP_S3, 0, &seen_s),
+            TEST_SUCCESS);
+        if (mustStaple) {
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPMustStaple(ctx_s),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_cb(ctx_c,
+            test_ocsp_staple_status_cb), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_arg(ctx_c, &stapled),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_ocsp_staple_ctx(ctx_c, TEST_OCSP_S1_CHAIN, 0,
+            &seen_c), TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_UseOCSPStapling(ctx_c, WOLFSSL_CSR_OCSP, 0),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx_c), 0);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(test_ocsp_staple_checked(&seen_c, 0x1), TEST_SUCCESS);
+
+        XMEMSET(&seen_c, 0, sizeof(seen_c));
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+            WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        ExpectIntEQ(test_ocsp_staple_pha(ssl_c, ssl_s, 0, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_ocsp_staple_checked(&seen_s, 0x1), TEST_SUCCESS);
+        /* Stapling the issuer gets the server to look at the staples. It
+         * only asks about the leaf, so it finds nothing to check. */
+        XMEMSET(&seen_s, 0, sizeof(seen_s));
+        stapled = 0x2;
+        ExpectIntEQ(test_ocsp_staple_pha(ssl_c, ssl_s, 0, mustStaple ?
+            WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR) : 0), TEST_SUCCESS);
+        ExpectIntEQ(seen_s.checked, 0);
+        ExpectIntEQ(seen_c.checked, 0);
+        if (EXPECT_FAIL())
+            fprintf(stderr, "mustStaple %d\n", mustStaple);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+        wc_OcspResponder_free(test_ocsp_resp_responder);
+        test_ocsp_resp_responder = NULL;
+    }
+
+    return EXPECT_RESULT();
+}
+
+/* Objects reused with wolfSSL_clear(), and resumed sessions, check only the
+ * staples of their own connection. TLS 1.2 staples in CertificateStatus. */
+int test_ocsp_stapling_reuse(void)
+{
+    EXPECT_DECLS;
+    int tls12;
+
+    for (tls12 = 0; tls12 < 2 && EXPECT_SUCCESS(); tls12++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        WOLFSSL_SESSION* sess = NULL;
+        method_provider method_c = wolfTLSv1_3_client_method;
+        method_provider method_s = wolfTLSv1_3_server_method;
+        test_ocsp_staple_seen seen_c;
+        test_ocsp_staple_seen seen_s;
+        int resumable = 0;
+        int conn;
+
+    #if defined(HAVE_SESSION_TICKET) && \
+        !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+        resumable = 1;
+    #endif
+    #ifdef WOLFSSL_NO_TLS12
+        if (tls12)
+            break;
+    #else
+        if (tls12) {
+            method_c = wolfTLSv1_2_client_method;
+            method_s = wolfTLSv1_2_server_method;
+        #ifndef NO_SESSION_CACHE
+            resumable = 1;
+        #endif
+        }
+    #endif
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_ocsp_staple_responder(1), TEST_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            method_c, method_s), 0);
+        ExpectIntEQ(test_ocsp_staple_ctx(ctx_s, TEST_OCSP_S1, 0, &seen_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_ocsp_staple_ctx(ctx_c, TEST_OCSP_S3, 0, &seen_c),
+            TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_UseOCSPStapling(ctx_c, WOLFSSL_CSR_OCSP, 0),
+            WOLFSSL_SUCCESS);
+        if (!tls12) {
+            ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx_c), 0);
+        }
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            method_c, method_s), 0);
+
+        /* Full handshakes, then one resuming the session of the second. */
+        for (conn = 0; conn < 3 && EXPECT_SUCCESS(); conn++) {
+            int resumed;
+
+            if (conn > 0) {
+                ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+                test_memio_clear_buffer(&test_ctx, 0);
+                test_memio_clear_buffer(&test_ctx, 1);
+            }
+            if (conn == 2 && resumable) {
+                ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+            }
+            XMEMSET(&seen_c, 0, sizeof(seen_c));
+            XMEMSET(&seen_s, 0, sizeof(seen_s));
+            wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            resumed = wolfSSL_session_reused(ssl_c);
+            ExpectIntEQ(resumed, conn == 2 && resumable);
+            ExpectIntEQ(test_ocsp_staple_checked(&seen_c, resumed ? 0x0 : 0x1),
+                TEST_SUCCESS);
+            ExpectIntEQ(seen_s.checked, 0);
+
+            if (!tls12 && conn > 0) {
+                XMEMSET(&seen_c, 0, sizeof(seen_c));
+                wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+                    WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+                ExpectIntEQ(test_ocsp_staple_pha(ssl_c, ssl_s, 0, 0),
+                    TEST_SUCCESS);
+                ExpectIntEQ(test_ocsp_staple_checked(&seen_s, 0x1),
+                    TEST_SUCCESS);
+                ExpectIntEQ(seen_c.checked, 0);
+            }
+            if (conn == 1) {
+                /* TLS 1.3 took its ticket in the PHA round. */
+                ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+            }
+        }
+        if (EXPECT_FAIL())
+            fprintf(stderr, "tls12 %d\n", tls12);
+
+        wolfSSL_SESSION_free(sess);
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+        wc_OcspResponder_free(test_ocsp_resp_responder);
+        test_ocsp_resp_responder = NULL;
+    }
+
+    return EXPECT_RESULT();
+}
+#else
+int test_ocsp_tls13_pha_stapling_server(void)
+{
+    return TEST_SKIPPED;
+}
+int test_ocsp_tls13_pha_stapling_rounds(void)
+{
+    return TEST_SKIPPED;
+}
+int test_ocsp_tls13_stapling_nonblock(void)
+{
+    return TEST_SKIPPED;
+}
+int test_ocsp_tls13_pha_stapling_stale(void)
+{
+    return TEST_SKIPPED;
+}
+int test_ocsp_stapling_reuse(void)
 {
     return TEST_SKIPPED;
 }
@@ -6979,10 +7975,10 @@ int test_dtls12_nonblock_ocsp(void)
 }
 #endif
 
-/* WOLFSSL_COPY_CERT (implied by OPENSSL_ALL) gives every WOLFSSL its own
- * reference to, or copy of, the CTX certificate, which sets
- * ssl->buffers.weOwnCert and takes the CTX request cache out of play entirely -
- * there is nothing to test in that configuration. */
+/* The CTX request cache is only used by a WOLFSSL that holds the certificate
+ * buffer of the CTX. With WOLFSSL_COPY_CERT that needs WOLFSSL_DER_REFCOUNT:
+ * otherwise every WOLFSSL has its own copy, which takes the cache out of play
+ * entirely - there is nothing to test in that configuration. */
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER) && \
@@ -7101,7 +8097,8 @@ int test_ocsp_status_verify_cb_would_block(void)
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_TLS_EXTENSIONS) && !defined(NO_WOLFSSL_SERVER) &&    \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&                  \
-    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_COPY_CERT) &&      \
+    !defined(WOLFSSL_NO_TLS12) &&                                     \
+    (!defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_DER_REFCOUNT)) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) &&                  \
     !defined(NO_RSA) && !defined(NO_SHA) && \
     !defined(NO_ASN_TIME)
@@ -7153,11 +8150,13 @@ static int test_ocsp_ctx_request_cache_io_cb(void* ioCtx, const char* url,
  * every later connection on that CTX reuses it. The CTX owns it from that point
  * on and frees it in wolfSSL_CTX_free(), so no connection may free it.
  *
- * Runs three handshakes over one CTX pair:
+ * Runs four handshakes over one CTX pair:
  *   pass 0 - builds the request and publishes it on the CTX,
  *   pass 1 - reuses the published one,
  *   pass 2 - reuses it again, after it has been marked so that reuse can be
- *            told apart from a rebuild off the same certificate.
+ *            told apart from a rebuild off the same certificate,
+ *   pass 3 - the connection has a certificate of its own, so it neither uses
+ *            the cache nor replaces it.
  *
  * The responder answers with a good response on every pass, so stapling runs
  * all the way through and the ownership decision each connection makes about
@@ -7166,7 +8165,8 @@ static int test_ocsp_ctx_request_cache_io_cb(void* ioCtx, const char* url,
  * after free on the next pass and a double free at CTX teardown, both of which
  * the ASan CI job turns into a failure.
  */
-int test_ocsp_ctx_request_cache(void)
+static int test_ocsp_ctx_request_cache_ex(method_provider client,
+    method_provider server, const char* certFile)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX* ctx_c = NULL;
@@ -7186,12 +8186,16 @@ int test_ocsp_ctx_request_cache(void)
      * certificate buffer at wolfSSL_new(). */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
-        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        client, server), 0);
 
-    /* server1 is the certificate the canned OCSP response answers for, sent
-     * with its intermediate so the client can build a path to the root. */
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_file(ctx_s,
-        "./certs/ocsp/server1-chain-noroot.pem"), WOLFSSL_SUCCESS);
+    if (XSTRSTR(certFile, ".der") != NULL) {
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, certFile,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_file(ctx_s, certFile),
+            WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s,
         "./certs/ocsp/server1-key.pem", WOLFSSL_FILETYPE_PEM),
         WOLFSSL_SUCCESS);
@@ -7221,18 +8225,27 @@ int test_ocsp_ctx_request_cache(void)
     ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx_s,
         test_ocsp_ctx_request_cache_io_cb, NULL, NULL), WOLFSSL_SUCCESS);
 
-    for (i = 0; i < 3 && EXPECT_SUCCESS(); i++) {
+    for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         /* The CTXs already exist, so this only makes the connection pair - all
-         * three handshakes run on the same CTXs, which is what puts the cache
-         * in play. */
+         * handshakes run on the same CTXs, which is what puts the cache in
+         * play. */
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+            client, server), 0);
 
         ExpectIntEQ(wolfSSL_UseOCSPStapling(ssl_c, WOLFSSL_CSR_OCSP, 0),
             WOLFSSL_SUCCESS);
+        if (i == 3) {
+            /* The same certificate, but not the CTX's. */
+            ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s,
+                "./certs/ocsp/server1-cert.der", WOLFSSL_FILETYPE_ASN1),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s,
+                "./certs/ocsp/server1-key.pem", WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+        }
 
-        if (i < 2) {
+        if (i != 2) {
             /* A good response is stapled and accepted, so the handshake has to
              * complete. */
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -7268,10 +8281,11 @@ int test_ocsp_ctx_request_cache(void)
                 cached->serial[0] = (byte)(cached->serial[0] ^ 0xFF);
             }
         }
-        else if (i == 2) {
-            /* It really was the cached object that went to the responder, not a
-             * fresh request that happens to be cached alongside it. */
-            ExpectIntEQ(test_ocsp_ctx_request_cache_differs, 1);
+        else if (i >= 2) {
+            /* Pass 2 sent the cached object, not a fresh request that happens
+             * to be cached alongside it. Pass 3 sent one built from its own
+             * certificate. */
+            ExpectIntEQ(test_ocsp_ctx_request_cache_differs, i == 2);
         }
 
         wolfSSL_free(ssl_c);
@@ -7284,6 +8298,26 @@ int test_ocsp_ctx_request_cache(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+int test_ocsp_ctx_request_cache(void)
+{
+    EXPECT_DECLS;
+
+    /* server1 is the certificate the canned OCSP response answers for, sent
+     * with its intermediate so the client can build a path to the root. */
+    ExpectIntEQ(test_ocsp_ctx_request_cache_ex(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, "./certs/ocsp/server1-chain-noroot.pem"),
+        TEST_SUCCESS);
+#ifdef WOLFSSL_TLS13
+    /* The leaf alone: with WOLFSSL_TLS_OCSP_MULTI a chain would be looked up
+     * too. */
+    ExpectIntEQ(test_ocsp_ctx_request_cache_ex(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, "./certs/ocsp/server1-cert.der"),
+        TEST_SUCCESS);
+#endif
 
     return EXPECT_RESULT();
 }

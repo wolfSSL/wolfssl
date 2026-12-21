@@ -368,7 +368,7 @@ int wolfssl_priv_der_blind(WC_RNG* rng, DerBuffer* key, DerBuffer** mask)
 
 void wolfssl_priv_der_blind_toggle(DerBuffer* key, const DerBuffer* mask)
 {
-    if ((key != NULL) && (mask != NULL)) {
+    if ((key != NULL) && (mask != NULL) && (mask->length == key->length)) {
         xorbuf(key->buffer, mask->buffer, mask->length);
     }
 }
@@ -8702,7 +8702,23 @@ int SetSSL_CTX_CertsAndKeys(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     ssl->buffers.keyDevId = ctx->privateKeyDevId;
 #ifdef WOLFSSL_DUAL_ALG_CERTS
 #ifndef WOLFSSL_BLIND_PRIVATE_KEY
+#ifdef WOLFSSL_COPY_KEY
+    if (ctx->altPrivateKey != NULL) {
+        if (ssl->buffers.weOwnAltKey) {
+            FreeKeyDer(&ssl->buffers.altKey);
+        }
+        ret = ShareDer(&ssl->buffers.altKey, ctx->altPrivateKey);
+        if (ret != 0) {
+            return ret;
+        }
+        ssl->buffers.weOwnAltKey = 1;
+    }
+    else {
+        ssl->buffers.altKey   = NULL;
+    }
+#else
     ssl->buffers.altKey   = ctx->altPrivateKey;
+#endif
 #else
     if (ctx->altPrivateKey != NULL) {
         ret = AllocCopyDer(&ssl->buffers.altKey, ctx->altPrivateKey->buffer,
@@ -10069,11 +10085,7 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_RSA:
             #if defined(WC_RSA_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                 defined(WC_ASYNC_ENABLE_RSA)
-                if (((RsaKey*)*pKey)->nb != NULL) {
-                    XFREE(((RsaKey*)*pKey)->nb, ssl->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                    ((RsaKey*)*pKey)->nb = NULL;
-                }
+                WOLFSSL_FREE_NB_CTX(((RsaKey*)*pKey)->nb, ssl->heap);
             #endif /* WC_RSA_NONBLOCK && WOLFSSL_ASYNC_CRYPT_SW &&
                       WC_ASYNC_ENABLE_RSA */
                 wc_FreeRsaKey((RsaKey*)*pKey);
@@ -10083,10 +10095,8 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_ECC:
             #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                 defined(WC_ASYNC_ENABLE_ECC)
-                if (((ecc_key*)*pKey)->nb_ctx != NULL) {
-                    XFREE(((ecc_key*)*pKey)->nb_ctx, ((ecc_key*)*pKey)->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                }
+                WOLFSSL_FREE_NB_CTX(((ecc_key*)*pKey)->nb_ctx,
+                    ((ecc_key*)*pKey)->heap);
             #endif /* WC_ECC_NONBLOCK && WOLFSSL_ASYNC_CRYPT_SW &&
                       WC_ASYNC_ENABLE_ECC */
                 wc_ecc_free((ecc_key*)*pKey);
@@ -10101,10 +10111,8 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_CURVE25519:
             #if defined(WC_X25519_NONBLOCK) && \
                 defined(WOLFSSL_ASYNC_CRYPT_SW)
-                if (((curve25519_key*)*pKey)->nb_ctx != NULL) {
-                    XFREE(((curve25519_key*)*pKey)->nb_ctx, ssl->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                }
+                WOLFSSL_FREE_NB_CTX(((curve25519_key*)*pKey)->nb_ctx,
+                    ssl->heap);
             #endif
                 wc_curve25519_free((curve25519_key*)*pKey);
                 break;
@@ -10139,11 +10147,7 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_DH:
             #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                 defined(WC_ASYNC_ENABLE_DH)
-                if (((DhKey*)*pKey)->nb != NULL) {
-                    XFREE(((DhKey*)*pKey)->nb, ssl->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                    ((DhKey*)*pKey)->nb = NULL;
-                }
+                WOLFSSL_FREE_NB_CTX(((DhKey*)*pKey)->nb, ssl->heap);
             #endif /* WC_DH_NONBLOCK && WOLFSSL_ASYNC_CRYPT_SW &&
                       WC_ASYNC_ENABLE_DH */
                 wc_FreeDhKey((DhKey*)*pKey);
@@ -10493,7 +10497,7 @@ static int ReuseKey(WOLFSSL* ssl, int type, void* pKey)
                     ret = wc_RsaSetNonBlock((RsaKey*)pKey, rsaNb);
                 }
                 if (ret != 0) {
-                    XFREE(rsaNb, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    WOLFSSL_FREE_NB_CTX(rsaNb, ssl->heap);
                 }
             }
         #endif
@@ -10516,7 +10520,7 @@ static int ReuseKey(WOLFSSL* ssl, int type, void* pKey)
                     ret = wc_ecc_set_nonblock((ecc_key*)pKey, eccNbCtx);
                 }
                 if (ret != 0) {
-                    XFREE(eccNbCtx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    WOLFSSL_FREE_NB_CTX(eccNbCtx, ssl->heap);
                 }
             }
         #endif
@@ -10546,7 +10550,7 @@ static int ReuseKey(WOLFSSL* ssl, int type, void* pKey)
                         x25519NbCtx);
                 }
                 if (ret != 0) {
-                    XFREE(x25519NbCtx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    WOLFSSL_FREE_NB_CTX(x25519NbCtx, ssl->heap);
                 }
             }
         #endif
@@ -11506,7 +11510,10 @@ void FreeHandshakeResources(WOLFSSL* ssl)
 #endif /* !NO_DH */
 
 #if !defined(NO_CERTS) && !defined(OPENSSL_EXTRA) && \
-    !defined(WOLFSSL_WPAS_SMALL)
+    !defined(WOLFSSL_WPAS_SMALL) && !defined(WOLFSSL_COPY_CERT) && \
+    !defined(WOLFSSL_COPY_KEY)
+    /* The SSL only owns what was loaded into it. An SSL that holds references
+     * to what its CTX gave it keeps them, so wolfSSL_clear() can reuse it. */
     if (ssl->options.side != WOLFSSL_CLIENT_END) {
         wolfSSL_UnloadCertsKeys(ssl);
     }
@@ -18925,6 +18932,13 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
     void* heap = (ssl != NULL) ? ssl->heap : cm->heap;
     WOLFSSL_X509_STORE* cert_store = (ssl != NULL) ? SSL_STORE(ssl) : NULL;
 
+    /* The callback only stands in for a CRL we don't have. It can't clear a
+     * revocation. */
+    if (*outRet != WC_NO_ERR_TRACE(CRL_MISSING) &&
+            *outRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+        return;
+    }
+
     if (cert_store != NULL && cert_store->get_crl_cb != NULL) {
         WOLFSSL_CRL* userCrl = NULL;
         WOLFSSL_X509_STORE_CTX* store = NULL;
@@ -18955,6 +18969,51 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
     (void)cm;
     (void)ssl;
     (void)args;
+    (void)outRet;
+#endif
+}
+#endif
+
+#ifdef HAVE_CRL
+/* Asks the get_crl callback about a CA above the peer's chain. The CA takes
+ * the place of the current cert for the call. Needs the DER of the CA
+ * (WOLFSSL_SIGNER_DER_CERT). Without it the callback is not asked and the
+ * CRL stays missing. */
+static void DoCrlCallbackCa(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
+        ProcPeerCertArgs* args, Signer* ca, int depth, int* outRet)
+{
+#if defined(WOLFSSL_LOCAL_X509_STORE) && \
+    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT)) && \
+    defined(WOLFSSL_SIGNER_DER_CERT)
+    DecodedCert* dCert = args->dCert;
+    int certIdx = args->certIdx;
+    WC_DECLARE_VAR(caCert, DecodedCert, 1, 0);
+
+    if (SSL_STORE(ssl) == NULL || SSL_STORE(ssl)->get_crl_cb == NULL ||
+            ca->derCert == NULL) {
+        return;
+    }
+
+    WC_ALLOC_VAR_EX(caCert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
+        return);
+    InitDecodedCert(caCert, ca->derCert->buffer, ca->derCert->length,
+        ssl->heap);
+    if (ParseCert(caCert, CA_TYPE, NO_VERIFY, cm) == 0) {
+        args->dCert = caCert;
+        args->certIdx = depth;
+        DoCrlCallback(cm, ssl, args, outRet);
+        args->dCert = dCert;
+        args->certIdx = certIdx;
+    }
+    FreeDecodedCert(caCert);
+    WC_FREE_VAR_EX(caCert, ssl->heap, DYNAMIC_TYPE_DCERT);
+#else
+    WOLFSSL_MSG("No CA DER for the get_crl callback");
+    (void)cm;
+    (void)ssl;
+    (void)args;
+    (void)ca;
+    (void)depth;
     (void)outRet;
 #endif
 }
@@ -19803,14 +19862,14 @@ static int ProcessPeerCertsChainOCSPStatusCheck(WOLFSSL* ssl)
     * response is required. The wolfSSL ocspMustStaple flag mirrors that
     * policy at the verifier side. Only in those cases should the absence
     * of a stapled response be reported as BAD_CERTIFICATE_STATUS_ERROR. */
-   if (csr->requests < 1 || csr->responses[0].length == 0) {
+   if (csr->requests < 1 || csr->peerResponses[0].length == 0) {
         WOLFSSL_MSG("Leaf cert doesn't have certificate status.");
         if (SSL_CM(ssl)->ocspMustStaple)
             return BAD_CERTIFICATE_STATUS_ERROR;
         leafLookup = 1;
     }
     for (i = 0; i < csr->requests; i++) {
-        if (csr->responses[i].length != 0) {
+        if (csr->peerResponses[i].length != 0) {
         #ifdef WOLFSSL_NONBLOCK_OCSP
             if (i < 1 + MAX_CHAIN_DEPTH && ssl->csrLookupDone[i])
                 continue;
@@ -19818,8 +19877,8 @@ static int ProcessPeerCertsChainOCSPStatusCheck(WOLFSSL* ssl)
             ssl->status_request = 1;
             idx = 0;
             ret = ProcessCSR_ex(ssl,
-                    csr->responses[i].buffer,
-                    &idx, csr->responses[i].length, i);
+                    csr->peerResponses[i].buffer,
+                    &idx, csr->peerResponses[i].length, i);
             if (ret < 0) {
                 WOLFSSL_ERROR_VERBOSE(ret);
                 break;
@@ -19853,10 +19912,11 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
     int ret = 0;
     WOLFSSL_CERT_MANAGER* cm = SSL_CM(ssl);
     Signer* ca = args->dCert->ca;
+    int depth = args->certIdx + 1;
     /* End loop if no more issuers found or if we have
      * found a self signed cert (ca == prev) */
     for (; ret == 0 && ca != NULL && ca != prev;
-            prev = ca, ca = GetCAByName(cm, ca->issuerNameHash)) {
+            prev = ca, ca = GetCAByName(cm, ca->issuerNameHash), depth++) {
         ret = CheckCertCRL_ex(cm, ca->issuerNameHash, NULL, 0,
                 ca->serialHash, NULL, 0, NULL, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
@@ -19864,7 +19924,7 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
             break;
     #endif
         if (ret != 0)
-            DoCrlCallback(cm, ssl, args, &ret);
+            DoCrlCallbackCa(cm, ssl, args, ca, depth, &ret);
         if (ret != 0){
             WOLFSSL_ERROR_VERBOSE(ret);
             WOLFSSL_MSG("\tCRL check not ok");
@@ -21125,9 +21185,21 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
         #ifdef WOLFSSL_TLS13
             if (ssl->options.tls1_3) {
+            #if !defined(NO_TLS) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+                TLSX* csrExt = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST);
+            #endif
+
                 ret = DoCertReqCtx(ssl, args, input, totalSz);
                 if (ret != 0)
                     goto exit_ppc;
+            #if !defined(NO_TLS) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+                /* A new certificate list; never check the previous one's
+                 * staples, or check against its requests. */
+                if (csrExt != NULL && csrExt->data != NULL) {
+                    TLSX_CSR_ResetPeer(
+                        (CertificateStatusRequest*)csrExt->data, ssl->heap);
+                }
+            #endif
             }
         #endif
 
@@ -27214,7 +27286,7 @@ static byte MaskPadding(const byte* data, int sz, int macSz)
     if (checkSz > TLS_MAX_PAD_SZ)
         checkSz = TLS_MAX_PAD_SZ;
 
-    for (i = 0; i < checkSz; i++) {
+    for (i = 1; i <= checkSz; i++) {
         volatile byte mask = ctMaskLTE(i, paddingSz);
         good |= mask & (data[sz - 1 - i] ^ paddingSz);
     }
@@ -28164,10 +28236,30 @@ static WC_INLINE int VerifyMac(WOLFSSL* ssl, const byte* input, word32 msgSz,
 #if !defined(NO_CERTS) && defined(HAVE_PK_CALLBACKS)
             ret = PROTOCOLCB_UNAVAILABLE;
             if(ssl->ctx->VerifyMacCb) {
-                void* ctx = wolfSSL_GetVerifyMacCtx(ssl);
+                void*  ctx = wolfSSL_GetVerifyMacCtx(ssl);
+                word32 cbPad = pad;
+                int    badPad;
+
+                /* See wolfSSL_CTX_SetVerifyMacCb(). Keep the length the
+                 * callback is given inside the record. */
+            #ifdef WOLFSSL_OLD_TIMINGPADVERIFY
+                badPad = (digestSz + pad + 1) > msgSz;
+                if (!badPad) {
+                    badPad = PadCheck(input + msgSz - (pad + 1), (byte)pad,
+                                      (int)pad + 1);
+                }
+            #else
+                badPad = MaskPadding(input, (int)msgSz, (int)digestSz);
+            #endif
+                cbPad &= (word32)ctMaskIntGTE((int)(msgSz - digestSz - 1),
+                                              (int)pad);
                 ret = ssl->ctx->VerifyMacCb(ssl, input,
-                                            msgSz - digestSz - pad - 1,
+                                            msgSz - digestSz - cbPad - 1,
                                             digestSz, (word32)content, ctx);
+                if (ret == 0 && badPad != 0) {
+                    WOLFSSL_ERROR_VERBOSE(VERIFY_MAC_ERROR);
+                    ret = VERIFY_MAC_ERROR;
+                }
                 if (ret != 0 &&
                     ret != WC_NO_ERR_TRACE(PROTOCOLCB_UNAVAILABLE)) {
                     return ret;
@@ -31454,58 +31546,91 @@ fail:
     return NULL;
 }
 
-/* Creates OCSP response and places it in variable "response". Memory
- * management for "buffer* response" is up to the caller.
+/* Returns a copy of the OCSP request cached on the CTX, for the caller to free.
+ * The cached request is read under GetCtxOcspLock(), the lock it is published
+ * under in CreateOcspResponse() and dropped under in
+ * wolfssl_local_FreeCtxOcspRequestCache(), and the caller only ever uses its
+ * copy (see CopyCtxOcspRequest()).
  *
- * Also creates an OcspRequest in the case that ocspRequest is null or that
- * ssl->buffers.weOwnCert is set, and returns it in "*ocspRequest" for the
- * caller to free. A request created from the CTX certificate is also cached on
- * the CTX, as a copy that only GetCtxOcspRequest() reads (see
- * CopyCtxOcspRequest()). "*ocspRequest" is only written on success.
+ * The cache is built from the CTX certificate, so it is only used when the
+ * connection shares that certificate. Replacing the CTX certificate while the
+ * CTX is in use is not supported (see wolfSSL_new()).
+ *
+ * Returns the copy, or NULL when there is no cached request, the connection has
+ * a certificate of its own, or the copy cannot be made. The caller then builds
+ * the request from the certificate.
+ */
+static OcspRequest* GetCtxOcspRequest(WOLFSSL* ssl)
+{
+    wolfSSL_Mutex* ocspLock = GetCtxOcspLock(ssl->ctx);
+    OcspRequest*   request  = NULL;
+
+    if (ssl->buffers.certificate != ssl->ctx->certificate) {
+        /* Not the certificate the cache was built from. */
+    }
+    else if (ocspLock == NULL) {
+        WOLFSSL_MSG("No CTX OCSP lock, skipping the request cache");
+    }
+    else if (wc_LockMutex(ocspLock) != 0) {
+        WOLFSSL_MSG("Couldn't lock CTX OCSP mutex, skipping the request cache");
+    }
+    else {
+        if (ssl->ctx->certOcspRequest != NULL) {
+            request = CopyCtxOcspRequest(ssl->ctx->certOcspRequest, ssl->heap);
+        }
+        wc_UnLockMutex(ocspLock);
+    }
+
+    return request;
+}
+
+/* Creates the OCSP response for our certificate and places it in variable
+ * "response". Memory management for "buffer* response" is up to the caller.
+ *
+ * The request is a copy of the one cached on the CTX (see GetCtxOcspRequest()),
+ * or one built from the certificate. One built from the CTX certificate is also
+ * cached on the CTX, as a copy that only GetCtxOcspRequest() reads (see
+ * CopyCtxOcspRequest()). Either way the request is freed before returning.
  *
  * Returns 0 on success
  */
-int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
-                       buffer* response)
+int CreateOcspResponse(WOLFSSL* ssl, buffer* response)
 {
     int          ret = 0;
     OcspRequest* request = NULL;
-    byte createdRequest  = 0;
 
     /* Zero the output before any exit so that a caller freeing response->buffer
      * without checking the return code never acts on an indeterminate value. */
     if (response != NULL)
         XMEMSET(response, 0, sizeof(*response));
 
-    if (ssl == NULL || ocspRequest == NULL || response == NULL) {
+    if (ssl == NULL || response == NULL) {
         return BAD_FUNC_ARG;
     }
-
-    request = *ocspRequest;
 
     /* unable to fetch status. skip. The stapling object is checked here so that
      * every use of it below needs no further guarding. */
     if (SSL_CM(ssl) == NULL || SSL_CM(ssl)->ocspStaplingEnabled == 0 ||
             SSL_CM(ssl)->ocsp_stapling == NULL) {
-        goto exit_cor;
+        return 0;
     }
 
-    if (request == NULL || ssl->buffers.weOwnCert) {
+    request = GetCtxOcspRequest(ssl);
+    if (request == NULL) {
         DerBuffer* der = ssl->buffers.certificate;
-            WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+        WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
 
         /* unable to fetch status. skip. */
         if (der->buffer == NULL || der->length == 0)
-            goto exit_cor;
+            return 0;
 
         WC_ALLOC_VAR_EX(cert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
-            { ret = MEMORY_E; goto exit_cor; });
+            return MEMORY_E);
         request = (OcspRequest*)XMALLOC(sizeof(OcspRequest), ssl->heap,
                                                      DYNAMIC_TYPE_OCSP_REQUEST);
         if (request == NULL)
             ret = MEMORY_E;
 
-        createdRequest = 1;
         if (ret == 0) {
             ret = CreateOcspRequest(ssl, request, cert, der->buffer,
                       der->length);
@@ -31518,7 +31643,7 @@ int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
          * Not being able to cache is not an error: all that is lost is the
          * reuse by later connections on this CTX. Failing the handshake over a
          * missed optimization would be the worse outcome. */
-        if (ret == 0 && !ssl->buffers.weOwnCert) {
+        if (ret == 0 && ssl->buffers.certificate == ssl->ctx->certificate) {
             wolfSSL_Mutex* ocspLock = GetCtxOcspLock(ssl->ctx);
             OcspRequest*   cached = NULL;
 
@@ -31552,11 +31677,6 @@ int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
             }
         }
 
-        if (ret != 0) {
-            XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
-            request = NULL;
-        }
-
         WC_FREE_VAR_EX(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
     }
 
@@ -31577,19 +31697,8 @@ int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
         }
     }
 
-    /* free request up if error case found otherwise return it */
-    if (ret != 0 && createdRequest) {
-        FreeOcspRequest(request);
-        XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
-        request = NULL;
-    }
-
-exit_cor:
-
-    /* On failure the caller's request is left as it was. */
-    if (ret == 0) {
-        *ocspRequest = request;
-    }
+    FreeOcspRequest(request);
+    XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
 
     return ret;
 }
@@ -32391,43 +32500,6 @@ static int BuildCertificateStatus(WOLFSSL* ssl, byte type, buffer* status,
 
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
-/* Returns a copy of the OCSP request cached on the CTX, for the caller to free.
- * The cached request is read under GetCtxOcspLock(), the lock it is published
- * under in CreateOcspResponse() and dropped under in
- * wolfssl_local_FreeCtxOcspRequestCache(), and the caller only ever uses its
- * copy (see CopyCtxOcspRequest()).
- *
- * The cache is built from the CTX certificate, so it is only used when the
- * connection shares that certificate.
- *
- * Returns the copy, or NULL when there is no cached request, the connection has
- * a certificate of its own, or the copy cannot be made. The caller then builds
- * the request from the certificate.
- */
-static OcspRequest* GetCtxOcspRequest(WOLFSSL* ssl)
-{
-    wolfSSL_Mutex* ocspLock = GetCtxOcspLock(ssl->ctx);
-    OcspRequest*   request  = NULL;
-
-    if (ssl->buffers.weOwnCert) {
-        /* Not the certificate the cache was built from. */
-    }
-    else if (ocspLock == NULL) {
-        WOLFSSL_MSG("No CTX OCSP lock, skipping the request cache");
-    }
-    else if (wc_LockMutex(ocspLock) != 0) {
-        WOLFSSL_MSG("Couldn't lock CTX OCSP mutex, skipping the request cache");
-    }
-    else {
-        if (ssl->ctx->certOcspRequest != NULL) {
-            request = CopyCtxOcspRequest(ssl->ctx->certOcspRequest, ssl->heap);
-        }
-        wc_UnLockMutex(ocspLock);
-    }
-
-    return request;
-}
-
 static int BuildCertificateStatusWithStatusCB(WOLFSSL* ssl, byte status_type)
 {
     WOLFSSL_OCSP *ocsp;
@@ -32518,18 +32590,9 @@ int SendCertificateStatus(WOLFSSL* ssl)
         /* case WOLFSSL_CSR_OCSP: */
         case WOLFSSL_CSR2_OCSP:
         {
-            OcspRequest* request = GetCtxOcspRequest(ssl);
             buffer response;
 
-            ret = CreateOcspResponse(ssl, &request, &response);
-
-            /* The request is this connection's, whether it is the copy of the
-             * cached one or one CreateOcspResponse() built. */
-            if (request != NULL) {
-                FreeOcspRequest(request);
-                XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
-                request = NULL;
-            }
+            ret = CreateOcspResponse(ssl, &response);
 
             if (ret == 0 && response.buffer) {
                 ret = BuildCertificateStatus(ssl, status_type, &response, 1);
@@ -32553,23 +32616,12 @@ int SendCertificateStatus(WOLFSSL* ssl)
     #if defined HAVE_CERTIFICATE_STATUS_REQUEST_V2
         case WOLFSSL_CSR2_OCSP_MULTI:
         {
-            /* The leaf and chain requests are kept in separate variables. */
-            OcspRequest* leafRequest = GetCtxOcspRequest(ssl);
             buffer responses[1 + MAX_CHAIN_DEPTH];
             word32 i = 0;
 
             XMEMSET(responses, 0, sizeof(responses));
 
-            ret = CreateOcspResponse(ssl, &leafRequest, &responses[0]);
-
-            /* The request is this connection's, whether it is the copy of the
-             * cached one or one CreateOcspResponse() built. */
-            if (leafRequest != NULL) {
-                FreeOcspRequest(leafRequest);
-                XFREE(leafRequest, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
-                leafRequest = NULL;
-            }
-            /* leafRequest is done; the chain below has its own. */
+            ret = CreateOcspResponse(ssl, &responses[0]);
 
             if (ret == 0 && (!ssl->ctx->chainOcspRequest[0]
                                               || ssl->buffers.weOwnCertChain)) {

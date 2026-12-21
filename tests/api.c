@@ -12343,24 +12343,6 @@ static int test_wolfSSL_clear_secure_renegotiation(void)
     return EXPECT_RESULT();
 }
 
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
-    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL))
-/* Returns 1 when every byte of the buffer is zero. */
-static int test_clear_all_zero(const void* buf, size_t len)
-{
-    const byte* p = (const byte*)buf;
-    size_t i;
-
-    for (i = 0; i < len; i++) {
-        if (p[i] != 0) {
-            return 0;
-        }
-    }
-
-    return 1;
-}
-#endif
-
 /* wolfSSL_clear recycles the object for a new connection, so it must not carry
  * the previous connection's key material into the reused object. */
 static int test_wolfSSL_clear_zeroizes_secrets(void)
@@ -12387,52 +12369,52 @@ static int test_wolfSSL_clear_zeroizes_secrets(void)
 
     /* The completed connection left key material behind. */
     if (EXPECT_SUCCESS() && (ssl_s != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.client_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.client_write_key,
             sizeof(ssl_s->keys.client_write_key)), 0);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.server_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.server_write_key,
             sizeof(ssl_s->keys.server_write_key)), 0);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->clientSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->clientSecret,
             sizeof(ssl_s->clientSecret)), 0);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->serverSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->serverSecret,
             sizeof(ssl_s->serverSecret)), 0);
         ExpectNotNull(ssl_s->arrays);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->masterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->masterSecret,
             SECRET_LEN), 0);
     }
 
     ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
 
     if (EXPECT_SUCCESS() && (ssl_s != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.client_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.client_write_key,
             sizeof(ssl_s->keys.client_write_key)), 1);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.server_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.server_write_key,
             sizeof(ssl_s->keys.server_write_key)), 1);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->clientSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->clientSecret,
             sizeof(ssl_s->clientSecret)), 1);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->serverSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->serverSecret,
             sizeof(ssl_s->serverSecret)), 1);
         /* The application asked to keep the handshake arrays, so they must
          * survive along with the master secret it wants to read back. */
         ExpectNotNull(ssl_s->arrays);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->masterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->masterSecret,
             SECRET_LEN), 0);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
         /* The pre-master secret is not part of that contract. */
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->preMasterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->preMasterSecret,
             MAX_PREMASTER_SZ), 1);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
         /* The key schedule secret is not part of the contract either. */
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->secret, SECRET_LEN), 1);
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->secret, SECRET_LEN), 1);
     #ifdef HAVE_KEYING_MATERIAL
         /* The exporter secret is. Exporting keying material needs the arrays
          * kept, and Tls13_Exporter() reads this one to do it. */
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->exporterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->exporterSecret,
             WC_MAX_DIGEST_SIZE), 0);
     #endif
     }
@@ -12458,10 +12440,10 @@ static int test_wolfSSL_clear_zeroizes_secrets(void)
         ExpectNotNull(ssl_s->arrays);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->masterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->masterSecret,
             SECRET_LEN), 1);
     #ifdef HAVE_KEYING_MATERIAL
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->exporterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->exporterSecret,
             WC_MAX_DIGEST_SIZE), 1);
     #endif
         /* The key agreement routines read this as the room they have. */
@@ -50670,6 +50652,12 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_ocsp_multi_fallback_no_cdp),
     TEST_DECL_GROUP("ocsp", test_ocsp_multi_fallback_waived_leaf),
     TEST_DECL_GROUP("ocsp", test_ocsp_revocation_alert),
+    TEST_DECL_GROUP("ocsp", test_ocsp_stapling_nonce),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_pha_stapling_server),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_pha_stapling_rounds),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_stapling_nonblock),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_pha_stapling_stale),
+    TEST_DECL_GROUP("ocsp", test_ocsp_stapling_reuse),
     TEST_DECL_GROUP("ocsp", test_ocsp_unstapled_chain_no_url),
     TEST_DECL_GROUP("ocsp", test_ocsp_checkall_staple_missing_chain),
     TEST_DECL_GROUP("ocsp", test_ocsp_must_staple_acked_no_status),

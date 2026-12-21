@@ -272,6 +272,28 @@ enum Ctc_Misc {
     WOLF_ENUM_DUMMY_LAST_ELEMENT(Ctc_Misc)
 };
 
+/* Each SSL object keeps the certificate(s) and private keys of its SSL CTX as
+ * they were when it was created, even if the CTX replaces or frees them later,
+ * as OpenSSL does. On by default where the SSL can hold a reference to the
+ * CTX's buffer (see WOLFSSL_DER_REFCOUNT), and with OPENSSL_ALL, which copies
+ * the buffer where it cannot. Define WOLFSSL_NO_COPY_CERT or
+ * WOLFSSL_NO_COPY_KEY to opt out: each SSL object then shares a pointer to the
+ * buffer owned by the SSL CTX, which must not be replaced while SSL objects
+ * made from it exist. With WOLFSSL_BLIND_PRIVATE_KEY each SSL object always
+ * gets its own copy of the key, blinded with its own mask. */
+#if !defined(NO_CERTS) && !defined(WOLFCRYPT_ONLY) && \
+    (defined(OPENSSL_ALL) || defined(SINGLE_THREADED) || \
+     defined(WOLFSSL_ATOMIC_OPS))
+    #if !defined(WOLFSSL_NO_COPY_CERT)
+        #undef  WOLFSSL_COPY_CERT
+        #define WOLFSSL_COPY_CERT
+    #endif
+    #if !defined(WOLFSSL_NO_COPY_KEY)
+        #undef  WOLFSSL_COPY_KEY
+        #define WOLFSSL_COPY_KEY
+    #endif
+#endif
+
 /* DER buffers are reference counted when each SSL object has to keep the
  * certificate and key it was made with even if its CTX replaces them
  * (WOLFSSL_COPY_CERT, WOLFSSL_COPY_KEY). The SSL then holds a reference to the

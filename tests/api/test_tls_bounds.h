@@ -43,6 +43,7 @@ int test_ProcessChainOCSPRequest_bounds(void);
 int test_TLSX_PopulateExtensions_bounds(void);
 int test_TLSX_PopulateSupportedGroups_bounds(void);
 int test_TLSX_CSR_Parse_bounds(void);
+int test_TLSX_CSR_Parse_peer_slots(void);
 int test_TLSX_CSR2_Parse_bounds(void);
 int test_TLSX_ext_dispatch_ctx_extensions_bounds(void);
 int test_TLSX_WriteRequest_ems_bounds(void);
@@ -77,6 +78,7 @@ int test_TLSX_SessionTicket_Parse_falsefalse_bounds(void);
         TEST_DECL_GROUP("tls", test_TLSX_PopulateExtensions_bounds),        \
         TEST_DECL_GROUP("tls", test_TLSX_PopulateSupportedGroups_bounds),   \
         TEST_DECL_GROUP("tls", test_TLSX_CSR_Parse_bounds),                 \
+        TEST_DECL_GROUP("tls", test_TLSX_CSR_Parse_peer_slots),             \
         TEST_DECL_GROUP("tls", test_TLSX_CSR2_Parse_bounds),                \
         TEST_DECL_GROUP("tls", test_TLSX_ext_dispatch_ctx_extensions_bounds),\
         TEST_DECL_GROUP("tls", test_TLSX_WriteRequest_ems_bounds),          \
