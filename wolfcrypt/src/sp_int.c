@@ -5384,6 +5384,30 @@ WOLFSSL_LOCAL int sp_ModExp_3072(const sp_int* base, const sp_int* exp,
     const sp_int* mod, sp_int* res);
 WOLFSSL_LOCAL int sp_ModExp_4096(const sp_int* base, const sp_int* exp,
     const sp_int* mod, sp_int* res);
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(6,0,0) && FIPS_VERSION3_LT(7,0,0)
+/* SP code in FIPS v6 bundles only has the versions without a length. */
+#define sp_ModExp_1024_ex(base, exp, bits, mod, res) \
+    sp_ModExp_1024(base, exp, mod, res)
+#define sp_ModExp_1536_ex(base, exp, bits, mod, res) \
+    sp_ModExp_1536(base, exp, mod, res)
+#define sp_ModExp_2048_ex(base, exp, bits, mod, res) \
+    sp_ModExp_2048(base, exp, mod, res)
+#define sp_ModExp_3072_ex(base, exp, bits, mod, res) \
+    sp_ModExp_3072(base, exp, mod, res)
+#define sp_ModExp_4096_ex(base, exp, bits, mod, res) \
+    sp_ModExp_4096(base, exp, mod, res)
+#else
+WOLFSSL_LOCAL int sp_ModExp_1024_ex(const sp_int* base, const sp_int* exp,
+    int bits, const sp_int* mod, sp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_1536_ex(const sp_int* base, const sp_int* exp,
+    int bits, const sp_int* mod, sp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_2048_ex(const sp_int* base, const sp_int* exp,
+    int bits, const sp_int* mod, sp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_3072_ex(const sp_int* base, const sp_int* exp,
+    int bits, const sp_int* mod, sp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_4096_ex(const sp_int* base, const sp_int* exp,
+    int bits, const sp_int* mod, sp_int* res);
+#endif
 
 #ifdef __cplusplus
 } /* extern "C" */
@@ -14856,12 +14880,14 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
  * Error returned when parameters r == e or r == m and base >= modulus or base
  * is negative.
  *
- * @param [in]  b       SP integer that is the base.
- * @param [in]  e       SP integer that is the exponent.
- * @param [in]  digits  Number of digits in exponent to use. May be greater
- *                      than count of digits in e.
- * @param [in]  m       SP integer that is the modulus.
- * @param [out] r       SP integer to hold result.
+ * @param [in]  b         SP integer that is the base.
+ * @param [in]  e         SP integer that is the exponent.
+ * @param [in]  digits    Number of digits in exponent to use. May be greater
+ *                        than count of digits in e.
+ * @param [in]  fixedLen  Whether the time taken must depend on digits only and
+ *                        not on the bit length of the exponent.
+ * @param [in]  m         SP integer that is the modulus.
+ * @param [out] r         SP integer to hold result.
  *
  * @return  MP_OKAY on success.
  * @return  MP_VAL when b, e, m or r is NULL, digits is negative, or m <= 0 or
@@ -14869,8 +14895,8 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
  *          without DH.
  * @return  MP_MEM when dynamic memory allocation fails.
  */
-int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
-    sp_int* r)
+static int _sp_exptmod_len(const sp_int* b, const sp_int* e, int digits,
+    int fixedLen, const sp_int* m, sp_int* r)
 {
     int err = MP_OKAY;
     int done = 0;
@@ -14956,12 +14982,14 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     #ifndef WOLFSSL_SP_NO_2048
         if ((mBits == 1024) && sp_isodd(m) && (bBits <= 1024) &&
                 (eBits <= 1024)) {
-            err = sp_ModExp_1024(b, e, m, r);
+            err = sp_ModExp_1024_ex(b, e,
+                fixedLen ? eBits : sp_count_bits(e), m, r);
             done = 1;
         }
         else if ((mBits == 2048) && sp_isodd(m) && (bBits <= 2048) &&
                  (eBits <= 2048)) {
-            err = sp_ModExp_2048(b, e, m, r);
+            err = sp_ModExp_2048_ex(b, e,
+                fixedLen ? eBits : sp_count_bits(e), m, r);
             done = 1;
         }
         else
@@ -14969,12 +14997,14 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     #ifndef WOLFSSL_SP_NO_3072
         if ((mBits == 1536) && sp_isodd(m) && (bBits <= 1536) &&
                 (eBits <= 1536)) {
-            err = sp_ModExp_1536(b, e, m, r);
+            err = sp_ModExp_1536_ex(b, e,
+                fixedLen ? eBits : sp_count_bits(e), m, r);
             done = 1;
         }
         else if ((mBits == 3072) && sp_isodd(m) && (bBits <= 3072) &&
                  (eBits <= 3072)) {
-            err = sp_ModExp_3072(b, e, m, r);
+            err = sp_ModExp_3072_ex(b, e,
+                fixedLen ? eBits : sp_count_bits(e), m, r);
             done = 1;
         }
         else
@@ -14982,7 +15012,8 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     #ifdef WOLFSSL_SP_4096
         if ((mBits == 4096) && sp_isodd(m) && (bBits <= 4096) &&
                 (eBits <= 4096)) {
-            err = sp_ModExp_4096(b, e, m, r);
+            err = sp_ModExp_4096_ex(b, e,
+                fixedLen ? eBits : sp_count_bits(e), m, r);
             done = 1;
         }
         else
@@ -15043,6 +15074,7 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     (void)bBits;
     (void)eBits;
     (void)digits;
+    (void)fixedLen;
 
 #if 0
     if (err == MP_OKAY) {
@@ -15050,6 +15082,33 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     }
 #endif
     return err;
+}
+
+/* Exponentiates b to the power of e modulo m into r: r = b ^ e mod m
+ *
+ * The time taken depends on digits and not on the bit length of the exponent,
+ * except when using the size specific SP code of a FIPS v6 bundle.
+ *
+ * Error returned when parameters r == e or r == m and base >= modulus or base
+ * is negative.
+ *
+ * @param [in]  b       SP integer that is the base.
+ * @param [in]  e       SP integer that is the exponent.
+ * @param [in]  digits  Number of digits in exponent to use. May be greater
+ *                      than count of digits in e.
+ * @param [in]  m       SP integer that is the modulus.
+ * @param [out] r       SP integer to hold result.
+ *
+ * @return  MP_OKAY on success.
+ * @return  MP_VAL when b, e, m or r is NULL, digits is negative, or m <= 0 or
+ *          e is negative; or m is even in an RSA verify/public only build
+ *          without DH.
+ * @return  MP_MEM when dynamic memory allocation fails.
+ */
+int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
+    sp_int* r)
+{
+    return _sp_exptmod_len(b, e, digits, 1, m, r);
 }
 #endif
 
@@ -15077,7 +15136,7 @@ int sp_exptmod(const sp_int* b, const sp_int* e, const sp_int* m, sp_int* r)
         err = MP_VAL;
     }
     if (err == MP_OKAY) {
-        err = sp_exptmod_ex(b, e, (int)e->used, m, r);
+        err = _sp_exptmod_len(b, e, (int)e->used, 0, m, r);
     }
     return err;
 }

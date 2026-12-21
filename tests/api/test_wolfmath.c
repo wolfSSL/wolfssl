@@ -2320,6 +2320,81 @@ int test_mp_exptmod_ex_stale_digits(void)
 } /* End test_mp_exptmod_ex_stale_digits */
 
 /*
+ * Testing mp_exptmod_ex with short exponents processed as a fixed number of
+ * digits, with moduli that have size specific implementations.
+ */
+int test_mp_exptmod_ex_fixed_len(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PUBLIC_MP) && (!defined(NO_DSA) || !defined(NO_DH)) && \
+    (defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH) || \
+     defined(WOLFSSL_SP_MATH_ALL) || \
+     (defined(WOLFSSL_SP_MATH) && !defined(NO_DH))) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    static const int modBits[] = { 1024, 1536, 2048, 3072, 4096 };
+    /* Top bit of exponent, read from 32 bytes as a DSA nonce is. */
+    static const int expBit[] = { 2, 64, 159, 255 };
+    byte buf[32];
+    mp_int g;
+    mp_int x;
+    mp_int p;
+    mp_int y;
+    mp_int want;
+    int i;
+    int j;
+    int expSz;
+    int digits = (int)((sizeof(buf) * 8 + DIGIT_BIT - 1) / DIGIT_BIT);
+
+    XMEMSET(&g, 0, sizeof(g));
+    XMEMSET(&x, 0, sizeof(x));
+    XMEMSET(&p, 0, sizeof(p));
+    XMEMSET(&y, 0, sizeof(y));
+    XMEMSET(&want, 0, sizeof(want));
+    ExpectIntEQ(mp_init_multi(&g, &x, &p, &y, &want, NULL), MP_OKAY);
+
+    for (i = 0; i < (int)(sizeof(modBits) / sizeof(*modBits)); i++) {
+    #if defined(WOLFSSL_SP_MATH_ALL) || defined(WOLFSSL_SP_MATH)
+        if (modBits[i] > SP_INT_BITS)
+            continue;
+    #elif defined(USE_FAST_MATH)
+        if (modBits[i] > FP_MAX_BITS / 2)
+            continue;
+    #endif
+        /* p = 2^(bits - 1) + 0x61 */
+        ExpectIntEQ(mp_set(&p, 0x61), MP_OKAY);
+        ExpectIntEQ(mp_set_bit(&p, modBits[i] - 1), MP_OKAY);
+        /* g = 2^(bits - 2) + 5 */
+        ExpectIntEQ(mp_set(&g, 5), MP_OKAY);
+        ExpectIntEQ(mp_set_bit(&g, modBits[i] - 2), MP_OKAY);
+
+        for (j = 0; j < (int)(sizeof(expBit) / sizeof(*expBit)); j++) {
+            /* Leave non-zero digits above the used digits of x. */
+            XMEMSET(buf, 0xff, sizeof(buf));
+            ExpectIntEQ(mp_read_unsigned_bin(&x, buf, (word32)sizeof(buf)),
+                MP_OKAY);
+            expSz = expBit[j] / 8 + 1;
+            XMEMSET(buf, 0, sizeof(buf));
+            buf[expSz - 1] = 3;
+            buf[0] |= (byte)(1 << (expBit[j] % 8));
+            ExpectIntEQ(mp_read_unsigned_bin(&x, buf, (word32)expSz), MP_OKAY);
+
+            ExpectIntEQ(mp_exptmod(&g, &x, &p, &want), MP_OKAY);
+            ExpectIntEQ(mp_exptmod_ex(&g, &x, digits, &p, &y), MP_OKAY);
+            ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+        }
+    }
+
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&p);
+    mp_clear(&y);
+    mp_clear(&want);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_ex_fixed_len */
+
+/*
  * Testing mp_exptmod_nct with an even modulus and a base wider than the
  * modulus.
  */

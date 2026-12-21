@@ -16313,6 +16313,9 @@ static int sp_2048_to_mp(const sp_digit* a, mp_int* r)
  *
  * @param [in]  base  Base. MP integer.
  * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  bits  Number of bits of exponent to process. Must be at least
+ *                    the bit length of the exponent. The time taken depends on
+ *                    this and not on the bit length of the exponent.
  * @param [in]  mod   Modulus. MP integer.
  * @param [out] res   Result. MP integer.
  *
@@ -16320,20 +16323,19 @@ static int sp_2048_to_mp(const sp_digit* a, mp_int* r)
  * @return  MP_READ_E when there are too many bytes in an array.
  * @return  MEMORY_E when memory allocation fails.
  */
-int sp_ModExp_2048(const mp_int* base, const mp_int* exp, const mp_int* mod,
-    mp_int* res)
+int sp_ModExp_2048_ex(const mp_int* base, const mp_int* exp, int bits,
+    const mp_int* mod, mp_int* res)
 {
     int err = MP_OKAY;
     sp_digit b[64];
     sp_digit e[32];
     sp_digit m[32];
     sp_digit* r = b;
-    int expBits = mp_count_bits(exp);
 
     if (mp_count_bits(base) > 2048) {
         err = MP_READ_E;
     }
-    else if (expBits > 2048) {
+    else if (bits > 2048) {
         err = MP_READ_E;
     }
     else if (mp_count_bits(mod) != 2048) {
@@ -16348,7 +16350,7 @@ int sp_ModExp_2048(const mp_int* base, const mp_int* exp, const mp_int* mod,
         sp_2048_from_mp(e, 32, exp);
         sp_2048_from_mp(m, 32, mod);
 
-        err = sp_2048_mod_exp_32(r, b, e, expBits, m, 0);
+        err = sp_2048_mod_exp_32(r, b, e, bits, m, 0);
     }
 
     if (err == MP_OKAY) {
@@ -16358,6 +16360,23 @@ int sp_ModExp_2048(const mp_int* base, const mp_int* exp, const mp_int* mod,
     ForceZero(e, sizeof(e));
 
     return err;
+}
+
+/* Perform the modular exponentiation for Diffie-Hellman.
+ *
+ * @param [in]  base  Base. MP integer.
+ * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  mod   Modulus. MP integer.
+ * @param [out] res   Result. MP integer.
+ *
+ * @return  0 on success.
+ * @return  MP_READ_E when there are too many bytes in an array.
+ * @return  MEMORY_E when memory allocation fails.
+ */
+int sp_ModExp_2048(const mp_int* base, const mp_int* exp, const mp_int* mod,
+    mp_int* res)
+{
+    return sp_ModExp_2048_ex(base, exp, mp_count_bits(exp), mod, res);
 }
 
 #ifdef WOLFSSL_HAVE_SP_DH
@@ -16791,6 +16810,9 @@ int sp_DhExp_2048(const mp_int* base, const byte* exp, word32 expLen,
  *
  * @param [in]  base  Base. MP integer.
  * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  bits  Number of bits of exponent to process. Must be at least
+ *                    the bit length of the exponent. The time taken depends on
+ *                    this and not on the bit length of the exponent.
  * @param [in]  mod   Modulus. MP integer.
  * @param [out] res   Result. MP integer.
  *
@@ -16798,20 +16820,19 @@ int sp_DhExp_2048(const mp_int* base, const byte* exp, word32 expLen,
  * @return  MP_READ_E when there are too many bytes in an array.
  * @return  MEMORY_E when memory allocation fails.
  */
-int sp_ModExp_1024(const mp_int* base, const mp_int* exp, const mp_int* mod,
-    mp_int* res)
+int sp_ModExp_1024_ex(const mp_int* base, const mp_int* exp, int bits,
+    const mp_int* mod, mp_int* res)
 {
     int err = MP_OKAY;
     sp_digit b[32];
     sp_digit e[16];
     sp_digit m[16];
     sp_digit* r = b;
-    int expBits = mp_count_bits(exp);
 
     if (mp_count_bits(base) > 1024) {
         err = MP_READ_E;
     }
-    else if (expBits > 1024) {
+    else if (bits > 1024) {
         err = MP_READ_E;
     }
     else if (mp_count_bits(mod) != 1024) {
@@ -16826,7 +16847,7 @@ int sp_ModExp_1024(const mp_int* base, const mp_int* exp, const mp_int* mod,
         sp_2048_from_mp(e, 16, exp);
         sp_2048_from_mp(m, 16, mod);
 
-        err = sp_2048_mod_exp_16(r, b, e, expBits, m, 0);
+        err = sp_2048_mod_exp_16(r, b, e, bits, m, 0);
     }
 
     if (err == MP_OKAY) {
@@ -16839,6 +16860,23 @@ int sp_ModExp_1024(const mp_int* base, const mp_int* exp, const mp_int* mod,
     ForceZero(e, sizeof(e));
 
     return err;
+}
+
+/* Perform the modular exponentiation for Diffie-Hellman.
+ *
+ * @param [in]  base  Base. MP integer.
+ * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  mod   Modulus. MP integer.
+ * @param [out] res   Result. MP integer.
+ *
+ * @return  0 on success.
+ * @return  MP_READ_E when there are too many bytes in an array.
+ * @return  MEMORY_E when memory allocation fails.
+ */
+int sp_ModExp_1024(const mp_int* base, const mp_int* exp, const mp_int* mod,
+    mp_int* res)
+{
+    return sp_ModExp_1024_ex(base, exp, mp_count_bits(exp), mod, res);
 }
 
 #endif /* WOLFSSL_HAVE_SP_DH | (WOLFSSL_HAVE_SP_RSA & !WOLFSSL_RSA_PUBLIC_ONLY) */
@@ -28773,6 +28811,9 @@ static int sp_3072_to_mp(const sp_digit* a, mp_int* r)
  *
  * @param [in]  base  Base. MP integer.
  * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  bits  Number of bits of exponent to process. Must be at least
+ *                    the bit length of the exponent. The time taken depends on
+ *                    this and not on the bit length of the exponent.
  * @param [in]  mod   Modulus. MP integer.
  * @param [out] res   Result. MP integer.
  *
@@ -28780,20 +28821,19 @@ static int sp_3072_to_mp(const sp_digit* a, mp_int* r)
  * @return  MP_READ_E when there are too many bytes in an array.
  * @return  MEMORY_E when memory allocation fails.
  */
-int sp_ModExp_3072(const mp_int* base, const mp_int* exp, const mp_int* mod,
-    mp_int* res)
+int sp_ModExp_3072_ex(const mp_int* base, const mp_int* exp, int bits,
+    const mp_int* mod, mp_int* res)
 {
     int err = MP_OKAY;
     sp_digit b[96];
     sp_digit e[48];
     sp_digit m[48];
     sp_digit* r = b;
-    int expBits = mp_count_bits(exp);
 
     if (mp_count_bits(base) > 3072) {
         err = MP_READ_E;
     }
-    else if (expBits > 3072) {
+    else if (bits > 3072) {
         err = MP_READ_E;
     }
     else if (mp_count_bits(mod) != 3072) {
@@ -28808,7 +28848,7 @@ int sp_ModExp_3072(const mp_int* base, const mp_int* exp, const mp_int* mod,
         sp_3072_from_mp(e, 48, exp);
         sp_3072_from_mp(m, 48, mod);
 
-        err = sp_3072_mod_exp_48(r, b, e, expBits, m, 0);
+        err = sp_3072_mod_exp_48(r, b, e, bits, m, 0);
     }
 
     if (err == MP_OKAY) {
@@ -28818,6 +28858,23 @@ int sp_ModExp_3072(const mp_int* base, const mp_int* exp, const mp_int* mod,
     ForceZero(e, sizeof(e));
 
     return err;
+}
+
+/* Perform the modular exponentiation for Diffie-Hellman.
+ *
+ * @param [in]  base  Base. MP integer.
+ * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  mod   Modulus. MP integer.
+ * @param [out] res   Result. MP integer.
+ *
+ * @return  0 on success.
+ * @return  MP_READ_E when there are too many bytes in an array.
+ * @return  MEMORY_E when memory allocation fails.
+ */
+int sp_ModExp_3072(const mp_int* base, const mp_int* exp, const mp_int* mod,
+    mp_int* res)
+{
+    return sp_ModExp_3072_ex(base, exp, mp_count_bits(exp), mod, res);
 }
 
 #ifdef WOLFSSL_HAVE_SP_DH
@@ -29363,6 +29420,9 @@ int sp_DhExp_3072(const mp_int* base, const byte* exp, word32 expLen,
  *
  * @param [in]  base  Base. MP integer.
  * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  bits  Number of bits of exponent to process. Must be at least
+ *                    the bit length of the exponent. The time taken depends on
+ *                    this and not on the bit length of the exponent.
  * @param [in]  mod   Modulus. MP integer.
  * @param [out] res   Result. MP integer.
  *
@@ -29370,20 +29430,19 @@ int sp_DhExp_3072(const mp_int* base, const byte* exp, word32 expLen,
  * @return  MP_READ_E when there are too many bytes in an array.
  * @return  MEMORY_E when memory allocation fails.
  */
-int sp_ModExp_1536(const mp_int* base, const mp_int* exp, const mp_int* mod,
-    mp_int* res)
+int sp_ModExp_1536_ex(const mp_int* base, const mp_int* exp, int bits,
+    const mp_int* mod, mp_int* res)
 {
     int err = MP_OKAY;
     sp_digit b[48];
     sp_digit e[24];
     sp_digit m[24];
     sp_digit* r = b;
-    int expBits = mp_count_bits(exp);
 
     if (mp_count_bits(base) > 1536) {
         err = MP_READ_E;
     }
-    else if (expBits > 1536) {
+    else if (bits > 1536) {
         err = MP_READ_E;
     }
     else if (mp_count_bits(mod) != 1536) {
@@ -29398,7 +29457,7 @@ int sp_ModExp_1536(const mp_int* base, const mp_int* exp, const mp_int* mod,
         sp_3072_from_mp(e, 24, exp);
         sp_3072_from_mp(m, 24, mod);
 
-        err = sp_3072_mod_exp_24(r, b, e, expBits, m, 0);
+        err = sp_3072_mod_exp_24(r, b, e, bits, m, 0);
     }
 
     if (err == MP_OKAY) {
@@ -29411,6 +29470,23 @@ int sp_ModExp_1536(const mp_int* base, const mp_int* exp, const mp_int* mod,
     ForceZero(e, sizeof(e));
 
     return err;
+}
+
+/* Perform the modular exponentiation for Diffie-Hellman.
+ *
+ * @param [in]  base  Base. MP integer.
+ * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  mod   Modulus. MP integer.
+ * @param [out] res   Result. MP integer.
+ *
+ * @return  0 on success.
+ * @return  MP_READ_E when there are too many bytes in an array.
+ * @return  MEMORY_E when memory allocation fails.
+ */
+int sp_ModExp_1536(const mp_int* base, const mp_int* exp, const mp_int* mod,
+    mp_int* res)
+{
+    return sp_ModExp_1536_ex(base, exp, mp_count_bits(exp), mod, res);
 }
 
 #endif /* WOLFSSL_HAVE_SP_DH | (WOLFSSL_HAVE_SP_RSA & !WOLFSSL_RSA_PUBLIC_ONLY) */
@@ -36643,6 +36719,9 @@ static int sp_4096_to_mp(const sp_digit* a, mp_int* r)
  *
  * @param [in]  base  Base. MP integer.
  * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  bits  Number of bits of exponent to process. Must be at least
+ *                    the bit length of the exponent. The time taken depends on
+ *                    this and not on the bit length of the exponent.
  * @param [in]  mod   Modulus. MP integer.
  * @param [out] res   Result. MP integer.
  *
@@ -36650,20 +36729,19 @@ static int sp_4096_to_mp(const sp_digit* a, mp_int* r)
  * @return  MP_READ_E when there are too many bytes in an array.
  * @return  MEMORY_E when memory allocation fails.
  */
-int sp_ModExp_4096(const mp_int* base, const mp_int* exp, const mp_int* mod,
-    mp_int* res)
+int sp_ModExp_4096_ex(const mp_int* base, const mp_int* exp, int bits,
+    const mp_int* mod, mp_int* res)
 {
     int err = MP_OKAY;
     sp_digit b[128];
     sp_digit e[64];
     sp_digit m[64];
     sp_digit* r = b;
-    int expBits = mp_count_bits(exp);
 
     if (mp_count_bits(base) > 4096) {
         err = MP_READ_E;
     }
-    else if (expBits > 4096) {
+    else if (bits > 4096) {
         err = MP_READ_E;
     }
     else if (mp_count_bits(mod) != 4096) {
@@ -36678,7 +36756,7 @@ int sp_ModExp_4096(const mp_int* base, const mp_int* exp, const mp_int* mod,
         sp_4096_from_mp(e, 64, exp);
         sp_4096_from_mp(m, 64, mod);
 
-        err = sp_4096_mod_exp_64(r, b, e, expBits, m, 0);
+        err = sp_4096_mod_exp_64(r, b, e, bits, m, 0);
     }
 
     if (err == MP_OKAY) {
@@ -36688,6 +36766,23 @@ int sp_ModExp_4096(const mp_int* base, const mp_int* exp, const mp_int* mod,
     ForceZero(e, sizeof(e));
 
     return err;
+}
+
+/* Perform the modular exponentiation for Diffie-Hellman.
+ *
+ * @param [in]  base  Base. MP integer.
+ * @param [in]  exp   Exponent. MP integer.
+ * @param [in]  mod   Modulus. MP integer.
+ * @param [out] res   Result. MP integer.
+ *
+ * @return  0 on success.
+ * @return  MP_READ_E when there are too many bytes in an array.
+ * @return  MEMORY_E when memory allocation fails.
+ */
+int sp_ModExp_4096(const mp_int* base, const mp_int* exp, const mp_int* mod,
+    mp_int* res)
+{
+    return sp_ModExp_4096_ex(base, exp, mp_count_bits(exp), mod, res);
 }
 
 #ifdef WOLFSSL_HAVE_SP_DH
