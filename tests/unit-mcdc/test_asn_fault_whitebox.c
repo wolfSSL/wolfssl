@@ -109,10 +109,6 @@
  *     module's variants define. Configuration-scoped constant true. The
  *     :24921/:24925 leading operands ARE reachable and are driven by the
  *     allocation sweep in section 24.
- *   - DecodeDsaAsn1Sig() :17348 both operands: the block is guarded by
- *     :17342, which has already rejected rSz > qSz || sSz > qSz, and every
- *     caller passes a sigCpy of 2 * qSz bytes, so both
- *     mp_to_unsigned_bin_len() calls write inside the buffer and cannot fail.
  *
  * the uncovered-condition report rows in the deep certificate chain-verification internals
  * (name-constraint enforcement, X.509 extension decoding/verification,
@@ -121,6 +117,62 @@
  * context to reach, which is out of scope for this pass; that is a scope
  * decision, not a reachability claim.
  */
+
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/wolfcrypt/error-crypt.h>
+#include <wolfssl/wolfcrypt/wolfmath.h>
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#ifndef NO_DSA
+/* Both integers fit the destination. Fail each backend export separately. */
+static int wb_export_at;
+static int wb_export_int(mp_int* n, byte* out, int len)
+{
+    if (wb_export_at > 0 && --wb_export_at == 0)
+        return MP_VAL;
+    return mp_to_unsigned_bin_len(n, out, len);
+}
+#undef mp_to_unsigned_bin_len
+#define mp_to_unsigned_bin_len wb_export_int
+#endif
+
+#ifdef HAVE_ECC
+#include <wolfssl/wolfcrypt/ecc.h>
+static int wb_empty_oid;
+static int wb_get_curve_oid(word32 id, const byte** oid, word32* size)
+{
+    int ret = wc_ecc_get_oid(id, oid, size);
+    if (wb_empty_oid && size != NULL && ret >= 0)
+        *size = 0;
+    return ret;
+}
+#define wc_ecc_get_oid wb_get_curve_oid
+#endif
+
+#if defined(WOLFSSL_CERT_EXT) || defined(OPENSSL_EXTRA) || \
+    defined(OPENSSL_EXTRA_X509_SMALL)
+#include <stdarg.h>
+#include <wolfssl/wolfcrypt/wc_port.h>
+#ifdef XVSNPRINTF
+static int wb_format_error;
+static int wb_snprintf(char* out, size_t size, const char* fmt, ...)
+{
+    int ret;
+    va_list args;
+
+    if (wb_format_error)
+        return -1;
+    va_start(args, fmt);
+    ret = XVSNPRINTF(out, size, fmt, args);
+    va_end(args);
+    return ret;
+}
+#undef XSNPRINTF
+#define XSNPRINTF wb_snprintf
+#define WB_ASN_FORMAT
+#endif
+#endif
+#endif /* !HAVE_SELFTEST && !HAVE_FIPS */
 
 #include <wolfcrypt/src/asn.c>
 
@@ -3083,12 +3135,8 @@ static void wb_encoder_size_guards(void)
  * are two consecutive XMALLOCs, so failing from the first allocation drives
  * the 1st operand true and failing only the second drives the 2nd.
  *
- * RESIDUAL -- :17348 (`mp_to_unsigned_bin_len(r, sigCpy, qSz) != MP_OKAY ||
- * mp_to_unsigned_bin_len(s, sigCpy + qSz, qSz) != MP_OKAY`) has no reachable
- * true side: it is guarded by :17342, which has already rejected rSz > qSz ||
- * sSz > qSz, and every caller passes a sigCpy of 2 * qSz bytes, so both
- * conversions write inside the buffer. mp_to_unsigned_bin_len() on an
- * initialised mp_int that fits the requested length cannot fail.
+ * Fail the exports after a successful decode to check the error mapping
+ * when either half of the signature cannot be written.
  * ------------------------------------------------------------------------- */
 #if !defined(NO_DSA) && !defined(HAVE_SELFTEST)
 static void wb_decode_dsa_asn1_sig_alloc(void)
@@ -3103,7 +3151,19 @@ static void wb_decode_dsa_asn1_sig_alloc(void)
     XMEMSET(sigCpy, 0, sizeof(sigCpy));
     /* qSz 1: r and s are one byte each, so sigCpy holds them unpadded. */
     ret = DecodeDsaAsn1Sig(sig, (word32)sizeof(sig), sigCpy, 1, NULL);
-    WB_CHECK(ret == 0, "well-formed DSA-Sig-Value (both operands false)");
+    WB_CHECK(ret == 0 && sigCpy[0] == 1 && sigCpy[1] == 2,
+             "well-formed DSA-Sig-Value (both operands false)");
+#ifndef HAVE_FIPS
+    wb_export_at = 1;
+    ret = DecodeDsaAsn1Sig(sig, (word32)sizeof(sig), sigCpy, 1, NULL);
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E) && wb_export_at == 0,
+             "first integer export failed");
+    wb_export_at = 2;
+    ret = DecodeDsaAsn1Sig(sig, (word32)sizeof(sig), sigCpy, 1, NULL);
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E) && wb_export_at == 0,
+             "second integer export failed");
+    wb_export_at = 0;
+#endif
 
     mcdc_fa_install();
     mcdc_fa_arm(1);
@@ -3118,12 +3178,50 @@ static void wb_decode_dsa_asn1_sig_alloc(void)
 static void wb_decode_dsa_asn1_sig_alloc(void) { WB_NOTE("NO_DSA/HAVE_SELFTEST; skipped"); }
 #endif
 
+static void wb_oid_failures(void)
+{
+#if defined(HAVE_ECC) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Pick a named curve enabled in this build. */
+    int i;
+    for (i = 0; ecc_sets[i].size != 0; i++) {
+        word32 oid = ecc_sets[i].oidSum;
+        if (oid != 0) {
+            WB_CHECK(CheckCurve(oid) == ecc_sets[i].id, "known curve");
+            wb_empty_oid = 1;
+            WB_CHECK(CheckCurve(oid) == WC_NO_ERR_TRACE(ECC_CURVE_OID_E),
+                     "curve lookup returned an empty OID");
+            wb_empty_oid = 0;
+            break;
+        }
+    }
+    WB_CHECK(CheckCurve(0) == WC_NO_ERR_TRACE(ECC_CURVE_OID_E),
+             "unknown curve");
+#endif
+#ifdef WB_ASN_FORMAT
+    {
+        static const byte oid[] = { 0x2a, 0x03 };
+        char buf[6];
+        WB_CHECK(DecodePolicyOID(buf, sizeof(buf), oid, sizeof(oid)) == 5 &&
+                 XMEMCMP(buf, "1.2.3", sizeof(buf)) == 0, "policy OID");
+        WB_CHECK(DecodePolicyOID(buf, 4, oid, sizeof(oid)) ==
+                 WC_NO_ERR_TRACE(BUFFER_E), "short policy OID buffer");
+        WB_CHECK(DecodePolicyOID(NULL, 0, oid, sizeof(oid)) == 5,
+                 "policy OID length");
+        wb_format_error = 1;
+        WB_CHECK(DecodePolicyOID(buf, sizeof(buf), oid, sizeof(oid)) ==
+                 WC_NO_ERR_TRACE(BUFFER_E), "policy OID formatting failed");
+        wb_format_error = 0;
+    }
+#endif
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
 
     printf("asn.c fault/NULL-guard white-box supplement\n");
 
+    wb_oid_failures();
     wb_ber_to_der_null_args();
     wb_encode_object_id_null_args();
     wb_oid_sum_null_args();

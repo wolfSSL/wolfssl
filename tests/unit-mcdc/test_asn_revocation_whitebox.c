@@ -52,6 +52,20 @@
  * to fail its NEW_MP_INT_SIZE()/INIT_MP_INT_SIZE() pair. See section 12. */
 #include "mcdc_fault_mpint.h"
 
+#if defined(HAVE_CRL) && !defined(WOLFCRYPT_ONLY) && \
+    defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+static int wb_radix_error;
+static int wb_toradix(mp_int* n, char* out, int radix)
+{
+    if (wb_radix_error)
+        return MP_VAL;
+    return mp_toradix(n, out, radix);
+}
+#undef mp_toradix
+#define mp_toradix wb_toradix
+#endif
+
 #include <wolfcrypt/src/asn.c>
 
 #include "mcdc_fault_alloc.h"
@@ -1670,17 +1684,9 @@ static void wb_parse_crl_entry_extensions(void) { WB_NOTE("HAVE_CRL off or WOLFC
  *   - the unarmed vector at the top of this section supplies cond 1's false
  *     row. All three are in this binary.
  *
- * The following guard
- *   if (ret == 0 && mp_toradix(m, (char*)dcrl->crlNumber, MP_RADIX_HEX)
- *                   != MP_OKAY)                                     [:37713]
- * IS argued unreachable, and now from the source rather than empirically:
- * mp_toradix() is sp_toradix() (sp_int.h:1437), which for MP_RADIX_HEX
- * returns anything other than MP_OKAY only when `a` or `str` is NULL
- * (sp_int.c:18962 and sp_tohex() at :18782 -- the conversion itself has no
- * other failure path). `m` is non-NULL on every arrival (the NULL case sets
- * ret at :37676, so cond 0 short-circuits) and dcrl->crlNumber is an array
- * member of DecodedCRL, so the decision is never true and neither operand
- * pairs. Recorded in the exclusion record.
+ * Inject a conversion error for a valid CRL number. A malformed INTEGER
+ * fails before conversion and the normal SP hex formatter cannot fail
+ * with the initialized input and fixed destination supplied by this parser.
  * ------------------------------------------------------------------------- */
 static word32 wb_build_crl_number_ext(byte* out, const byte* intContent,
         word32 intContentSz)
@@ -1717,6 +1723,16 @@ static void wb_parse_crl_extensions(void)
     WB_CHECK(ret == 0 && dcrl.crlNumberSet == 1,
             "valid small CRL number (baseline)");
     FreeDecodedCRL(&dcrl);
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    InitDecodedCRL(&dcrl, NULL);
+    wb_radix_error = 1;
+    ret = ParseCRL_Extensions(&dcrl, extList, 0, sz);
+    wb_radix_error = 0;
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E) && !dcrl.crlNumberSet,
+             "failed CRL number conversion must not publish the number");
+    FreeDecodedCRL(&dcrl);
+#endif
 
     /* The AKID and CRL number may appear in either order. The key
      * identifier's raw offset must still point into the original input. */

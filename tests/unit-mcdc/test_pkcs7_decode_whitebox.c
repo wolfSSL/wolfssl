@@ -121,45 +121,60 @@
  *                        wc_PKCS7_SetMaxStream when it computes 0; it is
  *                        never 0 on arrival at VERIFY_STAGE3.
  *
- * Added by the 2026-08-20 streaming-state wave (Sections 18-19 below), both
- * filed in the exclusion record:
- *
- *       :7516 cond 2  -- family (4). stream->content is freed and NULLed at
- *                        :7501-:7502 before VERIFY_STAGE3 runs, so it is
- *                        non-NULL at :7516 only because the
- *                        wc_PKCS7_HandleOctetStrings() call two statements
- *                        above made it so. That function stores a non-NULL
- *                        pointer there in exactly two places, and both set
- *                        contentSz strictly positive in the same block:
- *                        :6648, entered only under
- *                        `if (pkcs7->content && pkcs7->contentSz > 0)` and
- *                        followed at :6655 by
- *                        `stream->contentSz = pkcs7->contentSz`; and :6821,
- *                        followed at :6849 by
- *                        `stream->contentSz += stream->expected`, in the
- *                        `else` of `if (currContRmnSz == 0)` where every
- *                        assignment of expected consistent with
- *                        currContRmnSz > 0 is
- *                        min(currContRmnSz, MAX_PKCS7_STREAM_BUFFER) >= 1.
- *                        The only arm that grows contentSz without allocating
- *                        (the streamOutCb branch at :6790) leaves content
- *                        NULL, which drives cond 1 false, not cond 2.
- *       :12036 cond 1 -- family (3). The branch that reaches it,
- *                        `stream->expected == MAX_SEQ_SZ`, is what bounds
- *                        stream->length: wc_PKCS7_AddDataToStream() grows it
- *                        only by min(inSz - rdSz, expected - length), and the
- *                        largest expected on any path into
- *                        WC_PKCS7_DECRYPT_KTRI_2 is
- *                        MAX_OID_SZ + MAX_LENGTH_SZ + ASN_TAG_SZ == 38, at
- *                        WC_PKCS7_INFOSET_STAGE1. :12034 has just assigned
- *                        expected = sz + MAX_ALGO_SZ + ASN_TAG_SZ +
- *                        MAX_LENGTH_SZ + 512, i.e. at least 538, so
- *                        `length < expected` is constant true. Section 18's
- *                        true row shows the ceiling: the most the guard can
- *                        ever see is MAX_SEQ_SZ (6) against expected 542.
+ * The direct stream fixtures below also exercise the empty content buffer
+ * and the KTRI length boundary that the normal reader skips.
  */
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/wolfcrypt/asn.h>
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128)
+#define WB_PKCS7_PARAMS
+/* Fail one AlgorithmIdentifier or its parameter tag. Recording the
+ * algorithm type keeps recipient and signature algorithms out of scope. */
+static enum {
+    WB_PARAM_OFF, WB_PARAM_ALGO, WB_PARAM_WRAP, WB_PARAM_TAG,
+    WB_PARAM_NEXT_TAG, WB_PARAM_HIT
+} wb_param_fault;
+
+static int wb_algo(const byte* in, word32* idx, word32* oid, word32 type,
+                   word32 end)
+{
+    int ret = GetAlgoId(in, idx, oid, type, end);
+    if (ret == 0 && type == oidBlkType) {
+        if (wb_param_fault == WB_PARAM_ALGO) {
+            wb_param_fault = WB_PARAM_HIT;
+            return ASN_PARSE_E;
+        }
+        if (wb_param_fault == WB_PARAM_WRAP) {
+            /* Key wrap has a known key size but no content block size. */
+            wb_param_fault = WB_PARAM_HIT;
+            *oid = AES128_WRAP;
+        }
+        if (wb_param_fault == WB_PARAM_TAG)
+            wb_param_fault = WB_PARAM_NEXT_TAG;
+    }
+    return ret;
+}
+
+static int wb_param_tag(const byte* in, word32* idx, byte* tag, word32 end)
+{
+    if (wb_param_fault == WB_PARAM_NEXT_TAG) {
+        wb_param_fault = WB_PARAM_HIT;
+        return BUFFER_E;
+    }
+    return GetASNTag(in, idx, tag, end);
+}
+#define GetAlgoId wb_algo
+#define GetASNTag wb_param_tag
+#endif
+
 #include <wolfcrypt/src/pkcs7.c>
+#ifdef WB_PKCS7_PARAMS
+#undef GetASNTag
+#undef GetAlgoId
+#endif
 
 #include "mcdc_fault_alloc.h"
 
@@ -176,6 +191,92 @@ static int wb_fail = 0;
 /* shared scratch buffer for corpus loads (largest corpus is ~6.2KB) */
 #define WB_SCRATCH_SZ 8192
 static byte wbScratch[WB_SCRATCH_SZ];
+
+#ifdef WB_PKCS7_PARAMS
+static int wb_param_ret;
+static void wb_test_params(void (*decode)(byte*, word32), word32 len, int wrap)
+{
+    wb_param_ret = 0;
+    wb_param_fault = wrap ? WB_PARAM_WRAP : WB_PARAM_TAG;
+    decode(wbScratch, len);
+    WB_CHECK(wb_param_fault == WB_PARAM_HIT &&
+        wb_param_ret == (wrap ? WC_NO_ERR_TRACE(ALGO_ID_E) :
+                                WC_NO_ERR_TRACE(ASN_PARSE_E)),
+        "failed content parameters must stop decoding");
+    wb_param_fault = WB_PARAM_ALGO;
+    wb_param_ret = 0;
+    decode(wbScratch, len);
+    WB_CHECK(wb_param_fault == WB_PARAM_HIT &&
+        wb_param_ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+        "failed content algorithm must stop decoding");
+    wb_param_fault = WB_PARAM_OFF;
+}
+#define WB_DECODE(call) (wb_param_ret = (call))
+#else
+#define WB_DECODE(call) ((void)(call))
+#endif
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* Stage 4 falls back to the original message for an absent or empty
+ * footer. Stop at an incomplete certificate-set length in either source. */
+static void wb_signed_footer(void)
+{
+    byte header[] = {0xa0, 0x82};
+    byte footer[] = {0xa0, 0x82};
+    int row;
+
+    for (row = 0; row < 3; row++) {
+        wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
+        int ret;
+
+        WB_CHECK(p != NULL, "signed footer setup");
+        if (p == NULL)
+            return;
+        wc_PKCS7_ChangeState(p, WC_PKCS7_VERIFY_STAGE4);
+#ifdef NO_PKCS7_STREAM
+        ret = PKCS7_VerifySignedData(p, NULL, 0, header, sizeof(header),
+                    row == 0 ? NULL : footer, row == 2 ? sizeof(footer) : 0);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                 "incomplete certificate-set length");
+#else
+        /* A streamed footer comes from the reader. Both empty inputs
+         * must report the missing tag before looking at the buffer. */
+        ret = PKCS7_VerifySignedData(p, NULL, 0, row == 0 ? NULL : header,
+                    row == 2 ? sizeof(header) : 0, NULL, 0);
+        WB_CHECK(ret == (row == 2 ? WC_NO_ERR_TRACE(ASN_PARSE_E) :
+                                    WC_NO_ERR_TRACE(BUFFER_E)),
+                 "empty or incomplete streamed certificate set");
+#endif
+        wc_PKCS7_Free(p);
+    }
+#ifndef NO_PKCS7_STREAM
+    {
+        wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
+        WB_CHECK(p != NULL, "empty stream setup");
+        if (p == NULL)
+            return;
+        if (wc_PKCS7_CreateStream(p) != 0) {
+            wb_fail = 1;
+            wc_PKCS7_Free(p);
+            return;
+        }
+        /* Allocated capacity does not imply a byte of embedded content. */
+        p->stream->noContent = 1;
+        p->stream->content = (byte*)XMALLOC(1, p->heap, DYNAMIC_TYPE_PKCS7);
+        p->stream->contentBufSz = 1;
+        p->stream->contentSz = 0;
+        p->content = footer;
+        p->contentSz = 0;
+        wc_PKCS7_ChangeState(p, WC_PKCS7_VERIFY_STAGE3);
+        WB_CHECK(p->stream->content != NULL &&
+            PKCS7_VerifySignedData(p, NULL, 0, header, sizeof(header),
+                NULL, 0) == WC_NO_ERR_TRACE(SIG_VERIFY_E),
+            "empty buffer must not supply embedded content");
+        wc_PKCS7_Free(p);
+    }
+#endif
+}
+#endif
 
 /* shared RNG for the encode-side corpus builders below */
 static WC_RNG wbRng;
@@ -310,7 +411,8 @@ static void wb_enveloped_ktri_call(byte* buf, word32 len)
             sizeof_client_cert_der_2048) == 0) {
         p->privateKey   = (byte*)client_key_der_2048;
         p->privateKeySz = sizeof_client_key_der_2048;
-        (void)wc_PKCS7_DecodeEnvelopedData(p, buf, len, out, sizeof(out));
+        WB_DECODE(wc_PKCS7_DecodeEnvelopedData(p, buf, len, out,
+            sizeof(out)));
     }
     wc_PKCS7_Free(p);
 }
@@ -402,6 +504,9 @@ static void wb_enveloped_decode_chains(void)
     fullLen = wb_load_file("./certs/test/ktri-keyid-cms.msg", wbScratch,
             sizeof(wbScratch));
     if (fullLen > 0) {
+#ifdef WB_PKCS7_PARAMS
+        wb_test_params(wb_enveloped_ktri_call, fullLen, 1);
+#endif
         wb_sweep(wb_enveloped_ktri_call, wbScratch, fullLen);
 
         WB_NOTE("wc_PKCS7_DecryptKtri(): privateKey/privateKeySz guard"
@@ -470,7 +575,8 @@ static void wb_auth_enveloped_call(byte* buf, word32 len)
             sizeof_client_cert_der_2048) == 0) {
         p->privateKey   = (byte*)client_key_der_2048;
         p->privateKeySz = sizeof_client_key_der_2048;
-        (void)wc_PKCS7_DecodeAuthEnvelopedData(p, buf, len, out, sizeof(out));
+        WB_DECODE(wc_PKCS7_DecodeAuthEnvelopedData(p, buf, len, out,
+            sizeof(out)));
     }
     wc_PKCS7_Free(p);
 }
@@ -484,6 +590,9 @@ static void wb_auth_enveloped_decode_chains(void)
     fullLen = wb_build_auth_enveloped(wbScratch, sizeof(wbScratch));
     WB_CHECK(fullLen > 32, "self-built AuthEnvelopedData corpus encoded");
     if (fullLen > 0) {
+#ifdef WB_PKCS7_PARAMS
+        wb_test_params(wb_auth_enveloped_call, fullLen, 0);
+#endif
         wb_sweep(wb_auth_enveloped_call, wbScratch, fullLen);
     }
 }
@@ -517,7 +626,8 @@ static void wb_encrypted_call(byte* buf, word32 len)
     if (wc_PKCS7_Init(p, NULL, INVALID_DEVID) == 0) {
         p->encryptionKey   = (byte*)wbEncKey;
         p->encryptionKeySz = (word32)sizeof(wbEncKey);
-        (void)wc_PKCS7_DecodeEncryptedData(p, buf, len, out, sizeof(out));
+        WB_DECODE(wc_PKCS7_DecodeEncryptedData(p, buf, len, out,
+            sizeof(out)));
     }
     wc_PKCS7_Free(p);
 }
@@ -566,6 +676,9 @@ static void wb_encrypted_decode_chains(void)
     WB_CHECK(fullLen > 0, "self-built AES128CBCb EncryptedData corpus"
             " encoded");
     if (fullLen > 0) {
+#ifdef WB_PKCS7_PARAMS
+        wb_test_params(wb_encrypted_call, fullLen, 0);
+#endif
         wb_sweep(wb_encrypted_call, wbScratch, fullLen);
     }
 #endif
@@ -1855,13 +1968,8 @@ static void wb_ktri_key_alg_dispatch(void)
  *     and the recomputed `expected` is sz + 538, so the decision is true and
  *     the call answers WC_PKCS7_WANT_READ_E.
  *
- * cond 1 (`stream->length < stream->expected`) has no false row and is filed
- * in the exclusion record: `expected` was just assigned `sz + MAX_ALGO_SZ +
- * ASN_TAG_SZ + MAX_LENGTH_SZ + 512` (>= 538) two statements above, while
- * stream->length can never exceed the largest `expected` ever passed to
- * wc_PKCS7_AddDataToStream() on the way here -- MAX_OID_SZ + MAX_LENGTH_SZ +
- * ASN_TAG_SZ == 38, at WC_PKCS7_INFOSET_STAGE1 -- because AddDataToStream only
- * ever grows length by min(inSz - rdSz, expected - length).
+ * The direct fixture also tests a stream that already holds the entire
+ * revised length. The usual stream reader stops at the initial six bytes.
  * ------------------------------------------------------------------------- */
 #ifndef NO_PKCS7_STREAM
 static int wb_ktri2_seq_peek(const byte* seed, word32 seedSz,
@@ -1882,7 +1990,8 @@ static int wb_ktri2_seq_peek(const byte* seed, word32 seedSz,
         return MEMORY_E;
     }
     if (seedSz > 0) {
-        if (wc_PKCS7_GrowStream(&pkcs7, MAX_SEQ_SZ) != 0) {
+        word32 capacity = seedSz > MAX_SEQ_SZ ? seedSz : MAX_SEQ_SZ;
+        if (wc_PKCS7_GrowStream(&pkcs7, capacity) != 0) {
             wc_PKCS7_FreeStream(&pkcs7);
             return MEMORY_E;
         }
@@ -1923,6 +2032,18 @@ static void wb_ktri2_seq_peek_rows(void)
             (word32)sizeof(seqTail));
     WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
             ":12036 stream->length > 0 and short of the new expected");
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        static const byte buffered[4 + MAX_ALGO_SZ + ASN_TAG_SZ +
+                                   MAX_LENGTH_SZ + 512] = {
+            0x30, 0x04, 0xAA, 0xBB, 0xCC, 0xDD
+        };
+        ret = wb_ktri2_seq_peek(buffered, (word32)sizeof(buffered), seqTail,
+                                (word32)sizeof(seqTail));
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                "complete buffered KTRI reaches the invalid issuer");
+    }
+#endif
 }
 #else
 static void wb_ktri2_seq_peek_rows(void)
@@ -2047,6 +2168,9 @@ int main(void)
     WB_CHECK(rngRet == 0, "wc_InitRng for corpus builders");
 
     wb_verify_decode_chains();
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    wb_signed_footer();
+#endif
     wb_enveloped_decode_chains();
     wb_auth_enveloped_decode_chains();
     wb_encrypted_decode_chains();
@@ -2072,11 +2196,7 @@ int main(void)
         wc_FreeRng(&wbRng);
     }
 
-    if (wb_fail) {
-        printf("=== pkcs7 decode-chain white-box: FAIL ===\n");
-    }
-    else {
-        printf("=== pkcs7 decode-chain white-box: PASS ===\n");
-    }
-    return 0;
+    printf("pkcs7 decode-chain white-box done (%s)\n",
+           wb_fail ? "with failures" : "ok");
+    return wb_fail;
 }

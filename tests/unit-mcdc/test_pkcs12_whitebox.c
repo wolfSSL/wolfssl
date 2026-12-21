@@ -40,11 +40,6 @@
  *     BUFFER_E/ASN_PARSE_E return, never reaching this line with digest/salt
  *     already allocated). Logged in the defect notes as
  *     dead/simplify candidates; only the alloc-failure half is exercised here.
- *   - wc_PKCS12_create_mac() kLen<0 (line ~599): every hash OID that
- *     wc_OidGetHash() maps to a non-NONE wc_HashType is guarded in
- *     wc_HashGetDigestSize() by the identical compile-time macro, so kLen is
- *     never negative once hashT != WC_HASH_TYPE_NONE has already been
- *     rejected earlier in the same function. Structurally unreachable.
  *   - wc_d2i_PKCS12_fp() *pkcs12!=NULL false-side (line 886): callerAlloc is
  *     cleared to 0 only in the same branch that assigns *pkcs12 = tmpPkcs12
  *     (non-NULL), so callerAlloc==0 implies *pkcs12!=NULL always in this
@@ -58,7 +53,30 @@
  *     synthesizing one is out of scope for this pass.
  */
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/wolfcrypt/hash.h>
+
+#if defined(HAVE_PKCS12) && !defined(NO_ASN) && !defined(NO_PWDBASED) && \
+    !defined(NO_HMAC) && !defined(NO_CERTS) && !defined(NO_SHA256) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_PKCS12_DIGEST_SIZE
+static int wb_fail_digest_size;
+
+static int wb_digest_size(enum wc_HashType type)
+{
+    if (wb_fail_digest_size && type == WC_HASH_TYPE_SHA256) {
+        wb_fail_digest_size = 0;
+        return HASH_TYPE_E;
+    }
+    return wc_HashGetDigestSize(type);
+}
+#define wc_HashGetDigestSize wb_digest_size
+#endif
+
 #include <wolfcrypt/src/pkcs12.c>
+#ifdef WB_PKCS12_DIGEST_SIZE
+#undef wc_HashGetDigestSize
+#endif
 
 #include "mcdc_fault_alloc.h"
 
@@ -68,6 +86,7 @@
 #include <string.h>
 
 static int wb_fail = 0;
+static int wb_bad = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
 
 #if !defined(HAVE_PKCS12) || defined(NO_ASN) || defined(NO_PWDBASED) || \
@@ -215,15 +234,25 @@ static void wb_create_mac(void)
             sizeof(out));                    /* idx0 false, idx1 true: 402>256 */
     WB_NOTE("wc_PKCS12_create_mac unicode-size guard pairs exercised");
 
-    /* line 599: kLen<0 || outSz<(word32)kLen. kLen<0 is unreachable here (see
-     * file header note): every hash OID wc_OidGetHash() can map to a non-NONE
-     * type is guarded identically in wc_HashGetDigestSize(), so kLen is never
-     * negative once hashT != NONE has already passed the line-591 check.
-     * Only the outSz-too-small (idx1) half is exercised. */
+#ifdef WB_PKCS12_DIGEST_SIZE
+    /* Model a port that recognizes the OID but lacks the digest. */
+    if (wc_PKCS12_create_mac(&p, data, sizeof(data), psw, 10, out,
+            sizeof(out)) != WC_SHA256_DIGEST_SIZE)
+        wb_bad = 1;
+    if (wc_PKCS12_create_mac(&p, data, sizeof(data), psw, 10, out, 4) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        wb_bad = 1;
+    wb_fail_digest_size = 1;
+    if (wc_PKCS12_create_mac(&p, data, sizeof(data), psw, 10, out,
+            sizeof(out)) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+            wb_fail_digest_size != 0) {
+        WB_NOTE("unexpected PKCS12 digest-size failure handling");
+        wb_bad = 1;
+    }
+    wb_fail_digest_size = 0;
+#else
     (void)wc_PKCS12_create_mac(&p, data, sizeof(data), psw, 10, out, 4);
-                                             /* idx0 false (kLen=32), idx1 true (4<32) */
-    WB_NOTE("wc_PKCS12_create_mac kLen/outSz guard idx1 exercised "
-            "(idx0 structurally unreachable, see file header)");
+#endif
 }
 
 /* Class 3: wc_PKCS12_verify() NULL guard (pkcs12.c:650). */
@@ -650,10 +679,9 @@ int main(void)
     wb_concat_content();
     wb_check_constructed_zero();
     wb_shroud_and_keybag();
-    printf("done (%s)\n", wb_fail ? "with skips" : "ok");
-    /* Setup failures are surfaced as skips, not test failures: the harness
-     * treats a nonzero exit as a failed variant and discards its coverage. */
-    return 0;
+    printf("done (%s)\n", wb_bad ? "with failures" :
+           (wb_fail ? "with skips" : "ok"));
+    return wb_bad;
 }
 
 #endif /* HAVE_PKCS12 && !NO_ASN && !NO_PWDBASED && !NO_HMAC && !NO_CERTS */

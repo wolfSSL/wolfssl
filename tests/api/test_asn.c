@@ -4804,6 +4804,19 @@ static int unk_ext32_cb_ex(const word32* oid, word32 oidSz, int crit,
     return 0; /* accept */
 }
 
+#if defined(WC_ASN_RUNTIME_DATE_CHECK_CONTROL) && \
+    defined(WOLFSSL_TEST_STATIC_BUILD) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#define TEST_ASN_EXT_DATE
+/* Report a validity error from an extension independently of the clock. */
+static int unk_ext32_date(const word32* oid, word32 oidSz, int crit,
+    const unsigned char* der, word32 derSz, void* ctx)
+{
+    unk_ext32_record((UnkExt32Ctx*)ctx, oid, oidSz, crit, der, derSz);
+    return ASN_AFTER_DATE_E;
+}
+#endif
+
 static int unk_ext32_cb_reject(const word32* oid, word32 oidSz, int crit,
     const unsigned char* der, word32 derSz)
 {
@@ -5096,6 +5109,33 @@ int test_ParseCert_unknownExtCallback32(void)
         WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
     ExpectIntEQ(cert.criticalExt, WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
     wc_FreeDecodedCert(&cert);
+
+#ifdef TEST_ASN_EXT_DATE
+    /* The library's runtime switch controls its own date validation.
+     * An explicit callback error is still recorded in badDate. */
+    {
+        int saved = wc_AsnGetSkipDateCheck();
+        int row;
+
+        for (row = 0; row < 3; row++) {
+            int verify = row == 1 ? VERIFY_SKIP_DATE : NO_VERIFY;
+            int ret;
+
+            XMEMSET(&exCtx, 0, sizeof(exCtx));
+            wc_InitDecodedCert(&cert, unknownExtCert,
+                (word32)sizeof(unknownExtCert), NULL);
+            ExpectIntEQ(wc_SetUnknownExtCallback32Ex(&cert, unk_ext32_date,
+                &exCtx), 0);
+            ExpectIntEQ(wc_AsnSetSkipDateCheck(row == 2), 0);
+            ret = wc_ParseCert(&cert, CA_TYPE, verify, NULL);
+            ExpectIntEQ(wc_AsnSetSkipDateCheck(saved), 0);
+            ExpectIntEQ(exCtx.calls, 1);
+            ExpectIntEQ(cert.badDate, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+            ExpectIntEQ(ret, row == 1 ? 0 : WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+            wc_FreeDecodedCert(&cert);
+        }
+    }
+#endif
 
     /* Bad args. */
     ExpectIntEQ(wc_SetUnknownExtCallback32(NULL, unk_ext32_cb),
