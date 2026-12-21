@@ -10481,6 +10481,17 @@ int test_wc_AesModesArgMcdc(void)
         aes.rounds = 0;
         ExpectIntEQ(wc_AesCfbDecrypt(&aes, out, in, 32),
             WC_NO_ERR_TRACE(KEYUSAGE_E));
+    #if defined(USE_INTEL_SPEEDUP) && defined(HAVE_AES_ECB) && \
+        !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+        /* Start at a block boundary. The five-byte read above leaves
+         * only 21 new bytes for the next call, below the two-block path. */
+        ExpectIntEQ(wc_AesSetKey(&aes, key, sizeof(key), NULL,
+            AES_ENCRYPTION), 0);
+        ExpectIntEQ(wc_AesCfbDecrypt(&aes, out, in, sizeof(in)), 0);
+        aes.rounds = 0;
+        ExpectIntEQ(wc_AesCfbDecrypt(&aes, out, in, sizeof(in)),
+            WC_NO_ERR_TRACE(KEYUSAGE_E));
+    #endif
 #endif
 
         wc_AesFree(&aes);
@@ -16429,18 +16440,27 @@ int test_wc_CryptoCb_SetKey_Iv(void)
 static int cbAesSetKeyDirectCalled = 0;
 static int cbAesSetKeyDirectRet = 0;
 
-/* AES_SETKEY device: returns cbAesSetKeyDirectRet for every AES key. */
+/* The device can also install a software schedule for the key it accepts. */
 static int test_CryptoCb_AesSetKeyDirect_Cb(int devId, wc_CryptoInfo* info,
     void* ctx)
 {
-    (void)ctx;
-
     if (devId != TEST_CRYPTOCB_AES_SETKEY_DIRECT_DEVID)
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     if (info->algo_type == WC_ALGO_TYPE_CIPHER &&
             info->cipher.type == WC_CIPHER_AES &&
             info->cipher.aessetkey.aes != NULL) {
         cbAesSetKeyDirectCalled++;
+        if (ctx != NULL && *(int*)ctx) {
+            Aes* aes = info->cipher.aessetkey.aes;
+            int saved = aes->devId;
+            int ret;
+
+            aes->devId = INVALID_DEVID;
+            ret = wc_AesSetKeyDirect(aes, info->cipher.aessetkey.key,
+                info->cipher.aessetkey.keySz, NULL, AES_ENCRYPTION);
+            aes->devId = saved;
+            return ret;
+        }
         return cbAesSetKeyDirectRet;
     }
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
@@ -16450,6 +16470,7 @@ int test_wc_CryptoCb_AesSetKeyDirect(void)
 {
     EXPECT_DECLS;
     Aes aes;
+    int install = 0;
     byte key[AES_128_KEY_SIZE];
     byte iv[WC_AES_BLOCK_SIZE];
     byte zero[WC_AES_BLOCK_SIZE];
@@ -16460,12 +16481,11 @@ int test_wc_CryptoCb_AesSetKeyDirect(void)
     XMEMSET(zero, 0, sizeof(zero));
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(
         TEST_CRYPTOCB_AES_SETKEY_DIRECT_DEVID,
-        test_CryptoCb_AesSetKeyDirect_Cb, NULL), 0);
+        test_CryptoCb_AesSetKeyDirect_Cb, &install), 0);
     ExpectIntEQ(wc_AesInit(&aes, NULL, TEST_CRYPTOCB_AES_SETKEY_DIRECT_DEVID),
         0);
 
-    /* Device takes the key: it is marked set and the IV is loaded.
-     * Update: with no software key schedule it is not marked set. */
+    /* A device-only key does not supply a software schedule. */
     cbAesSetKeyDirectRet = 0;
     cbAesSetKeyDirectCalled = 0;
     ExpectIntEQ(wc_AesSetKeyDirect(&aes, key, sizeof(key), iv,
@@ -16499,6 +16519,18 @@ int test_wc_CryptoCb_AesSetKeyDirect(void)
     ExpectIntEQ(cbAesSetKeyDirectCalled, 1);
     ExpectIntEQ(aes.keyInstalled, 1);
     ExpectIntEQ(aes.rounds, 10);
+
+#ifndef WOLF_CRYPTO_CB_ONLY_AES
+    /* Same callback success as the first case, this time with a schedule. */
+    install = 1;
+    cbAesSetKeyDirectCalled = 0;
+    ExpectIntEQ(wc_AesSetKeyDirect(&aes, key, sizeof(key), iv,
+        AES_ENCRYPTION), 0);
+    ExpectIntEQ(cbAesSetKeyDirectCalled, 1);
+    ExpectIntEQ(aes.keyInstalled, 1);
+    ExpectIntEQ(aes.rounds, 10);
+    ExpectBufEQ((byte*)aes.reg, iv, sizeof(iv));
+#endif
 
     wc_AesFree(&aes);
     wc_CryptoCb_UnRegisterDevice(TEST_CRYPTOCB_AES_SETKEY_DIRECT_DEVID);
