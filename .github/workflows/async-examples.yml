@@ -194,58 +194,57 @@ jobs:
 
   # Crypto-callback record-cipher poll completion (WOLF_CRYPTO_CB_ASYNC_POLL):
   # build the unit test with the feature macro and run the async test group.
+  # Each entry names the test that must pass rather than skip in it.
   cryptocb_async_poll:
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    name: Crypto-cb async poll completion
+    timeout-minutes: 20
+    name: Crypto-cb async poll completion (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plain
+            configure: ''
+            cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL
+            expect: test_wc_CryptoCb_AsyncPollTlsDevIds
+          # PK callbacks: a pending record processing callback is never
+          # completed by the poll; TLS 1.3 calls it again on retry and
+          # TLS 1.2 fails the op.
+          - name: pkcallbacks
+            configure: --enable-pkcallbacks
+            cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL
+            expect: test_wc_CryptoCb_AsyncPollTlsRecordCbRetries
+          # WOLF_CRYPTO_CB_FIND lets a finder hand cipher work for an object
+          # with no device to a device that pends it; the dispatch must route
+          # the op to that device so the poll completes it, without running
+          # the finder again.
+          - name: find
+            configure: ''
+            cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLF_CRYPTO_CB_FIND
+            expect: test_wc_CryptoCb_AsyncPollTlsFindRoutes
+          # WC_ASYNC_NO_CRYPT: AES and 3DES have no async context, so the
+          # dispatch alone records the device that pended the op.
+          - name: no-async-crypt
+            configure: --enable-pkcallbacks
+            cppflags: >-
+              -DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLF_CRYPTO_CB_FIND
+              -DWC_ASYNC_NO_CRYPT
+            expect: test_wc_CryptoCb_AsyncPollTlsFindRoutes
     steps:
       - uses: actions/checkout@v5
         name: Checkout wolfSSL
 
-      - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL
+      - name: Build
         run: |
           ./autogen.sh
           ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
             --enable-des3 --enable-aesccm --enable-aesctr \
-            CPPFLAGS=-DWOLF_CRYPTO_CB_ASYNC_POLL
+            ${{ matrix.configure }} CPPFLAGS="${{ matrix.cppflags }}"
           make -j"$(nproc)"
 
       - name: Run async unit tests
-        run: ./tests/unit.test --group async
-
-      # PK callbacks: a pending record processing callback is never completed
-      # by the poll; TLS 1.3 calls it again on retry and TLS 1.2 fails the op.
-      - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL and PK callbacks
-        run: |
-          make distclean
-          ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
-            --enable-des3 --enable-aesccm --enable-aesctr --enable-pkcallbacks \
-            CPPFLAGS=-DWOLF_CRYPTO_CB_ASYNC_POLL
-          make -j"$(nproc)"
-
-      - name: Run async unit tests (PK callbacks)
         run: |
           set -o pipefail
-          ./tests/unit.test --group async 2>&1 | tee async-pkcb.log
-          grep -E 'test_wc_CryptoCb_AsyncPollTlsRecordCbRetries +: passed' \
-            async-pkcb.log
-
-      # WOLF_CRYPTO_CB_FIND lets a finder hand cipher work for an object with
-      # no device to a device that pends it; the dispatch must route the op
-      # to that device so the poll completes it, without running the finder
-      # again. Check that the FIND test ran rather than skipped.
-      - name: Build with WOLF_CRYPTO_CB_ASYNC_POLL and WOLF_CRYPTO_CB_FIND
-        run: |
-          make distclean
-          ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
-            --enable-des3 --enable-aesccm --enable-aesctr \
-            CPPFLAGS="-DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLF_CRYPTO_CB_FIND"
-          make -j"$(nproc)"
-
-      - name: Run async unit tests (WOLF_CRYPTO_CB_FIND)
-        run: |
-          set -o pipefail
-          ./tests/unit.test --group async 2>&1 | tee async-find.log
-          grep -E 'test_wc_CryptoCb_AsyncPollTlsFindRoutes +: passed' \
-            async-find.log
+          ./tests/unit.test --group async 2>&1 | tee async.log
+          grep -E '${{ matrix.expect }} +: passed' async.log
