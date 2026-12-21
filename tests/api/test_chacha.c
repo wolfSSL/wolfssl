@@ -757,6 +757,40 @@ int test_wc_Chacha_UnalignedBuffers(void)
     return EXPECT_RESULT();
 } /* END test_wc_Chacha_UnalignedBuffers */
 
+/* Vary the cached keystream position independently of both buffer offsets. */
+int test_wc_Chacha_CachedAlignment(void)
+{
+    EXPECT_DECLS;
+#ifdef HAVE_CHACHA
+    ChaCha enc;
+    static const byte key[CHACHA_MAX_KEY_SZ] = { 0 };
+    static const byte nonce[CHACHA_IV_BYTES] = { 0 };
+    byte input[24], output[24], ref[24];
+    word32 used, inOff, outOff;
+
+    XMEMSET(&enc, 0, sizeof(enc));
+    XMEMSET(input, 0x5a, sizeof(input));
+    ExpectIntEQ(wc_Chacha_SetKey(&enc, key, sizeof(key)), 0);
+    ExpectIntEQ(wc_Chacha_SetIV(&enc, nonce, 1), 0);
+    ExpectIntEQ(wc_Chacha_Process(&enc, ref, input, sizeof(ref)), 0);
+
+    for (used = 1; used <= 8 && EXPECT_SUCCESS(); used++) {
+        for (inOff = 0; inOff < 8 && EXPECT_SUCCESS(); inOff++) {
+            for (outOff = 0; outOff < 8 && EXPECT_SUCCESS(); outOff++) {
+                ExpectIntEQ(wc_Chacha_SetKey(&enc, key, sizeof(key)), 0);
+                ExpectIntEQ(wc_Chacha_SetIV(&enc, nonce, 1), 0);
+                ExpectIntEQ(wc_Chacha_Process(&enc, output, input, used), 0);
+                /* Consume 8 + 4 + 2 bytes from the cached block. */
+                ExpectIntEQ(wc_Chacha_Process(&enc, output + outOff,
+                    input + inOff, 14), 0);
+                ExpectBufEQ(output + outOff, ref + used, 14);
+            }
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Testing wc_XChacha_SetKey(). Exercises the XChaCha20 24-byte-nonce setup
  * (wc_HChacha_block, the two internal wc_Chacha_SetIV calls) and its

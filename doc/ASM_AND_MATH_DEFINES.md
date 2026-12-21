@@ -569,7 +569,9 @@ your hardware implements:
 the `.S` files, as on ARM. `WOLFSSL_RISCV_ASM_NO_UNALIGNED` builds the paths
 that avoid unaligned loads and stores, for a core that does not permit them
 (autotools: `--enable-riscv-asm=no-unaligned`, or automatically when
-`-mstrict-align` / `__riscv_misaligned_avoid` is set).
+`-mstrict-align` / `__riscv_misaligned_avoid` is set). For builds without
+configure, define `WOLFSSL_RISCV_ASM_NO_UNALIGNED` in `user_settings.h`
+or pass it to both the C compiler and assembler preprocessor.
 
 Three of the defines above are **reported but not selective**:
 `WOLFSSL_RISCV_CARRYLESS`, `WOLFSSL_RISCV_VECTOR_CARRYLESS` and

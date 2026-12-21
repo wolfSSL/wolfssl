@@ -5267,7 +5267,7 @@ fi
 
 # RISC-V Assembly
 AC_ARG_ENABLE([riscv-asm],
-    [AS_HELP_STRING([--enable-riscv-asm],[Enable wolfSSL RISC-V ASM support (default: disabled).])],
+    [AS_HELP_STRING([--enable-riscv-asm],[Enable RISC-V ASM (use no-unaligned for strict alignment, default: disabled).])],
     [ ENABLED_RISCV_ASM=$enableval ],
     [ ENABLED_RISCV_ASM=no ]
     )
@@ -5277,6 +5277,7 @@ then
     AC_MSG_NOTICE([64bit RISC-V assembly for AES])
 fi
 
+riscv_no_unaligned=no
 ENABLED_RISCV_ASM_OPTS=$ENABLED_RISCV_ASM
 for v in `echo $ENABLED_RISCV_ASM_OPTS | tr "," " "`
 do
@@ -5342,7 +5343,7 @@ do
   no-unaligned)
     # Guard unaligned loads and stores in RISC-V ASM paths
     ENABLED_RISCV_ASM=yes
-    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+    riscv_no_unaligned=yes
     ;;
   *)
     AC_MSG_ERROR([Invalid RISC-V option [yes,no-unaligned,zba,zbkb,zbb,zbc,zbkc,zkned,zv,zvkg,zvbc,zvbb,zvkb,zvkned]: $ENABLED_RISCV_ASM.])
@@ -5351,14 +5352,20 @@ do
   esac
 done
 if test "$ENABLED_RISCV_ASM" != "no" && test "$ENABLED_ASM" = "yes"; then
-    case "$CFLAGS $CPPFLAGS" in
-        *mstrict-align*)
-            case "$AM_CFLAGS $CFLAGS $CPPFLAGS" in
-                *WOLFSSL_RISCV_ASM_NO_UNALIGNED*) ;;
-                *) AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_ASM_NO_UNALIGNED" ;;
-            esac
-            ;;
+    case " $CFLAGS $CPPFLAGS " in
+        *" -mstrict-align "*) riscv_no_unaligned=yes ;;
     esac
+    if test "$riscv_no_unaligned" = "no"; then
+        AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+            #ifndef __riscv_misaligned_avoid
+            #error unaligned access not disabled by compiler
+            #endif
+        ]], [])], [riscv_no_unaligned=yes])
+    fi
+    if test "$riscv_no_unaligned" = "yes"; then
+        AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+        AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+    fi
 fi
 
 
