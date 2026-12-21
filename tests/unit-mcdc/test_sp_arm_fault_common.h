@@ -77,9 +77,8 @@
  * mcdc_fa_arm(n) fails allocation n AND every later one: a blanket arming
  * makes the driver's own key setup fail and the target is never entered.
  *
- * Nothing here is a known-answer test. Results are all discarded; the only
- * requirement is that an armed call returns cleanly rather than crashing (a
- * qemu segfault would lose the whole white-box row).
+ * The allocation sweep checks for a clean return. The direct verification
+ * point cases also check the status and the resulting coordinates.
  *
  * The including TU defines SP_ARM_FAULT_LABEL and #includes the wolfCrypt .c
  * under test before including this header.
@@ -95,6 +94,10 @@
 #include <wolfssl/wolfcrypt/random.h>
 
 #include <stdio.h>
+
+#ifdef WB_SP_POINT_COPY
+#include "test_sp_point_cases.h"
+#endif
 
 static int wb_fail = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
@@ -504,12 +507,18 @@ int main(void)
 #endif
 
     mcdc_fa_install();
+#ifdef WB_SP_POINT_COPY
+    if (wb_spc_point_cases() != 0) {
+        mcdc_fa_restore();
+        return 1;
+    }
+#endif
     wb_fa_all();
     mcdc_fa_disarm();
     mcdc_fa_restore();
 
     printf("done (%s)\n", wb_fail ? "with skips" : "ok");
-    /* Always 0: a nonzero exit discards this white-box row's coverage. */
+    /* A skipped sweep does not invalidate the direct cases. */
     (void)wb_fail;
     return 0;
 }

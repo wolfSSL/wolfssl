@@ -44,7 +44,11 @@
 
 #include <wolfssl/wolfcrypt/settings.h>
 
+#include "test_sp_point_copy.h"
 #include <wolfcrypt/src/sp_arm32.c>
+#ifdef WB_SP_POINT_COPY
+#pragma pop_macro("XMEMCPY")
+#endif
 
 #define SP_ARM_FAULT_LABEL "sp_arm32.c"
 #include "test_sp_arm_fault_common.h"
