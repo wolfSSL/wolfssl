@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_wolfSSL_send(void);
+int test_wolfSSL_BUF_MEM_resize(void);
 int test_wolfSSL_BioReplace(void);
 int test_wolfSSL_BioRetry(void);
 int test_wolfSSL_writev(void);
@@ -66,6 +67,7 @@ int test_wolfSSL_write_retry_flushed(void);
 
 #define TEST_SSL_RW_DECLS                                                      \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_send),                          \
+        TEST_DECL_GROUP("ssl_rw", test_wolfSSL_BUF_MEM_resize),                \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_BioReplace),                    \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_BioRetry),                      \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_writev),                        \

@@ -2993,6 +2993,17 @@ int test_ssl_api_decision_coverage(void)
 
         ExpectNotNull(pssl);
         if (pssl != NULL) {
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+            /* The earlier wolfSSL_FreeArrays call released ssl's arrays.
+             * Check the live identity storage on the fresh connection. */
+            ExpectNotNull(wolfSSL_get_psk_identity(pssl));
+            ExpectIntEQ(wolfSSL_use_psk_identity_hint(pssl, "hint"),
+                WOLFSSL_SUCCESS);
+            ExpectStrEQ(wolfSSL_get_psk_identity_hint(pssl), "hint");
+            ExpectIntEQ(wolfSSL_use_psk_identity_hint(pssl, NULL),
+                WOLFSSL_SUCCESS);
+            ExpectStrEQ(wolfSSL_get_psk_identity_hint(pssl), "");
+#endif
             saved = pssl->arrays;
             pssl->arrays = NULL;
             (void)wolfSSL_get_psk_identity_hint(pssl);

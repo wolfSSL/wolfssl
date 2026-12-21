@@ -16853,6 +16853,15 @@ static int test_wolfSSL_tmp_dh(void)
     dh2 = wolfSSL_DH_new();
     ExpectIntEQ((int)SSL_CTX_set_tmp_dh(ctx , dh2 ), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ((int)SSL_set_tmp_dh(ssl , dh2 ), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* A present prime and missing generator must also be rejected. */
+    ExpectNotNull(dh2);
+    ExpectNotNull(dh2->p = wolfSSL_BN_bin2bn(p, pSz, NULL));
+    ExpectIntEQ((int)wolfSSL_CTX_set_tmp_dh(ctx, dh2),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ((int)wolfSSL_set_tmp_dh(ssl, dh2),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+#endif
     DH_free(dh2);
     dh2 = NULL;
 
@@ -50255,8 +50264,8 @@ TEST_CASE testCases[] = {
     TEST_TLS13_BOUNDS_DECLS,
     TEST_TLS13_FEATURES_DECLS,
 
-    TEST_DECL(test_wolfSSL_tmp_dh),
-    TEST_DECL(test_wolfSSL_tmp_dh_regression),
+    TEST_DECL_GROUP("ssl_cert", test_wolfSSL_tmp_dh),
+    TEST_DECL_GROUP("ssl_cert", test_wolfSSL_tmp_dh_regression),
     TEST_DECL(test_wolfSSL_ctrl),
 
     TEST_DECL(test_wolfSSL_get0_param),

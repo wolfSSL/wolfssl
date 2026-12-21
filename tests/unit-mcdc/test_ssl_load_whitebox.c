@@ -20,6 +20,29 @@
  */
 
 #include <wolfssl/options.h>
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+
+#if defined(OPENSSL_ALL) && !defined(NO_DH) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_CERTS) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS) && defined(WOLFSSL_SP_MATH_ALL)
+#define WB_DH_ENCODE
+#include <wolfssl/wolfcrypt/wolfmath.h>
+#include "mcdc_fault_alloc.h"
+
+/* The first pass of BN_bn2bin only computes sizes. Fail one write on the
+ * second pass, after the temporary buffers have been allocated. */
+static int wb_fail_write;
+static int wb_write_number(mp_int* n, byte* out)
+{
+    if (wb_fail_write > 0 && --wb_fail_write == 0)
+        return MP_VAL;
+    return mp_to_unsigned_bin(n, out);
+}
+#undef mp_to_unsigned_bin
+#define mp_to_unsigned_bin(n, out) wb_write_number((n), (out))
+#endif
+
 #include <src/ssl.c>
 
 #if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_CERTS) && \
@@ -398,6 +421,62 @@ done:
 #endif
 
 #ifndef NO_DH
+#ifdef WB_DH_ENCODE
+static int test_tmp_dh_errors(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    WOLFSSL_DH* dh = wolfSSL_DH_new();
+    int failed = 0;
+    int n;
+
+    if (dh == NULL || wolfSSL_DH_LoadDer(dh, dh_key_der_2048,
+            sizeof_dh_key_der_2048) != WOLFSSL_SUCCESS) {
+        wolfSSL_DH_free(dh);
+        return 1;
+    }
+
+    /* Each adapter writes p then g. Exercise both failures independently. */
+    for (n = 1; n <= 2; n++) {
+        wb_fail_write = n;
+        if (wolfSSL_CTX_set_tmp_dh(ctx, dh) !=
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+            failed = 1;
+        wb_fail_write = n;
+        if (wolfSSL_set_tmp_dh(ssl, dh) !=
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+            failed = 1;
+    }
+    wb_fail_write = 0;
+#ifndef MCDC_FA_UNAVAILABLE
+    mcdc_fa_install();
+    for (n = 1; n <= 2; n++) {
+        mcdc_fa_arm_only(n);
+        if (wolfSSL_CTX_set_tmp_dh(ctx, dh) != WC_NO_ERR_TRACE(MEMORY_E))
+            failed = 1;
+        mcdc_fa_arm_only(n);
+        if (wolfSSL_set_tmp_dh(ssl, dh) != WC_NO_ERR_TRACE(MEMORY_E))
+            failed = 1;
+        /* DER input needs one allocation before the two parameter buffers. */
+        mcdc_fa_arm_only(n + 1);
+        if (wolfSSL_SetTmpDH_buffer(ssl, dh_key_der_2048,
+                sizeof_dh_key_der_2048, WOLFSSL_FILETYPE_ASN1) !=
+                WC_NO_ERR_TRACE(MEMORY_E))
+            failed = 1;
+        mcdc_fa_disarm();
+    }
+    mcdc_fa_restore();
+#endif
+    /* The retry reaches the normal client-side and context checks. */
+    if (wolfSSL_set_tmp_dh(ssl, dh) != WC_NO_ERR_TRACE(SIDE_ERROR) ||
+            wolfSSL_SetTmpDH_buffer(ssl, dh_key_der_2048,
+                sizeof_dh_key_der_2048, WOLFSSL_FILETYPE_ASN1) !=
+                WC_NO_ERR_TRACE(SIDE_ERROR) ||
+            wolfSSL_CTX_set_tmp_dh(ctx, dh) != WOLFSSL_SUCCESS)
+        failed = 1;
+    wolfSSL_DH_free(dh);
+    return failed;
+}
+#endif
+
 static int test_tmp_dh_helper(WOLFSSL_CTX* ctx)
 {
     unsigned char p[1] = { 23 };
@@ -458,6 +537,9 @@ int main(void)
 #endif
 #ifndef NO_DH
         failed |= test_tmp_dh_helper(ctx);
+#ifdef WB_DH_ENCODE
+        failed |= test_tmp_dh_errors(ctx, ssl);
+#endif
 #endif
     }
 

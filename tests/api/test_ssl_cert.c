@@ -645,6 +645,17 @@ int test_wolfSSL_get_verify_callback(void)
     wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, test_cert_verify_cb);
     ExpectTrue(wolfSSL_get_verify_callback(ssl) == test_cert_verify_cb);
 
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    wolfSSL_set_verify_depth(NULL, 0);
+    wolfSSL_set_verify_depth(ssl, MAX_CHAIN_DEPTH);
+    ExpectIntEQ(wolfSSL_get_verify_depth(ssl), MAX_CHAIN_DEPTH);
+    wolfSSL_set_verify_depth(ssl, -1);
+    ExpectIntEQ(wolfSSL_get_verify_depth(ssl), MAX_CHAIN_DEPTH);
+    wolfSSL_set_verify_depth(ssl, 0);
+    wolfSSL_set_verify_depth(ssl, MAX_CHAIN_DEPTH + 1);
+    ExpectIntEQ(wolfSSL_get_verify_depth(ssl), 0);
+#endif
+
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 #endif

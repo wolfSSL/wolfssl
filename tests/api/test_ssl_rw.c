@@ -32,12 +32,50 @@
 #include <wolfssl/internal.h>
 /* For the SSL_set_max_send_fragment() compatibility names. */
 #include <wolfssl/openssl/ssl.h>
+#ifdef OPENSSL_EXTRA
+    #include <wolfssl/openssl/buffer.h>
+#endif
 
 #include <tests/utils.h>
 #include <tests/api/test_ssl_rw.h>
 
 /* Tests for the application read/write APIs in src/ssl_api_rw.c (moved from
  * ssl.c). These cover functions not already exercised elsewhere in api.c. */
+
+int test_wolfSSL_BUF_MEM_resize(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    WOLFSSL_BUF_MEM* buf = NULL;
+    size_t tooLarge = (size_t)WC_MAX_SINT_OF(int) + 1U;
+
+    ExpectIntEQ(wolfSSL_BUF_MEM_resize(NULL, 4), 0);
+    ExpectIntEQ(wolfSSL_BUF_MEM_grow(NULL, 4), 0);
+    ExpectNotNull(buf = wolfSSL_BUF_MEM_new());
+    ExpectIntEQ(wolfSSL_BUF_MEM_grow(buf, 0), 0);
+    ExpectIntEQ(wolfSSL_BUF_MEM_grow(buf, 4), 4);
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(buf->data, "abcd", 4);
+        /* Resizing within the allocation preserves the tail. Growing
+         * with zero fill clears only the newly exposed bytes. */
+        ExpectIntEQ(wolfSSL_BUF_MEM_grow(buf, 2), 2);
+        ExpectIntEQ(wolfSSL_BUF_MEM_resize(buf, 4), 4);
+        ExpectBufEQ(buf->data, "abcd", 4);
+        ExpectIntEQ(wolfSSL_BUF_MEM_grow(buf, 2), 2);
+        ExpectIntEQ(wolfSSL_BUF_MEM_grow(buf, 4), 4);
+        ExpectBufEQ(buf->data, "ab\0\0", 4);
+        ExpectIntEQ(wolfSSL_BUF_MEM_resize(buf, 0), 0);
+        ExpectIntEQ(wolfSSL_BUF_MEM_resize(buf, tooLarge), 0);
+        ExpectIntEQ(wolfSSL_BUF_MEM_grow(buf, tooLarge), 0);
+        ExpectIntEQ(buf->length, 4);
+        ExpectIntEQ(wolfSSL_BUF_MEM_resize(buf, 4), 4);
+        ExpectIntEQ(wolfSSL_BUF_MEM_resize(buf, 2), 2);
+        ExpectBufEQ(buf->data, "ab", 2);
+    }
+    wolfSSL_BUF_MEM_free(buf);
+#endif
+    return EXPECT_RESULT();
+}
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_BIO) && !defined(NO_TLS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
