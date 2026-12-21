@@ -962,31 +962,32 @@ static void wb_digest_verify(void)
     pkcs7.hashOID = SHA256h;
     ret = wc_PKCS7_VerifyContentMessageDigest(NULL, NULL, 0);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), ":5995 pkcs7==NULL");
-    /* no messageDigest attrib in bundle at all: findAttrib returns NULL,
-     * ASN_PARSE_E before reaching :6012 -- not the gap; build one instead
-     * with an empty OCTET STRING value to hit :6012 true. */
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     {
-        /* messageDigest attrib SEQ { OID mdOid, SET { OCTET_STRING(empty) } } */
-        static const byte mdOid[] =
-            { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04 };
-        byte attrBuf[32];
-        word32 idx = 0;
-        /* SEQUENCE */
-        attrBuf[idx++] = 0x30; attrBuf[idx++] = 0; /* len patched below */
-        {
-            word32 seqLenIdx = 1;
-            word32 start = idx;
-            attrBuf[idx++] = 0x06; attrBuf[idx++] = (byte)sizeof(mdOid);
-            XMEMCPY(&attrBuf[idx], mdOid, sizeof(mdOid)); idx += (word32)sizeof(mdOid);
-            attrBuf[idx++] = 0x31; attrBuf[idx++] = 0x02; /* SET, len 2 */
-            attrBuf[idx++] = 0x04; attrBuf[idx++] = 0x00; /* OCTET STRING len 0 */
-            attrBuf[seqLenIdx] = (byte)(idx - start);
+        /* The parsed value includes its tag and length. A present empty
+         * string has size two and must fail the digest comparison. */
+        byte attrBuf[] = { 0x30, 0x0f, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
+            0xf7, 0x0d, 0x01, 0x09, 0x04, 0x31, 0x02, 0x04, 0x00 };
+        ret = wc_PKCS7_ParseAttribs(&pkcs7, attrBuf, sizeof(attrBuf));
+        WB_CHECK(ret == 1, "parsed empty messageDigest");
+        if (ret == 1 && pkcs7.decodedAttrib != NULL) {
+            PKCS7DecodedAttrib* attr = pkcs7.decodedAttrib;
+            byte* value = attr->value;
+            word32 len = attr->valueSz;
+
+            ret = wc_PKCS7_VerifyContentMessageDigest(&pkcs7, NULL, 0);
+            WB_CHECK(ret == WC_NO_ERR_TRACE(SIG_VERIFY_E), "empty digest");
+            attr->valueSz = 0;
+            ret = wc_PKCS7_VerifyContentMessageDigest(&pkcs7, NULL, 0);
+            WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E), "missing length");
+            attr->valueSz = len;
+            attr->value = NULL;
+            ret = wc_PKCS7_VerifyContentMessageDigest(&pkcs7, NULL, 0);
+            WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E), "missing value");
+            attr->value = value;
         }
-        ret = wc_PKCS7_ParseAttribs(&pkcs7, attrBuf, (int)idx);
-        WB_CHECK(ret == 1, "ParseAttribs found 1 attrib (messageDigest, empty value)");
-        ret = wc_PKCS7_VerifyContentMessageDigest(&pkcs7, NULL, 0);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E), ":6012 attrib->valueSz==0 true");
     }
+#endif
     wc_PKCS7_FreeDecodedAttrib(pkcs7.decodedAttrib, NULL);
     pkcs7.decodedAttrib = NULL;
 
@@ -1390,22 +1391,31 @@ static void wb_ori_pwri_guards(void)
             out, NULL, iv, sizeof(iv), AES256_WRAP);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), ":10629 outSz==NULL");
 
-    WB_NOTE("wc_PKCS7_PwriKek_KeyUnWrap(): inSz guard [:10733]");
+#if !defined(NO_AES) && defined(WOLFSSL_AES_128) && defined(HAVE_AES_CBC) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     {
-        byte wrapped[64];
-        word32 wrappedSz = 0;
+        /* One byte beyond two blocks and one complete block isolate the
+         * alignment and minimum-size conditions respectively. */
+        byte wrapped[33] = {0};
+        word32 wrappedSz = sizeof(wrapped);
+
         ret = wc_PKCS7_PwriKek_KeyWrap(&pkcs7, kek, sizeof(kek), cek,
-                sizeof(cek), wrapped, &wrappedSz, iv, sizeof(iv), AES128_WRAP);
-        WB_CHECK(ret == 0, "PwriKek_KeyWrap baseline (feeds unwrap length test)");
-        ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped, 3,
-                out, sizeof(out), iv, sizeof(iv), AES128_WRAP);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
-                ":10733 1st operand true (inSz%%blockSz!=0)");
-        ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped, 16,
-                out, sizeof(out), iv, sizeof(iv), AES128_WRAP);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
-                ":10733 2nd operand true (inSz < 2*blockSz)");
+                sizeof(cek), wrapped, &wrappedSz, iv, sizeof(iv), AES128CBCb);
+        WB_CHECK(ret == 32 && wrappedSz == 32, "two wrapped blocks");
+        if (ret == 32) {
+            ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped,
+                    wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128CBCb);
+            WB_CHECK(ret == (int)sizeof(cek) &&
+                    XMEMCMP(cek, out, sizeof(cek)) == 0, "unwrapped key");
+        }
+        ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped,
+                sizeof(wrapped), out, sizeof(out), iv, sizeof(iv), AES128CBCb);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "partial block");
+        ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped,
+                16, out, sizeof(out), iv, sizeof(iv), AES128CBCb);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "only one block");
     }
+#endif
 
     WB_NOTE("wc_PKCS7_AddRecipient_PWRI(): NULL guard [:10843]");
     ret = wc_PKCS7_AddRecipient_PWRI(NULL, passwd, sizeof(passwd), salt,
@@ -1570,9 +1580,10 @@ static void wb_misc_guards2(void)
                 "DecodeUnprotectedAttributes pkcs7==NULL");
     }
 
-    WB_NOTE("wc_PKCS7_DecodeEncryptedKeyPackage(): NULL guard");
-    ret = wc_PKCS7_DecodeEncryptedKeyPackage(NULL, out, outSz, out, outSz);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "DecodeEncryptedKeyPackage pkcs7==NULL");
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ret = wc_PKCS7_DecodeEncryptedKeyPackage(&pkcs7, NULL, 0, out, outSz);
+    WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing key package");
+#endif
 
     WB_NOTE("wc_PKCS7_SetStreamMode/GetStreamMode/SetNoCerts/GetNoCerts(): NULL guard");
     ret = wc_PKCS7_SetStreamMode(NULL, 1, NULL, NULL, NULL);
@@ -1853,35 +1864,29 @@ static void wb_handle_octet_strings(void)
     ret = wc_PKCS7_HandleOctetStrings(&pkcs7, NULL, 4, &tmpIdx, &idx, 1);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), ":6635 in==NULL");
 
-    WB_NOTE("wc_PKCS7_HandleOctetStrings(): content!=NULL OR [:6640], single"
-            " OCTET STRING [:6676,:6678], no-content path [:6813]");
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     {
-        /* single, complete OCTET STRING content of 4 bytes, no trailing
-         * EOC/indef markers -> "reached end without trailing zeros" arm. */
-        byte content[6] = { 0x04, 0x04, 0xAA,0xBB,0xCC,0xDD };
-        pkcs7.stream->noContent = 0;
-        pkcs7.stream->expected = ASN_TAG_SZ + MAX_LENGTH_SZ;
-        idx = 0; tmpIdx = 0;
-        ret = wc_PKCS7_HandleOctetStrings(&pkcs7, content, sizeof(content),
-                &tmpIdx, &idx, 1);
-        WB_CHECK(ret == 0,
-                ":6676/:6678 both true (single OCTET STRING found, length"
-                " parsed); ends via the no-trailing-zeros arm");
-        wc_PKCS7_ResetStream(&pkcs7);
+        /* Without a known end the same complete string needs another
+         * header. With a known end the decoder can finish immediately. */
+        byte content[] = { 4, 4, 1, 2, 3, 4, 4, 4, 5, 6, 7, 8 };
+        const byte expected[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+        word32 len;
+        for (len = 0; len <= sizeof(content); len += 6) {
+            pkcs7.stream->maxLen = len;
+            pkcs7.stream->expected = ASN_TAG_SZ + MAX_LENGTH_SZ;
+            idx = tmpIdx = 0;
+            ret = wc_PKCS7_HandleOctetStrings(&pkcs7, content,
+                    len == 0 ? 6 : len, &tmpIdx, &idx, 1);
+            WB_CHECK(ret == (len == 0 ? WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E)
+                                      : 0), "definite or partial OCTET STRING");
+            WB_CHECK(pkcs7.stream->contentSz == (len == 12 ? 8u : 4u) &&
+                pkcs7.stream->content != NULL &&
+                XMEMCMP(pkcs7.stream->content, expected,
+                        len == 12 ? 8 : 4) == 0, "accumulated octets");
+            wc_PKCS7_ResetStream(&pkcs7);
+        }
     }
-    {
-        /* accumulate content across two partial reads to exercise the
-         * tempBuf!=NULL && contBufSz!=0 branch [:6813] on the 2nd call. */
-        byte content[10] = { 0x04, 0x08, 1,2,3,4,5,6,7,8 };
-        pkcs7.stream->noContent = 0;
-        pkcs7.stream->expected = ASN_TAG_SZ + MAX_LENGTH_SZ;
-        idx = 0; tmpIdx = 0;
-        pkcs7.stream->maxLen = 0; /* avoid early "end of content" exit */
-        ret = wc_PKCS7_HandleOctetStrings(&pkcs7, content, sizeof(content),
-                &tmpIdx, &idx, 1);
-        WB_CHECK(ret == 0, ":6813 accumulate-content path exercised");
-        wc_PKCS7_ResetStream(&pkcs7);
-    }
+#endif
     {
         /* noContent path with pkcs7->content set: [:6640] both true. */
         byte savedContent[4] = { 9,9,9,9 };

@@ -133,21 +133,13 @@ static void wb_guard_baselines1(void)
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "outSz==NULL true");
     }
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     WB_NOTE("wc_PKCS7_ParseAttribs(): 3-operand OR guard baseline+pairs");
     {
-        /* minimal well-formed attribute buffer: SEQ { OID, SET{OCTET(0)} } */
-        static const byte oid[] =
-            { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04 };
-        byte buf[16];
-        word32 idx = 0;
-        buf[idx++] = 0x30; buf[idx++] = 0;
-        {
-            word32 lenIdx = 1, start = idx;
-            XMEMCPY(&buf[idx], oid, sizeof(oid)); idx += (word32)sizeof(oid);
-            buf[idx++] = 0x31; buf[idx++] = 0x02;
-            buf[idx++] = 0x04; buf[idx++] = 0x00;
-            buf[lenIdx] = (byte)(idx - start);
-        }
+        /* SEQUENCE { messageDigest OID, SET { OCTET STRING } } */
+        byte buf[] = { 0x30, 0x0f, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
+            0xf7, 0x0d, 0x01, 0x09, 0x04, 0x31, 0x02, 0x04, 0x00 };
+        word32 idx = (word32)sizeof(buf);
         XMEMSET(&pkcs7, 0, sizeof(pkcs7));
         ret = wc_PKCS7_ParseAttribs(&pkcs7, buf, (int)idx);
         WB_CHECK(ret == 1, "baseline (all false): 1 attrib parsed");
@@ -161,6 +153,7 @@ static void wb_guard_baselines1(void)
         ret = wc_PKCS7_ParseAttribs(&pkcs7, buf, -1);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "inSz<0 true");
     }
+#endif
 }
 
 /* ------------------------------------------------------------------------- *
@@ -181,10 +174,14 @@ static void wb_sign_algid_digest(void)
             " baseline+pairs");
     {
         int a1 = 0, a2 = 0;
+#if !defined(NO_SHA256) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        pkcs7.publicKeyOID = RSAk;
+        pkcs7.hashOID = SHA256h;
         ret = wc_PKCS7_SignedDataGetEncAlgoId(&pkcs7, &a1, &a2);
-        WB_CHECK(ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG),
-                "baseline (all false): publicKeyOID==0 falls to an algo-id"
-                " error, not the guard");
+        WB_CHECK(ret == 0 && a1 == CTC_SHA256wRSA && a2 == oidSigType,
+                "SHA-256 with RSA signature identifier");
+        pkcs7.publicKeyOID = 0;
+#endif
         ret = wc_PKCS7_SignedDataGetEncAlgoId(NULL, &a1, &a2);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "pkcs7==NULL true");
         ret = wc_PKCS7_SignedDataGetEncAlgoId(&pkcs7, NULL, &a2);
@@ -224,9 +221,15 @@ static void wb_sign_algid_digest(void)
             " only the top guard's decision is under test)");
     {
         XMEMSET(&esd, 0, sizeof(esd));
+#if !defined(NO_SHA256) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* Both an unsupported key type and a bad argument return the same
+         * error. Only the former has already copied the content digest. */
+        esd.hashType = WC_HASH_TYPE_SHA256;
+        esd.contentDigest[2] = 0x5a;
         ret = wc_PKCS7_SignedDataBuildSignature(&pkcs7, NULL, 0, &esd);
-        WB_CHECK(ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG),
-                "baseline (all false): proceeds past the guard");
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG) &&
+                esd.contentAttribsDigest[0] == 0x5a, "unsupported key type");
+#endif
         ret = wc_PKCS7_SignedDataBuildSignature(NULL, NULL, 0, &esd);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "pkcs7==NULL true");
         ret = wc_PKCS7_SignedDataBuildSignature(&pkcs7, NULL, 0, NULL);
@@ -439,7 +442,9 @@ static void wb_ori_pwri(void)
     WB_NOTE("no PWDBASED/SHA support; GenerateKEK_PWRI section skipped");
 #endif
 
-#if !defined(NO_PWDBASED) && !defined(NO_SHA)
+#if !defined(NO_PWDBASED) && !defined(NO_SHA) && !defined(NO_AES) && \
+    defined(WOLFSSL_AES_128) && defined(HAVE_AES_CBC) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     WB_NOTE("wc_PKCS7_PwriKek_KeyUnWrap(): 5-operand OR top guard -- not"
             " NULL-driven at all elsewhere (only the inSz-bound branch is)."
             " Baseline is a real KeyWrap/KeyUnWrap roundtrip.");
@@ -452,31 +457,34 @@ static void wb_ori_pwri(void)
         XMEMSET(&pkcs7, 0, sizeof(pkcs7));
 
         ret = wc_PKCS7_PwriKek_KeyWrap(&pkcs7, kek, sizeof(kek), cek,
-                sizeof(cek), wrapped, &wrappedSz, iv, sizeof(iv), AES128_WRAP);
-        WB_CHECK(ret == 0, "PwriKek_KeyWrap baseline (feeds unwrap roundtrip)");
+                sizeof(cek), wrapped, &wrappedSz, iv, sizeof(iv), AES128CBCb);
+        WB_CHECK(ret == (int)wrappedSz && ret > 0, "PWRI wrapped size");
+        if (ret <= 0)
+            return;
 
         ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped,
-                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128_WRAP);
-        WB_CHECK(ret >= 0, "baseline (all false): real key unwrap roundtrip");
+                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128CBCb);
+        WB_CHECK(ret == (int)sizeof(cek) && XMEMCMP(cek, out, sizeof(cek)) == 0,
+            "PWRI key round trip");
 
         ret = wc_PKCS7_PwriKek_KeyUnWrap(NULL, kek, sizeof(kek), wrapped,
-                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128_WRAP);
+                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128CBCb);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "pkcs7==NULL true");
         ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, NULL, sizeof(kek), wrapped,
-                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128_WRAP);
+                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128CBCb);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "kek==NULL true");
         ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), NULL,
-                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128_WRAP);
+                wrappedSz, out, sizeof(out), iv, sizeof(iv), AES128CBCb);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "in==NULL true");
         ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped,
-                wrappedSz, NULL, sizeof(out), iv, sizeof(iv), AES128_WRAP);
+                wrappedSz, NULL, sizeof(out), iv, sizeof(iv), AES128CBCb);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "out==NULL true");
         ret = wc_PKCS7_PwriKek_KeyUnWrap(&pkcs7, kek, sizeof(kek), wrapped,
-                wrappedSz, out, sizeof(out), NULL, sizeof(iv), AES128_WRAP);
+                wrappedSz, out, sizeof(out), NULL, sizeof(iv), AES128CBCb);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "iv==NULL true");
     }
 #else
-    WB_NOTE("no PWDBASED/SHA support; PwriKek_Key(Un)Wrap section skipped");
+    WB_NOTE("PwriKek_Key(Un)Wrap section skipped");
 #endif
 
     WB_NOTE("wc_PKCS7_SetPassword(): 3-operand OR guard baseline+pairs");
@@ -499,7 +507,8 @@ static void wb_ori_pwri(void)
  * two `other!=NULL && otherSz>0` branches -- baseline+pairs missing
  * everywhere (the other file only drives this with other==NULL).
  * ------------------------------------------------------------------------- */
-#if !defined(NO_AES) && defined(HAVE_AES_KEYWRAP) && defined(WOLFSSL_AES_256)
+#if !defined(NO_AES) && defined(HAVE_AES_KEYWRAP) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_AES_CBC) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
 static void wb_kekri_other(void)
 {
     wc_PKCS7 pkcs7;
@@ -510,6 +519,8 @@ static void wb_kekri_other(void)
     int ret, i;
 
     XMEMSET(&pkcs7, 0, sizeof(pkcs7));
+    pkcs7.encryptOID = AES256CBCb;
+    pkcs7.devId = INVALID_DEVID;
     for (i = 0; i < (int)sizeof(kek); i++) {
         kek[i] = (byte)i;
     }
@@ -540,16 +551,7 @@ static void wb_kekri_other(void)
             NULL, sizeof(keyId), NULL, NULL, 0, NULL, 0, 0);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "keyId==NULL true");
 
-    if (pkcs7.recipList != NULL) {
-        Pkcs7EncodedRecip* r = pkcs7.recipList;
-        Pkcs7EncodedRecip* n;
-        while (r != NULL) {
-            n = r->next;
-            XFREE(r, pkcs7.heap, DYNAMIC_TYPE_PKCS7);
-            r = n;
-        }
-        pkcs7.recipList = NULL;
-    }
+    wc_PKCS7_Free(&pkcs7);
 }
 #else
 static void wb_kekri_other(void)
@@ -1090,6 +1092,7 @@ static void wb_growstream_bufsz(void)
  * ------------------------------------------------------------------------- */
 static void wb_ktri_smallstack_fault(void)
 {
+#if defined(WOLFSSL_SMALL_STACK) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     wc_PKCS7 pkcs7;
     byte dummyCert[4] = { 0x30, 0x02, 0x01, 0x00 };
     int ret;
@@ -1130,21 +1133,19 @@ static void wb_ktri_smallstack_fault(void)
 
     mcdc_fa_disarm();
     mcdc_fa_restore();
+#endif
 }
 
 /* ------------------------------------------------------------------------- *
- * Section 12: allocation-fault MC/DC pair for wc_PKCS7_DecodeEncryptedData's
- * `ret == 0 && (encryptedContent = XMALLOC(...)) == NULL` [:17106]. The
- * `ret == 0` operand is provably TRUE on every path that reaches this line
- * (see final report -- excluded, not driven here). The allocation-failure
- * operand is driven with the fail-forward injector: the only allocation
- * ahead of this one along a single-shot decode is wc_PKCS7_CreateStream's
- * PKCS7State, so with the mock armed right before the decode call,
- * allocation #1 is CreateStream and #2 is encryptedContent -- arm(2) fails
- * exactly the target allocation while CreateStream still succeeds.
+ * Section 12: decode a complete EncryptedData payload, then withhold
+ * its last byte so the streaming decoder stops before allocating the
+ * encrypted content. This keeps the failure independent of allocations
+ * in the ASN.1 parser, including those in small-stack builds.
  * ------------------------------------------------------------------------- */
 #ifndef NO_PKCS7_ENCRYPTED_DATA
-#if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
+#if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static const byte wbFaultContent[] = "pkcs7 fault-whitebox EncryptedData payload";
 static const byte wbFaultEncKey[] = {
     0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,
     0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF
@@ -1153,7 +1154,6 @@ static const byte wbFaultEncKey[] = {
 static word32 wb_build_encrypted_aes_fault(byte* out, word32 outSz)
 {
     wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
-    byte data[] = "pkcs7 fault-whitebox EncryptedData corpus payload";
     int sz = 0;
     WC_RNG rng;
 
@@ -1162,8 +1162,8 @@ static word32 wb_build_encrypted_aes_fault(byte* out, word32 outSz)
     }
     if (wc_InitRng(&rng) == 0) {
         if (wc_PKCS7_Init(p, NULL, INVALID_DEVID) == 0) {
-            p->content         = data;
-            p->contentSz       = (word32)sizeof(data);
+            p->content         = wbFaultContent;
+            p->contentSz       = (word32)sizeof(wbFaultContent);
             p->contentOID      = DATA;
             p->encryptOID      = AES128CBCb;
             p->encryptionKey   = (byte*)wbFaultEncKey;
@@ -1195,10 +1195,7 @@ static void wb_encrypteddata_alloc_fault(void)
     mcdc_fa_install();
     mcdc_fa_disarm();
 
-    WB_NOTE("wc_PKCS7_DecodeEncryptedData(): encryptedContent alloc guard"
-            " [:17106] -- baseline (disarmed, full decode succeeds) +"
-            " fault at n=2 (CreateStream succeeds, encryptedContent fails)");
-
+    WB_NOTE("wc_PKCS7_DecodeEncryptedData(): encryptedContent allocation");
     p = wc_PKCS7_New(NULL, INVALID_DEVID);
     WB_CHECK(p != NULL, "New for EncryptedData alloc-fault baseline");
     if (p != NULL) {
@@ -1207,28 +1204,38 @@ static void wb_encrypteddata_alloc_fault(void)
             p->encryptionKeySz = (word32)sizeof(wbFaultEncKey);
             ret = wc_PKCS7_DecodeEncryptedData(p, corpus, corpusLen, out,
                     sizeof(out));
-            WB_CHECK(ret == 0, "baseline (disarmed): full decode succeeds,"
-                    " encryptedContent alloc succeeds");
+            WB_CHECK(ret == (int)sizeof(wbFaultContent) &&
+                XMEMCMP(out, wbFaultContent, sizeof(wbFaultContent)) == 0,
+                "EncryptedData decoded payload");
         }
         wc_PKCS7_Free(p);
     }
 
+#if !defined(NO_PKCS7_STREAM) && !defined(MCDC_FA_UNAVAILABLE)
     p = wc_PKCS7_New(NULL, INVALID_DEVID);
-    WB_CHECK(p != NULL, "New for EncryptedData alloc-fault n=2");
+    WB_CHECK(p != NULL, "New for partial EncryptedData");
     if (p != NULL) {
-        if (wc_PKCS7_Init(p, NULL, INVALID_DEVID) == 0) {
-            p->encryptionKey   = (byte*)wbFaultEncKey;
+        ret = wc_PKCS7_Init(p, NULL, INVALID_DEVID);
+        WB_CHECK(ret == 0, "init for partial EncryptedData");
+        if (ret == 0) {
+            p->encryptionKey = (byte*)wbFaultEncKey;
             p->encryptionKeySz = (word32)sizeof(wbFaultEncKey);
-            mcdc_fa_arm(2);
-            ret = wc_PKCS7_DecodeEncryptedData(p, corpus, corpusLen, out,
-                    sizeof(out));
-            mcdc_fa_disarm();
-            WB_CHECK(ret == WC_NO_ERR_TRACE(MEMORY_E),
-                    "fault n=2: CreateStream succeeds, encryptedContent"
-                    " fails (alloc==NULL operand true)");
+            ret = wc_PKCS7_DecodeEncryptedData(p, corpus, corpusLen - 1,
+                    out, sizeof(out));
+            WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) &&
+                p->state == WC_PKCS7_STAGE6, "waiting for final content byte");
+            if (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E)) {
+                mcdc_fa_arm_only(1);
+                ret = wc_PKCS7_DecodeEncryptedData(p, corpus + corpusLen - 1,
+                        1, out, sizeof(out));
+                mcdc_fa_disarm();
+                WB_CHECK(ret == WC_NO_ERR_TRACE(MEMORY_E),
+                    "encrypted content allocation failed");
+            }
         }
         wc_PKCS7_Free(p);
     }
+#endif
 
     mcdc_fa_disarm();
     mcdc_fa_restore();
