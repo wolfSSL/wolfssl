@@ -11758,7 +11758,13 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
         }
         if (ret != 0) {
             ForceZero(ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ);
-            SendAlert(ssl, alert_fatal, internal_error);
+            /* A bad peer key gets its illegal_parameter alert from the
+             * central TranslateErrorToAlert(); a local internal_error here
+             * would preempt it (the dispatcher defers to an alert already
+             * sent).  Everything else is internal. */
+            if (ret != WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)) {
+                SendAlert(ssl, alert_fatal, internal_error);
+            }
         }
     #else
         ssl->arrays->preMasterSz += ssSzPqc;
@@ -12674,7 +12680,11 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                     &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
             PRIVATE_KEY_LOCK();
         }
-        if (ret != 0) {
+        /* A bad peer key gets its illegal_parameter alert from the central
+         * TranslateErrorToAlert(); a local internal_error here would preempt
+         * it (the dispatcher defers to an alert already sent).  Everything
+         * else is internal. */
+        if ((ret != 0) && (ret != WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR))) {
             SendAlert(ssl, alert_fatal, internal_error);
         }
     }
