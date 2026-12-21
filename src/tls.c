@@ -18761,6 +18761,7 @@ int TLSX_GetResponseSize(WOLFSSL* ssl, byte msgType, word16* pLength)
 {
     int ret = 0;
     word16 length = 0;
+    word32 total;
     byte semaphore[SEMAPHORE_SIZE] = {0};
 
     switch (msgType) {
@@ -18900,10 +18901,18 @@ int TLSX_GetResponseSize(WOLFSSL* ssl, byte msgType, word16* pLength)
 
     /* All the response data is set at the ssl object only, so no ctx here. */
 
+    total = (word32)*pLength + length;
     if (length || msgType != server_hello)
-        length += OPAQUE16_LEN; /* for total length storage. */
+        total += OPAQUE16_LEN; /* for total length storage. */
 
-    *pLength += length;
+    /* The caller sizes the output buffer from this word16, so reject a total
+     * that would wrap it instead of undersizing the message. */
+    if (total > WOLFSSL_MAX_16BIT) {
+        WOLFSSL_MSG("TLSX_GetResponseSize total length exceeds word16");
+        return BUFFER_E;
+    }
+
+    *pLength = (word16)total;
 
     return ret;
 }
