@@ -1,4 +1,4 @@
-/* user_settings.h
+/* semLib.h
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -19,18 +19,11 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1335, USA
  */
 
-/* Minimal multi-threaded settings. run.sh selects the RTOS with
- * -DWOLFSSL_CMSIS_RTOS or -DWOLFSSL_CMSIS_RTOSv2. WOLFSSL_MDK_ARM is
- * intentionally not defined: this is a GCC CMSIS-RTOS build. */
-#ifndef WOLFSSL_CMSIS_RTOS_REPRO_USER_SETTINGS_H
-#define WOLFSSL_CMSIS_RTOS_REPRO_USER_SETTINGS_H
+/* Clean-room stub: only the VxWorks type wc_port.h needs for
+ * wolfSSL_Mutex. */
+#ifndef WOLFSSL_REPRO_SEMLIB_H
+#define WOLFSSL_REPRO_SEMLIB_H
 
-#define NO_FILESYSTEM
-#define WOLFSSL_NO_SOCK
-#define TFM_TIMING_RESISTANT
-#define ECC_TIMING_RESISTANT
-#define WC_RSA_BLINDING
-
-/* Intentionally NOT defined: SINGLE_THREADED, WOLFSSL_MDK_ARM */
+typedef struct semaphore* SEM_ID;
 
 #endif
