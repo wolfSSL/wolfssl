@@ -35,6 +35,8 @@ int test_TLSX_SupportedVersions_parse(void);
 int test_TLSX_SignatureAlgorithms_parse(void);
 int test_TLSX_CSR_parse(void);
 int test_TLSX_PointFormat_parse(void);
+int test_TLSX_unknown_response(void);
+int test_TLSX_CertWithExternPsk_parse(void);
 int test_TLSX_SNI_parse(void);
 int test_TLSX_ValidateSupportedCurves(void);
 int test_TLSX_SupportedGroups_parse(void);
@@ -57,6 +59,8 @@ int test_TLSX_KeyShare_process(void);
         TEST_DECL_GROUP("tls", test_TLSX_SignatureAlgorithms_parse),      \
         TEST_DECL_GROUP("tls", test_TLSX_CSR_parse),                      \
         TEST_DECL_GROUP("tls", test_TLSX_PointFormat_parse),              \
+        TEST_DECL_GROUP("tls", test_TLSX_unknown_response),               \
+        TEST_DECL_GROUP("tls", test_TLSX_CertWithExternPsk_parse),        \
         TEST_DECL_GROUP("tls", test_TLSX_SNI_parse),                      \
         TEST_DECL_GROUP("tls", test_TLSX_ValidateSupportedCurves),        \
         TEST_DECL_GROUP("tls", test_TLSX_SupportedGroups_parse),         \

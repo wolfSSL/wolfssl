@@ -1062,6 +1062,91 @@ out:
     return failed;
 }
 
+#ifdef HAVE_TRUNCATED_HMAC
+/* Exercise the two passes independently. The backing buffer has room for a
+ * complete extension even where its offset cannot fit in a wire word16. */
+static int wb_ech_lengths(void)
+{
+    static WOLFSSL ssl;
+    static WOLFSSL_CTX ctx;
+    static WOLFSSL_ECH ech;
+    static TLSX ext, other;
+    static byte out[WOLFSSL_MAX_16BIT + 32];
+    byte seen[9]; /* TLSX semaphore holds 72 flags. */
+    byte mask[sizeof(seen)];
+    static const byte messages[] = { client_hello, certificate_request,
+                                      server_hello };
+    int bad = WC_NO_ERR_TRACE(BUFFER_E);
+    word16 pos, count;
+    size_t i;
+    int encoded, attached;
+
+    ext.type = TLSX_ECH;
+    ext.data = &ech;
+    other.type = TLSX_TRUNCATED_HMAC;
+    ext.next = &other;
+    ssl.extensions = &ext;
+    ech.type = ECH_TYPE_INNER;
+    ech.state = ECH_WRITE_REAL;
+    for (i = 0; i < XELEM_CNT(messages); i++) {
+        int resp;
+        for (resp = 0; resp <= 1; resp++) {
+            int expected = messages[i] != server_hello || resp;
+            other.resp = (byte)resp;
+            XMEMSET(seen, 0, sizeof(seen));
+            XMEMSET(mask, 0, sizeof(mask));
+            if (TLSX_ECH_BuildOuterExtensions(&ssl, &ech, seen, messages[i],
+                    out, NULL, &count, mask) != 0 ||
+                    count != expected)
+                return 1;
+        }
+    }
+
+    /* Both an empty extension list and a context-less list are legal
+     * inputs to the internal size and write helpers. */
+    ssl.extensions = NULL;
+    pos = 0;
+    if (TLSX_GetSizeWithEch(&ssl, seen, client_hello, &pos) != 0 ||
+        TLSX_WriteWithEch(&ssl, out, seen, client_hello, &pos) != 0 || pos != 0)
+        return 1;
+    ssl.extensions = &ext;
+    for (attached = 0; attached <= 1; attached++) {
+        ssl.ctx = attached ? &ctx : NULL;
+        for (encoded = 0; encoded <= 1; encoded++) {
+            word16 sz = 0;
+            ech.writeEncoded = (byte)encoded;
+            XMEMSET(seen, 0, sizeof(seen));
+            if (TLSX_GetSizeWithEch(&ssl, seen, client_hello, &sz) != 0 ||
+                sz != (encoded ? 12 : 9))
+                return 1;
+            XMEMSET(seen, 0, sizeof(seen));
+            pos = 0;
+            if (TLSX_WriteWithEch(&ssl, out, seen, client_hello, &pos) != 0 ||
+                pos != sz)
+                return 1;
+        }
+    }
+
+    /* Overflow in the reference list, an ordinary extension, or the final
+     * ECH entry must propagate to the caller. */
+    for (i = 0; i < 3; i++) {
+        word16 start = (word16)(WOLFSSL_MAX_16BIT - (i == 2 ? 4 : 0));
+        ech.writeEncoded = (byte)(i == 0);
+        pos = start;
+        XMEMSET(seen, 0, sizeof(seen));
+        if (TLSX_GetSizeWithEch(&ssl, seen, client_hello, &pos) != bad)
+            return 1;
+        pos = start;
+        XMEMSET(seen, 0, sizeof(seen));
+        if (TLSX_WriteWithEch(&ssl, out, seen, client_hello, &pos) != bad ||
+                pos != (i == 2 ? WOLFSSL_MAX_16BIT : start))
+            return 1;
+    }
+    return 0;
+}
+
+#endif /* HAVE_TRUNCATED_HMAC */
+
 static int wb_ech_states(void)
 {
     static WOLFSSL ssl;
@@ -1158,6 +1243,12 @@ int main(void)
         WB_NOTE("ECH state failed");
         wb_fail = 1;
     }
+#ifdef HAVE_TRUNCATED_HMAC
+    if (wb_ech_lengths()) {
+        WB_NOTE("ECH extension length failed");
+        wb_fail = 1;
+    }
+#endif
 #endif
 #if defined(WOLFSSL_TLS13) && !defined(NO_SHA256) && \
     (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))

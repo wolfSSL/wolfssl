@@ -1907,6 +1907,131 @@ int test_TLSX_PointFormat_parse(void)
     return EXPECT_RESULT();
 }
 
+/* NewSessionTicket and CertificateRequest are independent messages and
+ * may carry unknown extensions (RFC 8701). Reject an unsolicited extension
+ * in each of the four responses to ClientHello (RFC 8446 section 4.2). */
+int test_TLSX_unknown_response(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_CERTS) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    static const byte messages[] = { session_ticket, certificate_request,
+        server_hello, hello_retry_request, encrypted_extensions, certificate };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    byte ext[] = { 0x4a, 0x4a, 0, 0 };
+    size_t i;
+
+    ExpectNotNull(ctx);
+    for (i = 0; i < XELEM_CNT(messages) && ctx != NULL; i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        ExpectNotNull(ssl);
+        if (ssl != NULL) {
+            byte type = messages[i];
+            int expected = i < 2 ? 0 : WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION);
+#ifdef HAVE_EXTENDED_MASTER
+            ssl->options.haveEMS = 1;
+#ifdef WOLFSSL_DTLS
+            /* An empty extension list on HelloVerifyRequest also leaves
+             * the pending EMS state intact. */
+            ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, 0,
+                hello_verify_request, NULL), 0);
+            ExpectIntEQ(ssl->options.haveEMS, 1);
+#endif
+#endif
+            /* A Certificate first checks the list of offers. Model a
+             * GREASE offer, which has no response parser. */
+            if (type == certificate) {
+                ExpectIntEQ(TLSX_Push(&ssl->extensions, (TLSX_Type)0x4a4a,
+                    NULL, ssl->heap), 0);
+            }
+            ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, sizeof(ext), type,
+                (Suites*)WOLFSSL_SUITES(ssl)), expected);
+#ifdef HAVE_EXTENDED_MASTER
+            ExpectIntEQ(ssl->options.haveEMS, 1);
+#endif
+            wolfSSL_free(ssl);
+        }
+    }
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 9973 requires all five companion extensions in the ClientHello.
+ * Only extension framing is parsed here. The binder is a placeholder. */
+int test_TLSX_CertWithExternPsk_parse(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(WOLFSSL_TLS13) && \
+    defined(WOLFSSL_CERT_WITH_EXTERN_PSK) && !defined(NO_PSK) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    static const byte modes[] = { 1, 1 }; /* psk_dhe_ke */
+    static const byte share[] = { 0, 0 }; /* request group selection */
+    static const byte groups[] = { 0, 2, 0, 23 };
+    static const byte sig[] = { 0, 2, 4, 3 };
+    static const byte psk[44] = { 0, 7, 0, 1, 'a', 0, 0, 0, 0, 0, 33, 32 };
+    static const struct {
+        word16 type;
+        const byte* data;
+        word16 size;
+    } exts[] = {
+        { TLSX_CERT_WITH_EXTERN_PSK, NULL, 0 },
+        { TLSX_PSK_KEY_EXCHANGE_MODES, modes, sizeof(modes) },
+        { TLSX_KEY_SHARE, share, sizeof(share) },
+        { TLSX_SUPPORTED_GROUPS, groups, sizeof(groups) },
+        { TLSX_SIGNATURE_ALGORITHMS, sig, sizeof(sig) },
+        { TLSX_PRE_SHARED_KEY, psk, sizeof(psk) }
+    };
+    WOLFSSL_CTX* ctx = test_tls_parse_server_ctx(wolfTLSv1_3_server_method());
+    int row;
+
+    ExpectNotNull(ctx);
+    for (row = 0; row <= 11 && ctx != NULL; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte buf[128];
+        word16 len = 0;
+        size_t i;
+        int expected = 0;
+
+        ExpectNotNull(ssl);
+        if (ssl == NULL)
+            break;
+        ssl->options.certWithExternPsk = 1;
+        for (i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
+            if ((int)i == row && row >= 1)
+                continue;
+            if (i == 0 && row >= 9)
+                continue;
+            len += test_tls_parse_build_ext(buf + len,
+                (word16)(sizeof(buf) - len), exts[i].type,
+                exts[i].data, exts[i].size);
+        }
+        if (row >= 1 && row <= 5)
+            expected = WC_NO_ERR_TRACE(EXT_MISSING);
+        else if (row == 6) {
+            buf[9] = 0; /* only psk_ke */
+            expected = WC_NO_ERR_TRACE(EXT_NOT_ALLOWED);
+        }
+        else if (row >= 7 && row <= 10) {
+            /* The offer must be unchanged across a HelloRetryRequest. */
+            ssl->msgsReceived.got_client_hello = 2;
+            if (row == 8 || row == 9)
+                ExpectIntEQ(TLSX_CertWithExternPsk_Use(ssl), 0);
+            if (row == 7 || row == 9)
+                expected = WC_NO_ERR_TRACE(EXT_NOT_ALLOWED);
+        }
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, buf, len, client_hello,
+            (Suites*)WOLFSSL_SUITES(ssl)), expected);
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* ---- Server Name Indication (RFC 6066 Section 3) ------------------------- */
 int test_TLSX_SNI_parse(void)
 {
