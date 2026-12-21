@@ -4066,6 +4066,73 @@ int test_session_decision_coverage(void)
         return EXPECT_RESULT();
     }
 
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        unsigned int len = 0;
+        byte out[RAN_LEN];
+        byte *ms = NULL, *sr = NULL, *cr = NULL;
+        unsigned int msSz = 0, srSz = 0, crSz = 0;
+
+        ExpectNull(wolfSSL_SESSION_get_id(NULL, &len));
+        ExpectNull(wolfSSL_SESSION_get_id(sess, NULL));
+        ExpectNotNull(wolfSSL_SESSION_get_id(sess, &len));
+        ExpectIntEQ(len, 0);
+
+        ExpectIntEQ(wolfSSL_get_keys(NULL, &ms, &msSz, &sr, &srSz, &cr,
+            &crSz), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_keys(ssl, &ms, &msSz, &sr, &srSz, &cr,
+            &crSz), WOLFSSL_SUCCESS);
+        ExpectIntEQ(msSz, SECRET_LEN);
+        ExpectIntEQ(crSz, RAN_LEN);
+        ExpectIntEQ(srSz, RAN_LEN);
+        ExpectIntEQ(wolfSSL_get_client_random(NULL, out, sizeof(out)), 0);
+        ExpectIntEQ(wolfSSL_get_client_random(ssl, NULL, sizeof(out)), 0);
+        ExpectIntEQ(wolfSSL_get_client_random(ssl, out, sizeof(out)), RAN_LEN);
+        ExpectBufEQ(out, cr, RAN_LEN);
+#ifndef NO_WOLFSSL_SERVER
+        ExpectIntEQ(wolfSSL_get_server_random(NULL, out, sizeof(out)), 0);
+        ExpectIntEQ(wolfSSL_get_server_random(ssl, NULL, sizeof(out)), 0);
+        ExpectIntEQ(wolfSSL_get_server_random(ssl, out, sizeof(out)), RAN_LEN);
+        ExpectBufEQ(out, sr, RAN_LEN);
+#endif
+#ifdef WOLFSSL_ENCRYPTED_KEYS
+        ExpectTrue(wolfSSL_CTX_get_default_passwd_cb(NULL) == NULL);
+        ExpectTrue(wolfSSL_CTX_get_default_passwd_cb(ctx) == NULL);
+#endif
+    }
+#ifdef WOLFSSL_SESSION_ID_CTX
+    {
+        const byte id[ID_LEN + 1] = { 1 };
+        const int fail = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+
+        ExpectIntEQ(wolfSSL_CTX_set_session_id_context(NULL, id, ID_LEN), fail);
+        ExpectIntEQ(wolfSSL_CTX_set_session_id_context(ctx, NULL, ID_LEN), fail);
+        ExpectIntEQ(wolfSSL_CTX_set_session_id_context(ctx, id, sizeof(id)),
+            fail);
+        ExpectIntEQ(wolfSSL_CTX_set_session_id_context(ctx, id, ID_LEN),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_session_id_context(NULL, id, ID_LEN), fail);
+        ExpectIntEQ(wolfSSL_set_session_id_context(ssl, NULL, ID_LEN), fail);
+        ExpectIntEQ(wolfSSL_set_session_id_context(ssl, id, sizeof(id)), fail);
+        ExpectIntEQ(wolfSSL_set_session_id_context(ssl, id, ID_LEN),
+            WOLFSSL_SUCCESS);
+    }
+#endif
+#if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_RSA) && !defined(NO_SHA256)
+    {
+        int hash = 0, sig = 0;
+        /* TLS signature scheme rsa_pkcs1_sha256. */
+        ExpectIntEQ(wolfSSL_get_sigalg_info(4, 1, NULL, &sig),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfSSL_get_sigalg_info(4, 1, &hash, NULL),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfSSL_get_sigalg_info(4, 1, &hash, &sig), 0);
+        ExpectIntEQ(hash, WC_HASH_TYPE_SHA256);
+        ExpectIntEQ(sig, RSAk);
+    }
+#endif
+#endif
+
     /* --- 1552:0/1/2 wolfSSL_SetSession: ssl==NULL || session==NULL ||
      *     !session->isSetup ---------------------------------------------- */
     (void)wolfSSL_SetSession(NULL, sess);

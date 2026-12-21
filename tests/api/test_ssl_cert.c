@@ -979,6 +979,12 @@ int test_wolfSSL_CTX_get_extra_chain_certs(void)
 
     /* No certificate chain loaded: succeeds with an empty (NULL) stack. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(wolfSSL_CTX_get_extra_chain_certs(ctx, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_CTX_get0_chain_certs(ctx, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
     sk = NULL;
     ExpectIntEQ(wolfSSL_CTX_get_extra_chain_certs(ctx, &sk), WOLFSSL_SUCCESS);
     ExpectNull(sk);

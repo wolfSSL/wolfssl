@@ -759,6 +759,21 @@ int test_wolfSSL_X509_NAME_print_ex(void)
 
         X509_NAME_free(name);
     }
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        const char escaped[] = "CN=A\\7FB";
+        ExpectNotNull(name = X509_NAME_new());
+        ExpectIntEQ(X509_NAME_add_entry_by_txt(name, "commonName",
+            MBSTRING_UTF8, (const byte*)"A\177B", 3, -1, 0), WOLFSSL_SUCCESS);
+        ExpectNotNull(membio = BIO_new(BIO_s_mem()));
+        ExpectIntEQ(X509_NAME_print_ex(membio, name, 0,
+            ASN1_STRFLGS_ESC_CTRL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(BIO_get_mem_data(membio, &mem), sizeof(escaped) - 1);
+        ExpectBufEQ(mem, escaped, sizeof(escaped) - 1);
+        BIO_free(membio);
+        X509_NAME_free(name);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 }

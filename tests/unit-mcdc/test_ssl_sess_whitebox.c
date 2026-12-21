@@ -56,8 +56,36 @@
  */
 
 #include <wolfssl/options.h>
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 
 #include <wolfssl/wolfcrypt/wc_port.h>
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_AES_CBC) && \
+    defined(HAVE_AES_DECRYPT) && defined(WOLFSSL_AES_256) && \
+    !defined(NO_SHA256) && !defined(NO_HMAC) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_SESSION_CACHE) \
+    && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_CLIENT_CACHE) && \
+    !defined(NO_CERTS)
+    #include <wolfssl/wolfcrypt/aes.h>
+    #include <wolfssl/wolfcrypt/hmac.h>
+    #define WB_TICKET_ERRORS
+    /* Fail one operation in the ticket wrapper, including each of the
+     * three HMAC updates. All other calls use the real implementation. */
+    static int wb_ticket_fail_at;
+    static int wb_ticket_fail(void)
+    {
+        return wb_ticket_fail_at > 0 && --wb_ticket_fail_at == 0;
+    }
+    #define wc_HmacUpdate(h, p, n) (wb_ticket_fail() ? WC_HW_E : \
+        wc_HmacUpdate(h, p, n))
+    #define wc_HmacFinal(h, p) (wb_ticket_fail() ? WC_HW_E : wc_HmacFinal(h, p))
+    #define wc_AesCbcEncrypt(a, o, i, n) (wb_ticket_fail() ? WC_HW_E : \
+        wc_AesCbcEncrypt(a, o, i, n))
+    #define wc_AesCbcDecrypt(a, o, i, n) (wb_ticket_fail() ? WC_HW_E : \
+        wc_AesCbcDecrypt(a, o, i, n))
+#endif
 
 #if defined(WOLFSSL_PTHREADS) && !defined(WC_RWLOCK_OPS_INLINE) && \
     !defined(SINGLE_THREADED) && !defined(WOLFCRYPT_ONLY) && \
@@ -74,6 +102,12 @@
     #define wc_LockMutex(lock) wb_client_lock(lock)
 #endif
 #include <src/ssl.c>
+#ifdef WB_TICKET_ERRORS
+    #undef wc_HmacUpdate
+    #undef wc_HmacFinal
+    #undef wc_AesCbcEncrypt
+    #undef wc_AesCbcDecrypt
+#endif
 #ifdef WB_SESSION_LOCK_FAILURES
     #undef wc_LockRwLock_Rd
     #undef wc_LockRwLock_Wr
@@ -1121,6 +1155,296 @@ done:
 }
 #endif
 
+#ifdef WB_TICKET_ERRORS
+static int wb_wrong_direction;
+
+static int wb_ticket_init(WOLFSSL* ssl, byte* name, byte* iv,
+    WOLFSSL_EVP_CIPHER_CTX* cipher, WOLFSSL_HMAC_CTX* hmac, int enc)
+{
+    static const byte key[32] = { 1 };
+    static const byte macKey[32] = { 2 };
+
+    (void)ssl;
+    (void)name;
+    if (wolfSSL_HMAC_Init_ex(hmac, macKey, sizeof(macKey),
+            wolfSSL_EVP_sha256(), NULL) != 1 ||
+        wolfSSL_EVP_CipherInit_ex(cipher, wolfSSL_EVP_aes_256_cbc(), NULL,
+            key, iv, enc || wb_wrong_direction) != 1)
+        return TICKET_KEY_CB_RET_FAILURE;
+    return TICKET_KEY_CB_RET_RENEW;
+}
+
+static int wb_ticket_errors(WOLFSSL* ssl)
+{
+    WOLFSSL_CTX* ctx = ssl->ctx;
+    ticketCompatCb saved = ctx->ticketEncWrapCb;
+    ProtocolVersion version = ssl->version;
+    byte name[WOLFSSL_TICKET_NAME_SZ] = { 1 };
+    byte iv[WOLFSSL_TICKET_IV_SZ] = { 2 };
+    byte mac[WOLFSSL_TICKET_MAC_SZ] = { 0 };
+    const byte plain[20] = { 3 };
+    byte ticket[sizeof(plain) + WC_AES_BLOCK_SIZE];
+    byte copy[sizeof(ticket)];
+    int len, sz, i;
+    int failed = 0;
+
+    ctx->ticketEncWrapCb = NULL;
+    ssl->version = MakeTLSv1_2();
+    for (i = 0; i < 3; i++) {
+        ssl->ctx = i == 1 ? NULL : ctx;
+        len = sizeof(ticket);
+        if (wolfSSL_TicketKeyCb(i == 0 ? NULL : ssl, name, iv, mac, 1, ticket,
+                sizeof(plain), &len, NULL) != WOLFSSL_TICKET_RET_FATAL)
+            failed = 1;
+    }
+    ctx->ticketEncWrapCb = wb_ticket_init;
+    /* One full block and a partial block exercise update and finalization.
+     * Each direction also processes the name, IV, ciphertext and HMAC. */
+    for (i = 6; i >= 0; i--) {
+        XMEMCPY(ticket, plain, sizeof(plain));
+        len = sizeof(ticket);
+        wb_ticket_fail_at = i;
+        if (wolfSSL_TicketKeyCb(ssl, name, iv, mac, 1, ticket, sizeof(plain),
+                &len, NULL) != (i ? WOLFSSL_TICKET_RET_FATAL :
+                WOLFSSL_TICKET_RET_OK) || wb_ticket_fail_at != 0 ||
+                len != (i ? (int)sizeof(ticket) : 2 * WC_AES_BLOCK_SIZE))
+            failed = 1;
+        wb_ticket_fail_at = 0;
+    }
+    sz = len;
+    if (!failed) {
+        /* A different MAC must leave the ticket and length unchanged. */
+        mac[0] ^= 1;
+        XMEMCPY(copy, ticket, sz);
+        len = sizeof(copy);
+        if (wolfSSL_TicketKeyCb(ssl, name, iv, mac, 0, copy, sz, &len,
+                NULL) != WOLFSSL_TICKET_RET_FATAL || len != (int)sizeof(copy) ||
+                XMEMCMP(copy, ticket, sz) != 0)
+            failed = 1;
+        mac[0] ^= 1;
+        /* A callback that configured the wrong cipher direction must
+         * fail at DecryptFinal even after a successful MAC check. */
+        wb_wrong_direction = 1;
+        XMEMCPY(copy, ticket, sz);
+        len = sizeof(copy);
+        if (wolfSSL_TicketKeyCb(ssl, name, iv, mac, 0, copy, sz, &len,
+                NULL) != WOLFSSL_TICKET_RET_FATAL || len != (int)sizeof(copy))
+            failed = 1;
+        wb_wrong_direction = 0;
+        for (i = 5; i >= 0; i--) {
+            XMEMCPY(copy, ticket, sz);
+            len = sizeof(copy);
+            wb_ticket_fail_at = i;
+            if (wolfSSL_TicketKeyCb(ssl, name, iv, mac, 0, copy, sz, &len,
+                    NULL) != (i ? WOLFSSL_TICKET_RET_FATAL :
+                    WOLFSSL_TICKET_RET_CREATE) || wb_ticket_fail_at != 0 ||
+                    len != (i ? (int)sizeof(copy) : (int)sizeof(plain)))
+                failed = 1;
+            wb_ticket_fail_at = 0;
+        }
+        if (XMEMCMP(copy, plain, sizeof(plain)) != 0)
+            failed = 1;
+#ifdef WOLFSSL_TLS13
+        /* A TLS 1.3 renewal is handled separately by the handshake. */
+        ssl->version = MakeTLSv1_3();
+        len = sizeof(ticket);
+        if (wolfSSL_TicketKeyCb(ssl, name, iv, mac, 0, ticket, sz, &len,
+                NULL) != WOLFSSL_TICKET_RET_OK || len != (int)sizeof(plain) ||
+                XMEMCMP(ticket, plain, sizeof(plain)) != 0)
+            failed = 1;
+#endif
+    }
+    ssl->version = version;
+    ctx->ticketEncWrapCb = saved;
+    return failed;
+}
+#endif
+
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_session_accessors(WOLFSSL* ssl)
+{
+    WOLFSSL_CIPHER a, b;
+    Arrays* arrays = ssl->arrays;
+    int failed = 0;
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&b, 0, sizeof(b));
+    a.cipherSuite = 1;
+    wolfSSL_CIPHER_copy(NULL, &b);
+    wolfSSL_CIPHER_copy(&a, NULL);
+    if (b.cipherSuite != 0)
+        failed = 1;
+    wolfSSL_CIPHER_copy(&a, &b);
+    if (b.cipherSuite != a.cipherSuite)
+        failed = 1;
+
+    ssl->arrays = NULL;
+    if (wolfSSL_get_keys(ssl, NULL, NULL, NULL, NULL, NULL, NULL) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        failed = 1;
+    ssl->arrays = arrays;
+    if (wolfSSL_get_keys(NULL, NULL, NULL, NULL, NULL, NULL, NULL) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        failed = 1;
+    {
+        byte *ms, *sr, *cr;
+        unsigned int msSz, srSz, crSz;
+
+        if (wolfSSL_get_keys(ssl, &ms, &msSz, &sr, &srSz, &cr, &crSz) !=
+                WOLFSSL_SUCCESS || ms != arrays->masterSecret)
+            failed = 1;
+    }
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_FILESYSTEM) && !defined(NO_BIO)
+    {
+        WOLFSSL_SESSION* sess = wolfSSL_SESSION_new();
+        WOLFSSL_BIO* bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem());
+        byte text[] = "ABCDEFGHIJKLMNOABCD";
+        const int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+
+        if (sess == NULL || bio == NULL)
+            failed = 1;
+        else {
+            byte* saved = sess->ticket;
+            char* data = NULL;
+            int len;
+            if (wolfSSL_SESSION_print_ticket(bio, NULL, "") != bad ||
+                wolfSSL_SESSION_print_ticket(NULL, sess, "") != bad)
+                failed = 1;
+            sess->ticket = text;
+            /* End inside each half of a row and cross a row boundary. */
+            sess->ticketLen = 12;
+            if (wolfSSL_SESSION_print_ticket(bio, sess, "") != WOLFSSL_SUCCESS)
+                failed = 1;
+            sess->ticketLen = sizeof(text) - 1;
+            if (wolfSSL_SESSION_print_ticket(bio, sess, "") != WOLFSSL_SUCCESS)
+                failed = 1;
+            len = wolfSSL_BIO_get_mem_data(bio, &data);
+            if (len <= 0 || data == NULL ||
+                XSTRNSTR(data, "41 42 43 44 45 46 47 48-49 4A 4B 4C ", len)
+                    == NULL ||
+                XSTRNSTR(data, "ABCDEFGHIJKL\n", len) == NULL ||
+                XSTRNSTR(data, "ABCDEFGHIJKLMNOA\n", len) == NULL ||
+                XSTRNSTR(data, "BCD\n", len) == NULL)
+                failed = 1;
+            sess->ticket = saved;
+            sess->ticketLen = 0;
+        }
+        wolfSSL_BIO_free(bio);
+        wolfSSL_SESSION_free(sess);
+    }
+#endif
+    return failed;
+}
+#endif
+
+#if defined(HAVE_EXTENDED_MASTER) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_ems_version(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    WOLFSSL* ssl = ctx ? wolfSSL_new(ctx) : NULL;
+    int failed = 0;
+
+    if (ssl == NULL)
+        failed = 1;
+    else {
+        WOLFSSL_METHOD* method = ctx->method;
+        int i;
+
+        ctx->method = NULL;
+        if (wolfSSL_CTX_EnableExtendedMasterSecret(ctx) != WOLFSSL_SUCCESS ||
+            wolfSSL_CTX_RequireExtendedMasterSecret(ctx) != WOLFSSL_SUCCESS)
+            failed = 1;
+        ctx->method = method;
+        for (i = 0; i < 3; i++) {
+            /* Neither an unknown protocol family nor SSLv3 advertises EMS. */
+            method->version.major = i == 0 ? 0 : SSLv3_MAJOR;
+            method->version.minor = i == 1 ? SSLv3_MINOR : TLSv1_2_MINOR;
+            ctx->haveEMS = ssl->options.haveEMS = 0;
+            if (wolfSSL_CTX_EnableExtendedMasterSecret(ctx) != WOLFSSL_SUCCESS ||
+                wolfSSL_EnableExtendedMasterSecret(ssl) != WOLFSSL_SUCCESS ||
+                ctx->haveEMS != (i == 2) || ssl->options.haveEMS != (i == 2))
+                failed = 1;
+            ctx->haveEMS = ssl->options.haveEMS = 0;
+            if (wolfSSL_CTX_RequireExtendedMasterSecret(ctx) != WOLFSSL_SUCCESS ||
+                wolfSSL_RequireExtendedMasterSecret(ssl) != WOLFSSL_SUCCESS ||
+                ctx->haveEMS != (i == 2) || ssl->options.haveEMS != (i == 2))
+                failed = 1;
+        }
+        ssl->options.acceptState = ACCEPT_BEGIN + 1;
+        if (wolfSSL_DisableExtendedMasterSecret(ssl) !=
+                WC_NO_ERR_TRACE(BAD_STATE_E) || !ssl->options.requireEMS)
+            failed = 1;
+        ssl->options.acceptState = ACCEPT_BEGIN;
+        if (wolfSSL_DisableExtendedMasterSecret(ssl) != WOLFSSL_SUCCESS)
+            failed = 1;
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+#if defined(WB_SESSION_LOCK_FAILURES) && defined(WB_TICKET_ERRORS) && \
+    (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE))
+/* A failed derivation or lock acquisition must leave the context unchanged. */
+static int wb_cookie_updates(WOLFSSL* ssl)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_server_method());
+    const byte input[32] = { 1 };
+    const int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    const int mutex = WC_NO_ERR_TRACE(BAD_MUTEX_E);
+    buffer secret;
+    CookieSecretCtx empty;
+    int failed = 0;
+    int ret;
+
+    if (ctx == NULL)
+        return 1;
+    if (NewCookieSecret(ssl, &secret, NULL, sizeof(input)) != bad ||
+        NewCookieSecret(ssl, &secret, input, 0) != bad ||
+        NewCookieSecret(ssl, &secret, input, sizeof(input)) != 0 ||
+        secret.length != sizeof(input) || secret.buffer == NULL ||
+        XMEMCMP(secret.buffer, input, sizeof(input)) != 0)
+        failed = 1;
+    FreeCookieSecret(ssl, &secret);
+    XMEMSET(&empty, 0, sizeof(empty));
+    if (CookieSecretLockRd(&empty) != 0 || CookieSecretLockWr(&empty) != 0)
+        failed = 1;
+    wb_fail_read_lock = 1;
+    ret = CookieSecretLockRd(&ctx->cookieSecret);
+    wb_fail_read_lock = 0;
+    if (ret != mutex)
+        failed = 1;
+    ret = CookieSecretLockRd(&ctx->cookieSecret);
+    if (ret != 0)
+        failed = 1;
+    else
+        CookieSecretUnlock(&ctx->cookieSecret);
+
+    ctx->cookieSecret.keySz[0] = 0;
+    wb_fail_write_lock = 1;
+    ret = CtxCookieSecretUpdate(ctx, CTX_COOKIE_SET, input, sizeof(input));
+    wb_fail_write_lock = 0;
+    if (ret != mutex || ctx->cookieSecret.keySz[0] != 0)
+        failed = 1;
+    wb_ticket_fail_at = 1;
+    ret = CtxCookieSecretUpdate(ctx, CTX_COOKIE_SET, input, sizeof(input));
+    wb_ticket_fail_at = 0;
+    if (ret != WC_NO_ERR_TRACE(WC_HW_E) || ctx->cookieSecret.keySz[0] != 0)
+        failed = 1;
+    if (CtxCookieSecretUpdate(ctx, CTX_COOKIE_DEFAULT, input, sizeof(input)) !=
+            WOLFSSL_SUCCESS || ctx->cookieSecret.keySz[0] != CTX_COOKIE_KEY_SZ ||
+        CtxCookieSecretUpdate(ctx, CTX_COOKIE_DEFAULT, input, sizeof(input)) !=
+            WOLFSSL_SUCCESS ||
+        CtxCookieSecretUpdate(ctx, CTX_COOKIE_SET, input, sizeof(input)) !=
+            WOLFSSL_SUCCESS)
+        failed = 1;
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     int failed = 0;
@@ -1142,6 +1466,26 @@ int main(void)
         goto done;
     }
 
+#ifdef WB_TICKET_ERRORS
+    if (wb_ticket_errors(ssl)) {
+        puts("Unexpected ticket callback result");
+        failed = 1;
+    }
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    failed |= wb_session_accessors(ssl);
+#endif
+#if defined(HAVE_EXTENDED_MASTER) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    failed |= wb_ems_version();
+#endif
+#if defined(WB_SESSION_LOCK_FAILURES) && defined(WB_TICKET_ERRORS) && \
+    (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE))
+    if (wb_cookie_updates(ssl)) {
+        puts("Unexpected cookie update result");
+        failed = 1;
+    }
+#endif
     failed |= wb_filter_suites();
 #if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_LEANPSK)
     failed |= wb_minimum_versions(ctx);

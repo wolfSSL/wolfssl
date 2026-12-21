@@ -530,6 +530,172 @@ static int wb_issuer_serial(WOLFSSL_CERT_MANAGER* cm)
 }
 #endif
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+static int wb_aia_entries(void)
+{
+    static WOLFSSL_X509 x;
+    byte uri[] = "http://example.test/a";
+    byte fallback[] = "http://example.test/b";
+    int i;
+
+    /* Only a usable OCSP location takes precedence over the legacy field. */
+    for (i = 0; i < 6; i++) {
+        WOLFSSL_STACK* list;
+        const byte* expected = i == 0 ? uri : fallback;
+        int failed = 0;
+        XMEMSET(&x, 0, sizeof(x));
+        x.authInfoListSz = 1;
+        x.authInfoList[0].method = i == 1 ? 0 : AIA_OCSP_OID;
+        x.authInfoList[0].uri = i >= 3 ? NULL : uri;
+        x.authInfoList[0].uriSz = i == 2 ? 0 : sizeof(uri) - 1;
+        x.authInfo = i == 4 ? NULL : fallback;
+        x.authInfoSz = i == 5 ? 0 : (int)sizeof(fallback) - 1;
+        list = wolfSSL_X509_get1_ocsp(&x);
+        if (i >= 4)
+            failed = list != NULL;
+        else if (wolfSSL_sk_num(list) != 1 || wolfSSL_sk_value(list, 0) == NULL ||
+                XMEMCMP(wolfSSL_sk_value(list, 0), expected, sizeof(uri)) != 0)
+            failed = 1;
+        wolfSSL_X509_email_free(list);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+
+static int wb_eku_length(void)
+{
+    /* One complete serverAuth OID, followed by one trailing byte. */
+    byte oid[] = { 6, 8, 0x2b, 6, 1, 5, 5, 7, 3, 1, 0 };
+    static WOLFSSL_X509 x;
+    WOLFSSL_STACK* sk;
+    int failed = 0;
+
+    XMEMSET(&x, 0, sizeof(x));
+    x.extKeyUsageSrc = oid;
+    x.extKeyUsageCount = 1;
+    x.extKeyUsageSz = sizeof(oid) - 1;
+    sk = (WOLFSSL_STACK*)wolfSSL_X509_get_ext_d2i(&x, EXT_KEY_USAGE_OID,
+        NULL, NULL);
+    if (sk == NULL || wolfSSL_sk_num(sk) != 1)
+        failed = 1;
+    wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
+
+    x.extKeyUsageSz++;
+    sk = (WOLFSSL_STACK*)wolfSSL_X509_get_ext_d2i(&x, EXT_KEY_USAGE_OID,
+        NULL, NULL);
+    if (sk != NULL) {
+        failed = 1;
+        wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
+    }
+    x.extKeyUsageSrc = NULL;
+    return failed;
+}
+
+#ifndef NO_BIO
+/* Exercise the print guards on internal entry fields which a successful
+ * NAME_add_entry call cannot create. Restore them before freeing the name. */
+static int wb_name_fields(void)
+{
+    WOLFSSL_X509_NAME* name = wolfSSL_X509_NAME_new();
+    WOLFSSL_BIO* bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem());
+    WOLFSSL_X509_NAME_ENTRY* ne;
+    WOLFSSL_ASN1_STRING* str;
+    int nid, len, failed = 1;
+
+    if (name == NULL || bio == NULL ||
+        wolfSSL_X509_NAME_add_entry_by_txt(name, "CN", WOLFSSL_MBSTRING_UTF8,
+            (const byte*)"test", 4, -1, 0) != WOLFSSL_SUCCESS)
+        goto done;
+    ne = wolfSSL_X509_NAME_get_entry(name, 0);
+    if (ne == NULL || (str = wolfSSL_X509_NAME_ENTRY_get_data(ne)) == NULL)
+        goto done;
+    len = str->length;
+    nid = ne->nid;
+    failed = wolfSSL_X509_NAME_print_ex(bio, name, 0, 0) != WOLFSSL_SUCCESS;
+    ne->nid = 0;
+    failed |= wolfSSL_X509_NAME_print_ex(bio, name, 0, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+    ne->nid = nid;
+    str->length = -1;
+    failed |= wolfSSL_X509_NAME_print_ex(bio, name, 0, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+    str->length = INT_MAX / 4 + 1;
+    failed |= wolfSSL_X509_NAME_print_ex(bio, name, 0, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+    str->length = len;
+
+done:
+    wolfSSL_BIO_free(bio);
+    wolfSSL_X509_NAME_free(name);
+    return failed;
+}
+#endif
+
+static int wb_other_name(void)
+{
+    /* User principal name, 1.3.6.1.4.1.311.20.2.3. */
+    static const byte upn[] = { 6, 10, 0x2b, 6, 1, 4, 1, 0x82, 0x37, 20, 2, 3 };
+    const byte* oid = upn;
+    WOLFSSL_GENERAL_NAME src;
+    WOLFSSL_GENERAL_NAME* copy;
+    WOLFSSL_ASN1_OTHERNAME other;
+    WOLFSSL_ASN1_TYPE value;
+    WOLFSSL_ASN1_STRING* str;
+    int failed = 0;
+
+    XMEMSET(&src, 0, sizeof(src));
+    XMEMSET(&other, 0, sizeof(other));
+    XMEMSET(&value, 0, sizeof(value));
+    src.type = WOLFSSL_GEN_OTHERNAME;
+    if (wolfSSL_GENERAL_NAME_dup(&src) != NULL)
+        return 1;
+    src.d.otherName = &other;
+    if (wolfSSL_GENERAL_NAME_dup(&src) != NULL)
+        return 1;
+    other.value = &value;
+    value.type = WOLFSSL_V_ASN1_UTF8STRING;
+    other.type_id = wolfSSL_d2i_ASN1_OBJECT(NULL, &oid, sizeof(upn));
+    str = wolfSSL_ASN1_STRING_new();
+    if (other.type_id == NULL || str == NULL ||
+            wolfSSL_ASN1_STRING_set(str, "test", 4) != 1)
+        failed = 1;
+    else {
+        if (wolfSSL_GENERAL_NAME_dup(&src) != NULL)
+            failed = 1;
+        value.value.asn1_string = str;
+        copy = wolfSSL_GENERAL_NAME_dup(&src);
+        if (copy == NULL || copy->d.otherName == &other ||
+            copy->d.otherName->value->value.asn1_string == str)
+            failed = 1;
+        wolfSSL_GENERAL_NAME_free(copy);
+#ifndef MCDC_FA_UNAVAILABLE
+        {
+            int n;
+            /* Walk the allocations for the node, OID and nested value.
+             * Stop at the first successful deep copy. */
+            for (n = 1; n <= 16; n++) {
+                mcdc_fa_install();
+                mcdc_fa_arm_only(n);
+                copy = wolfSSL_GENERAL_NAME_dup(&src);
+                mcdc_fa_restore();
+                if (copy != NULL) {
+                    wolfSSL_GENERAL_NAME_free(copy);
+                    break;
+                }
+            }
+            if (n == 1 || n > 16)
+                failed = 1;
+        }
+#endif
+    }
+    wolfSSL_ASN1_STRING_free(str);
+    wolfSSL_ASN1_OBJECT_free(other.type_id);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     int failed = 0;
@@ -543,6 +709,19 @@ int main(void)
 
     wolfSSL_Init();
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#ifndef NO_BIO
+    if (wb_name_fields()) {
+        puts("Unexpected name printing result");
+        failed = 1;
+    }
+#endif
+    if (wb_eku_length() || wb_aia_entries() || wb_other_name()) {
+        puts("Unexpected EKU, AIA or otherName result");
+        failed = 1;
+    }
+#endif
     cm = wolfSSL_CertManagerNew();
     if (cm == NULL) {
         printf("ssl_certman white-box: no CertManager\n");
