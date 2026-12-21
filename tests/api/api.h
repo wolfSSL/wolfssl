@@ -59,6 +59,82 @@
     #define WC_FIPS_TAINTED_BUT_OK  0
 #endif
 
+/* Success on a key-object service, symmetric included, that consults the
+ * key's taint mark: the v7.1+ taint layer attests itself
+ * (WC_HAVE_FIPS_TAINT), and the v7.0 service layer delivers the same
+ * indicator by its own accounting (fips.c UsedKeyResult()). */
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    (defined(WC_HAVE_FIPS_TAINT) || \
+     (defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)))
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  0
+#endif
+
+/* The v7.0 pairing: the indicator service layer without the v7.1+ taint
+ * layer. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    FIPS_VERSION3_GE(7,0,0) && !defined(WC_HAVE_FIPS_TAINT) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define WC_FIPS_V70_PAIRING
+#endif
+
+/* The v7.0 service layer refuses private-key export of a marked key with
+ * FIPS_BAD_VALUE_E, where the v7.1+ taint layer succeeds with the
+ * indication. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_TAINTED_EXPORT_REFUSED
+#endif
+
+/* Public-side services (public-key export/import, verify) on a marked
+ * key: v7.1+ deliberately does not consult the mark
+ * (wolfssl/wolfcrypt/types.h doctrine), while the v7.0 service layer's
+ * per-wrapper accounting may deliver the indicator anyway.  Fold it in
+ * that pairing only: these sites assert functional results, and the
+ * indicator's delivery contract is pinned strictly at the SSP-bearing
+ * sites. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_V70_PUB_FOLD(x) \
+        do { if ((x) == WC_FIPS_NOT_APPROVED) (x) = 0; } while (0)
+#else
+    #define WC_FIPS_V70_PUB_FOLD(x) WC_DO_NOTHING
+#endif
+
+/* Expected result of a public-side service (verify, public-key export)
+ * on a marked key: the v7.0 per-wrapper accounting delivers the
+ * indicator, the v7.1+ taint layer deliberately does not consult. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_V70_PUB_INDICATED  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_V70_PUB_INDICATED  0
+#endif
+
+/* Success on a service whose key only the v7.0 accounting marks: any
+ * indicated service marks the key it used (fips.c UsedKeyResult()), so a
+ * caller-randomness signature marks, where the v7.1+ taint layer records
+ * no provenance or exposure cause for it. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_V70_MARKED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_V70_MARKED_BUT_OK  0
+#endif
+
+/* Expected result of private-key export of a marked key: refused by the
+ * v7.0 service layer, indicated by the v7.1+ taint layer. */
+#ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
+    #define WC_FIPS_TAINTED_PRIV_EXPORT  WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)
+#else
+    #define WC_FIPS_TAINTED_PRIV_EXPORT  WC_FIPS_TAINTED_BUT_OK
+#endif
+
+/* The v7.0 module refuses FIPS 186-5 verification with RSA keys under
+ * 2048 bits (IG C.F).  SP 800-131Ar2 sec 3 lists shorter-key
+ * verification as legacy-use, so the v7.1 module admits it; the module
+ * difference is pinned here, not advertised by fips.h. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_RSA_VERIFY_MIN_2048
+#endif
+
 /* Old FIPS headers don't allow comparisons with WC_MIN_DIGEST_SIZE_FOR_SIGN by
  * the preprocessor, so we catch those builds with one of the first two
  * clauses.

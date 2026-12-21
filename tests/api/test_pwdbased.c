@@ -93,7 +93,12 @@ int test_wc_PBKDF1DecisionCoverage(void)
 #else
     #define PBKDF1_DERIVE_OK 0
 #endif
-#if !defined(NO_MD5) && FIPS_VERSION3_GE(7,0,0) && \
+#if !defined(NO_MD5) && defined(WC_FIPS_V70_PAIRING)
+    /* The v7.0 service layer allowlists the inner hash to the algorithms
+     * the module holds (fips.c wc_PBKDF1_ex_fips()): MD5 is refused
+     * outright rather than indicated. */
+    const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#elif !defined(NO_MD5) && FIPS_VERSION3_GE(7,0,0) && \
     defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
     /* The v7 indicator module admits MD5 inside PBKDF1: the service is
      * already non-approved as a whole (see PBKDF1_DERIVE_OK above). */
