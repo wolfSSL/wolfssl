@@ -5339,12 +5339,27 @@ do
     ENABLED_RISCV_ASM=yes
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_VECTOR_CRYPTO_ASM"
     ;;
+  no-unaligned)
+    # Guard unaligned loads and stores in RISC-V ASM paths
+    ENABLED_RISCV_ASM=yes
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_ASM_NO_UNALIGNED"
+    ;;
   *)
-    AC_MSG_ERROR([Invalid RISC-V option [yes,zba,zbkb,zbb,zbc,zbkc,zkned,zv,zvkg,zvbc,zvbb,zvkb,zvkned]: $ENABLED_RISCV_ASM.])
+    AC_MSG_ERROR([Invalid RISC-V option [yes,no-unaligned,zba,zbkb,zbb,zbc,zbkc,zkned,zv,zvkg,zvbc,zvbb,zvkb,zvkned]: $ENABLED_RISCV_ASM.])
     break
     ;;
   esac
 done
+if test "$ENABLED_RISCV_ASM" != "no" && test "$ENABLED_ASM" = "yes"; then
+    case "$CFLAGS $CPPFLAGS" in
+        *mstrict-align*)
+            case "$AM_CFLAGS $CFLAGS $CPPFLAGS" in
+                *WOLFSSL_RISCV_ASM_NO_UNALIGNED*) ;;
+                *) AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_RISCV_ASM_NO_UNALIGNED" ;;
+            esac
+            ;;
+    esac
+fi
 
 
 # PPC32 Assembly

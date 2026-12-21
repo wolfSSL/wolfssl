@@ -567,7 +567,9 @@ your hardware implements:
 
 `WOLFSSL_RISCV_ASM_INLINE` selects the `*_asm_c.c` inline variants in place of
 the `.S` files, as on ARM. `WOLFSSL_RISCV_ASM_NO_UNALIGNED` builds the paths
-that avoid unaligned loads and stores, for a core that does not permit them.
+that avoid unaligned loads and stores, for a core that does not permit them
+(autotools: `--enable-riscv-asm=no-unaligned`, or automatically when
+`-mstrict-align` / `__riscv_misaligned_avoid` is set).
 
 Three of the defines above are **reported but not selective**:
 `WOLFSSL_RISCV_CARRYLESS`, `WOLFSSL_RISCV_VECTOR_CARRYLESS` and

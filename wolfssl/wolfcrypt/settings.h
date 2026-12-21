@@ -6810,6 +6810,11 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #endif
 #endif
 
+#if defined(WOLFSSL_RISCV_ASM) && defined(__riscv_misaligned_avoid) && \
+    !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+    #define WOLFSSL_RISCV_ASM_NO_UNALIGNED
+#endif
+
 #ifdef __cplusplus
     }   /* extern "C" */
 #endif
