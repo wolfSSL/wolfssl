@@ -822,6 +822,16 @@ int MakeTlsMasterSecret(WOLFSSL* ssl)
     else
 #endif /* HAVE_EXTENDED_MASTER */
     {
+#ifdef WC_FIPS_TLS12_EMS_ONLY
+        /* IG D.Q: the module derives TLS 1.2 master secrets only with the
+         * extended master secret (RFC 7627); wc_PRF() inside the boundary
+         * refuses the "master secret" label before deriving.  Surface the
+         * dedicated error ahead of the derivation (and ahead of any
+         * master-secret callback, which would sidestep the module policy),
+         * so callers and the require-EMS machinery see one consistent
+         * verdict. */
+        return EXT_MASTER_SECRET_NEEDED_E;
+#else /* !WC_FIPS_TLS12_EMS_ONLY */
 
 #if !defined(NO_CERTS) && defined(HAVE_PK_CALLBACKS)
         ret = PROTOCOLCB_UNAVAILABLE;
@@ -839,6 +849,7 @@ int MakeTlsMasterSecret(WOLFSSL* ssl)
                       ssl->arrays->serverRandom, IsAtLeastTLSv1_2(ssl),
                       ssl->specs.mac_algorithm, ssl->heap, ssl->devId);
         }
+#endif /* !WC_FIPS_TLS12_EMS_ONLY */
     }
 #ifdef HAVE_SECRET_CALLBACK
     if (ret == 0 && ssl->tlsSecretCb != NULL) {

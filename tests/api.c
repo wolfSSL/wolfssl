@@ -44803,6 +44803,12 @@ static int test_short_session_id_ssl_ready(WOLFSSL* ssl)
     ssl->session->version = ssl->version;
     /* Force a short session ID to be sent */
     ssl->session->sessionIDSz = 4;
+#ifdef HAVE_EXTENDED_MASTER
+    /* A genuinely established TLS 1.2 session would carry EMS (on by
+     * default): without it the resume-offer downgrades the handshake to a
+     * non-EMS master secret, which an EMS-only module refuses (IG D.Q). */
+    ssl->session->haveEMS = 1;
+#endif
 #ifndef NO_SESSION_CACHE_REF
     /* Allow the client cache to be used */
     ssl->session->idLen = 4;

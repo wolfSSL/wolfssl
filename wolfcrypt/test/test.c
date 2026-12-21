@@ -53991,6 +53991,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
         return WC_TEST_RET_ENC_EC(ret);
     return 0;
 #endif
+#if FIPS_VERSION_NE(7,0) || defined(FIPS_NO_WRAPPERS)
     if (ret != 0) {
         if (ret == WC_NO_ERR_TRACE(FIPS_PRIVATE_KEY_LOCKED_E)) {
             printf("    wc_PRF_TLSv12: Private key locked.\n");
@@ -54001,6 +54002,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
     if (XMEMCMP(result, ms, msSz) != 0)
         return WC_TEST_RET_ENC_NC;
     return 0;
+#endif /* FIPS_VERSION_NE(7,0) || defined(FIPS_NO_WRAPPERS) */
 }
 #endif /* WOLFSSL_HAVE_PRF && HAVE_HKDF && !NO_HMAC && */
        /* WOLFSSL_BASE16 && !WOLFSSL_NO_TLS12 */

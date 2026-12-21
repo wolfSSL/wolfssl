@@ -325,9 +325,12 @@ int test_tls_ems_resumption_server_downgrade(void)
 int test_tls_ems_server_disable(void)
 {
     EXPECT_DECLS;
+/* Non-EMS TLS 1.2 derivation is refused by an EMS-only module (IG D.Q),
+ * so the non-EMS machinery under test is unreachable in that pairing. */
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
-        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+        !defined(WC_FIPS_TLS12_EMS_ONLY)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
@@ -360,7 +363,7 @@ int test_tls_ems_server_disable(void)
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-        !defined(NO_SESSION_CACHE)
+        !defined(NO_SESSION_CACHE) && !defined(WC_FIPS_TLS12_EMS_ONLY)
 /* A server that disables EMS declines resumption of a session that used EMS
  * from an EMS-offering client: full handshake instead of a fatal alert.
  * useTicket selects session-ticket resumption instead of session-ID
@@ -440,10 +443,12 @@ static int test_tls_ems_server_disable_resumption_ex(int useTicket)
 int test_tls_ems_server_disable_resumption(void)
 {
     EXPECT_DECLS;
+/* Non-EMS TLS 1.2 derivation is refused by an EMS-only module (IG D.Q),
+ * so the non-EMS machinery under test is unreachable in that pairing. */
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-        !defined(NO_SESSION_CACHE)
+        !defined(NO_SESSION_CACHE) && !defined(WC_FIPS_TLS12_EMS_ONLY)
     ExpectIntEQ(test_tls_ems_server_disable_resumption_ex(0), TEST_SUCCESS);
 #if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     ExpectIntEQ(test_tls_ems_server_disable_resumption_ex(1), TEST_SUCCESS);
@@ -459,10 +464,12 @@ int test_tls_ems_server_disable_resumption(void)
 int test_tls_ems_client_disable_resumption(void)
 {
     EXPECT_DECLS;
+/* Non-EMS TLS 1.2 derivation is refused by an EMS-only module (IG D.Q),
+ * so the non-EMS machinery under test is unreachable in that pairing. */
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-        !defined(NO_SESSION_CACHE)
+        !defined(NO_SESSION_CACHE) && !defined(WC_FIPS_TLS12_EMS_ONLY)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
@@ -556,9 +563,12 @@ int test_tls_ems_client_disable_resumption(void)
 int test_tls_ems_clear_reuse(void)
 {
     EXPECT_DECLS;
+/* Non-EMS TLS 1.2 derivation is refused by an EMS-only module (IG D.Q),
+ * so the non-EMS machinery under test is unreachable in that pairing. */
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
-        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+        !defined(WC_FIPS_TLS12_EMS_ONLY)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
@@ -700,11 +710,14 @@ int test_tls_ext_clear_negotiated(void)
 int test_tls_ems_upgrade_resumption(void)
 {
     EXPECT_DECLS;
+/* Non-EMS TLS 1.2 derivation is refused by an EMS-only module (IG D.Q),
+ * so the non-EMS machinery under test is unreachable in that pairing. */
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
         !defined(NO_SESSION_CACHE) && defined(HAVE_SESSION_TICKET) && \
-        !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+        !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+        !defined(WC_FIPS_TLS12_EMS_ONLY)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
@@ -851,8 +864,12 @@ int test_tls_require_ems(void)
     ExpectIntEQ(test_tls_require_ems_ex(0, 1), TEST_SUCCESS);
     /* Server requires EMS, client offers it -> success. */
     ExpectIntEQ(test_tls_require_ems_ex(1, 0), TEST_SUCCESS);
-    /* Server requires EMS, client disabled it -> abort. */
+#ifndef WC_FIPS_TLS12_EMS_ONLY
+    /* Server requires EMS, client disabled it -> abort.  (Under an
+     * EMS-only module the client's own derivation refuses first, so the
+     * server-side verdict is unobservable.) */
     ExpectIntEQ(test_tls_require_ems_ex(1, 1), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 }
@@ -861,7 +878,7 @@ int test_tls_require_ems(void)
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-        !defined(NO_SESSION_CACHE)
+        !defined(NO_SESSION_CACHE) && !defined(WC_FIPS_TLS12_EMS_ONLY)
 /* Resume a non-EMS session without EMS while one side requires EMS: that side
  * must abort with EXT_MASTER_SECRET_NEEDED_E. serverSide selects whether the
  * server (context level) or the client (object level) requires EMS. */
@@ -947,10 +964,12 @@ static int test_tls_require_ems_resumption_ex(int serverSide)
 int test_tls_require_ems_resumption(void)
 {
     EXPECT_DECLS;
+/* The non-EMS session this resumes cannot be established under an
+ * EMS-only module (IG D.Q). */
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-        !defined(NO_SESSION_CACHE)
+        !defined(NO_SESSION_CACHE) && !defined(WC_FIPS_TLS12_EMS_ONLY)
     ExpectIntEQ(test_tls_require_ems_resumption_ex(1), TEST_SUCCESS);
     ExpectIntEQ(test_tls_require_ems_resumption_ex(0), TEST_SUCCESS);
 #endif
@@ -964,10 +983,12 @@ int test_tls_require_ems_resumption(void)
 int test_tls_ems_disable_v23(void)
 {
     EXPECT_DECLS;
+/* Non-EMS TLS 1.2 derivation is refused by an EMS-only module (IG D.Q),
+ * so the non-EMS machinery under test is unreachable in that pairing. */
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_EXTENDED_MASTER) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-        defined(OPENSSL_EXTRA)
+        defined(OPENSSL_EXTRA) && !defined(WC_FIPS_TLS12_EMS_ONLY)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
