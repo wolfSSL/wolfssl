@@ -398,7 +398,7 @@ int test_wc_PKCS7_EncodeData(void)
         XMEMCPY(cert, client_cert_der_2048, certSz);
         XMEMCPY(key, client_key_der_2048, keySz);
     #elif defined(USE_CERT_BUFFERS_1024)
-        unsigned char cert[sizeof(sizeof_client_cert_der_1024)];
+        unsigned char cert[sizeof_client_cert_der_1024];
         unsigned char key[sizeof_client_key_der_1024];
         int certSz = (int)sizeof(cert);
         int keySz = (int)sizeof(key);
@@ -3544,7 +3544,7 @@ static word32 pkcs7_derWriteLen(byte* out, word32 v)
  *                         form the decoder fix must accept (guard fires).
  *   PKCS7_WRAP_TWO_OS:    A0 <len> 04 <l1> <ct1> 04 <l2> <ct2>   fragmented;
  *                         the size-equality guard must decline so the decoder
- *                         stays on the fragmented loop, not the single-shot.
+ *                         joins both on the fragmented loop.
  *   PKCS7_WRAP_NON_OS:    A0 <len> 30 <len> <ct>          inner is not an
  *                         OCTET STRING; the innerTag guard must decline.
  * The four containers that enclose encryptedContent (ContentInfo SEQUENCE,
@@ -3798,23 +3798,25 @@ static int pkcs7_decodeWrapped(const byte* msg, word32 msgSz,
 /*
  * Regression test: a CMS/SCEP EnvelopedData whose encryptedContent is a
  * definite-length constructed [0]. wolfSSL's own encoder never produces this
- * form, so the message is transcoded from a normal encode. Three variants:
+ * form, so the message is transcoded from a normal encode. Variants:
  *
  *  - Positive (single OCTET STRING, A0 82 .. 04 82 .. <ct>): the form emitted
  *    by Go's crypto/pkcs7 (e.g. micromdm/scep). Before the fix the decoder
  *    entered the BER-fragmented loop looking for an indefinite EOC that never
  *    comes and returned WC_PKCS7_WANT_READ_E (streaming) instead of
  *    decrypting. It must now decrypt and round-trip.
- *  - Negative (two OCTET STRINGs): the size-equality guard must decline so the
- *    decoder is not tricked onto the single-shot path; the fragmented definite
- *    form has no EOC and must fail rather than mis-decrypt.
+ *  - Positive (two OCTET STRINGs): the size-equality guard must decline so the
+ *    decoder is not tricked onto the single-shot path; the fragments are joined
+ *    up to the end of the [0].
+ *  - Negative (second OCTET STRING longer than what is left of the [0]): must
+ *    fail rather than read on past the end of the [0].
  *  - Negative ([0] longer than the inner OCTET STRING): the size-equality
  *    guard must decline; without it the decoder would accept a message with
  *    trailing junk after the ciphertext.
  *  - Negative (non-OCTET-STRING inner): the innerTag guard must decline; the
  *    fragmented loop then rejects the unexpected tag.
  *
- * The three negative cases keep the unwrap detection honest: they cover the
+ * The negative cases keep the unwrap detection honest: they cover the
  * guard conditions that stop it from misfiring on non-Go [0] shapes.
  */
 int test_wc_PKCS7_DecodeEnvelopedData_constructedDefiniteOctet(void)
@@ -3856,13 +3858,22 @@ int test_wc_PKCS7_DecodeEnvelopedData_constructedDefiniteOctet(void)
     ExpectIntEQ(decodedSz, (int)sizeof(data));
     ExpectIntEQ(XMEMCMP(decoded, data, sizeof(data)), 0);
 
-    /* negative: two OCTET STRINGs -> size-equality guard must decline, so the
-     * decoder stays on the fragmented loop and fails (no EOC) rather than
-     * mis-decrypting to the plaintext */
+    /* positive: two OCTET STRINGs are joined, the [0] length ends them */
     ExpectIntEQ(pkcs7_wrapDefiniteOctet(enveloped, (word32)envelopedSz,
         wrapped, (word32)sizeof(wrapped), &wrappedSz, PKCS7_WRAP_TWO_OS), 0);
-    ExpectIntLT(pkcs7_decodeWrapped(wrapped, wrappedSz, decoded,
-        (word32)sizeof(decoded)), 0);
+    XMEMSET(decoded, 0, sizeof(decoded));
+    ExpectIntEQ(pkcs7_decodeWrapped(wrapped, wrappedSz, decoded,
+        (word32)sizeof(decoded)), (int)sizeof(data));
+    ExpectIntEQ(XMEMCMP(decoded, data, sizeof(data)), 0);
+
+    /* negative: the second OCTET STRING, of half the 48 byte ciphertext, runs
+     * past the end of the [0] */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wrapped[wrappedSz - 25], 24);
+        wrapped[wrappedSz - 25] = 25;
+    }
+    ExpectIntEQ(pkcs7_decodeWrapped(wrapped, wrappedSz, decoded,
+        (word32)sizeof(decoded)), WC_NO_ERR_TRACE(ASN_PARSE_E));
 
     /* negative: [0] length exceeds the inner OCTET STRING -> the size-equality
      * guard must decline rather than unwrap and ignore the trailing bytes */
@@ -4103,9 +4114,10 @@ int test_wc_PKCS7_DecodeEnvelopedData_pwriShortCek(void)
 #if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_AES) && \
     defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
 /* Re-encode (Auth)EnvelopedData as openssl -stream does: indefinite lengths,
- * encryptedContent in fragSz-byte pieces less trim bytes. 0 on success */
-static int pkcs7_berFragment(const byte* in, word32 inSz, byte* out,
-        word32 outCap, word32* outSz, word32 fragSz, word32 trim)
+ * encryptedContent in fragSz-byte pieces less trim bytes. def gives the
+ * encryptedContent [0] a definite length instead. 0 on success */
+static int pkcs7_berFragmentEx(const byte* in, word32 inSz, byte* out,
+        word32 outCap, word32* outSz, word32 fragSz, word32 trim, int def)
 {
     word32 idx = 0;
     word32 o = 0;
@@ -4189,7 +4201,20 @@ static int pkcs7_berFragment(const byte* in, word32 inSz, byte* out,
     XMEMCPY(out + o, in + idx, algEnd - idx);
     o += algEnd - idx;
     out[o++] = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 0;
-    out[o++] = ASN_INDEF_LENGTH;
+    if (def) {
+        len = 0;
+        for (idx = 0; idx < ctSz - trim; idx += n) {
+            n = ctSz - trim - idx;
+            if (n > fragSz) {
+                n = fragSz;
+            }
+            len += 1 + pkcs7_derLenSize(n) + n;
+        }
+        o += pkcs7_derWriteLen(out + o, len);
+    }
+    else {
+        out[o++] = ASN_INDEF_LENGTH;
+    }
     for (idx = 0; idx < ctSz - trim; idx += n) {
         n = ctSz - trim - idx;
         if (n > fragSz) {
@@ -4201,7 +4226,7 @@ static int pkcs7_berFragment(const byte* in, word32 inSz, byte* out,
         o += n;
     }
     XMEMSET(out + o, 0, 4);
-    o += 4;
+    o += def ? 2 : 4;
     /* authAttrs, mac and unauthAttrs of an AuthEnvelopedData */
     idx = ctStart + ctSz;
     XMEMCPY(out + o, in + idx, envEnd - idx);
@@ -4211,6 +4236,12 @@ static int pkcs7_berFragment(const byte* in, word32 inSz, byte* out,
 
     *outSz = o;
     return 0;
+}
+
+static int pkcs7_berFragment(const byte* in, word32 inSz, byte* out,
+        word32 outCap, word32* outSz, word32 fragSz, word32 trim)
+{
+    return pkcs7_berFragmentEx(in, inSz, out, outCap, outSz, fragSz, trim, 0);
 }
 
 #ifdef ASN_BER_TO_DER
@@ -5091,6 +5122,335 @@ int test_wc_PKCS7_DecodeAuthEnvelopedData_shortTagChunked(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_PKCS7_DecodeAuthEnvelopedData_shortTagChunked() */
+
+
+/* encryptedContent as a definite-length [0] around several OCTET STRINGs ends
+ * where its length does, with no end-of-contents octets to look for. */
+int test_wc_PKCS7_DecodeEnvelopedData_definiteFragments(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_AES) && \
+    defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(ASN_BER_TO_DER)
+    PKCS7*      pkcs7 = NULL;
+    byte        enveloped[FOURK_BUF];
+    byte        ber[FOURK_BUF];
+    byte        decoded[FOURK_BUF];
+    byte        data[200];
+    word32      fragSz[] = { 16, 7, 1, 33, 4096 };
+#ifndef NO_PKCS7_STREAM
+    word32      chunkSz[] = { 4096, 13, 1 };
+    WOLFSSL_BUFFER_INFO out;
+#else
+    word32      chunkSz[] = { 4096 };
+#endif
+    /* a size whose ciphertext keeps the short-form lengths */
+    word32      dataSz[] = { (word32)sizeof(data), 40 };
+    int         envelopedSz = 0;
+    word32      berSz = 0;
+    int         auth;
+    int         authCnt = 1;
+    size_t      i;
+    size_t      j;
+    size_t      k;
+
+#ifdef HAVE_AESGCM
+    static const byte oid[]   = { 0x06, 0x03, 0x55, 0x04, 0x03 };
+    static const byte value[] = { 0x04, 0x01, 0x00 };
+    PKCS7Attrib attrib;
+
+    XMEMSET(&attrib, 0, sizeof(attrib));
+    attrib.oid     = oid;
+    attrib.oidSz   = (word32)sizeof(oid);
+    attrib.value   = value;
+    attrib.valueSz = (word32)sizeof(value);
+    authCnt = 2;
+#endif
+    for (i = 0; i < sizeof(data); i++) {
+        data[i] = (byte)i;
+    }
+
+    for (auth = 0; auth < authCnt; auth++) {
+        for (k = 0; k < sizeof(dataSz) / sizeof(dataSz[0]); k++) {
+            ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+            ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7,
+                (byte*)client_cert_der_2048, sizeof_client_cert_der_2048), 0);
+            if (pkcs7 != NULL) {
+                pkcs7->content    = data;
+                pkcs7->contentSz  = dataSz[k];
+                pkcs7->contentOID = DATA;
+            }
+        #ifdef HAVE_AESGCM
+            if (auth) {
+                if (pkcs7 != NULL) {
+                    pkcs7->encryptOID = AES256GCMb;
+                    if (k == 0) {
+                        pkcs7->authAttribs   = &attrib;
+                        pkcs7->authAttribsSz = 1;
+                    }
+                }
+                ExpectIntGT(envelopedSz = wc_PKCS7_EncodeAuthEnvelopedData(
+                    pkcs7, enveloped, (word32)sizeof(enveloped)), 0);
+            }
+            else
+        #endif
+            {
+                if (pkcs7 != NULL) {
+                    pkcs7->encryptOID = AES256CBCb;
+                }
+                ExpectIntGT(envelopedSz = wc_PKCS7_EncodeEnvelopedData(pkcs7,
+                    enveloped, (word32)sizeof(enveloped)), 0);
+            }
+            wc_PKCS7_Free(pkcs7);
+            pkcs7 = NULL;
+
+            for (i = 0; i < sizeof(fragSz) / sizeof(fragSz[0]); i++) {
+                ExpectIntEQ(pkcs7_berFragmentEx(enveloped, (word32)envelopedSz,
+                    ber, (word32)sizeof(ber), &berSz, fragSz[i], 0, 1), 0);
+                for (j = 0; j < sizeof(chunkSz) / sizeof(chunkSz[0]); j++) {
+                    XMEMSET(decoded, 0xAA, sizeof(decoded));
+                    ExpectIntEQ(pkcs7_decodeChunked(ber, berSz, chunkSz[j],
+                        auth, decoded, (word32)sizeof(decoded), NULL),
+                        (int)dataSz[k]);
+                    ExpectIntEQ(XMEMCMP(decoded, data, dataSz[k]), 0);
+                #ifndef NO_PKCS7_STREAM
+                    if (!auth) {
+                        XMEMSET(decoded, 0xAA, sizeof(decoded));
+                        out.buffer = decoded;
+                        out.length = 0;
+                        ExpectIntGE(pkcs7_decodeChunked(ber, berSz, chunkSz[j],
+                            0, NULL, 0, &out), 0);
+                        ExpectIntEQ(out.length, dataSz[k]);
+                        ExpectIntEQ(XMEMCMP(decoded, data, dataSz[k]), 0);
+                    }
+                #endif
+                }
+            }
+        }
+
+        /* every enclosing length definite too, so nothing pads the end */
+        ExpectIntEQ(pkcs7_wrapDefiniteOctet(enveloped, (word32)envelopedSz,
+            ber, (word32)sizeof(ber), &berSz, PKCS7_WRAP_TWO_OS), 0);
+        /* EnvelopedData in one piece is covered by the
+         * constructedDefiniteOctet test */
+        for (j = auth ? 0 : 1; j < sizeof(chunkSz) / sizeof(chunkSz[0]); j++) {
+            XMEMSET(decoded, 0xAA, sizeof(decoded));
+            ExpectIntEQ(pkcs7_decodeChunked(ber, berSz, chunkSz[j], auth,
+                decoded, (word32)sizeof(decoded), NULL), 40);
+            ExpectIntEQ(XMEMCMP(decoded, data, 40), 0);
+        }
+        if (auth) {
+            /* second OCTET STRING one byte past the end of the [0] */
+            if (EXPECT_SUCCESS()) {
+                ExpectIntEQ(ber[berSz - 18 - 21], 20);
+                ber[berSz - 18 - 21]++;
+            }
+            ExpectIntEQ(pkcs7_decodeChunked(ber, berSz, berSz, auth, decoded,
+                (word32)sizeof(decoded), NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            /* something other than an OCTET STRING */
+            ExpectIntEQ(pkcs7_wrapDefiniteOctet(enveloped, (word32)envelopedSz,
+                ber, (word32)sizeof(ber), &berSz, PKCS7_WRAP_NON_OS), 0);
+            ExpectIntEQ(pkcs7_decodeChunked(ber, berSz, berSz, auth, decoded,
+                (word32)sizeof(decoded), NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        }
+        ExpectIntEQ(pkcs7_wrapDefiniteOctet(enveloped, (word32)envelopedSz,
+            ber, (word32)sizeof(ber), &berSz, PKCS7_WRAP_OS_TRAILING), 0);
+        if (auth) {
+            ExpectIntEQ(pkcs7_decodeChunked(ber, berSz, berSz, auth, decoded,
+                (word32)sizeof(decoded), NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        }
+        /* end-of-contents octets inside the definite length */
+        if (EXPECT_SUCCESS()) {
+            word32 eocIdx = berSz - 2 - (auth ? 18 : 0);
+
+            ExpectIntEQ(ber[eocIdx], 0x05);
+            ber[eocIdx] = 0;
+        }
+        ExpectIntEQ(pkcs7_decodeChunked(ber, berSz, berSz, auth, decoded,
+            (word32)sizeof(decoded), NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    }
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_PKCS7_DecodeEnvelopedData_definiteFragments() */
+
+
+/* An 8 byte tag leaves few bytes after the last fragment, the decoder must not
+ * wait for more than those. The cut tag is then refused. */
+int test_wc_PKCS7_DecodeAuthEnvelopedData_fragmentsShortTag(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && defined(HAVE_AESCCM) && !defined(NO_RSA) && \
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(WOLFSSL_AES_128) && defined(ASN_BER_TO_DER)
+    byte   enveloped[2048];
+    byte   wrapped[2048];
+    byte   decoded[256];
+    word32 wrappedSz = 0;
+    int    encSz = 0;
+#if WOLFSSL_MIN_AUTH_TAG_SZ <= 8
+    int    expected = WC_NO_ERR_TRACE(AES_CCM_AUTH_E);
+#else
+    int    expected = WC_NO_ERR_TRACE(ASN_PARSE_E);
+#endif
+
+    ExpectIntGT(encSz = pkcs7_shortTagBundle(enveloped, sizeof(enveloped),
+        AES128CCMb, 8, DATA), 0);
+    ExpectIntEQ(pkcs7_wrapDefiniteOctet(enveloped, (word32)encSz, wrapped,
+        (word32)sizeof(wrapped), &wrappedSz, PKCS7_WRAP_TWO_OS), 0);
+    ExpectIntEQ(pkcs7_decodeChunked(wrapped, wrappedSz, wrappedSz, 1, decoded,
+        (word32)sizeof(decoded), NULL), expected);
+    /* 6 byte tag */
+    ExpectIntGT(encSz = pkcs7_shortTagBundle(enveloped, sizeof(enveloped),
+        AES128CCMb, 6, DATA), 0);
+    ExpectIntEQ(pkcs7_wrapDefiniteOctet(enveloped, (word32)encSz, wrapped,
+        (word32)sizeof(wrapped), &wrappedSz, PKCS7_WRAP_TWO_OS), 0);
+    ExpectIntEQ(pkcs7_decodeChunked(wrapped, wrappedSz, wrappedSz, 1, decoded,
+        (word32)sizeof(decoded), NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_PKCS7_DecodeAuthEnvelopedData_fragmentsShortTag() */
+
+
+#if defined(HAVE_PKCS7) && defined(HAVE_AESGCM) && !defined(NO_RSA) && \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(USE_CERT_BUFFERS_2048)
+static const byte pkcs7_reuseOid[] = { 0x06, 0x03, 0x55, 0x04, 0x03 };
+
+#ifndef NO_PKCS7_ENCRYPTED_DATA
+/* decryption callback that looks up an attribute of the previous message */
+static int pkcs7_attribDecryptCb(wc_PKCS7* pkcs7, int encryptOID, byte* iv,
+    int ivSz, byte* aad, word32 aadSz, byte* authTag, word32 authTagSz,
+    byte* in, int inSz, byte* out, void* ctx)
+{
+    byte   value[8];
+    word32 valueSz = (word32)sizeof(value);
+
+    (void)encryptOID;
+    (void)iv;
+    (void)ivSz;
+    (void)aad;
+    (void)aadSz;
+    (void)authTag;
+    (void)authTagSz;
+    *(int*)ctx = wc_PKCS7_GetAttributeValue(pkcs7, pkcs7_reuseOid + 2,
+        (word32)sizeof(pkcs7_reuseOid) - 2, value, &valueSz);
+    XMEMMOVE(out, in, (size_t)inSz);
+    return 0;
+}
+#endif
+#endif
+
+/* A message without attributes must not answer with those of the message the
+ * same object decoded before it, once it is decoded. */
+int test_wc_PKCS7_DecodeAuthEnvelopedData_ReuseAttribs(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && defined(HAVE_AESGCM) && !defined(NO_RSA) && \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(USE_CERT_BUFFERS_2048)
+    PKCS7* pkcs7 = NULL;
+    byte   msg[3][2048];
+    int    msgSz[3] = { 0, 0, 0 };
+    byte   decoded[256];
+    byte   data[] = "authEnvelopedData attribute reuse";
+    byte   out[8];
+    word32 outSz = (word32)sizeof(out);
+    int    i;
+#ifndef NO_PKCS7_ENCRYPTED_DATA
+    int    found = 0;
+#endif
+#ifndef NO_PKCS7_STREAM
+    int    ret;
+#endif
+    static const byte value[] = { 0x04, 0x01, 0x00 };
+    static const byte valueBad[] = { 0x04, 0x01, 0x01 };
+    PKCS7Attrib attrib;
+
+    XMEMSET(&attrib, 0, sizeof(attrib));
+    attrib.oid     = pkcs7_reuseOid;
+    attrib.oidSz   = (word32)sizeof(pkcs7_reuseOid);
+    attrib.value   = value;
+    attrib.valueSz = (word32)sizeof(value);
+
+    for (i = 0; i < 3; i++) {
+        if (i == 2)
+            attrib.value = valueBad;
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, (byte*)client_cert_der_2048,
+            sizeof_client_cert_der_2048), 0);
+        if (pkcs7 != NULL) {
+            pkcs7->content    = data;
+            pkcs7->contentSz  = (word32)sizeof(data);
+            pkcs7->contentOID = DATA;
+            pkcs7->encryptOID = AES128GCMb;
+            if (i != 1) {
+                pkcs7->authAttribs   = &attrib;
+                pkcs7->authAttribsSz = 1;
+            }
+        }
+        ExpectIntGT(msgSz[i] = wc_PKCS7_EncodeAuthEnvelopedData(pkcs7, msg[i],
+            (word32)sizeof(msg[i])), 0);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
+    if (EXPECT_SUCCESS())
+        msg[2][msgSz[2] - 1] ^= 1;
+
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, (byte*)client_cert_der_2048,
+        sizeof_client_cert_der_2048), 0);
+    ExpectIntEQ(wc_PKCS7_SetKey(pkcs7, (byte*)client_key_der_2048,
+        sizeof_client_key_der_2048), 0);
+    ExpectIntEQ(wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, msg[0],
+        (word32)msgSz[0], decoded, (word32)sizeof(decoded)),
+        (int)sizeof(data));
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, pkcs7_reuseOid + 2,
+        (word32)sizeof(pkcs7_reuseOid) - 2, out, &outSz), (int)sizeof(value));
+#ifndef NO_PKCS7_STREAM
+    /* second message in chunks */
+    ret = WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E);
+    for (i = 0; EXPECT_SUCCESS() && i < msgSz[1] &&
+            ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E); i++) {
+        ret = wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, msg[1] + i, 1, decoded,
+            (word32)sizeof(decoded));
+    }
+    ExpectIntEQ(ret, (int)sizeof(data));
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, pkcs7_reuseOid + 2,
+        (word32)sizeof(pkcs7_reuseOid) - 2, out, &outSz),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
+    /* a message with a bad tag leaves the attributes as they were */
+    ExpectIntEQ(wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, msg[0],
+        (word32)msgSz[0], decoded, (word32)sizeof(decoded)),
+        (int)sizeof(data));
+    ExpectIntEQ(wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, msg[2],
+        (word32)msgSz[2], decoded, (word32)sizeof(decoded)),
+        WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, pkcs7_reuseOid + 2,
+        (word32)sizeof(pkcs7_reuseOid) - 2, out, &outSz), (int)sizeof(value));
+    ExpectIntEQ(out[2], 0x00);
+#ifndef NO_PKCS7_ENCRYPTED_DATA
+    /* readable by the decryption callback of the next message, then gone */
+    ExpectIntEQ(wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, msg[0],
+        (word32)msgSz[0], decoded, (word32)sizeof(decoded)),
+        (int)sizeof(data));
+    ExpectIntEQ(wc_PKCS7_SetDecodeEncryptedCb(pkcs7, pkcs7_attribDecryptCb), 0);
+    ExpectIntEQ(wc_PKCS7_SetDecodeEncryptedCtx(pkcs7, &found), 0);
+    ExpectIntEQ(wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, msg[1],
+        (word32)msgSz[1], decoded, (word32)sizeof(decoded)),
+        (int)sizeof(data));
+    ExpectIntEQ(found, (int)sizeof(value));
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, pkcs7_reuseOid + 2,
+        (word32)sizeof(pkcs7_reuseOid) - 2, out, &outSz),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
+    wc_PKCS7_Free(pkcs7);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_PKCS7_DecodeAuthEnvelopedData_ReuseAttribs() */
 
 
 /* Tearing down a PKCS7 whose AuthEnvelopedData decode stopped part-way must
@@ -12585,9 +12945,11 @@ static const byte pkcs7DataOid[] = {
 };
 
 /* Sign data with the 2048-bit client key, or the server key with
- * PKCS7_SIGN_SERVER, and return the encoded size. */
-static int pkcs7_sign_data(byte* out, word32 outSz, byte* data, word32 dataSz,
-    int flags, WC_RNG* rng)
+ * PKCS7_SIGN_SERVER, and return the encoded size. dfltAttribs selects the
+ * default signed attributes, 0 for all of them. */
+static int pkcs7_sign_data_attribs(byte* out, word32 outSz, byte* data,
+    word32 dataSz, int flags, PKCS7Attrib* attribs, word32 attribsSz,
+    int dfltAttribs, WC_RNG* rng)
 {
     const byte* cert = client_cert_der_2048;
     const byte* key = client_key_der_2048;
@@ -12611,19 +12973,31 @@ static int pkcs7_sign_data(byte* out, word32 outSz, byte* data, word32 dataSz,
         ret = wc_PKCS7_SetNoCerts(pkcs7, 1);
     if (ret == 0 && (flags & PKCS7_SIGN_DETACHED))
         ret = wc_PKCS7_SetDetached(pkcs7, 1);
+    if (ret == 0)
+        ret = wc_PKCS7_SetDefaultSignedAttribs(pkcs7, (word16)dfltAttribs);
     if (ret == 0) {
-        pkcs7->content      = data;
-        pkcs7->contentSz    = dataSz;
-        pkcs7->contentOID   = DATA;
-        pkcs7->hashOID      = SHA256h;
-        pkcs7->encryptOID   = RSAk;
-        pkcs7->privateKey   = (byte*)key;
-        pkcs7->privateKeySz = keySz;
-        pkcs7->rng          = rng;
+        pkcs7->content         = data;
+        pkcs7->contentSz       = dataSz;
+        pkcs7->contentOID      = DATA;
+        pkcs7->hashOID         = SHA256h;
+        pkcs7->encryptOID      = RSAk;
+        pkcs7->privateKey      = (byte*)key;
+        pkcs7->privateKeySz    = keySz;
+        pkcs7->signedAttribs   = attribs;
+        pkcs7->signedAttribsSz = attribsSz;
+        pkcs7->rng             = rng;
         ret = wc_PKCS7_EncodeSignedData(pkcs7, out, outSz);
     }
     wc_PKCS7_Free(pkcs7);
     return ret;
+}
+
+/* pkcs7_sign_data_attribs() with the default signed attributes only */
+static int pkcs7_sign_data(byte* out, word32 outSz, byte* data, word32 dataSz,
+    int flags, WC_RNG* rng)
+{
+    return pkcs7_sign_data_attribs(out, outSz, data, dataSz, flags, NULL, 0, 0,
+        rng);
 }
 
 /* Encode the header and footer of a SignedData over contentSz bytes with
@@ -14100,6 +14474,263 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void)
     XFREE(split, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(outer, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(inner, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+
+/* An attribute is found by its whole OID, not by a prefix, and only in the
+ * message verified last. */
+int test_wc_PKCS7_VerifySignedData_AttribLookup(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+    defined(USE_CERT_BUFFERS_2048)
+    PKCS7* pkcs7 = NULL;
+    WC_RNG rng;
+    byte   msg[FOURK_BUF];
+    int    msgSz = 0;
+    byte   data[] = "signed attribute lookup";
+    byte   out[8];
+    word32 outSz;
+    byte   digest[WC_SHA256_DIGEST_SIZE + 2];
+    byte   filler[60];
+    int    dfltAttribs = WOLFSSL_CONTENT_TYPE_ATTRIBUTE |
+                         WOLFSSL_MESSAGE_DIGEST_ATTRIBUTE;
+    static const byte oid[]     = { 0x06, 0x03, 0x2a, 0x03, 0x04 };
+    static const byte oidExt[]  = { 0x06, 0x04, 0x2a, 0x03, 0x04, 0x01 };
+    static const byte mdExt[]   = { 0x06, 0x0a, 0x2a, 0x86, 0x48, 0x86, 0xf7,
+                                    0x0d, 0x01, 0x09, 0x04, 0x01 };
+    static const byte value[]    = { 0x04, 0x01, 0x0a };
+    static const byte valueExt[] = { 0x04, 0x01, 0x0b };
+    PKCS7Attrib attribs[2];
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(attribs, 0, sizeof(attribs));
+    attribs[0].oid     = oid;
+    attribs[0].oidSz   = (word32)sizeof(oid);
+    attribs[0].value   = value;
+    attribs[0].valueSz = (word32)sizeof(value);
+    attribs[1].oid     = oidExt;
+    attribs[1].oidSz   = (word32)sizeof(oidExt);
+    attribs[1].value   = valueExt;
+    attribs[1].valueSz = (word32)sizeof(valueExt);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    /* both present, each gives its own value */
+    ExpectIntGT(msgSz = pkcs7_sign_data_attribs(msg, (word32)sizeof(msg), data,
+        (word32)sizeof(data), PKCS7_SIGN_NO_CERTS, attribs, 2, dfltAttribs,
+        &rng), 0);
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, (byte*)client_cert_der_2048,
+        sizeof_client_cert_der_2048), 0);
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, msg, (word32)msgSz), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, oid + 2,
+        (word32)sizeof(oid) - 2, out, &outSz), (int)sizeof(value));
+    ExpectBufEQ(out, value, sizeof(value));
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, oidExt + 2,
+        (word32)sizeof(oidExt) - 2, out, &outSz), (int)sizeof(valueExt));
+    ExpectBufEQ(out, valueExt, sizeof(valueExt));
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, oid + 2, 0, out, &outSz),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+
+    /* same object, a message with the shorter OID only */
+    ExpectIntGT(msgSz = pkcs7_sign_data_attribs(msg, (word32)sizeof(msg), data,
+        (word32)sizeof(data), PKCS7_SIGN_NO_CERTS, attribs, 1, dfltAttribs,
+        &rng), 0);
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, msg, (word32)msgSz), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, oid + 2,
+        (word32)sizeof(oid) - 2, out, &outSz), (int)sizeof(value));
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_PKCS7_GetAttributeValue(pkcs7, oidExt + 2,
+        (word32)sizeof(oidExt) - 2, out, &outSz),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+
+    /* an OID that extends messageDigest is not the messageDigest */
+    filler[0] = ASN_OCTET_STRING;
+    filler[1] = (byte)(sizeof(filler) - 2);
+    XMEMSET(filler + 2, 0, sizeof(filler) - 2);
+    attribs[0].oid     = mdExt;
+    attribs[0].oidSz   = (word32)sizeof(mdExt);
+    attribs[0].value   = filler;
+    attribs[0].valueSz = (word32)sizeof(filler);
+    ExpectIntGT(msgSz = pkcs7_sign_data_attribs(msg, (word32)sizeof(msg), data,
+        (word32)sizeof(data), PKCS7_SIGN_NO_CERTS, attribs, 1, dfltAttribs,
+        &rng), 0);
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, msg, (word32)msgSz), 0);
+
+    /* nor does it stand in for one, or the one of the last message */
+    digest[0] = ASN_OCTET_STRING;
+    digest[1] = WC_SHA256_DIGEST_SIZE;
+    ExpectIntEQ(wc_Sha256Hash(data, (word32)sizeof(data), digest + 2), 0);
+    attribs[0].value   = digest;
+    attribs[0].valueSz = (word32)sizeof(digest);
+    ExpectIntGT(msgSz = pkcs7_sign_data_attribs(msg, (word32)sizeof(msg), data,
+        (word32)sizeof(data), PKCS7_SIGN_NO_CERTS, attribs, 1,
+        WOLFSSL_CONTENT_TYPE_ATTRIBUTE, &rng), 0);
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, msg, (word32)msgSz),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+
+    wc_PKCS7_Free(pkcs7);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A message held in an attribute of the last one is refused by the object that
+ * owns the attribute, as decoding it would free it. */
+int test_wc_PKCS7_DecodedAttribAsInput(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+    defined(USE_CERT_BUFFERS_2048)
+    PKCS7* pkcs7 = NULL;
+    WC_RNG rng;
+    byte   inner[2048];
+    byte   msg[FOURK_BUF];
+    byte   data[] = "message in an attribute";
+    byte   out[256];
+    int    innerSz = 0;
+    int    msgSz = 0;
+    int    type;
+    int    expected = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    static const byte oid[]   = { 0x06, 0x03, 0x2a, 0x03, 0x04 };
+#if !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    !defined(NO_PKCS7_ENCRYPTED_DATA)
+    static const byte value[] = { 0x04, 0x01, 0x0a };
+    byte   key[32];
+#endif
+    PKCS7Attrib attrib;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&attrib, 0, sizeof(attrib));
+    attrib.oid   = oid;
+    attrib.oidSz = (word32)sizeof(oid);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    /* SignedData, AuthEnvelopedData and EncryptedData in the attribute, or with
+     * the attribute as output, then the attribute as detached content */
+    for (type = 0; type < 4; type++) {
+        innerSz = 0;
+        if (type == 0 || type == 3) {
+            ExpectIntGT(innerSz = pkcs7_sign_data_attribs(inner,
+                (word32)sizeof(inner), data, (word32)sizeof(data),
+                PKCS7_SIGN_NO_CERTS, NULL, 0, WOLFSSL_NO_ATTRIBUTES, &rng), 0);
+        }
+    #if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128)
+        if (type == 1) {
+            ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+            ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7,
+                (byte*)client_cert_der_2048, sizeof_client_cert_der_2048), 0);
+            if (pkcs7 != NULL) {
+                pkcs7->content    = data;
+                pkcs7->contentSz  = (word32)sizeof(data);
+                pkcs7->contentOID = DATA;
+                pkcs7->encryptOID = AES128GCMb;
+            }
+            ExpectIntGT(innerSz = wc_PKCS7_EncodeAuthEnvelopedData(pkcs7,
+                inner, (word32)sizeof(inner)), 0);
+            wc_PKCS7_Free(pkcs7);
+            pkcs7 = NULL;
+        }
+    #endif
+    #if !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+        defined(WOLFSSL_AES_256) && !defined(NO_PKCS7_ENCRYPTED_DATA)
+        if (type == 2) {
+            PKCS7Attrib unprot;
+
+            XMEMSET(key, 0x5a, sizeof(key));
+            unprot         = attrib;
+            unprot.value   = value;
+            unprot.valueSz = (word32)sizeof(value);
+            ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+            if (pkcs7 != NULL) {
+                pkcs7->rng                  = &rng;
+                pkcs7->content              = data;
+                pkcs7->contentSz            = (word32)sizeof(data);
+                pkcs7->contentOID           = DATA;
+                pkcs7->encryptOID           = AES256CBCb;
+                pkcs7->encryptionKey        = key;
+                pkcs7->encryptionKeySz      = (word32)sizeof(key);
+                pkcs7->unprotectedAttribs   = &unprot;
+                pkcs7->unprotectedAttribsSz = 1;
+            }
+            ExpectIntGT(innerSz = wc_PKCS7_EncodeEncryptedData(pkcs7, inner,
+                (word32)sizeof(inner)), 0);
+            wc_PKCS7_Free(pkcs7);
+            pkcs7 = NULL;
+        }
+    #endif
+        if (EXPECT_FAIL() || innerSz == 0) {
+            continue;
+        }
+
+        attrib.value   = inner;
+        attrib.valueSz = (word32)innerSz;
+        ExpectIntGT(msgSz = pkcs7_sign_data_attribs(msg, (word32)sizeof(msg),
+            data, (word32)sizeof(data), PKCS7_SIGN_NO_CERTS, &attrib, 1,
+            WOLFSSL_CONTENT_TYPE_ATTRIBUTE | WOLFSSL_MESSAGE_DIGEST_ATTRIBUTE,
+            &rng), 0);
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, (byte*)client_cert_der_2048,
+            sizeof_client_cert_der_2048), 0);
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, msg, (word32)msgSz), 0);
+        if (pkcs7 != NULL) {
+            PKCS7DecodedAttrib* held = pkcs7->decodedAttrib;
+
+            while (held != NULL && held->valueSz != (word32)innerSz) {
+                held = held->next;
+            }
+            ExpectNotNull(held);
+            if (held != NULL && type == 0) {
+                ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, held->value,
+                    held->valueSz), expected);
+                ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, held->oid,
+                    held->oidSz), expected);
+            }
+        #ifdef HAVE_AESGCM
+            if (held != NULL && type == 1) {
+                ExpectIntEQ(wc_PKCS7_SetKey(pkcs7, (byte*)client_key_der_2048,
+                    sizeof_client_key_der_2048), 0);
+                ExpectIntEQ(wc_PKCS7_DecodeAuthEnvelopedData(pkcs7,
+                    held->value, held->valueSz, out, (word32)sizeof(out)),
+                    expected);
+                ExpectIntEQ(wc_PKCS7_DecodeAuthEnvelopedData(pkcs7, inner,
+                    (word32)innerSz, held->value, held->valueSz), expected);
+            }
+        #endif
+        #if !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+            defined(WOLFSSL_AES_256) && !defined(NO_PKCS7_ENCRYPTED_DATA)
+            if (held != NULL && type == 2) {
+                pkcs7->encryptionKey   = key;
+                pkcs7->encryptionKeySz = (word32)sizeof(key);
+                ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, held->value,
+                    held->valueSz, out, (word32)sizeof(out)), expected);
+                ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, inner,
+                    (word32)innerSz, held->value, held->valueSz), expected);
+            }
+        #endif
+            if (held != NULL && type == 3) {
+                pkcs7->content   = held->value;
+                pkcs7->contentSz = held->valueSz;
+                ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, msg,
+                    (word32)msgSz), expected);
+                pkcs7->content   = NULL;
+                pkcs7->contentSz = 0;
+            }
+        }
+        /* the object is still usable */
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, msg, (word32)msgSz), 0);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
+
+    (void)out;
     wc_FreeRng(&rng);
 #endif
     return EXPECT_RESULT();

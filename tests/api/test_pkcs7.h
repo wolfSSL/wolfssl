@@ -93,6 +93,9 @@ int test_wc_PKCS7_DecodeAuthEnvelopedData_ReuseAfterError(void);
 int test_wc_PKCS7_DecodeAuthEnvelopedData_shortTag(void);
 int test_wc_PKCS7_DecodeAuthEnvelopedData_shortTagCcm(void);
 int test_wc_PKCS7_DecodeAuthEnvelopedData_shortTagChunked(void);
+int test_wc_PKCS7_DecodeEnvelopedData_definiteFragments(void);
+int test_wc_PKCS7_DecodeAuthEnvelopedData_fragmentsShortTag(void);
+int test_wc_PKCS7_DecodeAuthEnvelopedData_ReuseAttribs(void);
 int test_wc_PKCS7_AuthEnvelopedData_stream_leak(void);
 int test_wc_PKCS7_VerifySignedData_PKCS7ContentSeq(void);
 int test_wc_PKCS7_VerifySignedData_eContentAnySpan(void);
@@ -133,6 +136,8 @@ int test_wc_PKCS7_VerifySignedData_CertSetOverrun(void);
 int test_wc_PKCS7_VerifySignedData_ReuseAfterBer(void);
 int test_wc_PKCS7_VerifySignedData_HashFromOwnedBuf(void);
 int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
+int test_wc_PKCS7_VerifySignedData_AttribLookup(void);
+int test_wc_PKCS7_DecodedAttribAsInput(void);
 
 
 #define TEST_PKCS7_DECLS                                        \
@@ -236,7 +241,9 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ReuseAfterBer), \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_HashFromOwnedBuf),                   \
-    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_NestedSameObject)
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_NestedSameObject), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_AttribLookup), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_DecodedAttribAsInput)
 
 #define TEST_PKCS7_ENCRYPTED_DATA_DECLS                                     \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeEnvelopedData_stream),  \
@@ -272,6 +279,9 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeAuthEnvelopedData_shortTag), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeAuthEnvelopedData_shortTagCcm), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeAuthEnvelopedData_shortTagChunked), \
+    TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeEnvelopedData_definiteFragments), \
+    TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeAuthEnvelopedData_fragmentsShortTag), \
+    TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_DecodeAuthEnvelopedData_ReuseAttribs), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_AuthEnvelopedData_stream_leak)
 
 #define TEST_PKCS7_SIGNED_ENCRYPTED_DATA_DECLS                              \
