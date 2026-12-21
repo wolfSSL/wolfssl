@@ -21431,6 +21431,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         args->exts[args->totalCerts].buffer,
                         (word16)args->exts[args->totalCerts].length,
                         certificate, NULL);
+                    #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+                    ssl->options.certEntryFirst = 0;
+                    #endif
                     #endif /* !NO_TLS */
                     if (ret < 0) {
                         WOLFSSL_ERROR_VERBOSE(ret);

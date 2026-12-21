@@ -5985,19 +5985,20 @@ int test_TLSX_TrustAnchors_parse(void)
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
 
     /* Not requested: the responses are unsolicited. */
-    ExpectIntEQ(TLSX_Parse(ssl, ee, (word16)sizeof(ee), encrypted_extensions,
-        NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ee, (word16)sizeof(ee),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
     if (ssl != NULL) {
         ssl->options.certEntryFirst = 1;
     }
-    ExpectIntEQ(TLSX_Parse(ssl, certEmpty, (word16)sizeof(certEmpty),
-        certificate, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, certEmpty,
+        (word16)sizeof(certEmpty), certificate, NULL),
+        WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
 
     /* Requested on the context. */
     ExpectIntEQ(wolfSSL_CTX_UseTrustAnchorId(ctx, taId1, sizeof(taId1)),
         WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_Parse(ssl, ee, (word16)sizeof(ee), encrypted_extensions,
-        NULL), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ee, (word16)sizeof(ee),
+        encrypted_extensions, NULL), 0);
     ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 0, &id, &idSz),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(idSz, sizeof(eeLandmark));
@@ -6014,59 +6015,65 @@ int test_TLSX_TrustAnchors_parse(void)
         WOLFSSL_FAILURE);
 
     /* Malformed lists. */
-    ExpectIntEQ(TLSX_Parse(ssl, eeEmpty, (word16)sizeof(eeEmpty),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, eeEmpty, (word16)sizeof(eeEmpty),
         encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_Parse(ssl, eeShort, (word16)sizeof(eeShort),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, eeShort, (word16)sizeof(eeShort),
         encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_Parse(ssl, eeBadLen, (word16)sizeof(eeBadLen),
-        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_Parse(ssl, eeZeroId, (word16)sizeof(eeZeroId),
-        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_Parse(ssl, eeOverrun, (word16)sizeof(eeOverrun),
-        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_Parse(ssl, eeLong, (word16)sizeof(eeLong),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, eeBadLen,
+        (word16)sizeof(eeBadLen), encrypted_extensions, NULL),
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, eeZeroId,
+        (word16)sizeof(eeZeroId), encrypted_extensions, NULL),
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, eeOverrun,
+        (word16)sizeof(eeOverrun), encrypted_extensions, NULL),
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, eeLong, (word16)sizeof(eeLong),
         encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
     /* The malformed lists left the good one in place. */
     ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 1, &id, &idSz),
         WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_Parse(ssl, eeDup, (word16)sizeof(eeDup),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, eeDup, (word16)sizeof(eeDup),
         encrypted_extensions, NULL), WC_NO_ERR_TRACE(DUPLICATE_TLS_EXT_E));
 
     /* Certificate: empty and in the first entry only. */
-    ExpectIntEQ(TLSX_Parse(ssl, certData, (word16)sizeof(certData),
-        certificate, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, certData,
+        (word16)sizeof(certData), certificate, NULL),
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
     ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl), 0);
     if (ssl != NULL) {
         ssl->options.certEntryFirst = 0;
     }
-    ExpectIntEQ(TLSX_Parse(ssl, certEmpty, (word16)sizeof(certEmpty),
-        certificate, NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, certEmpty,
+        (word16)sizeof(certEmpty), certificate, NULL),
+        WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
     ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl), 0);
     if (ssl != NULL) {
         ssl->options.certEntryFirst = 1;
     }
-    ExpectIntEQ(TLSX_Parse(ssl, certEmpty, (word16)sizeof(certEmpty),
-        certificate, NULL), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, certEmpty,
+        (word16)sizeof(certEmpty), certificate, NULL), 0);
     ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl), 1);
 
     /* Not allowed in other messages. */
-    ExpectIntEQ(TLSX_Parse(ssl, ch, (word16)sizeof(ch), server_hello, NULL),
-        WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
-    ExpectIntEQ(TLSX_Parse(ssl, ch, (word16)sizeof(ch), session_ticket,
-        NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ch, (word16)sizeof(ch),
+        server_hello, NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ch, (word16)sizeof(ch),
+        session_ticket, NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
 
     /* A server checks a request and otherwise ignores it, and doesn't accept
      * the extension in a client's Certificate. */
-    ExpectIntEQ(TLSX_Parse(ssl_s, eeZeroId, (word16)sizeof(eeZeroId),
-        client_hello, (Suites*)WOLFSSL_SUITES(ssl_s)),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_s, eeZeroId,
+        (word16)sizeof(eeZeroId), client_hello, (Suites*)WOLFSSL_SUITES(ssl_s)),
         WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_Parse(ssl_s, ch, (word16)sizeof(ch), client_hello,
-        (Suites*)WOLFSSL_SUITES(ssl_s)), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_s, ch, (word16)sizeof(ch),
+        client_hello, (Suites*)WOLFSSL_SUITES(ssl_s)), 0);
     if (ssl_s != NULL) {
         ssl_s->options.certEntryFirst = 1;
     }
-    ExpectIntEQ(TLSX_Parse(ssl_s, certEmpty, (word16)sizeof(certEmpty),
-        certificate, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_s, certEmpty,
+        (word16)sizeof(certEmpty), certificate, NULL),
+        WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
 
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
@@ -6100,13 +6107,13 @@ int test_tls13_trust_anchors_reset(void)
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
     ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl_c, taId1, sizeof(taId1)),
         WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_Parse(ssl_c, ee, (word16)sizeof(ee),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, ee, (word16)sizeof(ee),
         encrypted_extensions, NULL), 0);
     if (ssl_c != NULL) {
         ssl_c->options.certEntryFirst = 1;
     }
-    ExpectIntEQ(TLSX_Parse(ssl_c, certEmpty, (word16)sizeof(certEmpty),
-        certificate, NULL), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, certEmpty,
+        (word16)sizeof(certEmpty), certificate, NULL), 0);
     ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl_c), 1);
     ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl_c, 0, &id, &idSz),
         WOLFSSL_SUCCESS);
