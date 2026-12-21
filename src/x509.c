@@ -18555,7 +18555,7 @@ WOLF_STACK_OF(WOLFSSL_STRING) *wolfSSL_X509_get1_ca_issuers(WOLFSSL_X509 *x)
  * not or does not decode, or MEMORY_E. */
 static int X509IssuerNameIs(WOLFSSL_X509* x509, const byte* der, word32 derSz)
 {
-    WOLFSSL_X509_NAME* issuerName = wolfSSL_X509_get_issuer_name(x509);
+    WOLFSSL_X509_NAME* issuerName = &x509->issuer;
     WOLFSSL_X509_NAME* name = NULL;
     int ret;
     WC_DECLARE_VAR(dCert, DecodedCert, 1, 0);
