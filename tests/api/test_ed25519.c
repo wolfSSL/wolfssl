@@ -1435,7 +1435,8 @@ int test_wc_ed25519_verify_streaming(void)
         &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
     ExpectIntEQ(verify_ok, 0);
 
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
+    /* v7.0's frozen ed25519.c predates the stream latch: >= 7.1 only. */
     /* Fail-closed streaming state: update and final with no stream open
      * return BAD_STATE_E rather than touching a decoupled hash. */
     ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key),

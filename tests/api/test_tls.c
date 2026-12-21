@@ -8743,7 +8743,9 @@ int test_tls12_resume_suite_not_offered(void)
     ExpectIntEQ(test_tls12_resume_suite_declined_ex(RESUME_DECLINE_MASK),
                 TEST_SUCCESS);
 #endif
-#ifdef HAVE_EXTENDED_MASTER
+#if defined(HAVE_EXTENDED_MASTER) && !defined(WC_FIPS_TLS12_EMS_ONLY)
+    /* The declined-by-EMS case needs an EMS-less TLS 1.2 session, which
+     * the EMS-only module policy refuses to derive. */
     ExpectIntEQ(test_tls12_resume_suite_declined_ex(RESUME_DECLINE_EMS),
                 TEST_SUCCESS);
 #endif

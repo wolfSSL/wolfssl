@@ -1721,6 +1721,10 @@ int test_wc_Ed448FeatureCoverage(void)
     ExpectIntEQ(wc_ed448_verify_msg_final(sig, sigLen - 1, &verify, &key),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
+#endif /* !HAVE_FIPS || FIPS_VERSION3_GE(7,0,0) */
+
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
+    /* v7.0's frozen ed448.c predates the stream latch: >= 7.1 only. */
     /* Fail-closed streaming state. Re-sign to get a known-good signature. */
     sigLen = sizeof(sig);
     ExpectIntEQ(wc_ed448_sign_msg(msg, msgLen, sig, &sigLen, &key, NULL, 0), 0);
