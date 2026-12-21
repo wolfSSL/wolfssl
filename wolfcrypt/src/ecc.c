@@ -15921,8 +15921,19 @@ int wc_ecc_mulmod_ex2(const mp_int* k, ecc_point *G, ecc_point *R, mp_int* a,
        return ECC_BAD_ARG_E;
    }
 
-   /* k can't be negative or have more bits than order */
-   if (mp_isneg(k) || ecc_k_too_long(k, mp_count_bits(order))) {
+   if (mp_isneg(k)) {
+      return ECC_OUT_OF_RANGE_E;
+   }
+#ifdef HAVE_ECC_CDH
+   if (mp_count_bits(modulus) > mp_count_bits(order)) {
+      if (ecc_k_too_long(k, mp_count_bits(modulus))) {
+         return ECC_OUT_OF_RANGE_E;
+      }
+   }
+   else
+#endif
+   /* k can't have more bits than order */
+   if (ecc_k_too_long(k, mp_count_bits(order))) {
       return ECC_OUT_OF_RANGE_E;
    }
 

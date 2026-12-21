@@ -1773,7 +1773,7 @@ static int ecc_shared_secret_112r2_case(const char* d, int cofactor,
 #endif
 
 /* ECDH on secp112r2 (cofactor 4) with a peer point outside the order-n
- * subgroup. Expected values are x(d * Q). */
+ * subgroup. Expected values are x(d * Q), or x(4 * d * Q) for cofactor ECDH. */
 int test_wc_ecc_shared_secret_cofactor_curve(void)
 {
     EXPECT_DECLS;
@@ -1781,6 +1781,11 @@ int test_wc_ecc_shared_secret_cofactor_curve(void)
     /* d = n - 1: [n - 1]Q is not -Q when [n]Q is not infinity. */
     ExpectIntEQ(ecc_shared_secret_112r2_case("36df0aafd8b8d7597ca10520d04a",
         0, "273a3dcc425ce6c8303013a2e675"), TEST_SUCCESS);
+#ifdef HAVE_ECC_CDH
+    /* Cofactor ECDH, d = n - 2: 4 * d is longer than the order. */
+    ExpectIntEQ(ecc_shared_secret_112r2_case("36df0aafd8b8d7597ca10520d049",
+        1, "22048dc70e1235dd00a5773ebce6"), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ecc_shared_secret_cofactor_curve */
