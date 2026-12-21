@@ -75,6 +75,15 @@ affects the API variant's own coverage row.
 | file | target source | reaches |
 |---|---|---|
 | `test_aes_whitebox.c` | `wolfcrypt/src/aes.c` | `GHASH` / `GHASH_UPDATE` internal `ptr != NULL` guards (Class 1, 13 conds) and `_AesNew_common` cross-argument `BAD_FUNC_ARG` checks (Class 2, 6 conds) |
+| `test_x509_whitebox.c` | `src/x509.c`, `src/ssl_api_cert.c` | PEM output slots, directory names, certificate extensions and peer chain state |
+
+For the `ssl_api` campaign, add the following arguments to
+`mcdc-measure.sh` alongside the API tests. The driver includes `src/ssl.c`
+so that both files use the same private helpers as the library.
+
+```sh
+-w tests/unit-mcdc/test_x509_whitebox.c src/x509.c src/ssl_api_cert.c
+```
 
 ### `test_aes_whitebox.c` - what it deliberately does **not** cover
 
