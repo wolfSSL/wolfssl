@@ -3507,13 +3507,18 @@ int test_wc_SlhdsaDecisionCoverage(void)
      * once the OR itself is false, so none of this reaches the (very slow)
      * WOTS+/FORS/hypertree signing -- no keygen/sign roundtrip needed. */
     {
-        WC_RNG dummyRng; /* never inited/dereferenced: only checked != NULL
-                           * before every earlier arg-check that matters
-                           * here short-circuits first. */
+        WC_RNG dummyRng; /* never wc_InitRng()ed: every earlier arg-check
+                           * that matters here short-circuits first.  Zeroed
+                           * because the FIPS v7+ service gates read scalar
+                           * members (drbgType, status) before the primitive's
+                           * argument checks can reject -- a raw object would
+                           * branch on indeterminate values. */
         byte dummyMsg[8] = {0};
         byte dummySig[8] = {0};
         byte dummyAddRnd[32] = {0};
         word32 tinySigSz;
+
+        XMEMSET(&dummyRng, 0, sizeof(dummyRng));
 
         ExpectIntEQ(wc_SlhDsaKey_MakeKey(&zkey, &dummyRng),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
