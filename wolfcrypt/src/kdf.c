@@ -661,9 +661,9 @@ static int Tls13HybridJoin(word16 group, int kemFirst, byte* ss,
 #ifdef HAVE_FIPS
     /* TLS code point, ML-KEM first, ECDH size; ML-KEM is 32 (FIPS 203). */
     static const word16 hybrid[][3] = {
-        { 4587, 0, 32 },  /* SecP256r1MLKEM768 */
-        { 4588, 1, 32 },  /* X25519MLKEM768 */
-        { 4589, 0, 48 }   /* SecP384r1MLKEM1024 */
+        { WC_SECP256R1MLKEM768,  0, 32 },
+        { WC_X25519MLKEM768,     1, 32 },
+        { WC_SECP384R1MLKEM1024, 0, 48 }
     };
     word32 i;
 #endif
@@ -708,7 +708,7 @@ int wc_Tls13_HybridSharedSecret(word16 group, int kemFirst, byte* ss,
 {
 #ifdef WC_X25519_HYBRID_ONLY
     /* X25519MLKEM768 is joined only where the module computes the X25519. */
-    if (group == 4588)
+    if (group == WC_X25519MLKEM768)
         return BAD_FUNC_ARG;
 #endif
     return Tls13HybridJoin(group, kemFirst, ss, ssMax, ssSz, kemSs, kemSsSz);
@@ -729,7 +729,7 @@ int wc_Tls13_HybridSharedSecretX25519(word16 group, int kemFirst,
         return BAD_FUNC_ARG;
 #ifdef HAVE_FIPS
     /* X25519MLKEM768 is the only hybrid with X25519 (RFC 10024 sec 4.3). */
-    if (group != 4588)
+    if (group != WC_X25519MLKEM768)
         return BAD_FUNC_ARG;
 #endif
 

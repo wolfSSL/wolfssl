@@ -118,6 +118,18 @@ WOLFSSL_API int wc_Tls13_HKDF_Expand_Label_Alloc(byte* okm, word32 okmLen,
 
 #endif /* HAVE_HKDF */
 
+/* TLS NamedGroup code points of the ML-KEM hybrid groups (RFC 10024 sec 4.3),
+ * the group argument of wc_Tls13_HybridSharedSecret*(). Same values as the
+ * WOLFSSL_* names in ssl.h.  Unconditional: wolfcrypt/test/test.c is compiled
+ * with WOLFSSL_NO_OPTIONS_H in kernel builds, where the config-derived macro
+ * landscape can differ from the library objects', so these constants must not
+ * sit behind config-derived gates. */
+enum {
+    WC_SECP256R1MLKEM768  = 4587,
+    WC_X25519MLKEM768     = 4588,
+    WC_SECP384R1MLKEM1024 = 4589
+};
+
 #ifdef WOLFSSL_HAVE_MLKEM
 /* WOLFSSL_HAVE_TLS13_HYBRID_SECRET marks this API's availability; it
  * lives in settings.h so fips.h sees it in every inclusion order. */
