@@ -1084,7 +1084,9 @@ static void test_harness(void* vargs)
                                   cliArgsSz, cliArgs, 1, 0, 0, 0, 0);
                 execute_test_case(svrArgsSz, svrArgs,
                                   cliArgsSz, cliArgs, 1, 1, 0, 0, 0);
-#ifdef HAVE_EXTENDED_MASTER
+#if defined(HAVE_EXTENDED_MASTER) && !defined(WC_FIPS_TLS12_EMS_ONLY)
+                /* The EMS-disabled repeats cannot handshake under an
+                 * EMS-only module (IG D.Q). */
                 execute_test_case(svrArgsSz, svrArgs,
                                   cliArgsSz, cliArgs, 0, 0, 1, 0, 0);
                 execute_test_case(svrArgsSz, svrArgs,
