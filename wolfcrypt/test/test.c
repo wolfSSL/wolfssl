@@ -35719,10 +35719,17 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_bank_test(void)
 #endif
 
     ret = wc_rng_bank_reseed(bank, NULL, 0, 10, WC_RNG_BANK_FLAG_NONE);
+    #ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    #else
+    /* Deferral is unavailable: the walk completes, nothing is marked due,
+     * and the bank says so. */
+    if (ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    #endif
 
-    #if !defined(HAVE_SELFTEST) && \
+    #if !defined(HAVE_SELFTEST) && defined(WC_RNG_HAVE_SCHEDULE_RESEED) && \
         (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     for (i = 0; i < bank->n_rngs; ++i) {
         wc_drbg_reseed_ctr_t bankReseedCtr = RESEED_CTR(&bank->rngs[i].rng);
@@ -35936,8 +35943,14 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_bank_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     ret = wc_rng_bank_reseed(NULL, NULL, 0, 10, WC_RNG_BANK_FLAG_NONE);
+#ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#else
+    /* Deferral is unavailable: the default-bank walk reports it. */
+    if (ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#endif
 
     ret = wc_rng_bank_seed(NULL, NULL, 0, NULL, 0, 10, BANK_USER_SEED_FLAGS);
     if (! BANK_USER_SEED_OK(ret))
@@ -37048,8 +37061,15 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
 
     /* invalidate while unheld: flag set, reseed scheduled. */
     api_ret = wc_rng_bank_inst_invalidate_entropy(held);
+#ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#else
+    /* The latch is set, but with no reseed-scheduling service the lock-free
+     * consumer enforcement is unavailable, and the call says so. */
+    if (api_ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#endif
     api_ret = wc_rng_bank_inst_lock_read(held, &lock_state);
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
@@ -37066,7 +37086,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
     if (RESEED_CTR(WC_RNG_BANK_INST_TO_RNG(held)) >=
         (wc_drbg_reseed_ctr_t)WC_RESEED_INTERVAL)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-  #elif !defined(HAVE_FIPS) || FIPS_VERSION3_EQ(5,2,4) || FIPS_VERSION3_GE(7,0,0)
+  #elif defined(WC_RNG_HAVE_SCHEDULE_RESEED) && \
+        (!defined(HAVE_FIPS) || FIPS_VERSION3_EQ(5,2,4) || \
+         FIPS_VERSION3_GE(7,0,0))
     {
         wc_drbg_reseed_ctr_t reseed_ctr = 0;
         reseed_ctr = RESEED_CTR(WC_RNG_BANK_INST_TO_RNG(held));
@@ -37232,8 +37254,16 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
 
     /* bank-wide invalidation, and recovery via credited bank reseed. */
     api_ret = wc_rng_bank_invalidate_entropy(bank, 0);
+#ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#else
+    /* Per-instance partial enforcement (no reseed-scheduling service)
+     * surfaces through the sweep's first-error-wins return; the latches
+     * are still set, as checked below. */
+    if (api_ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#endif
     api_ret = wc_rng_bank_inst_lock_read(held, &lock_state);
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);

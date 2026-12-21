@@ -53,7 +53,9 @@
         struct wc_rng_bank_inst *inst, int recovering, int ret);
 #endif
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && FIPS_VERSION3_GE(7,0,0)
+    /* The few v7.0 compat functions are declared with TEST_VIS in rng_bank.h. */
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
     #ifndef WC_RNG_INIT_FLAG_NONE
         #define WC_RNG_INIT_FLAG_NONE 0
     #endif
@@ -2649,6 +2651,7 @@ WOLFSSL_API int wc_rng_bank_seed_range(struct wc_rng_bank *bank,
         }
         else {
             if (flags & WC_RNG_BANK_FLAG_STIR) {
+        #ifdef WC_RNG_HAVE_STIR
                 ret = wc_RNG_DRBG_Stir_AddIn(
                                WC_RNG_BANK_INST_TO_RNG(drbg), seed, seedSz,
                                nonce, nonceSz);
@@ -2660,6 +2663,9 @@ WOLFSSL_API int wc_rng_bank_seed_range(struct wc_rng_bank *bank,
                         "returned %d\n", n, ret);
                 }
 #endif
+        #else /* !WC_RNG_HAVE_STIR */
+                ret = NOT_COMPILED_IN;
+        #endif /* !WC_RNG_HAVE_STIR */
             }
             else {
                 ret = wc_RNG_DRBG_Reseed_AddIn(
@@ -2934,12 +2940,14 @@ WOLFSSL_API int wc_rng_bank_reseed_range(struct wc_rng_bank *bank,
                     break;
                 WC_RELAX_LONG_LOOP();
             }
+#ifdef WC_RNG_HAVE_SCHEDULE_RESEED
             if (ret != 0) {
                 /* Preserve the pre-existing contract: a failed forced reseed
                  * leaves the instance due for reseed, so the next generate
                  * operation retries it in-boundary. */
                 (void)wc_RNG_DRBG_ScheduleReseed(WC_RNG_BANK_INST_TO_RNG(drbg));
             }
+#endif
 #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             /* transient codes are one pass away from resolving on their own
              * -- the instance is marked due below -- so they're not errors. */
@@ -2973,10 +2981,19 @@ WOLFSSL_API int wc_rng_bank_reseed_range(struct wc_rng_bank *bank,
             WC_RELAX_LONG_LOOP();
         }
         else {
+        #ifdef WC_RNG_HAVE_SCHEDULE_RESEED
             /* Cannot gather entropy without waiting -- mark the instance due
              * for reseed and let the next entropy-capable generate operation
              * perform it in-boundary. */
             (void)wc_RNG_DRBG_ScheduleReseed(WC_RNG_BANK_INST_TO_RNG(drbg));
+        #else
+            /* Cannot gather entropy without waiting, and this FIPS
+             * generation has no service to mark the instance due: the
+             * deferral is unavailable, and the caller hears that rather
+             * than a silent success. */
+            if (first_ret == 0)
+                first_ret = NOT_COMPILED_IN;
+        #endif /* WC_RNG_HAVE_SCHEDULE_RESEED */
             (void)wc_rng_bank_checkin(bank, &drbg);
         }
     }
@@ -3534,8 +3551,17 @@ WOLFSSL_TEST_VIS int wc_rng_bank_inst_invalidate_entropy(
     /* If no lock is held, the saturated reseedCtr is the only way to force
      * invalidation semantics on a lock-free consumer; if a lock is held,
      * the holder learns at unlock time. */
-    if (! (cur_lock & WC_RNG_LOCK_HELD))
+    if (! (cur_lock & WC_RNG_LOCK_HELD)) {
+    #ifdef WC_RNG_HAVE_SCHEDULE_RESEED
         (void)wc_RNG_DRBG_ScheduleReseed(WC_RNG_BANK_INST_TO_RNG(inst));
+    #else
+        /* The _INVALIDATED latch is set and every bank-protocol consumer
+         * refuses or recovers, but this FIPS generation has no service to
+         * force the semantics on a lock-free consumer of the bare WC_RNG:
+         * report the partial enforcement rather than imply completeness. */
+        return NOT_COMPILED_IN;
+    #endif /* WC_RNG_HAVE_SCHEDULE_RESEED */
+    }
 
     return 0;
 }
@@ -3655,7 +3681,39 @@ WOLFSSL_TEST_VIS int wc_rng_bank_inst_reseed_rbgc(
 
 #endif
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+   /* No support in FIPS v7.0 for stirs (always !defined(WC_RNG_HAVE_STIR)),
+    * reseed scheduling (always !defined(WC_RNG_HAVE_SCHEDULE_RESEED)), or RBGC
+    * (always !defined(WC_RNG_HAVE_RBGC)).
+    *
+    * A pair of trivial read-only accessors gated out in FIPS v7.0 are added
+    * back here for compat.
+    */
+
+    WOLFSSL_TEST_VIS int wc_RNG_GetStatus(const WC_RNG* rng)
+    {
+        if (rng == NULL)
+            return BAD_FUNC_ARG;
+        return (int)rng->status;
+    }
+
+    #if defined(WOLFSSL_DRBG_SHA512) && !defined(NO_SHA256)
+        #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
+            ((rng_ptr)->drbg == NULL && (rng_ptr)->drbg512 == NULL)
+    #elif defined(WOLFSSL_DRBG_SHA512)
+        #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
+            ((rng_ptr)->drbg512 == NULL)
+    #else
+        #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
+            ((rng_ptr)->drbg == NULL)
+    #endif
+
+    WOLFSSL_TEST_VIS int wc_RNG_DRBG_Present(const WC_RNG* rng)
+    {
+        return (rng != NULL) && (! WC_RNG_BANK_DRBG_NULL(rng));
+    }
+
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
 
 /* ---- Legacy FIPS boundary compatibility --------------------------------
  *

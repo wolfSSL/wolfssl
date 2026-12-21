@@ -532,7 +532,25 @@ WOLFSSL_API int wc_rng_new_bankref(struct wc_rng_bank *bank, WC_RNG **rng);
     #endif /* HAVE_HASHDRBG */
 #endif /* !WC_RNG_HAVE_LOCK */
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+   /* No support in FIPS v7.0 for stirs (always !defined(WC_RNG_HAVE_STIR)),
+    * reseed scheduling (always !defined(WC_RNG_HAVE_SCHEDULE_RESEED)), or RBGC
+    * (always !defined(WC_RNG_HAVE_RBGC)).
+    *
+    * A pair of trivial read-only accessors gated out in FIPS v7.0 are added
+    * back here for compat.
+    */
+    WOLFSSL_TEST_VIS int wc_RNG_DRBG_Present(const WC_RNG* rng);
+    WOLFSSL_TEST_VIS int wc_RNG_GetStatus(const WC_RNG* rng);
+    /* In v7.0, wc_RNG_DRBG_Reseed() has the semantics of
+     * wc_RNG_DRBG_Reseed_Now() -- the "seed" and "seedSz" are used as nonces,
+     * and a primary reseed is performed.  The _AddIn mapping performs the
+     * same reseed with fresh module entropy, but the additional input is
+     * not supported by the v7.0 service and is knowingly omitted. */
+    #define wc_RNG_DRBG_Reseed_Now wc_RNG_DRBG_Reseed
+    #define wc_RNG_DRBG_Reseed_AddIn(rng, seed, seedSz, addIn, addInSz) \
+        wc_RNG_DRBG_Reseed(rng, seed, seedSz)
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
     #ifndef WC_DRBG_RESEED_CTR_TYPE_DEFINED
         #define WC_DRBG_RESEED_CTR_TYPE_DEFINED
         #if defined(WORD64_AVAILABLE) && FIPS_VERSION3_GE(5,2,4) && \
@@ -545,6 +563,7 @@ WOLFSSL_API int wc_rng_new_bankref(struct wc_rng_bank *bank, WC_RNG **rng);
                          sizeof(((struct DRBG_internal *)NULL)->reseedCtr));
     #endif
 
+    #ifdef WC_RNG_HAVE_RBGC
     /* no perso/persoSz in backported wc_InitRngNonceRBGC() */
     #undef wc_InitRngNonceRBGC
     #define wc_InitRngNonceRBGC(leaf,root,nonce,nonceSz,perso,persoSz,flags) \
@@ -552,6 +571,8 @@ WOLFSSL_API int wc_rng_new_bankref(struct wc_rng_bank *bank, WC_RNG **rng);
             wc_InitRngNonceRBGC_fips(leaf, root, nonce, nonceSz, flags))
     #define wc_InitRngRBGC(leaf, root, flags) \
         wc_InitRngNonceRBGC(leaf, root, NULL, 0, NULL, 0, flags)
+    #endif /* WC_RNG_HAVE_RBGC */
+
     #define wc_RNG_DRBG_Reseed_Now_Primary(rng, nonce, nonceSz) \
         wc_RNG_DRBG_Reseed_Now(rng, nonce, nonceSz)
     WOLFSSL_TEST_VIS int wc_RNG_GetStatus(const WC_RNG* rng);
@@ -574,6 +595,7 @@ WOLFSSL_API int wc_rng_new_bankref(struct wc_rng_bank *bank, WC_RNG **rng);
                                                 word32 flags);
     WOLFSSL_TEST_VIS int wc_InitRngRBGC_New(WC_RNG** leaf, WC_RNG* root, word32 flags);
     WOLFSSL_TEST_VIS int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
+    #define WC_RNG_HAVE_SCHEDULE_RESEED
     #if FIPS_VERSION3_NE(5,2,4)
     WOLFSSL_TEST_VIS int wc_RNG_DRBG_Reseed_Now(WC_RNG* rng, const byte* nonce,
                                                 word32 nonceSz);
