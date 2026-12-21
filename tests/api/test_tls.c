@@ -1092,18 +1092,51 @@ static int test_peer_tmp_key_group(int group, int tls13, int expectedType)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         method_c, method_s), 0);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(wolfSSL_get_peer_tmp_key(NULL, &pkey),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_get_peer_tmp_key(ssl_c, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_get_peer_tmp_key(ssl_c, &pkey),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectNull(pkey);
+#ifdef WOLFSSL_CERT_SETUP_CB
+    /* The server has no client suites until ClientHello is processed. */
+    ExpectIntEQ(wolfSSL_get_client_suites_sigalgs(NULL, NULL, NULL, NULL,
+        NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_get_client_suites_sigalgs(ssl_s, NULL, NULL, NULL,
+        NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
+#endif
     ExpectIntEQ(wolfSSL_KeepHandshakeResources(ssl_c), 0);
     ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
-    ExpectIntEQ(wolfSSL_get_peer_tmp_key(ssl_c, &pkey), WOLFSSL_SUCCESS);
-    ExpectNotNull(pkey);
-    /* The key must be of the negotiated group's type, not just any key.
-     * EVP_PKEY_id() reports the stored type; EVP_PKEY_base_id() maps only the
-     * classic types and returns NID_undef for X25519/X448. */
-    ExpectIntEQ(wolfSSL_EVP_PKEY_id(pkey), expectedType);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* TLS 1.2 records the curve OID, TLS 1.3 records a named group. */
+#ifdef TEST_PEER_TMP_KEY_ECC
+    if (group == WOLFSSL_ECC_SECP256R1)
+        ExpectIntEQ(wolfSSL_get_negotiated_group(ssl_c),
+            WC_NID_X9_62_prime256v1);
+#endif
+#ifdef TEST_PEER_TMP_KEY_X25519
+    if (group == WOLFSSL_ECC_X25519)
+        ExpectIntEQ(wolfSSL_get_negotiated_group(ssl_c), WC_NID_X25519);
+#endif
+#ifdef TEST_PEER_TMP_KEY_X448
+    if (group == WOLFSSL_ECC_X448)
+        ExpectIntEQ(wolfSSL_get_negotiated_group(ssl_c), WC_NID_X448);
+#endif
+#endif
+    /* TLS 1.2 releases X25519 and X448 keys after the exchange, even
+     * when the handshake resources are kept. Check only the group there. */
+    if (expectedType != 0) {
+        ExpectIntEQ(wolfSSL_get_peer_tmp_key(ssl_c, &pkey), WOLFSSL_SUCCESS);
+        ExpectNotNull(pkey);
+        /* EVP_PKEY_base_id maps only the classic types. */
+        ExpectIntEQ(wolfSSL_EVP_PKEY_id(pkey), expectedType);
+    }
     wolfSSL_EVP_PKEY_free(pkey);
-    pkey = NULL;
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -1220,10 +1253,20 @@ int test_tls_get_peer_tmp_key(void)
 #endif
 #endif
 #ifdef TEST_PEER_TMP_KEY_X25519
+#if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(test_peer_tmp_key_group(WOLFSSL_ECC_X25519, 0, 0),
+        TEST_SUCCESS);
+#endif
     ExpectIntEQ(test_peer_tmp_key_group(WOLFSSL_ECC_X25519, 1,
         WC_EVP_PKEY_X25519), TEST_SUCCESS);
 #endif
 #ifdef TEST_PEER_TMP_KEY_X448
+#if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(test_peer_tmp_key_group(WOLFSSL_ECC_X448, 0, 0),
+        TEST_SUCCESS);
+#endif
     ExpectIntEQ(test_peer_tmp_key_group(WOLFSSL_ECC_X448, 1,
         WC_EVP_PKEY_X448), TEST_SUCCESS);
 #endif

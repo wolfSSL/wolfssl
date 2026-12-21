@@ -56,6 +56,59 @@ static long test_bio_block(WOLFSSL_BIO* bio, int cmd, const char* argp,
 }
 #endif
 
+int test_wolfSSL_BioReplace(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SSL_BIO_RETRY
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL_BIO* head = NULL;
+    WOLFSSL_BIO* tail = NULL;
+    WOLFSSL_BIO* rd = NULL;
+    WOLFSSL_BIO* shared = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectNotNull(head = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectNotNull(tail = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectNotNull(rd = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectNotNull(shared = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    if (EXPECT_SUCCESS()) {
+        /* Replacing a read-only BIO must preserve explicit I/O callbacks.
+         * A BIO used in both directions is released just once. */
+        wolfSSL_set_rbio(ssl, rd);
+        rd = NULL;
+        wolfSSL_SSLSetIORecv(ssl, wolfSSL_BioReceive);
+        wolfSSL_SSLSetIOSend(ssl, wolfSSL_BioSend);
+        wolfSSL_BIO_set_flags(shared,
+            WOLFSSL_BIO_FLAG_READ | WOLFSSL_BIO_FLAG_WRITE);
+        wolfSSL_set_bio(ssl, shared, shared);
+        shared = NULL;
+        ExpectTrue(ssl->CBIORecv == wolfSSL_BioReceive);
+        ExpectTrue(ssl->CBIOSend == wolfSSL_BioSend);
+        ExpectTrue(ssl->biord == ssl->biowr);
+
+        /* The chain owns its tail even while SSL uses it for writes. */
+        ExpectTrue(wolfSSL_BIO_push(head, tail) == head);
+        wolfSSL_set_bio(ssl, wolfSSL_BIO_new(wolfSSL_BIO_s_mem()), tail);
+        ExpectNotNull(ssl->biord);
+        wolfSSL_set_bio(ssl, NULL, NULL);
+        ExpectNull(ssl->biord);
+        ExpectNull(ssl->biowr);
+        ExpectTrue(wolfSSL_BIO_next(head) == tail);
+        ExpectIntEQ(wolfSSL_BIO_write(tail, "a", 1), 1);
+        tail = NULL;
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_BIO_free_all(head);
+    wolfSSL_BIO_free(tail);
+    wolfSSL_BIO_free(rd);
+    wolfSSL_BIO_free(shared);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_BioRetry(void)
 {
     EXPECT_DECLS;

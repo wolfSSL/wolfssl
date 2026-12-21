@@ -24250,6 +24250,20 @@ static int test_wolfSSL_cert_cb_dyn_ciphers_certCB(WOLFSSL* ssl, void* arg)
 
     (void)arg;
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Each vector requires both outputs. An unpaired size or pointer
+     * must be cleared even when the other vector is available. */
+    suiteSz = hashSigAlgoSz = 1;
+    if (wolfSSL_get_client_suites_sigalgs(ssl, NULL, &suiteSz, NULL,
+            &hashSigAlgoSz) != WOLFSSL_SUCCESS ||
+            suiteSz != 0 || hashSigAlgoSz != 0)
+        return 0;
+    suites = hashSigAlgo = (const byte*)"";
+    if (wolfSSL_get_client_suites_sigalgs(ssl, &suites, NULL, &hashSigAlgo,
+            NULL) != WOLFSSL_SUCCESS || suites != NULL || hashSigAlgo != NULL)
+        return 0;
+#endif
+
     if (wolfSSL_get_client_suites_sigalgs(ssl, &suites, &suiteSz, &hashSigAlgo,
             &hashSigAlgoSz) != WOLFSSL_SUCCESS)
         return 0;
@@ -50120,7 +50134,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_check_ip_param_basic),
     TEST_DECL(test_wolfSSL_check_ip_address_basic),
     TEST_DECL(test_wolfSSL_cert_cb),
-    TEST_DECL(test_wolfSSL_cert_cb_dyn_ciphers),
+    TEST_DECL_GROUP("tls", test_wolfSSL_cert_cb_dyn_ciphers),
     TEST_DECL(test_wolfSSL_ciphersuite_auth),
     TEST_DECL(test_wolfSSL_sigalg_info),
     /* Can't memory test as tcp_connect aborts. */
@@ -50789,16 +50803,16 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wc_DhSetNamedKey),
     TEST_DECL(test_DhAgree_rejects_p_minus_1),
     TEST_DECL(test_ed448_rejects_identity_key),
-    TEST_DECL(test_pkcs7_decode_encrypted_outputsz),
-    TEST_DECL(test_pkcs7_ori_oversized_oid),
-    TEST_DECL(test_pkcs7_ori_seqsz_underflow),
-    TEST_DECL(test_pkcs7_ori_orivalue_overflow),
-    TEST_DECL(test_pkcs7_ktri_skid_length_mismatch),
-    TEST_DECL(test_pkcs7_kari_degenerate_bitstring),
-    TEST_DECL(test_pkcs7_encrypted_content_size_overflow),
-    TEST_DECL(test_pkcs7_signed_bad_sig_tag),
-    TEST_DECL(test_pkcs7_enveloped_content_size_overflow),
-    TEST_DECL(test_pkcs7_padding),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_decode_encrypted_outputsz),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_ori_oversized_oid),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_ori_seqsz_underflow),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_ori_orivalue_overflow),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_ktri_skid_length_mismatch),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_kari_degenerate_bitstring),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_encrypted_content_size_overflow),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_signed_bad_sig_tag),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_enveloped_content_size_overflow),
+    TEST_DECL_GROUP("pkcs7", test_pkcs7_padding),
 
 #if defined(WOLFSSL_SNIFFER) && defined(WOLFSSL_SNIFFER_CHAIN_INPUT)
     TEST_DECL(test_sniffer_chain_input_overflow),
