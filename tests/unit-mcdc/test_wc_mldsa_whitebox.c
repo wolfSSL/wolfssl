@@ -1718,7 +1718,7 @@ static void wb_gen_lane_rows(void)
  * result; an unrecognised algorithm gives it the NULL side that no caller with
  * a validated hash id can produce.  Its second operand -- the OID fitting in
  * MLDSA_HASH_OID_LEN -- is a property of the fixed OID table, not of any
- * argument, so it has no false side to drive and stays a residual.
+ * argument. test_mldsa_hash_fault_whitebox.c checks an oversized entry.
  * ------------------------------------------------------------------------- */
 #if defined(WOLFSSL_HAVE_MLDSA)
 static void wb_arg_guards(void)

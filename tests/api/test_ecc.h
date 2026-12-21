@@ -24,6 +24,7 @@
 
 #include <tests/api/api_decl.h>
 
+int test_wc_ecc_get_curve_idx_from_name(void);
 int test_wc_ecc_get_curve_size_from_name(void);
 int test_wc_ecc_get_curve_id_from_name(void);
 int test_wc_ecc_get_curve_id_from_params(void);
@@ -111,6 +112,7 @@ int test_wc_ecc_make_key_id_dev(void);
 int test_wc_ecc_fp_cache_curve_binding(void);
 
 #define TEST_ECC_DECLS                                                  \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_get_curve_idx_from_name),        \
     TEST_DECL_GROUP("ecc", test_wc_ecc_get_curve_size_from_name),       \
     TEST_DECL_GROUP("ecc", test_wc_ecc_get_curve_id_from_name),         \
     TEST_DECL_GROUP("ecc", test_wc_ecc_get_curve_id_from_params),       \

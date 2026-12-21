@@ -257,6 +257,7 @@ static enum {
 } wb_fermat_stage;
 static const mp_int* wb_fermat_p;
 static const mp_int* wb_fermat_q;
+static int wb_fermat_error;
 
 static int wb_rsa_sub(const mp_int* a, const mp_int* b, mp_int* out)
 {
@@ -268,6 +269,8 @@ static int wb_rsa_sub(const mp_int* a, const mp_int* b, mp_int* out)
         else if (a == wb_fermat_p && b == wb_fermat_q) {
             /* Change only the second calculation for the same prime pair. */
             wb_fermat_stage = WB_FERMAT_FORCED;
+            if (wb_fermat_error)
+                return MCDC_FM_ERR;
             return mp_set(out, 1);
         }
     }
@@ -360,6 +363,21 @@ static int wb_makekey_defensive_checks(WC_RNG* rng)
     wb_fermat_stage = WB_FERMAT_OFF;
     if (wc_FreeRsaKey(&key) != 0 || ret != 0 || i == 0) {
         WB_NOTE("RSA key generation did not retry after a small distance");
+        return 0;
+    }
+
+    /* A failed subtraction must propagate its error without a retry. */
+    if (wc_InitRsaKey(&key, NULL) != 0)
+        return 0;
+    wb_fermat_error = 1;
+    wb_fermat_stage = WB_FERMAT_ARMED;
+    ret = wc_MakeRsaKey(&key, WB_RSA_BITS, WC_RSA_EXPONENT, rng);
+    i = (wb_fermat_stage == WB_FERMAT_FORCED);
+    wb_fermat_stage = WB_FERMAT_OFF;
+    wb_fermat_error = 0;
+    if (wc_FreeRsaKey(&key) != 0 || ret != WC_NO_ERR_TRACE(MCDC_FM_ERR) ||
+            i == 0) {
+        WB_NOTE("RSA key generation lost the distance calculation error");
         return 0;
     }
 #endif

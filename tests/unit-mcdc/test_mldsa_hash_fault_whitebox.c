@@ -71,18 +71,19 @@
  *     needs key == NULL, which the public wrapper rejects before calling. The
  *     static helper is in scope here and is called directly.
  *
- * DOCUMENTED RESIDUALS (mirrored in the exclusion record):
+ * Additional configurations and test doubles:
  *   - `for (; (ret == 0) && valid && (r < params->k); r++)` and
  *     `if ((ret == 0) && valid)`: `valid` is assigned 1 unconditionally and is
  *     only ever assigned 0 inside `#ifdef WOLFSSL_MLDSA_SIGN_CHECK_Y`,
  *     `#ifdef WOLFSSL_MLDSA_SIGN_CHECK_W0` and `#ifdef WC_MLDSA_FAULT_HARDEN`.
- *     None of the three is set by any variant of this module, so in every
- *     compiled build the operand is the constant 1.
+ *     Use the small-memory build with WOLFSSL_MLDSA_SIGN_CHECK_W0 to
+ *     exercise both values during the ordinary sign sweep.
  *   - `if ((oid != NULL) && (*oidLen <= MLDSA_HASH_OID_LEN - 2))` and
  *     `if ((oid != NULL) && (*oidLen <= MLDSA_HASH_OID_LEN))`: *oidLen comes
  *     from the hash-OID table the same branch selected, whose entries are all
  *     at most MLDSA_HASH_OID_LEN - 2 bytes long, so the bound holds for every
- *     value the first operand admits.
+ *     value the first operand admits. The hash OID fixture supplies a
+ *     longer entry to check the destination size guard.
  *
  * VARIANT COVERAGE (HARD RULE 2): every row is behind the feature guard of the
  * entry point it drives, with an #else skip stub, and main() always returns 0.
@@ -97,6 +98,83 @@
 #if defined(USE_INTEL_SPEEDUP) && defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING)
     #undef SAVE_VECTOR_REGISTERS2
     #define SAVE_VECTOR_REGISTERS2() (mcdc_fh_hit() ? MCDC_FH_ERR : 0)
+#endif
+
+#if defined(WOLFSSL_HAVE_MLDSA) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#include <wolfssl/wolfcrypt/wc_mldsa.h>
+
+#ifndef WOLFSSL_MLDSA_NO_ASN1
+#include <wolfssl/wolfcrypt/asn.h>
+#if !defined(NO_SHA256) && (!defined(WOLFSSL_MLDSA_NO_SIGN) || \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY))
+#define WB_MLDSA_OID
+static int wb_long_oid;
+static const byte* wb_hash_oid(word32 id, word32 type, word32* sz)
+{
+    static const byte extra[] = {
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x01
+    };
+    if (wb_long_oid && type == oidHashType) {
+        wb_long_oid = 0;
+        *sz = sizeof(extra);
+        return extra;
+    }
+    return OidFromId(id, type, sz);
+}
+#define OidFromId wb_hash_oid
+#endif
+
+#if !defined(WOLFSSL_NO_ML_DSA_44) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+#define WB_MLDSA_KEY_PARTS
+/* Return a view of the exported components, independently omitting either
+ * one. The real ASN.1 decoder rejects empty private keys before this point. */
+static int wb_key_parts = -1;
+static int wb_assign_key(const byte* in, word32* idx, word32 len,
+    const byte** seed, word32* seedSz, const byte** priv, word32* privSz,
+    const byte** pub, word32* pubSz, int* type)
+{
+    if (wb_key_parts >= 0 && len == WC_MLDSA_44_PRV_KEY_SIZE) {
+        *type = ML_DSA_44k;
+        *priv = in;
+        *privSz = (wb_key_parts & 1) ? WC_MLDSA_44_KEY_SIZE : 0;
+        *pub = (wb_key_parts & 2) ? in + WC_MLDSA_44_KEY_SIZE : NULL;
+        *pubSz = (wb_key_parts & 2) ? WC_MLDSA_44_PUB_KEY_SIZE : 0;
+        *idx = len;
+        wb_key_parts = -1;
+        return 0;
+    }
+    return DecodeAsymKey_Assign(in, idx, len, seed, seedSz, priv, privSz,
+                                pub, pubSz, type);
+}
+#define DecodeAsymKey_Assign wb_assign_key
+#endif
+#endif /* !WOLFSSL_MLDSA_NO_ASN1 */
+
+#if defined(WOLFSSL_SHAKE256) && !defined(USE_INTEL_SPEEDUP) && \
+    !defined(WOLFSSL_ARMASM) && !defined(WOLF_CRYPTO_CB_ONLY_MLDSA) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && \
+    (!defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY))
+#define WB_MLDSA_REFILL
+/* An exhausted block followed by a device read error. The fixture calls
+ * the helper directly and never uses the result to sign or verify. */
+static int wb_refill;
+static int wb_read_block(wc_Shake* shake, byte* out, word32 blocks)
+{
+    if (wb_refill == 1 && blocks == 1) {
+        XMEMSET(out, 0xff, WC_SHA3_256_COUNT * 8);
+        wb_refill = 2;
+        return 0;
+    }
+    if (wb_refill == 2) {
+        wb_refill = 0;
+        return WC_HW_E;
+    }
+    return wc_Shake256_SqueezeBlocks(shake, out, blocks);
+}
+#undef wc_Shake256_SqueezeBlocks
+#define wc_Shake256_SqueezeBlocks wb_read_block
+#endif
 #endif
 
 /* wc_mldsa.c is #included AFTER the interposers are installed. */
@@ -618,17 +696,9 @@ static void wb_verify_ctx_hash_null(void)
  * key): structurally valid OneAsymmetricKey encodings with an empty privateKey
  * OCTET STRING.
  *
- * RESULT: both are REJECTED before either else-if is reached, and that is not a
- * defect in the vectors -- it is the answer. In the WOLFSSL_ASN_TEMPLATE build
- * (the default, and the only one any mldsa variant compiles) DecodeAsymKey_
- * Assign returns 0 with privKeyLen == 0 ONLY through its seed-only arm
- * (asn.c:33977-33983), which also sets seedLen != 0 -- and a non-zero seedLen
- * is taken by the earlier `if (seedLen != 0)` branch, so it never reaches these
- * two. An empty privateKey with no seed falls to asn.c:33992 and returns
- * ASN_PARSE_E. privKeyLen != 0 therefore holds on every arrival at both
- * else-ifs, and all three operands are recorded in
- * the exclusion record rather than left open. The rows below stay: they
- * are what establishes the rejection, and they cost two decodes.
+ * The decoder rejects these two inputs. The separate key-parts fixture
+ * supplies the corresponding decoded views directly to exercise the
+ * importer's own checks.
  *
  * The AlgorithmIdentifier carries id-ml-dsa-44 (2.16.840.1.101.3.4.3.17)
  * spelled out locally: wc_mldsa.c's own ml_dsa_oid_44[] table is compiled only
@@ -812,6 +882,88 @@ static void wb_pub_decode_length_rows(void)
 
 #endif
 
+#ifdef WB_MLDSA_KEY_PARTS
+static void wb_test_key_parts(wc_MlDsaKey* key)
+{
+    byte raw[WC_MLDSA_44_PRV_KEY_SIZE];
+    word32 privSz = WC_MLDSA_44_KEY_SIZE;
+    word32 pubSz = WC_MLDSA_44_PUB_KEY_SIZE;
+    int parts;
+
+    if (wc_MlDsaKey_ExportPrivRaw(key, raw, &privSz) != 0 ||
+            privSz != WC_MLDSA_44_KEY_SIZE ||
+            wc_MlDsaKey_ExportPubRaw(key, raw + privSz, &pubSz) != 0 ||
+            pubSz != WC_MLDSA_44_PUB_KEY_SIZE) {
+        wb_fail = 1;
+        ForceZero(raw, sizeof(raw));
+        return;
+    }
+    for (parts = 0; parts < 4; parts++) {
+        wc_MlDsaKey imported;
+        word32 idx = 0;
+        int ret;
+
+        if (wc_MlDsaKey_Init(&imported, NULL, INVALID_DEVID) != 0) {
+            wb_fail = 1;
+            break;
+        }
+        wb_key_parts = parts;
+        ret = wc_MlDsaKey_PrivateKeyDecode(&imported, raw, sizeof(raw), &idx);
+        if (wb_key_parts != -1 || idx != sizeof(raw) ||
+                ret != ((parts & 1) ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E))) {
+            printf("  [wb] ML-DSA component set %d returned %d\n", parts, ret);
+            wb_fail = 1;
+        }
+        wb_key_parts = -1;
+        wc_MlDsaKey_Free(&imported);
+    }
+    ForceZero(raw, sizeof(raw));
+}
+#endif
+
+static void wb_helper_errors(void)
+{
+#ifdef WB_MLDSA_OID
+    {
+        byte oid[MLDSA_HASH_OID_LEN] = {0};
+        word32 len = 0;
+
+        if (mldsa_get_hash_oid(WC_HASH_TYPE_SHA256, oid, &len) != 0 ||
+                len != sizeof(oid))
+            wb_fail = 1;
+        wb_long_oid = 1;
+        if (mldsa_get_hash_oid(WC_HASH_TYPE_SHA256, oid, &len) !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG) || wb_long_oid != 0)
+            wb_fail = 1;
+        wb_long_oid = 0;
+    }
+#endif
+#ifdef WB_MLDSA_REFILL
+    {
+        wc_Shake shake;
+        sword32 c[MLDSA_N];
+        byte block[MLDSA_GEN_C_BLOCK_BYTES];
+        int ret;
+
+        if (wc_InitShake256(&shake, NULL, INVALID_DEVID) != 0) {
+            wb_fail = 1;
+            return;
+        }
+        ret = mldsa_sample_in_ball_api(WB_LEVEL, &shake, s_keySeed,
+            sizeof(s_keySeed), PARAMS_ML_DSA_44_TAU, c, block);
+        if (ret != 0)
+            wb_fail = 1;
+        wb_refill = 1;
+        ret = mldsa_sample_in_ball_api(WB_LEVEL, &shake, s_keySeed,
+            sizeof(s_keySeed), PARAMS_ML_DSA_44_TAU, c, block);
+        if (ret != WC_NO_ERR_TRACE(WC_HW_E) || wb_refill != 0)
+            wb_fail = 1;
+        wb_refill = 0;
+        wc_Shake256_Free(&shake);
+    }
+#endif
+}
+
 int main(void)
 {
     wc_MlDsaKey key;
@@ -827,6 +979,7 @@ int main(void)
     XMEMSET(&key, 0, sizeof(key));
 
     mcdc_fh_disarm();
+    wb_helper_errors();
     if (wb_build_key(&key) != 0) {
         WB_NOTE("key setup unavailable in this variant; sweeps skipped");
     }
@@ -837,6 +990,9 @@ int main(void)
                 (word32)sizeof(s_msg), s_sigSeed) != 0) {
             sigLen = 0;
         }
+#endif
+#ifdef WB_MLDSA_KEY_PARTS
+        wb_test_key_parts(&key);
 #endif
         wb_sweep_sign(&key);
         wb_sweep_verify(&key, sigLen);

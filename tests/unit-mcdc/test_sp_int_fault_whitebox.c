@@ -94,6 +94,7 @@
 #include <stdio.h>
 
 static int wb_fail = 0;
+static int wb_bad = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
 
 #if defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_MATH_ALL)
@@ -456,6 +457,29 @@ static void wb_baseline(void)
     for (op = 0; op < WB_OP_COUNT; op++) {
         wb_op(op, 0);
     }
+#if defined(WOLFSSL_SP_MATH_ALL) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* Pair the reduction allocation failure in the sweep with a successful
+     * reduction to zero. A divisor of the even modulus has no inverse. */
+    {
+        mp_int a, m, r;
+        if (mp_init_multi(&a, &m, &r, NULL, NULL, NULL) != MP_OKAY) {
+            wb_bad = 1;
+            return;
+        }
+        if (mp_set(&m, 10) != MP_OKAY || mp_set(&a, 5) != MP_OKAY ||
+                mp_invmod(&a, &m, &r) != WC_NO_ERR_TRACE(MP_VAL) ||
+                mp_set(&a, 3) != MP_OKAY ||
+                mp_invmod(&a, &m, &r) != MP_OKAY ||
+                mp_cmp_d(&r, 7) != MP_EQ) {
+            WB_NOTE("unexpected even-modulus inverse result");
+            wb_bad = 1;
+        }
+        mp_clear(&r);
+        mp_clear(&m);
+        mp_clear(&a);
+    }
+#endif
 }
 
 #endif /* WOLFSSL_SP_MATH || WOLFSSL_SP_MATH_ALL */
@@ -499,8 +523,7 @@ int main(void)
 #endif
 #endif
 
-    printf("done (%s)\n", wb_fail ? "with skips" : "ok");
-    /* Always 0: a nonzero exit discards this variant's whole coverage. */
-    (void)wb_fail;
-    return 0;
+    printf("done (%s)\n", wb_bad ? "with failures" :
+           (wb_fail ? "with skips" : "ok"));
+    return wb_bad;
 }

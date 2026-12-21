@@ -38,6 +38,22 @@
     #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
 #endif
 
+int test_wc_ecc_get_curve_idx_from_name(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(wc_ecc_get_curve_idx_from_name(NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* A miss also visits the unnamed custom-curve cache entry, if present. */
+    ExpectIntEQ(wc_ecc_get_curve_idx_from_name("BADCURVE"), ECC_CURVE_INVALID);
+    #if !defined(NO_ECC256) && !defined(NO_ECC_SECP)
+        ExpectIntEQ(wc_ecc_get_curve_idx_from_name("secp256r1"),
+            wc_ecc_get_curve_idx(ECC_SECP256R1));
+    #endif
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wc_ecc_get_curve_size_from_name(void)
 {
     EXPECT_DECLS;
@@ -6843,12 +6859,16 @@ int test_wc_ecc_get_curve_id_from_oid(void)
 #if defined(HAVE_ECC) && !defined(NO_ECC256) && !defined(HAVE_SELFTEST) && \
     !defined(HAVE_FIPS)
     const byte oid[] = {0x2A,0x86,0x48,0xCE,0x3D,0x03,0x01,0x07};
+    /* A well-formed unknown OID must search the entire curve table. */
+    const byte unknown[] = {0x2A,0x86,0x48,0xCE,0x3D,0x03,0x01,0x7F};
     word32 len = sizeof(oid);
 
     /* Bad Cases */
     ExpectIntEQ(wc_ecc_get_curve_id_from_oid(NULL, len),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_ecc_get_curve_id_from_oid(oid, 0), ECC_CURVE_INVALID);
+    ExpectIntEQ(wc_ecc_get_curve_id_from_oid(unknown, sizeof(unknown)),
+        ECC_CURVE_INVALID);
     /* Good Case */
     ExpectIntEQ(wc_ecc_get_curve_id_from_oid(oid, len), ECC_SECP256R1);
 

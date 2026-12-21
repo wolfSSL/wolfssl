@@ -82,11 +82,7 @@
  * MP_VAL. This header must come BEFORE ecc.c so the wrappers are compiled
  * while the mp_* names still mean the real entry points.
  *
- * mp_init / mp_init_multi are deliberately NOT interposed (MCDC_FM_WITH_INIT
- * stays undefined): mp_sqrtmod_prime's own cleanup mp_clear()s its ten
- * temporaries after an init failure, which on the non-small-stack variants
- * are uninitialised stack mp_ints. Faulting only the COMPUTATION calls drives
- * the same residual operands and never leaves an mp_int unconstructed. */
+ * Keep initialization separate so the existing sweep indices stay stable. */
 #include "mcdc_fault_mp.h"
 
 /* Two extra interposers, local to this TU (they are not in the shared header
@@ -102,6 +98,24 @@
 #endif
 
 #ifdef MCDC_ECC_SQRTMOD_INTERPOSE
+#if defined(WOLFSSL_SP_MATH_ALL) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+/* The fixed-storage backend owns no heap digits if the second batch fails
+ * and the MP_INIT_E cleanup path skips mp_clear. */
+#define WB_ECC_INIT_FAULT
+static int wb_init_at;
+
+static int wb_init_multi(mp_int* a, mp_int* b, mp_int* c, mp_int* d,
+    mp_int* e, mp_int* f)
+{
+    if (wb_init_at > 0 && --wb_init_at == 0)
+        return MP_MEM;
+    return mp_init_multi(a, b, c, d, e, f);
+}
+#undef mp_init_multi
+#define mp_init_multi wb_init_multi
+#endif
+
 MCDC_FM_MAYBE_UNUSED static int mcdc_ecc_mod_d(const mp_int* a, mp_digit b,
     mp_digit* c)
 {
@@ -113,7 +127,33 @@ MCDC_FM_MAYBE_UNUSED static int mcdc_ecc_mod_d(const mp_int* a, mp_digit b,
 #define mp_mod_d(a, b, c)   mcdc_ecc_mod_d((a), (b), (c))
 #endif /* MCDC_ECC_SQRTMOD_INTERPOSE */
 
+#if defined(HAVE_ECC) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    defined(ECC_CACHE_CURVE) && !defined(WOLFSSL_ECC_CURVE_STATIC) && \
+    defined(HAVE_OID_ENCODING) && !defined(HAVE_OID_DECODING) && \
+    !defined(NO_ASN) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+#include <wolfssl/wolfcrypt/asn.h>
+#define WB_ECC_EMPTY_OID
+static int wb_empty_oid;
+
+/* The usual encoder rejects the custom-curve cache placeholder before
+ * the lookup can check its OID pointer. Model an empty encoding instead. */
+static int wb_encode_oid(const word16* in, word32 len, byte* out, word32* sz)
+{
+    if (wb_empty_oid && in == NULL && len == 0) {
+        wb_empty_oid = 0;
+        *sz = 0;
+        return 0;
+    }
+    return EncodeObjectId(in, len, out, sz);
+}
+#define EncodeObjectId wb_encode_oid
+#endif
+
 #include <wolfcrypt/src/ecc.c>
+#ifdef WB_ECC_EMPTY_OID
+#undef EncodeObjectId
+#endif
 
 #include "mcdc_fault_alloc.h"
 
@@ -271,6 +311,17 @@ static void wb_fault_sqrtmod_prime_direct(void)
     }
 
     (void)mp_sqrtmod_prime(&n, &p, &r);     /* all-FALSE row */
+#ifdef WB_ECC_INIT_FAULT
+    for (i = 1; i <= 2; i++) {
+        wb_init_at = i;
+        if (mp_sqrtmod_prime(&n, &p, &r) != WC_NO_ERR_TRACE(MP_INIT_E) ||
+                wb_init_at != 0) {
+            WB_NOTE("unexpected result on sqrtmod temporary init failure");
+            wb_bad = 1;
+        }
+        wb_init_at = 0;
+    }
+#endif
     for (i = 1; i <= 12; i++) {
         (void)mp_set_int(&p, 17UL);
         (void)mp_set_int(&n, 2UL);
@@ -1570,6 +1621,24 @@ int main(void)
     (void)wb_bad;
     return 0;
 #else
+#ifdef WB_ECC_EMPTY_OID
+    {
+        const byte unknown[] = {0x2a, 0x03, 0x04};
+        wb_empty_oid = 1;
+        if (wc_ecc_get_curve_id_from_oid(unknown, sizeof(unknown)) !=
+                ECC_CURVE_INVALID || wb_empty_oid != 0)
+            wb_bad = 1;
+        wb_empty_oid = 0;
+    #if !defined(NO_ECC256) && !defined(NO_ECC_SECP)
+        {
+            const byte p256[] = {0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07};
+            if (wc_ecc_get_curve_id_from_oid(p256, sizeof(p256)) !=
+                    ECC_SECP256R1)
+                wb_bad = 1;
+        }
+    #endif
+    }
+#endif
     /* mp-fault work first: it is bounded and cheap, while the heap sweeps
      * below walk a long fail index. */
     wb_fp_cache_suite();
