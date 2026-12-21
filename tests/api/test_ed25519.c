@@ -362,8 +362,16 @@ int test_wc_ed25519_import_public(void)
     ExpectIntEQ(wc_ed25519_make_key(&rng, ED25519_KEY_SIZE, &pubKey), 0);
 #endif
 
+#if defined(WC_FIPS_V70_PAIRING) && defined(HAVE_ED25519_MAKE_KEY)
+    /* The v7.0 boundary checks a trusted public key whenever a private key is
+     * resident (wrong-pub scalar-leak hardening): the unit-test strings are
+     * refused and the resident key is untouched. */
+    ExpectIntEQ(wc_ed25519_import_public_ex(in, inlen, &pubKey, 1),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_ed25519_import_public_ex(in, inlen, &pubKey, 1), 0);
     ExpectIntEQ(XMEMCMP(in, pubKey.p, inlen), 0);
+#endif
 
     /* Test bad args. */
     ExpectIntEQ(wc_ed25519_import_public(NULL, inlen, &pubKey),
@@ -404,7 +412,8 @@ int test_wc_ed25519_import_private_key(void)
     const byte  pubKey[] = "Ed25519PublicKeyUnitTest......\n";
     word32      privKeySz = sizeof(privKey);
     word32      pubKeySz = sizeof(pubKey);
-#ifdef HAVE_ED25519_KEY_EXPORT
+#if defined(HAVE_ED25519_KEY_EXPORT) && \
+    !(defined(WC_FIPS_V70_PAIRING) && defined(HAVE_ED25519_MAKE_KEY))
     byte        bothKeys[sizeof(privKey) + sizeof(pubKey)];
     word32      bothKeysSz = sizeof(bothKeys);
 #endif
@@ -418,6 +427,13 @@ int test_wc_ed25519_import_private_key(void)
     ExpectIntEQ(wc_ed25519_make_key(&rng, ED25519_KEY_SIZE, &key), 0);
 #endif
 
+#if defined(WC_FIPS_V70_PAIRING) && defined(HAVE_ED25519_MAKE_KEY)
+    /* The v7.0 boundary checks a trusted public key whenever a private key is
+     * resident (wrong-pub scalar-leak hardening): the unit-test strings are
+     * refused and the resident key is untouched. */
+    ExpectIntEQ(wc_ed25519_import_private_key_ex(privKey, privKeySz, pubKey,
+        pubKeySz, &key, 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_ed25519_import_private_key_ex(privKey, privKeySz, pubKey,
         pubKeySz, &key, 1), 0);
     ExpectIntEQ(XMEMCMP(pubKey, key.p, privKeySz), 0);
@@ -432,6 +448,7 @@ int test_wc_ed25519_import_private_key(void)
     ExpectIntEQ(XMEMCMP(pubKey, key.p, privKeySz), 0);
     ExpectIntEQ(XMEMCMP(privKey, key.k, pubKeySz), 0);
 #endif
+#endif /* WC_FIPS_V70_PAIRING && HAVE_ED25519_MAKE_KEY */
 
     /* Test bad args. */
     ExpectIntEQ(wc_ed25519_import_private_key(NULL, privKeySz, pubKey, pubKeySz,
@@ -925,8 +942,14 @@ int test_wc_Ed25519PrivateKeyDecode_ex(void)
 
     /* Trusted decode skips the check. */
     idx = 0;
+#ifdef WC_FIPS_V70_PAIRING
+    /* trusted is ignored by the v7.0 boundary: refused here too. */
+    ExpectIntEQ(wc_Ed25519PrivateKeyDecode_ex(der, &idx, &key2,
+        (word32)derSz, 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_Ed25519PrivateKeyDecode_ex(der, &idx, &key2,
         (word32)derSz, 1), 0);
+#endif
 
     wc_ed25519_free(&key);
     wc_ed25519_free(&key2);

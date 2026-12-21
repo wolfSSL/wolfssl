@@ -4733,7 +4733,11 @@ int test_wc_AesGcmEncrypt_ex_NonceUnique(void)
     }
 
     /* Carry across the low-order boundary: 0x...FFFF must roll into the next
-     * higher byte rather than wrapping back onto a used nonce. */
+     * higher byte rather than wrapping back onto a used nonce.  Use a
+     * genuinely new key first: the one-IV-per-key lock from the rows above
+     * stays until a new key is set (SP 800-38D 8.2). */
+    key[0] ^= 0x5A;
+    ExpectIntEQ(wc_AesGcmSetKey(aes, key, sizeof(key)), 0);
     XMEMSET(extIv, 0x00, sizeof(extIv));
     extIv[GCM_NONCE_MID_SZ - 2] = 0xFF;
     extIv[GCM_NONCE_MID_SZ - 1] = 0xFF;
@@ -11021,10 +11025,14 @@ int test_wc_AesGcmArgMcdc(void)
 #else
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MIN_SZ, NULL, 0, &rng), 0);
 #endif
-        /* A key takes one IV, so each accepted row below has a new key. */
+        /* A key takes one IV, so each accepted row below has a genuinely
+         * new key: re-setting the same key does not release the
+         * one-IV-per-key lock (SP 800-38D 8.2). */
+        key[0] ^= 0x01;
         ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MID_SZ, NULL, 0, &rng),
             0);
+        key[0] ^= 0x02;
         ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MAX_SZ, NULL, 0, &rng),
             0);
@@ -11044,7 +11052,9 @@ int test_wc_AesGcmArgMcdc(void)
          * the NULL/0 rows above). */
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MID_SZ, fixedIv, 0,
             &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        /* Normal fixed-IV usage: both AND terms false -> success. */
+        /* Normal fixed-IV usage: both AND terms false -> success,
+         * on a genuinely new key (one IV per key, SP 800-38D 8.2). */
+        key[0] ^= 0x04;
         ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MID_SZ, fixedIv,
             AES_IV_FIXED_SZ, &rng), 0);

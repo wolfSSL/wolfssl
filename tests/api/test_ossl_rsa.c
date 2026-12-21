@@ -35,11 +35,17 @@
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_rsa.h>
 
-/* Encrypted PEM keys use PBKDF1 with MD5: the FIPS v7 module refuses it,
- * and the v7 indicator module admits it with the non-approved indication
- * (PBKDF1 is non-approved as a whole), which the compat layer carries as
- * success. */
+/* Encrypted PEM keys use PBKDF1 with MD5.  The v7.0 service layer
+ * allowlists the inner hash to the algorithms the module holds (fips.c
+ * wc_PBKDF1_ex_fips()) and refuses MD5 outright; the v7.1+ taint-layer
+ * module admits it with the non-approved indication (PBKDF1 is
+ * non-approved as a whole), which the compat layer carries as success. */
 #if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(WC_HAVE_FIPS_TAINT) && !defined(FIPS_NO_WRAPPERS) && \
+    !defined(NO_MD5)
+    /* The v7.0 pairing: indicator service layer without the taint layer. */
+    #define PEM_ENC_RET 0
+#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(FIPS_NO_WRAPPERS) && !defined(NO_MD5)
     #define PEM_ENC_RET 1
 #elif FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS) && \

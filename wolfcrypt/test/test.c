@@ -44284,7 +44284,7 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 #ifdef RSA_PSS_TEST_WRONG_PARAMS
     int              k, l;
 #endif
-#ifndef WOLFSSL_SE050
+#if !defined(WOLFSSL_SE050) && !FIPS_VERSION_EQ(7,0)
     int              len;
 #endif
     byte*            plain;
@@ -44478,8 +44478,7 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
      * lengths the v7.0.0 allowlist refuses; the approved pairings were
      * covered by the matrix above. */
     ret = 0;
-    goto exit_rsa_pss;
-#endif
+#else /* !HAVE_FIPS || FIPS_VERSION_NE(7,0) */
     /* Test that a salt length of zero works. */
     digestSz = (word32)wc_HashGetDigestSize(hash[0]);
     outSz = RSA_TEST_BYTES;
@@ -44623,6 +44622,7 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 
     ret = 0;
 #endif /* WOLFSSL_SE050 */
+#endif /* !HAVE_FIPS || FIPS_VERSION_NE(7,0) */
 exit_rsa_pss:
     WC_FREE_VAR(sig, HEAP_HINT);
     WC_FREE_VAR(in, HEAP_HINT);
@@ -74621,9 +74621,14 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
     byte* der = NULL;
     byte* expanded = NULL;
     byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
+#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
     byte oid[] = { 0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x04,0x00 };
+#endif
     word32 expandedSz = 0;
-    int i, j;
+    int i;
+#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
+    int j;
+#endif
     static const int levels[] = {
 #if defined(WOLFSSL_WC_ML_KEM_512) && !defined(WOLFSSL_NO_ML_KEM)
         WC_ML_KEM_512,
@@ -74700,6 +74705,7 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
         }
 #endif /* WC_FIPS_TAINTED_EXPORT_REFUSED */
 
+#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
         oid[sizeof(oid) - 1] = (byte)(levels[i] == WC_ML_KEM_512 ? 1 :
                                      (levels[i] == WC_ML_KEM_768 ? 2 : 3));
 
@@ -74816,6 +74822,7 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
 
         XFREE(expanded, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
         expanded = NULL;
+#endif /* !WC_FIPS_TAINTED_EXPORT_REFUSED */
     }
 
 out_seed:
