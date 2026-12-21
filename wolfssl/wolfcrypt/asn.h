@@ -1376,6 +1376,9 @@ enum ECC_TYPES
     #define WOLFSSL_ASN_MAX_LENGTH_SZ 5 /* 1 byte length + 4 bytes of number */
 #endif
 
+#define WOLFSSL_CSR_VERSION    0  /* RFC 2986, v1 */
+#define WOLFSSL_ACERT_VERSION  1  /* RFC 5755, v2 */
+
 enum Misc_ASN {
     ASN_BOOL_SIZE       =   2,     /* including type */
     ASN_ECC_HEADER_SZ   =   2,     /* String type + 1 byte len */
@@ -1449,7 +1452,7 @@ enum Misc_ASN {
     ASN_TAG_SZ          = 1,       /* single byte ASN.1 tag */
     ASN_INDEF_END_SZ    = 2,       /* 0x00 0x00 at end of indef */
     MIN_VERSION_SZ      = 3,       /* Min bytes needed for GetMyVersion */
-    MAX_X509_VERSION    = 3,       /* Max X509 version allowed */
+    MAX_X509_VERSION    = 2,       /* Max X509 version allowed */
     MIN_X509_VERSION    = 0,       /* Min X509 version allowed */
     WOLFSSL_X509_V1     = 0,
     WOLFSSL_X509_V2     = 1,

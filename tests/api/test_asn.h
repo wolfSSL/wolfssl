@@ -59,6 +59,7 @@ int test_ParseCert_SM3wSM2_short_pubkey(void);
 int test_ParseCert_dnBufferBoundary(void);
 int test_ParseCert_nameComponentIds(void);
 int test_ParseCert_issuerNameNoField(void);
+int test_ParseCert_version(void);
 int test_ParseCert_tbs_sig_oid_mismatch(void);
 int test_ParseCert_empty_san(void);
 int test_ParseCert_multi_valued_rdn(void);
@@ -137,6 +138,7 @@ int test_dual_alg_alt_sig_pending_msg(void);
     TEST_DECL_GROUP("asn", test_ParseCert_dnBufferBoundary),        \
     TEST_DECL_GROUP("asn", test_ParseCert_nameComponentIds),        \
     TEST_DECL_GROUP("asn", test_ParseCert_issuerNameNoField),       \
+    TEST_DECL_GROUP("asn", test_ParseCert_version),                 \
     TEST_DECL_GROUP("asn", test_ParseCert_tbs_sig_oid_mismatch),    \
     TEST_DECL_GROUP("asn", test_ParseCert_empty_san),               \
     TEST_DECL_GROUP("asn", test_ParseCert_multi_valued_rdn),        \

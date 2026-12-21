@@ -7822,6 +7822,30 @@ static const byte nc_before_bc_non_ca_cert[] = {
 
 #endif /* !NO_ASN && !NO_CERTS && !NO_RSA */
 
+/* RFC 5280 section 4.1.2.1 encodes X.509 v3 as 2. */
+int test_ParseCert_version(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_ASN) && !defined(NO_CERTS) && !defined(NO_RSA)
+    enum { VERSION_IDX = 12 };
+    byte der[sizeof(sig_oid_base)];
+    DecodedCert cert;
+
+    XMEMCPY(der, sig_oid_base, sizeof(der));
+    ExpectIntEQ(der[VERSION_IDX], 2);
+    wc_InitDecodedCert(&cert, der, (word32)sizeof(der), HEAP_HINT);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(cert.version, 2);
+    wc_FreeDecodedCert(&cert);
+
+    der[VERSION_IDX] = 3;
+    wc_InitDecodedCert(&cert, der, (word32)sizeof(der), HEAP_HINT);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDecodedCert(&cert);
+#endif
+    return EXPECT_RESULT();
+}
 
 /*
  * A tbs signatureAlgorithm that differs from the outer signatureAlgorithm.
@@ -8698,6 +8722,25 @@ int test_wc_MakeCertReq_version(void)
         ExpectIntEQ(der[idx + 1], 1);
         ExpectIntEQ(der[idx + 2], 0);
     }
+#if defined(WOLFSSL_ASN_TEMPLATE) && !defined(NO_CERTS)
+    if (EXPECT_SUCCESS()) {
+        DecodedCert csr;
+
+        wc_InitDecodedCert(&csr, der, (word32)derSz, HEAP_HINT);
+        ExpectIntEQ(wc_ParseCert(&csr, CERTREQ_TYPE, NO_VERIFY, NULL), 0);
+        wc_FreeDecodedCert(&csr);
+
+        der[idx + 2] = 1;
+        wc_InitDecodedCert(&csr, der, (word32)derSz, HEAP_HINT);
+        ExpectIntEQ(wc_ParseCert(&csr, CERTREQ_TYPE, NO_VERIFY, NULL),
+            WC_NO_ERR_TRACE(ASN_PARSE_E));
+        wc_FreeDecodedCert(&csr);
+
+        wc_InitDecodedCert(&csr, der, (word32)derSz - 1, HEAP_HINT);
+        ExpectIntLT(wc_ParseCert(&csr, CERTREQ_TYPE, NO_VERIFY, NULL), 0);
+        wc_FreeDecodedCert(&csr);
+    }
+#endif
 
     XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     if (keyInit)

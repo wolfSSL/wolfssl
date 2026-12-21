@@ -25664,7 +25664,7 @@ static int DecodeCertReq(DecodedCert* cert, int* criticalExt)
                            cert->source, &cert->srcIdx, cert->maxIdx);
     }
     /* Check version is valid/supported - can't be negative. */
-    if ((ret == 0) && (version > MAX_X509_VERSION)) {
+    if ((ret == 0) && (version != WOLFSSL_CSR_VERSION)) {
         WOLFSSL_MSG("Unexpected certificate request version");
         ret = ASN_PARSE_E;
     }
@@ -44170,7 +44170,7 @@ int ParseX509Acert(DecodedAcert* acert, int verify)
     }
 
     /* Check version is valid/supported - can't be negative. */
-    if (version > MAX_X509_VERSION) {
+    if (version != WOLFSSL_ACERT_VERSION) {
         FREE_ASNGETDATA(dataASN, acert->heap);
         WOLFSSL_MSG("Unexpected attribute certificate version");
         WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
