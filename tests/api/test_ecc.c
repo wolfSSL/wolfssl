@@ -1697,6 +1697,94 @@ int test_wc_ecc_shared_secret_x_zero(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_shared_secret_x_zero */
 
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(WC_NO_RNG) && \
+    (defined(HAVE_ECC112) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 112) && defined(HAVE_ECC_SECPR2) && \
+    defined(HAVE_ECC_KOBLITZ) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !(FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+      !defined(FIPS_NO_WRAPPERS)) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(FREESCALE_LTC_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+#define TEST_ECC_SHARED_SECRET_COFACTOR_CURVE
+
+/* Agree with a secp112r2 peer point of order 2n, outside the order-n
+ * subgroup. Repeated so an FP_ECC build also runs its fixed point comb. */
+static int ecc_shared_secret_112r2_case(const char* d, int cofactor,
+    const char* expX)
+{
+    EXPECT_DECLS;
+    ecc_key key;
+    ecc_key pubKey;
+    WC_RNG  rng;
+    byte    out[MAX_ECC_BYTES];
+    byte    exp[MAX_ECC_BYTES];
+    byte    priv[MAX_ECC_BYTES];
+    word32  privSz;
+    word32  expSz;
+    word32  outlen;
+    int     i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&pubKey, 0, sizeof(pubKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    PRIVATE_KEY_UNLOCK();
+
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_init(&pubKey), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    privSz = ecc_curve_param_to_bin(d, priv);
+    expSz = ecc_curve_param_to_bin(expX, exp);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(priv, privSz, NULL, 0, &key,
+        ECC_SECP112R2), 0);
+    ExpectIntEQ(wc_ecc_import_raw_ex(&pubKey,
+        "35bfc9e9c616612e7696a6cecc1b", "2b59a67caf6434414190f266a3d6",
+        NULL, ECC_SECP112R2), 0);
+    ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+    if (cofactor) {
+        ExpectIntEQ(wc_ecc_set_flags(&key, WC_ECC_FLAG_COFACTOR), 0);
+    }
+
+    for (i = 0; (i < 3) && EXPECT_SUCCESS(); i++) {
+        XMEMSET(out, 0, sizeof(out));
+        outlen = (word32)sizeof(out);
+        ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen), 0);
+        ExpectIntEQ(outlen, expSz);
+        ExpectBufEQ(out, exp, expSz);
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wc_ecc_free(&pubKey);
+    wc_ecc_free(&key);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    PRIVATE_KEY_LOCK();
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* ECDH on secp112r2 (cofactor 4) with a peer point outside the order-n
+ * subgroup. Expected values are x(d * Q). */
+int test_wc_ecc_shared_secret_cofactor_curve(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_SHARED_SECRET_COFACTOR_CURVE
+    /* d = n - 1: [n - 1]Q is not -Q when [n]Q is not infinity. */
+    ExpectIntEQ(ecc_shared_secret_112r2_case("36df0aafd8b8d7597ca10520d04a",
+        0, "273a3dcc425ce6c8303013a2e675"), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_shared_secret_cofactor_curve */
+
 /* Testing wc_ecc_shared_secret() on P-521 with peer points whose doubling
  * makes the small SP multiply leave a digit one bit over its size. */
 int test_wc_ecc_shared_secret_p521_carry(void)

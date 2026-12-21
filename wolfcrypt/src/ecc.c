@@ -4292,58 +4292,6 @@ exit:
 #endif /* !WOLFSSL_SP_MATH || !FP_ECC */
 
 #ifndef FP_ECC
-#if !defined(WOLFSSL_SP_MATH)
-#ifdef ECC_TIMING_RESISTANT
-static int ecc_check_order_minus_1(const mp_int* k, ecc_point* tG, ecc_point* R,
-   mp_int* modulus, mp_int* order)
-{
-    int err;
-    DECL_MP_INT_SIZE_DYN(t, mp_bitsused(order), MAX_ECC_BITS_USE);
-
-    if (MP_BITS_OVER_MAX(mp_bitsused(order), MAX_ECC_BITS_USE) ||
-            MP_BITS_OVER_MAX(mp_bitsused(modulus), MAX_ECC_BITS_USE)) {
-        return WC_KEY_SIZE_E;
-    }
-
-    NEW_MP_INT_SIZE(t, mp_bitsused(modulus), NULL, DYNAMIC_TYPE_ECC);
-#ifdef MP_INT_SIZE_CHECK_NULL
-    if (t == NULL) {
-        err = MEMORY_E;
-    }
-    else
-#endif
-    {
-        err = INIT_MP_INT_SIZE(t, mp_bitsused(modulus));
-    }
-    if (err == MP_OKAY) {
-        /* Check for k == order - 1. Result will be 0 point which is not correct
-         * Calculates order / 2 and adds order / 2 + 1 and gets infinity.
-         * (with constant time implementation)
-         */
-        err = mp_sub_d(order, 1, t);
-        if (err == MP_OKAY) {
-            int kIsMinusOne = (mp_cmp((const mp_int*)k, t) == MP_EQ);
-            err = mp_cond_copy(tG->x, kIsMinusOne, R->x);
-            if (err == MP_OKAY) {
-                err = mp_sub(modulus, tG->y, t);
-            }
-            if (err == MP_OKAY) {
-                err = mp_cond_copy(t, kIsMinusOne, R->y);
-            }
-            if (err == MP_OKAY) {
-                err = mp_cond_copy(tG->z, kIsMinusOne, R->z);
-            }
-        }
-
-        mp_free(t);
-    }
-
-    FREE_MP_INT_SIZE(t, NULL, DYNAMIC_TYPE_ECC);
-    return err;
-}
-#endif /* ECC_TIMING_RESISTANT */
-#endif
-
 /**
    Perform a point multiplication
    k    The scalar to multiply by
@@ -4446,13 +4394,6 @@ int wc_ecc_mulmod_ex2(const mp_int* k, ecc_point* G, ecc_point* R, mp_int* a,
    }
 
    err = ecc_mulmod(k, tG, R, M, a, modulus, mp, rng);
-#ifdef ECC_TIMING_RESISTANT
-   if (err == MP_OKAY) {
-       err = ecc_check_order_minus_1(k, tG, R, modulus, order);
-   }
-#else
-   (void)order;
-#endif
    /* map R back from projective space */
    if (err == MP_OKAY && map)
       /* The scalar may be secret. Constant time if compiled in. */
