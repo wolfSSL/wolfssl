@@ -103,6 +103,29 @@ static int wb_domain_policy(void)
                 WOLFSSL_NO_PARTIAL_WILDCARDS))
         failed = 1;
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Without the whole-label constraint the suffix rule still applies
+     * to a bare wildcard label, but permits partial labels. */
+    if (!WildcardPlacementOK("w*", 2, 0) ||
+            !WildcardPlacementOK("*a", 2, 0) ||
+            WildcardPlacementOK("*", 1, 0) ||
+            WildcardPlacementOK("*.t", 3, 0) ||
+            !WildcardPlacementOK("*.a.b", 5, 0))
+        failed = 1;
+#ifdef WOLFSSL_ALLOW_PARTIAL_WILDCARDS
+    if (!wolfssl_local_MatchDomainName("a*.test.net", 11, "ab.test.net", 11,
+                0) ||
+            wolfssl_local_MatchDomainName("a*.test.net", 11, "ab.test.net", 11,
+                WB_LEFTMOST_FLAG) ||
+            wolfssl_local_MatchDomainName("*b.test.net", 11, "ab.test.net", 11,
+                WB_LEFTMOST_FLAG) ||
+            !wolfssl_local_MatchDomainName("a*", 2, "a*", 2, 0) ||
+            wolfssl_local_MatchDomainName("*\0.test.net", 11, "ab.test.net", 11,
+                0))
+        failed = 1;
+#endif
+#endif
+
     /* A rejected single-label hostname falls back to a byte comparison. */
     if (!wolfssl_local_MatchDomainName("localhost", 9, "localhost", 9,
             WB_LEFTMOST_FLAG))

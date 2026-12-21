@@ -164,8 +164,7 @@ static int wb_ticket_callback(WOLFSSL* ssl, byte* name, byte* iv, byte* mac,
     return DefTicketEncCb(ssl, name, iv, mac, enc, ticket, inLen, outLen, ctx);
 }
 
-#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_PSK_ONE_ID) && \
-    !defined(WOLFSSL_PRIORITIZE_PSK)
+#if defined(WOLFSSL_TLS13) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
 static int wb_ticket_age(WOLFSSL* ssl)
 {
     static const struct {
@@ -187,8 +186,15 @@ static int wb_ticket_age(WOLFSSL* ssl)
     XMEMSET(&it, 0, sizeof(it));
     XMEMSET(&psk, 0, sizeof(psk));
     psk.it = &it;
+#if defined(WOLFSSL_PSK_ONE_ID) || defined(WOLFSSL_PRIORITIZE_PSK)
+    /* These configurations check the connection's enabled suites. */
+    if (WOLFSSL_SUITES(ssl) == NULL || WOLFSSL_SUITES(ssl)->suiteSz < SUITE_LEN)
+        return 1;
+    XMEMCPY(it.suite, WOLFSSL_SUITES(ssl)->suites, SUITE_LEN);
+#else
     it.suite[0] = TLS13_BYTE;
     it.suite[1] = TLS_AES_128_GCM_SHA256;
+#endif
     c32toa(321, it.ageAdd);
     for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
         sword64 seen = now - (sword64)rows[i].age * 1000;
@@ -204,6 +210,27 @@ static int wb_ticket_age(WOLFSSL* ssl)
         if (ret != (rows[i].valid ? 0 : WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)))
             return 1;
     }
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SESSION_ID_CTX)
+    {
+        const byte id[] = {1, 2};
+        int err = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+
+        /* The last row has a known age. Restore an accurate report before
+         * varying only the application context length and bytes. */
+        psk.ticketAge = rows[i-1].age * 1000 + 321;
+        if (wolfSSL_set_session_id_context(ssl, id, sizeof(id)) !=
+                WOLFSSL_SUCCESS)
+            return 1;
+        if (DoClientTicketCheck(ssl, &psk, rows[i-1].timeout, it.suite) != err)
+            return 1;
+        it.sessionCtxSz = sizeof(id);
+        if (DoClientTicketCheck(ssl, &psk, rows[i-1].timeout, it.suite) != err)
+            return 1;
+        XMEMCPY(it.sessionCtx, id, sizeof(id));
+        if (DoClientTicketCheck(ssl, &psk, rows[i-1].timeout, it.suite) != 0)
+            return 1;
+    }
+#endif
     return 0;
 }
 #endif
@@ -305,8 +332,7 @@ static int wb_session_tickets(void)
             DefTicketEncCb(peer, name, iv, mac, 0, wire, 16, &outLen,
                            ctx->ticketEncCtx) != WC_NO_ERR_TRACE(BUFFER_E))
         goto done;
-#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_PSK_ONE_ID) && \
-    !defined(WOLFSSL_PRIORITIZE_PSK)
+#if defined(WOLFSSL_TLS13) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     if (wb_ticket_age(peer))
         goto done;
 #endif

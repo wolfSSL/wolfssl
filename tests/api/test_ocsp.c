@@ -1949,33 +1949,33 @@ int test_ocsp_response_lookup(void)
             NULL, NULL, NULL, NULL), WOLFSSL_SUCCESS);
         ExpectIntEQ(result, CERT_GOOD);
         ExpectIntEQ(wolfSSL_OCSP_resp_find_status(NULL, &id, &result,
-            NULL, NULL, NULL, NULL), WOLFSSL_FAILURE);
+            NULL, NULL, NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
         ExpectIntEQ(wolfSSL_OCSP_resp_find_status(response, NULL, &result,
-            NULL, NULL, NULL, NULL), WOLFSSL_FAILURE);
+            NULL, NULL, NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
 
         /* Each part of the CertID must match independently. */
         result = -1;
         status.serial[0] ^= 1;
         ExpectIntEQ(wolfSSL_OCSP_resp_find_status(response, &id, &result,
-            NULL, NULL, NULL, NULL), WOLFSSL_FAILURE);
+            NULL, NULL, NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
         status.serial[0] ^= 1;
         id.issuerHash[0] ^= 1;
         ExpectIntEQ(wolfSSL_OCSP_resp_find_status(response, &id, &result,
-            NULL, NULL, NULL, NULL), WOLFSSL_FAILURE);
+            NULL, NULL, NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
         id.issuerHash[0] ^= 1;
         id.issuerKeyHash[0] ^= 1;
         ExpectIntEQ(wolfSSL_OCSP_resp_find_status(response, &id, &result,
-            NULL, NULL, NULL, NULL), WOLFSSL_FAILURE);
+            NULL, NULL, NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
         id.issuerKeyHash[0] ^= 1;
         ExpectIntEQ(wolfSSL_OCSP_id_cmp(single, &id), 0);
         id.status = NULL;
         ExpectIntNE(wolfSSL_OCSP_id_cmp(single, &id), 0);
         ExpectIntNE(wolfSSL_OCSP_id_cmp(&id, single), 0);
         ExpectIntEQ(wolfSSL_OCSP_resp_find_status(response, &id, &result,
-            NULL, NULL, NULL, NULL), WOLFSSL_FAILURE);
+            NULL, NULL, NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
         empty.single = &id;
         ExpectIntEQ(wolfSSL_OCSP_resp_find_status(&empty, single, &result,
-            NULL, NULL, NULL, NULL), WOLFSSL_FAILURE);
+            NULL, NULL, NULL, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
         ExpectIntEQ(result, -1);
         ExpectIntEQ(wolfSSL_OCSP_single_get0_status(NULL, NULL, NULL, NULL,
             NULL), -1);
@@ -2055,8 +2055,10 @@ int test_ocsp_request_certid(void)
     ExpectIntGT(len = wolfSSL_i2d_OCSP_REQUEST(req, NULL), 0);
 #ifndef NO_BIO
     ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
-    ExpectIntEQ(wolfSSL_i2d_OCSP_REQUEST_bio(NULL, req), WOLFSSL_FAILURE);
-    ExpectIntEQ(wolfSSL_i2d_OCSP_REQUEST_bio(bio, NULL), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_i2d_OCSP_REQUEST_bio(NULL, req),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_i2d_OCSP_REQUEST_bio(bio, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_i2d_OCSP_REQUEST_bio(bio, req), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_BIO_pending(bio), len);
     wolfSSL_BIO_free(bio);
