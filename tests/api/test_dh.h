@@ -43,12 +43,14 @@ int test_dh_decision_coverage(void);
 int test_wc_DhKeyDecode_x942_q(void);
 int test_wc_DhKeyDecode_x942_safe_prime_keygen(void);
 int test_wc_DhKeyDecode_x942_agree(void);
+int test_wc_DhAgree_wipes_tail(void);
 
 #define TEST_DH_DECLS                                              \
     TEST_DECL_GROUP("dh", test_wc_DhPublicKeyDecode),               \
     TEST_DECL_GROUP("dh", test_wc_DhKeyDecode_x942_q),              \
     TEST_DECL_GROUP("dh", test_wc_DhKeyDecode_x942_safe_prime_keygen), \
     TEST_DECL_GROUP("dh", test_wc_DhKeyDecode_x942_agree), \
+    TEST_DECL_GROUP("dh", test_wc_DhAgree_wipes_tail),              \
     TEST_DECL_GROUP("dh", test_wc_DhAgree_subgroup_check),          \
     TEST_DECL_GROUP("dh", test_wc_DhSetKey),                        \
     TEST_DECL_GROUP("dh", test_wc_DhSetKey_ex_pseudoprime),         \

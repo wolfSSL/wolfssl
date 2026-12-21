@@ -18756,6 +18756,8 @@ int sp_ModExp_2048(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     ForceZero(e, sizeof(e));
     ForceZero(b, sizeof(b));
+    /* m may be a secret prime, such as when testing for primality. */
+    ForceZero(m, sizeof(m));
 
     return err;
 }
@@ -19353,6 +19355,8 @@ int sp_DhExp_2048(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
 
     }
 
@@ -19414,6 +19418,8 @@ int sp_ModExp_1024(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     ForceZero(e, sizeof(e));
     ForceZero(b, sizeof(b));
+    /* m may be a secret prime, such as when testing for primality. */
+    ForceZero(m, sizeof(m));
 
     return err;
 }
@@ -47001,6 +47007,8 @@ int sp_ModExp_3072(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     ForceZero(e, sizeof(e));
     ForceZero(b, sizeof(b));
+    /* m may be a secret prime, such as when testing for primality. */
+    ForceZero(m, sizeof(m));
 
     return err;
 }
@@ -47790,6 +47798,8 @@ int sp_DhExp_3072(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
 
     }
 
@@ -47851,6 +47861,8 @@ int sp_ModExp_1536(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     ForceZero(e, sizeof(e));
     ForceZero(b, sizeof(b));
+    /* m may be a secret prime, such as when testing for primality. */
+    ForceZero(m, sizeof(m));
 
     return err;
 }
@@ -62981,6 +62993,8 @@ int sp_ModExp_4096(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     ForceZero(e, sizeof(e));
     ForceZero(b, sizeof(b));
+    /* m may be a secret prime, such as when testing for primality. */
+    ForceZero(m, sizeof(m));
 
     return err;
 }
@@ -63962,6 +63976,8 @@ int sp_DhExp_4096(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
 
     }
 

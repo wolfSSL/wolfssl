@@ -751,8 +751,14 @@ int test_wc_ecc_check_key_zeroizes_priv(void)
 #if defined(WOLFSSL_SP_384) && \
     (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
     (ECC_MIN_KEY_SZ <= 384)
-    ExpectIntEQ(ecc_zero_check_curve(&rng, ECC_SECP384R1, 48, 384, hooked, 1),
-        TEST_SUCCESS);
+    /* The tiny P-384 code keeps all of its state on the stack. */
+    #ifdef WOLFSSL_SP_TINY
+    ExpectIntEQ(ecc_zero_check_curve(&rng, ECC_SECP384R1, 48, 384, hooked,
+        0), TEST_SUCCESS);
+    #else
+    ExpectIntEQ(ecc_zero_check_curve(&rng, ECC_SECP384R1, 48, 384, hooked,
+        1), TEST_SUCCESS);
+    #endif
 #endif
 #if defined(WOLFSSL_SP_521) && \
     (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \

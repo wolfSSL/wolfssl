@@ -4412,6 +4412,8 @@ int sp_DhExp_2048(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
     }
 
     SP_ZEROFREE_VAR(sp_digit, b, 34 * 4, NULL, DYNAMIC_TYPE_DH);
@@ -4511,6 +4513,8 @@ int sp_DhExp_2048_nb(sp_dh_ctx_t* sp_ctx, const byte* base, word32 baseSz,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
         ctx->state = 3;
         err = MP_OKAY;
         break;
@@ -8832,6 +8836,8 @@ int sp_DhExp_2048(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
     }
 
     SP_ZEROFREE_VAR(sp_digit, b, 36 * 4, NULL, DYNAMIC_TYPE_DH);
@@ -12987,6 +12993,8 @@ int sp_DhExp_3072(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
     }
 
     SP_ZEROFREE_VAR(sp_digit, b, 52 * 4, NULL, DYNAMIC_TYPE_DH);
@@ -13086,6 +13094,8 @@ int sp_DhExp_3072_nb(sp_dh_ctx_t* sp_ctx, const byte* base, word32 baseSz,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
         ctx->state = 3;
         err = MP_OKAY;
         break;
@@ -17604,6 +17614,8 @@ int sp_DhExp_3072(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
     }
 
     SP_ZEROFREE_VAR(sp_digit, b, 54 * 4, NULL, DYNAMIC_TYPE_DH);
@@ -21760,6 +21772,8 @@ int sp_DhExp_4096(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
     }
 
     SP_ZEROFREE_VAR(sp_digit, b, 70 * 4, NULL, DYNAMIC_TYPE_DH);
@@ -21859,6 +21873,8 @@ int sp_DhExp_4096_nb(sp_dh_ctx_t* sp_ctx, const byte* base, word32 baseSz,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
         ctx->state = 3;
         err = MP_OKAY;
         break;
@@ -26515,6 +26531,8 @@ int sp_DhExp_4096(const mp_int* base, const byte* exp, word32 expLen,
         }
         *outLen -= i;
         XMEMMOVE(out, out + i, *outLen);
+        /* Wipe the copies of result bytes left past the new end. */
+        ForceZero(out + *outLen, i);
     }
 
     SP_ZEROFREE_VAR(sp_digit, b, 78 * 4, NULL, DYNAMIC_TYPE_DH);
