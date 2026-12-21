@@ -105,6 +105,7 @@ int test_wc_PKCS7_VerifySignedData_eContentAnySpan(void);
 int test_wc_PKCS7_VerifySignedData_IndefLenOOB(void);
 int test_wc_PKCS7_VerifySignedData_TruncEContentTag(void);
 int test_wc_PKCS7_VerifySignedData_TruncCertSetTag(void);
+int test_wc_PKCS7_VerifySignedData_ExtraOctetString(void);
 int test_wc_PKCS7_VerifySignedData_DegenerateMinimal(void);
 int test_wc_PKCS7_VerifySignedData_IndefCertSet(void);
 int test_wc_PKCS7_VerifySignedData_ShortDegenerate(void);
@@ -133,6 +134,7 @@ int test_wc_PKCS7_VerifySignedData_ReusePausedVerify(void);
 int test_wc_PKCS7_VerifySignedData_CertSetOverflow(void);
 int test_wc_PKCS7_VerifySignedData_CertSetAttrCert(void);
 int test_wc_PKCS7_VerifySignedData_ConstructedContent(void);
+int test_wc_PKCS7_VerifySignedData_ConstructedEnd(void);
 int test_wc_PKCS7_VerifySignedData_IndefSignerInfosTail(void);
 int test_wc_PKCS7_VerifySignedData_EmptyContentPtr(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutDetached(void);
@@ -209,6 +211,8 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_IndefLenOOB), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_TruncEContentTag), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_TruncCertSetTag), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ExtraOctetString), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ConstructedEnd), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_DegenerateMinimal), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_IndefCertSet), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ShortDegenerate), \
