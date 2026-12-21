@@ -973,6 +973,37 @@ static int wb_negotiation_defaults(WOLFSSL_CTX* ctx)
     return failed;
 }
 
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_cipher_list_inputs(WOLFSSL_CTX* ctx)
+{
+    const byte id[] = { TLS13_BYTE, TLS_AES_128_GCM_SHA256 };
+    const char* list = "TLS13-AES128-GCM-SHA256";
+    const int fail = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    Suites suites;
+    int failed = 0;
+
+    if (ssl == NULL)
+        return 1;
+    /* Public setters first allocate suites and require an attached CTX. */
+    XMEMSET(&suites, 0, sizeof(suites));
+    if (wolfSSL_parse_cipher_list_ex(ctx, NULL, NULL, list) != fail ||
+            wolfSSL_parse_cipher_list_ex(ctx, NULL, &suites, NULL) != fail ||
+            wolfSSL_parse_cipher_list_ex(ctx, NULL, &suites, list) !=
+                WOLFSSL_SUCCESS || suites.suiteSz != sizeof(id) ||
+            XMEMCMP(suites.suites, id, sizeof(id)) != 0)
+        failed = 1;
+    ssl->ctx = NULL;
+    if (wolfSSL_set_cipher_list_bytes(ssl, id, sizeof(id)) != fail)
+        failed = 1;
+    ssl->ctx = ctx;
+    if (wolfSSL_set_cipher_list_bytes(ssl, id, sizeof(id)) != WOLFSSL_SUCCESS)
+        failed = 1;
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
 static int wb_version_cipher_list(WOLFSSL_CTX* ctx)
 {
     WOLFSSL* ssl = wolfSSL_new(ctx);
@@ -1095,6 +1126,9 @@ int main(void)
     !defined(WOLFSSL_LEANPSK)
     failed |= wb_negotiation_defaults(ctx);
     failed |= wb_version_cipher_list(ctx);
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    failed |= wb_cipher_list_inputs(ctx);
+#endif
 #endif
 #ifndef NO_PSK
     failed |= wb_psk_arrays(ctx);

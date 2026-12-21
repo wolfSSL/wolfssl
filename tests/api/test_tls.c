@@ -3328,6 +3328,58 @@ int test_tls_fallback_scsv_no_downgrade_runtime_max(void)
     return EXPECT_RESULT();
 }
 
+int test_tls_cipher_list_versions(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_TLS13) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    static const char* const lists[] = {
+        "", "AESGCM+ECDHE:DEFAULT", "AESGCM+RSA:DEFAULT",
+        "AESGCM+DHE:DEFAULT", "AESGCM+SHA256:DEFAULT",
+        "DEFAULT:EDH:EECDH:kRSA", "DEFAULT:!HIGH:!EXP:!EXPORT"
+    };
+    static const char suite[] = "TLS13-AES128-GCM-SHA256";
+    static const byte id[] = { TLS13_BYTE, TLS_AES_128_GCM_SHA256 };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    size_t i;
+    const int fail = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLS_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, NULL), fail);
+    for (i = 0; i < XELEM_CNT(lists) && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, lists[i]), WOLFSSL_SUCCESS);
+        ExpectTrue(ctx->suites != NULL && ctx->suites->suiteSz > 0);
+    }
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list_bytes(NULL, id, sizeof(id)), fail);
+    ExpectIntEQ(wolfSSL_set_cipher_list_bytes(ssl, id, sizeof(id)),
+        WOLFSSL_SUCCESS);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    /* A temporary maximum can be lifted, so a list for a newer protocol
+     * may still be configured. A version set explicitly is binding. */
+    ExpectIntEQ(wolfSSL_CTX_set_max_proto_version(ctx, TLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, suite), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_version(ssl), TLS1_2_VERSION);
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl, WOLFSSL_TLSV1_2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, suite), fail);
+    ExpectIntEQ(wolfSSL_version(ssl), TLS1_2_VERSION);
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls_ctx_version_mask(void)
 {
     EXPECT_DECLS;
