@@ -6805,6 +6805,10 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->ecdhCurveOID = ssl->ctx->ecdhCurveOID;
         ssl->peerEccKeyPresent = 0;
     #endif
+    #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448) || \
+        defined(WOLFSSL_HAVE_MLDSA)
+        ssl->eccVerifyRes = 0;
+    #endif
     #ifdef HAVE_CURVE25519
         ssl->peerX25519KeyPresent = 0;
     #endif

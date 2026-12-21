@@ -6782,6 +6782,7 @@ int test_wolfSSL_X509_STORE_CTX_set_current_cert_handshake(void)
 }
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
     !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
 static int test_set_cur_cert_ssl_calls;
@@ -6812,6 +6813,7 @@ int test_wolfSSL_X509_STORE_CTX_set_current_cert_cbs(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
     !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
     WOLFSSL_CTX* ctx_c = NULL;

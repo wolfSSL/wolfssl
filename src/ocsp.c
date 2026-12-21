@@ -2821,15 +2821,21 @@ static int OcspResponse_WriteResponse(OcspResponder* responder, byte* response,
     XMEMCPY(resp.responderId.keyHash, ca->responderKeyHash, WC_SHA_DIGEST_SIZE);
 
     /* TODO allow user to set algo */
+#ifndef NO_RSA
     if (ca->keyType == RSAk) {
         rsaKey = &ca->key.rsa;
         resp.sigOID = CTC_SHA256wRSA;
     }
-    else if (ca->keyType == ECDSAk) {
+    else
+#endif
+#ifdef HAVE_ECC
+    if (ca->keyType == ECDSAk) {
         eccKey = &ca->key.ecc;
         resp.sigOID = CTC_SHA256wECDSA;
     }
-    else {
+    else
+#endif
+    {
         ret = NOT_COMPILED_IN;
         goto out;
     }
