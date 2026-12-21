@@ -2305,6 +2305,33 @@ static void wb_dtls_record_padding(void)
 static void wb_dtls_record_padding(void) { }
 #endif
 
+#ifdef WB_HAVE_SSL_FIXTURE
+/* Cover traffic padding is added to the record size, and refused once
+ * TLSInnerPlaintext would exceed 2^14 + 1 bytes. wolfSSL_send_cover_traffic()
+ * bounds the padding first, so only a direct call reaches the refusal. */
+static void wb_cover_padding_bound(void)
+{
+    int plain;
+    int padded;
+    int over;
+
+    if (wb_ssl_c == NULL)
+        return;
+    plain = wolfssl_local_BuildTls13Message_ex(wb_ssl_c, NULL, 0, NULL, 1,
+        application_data, 0, 1, 0, 0);
+    padded = wolfssl_local_BuildTls13Message_ex(wb_ssl_c, NULL, 0, NULL, 1,
+        application_data, 0, 1, 0, 16);
+    over = wolfssl_local_BuildTls13Message_ex(wb_ssl_c, NULL, 0, NULL, 1,
+        application_data, 0, 1, 0, MAX_RECORD_SIZE);
+    if (padded != plain + 16 || over != WC_NO_ERR_TRACE(BUFFER_E)) {
+        WB_NOTE("cover traffic padding not added or not bounded");
+        wb_fail = 1;
+    }
+}
+#else
+static void wb_cover_padding_bound(void) { }
+#endif
+
 #if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_WOLFSSL_SERVER)
 typedef struct WbChangeCipherIo {
     int error;
@@ -5655,6 +5682,7 @@ int main(void)
     wb_peer_sha1_signature_list();
     wb_record_callback_guards();
     wb_dtls_record_padding();
+    wb_cover_padding_bound();
     wb_server_change_cipher_guards();
     wb_buffered_handshake_resume();
     wb_client_version_fallback();

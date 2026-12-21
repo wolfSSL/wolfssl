@@ -1086,6 +1086,10 @@ static int DupSSL(WOLFSSL* dup, WOLFSSL* ssl)
     /* copy write parts over to dup writer */
     XMEMCPY(&dup->specs,   &ssl->specs,   sizeof(CipherSpecs));
     XMEMCPY(&dup->options, &ssl->options, sizeof(Options));
+#ifdef WOLFSSL_TLS13
+    /* The duplicate starts with an empty output buffer. */
+    dup->options.coverQueued = 0;
+#endif
     XMEMCPY(&dup->keys,    &ssl->keys,    sizeof(Keys));
     XMEMCPY(&dup->encrypt, &ssl->encrypt, sizeof(Ciphers));
     XMEMCPY(&dup->version, &ssl->version, sizeof(ProtocolVersion));
@@ -1197,6 +1201,13 @@ WOLFSSL* wolfSSL_write_dup(WOLFSSL* ssl)
         WOLFSSL_MSG("wolfSSL_write_dup already called once");
         return NULL;
     }
+
+#ifdef WOLFSSL_TLS13
+    if (ssl->options.coverQueued && (ssl->buffers.outputBuffer.length > 0)) {
+        WOLFSSL_MSG("wolfSSL_write_dup called with buffered cover record");
+        return NULL;
+    }
+#endif
 
     dup = (WOLFSSL*) XMALLOC(sizeof(WOLFSSL), ssl->ctx->heap, DYNAMIC_TYPE_SSL);
     if (dup) {
@@ -6716,6 +6727,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->options.connReset = 0;
         ssl->options.sentNotify = 0;
         ssl->options.closeNotify = 0;
+    #ifdef WOLFSSL_TLS13
+        ssl->options.coverQueued = 0;
+    #endif
         /* Per-connection budgets, not cumulative across a reused object. */
         ssl->options.alertCount = 0;
         ssl->options.emptyRecordCount = 0;
