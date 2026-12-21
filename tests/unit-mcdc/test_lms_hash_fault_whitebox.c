@@ -85,7 +85,7 @@
  * signing out entirely, and no valid signature can be produced without them,
  * so that whole variant is a skip stub. WOLFSSL_WC_LMS_SMALL keeps every entry
  * point but drops LmsParams::rootLevels/cacheBits, which are assigned under an
- * #ifndef. main() always returns 0.
+ * #ifndef. The direct hash checks report a nonzero exit on failure.
  */
 
 #include "mcdc_fault_hash.h"
@@ -308,6 +308,53 @@ static byte*      wb_priv_data_bak = NULL;
 static word32     wb_priv_data_len = 0;
 static word32     wb_priv_data_cap = 0;
 static const byte wb_msg[] = "wc_lms_impl hash-fault white-box message";
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+/* Exercise each hash family before the bounded HSS sweep. In particular,
+ * failing the first SHAKE update stops before the chain loop and failing
+ * the second stops before the first iteration of its inner loop. */
+static int wb_check_hash_status(void)
+{
+    byte input[WB_HLEN_MAX] = { 0 };
+    byte digest[WB_HLEN_MAX];
+    LmsParams params;
+    LmsState state;
+    size_t f;
+    int op, failAt, ret;
+
+    for (f = 0; f < WB_NFAMILIES; f++) {
+        wb_make_params(&params, &wb_families[f], &wb_shapes[0]);
+        for (op = 0; op < 2; op++) {
+            int last = 1;
+#ifdef WOLFSSL_LMS_SHAKE256
+            if (op == 1 && LMS_IS_SHAKE(params.lmOtsType))
+                last = 2;
+#endif
+            for (failAt = 0; failAt <= last; failAt++) {
+                if (wb_state_init(&state, &params) != 0)
+                    return 1;
+                mcdc_fh_arm(failAt);
+                if (op == 0) {
+                    ret = wc_lmots_msg_hash(&state, wb_msg, sizeof(wb_msg),
+                        input, digest);
+                }
+                else {
+                    ret = wc_lmots_make_public_hash(&state, input, digest);
+                }
+                mcdc_fh_disarm();
+                wb_state_free(&state);
+                if (ret != (failAt == 0 ? 0 : WC_NO_ERR_TRACE(BAD_FUNC_ARG))) {
+                    printf("  [wb] %s %s hash fault %d returned %d\n",
+                        wb_families[f].name, op ? "public" : "message",
+                        failAt, ret);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+#endif
 
 /* Snapshot / restore the whole signing state. HssPrivKey's internal pointers
  * address wb_priv_data, whose location never changes, so a byte-wise restore
@@ -614,6 +661,10 @@ int main(void)
     wb_t0 = time(NULL);
     /* Read the CPU features, as wc_LmsKey_Init() would. */
     wc_lms_init();
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_check_hash_status() != 0)
+        return 1;
+#endif
 
     /* Worst case over every (family, shape): largest hash_len, p, levels,
      * height, rootLevels and cacheBits used by the tables above. */
