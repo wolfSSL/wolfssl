@@ -18402,6 +18402,54 @@ void DoCertFatalAlert(WOLFSSL* ssl, int ret)
     ssl->options.fatalAlert = 1;
 }
 
+#ifdef OPENSSL_EXTRA
+static int StoreCtxPeerCertErr(const WOLFSSL* ssl,
+        const ProcPeerCertArgs* args, int cert_err)
+{
+    int held = cert_err;
+
+    switch (cert_err) {
+        case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
+        case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
+        case WC_NO_ERR_TRACE(ASN_SIG_OID_E):
+        case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
+        case WC_NO_ERR_TRACE(ASN_SIG_HASH_E):
+        case WC_NO_ERR_TRACE(ASN_SIG_KEY_E):
+        case WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E):
+        case WC_NO_ERR_TRACE(ASN_AFTER_DATE_E):
+            held = 0;
+            break;
+        case WC_NO_ERR_TRACE(ASN_VERSION_E):
+            /* OpenSSL does not check the version of the peer's cert. */
+            held = 0;
+            break;
+    #ifdef HAVE_CRL
+        case WC_NO_ERR_TRACE(CRL_MISSING):
+        case WC_NO_ERR_TRACE(CRL_CERT_REVOKED):
+        case WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR):
+            /* X509_verify_cert() checks the CRL of the cert itself only. */
+            if (!args->caCrlErr)
+                held = 0;
+            break;
+    #endif
+        case WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH):
+            /* X509_verify_cert() checks the verify parameters' name only. */
+            if (ssl->buffers.domainName.buffer == NULL && !EchRejected(ssl))
+                held = 0;
+            break;
+        case WC_NO_ERR_TRACE(IPADDR_MISMATCH):
+            if (ssl->param->ipasc[0] != '\0')
+                held = 0;
+            break;
+        default:
+            break;
+    }
+    (void)args;
+
+    return held;
+}
+#endif /* OPENSSL_EXTRA */
+
 int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
         WOLFSSL* ssl, WOLFSSL_CERT_MANAGER* cm, ProcPeerCertArgs* args,
         int cert_err, void* heap, WOLFSSL_X509** x509Owned)
@@ -18507,6 +18555,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
             if (ssl->param->hostFlags)
                 store->param->hostFlags = ssl->param->hostFlags;
 
+            store->peerCertErr = StoreCtxPeerCertErr(ssl, args, cert_err);
         }
 #endif /* defined(OPENSSL_EXTRA) */
 #endif /* defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER)*/
@@ -18781,6 +18830,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
         }
         CleanupStoreCtxCallback(store, ssl, heap, x509Owned);
     }
+#ifdef HAVE_CRL
+    /* Clear caCrlErr for next verification. */
+    args->caCrlErr = 0;
+#endif
 
     (void)heap;
 
@@ -19928,6 +19981,7 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
         if (ret != 0){
             WOLFSSL_ERROR_VERBOSE(ret);
             WOLFSSL_MSG("\tCRL check not ok");
+            args->caCrlErr = 1;
             break;
         }
     }

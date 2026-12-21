@@ -3128,6 +3128,9 @@ typedef struct ProcPeerCertArgs {
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
 #endif
+#ifdef HAVE_CRL
+    word16 caCrlErr:1; /* the CRL error is of a CA above the peer's chain */
+#endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
         int cert_err, ProcPeerCertArgs* args);

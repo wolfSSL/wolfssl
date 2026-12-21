@@ -255,6 +255,7 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
 #endif
         ctx->peerCertDepth = 0;
         ctx->extraCa = NULL;
+        ctx->peerCertErr = 0;
         if (ctx->chain != NULL) {
             wolfSSL_sk_X509_pop_free(ctx->chain, NULL);
             ctx->chain = NULL;
@@ -1544,6 +1545,16 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
      * API path, so check it over the assembled path before reporting success. */
     if (ret == WOLFSSL_SUCCESS) {
         ret = X509StoreCheckPathLen(ctx, verifyCb);
+    }
+
+    /* Report a handshake error this function does not check itself. */
+    if (ret == WOLFSSL_SUCCESS && ctx->peerCertErr != 0) {
+        SetupStoreCtxError_ex(ctx, ctx->peerCertErr, 0);
+        ctx->current_cert = orig;
+        if (verifyCb == NULL ||
+                X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
+            ret = WOLFSSL_FAILURE;
+        }
     }
 
     /* Enforce hostname / IP verification from X509_VERIFY_PARAM if set.
