@@ -143,6 +143,110 @@ static int wb_record(const Rec* r, WOLFSSL* ssl)
 }
 
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#ifdef WOLFSSL_DTLS
+static int wb_timeout_once(WOLFSSL* ssl, char* data, int size, void* context)
+{
+    int* calls = (int*)context;
+
+    (void)ssl;
+    if (++*calls == 1)
+        return WOLFSSL_CBIO_ERR_TIMEOUT;
+    if (size != 1)
+        return WOLFSSL_CBIO_ERR_GENERAL;
+    data[0] = 'T';
+    return 1;
+}
+
+static int wb_receive_timeout(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    int row;
+    int failed = 0;
+
+    for (row = 0; row < 6; row++) {
+        int calls = 0;
+        byte result = 0;
+        int retry = row == 1;
+        DtlsMsg queued;
+
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->ctx = ctx;
+        ssl->version.major = DTLS_MAJOR;
+        ssl->version.minor = DTLSv1_2_MINOR;
+        ssl->options.dtls = row != 0;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        ssl->dtls_timeout = 1;
+        ssl->dtls_timeout_max = row == 3 ? 1 : 4;
+        ssl->CBIORecv = wb_timeout_once;
+        ssl->IOCB_ReadCtx = &calls;
+        if (row == 2)
+            ssl->options.handShakeState = HANDSHAKE_DONE;
+        if (row == 4) {
+            /* The client has not finished transmitting this flight. */
+            XMEMSET(&queued, 0, sizeof(queued));
+            ssl->dtls_tx_msg_list = &queued;
+            ssl->options.connectState = CONNECT_BEGIN;
+        }
+        if (row == 5) {
+#ifdef WOLFSSL_DTLS13
+            ssl->version.minor = DTLSv1_3_MINOR;
+            ssl->dtls13FastTimeout = 1;
+            retry = 1;
+#else
+            break;
+#endif
+        }
+        if (wolfSSLReceive(ssl, &result, 1) !=
+                (retry ? 1 : WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) ||
+            calls != 1 + retry || result != (retry ? 'T' : 0) ||
+            ssl->dtls_timeout != ((row == 1 || row == 4) ?
+                DTLS_TIMEOUT_MULTIPLIER : 1))
+            failed = 1;
+        ssl->dtls_tx_msg_list = NULL;
+    }
+    return failed;
+}
+
+static int wb_dtls_versions(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static const struct {
+        byte type, minor, done, epoch, current;
+        int expected;
+    } cases[] = {
+        { alert, DTLS_MINOR, 0, 0, 0, 0 },
+        { alert, DTLS_MINOR, 1, 0, 0, 0 },
+        { alert, DTLSv1_2_MINOR, 1, 0, 1, WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
+        { alert, DTLSv1_2_MINOR, 1, 1, 1, 0 },
+        { alert, DTLSv1_2_MINOR, 1, 0, 0, 0 },
+        { alert, DTLSv1_2_MINOR - 1, 1, 0, 0, WC_NO_ERR_TRACE(VERSION_ERROR) },
+        { application_data, DTLSv1_2_MINOR, 1, 0, 0,
+            WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
+        { application_data, DTLSv1_2_MINOR, 1, 1, 1, 0 }
+    };
+    size_t i;
+    int failed = 0;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Rec r = { 0, DTLS_MAJOR, 0, 2, DTLSv1_2_MINOR, WOLFSSL_CLIENT_END,
+            0, 0, 1, 0, CLIENT_HELLO_SENT, 0, 0, 0, NULL };
+        int ret;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->ctx = ctx;
+        r.type = cases[i].type;
+        r.pvMinor = cases[i].minor;
+        r.handShakeDone = cases[i].done;
+        r.curEpoch = cases[i].epoch;
+        r.dtlsEpoch = cases[i].current;
+        ssl->keys.peerSeq[0].nextEpoch = r.dtlsEpoch;
+        ret = wb_record(&r, ssl);
+        if (ret != cases[i].expected) {
+            printf("DTLS header %u returned %d\n", (unsigned)i, ret);
+            failed = 1;
+        }
+    }
+    return failed;
+}
+#endif
+
 struct wb_transport {
     int remaining;
     int calls;
@@ -762,12 +866,18 @@ static int wb_pending_alerts(void)
         int full, sendError;
         byte retained, wireCount;
     } cases[] = {
-        {alert_warning, alert_warning, 0, WOLFSSL_CBIO_ERR_WANT_WRITE, 0, 2},
-        {alert_warning, alert_warning, 1, WOLFSSL_CBIO_ERR_WANT_WRITE, 1, 1},
-        {alert_warning, alert_fatal,   1, WOLFSSL_CBIO_ERR_WANT_WRITE, 0, 1},
-        {alert_fatal,   alert_warning, 1, WOLFSSL_CBIO_ERR_WANT_WRITE, 0, 2},
-        {alert_fatal,   alert_warning, 1, WOLFSSL_CBIO_ERR_GENERAL,    1, 1},
-        {alert_fatal,   alert_fatal,   1, WOLFSSL_CBIO_ERR_GENERAL,    1, 1}
+        {alert_warning, alert_warning, 0,
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE), 0, 2},
+        {alert_warning, alert_warning, 1,
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE), 1, 1},
+        {alert_warning, alert_fatal,   1,
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE), 0, 1},
+        {alert_fatal,   alert_warning, 1,
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE), 0, 2},
+        {alert_fatal,   alert_warning, 1,
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL), 1, 1},
+        {alert_fatal,   alert_fatal,   1,
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL), 1, 1}
     };
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
     int failed = 0;
@@ -1098,6 +1208,12 @@ int main(void)
     }
 
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#ifdef WOLFSSL_DTLS
+    if (wb_receive_timeout(ctx, ssl) || wb_dtls_versions(ctx, ssl)) {
+        puts("DTLS timeout or record header failed");
+        failed = 1;
+    }
+#endif
     if (wb_transport_retry(ctx, ssl)) {
         puts("internal record white-box: unexpected transport retry result");
         failed = 1;

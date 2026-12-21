@@ -735,6 +735,170 @@ static int wb_finished(WOLFSSL_CTX* ctx)
 }
 #endif
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_CERTS) && !defined(NO_RSA)
+static int wb_message_order(WOLFSSL_CTX* ctx, int datagram)
+{
+    WOLFSSL* ssl;
+    int row;
+    int failed = 0;
+
+    for (row = 0; row < 3; row++) {
+        byte input[DTLS_HANDSHAKE_HEADER_SZ + 1] = { 0 };
+        word32 idx = datagram ? DTLS_HANDSHAKE_HEADER_SZ : HANDSHAKE_HEADER_SZ;
+        byte type = row == 2 ? certificate_request : server_hello_done;
+        int ret;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->msgsReceived.got_server_hello = 1;
+        ssl->msgsReceived.got_certificate = 1;
+        ssl->specs.kea = (byte)rsa_kea;
+        if (row != 0 || !datagram)
+            ssl->options.serverState = SERVER_HELLO_COMPLETE;
+        /* The parsed-message flag is set before completion of ServerHello.
+         * DTLS must still reject an early ServerHelloDone. */
+        ret = DoHandShakeMsgType(ssl, input, &idx, type, 0, sizeof(input));
+        if (ret != (row == 2 ? WC_NO_ERR_TRACE(BUFFER_ERROR) :
+            (row == 0 && datagram ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0))) {
+            printf("message order row %d dtls %d returned %d\n",
+                row, datagram, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    for (row = 0; row < 3; row++) {
+        int ret;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->msgsReceived.got_server_hello = 1;
+        ssl->msgsReceived.got_certificate = 1;
+        ssl->specs.kea = row == 0 ? ecc_static_diffie_hellman_kea :
+            diffie_hellman_kea;
+        ssl->msgsReceived.got_server_key_exchange = row == 2;
+        ret = SanityCheckMsgReceived(ssl, certificate_request);
+        if (ret != (row == 1 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0))
+            failed = 1;
+        wolfSSL_free(ssl);
+    }
+#if !defined(NO_PSK) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+    /* A missing staple is fatal for a certificate or anonymous suite.
+     * With only a PSK there is no certificate to check. */
+    for (row = 0; row < 3; row++) {
+        int ret;
+        int expected = row == 0 ? 0 : WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN);
+        int saved;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        saved = SSL_CM(ssl)->ocspMustStaple;
+        SSL_CM(ssl)->ocspMustStaple = 1;
+        ssl->msgsReceived.got_server_hello = 1;
+        ssl->msgsReceived.got_certificate = row == 1;
+        ssl->msgsReceived.got_server_key_exchange = 1;
+        ssl->options.usingAnon_cipher = row == 2;
+        ssl->specs.kea = row == 0 ? psk_kea : diffie_hellman_kea;
+        ret = SanityCheckMsgReceived(ssl, server_hello_done);
+        SSL_CM(ssl)->ocspMustStaple = saved;
+        if (ret != expected)
+            failed = 1;
+        wolfSSL_free(ssl);
+    }
+#endif
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    /* Distinguish seeing the ClientHello header from completing its
+     * handler. Only after completion may we process a Certificate. */
+    for (row = 0; !datagram && row < 3; row++) {
+        byte input[HANDSHAKE_HEADER_SZ + 1] = { 0 };
+        word32 idx = HANDSHAKE_HEADER_SZ;
+        byte type = row == 2 ? client_hello : certificate;
+        int expected = row == 0 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) :
+            WC_NO_ERR_TRACE(BUFFER_ERROR);
+        int ret;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        if (type == certificate) {
+            ssl->msgsReceived.got_client_hello = 1;
+            ssl->options.acceptState = SERVER_HELLO_DONE;
+        }
+        if (row == 1)
+            ssl->options.clientState = CLIENT_HELLO_COMPLETE;
+        ret = DoHandShakeMsgType(ssl, input, &idx, type, 0, sizeof(input));
+        if (ret != expected) {
+            printf("client message order row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+    }
+#endif
+    return failed;
+}
+
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+static int wb_hello_options(WOLFSSL_CTX* ctx)
+{
+    int row;
+    int failed = 0;
+    for (row = 0; row < 9; row++) {
+        byte msg[2 + RAN_LEN + 1 + 2 + 1 + 7] = { SSLv3_MAJOR, TLSv1_2_MINOR };
+        word32 len = sizeof(msg) - 7;
+        word32 idx = 0;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int expected = 0;
+        int ret;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        msg[len - 3] = ECC_BYTE;
+        msg[len - 2] = TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256;
+        msg[len - 1] = (row == 1 || row == 3) ? ZLIB_COMPRESSION : 0;
+        ssl->options.usingCompression = row == 2 || row == 3;
+        if (row == 1)
+            expected = WC_NO_ERR_TRACE(COMPRESSION_ERROR);
+        /* Check both marker bytes and the unmarked server random when
+         * the client supports TLS 1.2. */
+        if (row == 4 || row == 5) {
+            XMEMCPY(msg + 2 + RAN_LEN - 8, "DOWNGRD", 7);
+            msg[2 + RAN_LEN - 1] = (byte)(row == 5);
+            if (row == 4)
+                expected = WC_NO_ERR_TRACE(VERSION_ERROR);
+        }
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+        ssl->options.echAccepted = row == 6 || row == 7;
+        ssl->msgsReceived.got_hello_retry_request = row == 7 || row == 8;
+        if (row == 7)
+            expected = WC_NO_ERR_TRACE(INVALID_PARAMETER);
+#endif
+#ifdef HAVE_SERVER_RENEGOTIATION_INFO
+        /* Initial empty renegotiation_info extension. */
+        msg[len + 1] = 5;
+        msg[len + 2] = 0xff;
+        msg[len + 3] = 1;
+        msg[len + 5] = 1;
+        len += 7;
+#endif
+        ret = DoServerHello(ssl, msg, &idx, len);
+        if (ret != expected || (ret == 0 &&
+                ssl->options.usingCompression != (row == 3))) {
+            printf("hello options row %d returned %d expected %d\n", row,
+                ret, expected);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+#endif
+#endif
+
 int main(void)
 {
     /* Every message type with an arm, plus one with none, for the default. */
@@ -797,6 +961,15 @@ int main(void)
             puts("TLS Finished: done (with failures)");
             failed = 1;
         }
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && !defined(NO_CERTS) && \
+    !defined(NO_RSA)
+        if (tlsCtx != NULL) {
+            failed |= wb_message_order(tlsCtx, 0);
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+            failed |= wb_hello_options(tlsCtx);
+#endif
+        }
+#endif
         wolfSSL_CTX_free(tlsCtx);
     }
 #ifdef WOLFSSL_DTLS
@@ -807,6 +980,11 @@ int main(void)
             puts("DTLS flights: done (with failures)");
             failed = 1;
         }
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && !defined(NO_CERTS) && \
+    !defined(NO_RSA)
+        if (dtlsCtx != NULL)
+            failed |= wb_message_order(dtlsCtx, 1);
+#endif
         wolfSSL_CTX_free(dtlsCtx);
     }
 #endif

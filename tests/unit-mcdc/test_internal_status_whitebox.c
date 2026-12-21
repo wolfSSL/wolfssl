@@ -42,12 +42,23 @@
  * Rules, as for the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
  */
 
 #include <wolfssl/options.h>
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_OCSP) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_RSA) && \
+    !defined(NO_SHA256)
+    #define WB_OCSP_REQUEST
+    #define CheckOcspRequest wb_check_request
+#endif
 #include <src/internal.c>
+#ifdef WB_OCSP_REQUEST
+    #undef CheckOcspRequest
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -89,7 +100,7 @@ static void wb_csr_status_verify(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     /* The library's verdict, and the callback's, swept against each other.
      * (0, <0) is "callback forces an error"; (<0, 0) is "callback overrides
      * the error"; >0 is the invalid-return arm. */
-    static const int kLibRet[] = { 0, -1, ASN_NO_SIGNER_E };
+    static const int kLibRet[] = { 0, -1, WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) };
     static const int kCbRet[]  = { 0, -1, 1, 42 };
     byte input[32];
     size_t a, b;
@@ -158,6 +169,139 @@ static void wb_do_certificate_status(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     }
 }
 
+#ifdef WB_OCSP_REQUEST
+#ifndef USE_CERT_BUFFERS_2048
+    #define USE_CERT_BUFFERS_2048
+#endif
+#include <wolfssl/certs_test.h>
+
+/* The leaf lookup precedes the chain. Model the responder locally. */
+static int wb_lookups;
+static int wb_leaf_status;
+static int wb_chain_status;
+
+int wb_check_request(WOLFSSL_OCSP* ocsp, OcspRequest* req,
+    WOLFSSL_BUFFER_INFO* response, WOLFSSL* ssl)
+{
+    (void)ocsp;
+    (void)ssl;
+    if (req == NULL || response == NULL)
+        return BAD_FUNC_ARG;
+    return wb_lookups++ == 0 ? wb_leaf_status : wb_chain_status;
+}
+
+static int wb_staple(WOLFSSL* ssl, int leaf, int chain, int expected, int count)
+{
+    int ret;
+
+    wb_leaf_status = leaf;
+    wb_chain_status = chain;
+    wb_lookups = 0;
+    ret = SendCertificateStatus(ssl);
+    g_checks++;
+    if (ret != expected || wb_lookups != count) {
+        printf("stapling returned %d after %d lookups, expected %d after %d\n",
+            ret, wb_lookups, expected, count);
+        return 1;
+    }
+    return 0;
+}
+
+static int wb_send_status(void)
+{
+    static const int soft[] = {
+        WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN), WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL),
+        WC_NO_ERR_TRACE(OCSP_NO_URL), WC_NO_ERR_TRACE(OCSP_INVALID_STATUS),
+        WC_NO_ERR_TRACE(HTTP_TIMEOUT)
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    WOLFSSL* ssl = NULL;
+    DerBuffer chain;
+    OcspRequest req;
+    byte der[OPAQUE24_LEN + sizeof(server_cert_der_2048)];
+    const int revoked = WC_NO_ERR_TRACE(OCSP_CERT_REVOKED);
+    int failed = 0;
+    int i;
+
+    if (ctx == NULL || wolfSSL_CTX_EnableOCSPStapling(ctx) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_use_certificate_buffer(ctx, server_cert_der_2048,
+            sizeof(server_cert_der_2048), WOLFSSL_FILETYPE_ASN1) !=
+            WOLFSSL_SUCCESS || (ssl = wolfSSL_new(ctx)) == NULL) {
+        wolfSSL_CTX_free(ctx);
+        return 1;
+    }
+    ssl->status_request_v2 = WOLFSSL_CSR2_OCSP;
+    failed |= wb_staple(ssl, WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E), 0, 0, 1);
+    failed |= wb_staple(ssl, WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), 0, 0, 1);
+    failed |= wb_staple(ssl, revoked, 0, revoked, 1);
+    for (i = 0; i < 3; i++)
+        failed |= wb_staple(ssl, soft[i], 0, 0, 1);
+
+    ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
+    failed |= wb_staple(ssl, revoked, 0, revoked, 1);
+    XMEMSET(&chain, 0, sizeof(chain));
+    ssl->buffers.certChain = &chain;
+    failed |= wb_staple(ssl, 0, 0, 0, 1);
+    chain.buffer = der;
+    chain.length = sizeof(der);
+    c32to24(sizeof(server_cert_der_2048), der);
+    XMEMCPY(der + OPAQUE24_LEN, server_cert_der_2048,
+        sizeof(server_cert_der_2048));
+    for (i = 0; i < (int)(sizeof(soft) / sizeof(soft[0])); i++)
+        failed |= wb_staple(ssl, 0, soft[i], 0, 2);
+    failed |= wb_staple(ssl, 0, revoked, revoked, 2);
+
+    /* A connection-owned chain takes precedence over the context cache.
+     * With only a context chain the loop must stop at MAX_CHAIN_DEPTH. */
+    XMEMSET(&req, 0, sizeof(req));
+    for (i = 0; i < MAX_CHAIN_DEPTH; i++)
+        ctx->chainOcspRequest[i] = &req;
+    ssl->buffers.weOwnCertChain = 1;
+    failed |= wb_staple(ssl, 0, 0, 0, 2);
+    ssl->buffers.weOwnCertChain = 0;
+    failed |= wb_staple(ssl, 0, 0, 0, 1 + MAX_CHAIN_DEPTH);
+    failed |= wb_staple(ssl, 0, revoked, revoked, 2);
+    for (i = 0; i < MAX_CHAIN_DEPTH; i++)
+        ctx->chainOcspRequest[i] = NULL;
+    ssl->buffers.certChain = NULL;
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+
+static int wb_request_copy(void)
+{
+    OcspRequest src;
+    OcspRequest* dst;
+    byte serial = 1;
+    byte url[] = "http://example.test/";
+    int failed = 0;
+    int i;
+
+    XMEMSET(&src, 0, sizeof(src));
+    for (i = 0; i < 3; i++) {
+        src.serial = i ? &serial : NULL;
+        src.url = i ? url : NULL;
+        src.serialSz = i == 2 ? 1 : 0;
+        src.urlSz = i == 2 ? (int)sizeof(url) - 1 : 0;
+        dst = CopyCtxOcspRequest(&src, NULL);
+        if (dst == NULL)
+            return 1;
+        if (i == 2) {
+            if (dst->serial == NULL || dst->serial == src.serial ||
+                *dst->serial != serial || dst->url == NULL ||
+                dst->url == url || XMEMCMP(dst->url, url, sizeof(url)) != 0)
+                failed = 1;
+        }
+        else if (dst->serial != NULL || dst->url != NULL)
+            failed = 1;
+        FreeOcspRequest(dst);
+        XFREE(dst, NULL, DYNAMIC_TYPE_OCSP_REQUEST);
+    }
+    return failed;
+}
+#endif
+
 /* ------------------------------------------------------------- SendData */
 
 static void wb_send_data(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
@@ -167,7 +311,8 @@ static void wb_send_data(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
      * a write that could not complete. A test that writes successfully never
      * leaves that state behind, so the operand is constant. The
      * oversized-length guard above it returns before any IO happens at all. */
-    static const int kErrors[] = { 0, WANT_WRITE, WC_PENDING_E, SOCKET_ERROR_E };
+    static const int kErrors[] = { 0, WC_NO_ERR_TRACE(WANT_WRITE),
+        WC_NO_ERR_TRACE(WC_PENDING_E), WC_NO_ERR_TRACE(SOCKET_ERROR_E) };
     static const char payload[] = "hello";
     size_t i;
 
@@ -194,10 +339,66 @@ static void wb_send_data(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 
 /* ---------------------------------------------------------------- main */
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_send_error(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    int test = *(int*)ctx;
+    (void)buf;
+    (void)sz;
+    if (test == 0)
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    if (test == 1)
+        return WOLFSSL_CBIO_ERR_CONN_RST;
+    if (test == 2)
+        ssl->options.isClosed = 1;
+    return WOLFSSL_CBIO_ERR_GENERAL;
+}
+
+static int wb_flush_errors(WOLFSSL_CTX* ctx)
+{
+    int i;
+    int failed = 0;
+    for (i = 0; i < 4; i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte msg = 1;
+        int expected = i == 0 ? WC_NO_ERR_TRACE(WANT_WRITE) :
+            (i == 3 ? WC_NO_ERR_TRACE(SOCKET_ERROR_E) :
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_error;
+        ssl->IOCB_WriteCtx = &i;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->options.handShakeDone = 1;
+        ssl->options.connectState = SECOND_REPLY_DONE;
+#ifdef WOLFSSL_TLS13
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.acceptState = i == 1 ? TLS13_ACCEPT_FINISHED_SENT :
+            TLS13_TICKET_SENT;
+#endif
+        ssl->buffers.outputBuffer.buffer[0] = 0;
+        ssl->buffers.outputBuffer.length = 1;
+        {
+            int ret = SendData(ssl, &msg, 1);
+            int want = (i == 1 || i == 2) ? 0 : expected;
+            if (ret != want || ssl->error != expected) {
+                printf("flush row %d returned %d error %d want %d %d\n",
+                    i, ret, ssl->error, want, expected);
+                failed = 1;
+            }
+        }
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+#endif
+
 int main(void)
 {
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
+    int failed = 1;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal status white-box: wolfSSL_Init failed\n");
@@ -219,6 +420,17 @@ int main(void)
 #endif
     wb_do_certificate_status(ssl, ctx);
     wb_send_data(ssl, ctx);
+    failed = 0;
+#ifdef WB_OCSP_REQUEST
+    failed |= wb_send_status();
+    failed |= wb_request_copy();
+#endif
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_flush_errors(ctx)) {
+        puts("Unexpected send failure handling");
+        failed = 1;
+    }
+#endif
 
     printf("internal status white-box: %d vectors driven\n", g_checks);
 
@@ -227,7 +439,7 @@ done:
     if (ctx != NULL)
         wolfSSL_CTX_free(ctx);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else

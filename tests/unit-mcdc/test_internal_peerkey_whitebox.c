@@ -62,11 +62,50 @@
 
 #include <wolfssl/options.h>
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_CERTS) && \
+    !defined(NO_ASN) && !defined(WOLFSSL_SMALL_CERT_VERIFY) && \
+    !defined(IGNORE_KEY_EXTENSIONS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_RSA) && !defined(NO_SHA256)
+    #define WB_PARSE_RESULTS
+    #define ParseCertRelative wb_parse_relative
+#endif
 #include <src/internal.c>
+#ifdef WB_PARSE_RESULTS
+    #undef ParseCertRelative
+#endif
 #include "mcdc_fault_alloc.h"
 
 #include <stdio.h>
 #include <string.h>
+
+#ifdef WB_PARSE_RESULTS
+/* Only inject errors or restrict the decoded key usages after a real
+ * successful decode. The trust lookup and signature checks still run. */
+static int wb_cert_type = -1;
+static int wb_cert_error;
+static int wb_usage;
+static int wb_cert_hits;
+WOLFSSL_LOCAL int ParseCertRelative(DecodedCert*, int, int,
+    WOLFSSL_CERT_MANAGER*, Signer*);
+int wb_parse_relative(DecodedCert* cert, int type, int verify,
+    WOLFSSL_CERT_MANAGER* cm, Signer* extra)
+{
+    int ret = ParseCertRelative(cert, type, verify, cm, extra);
+
+    if (ret == 0 && type == wb_cert_type && verify != NO_VERIFY) {
+        wb_cert_hits++;
+        if (wb_cert_error != 0)
+            return wb_cert_error;
+        if (wb_usage != 0) {
+            cert->extKeyUsageSet = 1;
+            cert->extKeyUsage = (word16)wb_usage;
+        }
+    }
+    return ret;
+}
+#endif
+
 
 #if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12)
 
@@ -953,6 +992,317 @@ static int wb_chain_entry(byte* message, word32* used, word32 capacity,
     return 0;
 }
 
+#ifdef WB_PARSE_RESULTS
+/* A missing credential is different from a configured credential that
+ * cannot sign with any of the peer's proposed algorithms. */
+static int wb_cert_request(WOLFSSL_CTX* ctx)
+{
+    static const byte sizes[] = { 9, 6, 2 };
+    byte req[] = { 1, 1, 0, 2, 4, 1, 0, 0 };
+    byte stub = 1;
+    DerBuffer cert, key;
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    word32 idx;
+    int i, row;
+    int failed = 0;
+
+    if (ssl == NULL)
+        return 1;
+    ssl->version = MakeTLSv1_2();
+    ssl->specs.sig_algo = rsa_sa_algo;
+    for (i = 0; i < 3; i++) {
+        idx = 0;
+        req[3] = sizes[i];
+        if (DoCertificateRequest(ssl, req, &idx, sizeof(req)) !=
+                (i < 2 ? WC_NO_ERR_TRACE(BUFFER_ERROR) : 0))
+            failed = 1;
+    }
+
+    XMEMSET(&cert, 0, sizeof(cert));
+    XMEMSET(&key, 0, sizeof(key));
+    for (i = 0; i < 2; i++) {
+        /* Unknown signature type, then rsa_pkcs1_sha256. */
+        req[5] = i == 0 ? 0xff : 1;
+        for (row = 0; row < 5; row++) {
+            int send = i && row == 4;
+            int expected = !i && row == 4 ?
+                WC_NO_ERR_TRACE(INVALID_PARAMETER) : 0;
+            idx = 0;
+            ssl->buffers.certificate = row ? &cert : NULL;
+            cert.buffer = row >= 2 ? &stub : NULL;
+            ssl->buffers.key = row >= 3 ? &key : NULL;
+            key.buffer = row == 4 ? &stub : NULL;
+            ssl->options.sendVerify = 0;
+            if (DoCertificateRequest(ssl, req, &idx, sizeof(req)) != expected ||
+                (!expected && idx != sizeof(req)) ||
+                (ssl->options.sendVerify == SEND_CERT) != send)
+                failed = 1;
+        }
+    }
+    ssl->buffers.certificate = NULL;
+    ssl->buffers.key = NULL;
+    wolfSSL_free(ssl);
+    return failed;
+}
+
+static int wb_empty_chain(WOLFSSL_CTX* ctx)
+{
+    int row;
+    int failed = 0;
+
+    for (row = 0; row < 6; row++) {
+        byte msg[4] = { 0 };
+        word32 idx = 0;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int required = row == 1 || row == 3 || row == 4;
+        int ret;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->version = MakeTLSv1_2();
+        if (row == 0 || row == 2 || row == 3)
+            ssl->version.minor = TLSv1_1_MINOR;
+#ifdef WOLFSSL_TLS13
+        ssl->options.tls1_3 = 0;
+#endif
+        ssl->options.side = row < 2 ? WOLFSSL_CLIENT_END : WOLFSSL_SERVER_END;
+        ssl->options.verifyNone = 0;
+        ssl->options.failNoCert = row < 5;
+        ssl->options.mutualAuth = row == 3;
+        ret = ProcessPeerCerts(ssl, msg, &idx, OPAQUE24_LEN);
+        if (ret != (required ? WC_NO_ERR_TRACE(NO_PEER_CERT) : 0) ||
+                ssl->options.havePeerCert) {
+            printf("empty chain row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+    }
+#ifdef HAVE_RPK
+    /* TLS 1.2 has a single length for a raw public key. An incomplete
+     * payload must fail the length check with either negotiated format. */
+    for (row = 0; row < 7; row++) {
+        byte msg[] = { 0, 0, 1 };
+        word32 idx = 0;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte type = row % 3 == 2 ? WOLFSSL_CERT_TYPE_X509 :
+            WOLFSSL_CERT_TYPE_RPK;
+        byte count = row % 3 != 0;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->options.side = row < 3 ? WOLFSSL_CLIENT_END : WOLFSSL_SERVER_END;
+        /* An object with an unselected role must not assume either
+         * endpoint's raw-key framing. */
+        if (row == 6)
+            ssl->options.side = WOLFSSL_NEITHER_END;
+        if (row < 3) {
+            ssl->options.rpkState.received_ServerCertTypeCnt = count;
+            ssl->options.rpkState.received_ServerCertTypes[0] = type;
+        }
+        else {
+            ssl->options.rpkState.received_ClientCertTypeCnt = count;
+            ssl->options.rpkState.received_ClientCertTypes[0] = type;
+        }
+        if (ProcessPeerCerts(ssl, msg, &idx, sizeof(msg)) !=
+                WC_NO_ERR_TRACE(BUFFER_ERROR))
+            failed = 1;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+    }
+#endif
+    return failed;
+}
+
+#ifdef WOLFSSL_TLS13
+/* A suspended TLS 1.3 Certificate handler may be re-entered without the
+ * normal message-received bookkeeping. Only successful completion restores it. */
+static int wb_cert_tls13(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    byte message[2048] = { 0 };
+    byte root[2048];
+    word32 rootSz = 0;
+    word32 used = 1 + OPAQUE24_LEN;
+    int failed = 0;
+    int row;
+
+    if (ctx == NULL || wb_chain_entry(root, &rootSz, sizeof(root),
+            "./certs/ca-cert.der") ||
+        wolfSSL_CTX_load_verify_buffer(ctx, root + OPAQUE24_LEN,
+            rootSz - OPAQUE24_LEN, WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS ||
+        wb_chain_entry(message, &used, sizeof(message) - OPAQUE16_LEN,
+            "./certs/server-cert.der")) {
+        wolfSSL_CTX_free(ctx);
+        return 1;
+    }
+    used += OPAQUE16_LEN; /* Empty per-certificate extensions */
+    c32to24(used - 1 - OPAQUE24_LEN, message + 1);
+    for (row = 0; row < 7; row++) {
+        WOLFSSL* ssl;
+        word32 idx = 0;
+        int ret;
+        int expected = 0;
+#ifdef HAVE_ECH
+        WOLFSSL_EchConfig config;
+        WOLFSSL_ECH ech;
+        TLSX ext;
+        TLSX* saved;
+#else
+        if (row > 1 && row < 6)
+            continue;
+#endif
+
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, NULL);
+        ssl->options.tls1_3 = 1;
+        ssl->msgsReceived.got_certificate = row == 0;
+        ssl->specs.kea = diffie_hellman_kea;
+        ssl->specs.sig_algo = anonymous_sa_algo;
+#ifdef HAVE_ECH
+        /* An ECH rejection uses the public name only when available. */
+        saved = ssl->extensions;
+        XMEMSET(&config, 0, sizeof(config));
+        XMEMSET(&ech, 0, sizeof(ech));
+        XMEMSET(&ext, 0, sizeof(ext));
+        ssl->options.disableECH = 0;
+        ssl->echConfigs = &config;
+        ext.type = TLSX_ECH;
+        ext.next = saved;
+        if (row > 0)
+            ssl->extensions = &ext;
+        if (row > 1)
+            ext.data = &ech;
+        if (row > 2)
+            ech.echConfig = &config;
+        if (row > 3)
+            config.publicName = (char*)"example.com";
+        if (row == 5) {
+            config.publicName = (char*)"other.example.test";
+            expected = WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH);
+        }
+#endif
+        wb_cert_type = CERT_TYPE;
+        wb_usage = row == 6 ? KEYUSE_KEY_ENCIPHER : KEYUSE_DIGITAL_SIG;
+        if (row == 6)
+            expected = WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E);
+        ret = ProcessPeerCerts(ssl, message, &idx, used);
+        wb_cert_type = -1;
+        wb_usage = 0;
+        if (ret != expected || (ret == 0 && idx != used)
+#ifdef WOLFSSL_HAVE_HS_SUSPEND
+            || ssl->msgsReceived.got_certificate != (ret == 0)
+#endif
+            ) {
+            printf("TLS 1.3 certificate row %d returned %d expected %d\n",
+                row, ret, expected);
+            failed = 1;
+        }
+#ifdef HAVE_ECH
+        ssl->extensions = saved;
+        ssl->echConfigs = NULL;
+#endif
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+static int wb_cert_results(void)
+{
+    static const struct {
+        int type, error, usage, kea, sig, server, fixed, expected;
+    } cases[] = {
+        { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(ASN_PARSE_E), 0, 0, 0, 0, 0,
+            WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(BUFFER_E), 0, 0, 0, 0, 0,
+            WC_NO_ERR_TRACE(BUFFER_E) },
+        { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(MEMORY_E), 0, 0, 0, 0, 0,
+            WC_NO_ERR_TRACE(MEMORY_E) },
+        { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(BAD_FUNC_ARG), 0, 0, 0, 0, 0,
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E), 0, 0, 0, 0, 0,
+            WC_NO_ERR_TRACE(ASN_AFTER_DATE_E) },
+        { CERT_TYPE, WC_NO_ERR_TRACE(BUFFER_E), 0, 0, 0, 0, 0,
+            WC_NO_ERR_TRACE(BUFFER_E) },
+        { CERT_TYPE, WC_NO_ERR_TRACE(BAD_FUNC_ARG), 0, 0, 0, 0, 0,
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { CERT_TYPE, 0, KEYUSE_KEY_ENCIPHER, rsa_kea, rsa_sa_algo, 0, 0, 0 },
+        { CERT_TYPE, 0, KEYUSE_DIGITAL_SIG, rsa_kea, rsa_sa_algo, 0, 0,
+            WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E) },
+        { CERT_TYPE, 0, KEYUSE_DIGITAL_SIG, rsa_kea, rsa_sa_algo, 1, 0, 0 },
+        { CERT_TYPE, 0, KEYUSE_DIGITAL_SIG, diffie_hellman_kea, rsa_sa_algo,
+            0, 0, 0 },
+        { CERT_TYPE, 0, KEYUSE_KEY_ENCIPHER, diffie_hellman_kea, rsa_sa_algo,
+            0, 0, WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E) },
+#ifdef HAVE_ECC
+        { CERT_TYPE, 0, KEYUSE_KEY_ENCIPHER, ecc_diffie_hellman_kea,
+            ecc_dsa_sa_algo, 0, 0, WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E) },
+        { CERT_TYPE, 0, KEYUSE_KEY_AGREE, ecc_diffie_hellman_kea,
+            ecc_dsa_sa_algo, 0, 1, 0 },
+        { CERT_TYPE, 0, KEYUSE_KEY_AGREE, ecc_diffie_hellman_kea,
+            ecc_dsa_sa_algo, 1, 1, 0 },
+#endif
+    };
+    byte message[8192];
+    byte root[2048];
+    word32 used = OPAQUE24_LEN;
+    word32 rootSz = 0;
+    size_t i;
+    int failed = 0;
+
+    if (wb_chain_entry(root, &rootSz, sizeof(root), "./certs/ca-cert.der") ||
+        wb_chain_entry(message, &used, sizeof(message), "./certs/server-cert.der") ||
+        wb_chain_entry(message, &used, sizeof(message), "./certs/ca-cert.der"))
+        return 1;
+    c32to24(used - OPAQUE24_LEN, message);
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+        WOLFSSL* ssl = NULL;
+        word32 idx = 0;
+        int ret;
+
+        if (ctx == NULL || wolfSSL_CTX_load_verify_buffer(ctx,
+                root + OPAQUE24_LEN, rootSz - OPAQUE24_LEN,
+                WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS ||
+                (ssl = wolfSSL_new(ctx)) == NULL) {
+            wolfSSL_CTX_free(ctx);
+            return 1;
+        }
+        wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, NULL);
+        ssl->options.side = cases[i].server ? WOLFSSL_SERVER_END :
+            WOLFSSL_CLIENT_END;
+        ssl->specs.kea = (byte)cases[i].kea;
+        ssl->specs.sig_algo = (byte)cases[i].sig;
+#ifdef HAVE_ECC
+        ssl->specs.static_ecdh = (byte)cases[i].fixed;
+#endif
+        wb_cert_type = cases[i].type;
+        wb_cert_hits = 0;
+        wb_cert_error = cases[i].error;
+        wb_usage = cases[i].usage;
+        ret = ProcessPeerCerts(ssl, message, &idx, used);
+        wb_cert_type = -1;
+        wb_usage = wb_cert_error = 0;
+        if (ret != cases[i].expected || wb_cert_hits != 1 ||
+            (ret == 0 && (idx != used || !ssl->options.havePeerCert))) {
+            printf("peer result %u returned %d expected %d, hits %d\n",
+                (unsigned)i, ret, cases[i].expected, wb_cert_hits);
+            failed = 1;
+        }
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+        wolfSSL_CTX_free(ctx);
+    }
+    return failed;
+}
+#endif
+
 static int wb_certificate_chain(void)
 {
     static const char* const issuers[] = {
@@ -1082,6 +1432,20 @@ static int wb_peer_key_policy(void)
 #endif
 #ifdef WB_PEER_CERT_CHAIN
     failed |= wb_certificate_chain();
+#ifdef WB_PARSE_RESULTS
+    failed |= wb_cert_results();
+#ifdef WOLFSSL_TLS13
+    failed |= wb_cert_tls13();
+#endif
+    {
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+        if (ctx == NULL || wb_cert_request(ctx) || wb_empty_chain(ctx)) {
+            puts("certificate request or empty chain failed");
+            failed = 1;
+        }
+        wolfSSL_CTX_free(ctx);
+    }
+#endif
 #endif
     return failed;
 }
