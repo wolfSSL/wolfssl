@@ -16810,10 +16810,8 @@ int ExtractDate(const unsigned char* date, unsigned char format,
     }
 
 #ifdef AVR
-    /* Extract the time from the struct tm and adjust tm_year, tm_mon */
-    /* AVR libc stores these as uint8_t instead of int */
-    /* AVR time_t also offsets from midnight 1 Jan 2000 */
-    int tm_year = certTime->tm_year - 2000;
+    /* avr-libc uses 8-bit fields for month through second. */
+    int tm_year = certTime->tm_year - 1900;
     int tm_mon  = certTime->tm_mon - 1;
     int tm_mday = certTime->tm_mday;
     int tm_hour = certTime->tm_hour;
@@ -16853,7 +16851,7 @@ int ExtractDate(const unsigned char* date, unsigned char format,
 
 #endif /* !AVR */
 
-    return 1;
+    return ValidateGmtime(certTime) == 0;
 }
 
 
@@ -16910,19 +16908,35 @@ int GetTimeString(byte* date, int format, char* buf, int len, int dateLen)
 /* Check time struct for valid values. Returns 0 for success */
 int ValidateGmtime(struct tm* inTime)
 {
-    int ret = 1;
-    if ((inTime != NULL) &&
-        (inTime->tm_sec >= 0) && (inTime->tm_sec <= 61) &&
-        (inTime->tm_min >= 0) && (inTime->tm_min <= 59) &&
-        (inTime->tm_hour >= 0) && (inTime->tm_hour <= 23) &&
-        (inTime->tm_mday >= 1) && (inTime->tm_mday <= 31) &&
-        (inTime->tm_mon >= 0) && (inTime->tm_mon <= 11) &&
-        (inTime->tm_wday >= 0) && (inTime->tm_wday <= 6) &&
-        (inTime->tm_yday >= 0) && (inTime->tm_yday <= 365)) {
-        ret = 0;
+    static const byte monthDays[12] = {
+        31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+    };
+    int maxDay;
+
+    if (inTime == NULL) {
+        return BAD_FUNC_ARG;
     }
 
-    return ret;
+     if ((unsigned int)inTime->tm_mon >= 12 || inTime->tm_mday < 1 ||
+            inTime->tm_wday < 0 || inTime->tm_wday > 6 ||
+            inTime->tm_yday < 0 || inTime->tm_yday > 365) {
+        return 1;
+    }
+
+    if ((inTime->tm_hour > 23 || inTime->tm_min > 59 || inTime->tm_sec > 60) ||
+       (inTime->tm_hour < 0 || inTime->tm_min < 0 || inTime->tm_sec < 0)) {
+        return 1;
+    }
+
+    maxDay = monthDays[inTime->tm_mon];
+    if (inTime->tm_mon == 1) {
+        int year = (int)inTime->tm_year + 1900;
+        if (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) {
+            maxDay++;
+        }
+    }
+
+    return inTime->tm_mday > maxDay;
 }
 
 #if !defined(NO_ASN_TIME) && !defined(USER_TIME) && \
