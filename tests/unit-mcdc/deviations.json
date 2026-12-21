@@ -1,0 +1,458 @@
+{
+  "_meta": {
+    "schema": 1,
+    "source_commit": "e45c9bb894c69176b7c1b8c45aa04fbe258a3370",
+    "weekly_build": 73,
+    "what": "Supplemental ASIL-D deviation proposals for review against the weekly campaign. No measured result or gate is changed."
+  },
+  "deviations": [
+    {
+      "file": "src/crl.c",
+      "key": "2739:9:2739:71:1",
+      "src": "if (rev->revocationDate != NULL && rev->revocationDate->length > 0) {",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "wolfSSL_X509_CRL_add_revoked rejects a supplied revocation date with length <= 0 before looking up the CRL entry. No intervening assignment changes that length. The copy site can receive an absent date or a positive length only."
+    },
+    {
+      "file": "src/dtls.c",
+      "key": "943:9:943:34:1",
+      "src": "if (usePSK && pskInfo.isValid) {",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "usePSK starts at zero. Both assignments of one occur inside the pskInfo.isValid branch. Neither flag is reset on the way to this decision. The second operand is therefore true whenever it is evaluated."
+    },
+    {
+      "file": "src/dtls13.c",
+      "key": "1149:9:1151:61:1",
+      "src": "if (maxFragment <= DTLS_HANDSHAKE_HEADER_SZ ||",
+      "class": "dead_code",
+      "reason": "bounded result",
+      "note": "wolfSSL_GetMaxFragSize starts at MAX_RECORD_SIZE and can only reduce it. The send limit in wolfssl_local_GetMaxSendFragSize can only reduce it further. Each MTU adjustment in wolfssl_local_GetMaxPlaintextSize subtracts a positive excess. Errors are nonpositive. No return value exceeds MAX_RECORD_SIZE."
+    },
+    {
+      "file": "src/internal.c",
+      "key": "16570:21:16570:54:0",
+      "src": "if (patternLen > 0 && *pattern != '.')",
+      "class": "dead_code",
+      "reason": "wildcard placement",
+      "note": "With the leftmost-only flag, wildcardEligible is cleared after the first character. A zero remaining length here would require the first character to be the entire pattern. WildcardPlacementOK has already rejected a bare star, including after trailing-dot removal."
+    },
+    {
+      "file": "src/internal.c",
+      "key": "16580:21:16580:48:1",
+      "src": "if (p == '\\0' && patternLen > 0)",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "The loop enters only for patternLen > 0. Reading the character advances the pointer but does not decrement patternLen until after this check. The second operand is always true when evaluated."
+    },
+    {
+      "file": "src/internal.c",
+      "key": "16584:21:16584:51:0",
+      "src": "if (leftWildcardOnly && (p == '*')) {",
+      "class": "dead_code",
+      "reason": "incompatible predicates",
+      "note": "With leftWildcardOnly set, the preceding wildcard guard requires the next character to be a dot or the remaining length to be zero. A dot breaks this loop before the decision and zero length prevents entry. Without the flag the decision is false. No evaluation can make the conjunction true."
+    },
+    {
+      "file": "src/internal.c",
+      "key": "16584:21:16584:51:1",
+      "src": "if (leftWildcardOnly && (p == '*')) {",
+      "class": "dead_code",
+      "reason": "incompatible predicates",
+      "note": "With leftWildcardOnly set, the preceding wildcard guard requires the next character to be a dot or the remaining length to be zero. A dot breaks this loop before the decision and zero length prevents entry. Without the flag the decision is false. No evaluation can make the conjunction true."
+    },
+    {
+      "file": "src/ssl.c",
+      "key": "3328:21:3328:60:1",
+      "src": "if (subStrNext && (XSTRLEN(subStrNext) > 0)) {",
+      "class": "dead_code",
+      "reason": "string search contract",
+      "note": "CheckcipherList sets subStrNext using XSTRSTR with the nonempty search string \"+\". Any non-null match starts with a plus character and therefore has positive length. A failed search short-circuits the length check."
+    },
+    {
+      "file": "src/ssl_api_ext.c",
+      "key": "3210:17:3210:55:1",
+      "src": "if (valid && (idx == p_len) && (count > 0)) {",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "wolfSSL_set_alpn_protos starts parsing at zero with p_len > 1. Each accepted entry consumes one length byte and 1 to 255 bytes without passing p_len. At most 257 entries are accepted. Every early break clears valid, so valid implies both exact consumption and at least one entry."
+    },
+    {
+      "file": "src/ssl_api_ext.c",
+      "key": "3210:17:3210:55:2",
+      "src": "if (valid && (idx == p_len) && (count > 0)) {",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "wolfSSL_set_alpn_protos starts parsing at zero with p_len > 1. Each accepted entry consumes one length byte and 1 to 255 bytes without passing p_len. At most 257 entries are accepted. Every early break clears valid, so valid implies both exact consumption and at least one entry."
+    },
+    {
+      "file": "src/ssl_ech.c",
+      "key": "825:9:825:47:0",
+      "src": "if (ret == 0 && configIdx != echConfigsLen)",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "wolfSSL_local_SetEchConfigsEx first matches the input size against the 16-bit list length plus two. configIdx starts at two. Every advance, including a skipped version, adds a checked 4 + length without passing the end. The loop continues while short of the end. All early exits retain an error. Success therefore implies exact consumption, making the conjunction false."
+    },
+    {
+      "file": "src/ssl_ech.c",
+      "key": "825:9:825:47:1",
+      "src": "if (ret == 0 && configIdx != echConfigsLen)",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "wolfSSL_local_SetEchConfigsEx first matches the input size against the 16-bit list length plus two. configIdx starts at two. Every advance, including a skipped version, adds a checked 4 + length without passing the end. The loop continues while short of the end. All early exits retain an error. Success therefore implies exact consumption, making the conjunction false."
+    },
+    {
+      "file": "src/ssl_sess.c",
+      "key": "1630:9:1631:53:0",
+      "src": "if (ret == WOLFSSL_SUCCESS && ssl->options.side != WOLFSSL_NEITHER_END &&",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "wolfSSL_SetSession initializes ret to WOLFSSL_SUCCESS. An invalid input or a row lock failure causes an immediate return. No path assigns ret before the role comparison."
+    },
+    {
+      "file": "src/ssl_sess.c",
+      "key": "2408:9:2408:52:0",
+      "src": "if (error == 0 && ssl->ctx->new_sess_cb != NULL) {",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "AddSession initializes error to zero. A generation failure returns immediately and the AddSessionToCache result is explicitly discarded. No statement changes error before the callback check."
+    },
+    {
+      "file": "src/tls.c",
+      "key": "14389:9:14389:51:0",
+      "src": "if (cnt > 0 && cnt <= MAX_CLIENT_CERT_TYPE_CNT) {",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "IsCertTypeListed returns on cnt == 0. cnt is an unsigned byte and is unchanged between the two decisions. Thus cnt > 0 holds whenever this decision is reached."
+    },
+    {
+      "file": "src/wolfio.c",
+      "key": "1509:18:1509:37:1",
+      "src": "else if (ret > 0 && FD_ISSET(sockfd, &wfds)) {",
+      "class": "dead_code",
+      "reason": "select contract",
+      "note": "select monitors only sockfd for writing on POSIX. A positive return requires that descriptor to be ready. On Windows the only additional set contains the same descriptor for exceptions and the preceding branch returns for that case. No positive return reaching this branch can have an empty write set."
+    },
+    {
+      "file": "src/wolfio.c",
+      "key": "2481:9:2481:37:1",
+      "src": "if (reqSz > 0 && reqSzStrLen > 0) {",
+      "class": "dead_code",
+      "reason": "bounded result",
+      "note": "wolfIO_Word16ToString receives the local reqSzStr array. It writes one digit for zero and from one to five digits for a positive word16. Narrowing reqSz to zero still writes a digit. Only a null destination could yield length zero."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "10815:13:10815:68:1",
+      "src": "if (oid == (word32)-1 || oid == (word32)WOLFSSL_FATAL_ERROR) {",
+      "class": "dead_code",
+      "reason": "duplicate comparison",
+      "note": "WOLFSSL_FATAL_ERROR is defined as -1 in wolfssl/error-ssl.h. Both operands compare the unchanged oid with exactly the same word32 value. Short-circuit evaluation of the OR requires the first comparison to be false before the second can be evaluated."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11020:9:11020:72:0",
+      "src": "if (ret == 0 && wolfSSL_BIO_write(bio, tmp, (int)XSTRLEN(tmp)) <= 0) {",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "X509CRLPrintExtensions initializes ret to zero. The only assignment before this check sets it to WOLFSSL_FAILURE, also zero in wolfssl/ssl.h. The first possible nonzero assignment is later in the CRL number block. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11024:9:11024:47:0",
+      "src": "if (ret == 0 && crl->crlList->crlNumberSet) {",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "X509CRLPrintExtensions initializes ret to zero. The only assignment before this check sets it to WOLFSSL_FAILURE, also zero in wolfssl/ssl.h. The first possible nonzero assignment is later in the CRL number block. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11107:13:11108:69:0",
+      "src": "if (ret == 0 && XSNPRINTF(tmp, MAX_WIDTH, \"%*s%s\", indent + 4, \"\",",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "The authority key identifier block in X509CRLPrintExtensions requires ret == 0 on entry. Every assignment to ret inside the block sets WOLFSSL_FAILURE, which is zero in wolfssl/ssl.h. The ret == 0 check cannot become false. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11116:13:11116:76:0",
+      "src": "if (ret == 0 && wolfSSL_BIO_write(bio, tmp, (int)XSTRLEN(tmp)) <= 0) {",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "The authority key identifier block in X509CRLPrintExtensions requires ret == 0 on entry. Every assignment to ret inside the block sets WOLFSSL_FAILURE, which is zero in wolfssl/ssl.h. The ret == 0 check cannot become false. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11121:13:11122:58:0",
+      "src": "if (ret == 0 && XSNPRINTF(tmp, MAX_WIDTH - 1, \"%*s%s\",",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "The authority key identifier block in X509CRLPrintExtensions requires ret == 0 on entry. Every assignment to ret inside the block sets WOLFSSL_FAILURE, which is zero in wolfssl/ssl.h. The ret == 0 check cannot become false. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11127:21:11127:44:0",
+      "src": "for (i = 0; ret == 0 && i < keyIdSz; i++) {",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "The authority key identifier block in X509CRLPrintExtensions requires ret == 0 on entry. Every assignment to ret inside the block sets WOLFSSL_FAILURE, which is zero in wolfssl/ssl.h. The ret == 0 check cannot become false. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11129:17:11129:64:0",
+      "src": "if (ret == 0 && XSTRLEN(tmp) >= sizeof(tmp) - valSz) {",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "The authority key identifier block in X509CRLPrintExtensions requires ret == 0 on entry. Every assignment to ret inside the block sets WOLFSSL_FAILURE, which is zero in wolfssl/ssl.h. The ret == 0 check cannot become false. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11135:17:11136:39:0",
+      "src": "if (ret == 0 && XSNPRINTF(val, (size_t)valSz, \":%02X\",",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "The authority key identifier block in X509CRLPrintExtensions requires ret == 0 on entry. Every assignment to ret inside the block sets WOLFSSL_FAILURE, which is zero in wolfssl/ssl.h. The ret == 0 check cannot become false. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "src/x509.c",
+      "key": "11147:13:11147:76:0",
+      "src": "if (ret == 0 && wolfSSL_BIO_write(bio, tmp, (int)XSTRLEN(tmp)) <= 0) {",
+      "class": "dead_code",
+      "reason": "constant local",
+      "note": "The authority key identifier block in X509CRLPrintExtensions requires ret == 0 on entry. Every assignment to ret inside the block sets WOLFSSL_FAILURE, which is zero in wolfssl/ssl.h. The ret == 0 check cannot become false. Review the error handling before accepting this deviation."
+    },
+    {
+      "file": "wolfcrypt/src/aes.c",
+      "key": "16162:9:16164:41:5",
+      "src": "if ((aes == NULL) || ((len > 0) && (key == NULL)) ||",
+      "class": "dead_code",
+      "reason": "complementary predicates",
+      "note": "wc_AesGcmInit tests ivSz == 0 and later ivSz > 0 on the same word32. Reaching the latter with zero length requires a null IV. Making it true with a null IV necessarily changes the earlier zero-length predicate too. No independent pair exists for this operand in the instrumented decision."
+    },
+    {
+      "file": "wolfcrypt/src/aes.c",
+      "key": "16782:9:16784:58:5",
+      "src": "if (aes == NULL || rng == NULL || !CheckAesGcmIvSize((int)ivSz) ||",
+      "class": "dead_code",
+      "reason": "complementary predicates",
+      "note": "wc_AesGcmSetIV tests ivFixed == NULL and later ivFixed != NULL on the same unchanged pointer. Reaching the latter with a null pointer requires ivFixedSz == 0. Changing it to a non-null pointer necessarily changes the earlier predicate too. No independent pair exists for this operand in the instrumented decision."
+    },
+    {
+      "file": "wolfcrypt/src/coding.c",
+      "key": "632:9:632:47:2",
+      "src": "if (i != outSz && escaped != 1 && ret == 0)",
+      "class": "dead_code",
+      "reason": "output length invariant",
+      "note": "When escaped != WC_ESC_NL_ENC, every quartet consumes four output bytes and each enabled newline consumes one. The initial size check covers all writes for nonempty input and every alphabet index is six bits. For empty input a final newline can fail only at zero capacity, leaving i == outSz == 0. Thus a length mismatch in these modes cannot coincide with a CEscape error."
+    },
+    {
+      "file": "wolfcrypt/src/dh.c",
+      "key": "2284:9:2292:42:0",
+      "src": "if (0",
+      "class": "dead_code",
+      "reason": "constant operand",
+      "note": "The leading literal 0 lets the preprocessor append any enabled combination of DH sizes using logical OR. It cannot change value in any build."
+    },
+    {
+      "file": "wolfcrypt/src/dh.c",
+      "key": "2301:17:2301:80:0",
+      "src": "if (ret == 0 && mp_read_unsigned_bin(y, otherPub, pubSz) != MP_OKAY)",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "The immediately enclosing if statement already requires ret == 0. There are no intervening assignments, function calls or other statements before the nested check repeats that comparison."
+    },
+    {
+      "file": "wolfcrypt/src/dh.c",
+      "key": "3139:15:3143:44:3",
+      "src": "cmp = (pSz == pCmpSz) && (gSz == gCmpSz) &&",
+      "class": "dead_code",
+      "reason": "configuration constant",
+      "note": "Every recognized group assigns qCmp to a static array when HAVE_FFDHE_Q is defined. Otherwise qCmp retains its null initializer for every group. The default case clears goodName and cannot reach this comparison. Neither build admits both values within one test program."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "1598:13:1599:53:0",
+      "src": "if (((res = mp_sub(&ta, &tb, &ta)) != MP_OKAY) ||",
+      "class": "dead_code",
+      "reason": "in-place operation",
+      "note": "mp_div only subtracts after the two nonnegative temporaries compare as ta >= tb. Thus s_mp_sub writes in place to ta. Successful setup has allocated both magnitudes and ta has capacity for its current used count. Neither the growth path nor the null digit guards can fail on this call."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "1603:10:1604:59:0",
+      "src": "if (((res = mp_div_2d(&tb, 1, &tb, NULL)) != MP_OKAY) ||",
+      "class": "dead_code",
+      "reason": "in-place operation",
+      "note": "Both mp_div_2d calls shift a temporary in place by one with no remainder. mp_init on a local address defers allocation and succeeds. The remainder calculation is skipped and mp_copy returns success for identical addresses. The remaining shift and cleanup steps cannot return errors."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "1603:10:1604:59:1",
+      "src": "if (((res = mp_div_2d(&tb, 1, &tb, NULL)) != MP_OKAY) ||",
+      "class": "dead_code",
+      "reason": "in-place operation",
+      "note": "Both mp_div_2d calls shift a temporary in place by one with no remainder. mp_init on a local address defers allocation and succeeds. The remainder calculation is skipped and mp_copy returns success for identical addresses. The remaining shift and cleanup steps cannot return errors."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "2175:10:2176:78:1",
+      "src": "if (((P->used * 2 + 1) < (int)MP_WARRAY) &&",
+      "class": "dead_code",
+      "reason": "implied size bound",
+      "note": "Let B be the digit limit in the second operand. MP_WARRAY is twice B by its definition in integer.h. The first operand requires twice the used digit count plus one to be less than twice B. The digit count is therefore already less than B."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "2347:7:2347:30:1",
+      "src": "if (mode == 2 && bitcpy > 0) {",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "The window loop starts in mode zero. Every assignment of mode 2 immediately follows an increment of bitcpy. Completing a window resets bitcpy to zero and mode to 1 together. No successful exit can leave mode 2 with an empty window."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "2418:7:2419:75:1",
+      "src": "if (((P->used * 2 + 1) < (int)MP_WARRAY) &&",
+      "class": "dead_code",
+      "reason": "implied size bound",
+      "note": "Let B be the digit limit in the second operand. MP_WARRAY is twice B by its definition in integer.h. The first operand requires twice the used digit count plus one to be less than twice B. The digit count is therefore already less than B."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "2758:7:2760:64:1",
+      "src": "if ((digs < (int)MP_WARRAY) &&",
+      "class": "dead_code",
+      "reason": "implied size bound",
+      "note": "Let B be the digit limit in the second operand. MP_WARRAY is twice B by its definition in integer.h. The first operand requires twice the used digit count plus one to be less than twice B. The digit count is therefore already less than B."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "3357:9:3359:66:1",
+      "src": "if ((digs < (int)MP_WARRAY) &&",
+      "class": "dead_code",
+      "reason": "implied size bound",
+      "note": "Let B be the digit limit in the second operand. MP_WARRAY is twice B by its definition in integer.h. If the sum of the two digit counts plus one is less than twice B, at least one count is strictly below B. The minimum necessarily satisfies the second comparison."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "4122:7:4122:30:1",
+      "src": "if (mode == 2 && bitcpy > 0) {",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "The window loop starts in mode zero. Every assignment of mode 2 immediately follows an increment of bitcpy. Completing a window resets bitcpy to zero and mode to 1 together. No successful exit can leave mode 2 with an empty window."
+    },
+    {
+      "file": "wolfcrypt/src/integer.c",
+      "key": "4333:7:4335:64:1",
+      "src": "if (((a->used + b->used + 1) < (int)MP_WARRAY)",
+      "class": "dead_code",
+      "reason": "implied size bound",
+      "note": "Let B be the digit limit in the second operand. MP_WARRAY is twice B by its definition in integer.h. If the sum of the two digit counts plus one is less than twice B, at least one count is strictly below B. The minimum necessarily satisfies the second comparison."
+    },
+    {
+      "file": "wolfcrypt/src/poly1305.c",
+      "key": "939:9:939:56:1",
+      "src": "if ((ctx == NULL) || (key == NULL) || (keySz != 32)) {",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "wc_Poly1305SetKey returns BAD_FUNC_ARG for a null key at entry. The key pointer is unchanged before the repeated check. No call reaching the repeated check has a null key."
+    },
+    {
+      "file": "wolfcrypt/src/poly1305.c",
+      "key": "1340:9:1340:62:1",
+      "src": "if ((paddingLen > 0) && (paddingLen < WC_POLY1305_PAD_SZ)) {",
+      "class": "dead_code",
+      "reason": "bounded result",
+      "note": "The mask WC_POLY1305_PAD_SZ - 1 is 15. Every defined evaluation yields a paddingLen in 0 through 15. The upper bound check against 16 is always true."
+    },
+    {
+      "file": "wolfcrypt/src/random.c",
+      "key": "1990:17:1990:42:1",
+      "src": "if (out != NULL && outSz != 0) {",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "Hash_gen changes a zero outSz to one and fixes the iteration count at the ceiling of outSz divided by the block length. Each copy consumes at most one block. The remaining length can first reach zero only on the final iteration, after this guard. A null output skips the length check."
+    },
+    {
+      "file": "wolfcrypt/src/random.c",
+      "key": "2662:17:2662:42:1",
+      "src": "if (out != NULL && outSz != 0) {",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "Hash512_gen changes a zero outSz to one and fixes the iteration count at the ceiling of outSz divided by the block length. Each copy consumes at most one block. The remaining length can first reach zero only on the final iteration, after this guard. A null output skips the length check."
+    },
+    {
+      "file": "wolfcrypt/src/srp.c",
+      "key": "1138:9:1138:51:1",
+      "src": "if (size != (word32)hashSize || size > INT_MAX)",
+      "class": "dead_code",
+      "reason": "bounded result",
+      "note": "SrpHashSize returns an int. Negative results already returned ALGO_ID_E. Short-circuit evaluation reaches the second operand only if size equals this nonnegative int, so size cannot exceed INT_MAX."
+    },
+    {
+      "file": "wolfcrypt/src/tfm.c",
+      "key": "534:11:534:37:1",
+      "src": "for (; x < oldused && x < FP_SIZE; x++) {",
+      "class": "dead_code",
+      "reason": "capacity bound",
+      "note": "fp_mul_d saves the initialized destination digit count in oldused. Its capacity is at most FP_SIZE, including for reduced-capacity objects. The loop condition x < oldused already implies x < FP_SIZE. Exceeding capacity would violate the fp_int representation invariant."
+    },
+    {
+      "file": "wolfcrypt/src/tfm.c",
+      "key": "2796:7:2796:30:1",
+      "src": "if (mode == 2 && bitcpy > 0) {",
+      "class": "dead_code",
+      "reason": "loop invariant",
+      "note": "The window loop starts in mode zero. Every assignment of mode 2 immediately follows an increment of bitcpy. Completing a window resets bitcpy to zero and mode to 1 together. No successful exit can leave mode 2 with an empty window."
+    },
+    {
+      "file": "wolfcrypt/src/tsp.c",
+      "key": "2214:14:2217:62:3",
+      "src": "else if ((ret == 0) && (cert != NULL) &&",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "wc_TspTstInfo_VerifyWithPKCS7 returns TSP_VERIFY_E if verifyCert is null. Only success reaches the pin comparison. No intervening assignment can clear verifyCert on that path."
+    },
+    {
+      "file": "wolfcrypt/src/tsp.c",
+      "key": "2226:9:2226:67:0",
+      "src": "if ((ret == 0) && (tstInfo != NULL) && (pkcs7->contentSz == 0)) {",
+      "class": "dead_code",
+      "reason": "incompatible predicates",
+      "note": "Success of wc_TspTstInfo_VerifyWithPKCS7 requires wc_TspTstInfo_Decode to succeed with pkcs7->contentSz. The decoder rejects a zero size before parsing. No later operation changes that length, so the conjunction cannot be true even with a non-null tstInfo."
+    },
+    {
+      "file": "wolfcrypt/src/tsp.c",
+      "key": "2226:9:2226:67:1",
+      "src": "if ((ret == 0) && (tstInfo != NULL) && (pkcs7->contentSz == 0)) {",
+      "class": "dead_code",
+      "reason": "incompatible predicates",
+      "note": "Success of wc_TspTstInfo_VerifyWithPKCS7 requires wc_TspTstInfo_Decode to succeed with pkcs7->contentSz. The decoder rejects a zero size before parsing. No later operation changes that length, so the conjunction cannot be true even with a non-null tstInfo."
+    },
+    {
+      "file": "wolfcrypt/src/tsp.c",
+      "key": "2226:9:2226:67:2",
+      "src": "if ((ret == 0) && (tstInfo != NULL) && (pkcs7->contentSz == 0)) {",
+      "class": "dead_code",
+      "reason": "incompatible predicates",
+      "note": "Success of wc_TspTstInfo_VerifyWithPKCS7 requires wc_TspTstInfo_Decode to succeed with pkcs7->contentSz. The decoder rejects a zero size before parsing. No later operation changes that length, so the conjunction cannot be true even with a non-null tstInfo."
+    },
+    {
+      "file": "wolfcrypt/src/tsp.c",
+      "key": "2235:9:2235:66:2",
+      "src": "if ((ret == 0) && (tstInfo != NULL) && (pkcs7->contentSz > 0)) {",
+      "class": "dead_code",
+      "reason": "prior validation",
+      "note": "The preceding guard changes ret to TSP_VERIFY_E when ret is zero, tstInfo is present and contentSz is zero. No intervening change is possible. Once the first two operands hold, the unsigned contentSz must be positive."
+    },
+    {
+      "file": "wolfcrypt/src/wolfmath.c",
+      "key": "314:13:314:45:0",
+      "src": "if (mpSz < 0 || (word32)mpSz > keySz) {",
+      "class": "dead_code",
+      "reason": "backend contract",
+      "note": "For an initialized integer the SP, integer and TFM implementations of mp_unsigned_bin_size all round a nonnegative bit count up to a byte count. None returns a negative error code. Reassess if a backend with a different size contract is added."
+    }
+  ]
+}

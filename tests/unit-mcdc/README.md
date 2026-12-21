@@ -76,7 +76,8 @@ affects the API variant's own coverage row.
 |---|---|---|
 | `test_aes_whitebox.c` | `wolfcrypt/src/aes.c` | `GHASH` / `GHASH_UPDATE` internal `ptr != NULL` guards (Class 1, 13 conds) and `_AesNew_common` cross-argument `BAD_FUNC_ARG` checks (Class 2, 6 conds) |
 | `test_curve448_whitebox.c` | `wolfcrypt/src/curve448.c` | software backend errors in the generic and shared-secret APIs |
-| `test_x509_whitebox.c` | `src/x509.c`, `src/ssl_api_cert.c` | PEM output slots, directory names, certificate extensions and peer chain state |
+| `test_x509_whitebox.c` | `src/x509.c`, `src/ssl_api_cert.c` | PEM output slots, directory names, certificate and CRL extensions, peer chain state |
+| `test_ssl_sess_whitebox.c` | `src/ssl_sess.c`, `src/ssl.c` | session helpers and cipher list validation |
 
 For the `ssl_api` campaign, add the following arguments to
 `mcdc-measure.sh` alongside the API tests. The driver includes `src/ssl.c`
@@ -89,6 +90,8 @@ so that both files use the same private helpers as the library.
 In the `curve448` campaign use `-w tests/unit-mcdc/test_curve448_whitebox.c`
 with the Curve448 group and `wolfcrypt/test/testwolfcrypt`. The two drivers
 above for X.509 and Curve448 need entries in the external campaign registry.
+Include `src/ssl.c` among the measured files for the session driver to pick
+up the cipher list cases.
 
 The Curve25519 RNG lifecycle test requires a build with
 `WOLFSSL_CURVE25519_BLINDING`, such as `--enable-all --disable-intelasm`.
@@ -96,18 +99,45 @@ The ChaCha20-Poly1305 fused error tests need an AVX-512 IFMA build and
 matching CPU support. The additional domain matching cases run with
 `CPPFLAGS=-DWOLFSSL_ALLOW_PARTIAL_WILDCARDS`.
 
-### `test_aes_whitebox.c` - what it deliberately does **not** cover
+### Additional configurations for AES, random number generation and fast math
 
-Four aes.c union residuals remain structurally uncoverable even here and stay
-justified in `iso26262/mcdc-per-module/reports/aes/RESIDUALS.md`:
+Exercise the AES key callback and the cached DRBG hash state in separate
+builds. The fast math case uses `WOLFSSL_PUBLIC_MP` for the public comparison
+test and `--enable-lowresource` for the reduced ECC result capacity.
+Run these commands from the repository root.
 
-- **13386:5**, **13836:5** - the two operands are exact logical **complements**
-  of one parameter (`ivSz==0`/`ivSz>0`, `ivFixed==NULL`/`!=NULL`); unique-cause
-  MC/DC is unsatisfiable by construction.
-- **14268:0** - `roll_auth`'s `ret==0` needs an internal AES op to fail
-  mid-operation, not selectable without corrupting library state.
-- **15833:0** - a dead defensive branch on a loop index provably bounded to
-  `[0,7)`.
+```sh
+tests/unit-mcdc/mcdc-measure.sh \
+    -c '--enable-all CPPFLAGS=-DWOLF_CRYPTO_CB_AES_SETKEY' \
+    -t 'tests/unit.test --no-wc --group aes' -t wolfcrypt/test/testwolfcrypt \
+    -w tests/unit-mcdc/test_aes_whitebox.c wolfcrypt/src/aes.c
+
+tests/unit-mcdc/mcdc-measure.sh \
+    -c '--enable-all --enable-smallstackcache CPPFLAGS=-DWC_RNG_AUTO_LOCK_DEFAULT_OFF' \
+    -t 'tests/unit.test --no-wc --group random' -t wolfcrypt/test/testwolfcrypt \
+    -w tests/unit-mcdc/test_random_whitebox.c \
+    -w tests/unit-mcdc/test_random_fault_whitebox.c wolfcrypt/src/random.c
+
+tests/unit-mcdc/mcdc-measure.sh \
+    -c '--enable-fastmath --enable-lowresource --enable-keygen CPPFLAGS=-DWOLFSSL_PUBLIC_MP' \
+    -t 'tests/unit.test --no-wc --group wolfmath' -t wolfcrypt/test/testwolfcrypt \
+    -w tests/unit-mcdc/test_tfm_whitebox.c \
+    -w tests/unit-mcdc/test_tfm_fault_whitebox.c wolfcrypt/src/tfm.c
+```
+
+## ASIL-D deviation review
+
+[`deviations.json`](deviations.json) contains supplemental proposals for
+weekly build 73 at the source commit recorded in `_meta.source_commit`.
+Each entry identifies one uncovered operand by file and
+`startLine:startColumn:endLine:endColumn:zeroBasedCondition`. The note
+explains why the operand cannot independently change the decision.
+
+Review each proposal against the source and the current union before
+including it in the external campaign. Recheck both the key and its
+justification after source changes. In particular, review the zero-valued
+failure status in `X509CRLPrintExtensions` before accepting the related
+entries. This file has no effect on measurements or the CI gate.
 
 ## Host SP coverage
 
