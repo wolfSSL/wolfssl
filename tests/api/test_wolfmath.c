@@ -884,6 +884,32 @@ int test_mp_grow_zeroize(void)
     return EXPECT_RESULT();
 } /* End test_mp_grow_zeroize */
 
+int test_mp_cmp_ct_digit_count(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_FAST_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    mp_int a, b;
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&b, 0, sizeof(b));
+    ExpectIntEQ(mp_init_multi(&a, &b, NULL, NULL, NULL, NULL), MP_OKAY);
+    ExpectIntEQ(mp_set(&a, 1), MP_OKAY);
+    ExpectIntEQ(mp_mul_2d(&a, DIGIT_BIT, &a), MP_OKAY);
+    ExpectIntEQ(mp_set(&b, 1), MP_OKAY);
+    /* The low digits alone give the opposite ordering. Counts outside
+     * the supported range must fall back to a full-width comparison. */
+    ExpectIntEQ(mp_cmp_ct(&a, &b, 0), MP_EQ);
+    ExpectIntEQ(mp_cmp_ct(&a, &b, 1), MP_LT);
+    ExpectIntEQ(mp_cmp_ct(&a, &b, FP_SIZE), MP_GT);
+    ExpectIntEQ(mp_cmp_ct(&a, &b, -1), MP_GT);
+    ExpectIntEQ(mp_cmp_ct(&a, &b, FP_SIZE + 1), MP_GT);
+    mp_clear(&a);
+    mp_clear(&b);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Testing TFM exponentiation with a modulus of FP_SIZE / 2 digits - the largest
  * accepted. Constant time exponentiation keeps working values at the length of

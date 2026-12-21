@@ -21,8 +21,8 @@
  * tests/api. See tests/unit-mcdc/README.md.
  *
  * Every call is memory-safe (static helpers are handed initialized fp_ints and
- * in-range selectors); setup failures print a skip and return 0 (a nonzero
- * exit makes the harness discard the variant and its coverage).
+ * in-range selectors). Setup skips are reported separately from failed
+ * assertions, which make the driver return a nonzero exit status.
  */
 
 #include <wolfcrypt/src/tfm.c>
@@ -257,7 +257,18 @@ static void wb_fp_mul_negative_used(void)
      * independence pair). */
     fp_set(&a, 3);
     fp_set(&b, 5);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Shrinking a two-digit destination must clear the former high digit. */
+    c.used = 2;
+    c.dp[1] = 1;
+    if (fp_mul(&a, &b, &c) != FP_OKAY || c.used != 1 ||
+            c.dp[0] != 15 || c.dp[1] != 0) {
+        WB_NOTE("fp_mul did not clear the excess digit");
+        wb_fail = 1;
+    }
+#else
     (void)fp_mul(&a, &b, &c);
+#endif
 
     /* Force the "operand too big" early-exit (goto clean before C is
      * touched), with C->used corrupted to a negative value beforehand:
@@ -288,7 +299,17 @@ static void wb_fp_sqr_negative_used(void)
     fp_init(&b);
 
     fp_set(&a, 5);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    b.used = 2;
+    b.dp[1] = 1;
+    if (fp_sqr(&a, &b) != FP_OKAY || b.used != 1 ||
+            b.dp[0] != 25 || b.dp[1] != 0) {
+        WB_NOTE("fp_sqr did not clear the excess digit");
+        wb_fail = 1;
+    }
+#else
     (void)fp_sqr(&a, &b);
+#endif
 
     fp_set(&a, 1);
     a.used = FP_SIZE; /* a->used * 2 > FP_SIZE forces the overflow check */
@@ -327,7 +348,7 @@ static void wb_fp_invmod_slow_entry_guard(void)
     fp_set(&a, 3);
     fp_set(&b, 10);
     b.sign = FP_NEG;
-    if (fp_invmod_slow(&a, &b, &c) != WC_NO_ERR_TRACE(FP_VAL)) {
+    if (fp_invmod_slow(&a, &b, &c) != WC_NO_ERR_TRACE(MP_VAL)) {
         wb_fail = 1;
         WB_NOTE("unexpected: fp_invmod_slow did not reject negative b");
     }
@@ -335,7 +356,7 @@ static void wb_fp_invmod_slow_entry_guard(void)
     /* b->sign == FP_ZPOS (false), fp_iszero(b) == FP_YES (true, b == 0):
      * isolates "fp_iszero(b) == FP_YES" (cond1) with cond0 held false. */
     fp_zero(&b);
-    if (fp_invmod_slow(&a, &b, &c) != WC_NO_ERR_TRACE(FP_VAL)) {
+    if (fp_invmod_slow(&a, &b, &c) != WC_NO_ERR_TRACE(MP_VAL)) {
         wb_fail = 1;
         WB_NOTE("unexpected: fp_invmod_slow did not reject zero b");
     }
@@ -421,9 +442,11 @@ static void wb_TfmDecisionCoverage(void)
     fp_int b;
     fp_int c;
 
-    XMEMSET(&a, 0, sizeof(a));
-    XMEMSET(&b, 0, sizeof(b));
-    XMEMSET(&c, 0, sizeof(c));
+    /* ALT_ECC_SIZE needs an initialized digit capacity as well as zero
+     * digits. fp_zero() preserves the capacity for subsequent cases. */
+    fp_init(&a);
+    fp_init(&b);
+    fp_init(&c);
 
     /* fp_mul_2: range check is
      *   (a->used > FP_SIZE-1) || ((a->used == FP_SIZE-1) && (top bit set))
@@ -673,10 +696,10 @@ static void wb_TfmExptModDecisionCoverage(void)
     fp_int p;
     fp_int y;
 
-    XMEMSET(&g, 0, sizeof(g));
-    XMEMSET(&x, 0, sizeof(x));
-    XMEMSET(&p, 0, sizeof(p));
-    XMEMSET(&y, 0, sizeof(y));
+    fp_init(&g);
+    fp_init(&x);
+    fp_init(&p);
+    fp_init(&y);
 
     /* fp_exptmod: "fp_iszero(P) || (P->used > FP_SIZE/2)" - the iszero half
      * is exercised elsewhere; complete the size operand's pair with a huge
@@ -818,14 +841,18 @@ static void wb_entry_arg_guards(void)
 #ifdef WOLFSSL_PUBLIC_MP
     fp_int a;
     fp_int b;
+#ifdef WOLFSSL_KEY_GEN
     fp_int c;
+#endif
     unsigned char out[64];
     int    res = 0;
     int    ret;
 
     fp_init(&a);
     fp_init(&b);
+#ifdef WOLFSSL_KEY_GEN
     fp_init(&c);
+#endif
     fp_set(&a, 7);
     fp_set(&b, 11);
     XMEMSET(out, 0, sizeof(out));
@@ -847,6 +874,7 @@ static void wb_entry_arg_guards(void)
         wb_fail = 1;
     }
 
+#ifdef WOLFSSL_KEY_GEN
     /* 5480: fp_lcm():
      *   if (fp_iszero(a) == FP_YES || fp_iszero(b) == FP_YES)
      * a=0 isolates operand 0; b=0 isolates operand 1; (7, 11) is all-false. */
@@ -857,13 +885,14 @@ static void wb_entry_arg_guards(void)
     {
         fp_int z;
         fp_init(&z);                 /* zero */
-        if (fp_lcm(&z, &b, &c) != FP_VAL ||
-            fp_lcm(&a, &z, &c) != FP_VAL) {
+        if (fp_lcm(&z, &b, &c) != WC_NO_ERR_TRACE(MP_VAL) ||
+            fp_lcm(&a, &z, &c) != WC_NO_ERR_TRACE(MP_VAL)) {
             WB_NOTE("fp_lcm zero guard did not reject");
             wb_fail = 1;
         }
     }
 
+#endif /* WOLFSSL_KEY_GEN */
 #if !defined(WC_NO_RNG)
     /* 5222: mp_prime_is_prime_ex():
      *   if (a == NULL || result == NULL || rng == NULL)
@@ -881,15 +910,19 @@ static void wb_entry_arg_guards(void)
             /* all-false: valid pointers and 0 < t <= FP_PRIME_SIZE */
             (void)mp_prime_is_prime_ex(&a, 8, &res, &rng);
 
-            if (mp_prime_is_prime_ex(NULL, 8, &res, &rng) != FP_VAL ||
-                mp_prime_is_prime_ex(&a, 8, NULL, &rng) != FP_VAL ||
-                mp_prime_is_prime_ex(&a, 8, &res, NULL) != FP_VAL) {
+            if (mp_prime_is_prime_ex(NULL, 8, &res, &rng) !=
+                    WC_NO_ERR_TRACE(MP_VAL) ||
+                mp_prime_is_prime_ex(&a, 8, NULL, &rng) !=
+                    WC_NO_ERR_TRACE(MP_VAL) ||
+                mp_prime_is_prime_ex(&a, 8, &res, NULL) !=
+                    WC_NO_ERR_TRACE(MP_VAL)) {
                 WB_NOTE("mp_prime_is_prime_ex NULL guard did not reject");
                 wb_fail = 1;
             }
-            if (mp_prime_is_prime_ex(&a, 0, &res, &rng) != FP_VAL ||
+            if (mp_prime_is_prime_ex(&a, 0, &res, &rng) !=
+                    WC_NO_ERR_TRACE(MP_VAL) ||
                 mp_prime_is_prime_ex(&a, FP_PRIME_SIZE + 1, &res, &rng)
-                    != FP_VAL) {
+                    != WC_NO_ERR_TRACE(MP_VAL)) {
                 WB_NOTE("mp_prime_is_prime_ex t-range guard did not reject");
                 wb_fail = 1;
             }
@@ -915,6 +948,53 @@ static void wb_entry_arg_guards(void)
 #endif /* WOLFSSL_PUBLIC_MP */
 }
 
+#if defined(USE_FAST_MATH) && defined(HAVE_ECC) && \
+    defined(TFM_MONT_RED_CT_AVAILABLE) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#define WB_TFM_MONT_LENGTHS
+/* The ECC callers of this local function supply field-sized operands. */
+static int wb_mont_lengths(void)
+{
+    fp_int a, b, m, r;
+    fp_digit rho;
+    int bad = WC_NO_ERR_TRACE(MP_VAL);
+
+    fp_init(&a);
+    fp_init(&b);
+    fp_init(&m);
+    fp_init(&r);
+    fp_set(&b, 1);
+    if (fp_mont_mul_ct(&a, &b, &m, 0, &r) != bad)
+        return 1;
+    fp_set(&m, 17);
+    if (fp_montgomery_setup(&m, &rho) != FP_OKAY ||
+        fp_mont_mul_ct(&a, &b, &m, rho, &r) != FP_OKAY ||
+        fp_iszero(&r) != FP_YES)
+        return 1;
+
+    /* Only the first operand, then only the second, exceeds one digit. */
+    a.dp[1] = 1;
+    a.used = 2;
+    if (fp_mont_mul_ct(&a, &b, &m, rho, &r) != bad ||
+        fp_mont_mul_ct(&b, &a, &m, rho, &r) != bad)
+        return 1;
+    fp_set(&a, 1);
+    m.used = FP_SIZE / 2 + 1;
+    m.dp[m.used - 1] = 1;
+    if (fp_mont_mul_ct(&a, &b, &m, rho, &r) != bad)
+        return 1;
+#if defined(ALT_ECC_SIZE) || defined(HAVE_WOLF_BIGINT)
+    /* A reduced-capacity result cannot hold both digits of the field. */
+    m.used = 2;
+    m.dp[1] = 1;
+    r.size = 1;
+    if (fp_mont_mul_ct(&a, &b, &m, rho, &r) != bad)
+        return 1;
+#endif
+    return 0;
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -923,6 +1003,12 @@ int main(void)
     printf("  USE_FAST_MATH not defined; nothing to exercise\n");
     return 0;
 #else
+#ifdef WB_TFM_MONT_LENGTHS
+    if (wb_mont_lengths()) {
+        WB_NOTE("unexpected Montgomery length check result");
+        return 1;
+    }
+#endif
     wb_is_power_of_two();
     wb_cond_swap_ct();
     wb_div_d();
@@ -942,9 +1028,7 @@ int main(void)
     wb_TfmExptModDecisionCoverage();
 #endif
     wb_entry_arg_guards();
-    printf("done (%s)\n", wb_fail ? "with skips" : "ok");
-    /* Setup failures surface as skips, not failures: a nonzero exit makes the
-     * suite discard this variant's coverage. */
-    return 0;
+    printf("done (%s)\n", wb_fail ? "with failures" : "ok");
+    return wb_fail;
 #endif
 }
