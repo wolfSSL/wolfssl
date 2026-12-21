@@ -587,17 +587,30 @@ WOLFSSL_LOCAL void BlockSha3(word64 *s);
 #endif
 #endif
 
-/* AArch32 without NEON, ARMv6 and later: a bit-interleaved Keccak with lazy
- * rotations. The state is 50 word32 - the even then the odd bits of each
- * lane. wc_Sha3/wc_Shake objects hold it in their s[] (sha3.c), so nothing
- * outside sha3.c may read or write s[] as standard lanes. WC_SHA3_NO_IL keeps
- * the standard layout and BlockSha3 throughout. */
+/* AArch32 without NEON, ARMv6 and later, and Thumb-2 with WC_SHA3_THUMB2_IL:
+ * a bit-interleaved Keccak with lazy rotations. The state is 50 word32 - the
+ * even then the odd bits of each lane. wc_Sha3/wc_Shake objects hold it in
+ * their s[] (sha3.c), so nothing outside sha3.c may read or write s[] as
+ * standard lanes. WC_SHA3_NO_IL, and WOLFSSL_SHA3_SMALL for Thumb-2, keep the
+ * standard layout and BlockSha3 throughout. */
 #if defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
-    !defined(WOLFSSL_ARMASM_THUMB2) && \
-    defined(WOLFSSL_ARMASM_SHA3_NO_NEON) && !defined(WC_SHA3_NO_ASM) && \
-    defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6) && \
-    defined(LITTLE_ENDIAN_ORDER) && !defined(HAVE_FIPS) && \
-    !defined(WC_SHA3_NO_IL)
+    !defined(WC_SHA3_NO_ASM) && defined(LITTLE_ENDIAN_ORDER) && \
+    !defined(HAVE_FIPS) && !defined(WC_SHA3_NO_IL)
+#if defined(WOLFSSL_ARMASM_THUMB2) && defined(WC_SHA3_THUMB2_IL) && \
+    !defined(WOLFSSL_SHA3_SMALL)
+    #define WC_SHA3_IL
+
+    WOLFSSL_LOCAL void sha3_il_block_thumb2(word32* s);
+    /* s ^= the first n lanes of in (standard layout, 4-byte aligned). */
+    WOLFSSL_LOCAL void sha3_il_xor_thumb2(word32* s, const word32* in,
+        unsigned int n);
+    /* out = the first n lanes of s, standard layout (4-byte aligned). out and s
+     * may be the same. */
+    WOLFSSL_LOCAL void sha3_il_get_thumb2(word32* out, const word32* s,
+        unsigned int n);
+#elif !defined(WOLFSSL_ARMASM_THUMB2) && \
+      defined(WOLFSSL_ARMASM_SHA3_NO_NEON) && \
+      defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6)
     #define WC_SHA3_IL
 
     WOLFSSL_LOCAL void sha3_il_block_arm32(word32* s);
@@ -607,6 +620,7 @@ WOLFSSL_LOCAL void BlockSha3(word64 *s);
     /* out = the first n lanes of s, standard layout (4-byte aligned). */
     WOLFSSL_LOCAL void sha3_il_get_arm32(word32* out, const word32* s,
         unsigned int n);
+#endif
 #endif
 
 

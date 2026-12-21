@@ -43,6 +43,8 @@
  *   Compiles smaller, fast code with speed trade-off.
  * WOLFSSL_MLDSA_SMALL                                    Default: OFF
  *   Compiles to small code size with a speed trade-off.
+ *   With the Thumb-2 assembly, also selects the small versions of its larger
+ *   functions. WOLFSSL_SHA3_SMALL does the same for its Keccak, the largest.
  * WOLFSSL_MLDSA_VERIFY_ONLY                              Default: OFF
  *   Compiles in only the verification and public key operations.
  * WOLFSSL_MLDSA_VERIFY_SMALL_MEM                         Default: OFF
@@ -106,7 +108,8 @@
  *   Compiles the small memory implementations to use a 64-bit polynomial.
  *   Uses 2KB of memory but is slightly quicker (2.75-7%) in key generation.
  *   Only WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM and WOLFSSL_MLDSA_VERIFY_SMALL_MEM
- *   without WOLFSSL_MLDSA_VERIFY_SMALLEST_MEM are affected. The verify also
+ *   without WOLFSSL_MLDSA_VERIFY_SMALLEST_MEM are affected - and key generation
+ *   not with the Thumb-2 assembly, which sums in 32 bits. The verify also
  *   samples A into a polynomial again, which without WOLFSSL_MLDSA_SMALL needs
  *   a block of 840 rather than 168 bytes. Signing accumulates a column at a
  *   time and would need a 64-bit accumulator for every row of w, so it does
@@ -176,8 +179,9 @@
  *   Not for production builds.
  * WOLFSSL_MLDSA_CHECK_INVNTT_BOUND                       Default: OFF
  *   Test aid: fail with BAD_STATE_E if a coefficient entering the inverse
- *   NTT on a small-mem path is outside (-Q, Q), the range those paths reduce
- *   it into.
+ *   NTT is outside (-Q, Q). Checks the small-mem paths, which reduce it into
+ *   that range, and every inverse NTT with the Thumb-2 assembly, which
+ *   requires it.
  *   Not for production builds.
  *
  * MLDSA_MUL_SLOW                                         Default: OFF
@@ -757,37 +761,86 @@ static void mlkem_shake256_blocksx3_seed_64(word64* state, byte* seed)
     #define MLDSA_ASM_MAKE_HINT
 #endif
 
-/* AArch32 without NEON (Cortex-R, ARMv6 and older): the transforms, the
- * multiplies and the polynomial arithmetic are in general-purpose-register
- * assembly; everything else stays in C. */
+/* The Thumb-2 assembly for cores without the DSP instructions
+ * (WOLFSSL_ARM_ARCH_7M) has no long multiplies, as on the Cortex-M3 these take
+ * a time that depends on their operands. ARMv8-M cores without the DSP
+ * extension, such as some Cortex-M33s, have long multiplies that take a fixed
+ * time, and the C, which uses them, is faster there: it is used instead. */
+#if defined(WOLFSSL_ARMASM) && defined(WOLFSSL_ARMASM_THUMB2) && \
+    defined(WOLFSSL_ARM_ARCH_7M) && defined(__ARM_ARCH) && (__ARM_ARCH >= 8)
+    #define MLDSA_THUMB2_C
+#endif
+
+/* AArch32 without NEON (Cortex-R, ARMv6 and older) and Thumb-2 (Cortex-M):
+ * the transforms, the multiplies and the polynomial arithmetic are in
+ * general-purpose-register assembly; everything else stays in C. */
 #if defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
-    !defined(WOLFSSL_ARMASM_THUMB2) && defined(WOLFSSL_ARMASM_NO_NEON)
+    (defined(WOLFSSL_ARMASM_THUMB2) || defined(WOLFSSL_ARMASM_NO_NEON)) && \
+    !defined(MLDSA_THUMB2_C)
     #define MLDSA_ASM_NTT
     #define MLDSA_ASM_INVNTT
     #define MLDSA_ASM_MUL
     #define MLDSA_ASM_POLY_OPS
-    #define MLDSA_ARM32_BASE
+    #define MLDSA_ARM_BASE
 #endif
 /* The assembly rejection sampler reads the SHAKE output a word at a time as
  * little-endian, so big-endian builds keep the C sampler. */
-#if defined(MLDSA_ARM32_BASE) && defined(LITTLE_ENDIAN_ORDER)
-    #define MLDSA_ARM32_REJ_UNIFORM
+#if defined(MLDSA_ARM_BASE) && defined(LITTLE_ENDIAN_ORDER)
+    #define MLDSA_ARM_REJ_UNIFORM
+#endif
+/* Thumb-2 has assembly that samples a polynomial of A straight into a multiply.
+ * As well as being faster than the C, which has a long multiply, its time does
+ * not depend on the private values multiplied on a Cortex-M3. */
+#if defined(MLDSA_ARM_BASE) && defined(WOLFSSL_ARMASM_THUMB2)
+    #define MLDSA_THUMB2_REJ_MUL_ACC
+    /* Small memory key generation then uses it too. */
+    #if !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+        defined(WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM)
+        #define MLDSA_MAKE_KEY_FUSED_A
+    #endif
+    /* The Thumb-2 inverse NTT can overflow unless its input is |x| < Q. Key
+     * generation and signing give it the output of a multiply, a product or a
+     * sum of up to 7 products Montgomery reduced once, which is in that range.
+     * Verify gives it a difference of two such outputs, which is not, so the
+     * verify that works on whole vectors must reduce w first. */
+    #if !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+        !defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)
+        #define MLDSA_VERIFY_RED_W
+    #endif
+    /* Check that bound on entry to the inverse NTT, for every caller. */
+    #ifdef WOLFSSL_MLDSA_CHECK_INVNTT_BOUND
+        #define MLDSA_INVNTT_CHECK_BOUND
+    #endif
+#endif
+/* Small memory key generation sums a row of t in a 64-bit polynomial. */
+#if defined(WOLFSSL_MLDSA_SMALL_MEM_POLY64) && !defined(MLDSA_MAKE_KEY_FUSED_A)
+    #define MLDSA_MAKE_KEY_POLY64
 #endif
 
 /* Signing computes c*s1 and c*s2 modulo 769 in 16-bit lanes with the ARMv6
  * DSP multiplies, the private vectors s1 and s2 being kept in that
  * transform's domain. The products are exact integers, so they are the same
  * values the mod q path computes. The small-memory signing code keeps s1 and
- * s2 in other forms, so it stays on the mod q path. */
-#if defined(MLDSA_ARM32_BASE) && defined(WOLFSSL_ARM_ARCH) && \
-    (WOLFSSL_ARM_ARCH >= 6) && !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)
+ * s2 in other forms, so it stays on the mod q path - as does a Thumb-2 core
+ * without the DSP multiplies (WOLFSSL_ARM_ARCH_7M) and the Thumb-2 small code
+ * (WOLFSSL_MLDSA_SMALL), to not have a second set of transforms. */
+#if defined(MLDSA_ARM_BASE) && !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)
+#ifdef WOLFSSL_ARMASM_THUMB2
+    #if !defined(WOLFSSL_ARM_ARCH_7M) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+        !defined(WOLFSSL_MLDSA_SMALL)
+        #define MLDSA_SIGN_SMALL_MOD
+    #endif
+#elif defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6)
     #define MLDSA_SIGN_SMALL_MOD
+#endif
 #endif
 
 /* Name of the assembly implementation of an operation shared by every Arm
- * target: the NEON one, or the general-purpose-register one on AArch32
- * without NEON. */
-#ifdef MLDSA_ARM32_BASE
+ * target: the NEON one, or the general-purpose-register one on Thumb-2 and
+ * AArch32 without NEON. */
+#if defined(MLDSA_ARM_BASE) && defined(WOLFSSL_ARMASM_THUMB2)
+    #define MLDSA_ASM_FN(fn)    fn##_thumb2
+#elif defined(MLDSA_ARM_BASE)
     #define MLDSA_ASM_FN(fn)    fn##_arm32
 #else
     #define MLDSA_ASM_FN(fn)    fn##_neon
@@ -796,7 +849,7 @@ static void mlkem_shake256_blocksx3_seed_64(word64* state, byte* seed)
  * uses them: the general-purpose-register code must not claim them, as the
  * claim can be refused (e.g. in a Linux kernel module) where the C, which
  * this code replaces, would have run. */
-#ifdef MLDSA_ARM32_BASE
+#ifdef MLDSA_ARM_BASE
     #define MLDSA_ASM_SAVE_VREGS()      0
     #define MLDSA_ASM_RESTORE_VREGS()   WC_DO_NOTHING
 #else
@@ -804,9 +857,9 @@ static void mlkem_shake256_blocksx3_seed_64(word64* state, byte* seed)
     #define MLDSA_ASM_RESTORE_VREGS()   RESTORE_VECTOR_REGISTERS()
 #endif
 
-/* AArch32 transforms and pointwise multiply, NEON or not. */
+/* AArch32 transforms and pointwise multiply: NEON or not, and Thumb-2. */
 #if defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
-    !defined(WOLFSSL_ARMASM_THUMB2)
+    !defined(MLDSA_THUMB2_C)
     #define MLDSA_ASM_ARM32
 #endif
 
@@ -1770,7 +1823,8 @@ static int mldsa_get_hash_oid(int hash, byte* oidBuffer, word32* oidLen)
 #endif
 
 #if !defined(WOLFSSL_MLDSA_SMALL) && \
-    (!defined(WOLFSSL_MLDSA_NO_MAKE_KEY) || \
+    ((!defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+      !defined(MLDSA_MAKE_KEY_FUSED_A)) || \
      defined(WOLFSSL_MLDSA_CHECK_KEY) || \
      defined(WC_MLDSA_CACHE_MATRIX_A) || \
      defined(MLDSA_SIGN_VEC_HELPERS) || \
@@ -3891,7 +3945,8 @@ static int mldsa_rej_ntt_fail_tick(void)
 }
 #endif
 
-#if !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) || \
+#if (!defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+     !defined(MLDSA_MAKE_KEY_FUSED_A)) || \
     defined(WOLFSSL_MLDSA_CHECK_KEY) || \
     defined(WC_MLDSA_CACHE_MATRIX_A) || \
     defined(MLDSA_SIGN_VEC_HELPERS) || \
@@ -3985,17 +4040,17 @@ static int mldsa_rej_ntt_poly_ex(wc_Shake* shake128, byte* seed, sword32* a,
      * being able to get 256 valid 3-byte, 23-bit values from it. */
     ret = mldsa_squeeze128(shake128, seed, MLDSA_GEN_A_SEED_SZ, h,
         MLDSA_GEN_A_NBLOCKS);
-#ifdef MLDSA_ARM32_REJ_UNIFORM
+#ifdef MLDSA_ARM_REJ_UNIFORM
     /* The assembly reads the buffer a word at a time, 24 bytes per pass:
      * both 5 and 1 SHAKE-128 blocks are a multiple of that. */
     if ((ret == 0) && ((((wc_ptr_t)h) & 3) == 0)) {
-        j = mldsa_rej_uniform_arm32(a, MLDSA_N, h, MLDSA_GEN_A_BYTES);
+        j = MLDSA_ASM_FN(mldsa_rej_uniform)(a, MLDSA_N, h, MLDSA_GEN_A_BYTES);
         while (j < MLDSA_N) {
             ret = wc_Shake128_SqueezeBlocks(shake128, h, 1);
             if (ret != 0) {
                 break;
             }
-            j += mldsa_rej_uniform_arm32(a + j, MLDSA_N - j, h,
+            j += MLDSA_ASM_FN(mldsa_rej_uniform)(a + j, MLDSA_N - j, h,
                 MLDSA_GEN_A_BLOCK_BYTES);
         }
     }
@@ -4184,7 +4239,7 @@ static int mldsa_rej_ntt_poly(wc_Shake* shake128, byte* seed, sword32* a,
     int ret = 0;
 #if defined(WOLFSSL_SMALL_STACK)
     byte* h = NULL;
-#elif defined(MLDSA_ARM32_REJ_UNIFORM)
+#elif defined(MLDSA_ARM_REJ_UNIFORM)
     /* Word aligned, for the assembly sampler. */
     word32 h32[(MLDSA_REJ_NTT_POLY_H_SIZE + 3) / 4];
     byte* h = (byte*)h32;
@@ -10561,6 +10616,39 @@ static void mldsa_invntt_c(sword32* r)
 }
 #endif /* !MLDSA_ASM_INVNTT */
 
+#if defined(WOLFSSL_MLDSA_CHECK_INVNTT_BOUND) && \
+    ((!defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+      defined(WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM)) || \
+     (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
+      defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)) || \
+     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+      defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)) || \
+     defined(MLDSA_INVNTT_CHECK_BOUND))
+/* Test aid: check a polynomial about to be inverse transformed is inside
+ * (-Q, Q), the range the small-mem paths reduce it into and that the Thumb-2
+ * inverse NTT requires of every input.
+ *
+ * @param [in] r  Polynomial about to be inverse transformed.
+ * @return  0 when every coefficient is in range.
+ * @return  BAD_STATE_E when one is not.
+ */
+static int mldsa_check_invntt_bound(const sword32* r)
+{
+    int ret = 0;
+    unsigned int i;
+
+    for (i = 0; i < MLDSA_N; i++) {
+        if ((r[i] <= -MLDSA_Q) || (r[i] >= MLDSA_Q)) {
+            WOLFSSL_MSG("ML-DSA inverse NTT input outside (-Q, Q)");
+            ret = BAD_STATE_E;
+            break;
+        }
+    }
+
+    return ret;
+}
+#endif
+
 #if !defined(WOLFSSL_MLDSA_NO_SIGN)
 /* Inverse Number-Theoretic Transform.
  *
@@ -10579,6 +10667,12 @@ static int mldsa_invntt(sword32* r)
     }
 #elif defined(MLDSA_ASM_ARM32)
     /* AArch32 takes and leaves natural order, so serves both entry points. */
+#ifdef MLDSA_INVNTT_CHECK_BOUND
+    /* Out-of-range input would overflow the inverse NTT. */
+    ret = mldsa_check_invntt_bound(r);
+    if (ret != 0)
+        return ret;
+#endif
     {
         int svr_ret = MLDSA_ASM_SAVE_VREGS();
         if (svr_ret != 0)
@@ -10618,37 +10712,6 @@ static int mldsa_invntt(sword32* r)
 }
 #endif
 
-#if defined(WOLFSSL_MLDSA_CHECK_INVNTT_BOUND) && \
-    ((!defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
-      defined(WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM)) || \
-     (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
-      defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)) || \
-     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-      defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)))
-/* Test aid: check a polynomial about to enter mldsa_invntt_full() on a
- * small-mem path is inside (-Q, Q), the range those paths reduce it into.
- *
- * @param [in] r  Polynomial about to be inverse transformed.
- * @return  0 when every coefficient is in range.
- * @return  BAD_STATE_E when one is not.
- */
-static int mldsa_check_invntt_bound(const sword32* r)
-{
-    int ret = 0;
-    unsigned int i;
-
-    for (i = 0; i < MLDSA_N; i++) {
-        if ((r[i] <= -MLDSA_Q) || (r[i] >= MLDSA_Q)) {
-            WOLFSSL_MSG("ML-DSA inverse NTT input outside (-Q, Q)");
-            ret = BAD_STATE_E;
-            break;
-        }
-    }
-
-    return ret;
-}
-#endif
-
 /* Inverse Number-Theoretic Transform.
  *
  * Cannot overflow when |r[i]| < Q: the sum lane is left unreduced across
@@ -10670,6 +10733,12 @@ static int mldsa_invntt_full(sword32* r)
     }
 #elif defined(MLDSA_ASM_ARM32)
     /* AArch32 takes and leaves natural order, so serves both entry points. */
+#ifdef MLDSA_INVNTT_CHECK_BOUND
+    /* Out-of-range input would overflow the inverse NTT. */
+    ret = mldsa_check_invntt_bound(r);
+    if (ret != 0)
+        return ret;
+#endif
     {
         int svr_ret = MLDSA_ASM_SAVE_VREGS();
         if (svr_ret != 0)
@@ -10934,6 +11003,9 @@ static int mldsa_matrix_mul(sword32* r, const sword32* m, const sword32* v,
         {
             int i;
             for (i = 0; i < (int)k; i++) {
+            #if defined(WOLFSSL_ARMASM_THUMB2) && defined(WOLFSSL_MLDSA_SMALL)
+                mldsa_mul_vec_thumb2(r, m, v, l);
+            #else
                 if (l == 4) {
                     MLDSA_ASM_FN(mldsa_mul_vec_4)(r, m, v);
                 }
@@ -10943,6 +11015,7 @@ static int mldsa_matrix_mul(sword32* r, const sword32* m, const sword32* v,
                 else {
                     MLDSA_ASM_FN(mldsa_mul_vec_7)(r, m, v);
                 }
+            #endif
                 m += (unsigned int)l * MLDSA_N;
                 r += MLDSA_N;
             }
@@ -11143,8 +11216,8 @@ static int mldsa_mul(sword32* r, sword32* a, sword32* b)
 static void mldsa_small_mul_invntt(sword32* r, const sword16* c,
     const sword16* cp, const sword32* s, sword16* t)
 {
-    mldsa_small_basemul_arm32(t, (const sword16*)s, c, cp);
-    mldsa_small_invntt_arm32(r, t);
+    MLDSA_ASM_FN(mldsa_small_basemul)(t, (const sword16*)s, c, cp);
+    MLDSA_ASM_FN(mldsa_small_invntt)(r, t);
 }
 #endif
 
@@ -11275,13 +11348,14 @@ static int mldsa_vec_mul(sword32* r, sword32* a, sword32* b, byte l)
 #endif
 #endif
 
-#if !defined(WOLFSSL_MLDSA_NO_SIGN) || \
+#if !defined(WOLFSSL_MLDSA_NO_SIGN) || defined(MLDSA_MAKE_KEY_FUSED_A) || \
     (!defined(WOLFSSL_MLDSA_SMALL_MEM_POLY64) && \
      !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
      defined(WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM)) || \
     (!defined(MLDSA_VERIFY_POLY64) && \
      !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
      defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM)) || \
+    defined(MLDSA_VERIFY_RED_W) || \
     (defined(WOLFSSL_MLDSA_SMALL) && \
      (!defined(WOLFSSL_MLDSA_NO_MAKE_KEY) || \
       (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
@@ -11577,7 +11651,8 @@ static void mldsa_make_hint_r(const sword32* ct0, const sword32* r,
 #if (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
      defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)) || \
     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-     defined(MLDSA_VERIFY_FUSED_A))
+     defined(MLDSA_VERIFY_FUSED_A)) || \
+    defined(MLDSA_MAKE_KEY_FUSED_A)
 /* Generate a polynomial of A by rejection and multiply-accumulate it with y.
  *
  * Each value of A is used as it is sampled, so the polynomial is never held.
@@ -11597,13 +11672,44 @@ static int mldsa_rej_ntt_poly_mul_acc(wc_Shake* shake128, byte* seed,
     const sword32* y, sword32* w, byte* w24, int first, byte* h)
 {
     int ret;
+#ifdef MLDSA_THUMB2_REJ_MUL_ACC
+    unsigned int left = MLDSA_N;
+#else
     unsigned int j = 0;
     unsigned int c;
+#endif
 
     ret = wc_Shake128_Reset(shake128);
     if (ret == 0) {
         ret = wc_Shake128_Absorb(shake128, seed, MLDSA_GEN_A_SEED_SZ);
     }
+#ifdef MLDSA_THUMB2_REJ_MUL_ACC
+#if !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
+    if ((w == NULL) && first) {
+        XMEMSET(w24, 0, MLDSA_W24_POLY_SIZE);
+    }
+#endif
+    while ((ret == 0) && (left > 0)) {
+        /* Squeeze out a block - 168 bytes = 56 values. */
+        ret = wc_Shake128_SqueezeBlocks(shake128, h, 1);
+        if (ret == 0) {
+            unsigned int j = MLDSA_N - left;
+
+        #if !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+            defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
+            if (w == NULL) {
+                left = mldsa_rej_uniform_mul_acc24_thumb2(w24 + 3 * j, y + j,
+                    left, h);
+            }
+            else
+        #endif
+            {
+                left = mldsa_rej_uniform_mul_acc_thumb2(w + j, y + j, left, h);
+            }
+        }
+    }
+#else
     while ((ret == 0) && (j < MLDSA_N)) {
         /* Squeeze out a block - 168 bytes = 56 values. */
         ret = wc_Shake128_SqueezeBlocks(shake128, h, 1);
@@ -11634,6 +11740,7 @@ static int mldsa_rej_ntt_poly_mul_acc(wc_Shake* shake128, byte* seed,
             }
         }
     }
+#endif /* MLDSA_THUMB2_REJ_MUL_ACC */
 #if defined(WOLFSSL_MLDSA_NO_SIGN) || \
     !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
     (void)w24;
@@ -11657,6 +11764,7 @@ static int mldsa_rej_ntt_poly_mul_acc(wc_Shake* shake128, byte* seed,
       defined(WOLFSSL_MLDSA_CHECK_KEY))) || \
     (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
      !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)) || \
+    defined(MLDSA_VERIFY_RED_W) || \
     (defined(MLDSA_SIGN_VEC_HELPERS) && defined(WOLFSSL_MLDSA_SMALL))
 /* Modulo reduce values in polynomials of vector. Range (-2^31)..(2^31-1).
  *
@@ -12060,6 +12168,14 @@ static void mldsa_shake_wipe(wc_Shake* shake)
 #ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
 
 #ifdef WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM
+/* Size of the rejection sampling scratch, h, of small memory key generation.
+ * Sampling straight into the multiply squeezes a block at a time. */
+#ifdef MLDSA_MAKE_KEY_FUSED_A
+    #define MLDSA_MAKE_KEY_H_SIZE   MLDSA_GEN_A_BLOCK_BYTES
+#else
+    #define MLDSA_MAKE_KEY_H_SIZE   MLDSA_REJ_NTT_POLY_H_SIZE
+#endif
+
 /* Calculate row r of t = NTT-1(A o NTT(s1)) + s2 and make it positive.
  *
  * Matrix A is expanded a polynomial at a time and the row of s2 is decoded
@@ -12074,10 +12190,12 @@ static void mldsa_shake_wipe(wc_Shake* shake)
  * @param [in]      eta    Range of s2 coefficients.
  * @param [out]     tt     Row r of t, made positive.
  * @param [out]     a      Scratch polynomial for an element of A and the row
- *                         of s2.
+ *                         of s2. With MLDSA_MAKE_KEY_FUSED_A, A is sampled
+ *                         straight into the multiply, and this only holds
+ *                         the decoded row of s2.
  * @param [out]     h      Rejection sampling scratch.
  * @param [out]     t64    Accumulator polynomial. Only used with
- *                         WOLFSSL_MLDSA_SMALL_MEM_POLY64.
+ *                         MLDSA_MAKE_KEY_POLY64, otherwise NULL.
  * @return  0 on success.
  * @return  Negative when an error occurs.
  */
@@ -12088,24 +12206,36 @@ static int mldsa_calc_t_row(wc_Shake* shake, byte* aseed, byte r,
     int ret = 0;
     const sword32* s1t = s1;
     unsigned int s;
+#ifndef MLDSA_MAKE_KEY_FUSED_A
     unsigned int e;
+#endif
 
-#ifndef WOLFSSL_MLDSA_SMALL_MEM_POLY64
+#ifndef MLDSA_MAKE_KEY_POLY64
     (void)t64;
 #endif
 
     /* Put r/i into buffer to be hashed. */
     aseed[MLDSA_PUB_SEED_SZ + 1] = (byte)r;
+#ifdef MLDSA_MAKE_KEY_FUSED_A
+    XMEMSET(tt, 0, MLDSA_POLY_SIZE);
+#endif
     for (s = 0; s < l; s++) {
         /* Put s into buffer to be hashed. */
         aseed[MLDSA_PUB_SEED_SZ + 0] = (byte)s;
+    #ifdef MLDSA_MAKE_KEY_FUSED_A
+        /* Expand public seed into a polynomial of A and multiply as sampled. */
+        ret = mldsa_rej_ntt_poly_mul_acc(shake, aseed, s1t, tt, NULL, 0, h);
+        if (ret != 0) {
+            break;
+        }
+    #else
         /* Step 3: Expand public seed into a matrix of polynomials. */
         ret = mldsa_rej_ntt_poly_ex(shake, aseed, a, h);
         if (ret != 0) {
             break;
         }
         /* Matrix multiply. */
-    #ifndef WOLFSSL_MLDSA_SMALL_MEM_POLY64
+    #ifndef MLDSA_MAKE_KEY_POLY64
         if (s == 0) {
         #ifdef WOLFSSL_MLDSA_SMALL
             for (e = 0; e < MLDSA_N; e++) {
@@ -12180,10 +12310,11 @@ static int mldsa_calc_t_row(wc_Shake* shake, byte* aseed, byte r,
         #endif
         }
     #endif
+    #endif /* MLDSA_MAKE_KEY_FUSED_A */
         /* Next polynomial. */
         s1t += MLDSA_N;
     }
-#ifdef WOLFSSL_MLDSA_SMALL_MEM_POLY64
+#ifdef MLDSA_MAKE_KEY_POLY64
     /* A failed row's accumulator was never fully written. */
     if (ret == 0) {
         for (e = 0; e < MLDSA_N; e++) {
@@ -12559,8 +12690,8 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
          * time. h is last as its size may be odd. */
         allocSz  = (unsigned int)params->s1Sz +
                    2U * (unsigned int)MLDSA_POLY_SIZE +
-                   (unsigned int)MLDSA_REJ_NTT_POLY_H_SIZE;
-    #ifdef WOLFSSL_MLDSA_SMALL_MEM_POLY64
+                   (unsigned int)MLDSA_MAKE_KEY_H_SIZE;
+    #ifdef MLDSA_MAKE_KEY_POLY64
         /* t64 */
         allocSz += (unsigned int)MLDSA_POLY_SIZE * 2U;
     #endif
@@ -12592,7 +12723,7 @@ static int mldsa_make_key_from_seed(wc_MlDsaKey* key, const byte* seed)
         else {
             t  = s1 + params->s1Sz / sizeof(*s1);
             a  = t + MLDSA_N;
-        #ifdef WOLFSSL_MLDSA_SMALL_MEM_POLY64
+        #ifdef MLDSA_MAKE_KEY_POLY64
             t64 = (sword64*)(a + MLDSA_N);
             h  = (byte*)(t64 + MLDSA_N);
         #else
@@ -13199,11 +13330,11 @@ static int mldsa_make_priv_vecs(wc_MlDsaKey* key, sword32* s1,
         unsigned int i;
 
         for (i = 0; i < params->l; i++) {
-            mldsa_small_ntt_arm32((sword16*)(s1 + i * MLDSA_N),
+            MLDSA_ASM_FN(mldsa_small_ntt)((sword16*)(s1 + i * MLDSA_N),
                 s1 + i * MLDSA_N);
         }
         for (i = 0; i < params->k; i++) {
-            mldsa_small_ntt_arm32((sword16*)(s2 + i * MLDSA_N),
+            MLDSA_ASM_FN(mldsa_small_ntt)((sword16*)(s2 + i * MLDSA_N),
                 s2 + i * MLDSA_N);
         }
     }
@@ -13401,7 +13532,7 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
     unsigned int allocSz = 0;
     unsigned int rejSz = 0;
 #ifdef WC_MLDSA_FAULT_HARDEN
-   sword32* y_check;
+    sword32* y_check = NULL;
 #endif
 
     /* priv_rand_seed will hold the secret signing seed (rho'') derived below;
@@ -13655,8 +13786,8 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                 #if defined(MLDSA_SIGN_SMALL_MOD)
                     /* In the small-modulus domain for c*s1 and c*s2. The
                      * mod q NTT is only needed for c*t0. */
-                    mldsa_small_ntt_arm32(c16, c);
-                    mldsa_small_prep_arm32(cp16, c16);
+                    MLDSA_ASM_FN(mldsa_small_ntt)(c16, c);
+                    MLDSA_ASM_FN(mldsa_small_prep)(cp16, c16);
                 #else
                 #ifdef WC_MLDSA_SIGN_NTT16
                     if (use16) {
@@ -13878,7 +14009,7 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
         params->k);
 #endif
 #ifdef WC_MLDSA_FAULT_HARDEN
-    sword32* y_check;
+    sword32* y_check = NULL;
 #endif
 
     /* priv_rand_seed will hold the secret signing seed (rho'') derived below;
@@ -15916,7 +16047,7 @@ static int mldsa_verify_with_mu(wc_MlDsaKey* key, const byte* mu,
         if (ret == 0) {
             ret = mldsa_matrix_mul(w, aRead, z, params->k, params->l);
         }
-    #ifdef WOLFSSL_MLDSA_SMALL
+    #if defined(WOLFSSL_MLDSA_SMALL) && !defined(MLDSA_VERIFY_RED_W)
         if (ret == 0) {
             ret = mldsa_vec_red(w, params->k);
         }
@@ -15930,6 +16061,13 @@ static int mldsa_verify_with_mu(wc_MlDsaKey* key, const byte* mu,
         if (ret == 0) {
             ret = mldsa_vec_sub(w, t1c, params->k);
         }
+    #ifdef MLDSA_VERIFY_RED_W
+        /* The difference can be over Q in size: bring it back inside |x| < Q,
+         * where the Thumb-2 inverse NTT cannot overflow. */
+        if (ret == 0) {
+            ret = mldsa_vec_red(w, params->k);
+        }
+    #endif
         if (ret == 0) {
             ret = mldsa_vec_invntt_full(w, params->k);
         }
@@ -17208,8 +17346,8 @@ static int mldsa_make_pub_key(wc_MlDsaKey* key)
         /* s1-l, t-1, a-1, [t64], h. h is last as its size may be odd. */
         allocSz = (unsigned int)params->s1Sz +
             2U * (unsigned int)MLDSA_POLY_SIZE +
-            (unsigned int)MLDSA_REJ_NTT_POLY_H_SIZE;
-    #ifdef WOLFSSL_MLDSA_SMALL_MEM_POLY64
+            (unsigned int)MLDSA_MAKE_KEY_H_SIZE;
+    #ifdef MLDSA_MAKE_KEY_POLY64
         /* t64 */
         allocSz += 2U * (unsigned int)MLDSA_POLY_SIZE;
     #endif
@@ -17221,7 +17359,7 @@ static int mldsa_make_pub_key(wc_MlDsaKey* key)
         else {
             t   = s1 + params->s1Sz / sizeof(*s1);
             a   = t + MLDSA_N;
-        #ifdef WOLFSSL_MLDSA_SMALL_MEM_POLY64
+        #ifdef MLDSA_MAKE_KEY_POLY64
             t64 = (sword64*)(a + MLDSA_N);
             h   = (byte*)(t64 + MLDSA_N);
         #else

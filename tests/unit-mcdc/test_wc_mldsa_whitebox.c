@@ -257,12 +257,13 @@ static void wb_check_low(void)
         WB_NOTE("mldsa_check_low(>=hi) expected 0");
     }
 
-#if (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-     !defined(WOLFSSL_MLDSA_VERIFY_SMALLEST_MEM)) || \
-    (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
-     (!defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
-      (defined(WOLFSSL_MLDSA_SIGN_CHECK_Y) && \
-       !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM))))
+#if !defined(MLDSA_ASM_POLY_OPS) && \
+    ((!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+      !defined(WOLFSSL_MLDSA_VERIFY_SMALLEST_MEM)) || \
+     (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
+      (!defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
+       (defined(WOLFSSL_MLDSA_SIGN_CHECK_Y) && \
+        !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)))))
     /* Vector level: two polynomials, both in range -> (ret==1)&&(i<l) walks
      * both, returns 1; then a first-poly-out-of-range -> early ret 0. */
     for (j = 0; j < 2 * MLDSA_N; j++) {
@@ -323,12 +324,13 @@ static void wb_check_low_bounds(void)
     }
     a[MLDSA_N - 1] = 0;
 
-#if (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-     !defined(WOLFSSL_MLDSA_VERIFY_SMALLEST_MEM)) || \
-    (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
-     (!defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
-      (defined(WOLFSSL_MLDSA_SIGN_CHECK_Y) && \
-       !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM))))
+#if !defined(MLDSA_ASM_POLY_OPS) && \
+    ((!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+      !defined(WOLFSSL_MLDSA_VERIFY_SMALLEST_MEM)) || \
+     (!defined(WOLFSSL_MLDSA_NO_SIGN) && \
+      (!defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
+       (defined(WOLFSSL_MLDSA_SIGN_CHECK_Y) && \
+        !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)))))
     /* Vector form must fail on a bad coefficient in the LAST polynomial,
      * which only holds because it does not exit early. */
     if (mldsa_vec_check_low_c(a, 2, hi) != 1) {
@@ -590,14 +592,28 @@ static void wb_make_hint_r(void)
 }
 #endif /* WOLFSSL_MLDSA_SIGN_SMALL_MEM */
 
+/* mldsa_rej_ntt_poly_mul_acc() and mldsa_rej_ntt_poly_ex() are both compiled
+ * in: the same conditions as for each in wc_mldsa.c. */
 #if ((!defined(WOLFSSL_MLDSA_NO_SIGN) && \
       defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)) || \
      (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-      defined(MLDSA_VERIFY_FUSED_A))) && \
-    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+      defined(MLDSA_VERIFY_FUSED_A)) || \
+     defined(MLDSA_MAKE_KEY_FUSED_A)) && \
+    ((!defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+      !defined(MLDSA_MAKE_KEY_FUSED_A)) || \
+     defined(WOLFSSL_MLDSA_CHECK_KEY) || \
+     defined(WC_MLDSA_CACHE_MATRIX_A) || \
+     defined(MLDSA_SIGN_VEC_HELPERS) || \
+     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+      !defined(MLDSA_VERIFY_FUSED_A)))
+    #define WB_REJ_NTT_POLY_MUL_ACC
+#endif
+
+#ifdef WB_REJ_NTT_POLY_MUL_ACC
 /* ------------------------------------------------------------------ *
  * mldsa_rej_ntt_poly_mul_acc: sampling A straight into the multiply must
  * give the sums of mldsa_rej_ntt_poly_ex() followed by the multiply.
+ * Assembly may give a different representative modulo Q.
  * ------------------------------------------------------------------ */
 static void wb_rej_ntt_poly_mul_acc(void)
 {
@@ -635,7 +651,12 @@ static void wb_rej_ntt_poly_mul_acc(void)
     }
     for (j = 0; j < MLDSA_N; j++) {
         ref[j] = (sword32)j + mldsa_mont_red((sword64)a[j] * y[j]);
+    #ifdef MLDSA_THUMB2_REJ_MUL_ACC
+        /* The assembly gives a value only congruent to the C's. */
+        bad |= (((w[j] - ref[j]) % MLDSA_Q) != 0);
+    #else
         bad |= (w[j] != ref[j]);
+    #endif
     }
 #if !defined(WOLFSSL_MLDSA_NO_SIGN) && \
     defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
@@ -2192,11 +2213,7 @@ int main(void)
     defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
     wb_poly_checksum();
 #endif
-#if ((!defined(WOLFSSL_MLDSA_NO_SIGN) && \
-      defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM)) || \
-     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-      defined(MLDSA_VERIFY_FUSED_A))) && \
-    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+#ifdef WB_REJ_NTT_POLY_MUL_ACC
     wb_rej_ntt_poly_mul_acc();
 #endif
 #ifndef WOLFSSL_MLDSA_NO_SIGN
