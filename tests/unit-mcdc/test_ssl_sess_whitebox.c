@@ -660,6 +660,30 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
     if (AddSessionToCache(ctx, source, id, sizeof(id), NULL,
             WOLFSSL_CLIENT_END, 0, NULL) != 0)
         goto done;
+#if !defined(NO_WOLFSSL_SERVER) && SESSIONS_PER_ROW > 1
+    {
+        WOLFSSL_SESSION* slot = NULL;
+
+        /* The two roles normally hash to different rows. Give the entry
+         * just inserted the other role to check that a matching ID alone
+         * cannot cause the next insertion to overwrite it. */
+        if (TlsSessionCacheGetAndWrLock(id, &slot, &row,
+                WOLFSSL_CLIENT_END) != 0 || slot == NULL)
+            goto done;
+        slot->side = WOLFSSL_SERVER_END;
+        TlsSessionCacheUnlockRow(row);
+        if (AddSessionToCache(ctx, source, id, sizeof(id), NULL,
+                WOLFSSL_CLIENT_END, 0, NULL) != 0)
+            goto done;
+        locked = NULL;
+        if (TlsSessionCacheGetAndRdLock(id, &locked, &row,
+                WOLFSSL_CLIENT_END) != 0 || locked == NULL)
+            goto done;
+        TlsSessionCacheUnlockRow(row);
+        if (locked == slot)
+            goto done;
+    }
+#endif
     wolfSSL_CTX_flush_sessions(ctx, (long)source->bornOn + source->timeout + 1);
 
     failed = 0;
