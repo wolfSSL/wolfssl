@@ -3397,6 +3397,12 @@ static void wb_first_peer_message(void)
           0, client_hello, WC_NO_ERR_TRACE(BUFFER_ERROR) },
         { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
           0, server_hello, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+    #if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* A retry is encoded as ServerHello. Its internal message type
+         * cannot be dispatched as a separate wire message. */
+        { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
+          0, hello_retry_request, WC_NO_ERR_TRACE(SANITY_MSG_E) },
+    #endif
     #if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_NO_TLS12)
         { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
           1, key_update, WC_NO_ERR_TRACE(OUT_OF_ORDER_E) },
@@ -3456,7 +3462,8 @@ static void wb_first_peer_message(void)
         ret = DoTls13HandShakeMsgType(ssl, msg, &idx, cases[i].type, size,
             idx + size);
         if (ret != cases[i].expected ||
-                (ret == WC_NO_ERR_TRACE(OUT_OF_ORDER_E) &&
+                ((ret == WC_NO_ERR_TRACE(OUT_OF_ORDER_E) ||
+                  ret == WC_NO_ERR_TRACE(SANITY_MSG_E)) &&
                 (ssl->alert_history.last_tx.level != alert_fatal ||
                  ssl->alert_history.last_tx.code != unexpected_message))) {
             printf("  [wb] first peer message row %u: result %d, alert %d\n",
