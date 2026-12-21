@@ -18315,6 +18315,47 @@ static int test_wolfSSL_Tls13_ECH_params(void)
     ExpectIntEQ(WOLFSSL_SUCCESS, wolfSSL_CTX_GetEchConfigs(ctx, testBuf,
         &outputLen));
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (EXPECT_SUCCESS()) {
+        static const word16 badLengths[] = { 0, 3, 1024 };
+        byte modified[sizeof(testBuf) + 4];
+        word16 keyLen;
+        size_t i;
+
+        /* Skip the list and config headers, config_id, KEM and public key. */
+        ExpectIntGE(outputLen, 13);
+        if (EXPECT_SUCCESS()) {
+            ato16(testBuf + 9, &keyLen);
+            ExpectIntLE(13U + keyLen, outputLen);
+            XMEMCPY(modified, testBuf, outputLen);
+            for (i = 0; i < XELEM_CNT(badLengths) && EXPECT_SUCCESS(); i++) {
+                c16toa(badLengths[i], modified + 11 + keyLen);
+                ExpectIntEQ(wolfSSL_SetEchConfigs(ssl, modified, outputLen),
+                    WC_NO_ERR_TRACE(BUFFER_E));
+            }
+        }
+
+        /* Replace the empty extensions vector with one extension. A
+         * truncated body is malformed. A mandatory unknown type instead
+         * makes this single config unsupported. */
+        if (EXPECT_SUCCESS()) {
+            ato16(testBuf + outputLen - 2, &tmpLen);
+            ExpectIntEQ(tmpLen, 0);
+            XMEMCPY(modified, testBuf, outputLen);
+            c16toa((word16)(outputLen + 2), modified);
+            c16toa((word16)(outputLen - 2), modified + 4);
+            c16toa(4, modified + outputLen - 2);
+            c16toa(0x8001, modified + outputLen);
+            c16toa(1, modified + outputLen + 2);
+            ExpectIntEQ(wolfSSL_SetEchConfigs(ssl, modified, outputLen + 4),
+                WC_NO_ERR_TRACE(BUFFER_E));
+            c16toa(0, modified + outputLen + 2);
+            ExpectIntEQ(wolfSSL_SetEchConfigs(ssl, modified, outputLen + 4),
+                WC_NO_ERR_TRACE(UNSUPPORTED_SUITE));
+        }
+    }
+#endif
+
     /* reject config with invalid total length */
     if (EXPECT_SUCCESS()) {
         ato16(testBuf, &tmpLen);
@@ -27463,6 +27504,25 @@ static int test_wolfSSL_X509_set_authority_key_id_ex_roundtrip(void)
     ExpectNotNull(notAfter = wolfSSL_ASN1_TIME_adj(NULL, t, 365, 0));
     ExpectTrue(wolfSSL_X509_set_notBefore(built, notBefore));
     ExpectTrue(wolfSSL_X509_set_notAfter(built, notAfter));
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        WOLFSSL_X509* noSkid = NULL;
+
+        ExpectNotNull(noSkid = wolfSSL_X509_new());
+        ExpectIntEQ(wolfSSL_X509_set_authority_key_id_ex(NULL, issuer),
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+        ExpectIntEQ(wolfSSL_X509_set_authority_key_id_ex(built, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+        ExpectIntEQ(wolfSSL_X509_set_authority_key_id_ex(built, noSkid),
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+        /* An issuer with only a public key uses the digest fallback. */
+        ExpectIntEQ(wolfSSL_X509_set_pubkey(noSkid, pub), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_X509_set_authority_key_id_ex(built, noSkid),
+            WOLFSSL_SUCCESS);
+        wolfSSL_X509_free(noSkid);
+    }
+#endif
 
     /* Derive AKID from the issuer's SKID */
     ExpectIntEQ(wolfSSL_X509_set_authority_key_id_ex(built, issuer),
@@ -50670,6 +50730,7 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_http_connect_blocking_mode),
     TEST_DECL_GROUP("ocsp", test_http_fetch_slow_progress),
     TEST_DECL_GROUP("ocsp", test_http_fetch_signal_interrupt),
+    TEST_DECL_GROUP("ocsp", test_http_fetch_partial_response),
     TEST_DECL_GROUP("ocsp", test_ocsp_certid_enc_dec),
     TEST_DECL_GROUP("ocsp", test_ocsp_check_validity),
     TEST_DECL_GROUP("ocsp", test_ocsp_certid_dup),

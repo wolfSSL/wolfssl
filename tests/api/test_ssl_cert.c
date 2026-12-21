@@ -47,6 +47,136 @@
 
 /* Tests for the certificate APIs in src/ssl_api_cert.c (moved from ssl.c). */
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_STDIO_FILESYSTEM) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(XSNPRINTF) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define TEST_X509_PRINT_WRITE_ERROR
+struct test_print_limit {
+    int writes;
+    int allowed;
+};
+
+/* Model a sink that stops accepting output after a given number of writes. */
+static long test_print_write_cb(WOLFSSL_BIO* bio, int cmd, const char* data,
+    int len, long arg, long ret)
+{
+    (void)data;
+    (void)len;
+    (void)arg;
+    if (cmd == WOLFSSL_BIO_CB_WRITE) {
+        struct test_print_limit* limit =
+            (struct test_print_limit*)(void*)wolfSSL_BIO_get_callback_arg(bio);
+        if (limit->writes++ >= limit->allowed)
+            return 0;
+    }
+    return ret;
+}
+#endif
+
+int test_wolfSSL_PEM_CRL_boundaries(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(NO_BIO) && !defined(NO_CERTS) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* A preamble places the header beyond the initial fixed-size read. */
+    static const char preamble[] =
+        "Comment: this stream contains a certificate revocation list.\n";
+    static const char* const rows[] = {
+        "-----BEGIN X509 CRL-----",
+        "-----BEGIN X509 CRL-----!\n",
+        "-----BEGIN X509 CRL-----\n",
+        "-----BEGIN X509 CRL-----\r\nAAAA\r\n-----END X509 CRT-----\r\n",
+        "-----BEGIN X509 CRL-----\nAAAA\n-----END CERTIFICATE-----\n"
+    };
+    size_t i;
+
+    ExpectNull(wolfSSL_PEM_read_bio_X509_CRL(NULL, NULL, NULL, NULL));
+    for (i = 0; i < XELEM_CNT(rows) && EXPECT_SUCCESS(); i++) {
+        WOLFSSL_BIO* bio = NULL;
+
+        ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+        ExpectIntEQ(wolfSSL_BIO_write(bio, preamble, sizeof(preamble) - 1),
+            sizeof(preamble) - 1);
+        ExpectIntEQ(wolfSSL_BIO_write(bio, rows[i], (int)XSTRLEN(rows[i])),
+            (int)XSTRLEN(rows[i]));
+        ExpectNull(wolfSSL_PEM_read_bio_X509_CRL(bio, NULL, NULL, NULL));
+        wolfSSL_BIO_free(bio);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wolfSSL_X509_print_write_error(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_X509_PRINT_WRITE_ERROR
+    WOLFSSL_BIO* out = NULL;
+    struct test_print_limit limit = { 0, INT_MAX };
+    int i;
+
+    ExpectNotNull(out = wolfSSL_BIO_new(wolfSSL_BIO_s_null()));
+    wolfSSL_BIO_set_callback_arg(out, (char*)&limit);
+    wolfSSL_BIO_set_callback(out, test_print_write_cb);
+    /* Server and intermediate CA exercise extended and basic key usage. */
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        const char* file = i == 0 ? svrCertFile :
+            "./certs/intermediate/ca-int-cert.pem";
+        WOLFSSL_X509* cert = NULL;
+        int total;
+
+        ExpectNotNull(cert = wolfSSL_X509_load_certificate_file(file,
+            WOLFSSL_FILETYPE_PEM));
+        ExpectIntEQ(wolfSSL_X509_print(NULL, cert),
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+        ExpectIntEQ(wolfSSL_X509_print(out, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+        /* Count writes in this build, then fail each in turn. */
+        limit.writes = 0;
+        limit.allowed = INT_MAX;
+        ExpectIntEQ(wolfSSL_X509_print(out, cert), WOLFSSL_SUCCESS);
+        total = limit.writes;
+        ExpectIntGT(total, 0);
+        for (limit.allowed = 0; limit.allowed < total && EXPECT_SUCCESS();
+                limit.allowed++) {
+            limit.writes = 0;
+            ExpectIntEQ(wolfSSL_X509_print(out, cert),
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+            ExpectIntGT(limit.writes, limit.allowed);
+        }
+        wolfSSL_X509_free(cert);
+    }
+#ifdef HAVE_CRL
+    {
+        WOLFSSL_BIO* in = NULL;
+        WOLFSSL_X509_CRL* crl = NULL;
+        int total;
+
+        ExpectNotNull(in = wolfSSL_BIO_new_file("./certs/crl/ca-int.pem", "rb"));
+        ExpectNotNull(crl = wolfSSL_PEM_read_bio_X509_CRL(in, NULL, NULL,
+            NULL));
+        wolfSSL_BIO_free(in);
+        limit.writes = 0;
+        limit.allowed = INT_MAX;
+        ExpectIntEQ(wolfSSL_X509_CRL_print(out, crl), WOLFSSL_SUCCESS);
+        total = limit.writes;
+        ExpectIntGT(total, 0);
+        for (limit.allowed = 0; limit.allowed < total && EXPECT_SUCCESS();
+                limit.allowed++) {
+            limit.writes = 0;
+            ExpectIntEQ(wolfSSL_X509_CRL_print(out, crl),
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+            ExpectIntGT(limit.writes, limit.allowed);
+        }
+        wolfSSL_X509_CRL_free(crl);
+    }
+#endif
+    wolfSSL_BIO_free(out);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Supply the same DER credentials at context and connection scope. */
 int test_wolfSSL_certificate_buffer_options(void)
 {
@@ -3487,6 +3617,15 @@ int test_wolfSSL_CTX_cert_store_manager_link(void)
     /* Handing a store over pairs the manager with that store instead. The
      * context takes the caller's reference rather than adding one. */
     ExpectNotNull(store = wolfSSL_X509_STORE_new());
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    wolfSSL_CTX_set_cert_store(NULL, store);
+    wolfSSL_CTX_set_cert_store(ctx, NULL);
+    if (ctx != NULL) {
+        wolfSSL_CTX_set_cert_store(ctx, wolfSSL_CTX_get_cert_store(ctx));
+        ExpectPtrEq(wolfSSL_CTX_get_cert_store(ctx), &ctx->x509_store);
+        ExpectPtrEq(ctx->cm->x509_store_p, &ctx->x509_store);
+    }
+#endif
     wolfSSL_CTX_set_cert_store(ctx, store);
     if (ctx != NULL) {
         ExpectPtrEq(wolfSSL_CTX_get_cert_store(ctx), store);

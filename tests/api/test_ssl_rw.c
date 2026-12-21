@@ -39,6 +39,105 @@
 /* Tests for the application read/write APIs in src/ssl_api_rw.c (moved from
  * ssl.c). These cover functions not already exercised elsewhere in api.c. */
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define TEST_SSL_BIO_RETRY
+/* Stop the operation before the BIO can consume data or change retry flags. */
+static long test_bio_block(WOLFSSL_BIO* bio, int cmd, const char* argp,
+    int argi, long argl, long ret)
+{
+    (void)bio;
+    (void)argp;
+    (void)argi;
+    (void)argl;
+    if (cmd == WOLFSSL_BIO_CB_READ || cmd == WOLFSSL_BIO_CB_WRITE)
+        return 0;
+    return ret;
+}
+#endif
+
+int test_wolfSSL_BioRetry(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SSL_BIO_RETRY
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL_BIO* rd = NULL;
+    WOLFSSL_BIO* wr = NULL;
+    WOLFSSL_BIO* peer = NULL;
+    char ch = 'x';
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectNotNull(rd = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectNotNull(wr = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    if (ssl != NULL)
+        wolfSSL_set_bio(ssl, rd, wr);
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_BIO_set_callback(rd, test_bio_block);
+        wolfSSL_BIO_set_callback(wr, test_bio_block);
+        wolfSSL_BIO_clear_flags(rd, WOLFSSL_BIO_FLAG_RETRY);
+        wolfSSL_BIO_clear_flags(wr, WOLFSSL_BIO_FLAG_RETRY);
+        ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL));
+        ExpectIntEQ(wolfSSL_BioSend(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL));
+        wolfSSL_BIO_set_flags(rd, WOLFSSL_BIO_FLAG_RETRY);
+        wolfSSL_BIO_set_flags(wr, WOLFSSL_BIO_FLAG_RETRY);
+        ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ));
+        ExpectIntEQ(wolfSSL_BioSend(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE));
+        wolfSSL_BIO_clear_flags(rd, WOLFSSL_BIO_FLAG_READ);
+        wolfSSL_BIO_clear_flags(wr, WOLFSSL_BIO_FLAG_WRITE);
+        ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL));
+        ExpectIntEQ(wolfSSL_BioSend(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL));
+    }
+
+    /* A pending write takes priority only if the read side can report
+     * pending bytes and is empty. The SSL owns each installed BIO. */
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_BIO_set_retry_read(rd);
+        wolfSSL_set_wbio(ssl, NULL);
+        ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ));
+        wr = NULL;
+        ExpectNotNull(wr = wolfSSL_BIO_new(wolfSSL_BIO_s_bio()));
+        wolfSSL_set_wbio(ssl, wr);
+        ExpectNotNull(peer = wolfSSL_BIO_new(wolfSSL_BIO_s_bio()));
+        ExpectIntEQ(wolfSSL_BIO_make_bio_pair(wr, peer), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ));
+        ExpectIntEQ(wolfSSL_BIO_write(peer, &ch, 1), 1);
+        ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE));
+        wolfSSL_BIO_set_callback(rd, NULL);
+        ExpectIntEQ(wolfSSL_BIO_write(rd, &ch, 1), 1);
+        wolfSSL_BIO_set_callback(rd, test_bio_block);
+        wolfSSL_BIO_set_retry_read(rd);
+        ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ));
+    }
+    if (EXPECT_SUCCESS()) {
+        rd = NULL;
+        ExpectNotNull(rd = wolfSSL_BIO_new(wolfSSL_BIO_s_null()));
+        wolfSSL_set_rbio(ssl, rd);
+        if (rd != NULL) {
+            wolfSSL_BIO_set_callback(rd, test_bio_block);
+            wolfSSL_BIO_set_retry_read(rd);
+            ExpectIntEQ(wolfSSL_BioReceive(ssl, &ch, 1, NULL),
+                WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ));
+        }
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_BIO_free(peer);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
     !defined(USE_WINDOWS_API) && !defined(_WIN32) && !defined(NO_WRITEV) && \
     !defined(WOLFSSL_NO_TLS12)

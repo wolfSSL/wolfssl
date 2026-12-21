@@ -759,6 +759,12 @@ int test_wolfSSL_set1_curves_list_ext(void)
     /* NULL object or list is rejected. */
     ExpectIntEQ(wolfSSL_set1_curves_list(NULL, "P-256"), WOLFSSL_FAILURE);
     ExpectIntEQ(wolfSSL_set1_curves_list(ssl, NULL), WOLFSSL_FAILURE);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(wolfSSL_CTX_set1_curves_list(NULL, "P-256"),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_CTX_set1_curves_list(ctx, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
 #ifdef HAVE_ECC
     ExpectIntEQ(wolfSSL_set1_curves_list(ssl, "P-256"), WOLFSSL_SUCCESS);
 #endif
@@ -1424,6 +1430,10 @@ int test_wolfSSL_CTX_set_alpn_protos_inval_ext(void)
         sizeof(protos)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(wolfSSL_CTX_set_alpn_protos(ctx, NULL, sizeof(protos)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     /* Setting twice exercises the free-previous-list path. */
     ExpectIntEQ(wolfSSL_CTX_set_alpn_protos(ctx, protos,
         (unsigned int)sizeof(protos)), good);
@@ -1688,7 +1698,7 @@ int test_wolfSSL_set_alpn_protos_badlen_ext(void)
     const int failRet = 1;
 #else
     const int okRet = WOLFSSL_SUCCESS;
-    const int failRet = WOLFSSL_FAILURE;
+    const int failRet = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
 #endif
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
@@ -1697,6 +1707,23 @@ int test_wolfSSL_set_alpn_protos_badlen_ext(void)
     /* A well-formed list is accepted. */
     ExpectIntEQ(wolfSSL_set_alpn_protos(ssl, good, (unsigned int)sizeof(good)),
         okRet);
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        byte list[2 * (WOLFSSL_MAX_ALPN_NUMBER + 1)];
+        unsigned int i;
+
+        ExpectIntEQ(wolfSSL_set_alpn_protos(NULL, good, sizeof(good)), failRet);
+        ExpectIntEQ(wolfSSL_set_alpn_protos(ssl, good, 1), failRet);
+        ExpectIntEQ(wolfSSL_set_alpn_protos(ssl, NULL, sizeof(good)), failRet);
+        /* Every entry fits individually, but there is one too many. */
+        for (i = 0; i < sizeof(list); i += 2) {
+            list[i] = 1;
+            list[i + 1] = 'a';
+        }
+        ExpectIntEQ(wolfSSL_set_alpn_protos(ssl, list, sizeof(list)), failRet);
+    }
+#endif
 
     /* A bad length byte is rejected. */
     ExpectIntEQ(wolfSSL_set_alpn_protos(ssl, bad, (unsigned int)sizeof(bad)),

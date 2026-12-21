@@ -44,7 +44,7 @@
  * Rules, as for the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
+ *   - A failed check returns non-zero so failed vectors cannot count.
  *   - Every rejecting vector has its accepting partner in THIS binary.
  *   - Bail paths print, so "covered nothing" differs from "nothing to say".
  */
@@ -57,7 +57,107 @@
 #if defined(WOLFSSL_DTLS) && !defined(NO_ASN_TIME)
     #define LowResTimer wb_io_now
 #endif
+
+#if defined(__linux__) && !defined(WOLFSSL_NO_SOCK) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_USER_IO) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#ifdef HAVE_CONFIG_H
+    #include <config.h>
+#endif
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <string.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+
+/* Restrict the overrides to wolfio.c. Leave the loopback tests on real
+ * system calls unless a particular failure is requested. */
+#define WB_IO_HOOKS
+static enum {
+    WB_IO_REAL, WB_IO_INTERRUPTED, WB_IO_ERROR, WB_IO_READY,
+    WB_IO_GETOPT_FAIL, WB_IO_REFUSED, WB_IO_RESTORE_FAIL,
+    WB_IO_NO_ADDRESS, WB_IO_RESOLVE_FAIL
+} wb_io_mode;
+
+static int wb_wait_result(void)
+{
+    if (wb_io_mode == WB_IO_INTERRUPTED || wb_io_mode == WB_IO_ERROR) {
+        errno = wb_io_mode == WB_IO_INTERRUPTED ? EINTR : EIO;
+        return -1;
+    }
+    return 1;
+}
+
+static int wb_poll(struct pollfd* pfd, nfds_t n, int timeout)
+{
+    if (wb_io_mode < WB_IO_INTERRUPTED || wb_io_mode > WB_IO_REFUSED)
+        return poll(pfd, n, timeout);
+    pfd->revents = POLLOUT;
+    return wb_wait_result();
+}
+
+static int wb_select(int n, fd_set* rd, fd_set* wr, fd_set* err,
+    struct timeval* timeout)
+{
+    if (wb_io_mode < WB_IO_INTERRUPTED || wb_io_mode > WB_IO_REFUSED)
+        return select(n, rd, wr, err, timeout);
+    return wb_wait_result();
+}
+
+static int wb_getsockopt(int fd, int level, int name, void* value,
+    socklen_t* len)
+{
+    if (name == SO_ERROR && wb_io_mode == WB_IO_GETOPT_FAIL) {
+        errno = EIO;
+        return -1;
+    }
+    if (name == SO_ERROR && (wb_io_mode == WB_IO_READY ||
+            wb_io_mode == WB_IO_REFUSED)) {
+        int error = wb_io_mode == WB_IO_READY ? 0 : ECONNREFUSED;
+        memcpy(value, &error, sizeof(error));
+        return 0;
+    }
+    return getsockopt(fd, level, name, value, len);
+}
+
+static int wb_fcntl(int fd, int cmd, int arg)
+{
+    if (wb_io_mode == WB_IO_RESTORE_FAIL && cmd == F_SETFL &&
+            !(arg & O_NONBLOCK)) {
+        errno = EIO;
+        return -1;
+    }
+    return fcntl(fd, cmd, arg);
+}
+
+#ifdef HAVE_GETADDRINFO
+static int wb_getaddrinfo(const char* host, const char* port,
+    const struct addrinfo* hints, struct addrinfo** result)
+{
+    if (wb_io_mode == WB_IO_NO_ADDRESS || wb_io_mode == WB_IO_RESOLVE_FAIL) {
+        *result = NULL;
+        return wb_io_mode == WB_IO_NO_ADDRESS ? 0 : EAI_NONAME;
+    }
+    return getaddrinfo(host, port, hints, result);
+}
+#define getaddrinfo wb_getaddrinfo
+#endif
+
+#define poll wb_poll
+#define select wb_select
+#define getsockopt wb_getsockopt
+#define fcntl wb_fcntl
+#endif
 #include <src/wolfio.c>
+#ifdef WB_IO_HOOKS
+#undef poll
+#undef select
+#undef getsockopt
+#undef fcntl
+#undef getaddrinfo
+#endif
 #if defined(WOLFSSL_DTLS) && !defined(NO_ASN_TIME)
     #undef LowResTimer
     static word32 wb_clock = 1000;
@@ -77,6 +177,41 @@
 
 static int g_checks;
 #define WB_NOTE(what) do { g_checks++; (void)(what); } while (0)
+
+#if defined(WB_IO_HOOKS) && defined(WOLFIO_SELECT_RETRY_EINTR)
+static int wb_socket_wait(void)
+{
+    static const int fds[] = {
+        1,
+#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+        FD_SETSIZE,
+#endif
+    };
+    size_t i;
+    int failed = 0;
+
+    for (i = 0; i < XELEM_CNT(fds); i++) {
+        int fd = fds[i];
+        wb_io_mode = WB_IO_READY;
+        if (wolfIO_SelectWait(fd, 1) != 0)
+            failed = 1;
+        wb_io_mode = WB_IO_INTERRUPTED;
+        if (wolfIO_SelectWait(fd, 1) != WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR))
+            failed = 1;
+        wb_io_mode = WB_IO_ERROR;
+        if (wolfIO_SelectWait(fd, 1) != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+            failed = 1;
+        wb_io_mode = WB_IO_GETOPT_FAIL;
+        if (wolfIO_SelectWait(fd, 1) != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+            failed = 1;
+        wb_io_mode = WB_IO_REFUSED;
+        if (wolfIO_SelectWait(fd, 1) != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+            failed = 1;
+    }
+    wb_io_mode = WB_IO_REAL;
+    return failed;
+}
+#endif
 
 /* ------------------------------------------------------------- byte source */
 
@@ -246,11 +381,16 @@ static int wb_connected_dtls(WOLFSSL* ssl, int fd, int other)
         Dtls13RecordNumber seen;
         unsigned int mask;
         int failed = 0;
+        unsigned int cases = 32;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* With DTLS disabled the retransmission state is irrelevant. */
+        cases *= 2;
+#endif
         /* Observe the kernel receive timeout for every independent reason
          * to arm it: handshake pending, outstanding record, or fast ACK. */
         wolfSSL_dtls_set_using_nonblock(ssl, 0);
         ssl->dtls_timeout = 4;
-        for (mask = 0; mask < 32; mask++) {
+        for (mask = 0; mask < cases; mask++) {
             struct timeval tv;
             socklen_t sz = sizeof(tv);
             int tls13 = (mask & 1) != 0;
@@ -258,9 +398,11 @@ static int wb_connected_dtls(WOLFSSL* ssl, int fd, int other)
             int retransmit = (mask & 4) != 0;
             int fast = (mask & 8) != 0;
             int received = (mask & 16) != 0;
-            int armed = handshaking || (tls13 && (retransmit ||
+            int dtls = (mask & 32) == 0;
+            int armed = handshaking || (dtls && tls13 && (retransmit ||
                                                   (fast && received)));
             int seconds = armed ? ((tls13 && fast) ? 1 : 4) : 0;
+            ssl->options.dtls = (byte)dtls;
             ssl->version.minor = tls13 ? DTLSv1_3_MINOR : DTLSv1_2_MINOR;
             ssl->options.handShakeState = handshaking ? NULL_STATE :
                                                         HANDSHAKE_DONE;
@@ -275,6 +417,7 @@ static int wb_connected_dtls(WOLFSSL* ssl, int fd, int other)
                 failed = 1;
             }
         }
+        ssl->options.dtls = 1;
         ssl->dtls13Rtx.rtxRecords = NULL;
         ssl->dtls13Rtx.seenRecords = NULL;
         ssl->dtls13FastTimeout = 0;
@@ -290,6 +433,9 @@ static int wb_connected_dtls(WOLFSSL* ssl, int fd, int other)
 static SOCKADDR_IN wb_source;
 static XSOCKLENT wb_source_sz;
 static int wb_packets;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_interrupt_receive;
+#endif
 #ifndef NO_ASN_TIME
 static word32 wb_clock_step;
 #endif
@@ -302,6 +448,12 @@ static ssize_t wb_recvfrom(int fd, void* buf, size_t len, int flags,
     XSOCKLENT* capacity = (XSOCKLENT*)addrlen;
     (void)fd;
     (void)flags;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (wb_interrupt_receive) {
+        errno = EINTR;
+        return -1;
+    }
+#endif
     if (wb_packets++ != 0 || src == NULL || capacity == NULL || len < 1) {
         errno = EAGAIN;
         return -1;
@@ -338,6 +490,29 @@ static int wb_dtls_peer_selection(WOLFSSL* ssl)
             io->peer.sz != sizeof(saved) ||
             XMEMCMP(io->peer.sa, &saved, sizeof(saved)) != 0)
         return 1;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        int ret;
+
+        /* An interruption must remain distinct from an empty queue. */
+        wb_interrupt_receive = 1;
+        ret = EmbedReceiveFrom(ssl, &data, 1, io);
+        wb_interrupt_receive = 0;
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR))
+            return 1;
+
+        /* With no peer length there is no address to match. Keep the
+         * backing address valid and restore it before the pinned cases. */
+        io->userSet = 1;
+        io->peer.sz = 0;
+        wb_packets = 0;
+        ret = EmbedReceiveFrom(ssl, &data, 1, io);
+        io->peer.sz = sizeof(saved);
+        io->userSet = 0;
+        if (ret != 1 || data != 'p' || wb_packets != 1)
+            return 1;
+    }
+#endif
     for (mask = 0; mask < 32; mask++) {
         int pinned = (mask & 1) != 0;
         int stateful = (mask & 2) != 0;
@@ -475,6 +650,17 @@ static int wb_local_tcp(void)
             wolfIO_TcpConnect(&client, NULL, port, 0) !=
             WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
         goto done;
+#ifdef WB_IO_HOOKS
+    wb_io_mode = WB_IO_NO_ADDRESS;
+    if (wolfIO_TcpConnect(&client, "127.0.0.1", port, 0) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        goto done;
+    wb_io_mode = WB_IO_RESOLVE_FAIL;
+    if (wolfIO_TcpConnect(&client, "127.0.0.1", port, 0) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        goto done;
+    wb_io_mode = WB_IO_REAL;
+#endif
 #ifndef WOLFSSL_IPV6
     if (wolfIO_TcpBind(NULL, port) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
             wolfIO_TcpBind(&client, 0) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
@@ -503,6 +689,14 @@ static int wb_local_tcp(void)
                 WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) || client != SOCKET_INVALID)
             goto done;
     }
+#if defined(WB_IO_HOOKS) && defined(WOLFIO_SELECT_RETRY_EINTR)
+    /* Restoring blocking mode can fail after either connect outcome. */
+    wb_io_mode = WB_IO_RESTORE_FAIL;
+    if (wolfIO_TcpConnect(&client, "127.0.0.1", port, 1) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) || client != SOCKET_INVALID)
+        goto done;
+    wb_io_mode = WB_IO_REAL;
+#endif
     if (listen(listener, 1) != 0)
         goto done;
     for (timeout = 0; timeout <= 1; timeout++) {
@@ -536,8 +730,17 @@ static int wb_local_tcp(void)
         close(client);
         client = SOCKET_INVALID;
     }
+#if defined(WB_IO_HOOKS) && defined(WOLFIO_SELECT_RETRY_EINTR)
+    wb_io_mode = WB_IO_RESTORE_FAIL;
+    if (wolfIO_TcpConnect(&client, "127.0.0.1", port, 1) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) || client != SOCKET_INVALID)
+        goto done;
+#endif
     failed = 0;
 done:
+#ifdef WB_IO_HOOKS
+    wb_io_mode = WB_IO_REAL;
+#endif
     if (client != SOCKET_INVALID)
         close(client);
     close(listener);
@@ -831,6 +1034,12 @@ int main(void)
     failed |= wb_response_chunks();
     failed |= wb_request_arguments();
     failed |= wb_url_boundaries();
+#if defined(WB_IO_HOOKS) && defined(WOLFIO_SELECT_RETRY_EINTR)
+    if (wb_socket_wait()) {
+        puts("socket readiness error mapping failed");
+        failed = 1;
+    }
+#endif
 #if defined(WOLFSSL_HTTP_REVOCATION_FETCH) && defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
     if (wb_fetch_deadlines()) {
         puts("HTTP fetch deadlines: done (with failures)");

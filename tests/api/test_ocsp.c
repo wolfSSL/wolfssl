@@ -496,6 +496,11 @@ int test_http_connect_blocking_mode(void)
 
 static volatile sig_atomic_t test_http_signal_count;
 
+struct test_http_reply {
+    SOCKET_T listener;
+    const char* response;
+};
+
 static void test_http_signal_handler(int sig)
 {
     (void)sig;
@@ -507,7 +512,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
     static const char hdr[] = "HTTP/1.1 200 OK\r\n"
         "Content-Type: application/ocsp-response\r\n"
         "Content-Length: 4\r\n\r\n";
-    SOCKET_T listener = *(SOCKET_T*)arg;
+    struct test_http_reply* reply = (struct test_http_reply*)arg;
     SOCKET_T conn;
     char req[512];
     int i;
@@ -516,17 +521,23 @@ static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
     int on = 1;
 #endif
 
-    conn = (SOCKET_T)accept(listener, NULL, NULL);
+    conn = (SOCKET_T)accept(reply->listener, NULL, NULL);
     if (conn != SOCKET_INVALID) {
     #ifdef SO_NOSIGPIPE
         (void)setsockopt(conn, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
     #endif
         (void)recv(conn, req, sizeof(req), 0);
-        ret = (int)send(conn, hdr, sizeof(hdr) - 1, TEST_HTTP_DRIP_SEND_FLAGS);
-        /* Stop once the client has given up so a failed lookup is reported. */
-        for (i = 0; i < TEST_HTTP_DRIP_BODY_SZ && ret > 0; i++) {
-            XSLEEP_MS(800);
-            ret = (int)send(conn, "R", 1, TEST_HTTP_DRIP_SEND_FLAGS);
+        if (reply->response != NULL) {
+            (void)send(conn, reply->response, XSTRLEN(reply->response),
+                TEST_HTTP_DRIP_SEND_FLAGS);
+        }
+        else {
+            ret = (int)send(conn, hdr, sizeof(hdr) - 1,
+                TEST_HTTP_DRIP_SEND_FLAGS);
+            for (i = 0; i < TEST_HTTP_DRIP_BODY_SZ && ret > 0; i++) {
+                XSLEEP_MS(800);
+                ret = (int)send(conn, "R", 1, TEST_HTTP_DRIP_SEND_FLAGS);
+            }
         }
         CloseSocket(conn);
     }
@@ -535,9 +546,10 @@ static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
 #endif
 
 #ifdef TEST_HTTP_DRIP_SERVER
-static int test_http_drip_lookup(int interrupt)
+static int test_http_drip_lookup(int interrupt, const char* response, int expected)
 {
     EXPECT_DECLS;
+    struct test_http_reply reply;
     SOCKET_T listener = SOCKET_INVALID;
     SOCKET_T unblock = SOCKET_INVALID;
     SOCKADDR_IN addr;
@@ -586,7 +598,9 @@ static int test_http_drip_lookup(int interrupt)
         ExpectIntEQ(pthread_sigmask(SIG_BLOCK, &alrm, &oldMask), 0);
     }
     if (EXPECT_SUCCESS()) {
-        ExpectIntEQ(wolfSSL_NewThread(&tid, test_http_drip_server, &listener),
+        reply.listener = listener;
+        reply.response = response;
+        ExpectIntEQ(wolfSSL_NewThread(&tid, test_http_drip_server, &reply),
             0);
         started = EXPECT_SUCCESS();
     }
@@ -610,9 +624,11 @@ static int test_http_drip_lookup(int interrupt)
         ExpectIntGT(test_http_signal_count, 0);
     }
     if (started) {
-        ExpectIntEQ(lookupRet, TEST_HTTP_DRIP_BODY_SZ);
+        ExpectIntEQ(lookupRet, expected);
+        if (expected < 0)
+            ExpectNull(httpResp);
         /* A lookup that never connected leaves the server in accept(). */
-        if (lookupRet != TEST_HTTP_DRIP_BODY_SZ &&
+        if (lookupRet != expected &&
                 wolfIO_TcpConnect(&unblock, "127.0.0.1",
                     ntohs(addr.sin_port), 1) == 0) {
             (void)send(unblock, "x", 1, 0);
@@ -637,7 +653,7 @@ static int test_http_drip_lookup(int interrupt)
 int test_http_fetch_slow_progress(void)
 {
 #ifdef TEST_HTTP_DRIP_SERVER
-    return test_http_drip_lookup(0);
+    return test_http_drip_lookup(0, NULL, TEST_HTTP_DRIP_BODY_SZ);
 #else
     return TEST_SKIPPED;
 #endif
@@ -647,7 +663,28 @@ int test_http_fetch_slow_progress(void)
 int test_http_fetch_signal_interrupt(void)
 {
 #ifdef TEST_HTTP_DRIP_SERVER
-    return test_http_drip_lookup(1);
+    return test_http_drip_lookup(1, NULL, TEST_HTTP_DRIP_BODY_SZ);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* Failure before any body and EOF after a complete first chunk must both
+ * leave the caller with no response to free. */
+int test_http_fetch_partial_response(void)
+{
+#if defined(TEST_HTTP_DRIP_SERVER) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    EXPECT_DECLS;
+    static const char partial[] = "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n4\r\nRRRR";
+
+    ExpectIntEQ(test_http_drip_lookup(0, "HTTP/1.1 404 Not Found\r\n\r\n",
+        WC_NO_ERR_TRACE(HTTP_STATUS_ERR)), TEST_SUCCESS);
+    ExpectIntEQ(test_http_drip_lookup(0, partial,
+        WC_NO_ERR_TRACE(HTTP_RECV_ERR)), TEST_SUCCESS);
+    return EXPECT_RESULT();
 #else
     return TEST_SKIPPED;
 #endif
@@ -8300,7 +8337,11 @@ int test_wolfIO_DecodeUrl_host_bounds(void)
      * value here rather than reaching into the implementation. Only the
      * "longer than the cap" vector depends on it, and it just has to exceed
      * the real cap for the first loop operand to go false. */
-    #define WOLFIO_URL_ITEM_CAP 80
+    #ifdef MAX_URL_ITEM_SIZE
+        #define WOLFIO_URL_ITEM_CAP MAX_URL_ITEM_SIZE
+    #else
+        #define WOLFIO_URL_ITEM_CAP 80
+    #endif
     char   domainName[WOLFIO_URL_ITEM_CAP];
     char   path[WOLFIO_URL_ITEM_CAP];
     word16 port;
@@ -8355,6 +8396,18 @@ int test_wolfIO_DecodeUrl_host_bounds(void)
      * it not crashing. */
     (void)wolfIO_DecodeUrl(longHost, (int)XSTRLEN(longHost),
         domainName, path, &port);
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Stop at the output limit, even with more input and no terminator. */
+    XMEMSET(longHost, 'a', sizeof(longHost));
+    XMEMCPY(longHost, "http://h/", 9);
+    XMEMSET(path, '?', sizeof(path));
+    ExpectIntEQ(wolfIO_DecodeUrl(longHost, (int)sizeof(longHost),
+        domainName, path, &port), 0);
+    ExpectStrEQ(domainName, "h");
+    ExpectBufEQ(path, longHost + 8, sizeof(path) - 1);
+    ExpectIntEQ(path[sizeof(path) - 1], 0);
+#endif
 
     /* Null and zero-length arguments: both operands of
      * `if (url == NULL || urlSz == 0)`, with the accepting partner above. */

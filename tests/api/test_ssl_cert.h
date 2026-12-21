@@ -77,6 +77,8 @@ int test_wolfSSL_post_handshake_auth(void);
 int test_wolfSSL_verify_cert_store(void);
 int test_wolfSSL_verify_cert_store_follows_ctx(void);
 int test_wolfSSL_CTX_cert_store_manager_link(void);
+int test_wolfSSL_X509_print_write_error(void);
+int test_wolfSSL_PEM_CRL_boundaries(void);
 int test_wolfSSL_cert_cb_ctx(void);
 int test_wolfSSL_get_certificate_api(void);
 int test_wolfSSL_cert_unload(void);
@@ -151,6 +153,8 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
             test_wolfSSL_verify_cert_store_follows_ctx),                       \
         TEST_DECL_GROUP("ssl_cert",                                            \
             test_wolfSSL_CTX_cert_store_manager_link),                         \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_X509_print_write_error),      \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_PEM_CRL_boundaries),          \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_cert_cb_ctx),                 \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_certificate_api),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_cert_unload),                 \
