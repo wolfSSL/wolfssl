@@ -37,6 +37,111 @@
     } \
 } while (0)
 
+#ifndef IGNORE_NAME_CONSTRAINTS
+static int wb_name_constraints(void)
+{
+    byte subnet[] = { 10, 0, 0, 0, 0xff, 0, 0, 0 };
+    char host[] = "example.com";
+    WOLFSSL_ASN1_STRING value;
+    WOLFSSL_GENERAL_NAME gn;
+    WOLFSSL_GENERAL_SUBTREE subtree;
+    WOLFSSL_STACK stack;
+    WOLFSSL_NAME_CONSTRAINTS nc;
+    int failed = 0;
+
+    XMEMSET(&value, 0, sizeof(value));
+    XMEMSET(&gn, 0, sizeof(gn));
+    gn.type = WOLFSSL_GEN_IPADD;
+    CHECK(!MatchIpName("10.0.0.1", 8, NULL));
+    CHECK(!MatchIpName("10.0.0.1", 8, &gn));
+    gn.d.iPAddress = &value;
+    value.length = sizeof(subnet);
+    CHECK(!MatchIpName("10.0.0.1", 8, &gn));
+    value.data = (char*)subnet;
+    value.length = 0;
+    CHECK(!MatchIpName("10.0.0.1", 8, &gn));
+    value.length = sizeof(subnet);
+    CHECK(!MatchIpName(NULL, 8, &gn));
+    CHECK(!MatchIpName("10.0.0.1", 0, &gn));
+    CHECK(MatchIpName("10.0.0.1", 8, &gn));
+    CHECK(!MatchIpName("11.0.0.1", 8, &gn));
+
+    /* An empty DNS base covers all DNS names. An empty URI base does
+     * not have that special meaning. */
+    CHECK(!MatchNameConstraint(WOLFSSL_GEN_DNS, host, 11, NULL, 1));
+    CHECK(!MatchNameConstraint(WOLFSSL_GEN_DNS, host, 11, &gn, 1));
+    value.length = 0;
+    value.data = host;
+    gn.type = WOLFSSL_GEN_DNS;
+    CHECK(MatchNameConstraint(WOLFSSL_GEN_DNS, host, 11, &gn, 1));
+    gn.type = WOLFSSL_GEN_URI;
+    CHECK(!MatchNameConstraint(WOLFSSL_GEN_URI, "https://example.com", 19,
+        &gn, 1));
+    value.length = 11;
+    value.data = NULL;
+    CHECK(!MatchNameConstraint(WOLFSSL_GEN_URI, "https://example.com", 19,
+        &gn, 1));
+    value.data = host;
+    CHECK(MatchNameConstraint(WOLFSSL_GEN_URI, "https://example.com", 19,
+        &gn, 1));
+
+    /* The decoder normally supplies both the subtree and its base. */
+    XMEMSET(&nc, 0, sizeof(nc));
+    XMEMSET(&stack, 0, sizeof(stack));
+    stack.num = 1;
+    stack.type = STACK_TYPE_GENERAL_SUBTREE;
+    nc.permittedSubtrees = &stack;
+    nc.excludedSubtrees = &stack;
+    CHECK(wolfSSL_NAME_CONSTRAINTS_check_name(&nc, WOLFSSL_GEN_URI,
+        "urn:test", 8));
+    stack.data.subtree = &subtree;
+    subtree.base = NULL;
+    CHECK(wolfSSL_NAME_CONSTRAINTS_check_name(&nc, WOLFSSL_GEN_URI,
+        "urn:test", 8));
+    subtree.base = &gn;
+    CHECK(NameConstraintsHasType(&stack, WOLFSSL_GEN_URI));
+    CHECK(!NameConstraintsHasType(&stack, WOLFSSL_GEN_DNS));
+    CHECK(!wolfSSL_NAME_CONSTRAINTS_check_name(&nc, WOLFSSL_GEN_URI,
+        "https://example.com", 19));
+    return failed;
+}
+#endif
+
+static int wb_aia(WOLFSSL_X509* cert)
+{
+    static const byte url[] = "http://ocsp.example";
+    static const byte fallback[] = "http://fallback.example";
+    WOLFSSL_STACK* list;
+    const char* first;
+    int failed = 0;
+
+    /* Only the legacy single-entry form has a URI. Ignore incomplete
+     * list entries, but prefer a complete one over the fallback. */
+    cert->authInfoListSz = 1;
+    cert->authInfoList[0].method = AIA_OCSP_OID;
+    cert->authInfoList[0].uriSz = sizeof(url) - 1;
+    CHECK(wolfSSL_X509_get1_ocsp(cert) == NULL);
+    cert->authInfoList[0].uri = url;
+    cert->authInfoList[0].uriSz = 0;
+    CHECK(x509_get1_aia_by_method(cert, AIA_OCSP_OID, fallback, 0) == NULL);
+    list = x509_get1_aia_by_method(cert, AIA_OCSP_OID, fallback,
+        sizeof(fallback) - 1);
+    CHECK(wolfSSL_sk_num(list) == 1);
+    first = wolfSSL_sk_WOLFSSL_STRING_value(list, 0);
+    CHECK(first != NULL && XSTRCMP(first, (const char*)fallback) == 0);
+    wolfSSL_X509_email_free(list);
+    cert->authInfoList[0].uriSz = sizeof(url) - 1;
+    list = x509_get1_aia_by_method(cert, AIA_OCSP_OID, fallback,
+        sizeof(fallback) - 1);
+    CHECK(wolfSSL_sk_num(list) == 1);
+    first = wolfSSL_sk_WOLFSSL_STRING_value(list, 0);
+    CHECK(first != NULL && XSTRCMP(first, (const char*)url) == 0);
+    wolfSSL_X509_email_free(list);
+    cert->authInfoListSz = 0;
+    XMEMSET(&cert->authInfoList[0], 0, sizeof(cert->authInfoList[0]));
+    return failed;
+}
+
 #if defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER)
 static int wb_pem_outputs(WOLFSSL_X509* cert)
 {
@@ -68,6 +173,8 @@ static int wb_pem_outputs(WOLFSSL_X509* cert)
 #undef REJECT_PEM
         CHECK(emptyCert == NULL && emptyCrl == NULL && emptyKey == NULL);
         CHECK(cert != NULL && existing != NULL && occupied == &key);
+        CHECK(loadX509orX509REQFromPemBio(bio, NULL, NULL, NULL,
+            CRL_TYPE) == NULL);
         CHECK(wolfSSL_BIO_ctrl_pending(bio) == 5);
     }
     wolfSSL_X509_CRL_free(existing);
@@ -122,6 +229,8 @@ static int wb_x509_print(WOLFSSL_X509* cert)
     CHECK(X509PrintPubKey(bio, NULL, 0) == WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     CHECK(X509PrintPubKey(bio, cert, 2) == bad);
     CHECK(X509PrintSigHex(bio, &sig, 1, 100) == bad);
+    CHECK(X509PrintSigHex(bio, &sig, 1, 97) == bad);
+    CHECK(X509PrintSigHex(bio, &sig, 0, 0) == WOLFSSL_SUCCESS);
     CHECK(X509PrintSigHex(bio, &sig, 1, 0) == WOLFSSL_SUCCESS);
 
     /* Missing usage, a present but empty bit string, and a populated one. */
@@ -139,6 +248,45 @@ static int wb_x509_print(WOLFSSL_X509* cert)
     CHECK(X509PrintExtendedKeyUsage(bio, cert, 2) == WOLFSSL_SUCCESS);
     cert->extKeyUsage = EXTKEYUSE_SERVER_AUTH;
     CHECK(X509PrintExtendedKeyUsage(bio, cert, 2) == WOLFSSL_SUCCESS);
+
+#if !defined(NO_SKID) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_STDIO_FILESYSTEM) && defined(WOLFSSL_PEM_TO_DER)
+    {
+        WOLFSSL_X509* leaf = wolfSSL_X509_load_certificate_file(
+            "./certs/server-cert.pem", WOLFSSL_FILETYPE_PEM);
+        CHECK(leaf != NULL);
+        if (leaf != NULL) {
+            /* The DER advertises both identifiers. Vary one field of
+             * their decoded representation at a time and restore ownership
+             * before freeing the certificate. */
+            byte* subject = leaf->subjKeyId;
+            byte* authority = leaf->authKeyId;
+            word32 subjectSz = leaf->subjKeyIdSz;
+            word32 authoritySz = leaf->authKeyIdSz;
+
+            CHECK(X509PrintExtensions(bio, leaf, 0) == WOLFSSL_SUCCESS);
+            leaf->subjKeyIdSet = 0;
+            CHECK(X509PrintExtensions(bio, leaf, 0) == bad);
+            leaf->subjKeyIdSet = 1;
+            leaf->subjKeyId = NULL;
+            CHECK(X509PrintExtensions(bio, leaf, 0) == bad);
+            leaf->subjKeyId = subject;
+            leaf->subjKeyIdSz = 0;
+            CHECK(X509PrintExtensions(bio, leaf, 0) == bad);
+            leaf->subjKeyIdSz = subjectSz;
+            leaf->authKeyIdSet = 0;
+            CHECK(X509PrintExtensions(bio, leaf, 0) == bad);
+            leaf->authKeyIdSet = 1;
+            leaf->authKeyId = NULL;
+            CHECK(X509PrintExtensions(bio, leaf, 0) == bad);
+            leaf->authKeyId = authority;
+            leaf->authKeyIdSz = 0;
+            CHECK(X509PrintExtensions(bio, leaf, 0) == bad);
+            leaf->authKeyIdSz = authoritySz;
+            wolfSSL_X509_free(leaf);
+        }
+    }
+#endif
 
     CHECK(wolfSSL_BIO_write(bio, "", 1) == 1);
     CHECK(wolfSSL_BIO_get_mem_data(bio, &text) > 0);
@@ -204,6 +352,10 @@ int main(void)
 #if defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER)
         failed |= wb_pem_outputs(cert);
 #endif
+#ifndef IGNORE_NAME_CONSTRAINTS
+        failed |= wb_name_constraints();
+#endif
+        failed |= wb_aia(cert);
 #ifdef XSNPRINTF
         failed |= wb_x509_print(cert);
 #endif

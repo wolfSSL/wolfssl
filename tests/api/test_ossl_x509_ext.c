@@ -1273,6 +1273,40 @@ int test_wolfSSL_X509V3_EXT_nconf(void)
         ext = NULL;
     }
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Every string-backed GeneralName can be added to a SAN extension. */
+    {
+        static const struct {
+            int type;
+            const char* value;
+        } names[] = {
+            {WOLFSSL_GEN_EMAIL, "user@example.com"},
+            {WOLFSSL_GEN_URI, "https://example.com"},
+            {WOLFSSL_GEN_IPADD, "\x7f\x01\x02\x03"},
+            {WOLFSSL_GEN_IA5, "example"}
+        };
+        for (i = 0; i < XELEM_CNT(names) && EXPECT_SUCCESS(); i++) {
+            WOLFSSL_GENERAL_NAME* gn = NULL;
+            ExpectNotNull(ext = X509V3_EXT_nconf_nid(NULL, NULL,
+                NID_subject_alt_name, names[i].value));
+            ExpectNotNull(gn = wolfSSL_sk_GENERAL_NAME_value(ext->ext_sk, 0));
+            if (gn != NULL) {
+                WOLFSSL_ASN1_STRING* value = gn->d.ia5;
+
+                gn->type = names[i].type;
+                ExpectIntEQ(X509_add_ext(x509, ext, -1), WOLFSSL_SUCCESS);
+                gn->d.ia5 = NULL;
+                ExpectIntEQ(X509_add_ext(x509, ext, -1),
+                    WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+                gn->d.ia5 = value;
+                gn->type = WOLFSSL_GEN_DNS;
+            }
+            X509_EXTENSION_free(ext);
+            ext = NULL;
+        }
+    }
+#endif
+
     /* basicConstraints from string */
     ExpectNotNull(ext = X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
         "CA:FALSE"));
@@ -1304,6 +1338,25 @@ int test_wolfSSL_X509V3_EXT_nconf(void)
         "pathlen:1"));
     ExpectNull(X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
         "CA:TRUE,pathlen:x"));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectNotNull(ext = X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
+        " CA:TRUE \t, pathlen:1\t "));
+    if (ext != NULL) {
+        ExpectNotNull(ext->obj);
+        ExpectIntEQ(ext->obj->ca, 1);
+        ExpectIntEQ(wolfSSL_ASN1_INTEGER_get(ext->obj->pathlen), 1);
+    }
+    X509_EXTENSION_free(ext);
+    ext = NULL;
+    ExpectNull(X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
+        "CA:TRUE, \t, pathlen:1"));
+    ExpectNull(X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
+        "CA:TRUX"));
+    ExpectNull(X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
+        "CA:TRUE,unknown:1"));
+    ExpectNull(X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
+        "CA:TRUE,pathlen:-1"));
+#endif
     (void)XSNPRINTF(bcTooLong, sizeof(bcTooLong), "CA:TRUE,pathlen:%d",
         WOLFSSL_MAX_PATH_LEN + 1);
     ExpectNull(X509V3_EXT_nconf_nid(NULL, NULL, NID_basic_constraints,
@@ -2517,6 +2570,21 @@ int test_wolfSSL_NAME_CONSTRAINTS_uri(void)
     /* Test URI constraint matching with NAME_CONSTRAINTS_check_name
      * Constraint is ".wolfssl.com" (leading dot), matches subdomains only */
     if (EXPECT_SUCCESS()) {
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* A URI with no DNS host is rejected when either side constrains
+         * URIs. The empty constraint set leaves it unrestricted. */
+        NAME_CONSTRAINTS only = {NULL, NULL};
+
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(&only, GEN_URI,
+            "urn:test", 8), 1);
+        only.excludedSubtrees = nc->permittedSubtrees;
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(&only, GEN_URI,
+            "urn:test", 8), 0);
+        only.permittedSubtrees = only.excludedSubtrees;
+        only.excludedSubtrees = NULL;
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(&only, GEN_URI,
+            "urn:test", 8), 0);
+#endif
         /* Full URIs with subdomain hosts - should match */
         ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_URI,
             "https://www.wolfssl.com/path", 28), 1);

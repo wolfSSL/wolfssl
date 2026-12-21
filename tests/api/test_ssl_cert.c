@@ -74,6 +74,150 @@ static long test_print_write_cb(WOLFSSL_BIO* bio, int cmd, const char* data,
 }
 #endif
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO) && !defined(NO_CERTS) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define TEST_X509_BIO_INPUT
+/* Fail a read after the two-byte DER header has been consumed. */
+static long test_x509_short_body(WOLFSSL_BIO* bio, int cmd, const char* data,
+    int len, long arg, long ret)
+{
+    (void)data;
+    (void)arg;
+    (void)bio;
+    return (cmd == WOLFSSL_BIO_CB_READ && len == 3) ? 0 : ret;
+}
+
+#if defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_STATIC_MEMORY)
+/* No pending length is advertised. The reader must grow its buffer before
+ * it discovers that the input ended without a PEM footer. */
+static int test_pem_stream_read(WOLFSSL_BIO* bio, char* out, int len)
+{
+    int* left = (int*)wolfSSL_BIO_get_data(bio);
+
+    if (left == NULL || *left == 0 || len < 1)
+        return 0;
+    (*left)--;
+    out[0] = 'A';
+    return 1;
+}
+#endif
+#endif
+
+int test_wolfSSL_X509_signature_print(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_X509_BIO_INPUT) && defined(XSNPRINTF)
+    static const byte oid[] = {ASN_OBJECT_ID, 2, 0x2a, 3};
+    WOLFSSL_BIO* bio = NULL;
+    WOLFSSL_ASN1_OBJECT obj;
+    WOLFSSL_X509_ALGOR alg;
+    const int fail = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+
+    XMEMSET(&obj, 0, sizeof(obj));
+    XMEMSET(&alg, 0, sizeof(alg));
+    alg.algorithm = &obj;
+    ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    ExpectIntEQ(wolfSSL_X509_signature_print(NULL, &alg, NULL), fail);
+    ExpectIntEQ(wolfSSL_X509_signature_print(bio, NULL, NULL), fail);
+    ExpectIntEQ(wolfSSL_X509_signature_print(bio, &alg, NULL), fail);
+    obj.obj = oid + 1;
+    obj.objSz = sizeof(oid) - 1;
+    ExpectIntEQ(wolfSSL_X509_signature_print(bio, &alg, NULL), fail);
+    obj.obj = oid;
+    ExpectIntEQ(wolfSSL_X509_signature_print(bio, &alg, NULL), fail);
+    ExpectIntEQ(wolfSSL_BIO_pending(bio), 0);
+    obj.objSz = sizeof(oid);
+    ExpectIntEQ(wolfSSL_X509_signature_print(bio, &alg, NULL), WOLFSSL_SUCCESS);
+    {
+        static const char expected[] = "    Raw Signature Algorithm: 2A:03\n";
+        char output[sizeof(expected)];
+        ExpectIntEQ(wolfSSL_BIO_read(bio, output, sizeof(output)),
+            sizeof(expected) - 1);
+        ExpectBufEQ(output, expected, sizeof(expected) - 1);
+    }
+    wolfSSL_BIO_free(bio);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wolfSSL_X509_BIO_input(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_X509_BIO_INPUT
+    static const struct {
+        byte der[6];
+        int len;
+    } cases[] = {
+        {{0x30}, 1},                       /* missing length */
+        {{0x30, 0x80}, 2},                 /* indefinite */
+        {{0x30, 0x85}, 2},                 /* length wider than word32 */
+        {{0x30, 0x82, 0x01}, 3},           /* incomplete long length */
+        {{0x30, 0x82, 0x01, 0x00}, 4},     /* missing body */
+        {{0x30, 0x84, 0x80, 0, 0, 0}, 6}, /* exceeds signed length */
+        {{0x31, 0x00}, 2},                 /* SET instead of SEQUENCE */
+        {{0x30, 0x00}, 2},                 /* empty sequence */
+        {{0x30, 0x03, 2, 1, 0}, 5},        /* short read after header */
+        {{0x30, 0x02, 5, 0}, 4}            /* complete but invalid body */
+    };
+    WOLFSSL_BIO* bio = NULL;
+    WOLFSSL_X509* cert = NULL;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        ExpectNotNull(bio = wolfSSL_BIO_new_mem_buf(cases[i].der,
+            cases[i].len));
+        wolfSSL_BIO_set_callback(bio, test_x509_short_body);
+        ExpectNull(wolfSSL_d2i_X509_bio(bio, &cert));
+        ExpectNull(cert);
+        if (cases[i].len == 5)
+            ExpectIntEQ(wolfSSL_BIO_pending(bio), 3);
+        wolfSSL_BIO_free(bio);
+        bio = NULL;
+    }
+#ifdef WOLFSSL_PEM_TO_DER
+    {
+        static const char* const rows[] = {
+            "x-----END CERTIFICATE-----\r\n.",
+            "x-----END CERTIFICATE-----\n.",
+            "x-----END CERTIFICATE-----\n",
+            "x-----END CERTIFICATE-----"
+        };
+
+        for (i = 0; i < XELEM_CNT(rows) && EXPECT_SUCCESS(); i++) {
+            ExpectNotNull(bio = wolfSSL_BIO_new_mem_buf(rows[i],
+                (int)XSTRLEN(rows[i])));
+            ExpectNull(wolfSSL_PEM_read_bio_X509(bio, &cert, NULL, NULL));
+            ExpectIntEQ(wolfSSL_BIO_pending(bio), i < 2 ? 1 : 0);
+            wolfSSL_BIO_free(bio);
+            bio = NULL;
+        }
+    }
+#ifndef WOLFSSL_STATIC_MEMORY
+    {
+        WOLFSSL_BIO_METHOD* method = NULL;
+        int left = MAX_X509_SIZE + 1;
+
+        ExpectNotNull(method = wolfSSL_BIO_meth_new(WOLFSSL_BIO_UNDEF,
+            "PEM stream"));
+        ExpectIntEQ(wolfSSL_BIO_meth_set_read(method, test_pem_stream_read),
+            WOLFSSL_SUCCESS);
+        ExpectNotNull(bio = wolfSSL_BIO_new(method));
+        if (bio != NULL) {
+            wolfSSL_BIO_set_data(bio, &left);
+            ExpectNull(wolfSSL_PEM_read_bio_X509(bio, &cert, NULL, NULL));
+            ExpectIntEQ(left, 0);
+            ExpectNull(wolfSSL_PEM_read_bio_X509(bio, &cert, NULL, NULL));
+            wolfSSL_BIO_free(bio);
+        }
+        wolfSSL_BIO_meth_free(method);
+    }
+#endif
+#endif
+    wolfSSL_X509_free(cert);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_PEM_CRL_boundaries(void)
 {
     EXPECT_DECLS;
