@@ -3195,8 +3195,9 @@ int wolfSSL_BIO_flush(WOLFSSL_BIO* bio)
      * Note : If the flag BIO_NOCLOSE is set then freeing memory buffers is up
      *        to the application.
      * Returns 1 on success, 0 on failure
+     * inUse, when not NULL, is set when the BIO is still referenced.
      */
-    int wolfSSL_BIO_free(WOLFSSL_BIO* bio)
+    static int wolfssl_bio_free_ex(WOLFSSL_BIO* bio, int* inUse)
     {
         int ret;
     #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
@@ -3219,6 +3220,9 @@ int wolfSSL_BIO_flush(WOLFSSL_BIO* bio)
             wolfSSL_RefDec(&bio->ref, &doFree, &ret);
 
             if (!doFree) {
+                if (inUse != NULL) {
+                    *inUse = 1;
+                }
                 /* return success if BIO ref count is not 1 yet */
             #ifdef WOLFSSL_REFCNT_ERROR_RETURN
                 return (ret == 0) ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE ;
@@ -3311,6 +3315,11 @@ int wolfSSL_BIO_flush(WOLFSSL_BIO* bio)
         return WOLFSSL_FAILURE;
     }
 
+    int wolfSSL_BIO_free(WOLFSSL_BIO* bio)
+    {
+        return wolfssl_bio_free_ex(bio, NULL);
+    }
+
     /* like BIO_free, but no return value */
     void wolfSSL_BIO_vfree(WOLFSSL_BIO* bio)
     {
@@ -3320,10 +3329,13 @@ int wolfSSL_BIO_flush(WOLFSSL_BIO* bio)
 
     void wolfSSL_BIO_free_all(WOLFSSL_BIO* bio)
     {
+        int inUse = 0;
+
         WOLFSSL_ENTER("wolfSSL_BIO_free_all");
-        while (bio) {
+        /* A BIO that is still referenced keeps the chain behind it. */
+        while ((bio != NULL) && (!inUse)) {
             WOLFSSL_BIO* next = bio->next;
-            wolfSSL_BIO_free(bio);
+            (void)wolfssl_bio_free_ex(bio, &inUse);
             bio = next;
         }
     }
