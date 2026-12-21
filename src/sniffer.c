@@ -622,6 +622,7 @@ typedef struct SnifferSession {
     word32         tlsFragOffset;
     word32         tlsFragSize;
     word32         tlsFragCapacity;
+    byte           tlsFragSide;     /* side the fragment came from */
 #endif
 #ifdef HAVE_SNI
     const char*    sni;             /* server name indication */
@@ -953,6 +954,20 @@ static void WipeDecrypted(WOLFSSL* ssl)
 }
 
 
+#ifdef HAVE_MAX_FRAGMENT
+/* Handshake fragments can hold decrypted data. */
+static void FreeFragBuf(SnifferSession* session)
+{
+    if (session->tlsFragBuf != NULL) {
+        ForceZero(session->tlsFragBuf, session->tlsFragCapacity);
+        XFREE(session->tlsFragBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        session->tlsFragBuf = NULL;
+    }
+    session->tlsFragCapacity = 0;
+}
+#endif
+
+
 static void FreeSnifferSession(SnifferSession* session)
 {
     if (session) {
@@ -973,8 +988,7 @@ static void FreeSnifferSession(SnifferSession* session)
         XFREE(session->cliKeyShare, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 #ifdef HAVE_MAX_FRAGMENT
-        XFREE(session->tlsFragBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-        session->tlsFragBuf = NULL;
+        FreeFragBuf(session);
 #endif
     }
     XFREE(session, NULL, DYNAMIC_TYPE_SNIFFER_SESSION);
@@ -4994,7 +5008,9 @@ static int DoHandShake(const byte* input, int* sslBytes,
     if (session->tlsFragBuf) {
         word32 needed;
 
-        if (session->tlsFragOffset > session->tlsFragSize ||
+        /* A fragment is completed only from the side that started it. */
+        if (session->tlsFragSide != session->flags.side ||
+            session->tlsFragOffset > session->tlsFragSize ||
             rhSize > session->tlsFragSize - session->tlsFragOffset) {
             SetError(HANDSHAKE_INPUT_STR, error, session, FATAL_ERROR_STATE);
             return WOLFSSL_FATAL_ERROR;
@@ -5008,12 +5024,13 @@ static int DoHandShake(const byte* input, int* sslBytes,
              * doubling so many small records do not realloc every time. */
             if (needed < session->tlsFragSize / 2)
                 capacity = needed * 2;
-            fragment = (byte*)XREALLOC(session->tlsFragBuf, capacity, NULL,
-                DYNAMIC_TYPE_TMP_BUFFER);
+            fragment = (byte*)XMALLOC(capacity, NULL, DYNAMIC_TYPE_TMP_BUFFER);
             if (fragment == NULL) {
                 SetError(MEMORY_STR, error, session, FATAL_ERROR_STATE);
                 return WOLFSSL_FATAL_ERROR;
             }
+            XMEMCPY(fragment, session->tlsFragBuf, session->tlsFragOffset);
+            FreeFragBuf(session);
             session->tlsFragBuf = fragment;
             session->tlsFragCapacity = capacity;
         }
@@ -5060,6 +5077,7 @@ static int DoHandShake(const byte* input, int* sslBytes,
                 return WOLFSSL_FATAL_ERROR;
             }
             session->tlsFragCapacity = rhSize;
+            session->tlsFragSide = session->flags.side;
         }
 
         XMEMCPY(session->tlsFragBuf, input - HANDSHAKE_HEADER_SZ, rhSize);
@@ -5236,9 +5254,7 @@ static int DoHandShake(const byte* input, int* sslBytes,
 exit:
 #endif
 #ifdef HAVE_MAX_FRAGMENT
-    XFREE(session->tlsFragBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    session->tlsFragBuf = NULL;
-    session->tlsFragCapacity = 0;
+    FreeFragBuf(session);
 #endif
 
     *sslBytes = startBytes - size;  /* actual bytes of full process */
@@ -7062,10 +7078,11 @@ doPart:
                     TraceGotData(ret);
                     if (ret > 0) {  /* may be blank message */
                         if (data != NULL) {
-                            byte* tmpData;  /* don't leak on realloc free */
+                            byte* tmpData;
                             /* add an extra byte at end of allocation in case
-                             * user wants to null terminate plaintext */
-                            tmpData = (byte*)XREALLOC(*data, decoded + ret + 1,
+                             * user wants to null terminate plaintext. Grow
+                             * by hand so the old plaintext is wiped. */
+                            tmpData = (byte*)XMALLOC(decoded + ret + 1,
                                     NULL, DYNAMIC_TYPE_TMP_BUFFER);
                             if (tmpData == NULL) {
                                 ForceZero(*data, decoded);
@@ -7074,6 +7091,11 @@ doPart:
                                 SetError(MEMORY_STR, error, session,
                                          FATAL_ERROR_STATE);
                                 return WOLFSSL_FATAL_ERROR;
+                            }
+                            if (*data != NULL) {
+                                XMEMCPY(tmpData, *data, (size_t)decoded);
+                                ForceZero(*data, (word32)decoded);
+                                XFREE(*data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
                             }
                             *data = tmpData;
                             XMEMCPY(*data + decoded,

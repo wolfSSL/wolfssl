@@ -146,13 +146,12 @@ static int SniffTestOpen(SniffTestConn* conn, word16 cliPort, char* err)
 #define SNIFF_TEST_CLIENT_HELLO 1
 #define SNIFF_TEST_SERVER_HELLO 0
 
-/* Feed a plaintext hello with an empty session id, the given cipher suite
- * and, when extSz is not 0, the given extensions block. */
-static int SniffTestHello(SniffTestConn* conn, int toServer, int clientHello,
-                          byte suite0, byte suite1, const byte* ext, int extSz,
-                          char* err)
+/* Write a plaintext hello record with an empty session id, the given cipher
+ * suite and, when extSz is not 0, the given extensions block. rec holds at
+ * least 128 bytes. Returns the record size. */
+static int SniffTestHelloRecord(byte* rec, int clientHello, byte suite0,
+                                byte suite1, const byte* ext, int extSz)
 {
-    byte rec[128];
     int  idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
     int  bodySz;
 
@@ -191,8 +190,54 @@ static int SniffTestHello(SniffTestConn* conn, int toServer, int clientHello,
     rec[7] = (byte)(bodySz >> 8);
     rec[8] = (byte)bodySz;
 
-    return SniffTestSegment(conn, toServer, 0, rec, idx, err);
+    return idx;
 }
+
+/* Feed a hello record built by SniffTestHelloRecord(). */
+static int SniffTestHello(SniffTestConn* conn, int toServer, int clientHello,
+                          byte suite0, byte suite1, const byte* ext, int extSz,
+                          char* err)
+{
+    byte rec[128];
+    int  recSz = SniffTestHelloRecord(rec, clientHello, suite0, suite1, ext,
+                                      extSz);
+
+    if (recSz < 0)
+        return recSz;
+    return SniffTestSegment(conn, toServer, 0, rec, recSz, err);
+}
+
+#ifdef HAVE_MAX_FRAGMENT
+/* Feed a ServerHello split over two records. The first record carries the
+ * handshake header and part of the body, the second the rest. */
+static int SniffTestSplitServerHello(SniffTestConn* conn, int firstToServer,
+                                     int secondToServer, char* err)
+{
+    byte rec[128];
+    byte frag[128];
+    int  recSz = SniffTestHelloRecord(rec, SNIFF_TEST_SERVER_HELLO, 0x00, 0x2f,
+                                      NULL, 0);
+    int  firstSz = HANDSHAKE_HEADER_SZ + 10;
+    int  restSz = recSz - RECORD_HEADER_SZ - firstSz;
+    int  ret;
+
+    XMEMCPY(frag, rec, RECORD_HEADER_SZ + (size_t)firstSz);
+    frag[3] = (byte)(firstSz >> 8);
+    frag[4] = (byte)firstSz;
+    ret = SniffTestSegment(conn, firstToServer, 0, frag,
+                           RECORD_HEADER_SZ + firstSz, err);
+    if (ret != 0)
+        return ret;
+
+    XMEMCPY(frag, rec, RECORD_HEADER_SZ);
+    frag[3] = (byte)(restSz >> 8);
+    frag[4] = (byte)restSz;
+    XMEMCPY(frag + RECORD_HEADER_SZ, rec + RECORD_HEADER_SZ + firstSz,
+            (size_t)restSz);
+    return SniffTestSegment(conn, secondToServer, 0, frag,
+                            RECORD_HEADER_SZ + restSz, err);
+}
+#endif
 
 #if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256)
 /* supported_versions selecting TLS 1.3. A ServerHello that carries it and no
@@ -362,6 +407,38 @@ int test_sniffer_server_hello_direction(void)
     ExpectIntEQ(SniffTestOpen(&conn, 40103, err), 0);
     ExpectIntEQ(SniffTestHello(&conn, 0, SNIFF_TEST_SERVER_HELLO, 0x00, 0x2f,
         NULL, 0, err), 0);
+
+    ssl_FreeSniffer();
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fragmented handshake message is completed only by records from the side
+ * that started it. */
+int test_sniffer_fragment_direction(void)
+{
+    EXPECT_DECLS;
+#if defined(SNIFF_TEST_DEPS) && defined(HAVE_MAX_FRAGMENT)
+    SniffTestConn conn;
+    char err[WOLFSSL_MAX_ERROR_SZ];
+
+    XMEMSET(err, 0, sizeof(err));
+    ssl_InitSniffer();
+    ExpectIntEQ(ssl_SetPrivateKey(SNIFF_TEST_SRV, SNIFF_TEST_PORT,
+        svrKeyFile, FILETYPE_PEM, NULL, err), 0);
+
+    /* Both parts from the server: accepted. */
+    ExpectIntEQ(SniffTestOpen(&conn, 40111, err), 0);
+    ExpectIntEQ(SniffTestHello(&conn, 1, SNIFF_TEST_CLIENT_HELLO, 0x00, 0x2f,
+        NULL, 0, err), 0);
+    ExpectIntEQ(SniffTestSplitServerHello(&conn, 0, 0, err), 0);
+
+    /* Started by the client, completed by the server: the session ends. */
+    ExpectIntEQ(SniffTestOpen(&conn, 40112, err), 0);
+    ExpectIntEQ(SniffTestHello(&conn, 1, SNIFF_TEST_CLIENT_HELLO, 0x00, 0x2f,
+        NULL, 0, err), 0);
+    ExpectIntEQ(SniffTestSplitServerHello(&conn, 1, 0, err),
+        WOLFSSL_SNIFFER_FATAL_ERROR);
 
     ssl_FreeSniffer();
 #endif

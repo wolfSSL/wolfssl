@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_sniffer_server_hello_direction(void);
+int test_sniffer_fragment_direction(void);
 int test_sniffer_app_data_not_decrypted(void);
 int test_sniffer_hello_retry_after_keys(void);
 int test_sniffer_server_hello_after_finished(void);
@@ -32,6 +33,7 @@ int test_sniffer_cbc_record_length(void);
 
 #define TEST_SNIFFER_DECLS                                                  \
     TEST_DECL_GROUP("sniffer", test_sniffer_server_hello_direction),        \
+    TEST_DECL_GROUP("sniffer", test_sniffer_fragment_direction),            \
     TEST_DECL_GROUP("sniffer", test_sniffer_app_data_not_decrypted),        \
     TEST_DECL_GROUP("sniffer", test_sniffer_hello_retry_after_keys),        \
     TEST_DECL_GROUP("sniffer", test_sniffer_server_hello_after_finished),   \
