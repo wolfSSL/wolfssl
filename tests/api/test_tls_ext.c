@@ -3007,6 +3007,19 @@ int test_wolfSSL_custom_ext_add_null(void)
     test_custom_ext_reset();
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* With neither callback, an empty extension still has a four-byte
+     * header. A later registration is visited first, so an error in it
+     * must stop the walk before this entry. */
+    ExpectIntEQ(wolfSSL_CTX_add_client_custom_ext(ctx, TEST_CUSTOM_EXT_TYPE + 1,
+        NULL, NULL, NULL, NULL, NULL), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfssl_local_TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
+    ExpectIntEQ(builtSz, 4);
+    ExpectIntEQ(ssl->customExtSentCnt, 1);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif
     ExpectIntEQ(wolfSSL_CTX_add_client_custom_ext(ctx, TEST_CUSTOM_EXT_TYPE,
         test_custom_ext_add_null_cb, test_custom_ext_free_cb, NULL,
         NULL, NULL), WOLFSSL_SUCCESS);
@@ -3019,6 +3032,11 @@ int test_wolfSSL_custom_ext_add_null(void)
 
     ExpectIntNE(wolfssl_local_TLSX_CustomExt_BuildRequest(ssl, &builtSz), 0);
     ExpectIntEQ(test_custom_ext_free_called, 1);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(builtSz, 0);
+    ExpectNull(ssl->customExtData);
+    ExpectIntEQ(ssl->customExtSentCnt, 0);
+#endif
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);

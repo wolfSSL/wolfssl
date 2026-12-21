@@ -137,7 +137,7 @@ static void wb_alpn_find_match_null_data(void)
     TLSX *pext = NULL;
     const byte *sel = NULL;
     byte selLen = 0;
-    const byte alpnVal[] = {5, 'h', 't', 't', 'p'};
+    const byte alpnVal[] = {4, 'h', 't', 't', 'p'};
 
     ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
     if (ctx == NULL)
@@ -151,6 +151,15 @@ static void wb_alpn_find_match_null_data(void)
                     NULL, ssl->heap);
     (void)ALPN_find_match(ssl, &pext, &sel, &selLen, alpnVal,
                           (word16)sizeof(alpnVal));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (pext != NULL || sel != NULL || selLen != 0 ||
+        TLSX_UseALPN(&ssl->extensions, alpnVal + 1, alpnVal[0], 0,
+            ssl->heap) != WOLFSSL_SUCCESS ||
+        ALPN_find_match(ssl, &pext, &sel, &selLen, alpnVal,
+            sizeof(alpnVal)) != 0 || pext == NULL || sel != alpnVal + 1 ||
+        selLen != alpnVal[0])
+        wb_fail = 1;
+#endif
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 }
@@ -658,10 +667,439 @@ fail:
 }
 #endif
 
+#if defined(HAVE_TLS_EXTENSIONS) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+/* Public setters pass the address of an extension list, even when empty. */
+static void wb_extension_arguments(void)
+{
+    static WOLFSSL ssl;
+    TLSX** list = &ssl.extensions;
+    int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+
+    (void)bad;
+#ifdef HAVE_SNI
+    if (TLSX_UseSNI(NULL, WOLFSSL_SNI_HOST_NAME, "a", 1, NULL) != bad ||
+        TLSX_UseSNI(list, WOLFSSL_SNI_HOST_NAME, NULL, 1, NULL) != bad ||
+        TLSX_UseSNI(list, WOLFSSL_SNI_HOST_NAME, "a", 1, NULL) !=
+            WOLFSSL_SUCCESS)
+        wb_fail = 1;
+#endif
+#ifdef HAVE_MAX_FRAGMENT
+    if (TLSX_UseMaxFragment(NULL, WOLFSSL_MFL_2_10, NULL) != bad ||
+        TLSX_UseMaxFragment(list, WOLFSSL_MFL_2_10, NULL) != WOLFSSL_SUCCESS)
+        wb_fail = 1;
+#endif
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+    if (TLSX_UseCertificateStatusRequest(NULL, WOLFSSL_CSR_OCSP, 0, &ssl,
+            NULL, INVALID_DEVID) != bad ||
+        TLSX_UseCertificateStatusRequest(list, WOLFSSL_CSR_OCSP, 0, &ssl,
+            NULL, INVALID_DEVID) != WOLFSSL_SUCCESS)
+        wb_fail = 1;
+#endif
+#ifdef WOLFSSL_TLS13
+    if (TLSX_SetSupportedVersions(NULL, &ssl, NULL) != bad ||
+        TLSX_SetSupportedVersions(list, NULL, NULL) != bad ||
+        TLSX_SetSupportedVersions(list, &ssl, NULL) != 0)
+        wb_fail = 1;
+#endif
+#ifdef HAVE_TRUNCATED_HMAC
+    if (TLSX_THM_Parse(&ssl, NULL, 0, 1) != WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+        TLSX_THM_Parse(&ssl, (const byte*)"", 0, 1) != 0)
+        wb_fail = 1;
+#endif
+#if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+    /* A nonempty body fails after the message type check in either hello. */
+    if (TLSX_EncryptThenMac_Parse(&ssl, NULL, 1, client_hello) !=
+            WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+        TLSX_EncryptThenMac_Parse(&ssl, NULL, 1, server_hello) !=
+            WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+        TLSX_EncryptThenMac_Parse(&ssl, NULL, 1, certificate) !=
+            WC_NO_ERR_TRACE(SANITY_MSG_E))
+        wb_fail = 1;
+#endif
+    TLSX_FreeAll(*list, NULL);
+    *list = NULL;
+}
+
+#if defined(WOLFSSL_TLS13) && !defined(NO_SHA256) && \
+    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
+/* Reusing an identity updates the existing offer. Length and contents
+ * independently distinguish a new identity, including embedded zeros. */
+static void wb_psk_identity(void)
+{
+    TLSX* list = NULL;
+    const byte ids[][2] = {{1, 0}, {1, 0}, {1, 2}, {1, 0}};
+    const word16 lengths[] = {2, 1, 2, 2};
+    PreSharedKey* keys[4] = {NULL, NULL, NULL, NULL};
+    word32 i;
+
+    for (i = 0; i < XELEM_CNT(ids); i++) {
+        if (TLSX_PreSharedKey_Use(&list, ids[i], lengths[i], i, sha256_mac,
+                TLS13_BYTE, TLS_AES_128_GCM_SHA256, 0, &keys[i], NULL) != 0 ||
+            keys[i] == NULL)
+            break;
+    }
+    if (i != XELEM_CNT(ids) || keys[0] != keys[3] ||
+        keys[0]->ticketAge != 3 || keys[0]->next != keys[1] ||
+        keys[1]->next != keys[2] || keys[2]->next != NULL) {
+        WB_NOTE("PSK identity lookup failed");
+        wb_fail = 1;
+    }
+    TLSX_FreeAll(list, NULL);
+}
+#endif
+
+#if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA)
+static void wb_quic_early_data(void)
+{
+    static WOLFSSL ssl;
+    static const WOLFSSL_QUIC_METHOD method = {0};
+    static const struct {
+        byte quic, response;
+        word32 size, expected;
+    } cases[] = {
+        {0, 1, 7, 7}, {1, 0, 7, 7}, {1, 1, 0, 0},
+        {1, 1, 7, WOLFSSL_MAX_32BIT}
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        ssl.quic.method = cases[i].quic ? &method : NULL;
+        if (TLSX_EarlyData_Use(&ssl, cases[i].size, cases[i].response) != 0 ||
+            ssl.extensions == NULL ||
+            ssl.extensions->val != cases[i].expected) {
+            WB_NOTE("QUIC early data size failed");
+            wb_fail = 1;
+        }
+    }
+    TLSX_FreeAll(ssl.extensions, NULL);
+    ssl.extensions = NULL;
+}
+#endif
+
+#if defined(HAVE_RPK)
+static void wb_cert_type_messages(void)
+{
+    static WOLFSSL ssl;
+    static const byte messages[] = {server_hello, encrypted_extensions,
+                                    certificate};
+    const byte type = WOLFSSL_CERT_TYPE_X509;
+    size_t i;
+
+    ssl.options.rpkState.sending_ClientCertTypeCnt = 1;
+    ssl.options.rpkState.sending_ClientCertTypes[0] = type;
+    ssl.options.rpkState.sending_ServerCertTypeCnt = 1;
+    ssl.options.rpkState.sending_ServerCertTypes[0] = type;
+    for (i = 0; i < XELEM_CNT(messages); i++) {
+        byte expected = messages[i] != certificate;
+        ssl.options.rpkState.received_ClientCertTypeCnt = 0;
+        ssl.options.rpkState.received_ServerCertTypeCnt = 0;
+        if (TLSX_ClientCertificateType_Parse(&ssl, &type, 1, messages[i]) ||
+            TLSX_ServerCertificateType_Parse(&ssl, &type, 1, messages[i]) ||
+            ssl.options.rpkState.received_ClientCertTypeCnt != expected ||
+            ssl.options.rpkState.received_ServerCertTypeCnt != expected) {
+            WB_NOTE("certificate type message selection failed");
+            wb_fail = 1;
+        }
+    }
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CA_NAMES)
+/* Size-only mode never dereferences the DN. Include the DER SEQUENCE header
+ * and both vector lengths when checking the two 16-bit boundaries. */
+static void wb_ca_name_sizes(void)
+{
+    static WOLFSSL ssl;
+    static WOLFSSL_CTX ctx;
+    CertificateAuthority ca;
+    word16 size = 0;
+    int err = WC_NO_ERR_TRACE(BUFFER_ERROR);
+#ifdef OPENSSL_EXTRA
+    WOLFSSL_STACK node;
+    WOLFSSL_X509_NAME name;
+
+    XMEMSET(&node, 0, sizeof(node));
+    XMEMSET(&name, 0, sizeof(name));
+    ssl.ctx = &ctx;
+    ssl.options.side = WOLFSSL_CLIENT_END;
+    ssl.ca_names = &node;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != 0 || size != 2)
+        wb_fail = 1;
+    node.data.name = &name;
+    size = 0;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != 0 || size != 2)
+        wb_fail = 1;
+    size = 0;
+    name.rawLen = WOLFSSL_MAX_16BIT;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != err)
+        wb_fail = 1;
+    name.rawLen -= 4;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != err)
+        wb_fail = 1;
+    name.rawLen -= 4;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != 0 ||
+        size != WOLFSSL_MAX_16BIT)
+        wb_fail = 1;
+    ssl.ca_names = NULL;
+#else
+    ssl.ctx = &ctx;
+#endif
+    size = 0;
+    ca.next = NULL;
+    ca.dnSz = WOLFSSL_MAX_16BIT;
+    ssl.ws_ca_names = &ca;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != err)
+        wb_fail = 1;
+    ca.dnSz -= 4;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != err)
+        wb_fail = 1;
+    ca.dnSz -= 4;
+    if (TLSX_CA_Names_Write(&ssl, NULL, &size) != 0 ||
+        size != WOLFSSL_MAX_16BIT)
+        wb_fail = 1;
+    ssl.ws_ca_names = NULL;
+}
+#endif
+
+#if defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_TLS12)
+/* Public parsing always has a context. Check the helper's state handling
+ * without changing pointers owned by a live connection. */
+static int wb_custom_ext_state(void)
+{
+    static WOLFSSL ssl;
+    static WOLFSSL_CTX ctx;
+    static WOLFSSL_CustomExt method;
+    static Arrays arrays;
+    static WOLFSSL_SESSION session;
+    word16 size = 0;
+    int found;
+    int i;
+
+    method.ext_type = 0x4242;
+    ssl.version.major = SSLv3_MAJOR;
+    ssl.version.minor = TLSv1_2_MINOR;
+    for (i = 0; i < 2; i++) {
+        if (wolfssl_local_TLSX_CustomExt_BuildRequest(&ssl, &size) ||
+            size != 0 || TLSX_CustomExt_Parse(&ssl, server_hello,
+                method.ext_type, NULL, 0, &found) || found)
+            return 1;
+        ssl.ctx = &ctx;
+    }
+    ctx.customExt = &method;
+    if (wolfssl_local_TLSX_CustomExt_BuildRequest(&ssl, &size) || size != 4)
+        goto fail;
+    if (TLSX_CustomExt_Parse(&ssl, certificate, method.ext_type, NULL, 0,
+            &found) || found)
+        goto fail;
+#ifdef WOLFSSL_TLS13
+    ssl.version.minor = TLSv1_3_MINOR;
+    if (TLSX_CustomExt_Parse(&ssl, server_hello, method.ext_type, NULL, 0,
+            &found) || found)
+        goto fail;
+    ssl.version.minor = TLSv1_2_MINOR;
+#endif
+    /* Only the last row has a confirmed, nonempty session ID echo. */
+    ssl.options.resuming = 1;
+    ssl.options.haveSessionId = 1;
+    for (i = 0; i < 6; i++) {
+        ssl.arrays = i == 0 ? NULL : &arrays;
+        ssl.session = i == 1 ? NULL : &session;
+        arrays.sessionIDSz = i == 2 ? 0 : 1;
+        session.sessionIDSz = i == 3 ? 2 : 1;
+        session.sessionID[0] = (byte)(i == 4);
+        if (TLSX_CustomExt_Parse(&ssl, server_hello, method.ext_type, NULL, 0,
+                &found) || found != (i != 5))
+            goto fail;
+    }
+    ssl.ctx = NULL;
+    return wolfssl_local_TLSX_CustomExt_BuildRequest(&ssl, &size);
+fail:
+    ssl.ctx = NULL;
+    (void)wolfssl_local_TLSX_CustomExt_BuildRequest(&ssl, &size);
+    return 1;
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+/* The inner parser receives an already decoded ClientHello. Use the same
+ * framing for each case and vary the outer extension reference vector. */
+static int wb_ech_outer_refs(void)
+{
+    static WOLFSSL ssl;
+    static WOLFSSL_SESSION session;
+    static const byte hello[] = {
+        3, 3, /* legacy_version and random */
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 2, 0x13, 1, 1, 0, /* session ID, suites, compression */
+        0, 4, 0, 23, 0, 0       /* empty extended_master_secret */
+    };
+    /* Encoded byte count and actual byte count of the reference list. */
+    static const word16 lengths[][2] = {{2, 1}, {0, 0}, {255, 255}, {2, 2}};
+    const word32 base = sizeof(hello) - 4;
+    WOLFSSL_ECH ech;
+    byte* body;
+    size_t i;
+    int ret;
+    int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    int failed = 1;
+
+    ssl.session = &session;
+    XMEMSET(&ech, 0, sizeof(ech));
+    if (TLSX_ECH_ExpandOuterExtensions(&ssl, NULL, NULL) != bad ||
+        TLSX_ECH_ExpandOuterExtensions(&ssl, &ech, NULL) != bad)
+        return 1;
+    ech.innerClientHello = (byte*)XMALLOC(HANDSHAKE_HEADER_SZ + base + 260,
+        NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (ech.innerClientHello == NULL)
+        return 1;
+    if (TLSX_ECH_ExpandOuterExtensions(&ssl, &ech, NULL) != bad)
+        goto out;
+    ech.aad = hello;
+    ech.aadLen = sizeof(hello);
+    body = ech.innerClientHello + HANDSHAKE_HEADER_SZ;
+    XMEMCPY(body, hello, base);
+    c16toa(0, body + base - 2);
+    ech.innerClientHelloLen = base;
+    if (TLSX_ECH_ExpandOuterExtensions(&ssl, &ech, NULL) != 0 ||
+        ech.innerClientHelloLen != base)
+        goto out;
+    for (i = 0; i < XELEM_CNT(lengths); i++) {
+        word16 len = lengths[i][1] + 1;
+        body = ech.innerClientHello + HANDSHAKE_HEADER_SZ;
+        c16toa(len + 4, body + base - 2);
+        c16toa(TLSXT_ECH_OUTER_EXTENSIONS, body + base);
+        c16toa(len, body + base + 2);
+        body[base + 4] = (byte)lengths[i][0];
+        XMEMSET(body + base + 5, 0, 255);
+        c16toa(23, body + base + 5);
+        ech.innerClientHelloLen = base + 4 + len;
+        ret = TLSX_ECH_ExpandOuterExtensions(&ssl, &ech, NULL);
+        if (ret != (i == 3 ? 0 : WC_NO_ERR_TRACE(BUFFER_ERROR)))
+            goto out;
+    }
+    if (ech.innerClientHelloLen != sizeof(hello) ||
+        XMEMCMP(ech.innerClientHello + HANDSHAKE_HEADER_SZ, hello,
+            sizeof(hello)) != 0)
+        goto out;
+    /* With no references left, only a session ID change requires a copy. */
+    session.sessionIDSz = 1;
+    session.sessionID[0] = 7;
+    if (TLSX_ECH_ExpandOuterExtensions(&ssl, &ech, NULL) == 0 &&
+        ech.innerClientHelloLen == sizeof(hello) + 1 &&
+        ech.innerClientHello[HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + RAN_LEN] == 1)
+        failed = 0;
+out:
+    XFREE(ech.innerClientHello, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return failed;
+}
+
+static int wb_ech_states(void)
+{
+    static WOLFSSL ssl;
+    static WOLFSSL_EchConfig config;
+    static TLSX ext;
+    static WOLFSSL_ECH ech;
+    static const EchState states[] = {ECH_WRITE_NONE, ECH_PARSED_INTERNAL,
+                                      ECH_WRITE_REAL};
+    byte buf[ECH_ACCEPT_CONFIRMATION_SZ] = {0};
+    word16 offset;
+    size_t i;
+    int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+
+    ech.type = ECH_TYPE_INNER;
+    for (i = 0; i < XELEM_CNT(states); i++) {
+        int expected = states[i] == ECH_WRITE_REAL;
+        ech.state = states[i];
+        offset = 0;
+        if (TLSX_ECH_GetSize(&ech, client_hello) != expected ||
+            TLSX_ECH_Write(&ech, client_hello, buf, &offset) != 0 ||
+            offset != expected)
+            return 1;
+    }
+
+    /* No HPKE operation is needed to check the arguments and enc length. */
+    ech.encLen = 1;
+    if (TLSX_ExtractEch(NULL, &ech, &config, buf, sizeof(buf)) != bad ||
+        TLSX_ExtractEch(&ssl, NULL, &config, buf, sizeof(buf)) != bad ||
+        TLSX_ExtractEch(&ssl, &ech, NULL, buf, sizeof(buf)) != bad ||
+        TLSX_ExtractEch(&ssl, &ech, &config, NULL, sizeof(buf)) != bad ||
+        TLSX_ExtractEch(&ssl, &ech, &config, buf, sizeof(buf)) != bad)
+        return 1;
+
+    /* HRR confirmation needs both the extension and its ECH state. */
+    if (TLSX_ECH_Parse(&ssl, buf, sizeof(buf), hello_retry_request) != 0)
+        return 1;
+    ssl.echConfigs = &config;
+    if (TLSX_ECH_Parse(&ssl, buf, sizeof(buf), hello_retry_request) != bad)
+        return 1;
+    ext.type = TLSX_ECH;
+    ssl.extensions = &ext;
+    if (TLSX_ECH_Parse(&ssl, buf, sizeof(buf), hello_retry_request) != bad ||
+        TLSX_ECH_Parse(&ssl, buf, sizeof(buf), client_hello) != 0)
+        return 1;
+    ext.data = &ech;
+    if (TLSX_ECH_Parse(&ssl, buf, sizeof(buf), hello_retry_request) != 0 ||
+        ech.confBuf != buf ||
+        TLSX_ECH_Parse(&ssl, buf, sizeof(buf), client_hello) != 0)
+        return 1;
+
+    ech.echConfig = &config;
+    buf[0] = ECH_TYPE_INNER;
+    if (TLSX_ECH_Parse(&ssl, buf, 1, client_hello) !=
+            WC_NO_ERR_TRACE(INVALID_PARAMETER))
+        return 1;
+    ssl.options.echProcessingInner = 1;
+    if (TLSX_ECH_Parse(&ssl, buf, 1, client_hello) ||
+        ech.state != ECH_PARSED_INTERNAL)
+        return 1;
+    buf[0] = ECH_TYPE_OUTER;
+    if (TLSX_ECH_Parse(&ssl, buf, 1, client_hello) !=
+            WC_NO_ERR_TRACE(INVALID_PARAMETER))
+        return 1;
+    ssl.options.echProcessingInner = 0;
+    return TLSX_ECH_Parse(&ssl, buf, 1, client_hello) !=
+        WC_NO_ERR_TRACE(BUFFER_ERROR);
+}
+#endif
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("tls.c white-box supplement\n");
+#if defined(HAVE_TLS_EXTENSIONS) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    wb_extension_arguments();
+#ifdef HAVE_RPK
+    wb_cert_type_messages();
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CA_NAMES)
+    wb_ca_name_sizes();
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_TLS12)
+    if (wb_custom_ext_state()) {
+        WB_NOTE("custom extension state failed");
+        wb_fail = 1;
+    }
+#endif
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+    if (wb_ech_states() || wb_ech_outer_refs()) {
+        WB_NOTE("ECH state failed");
+        wb_fail = 1;
+    }
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(NO_SHA256) && \
+    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
+    wb_psk_identity();
+#endif
+#if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA)
+    wb_quic_early_data();
+#endif
+#endif
     wb_hmac_outer_hash();
     wb_hmac_updatefinal_ct();
     wb_alpn_new_null();

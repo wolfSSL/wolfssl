@@ -12446,6 +12446,9 @@ int test_dtls13_update_keys_want_write(void)
     }
     ExpectIntEQ(test_ctx.c_len, 0);
     ExpectIntEQ(test_ctx.s_len, 0);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(wolfSSL_dtls13_has_pending_msg(NULL), 0);
+#endif
     ExpectIntEQ(wolfSSL_dtls13_has_pending_msg(ssl_c), 0);
     msgCount = test_ctx.s_msg_count;
 

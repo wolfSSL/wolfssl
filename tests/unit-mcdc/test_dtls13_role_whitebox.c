@@ -111,6 +111,35 @@ static void wb_accept_fragmented(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     }
 }
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+/* The record dispatcher filters by message type and epoch before reaching
+ * the stateless ClientHello helper. Exercise the receive state directly. */
+static int wb_record_state(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    wb_reset(ssl, ctx, WOLFSSL_SERVER_END);
+    ssl->version.minor = DTLSv1_3_MINOR;
+    ssl->options.tls1_3 = 1;
+    ssl->keys.encryptionOn = 1;
+    ssl->decrypt.setup = 1;
+    ssl->keys.curEpoch64 = w64From32(0, 0);
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    if (!Dtls13ChBeforeCookie(ssl, client_hello) ||
+        Dtls13ChBeforeCookie(ssl, server_hello))
+        return 1;
+    ssl->keys.curEpoch64 = w64From32(0, DTLS13_EPOCH_HANDSHAKE);
+    if (Dtls13ChBeforeCookie(ssl, client_hello))
+        return 1;
+    ssl->keys.curEpoch64 = w64From32(0, 0);
+#endif
+    ssl->options.dtlsStateful = 1;
+    if (!Dtls13ShouldDropInvalidRecord(ssl))
+        return 1;
+    ssl->options.dtls = 0;
+    ssl->keys.encryptionOn = 0;
+    return Dtls13ShouldDropInvalidRecord(ssl) != 0;
+}
+#endif
+
 /* ---------------------------------------------------- Dtls13CheckEpoch
 
  * A switch over handshake type against the record's epoch, with the
@@ -466,6 +495,9 @@ static void wb_opts_epoch_rows(WOLFSSL* ssl)
     Dtls13RecordNumber* save_seen;
     Dtls13Epoch* save_encEpoch;
     Dtls13RecordNumber* seen;
+#if defined(WOLFSSL_DTLS_MTU) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    word16 savedMtu = ssl->dtlsMtuSz;
+#endif
 #ifdef WOLFSSL_DTLS_CID
     byte buf[13];
     word32 idx;
@@ -491,6 +523,10 @@ static void wb_opts_epoch_rows(WOLFSSL* ssl)
      * (maxFragment > MAX_RECORD_SIZE) is structurally unreachable:
      * residual, documented in the GAPS note. */
     ssl->dtls13FragHandshakeType = application_data;
+#if defined(WOLFSSL_DTLS_MTU) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* A zero MTU would reject every row before testing the offset. */
+    ssl->dtlsMtuSz = 1200;
+#endif
     ssl->max_fragment = 10;
     WB_NOTE(Dtls13SendFragmentedInternal(ssl));
     ssl->max_fragment = 1000;
@@ -498,7 +534,11 @@ static void wb_opts_epoch_rows(WOLFSSL* ssl)
     ssl->dtls13MessageLength = 100;
     WB_NOTE(Dtls13SendFragmentedInternal(ssl));
     ssl->dtls13FragOffset = 0;
+    ssl->dtls13MessageLength = 0;
     WB_NOTE(Dtls13SendFragmentedInternal(ssl));
+#if defined(WOLFSSL_DTLS_MTU) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ssl->dtlsMtuSz = savedMtu;
+#endif
 
     /* -- Dtls13CheckEpoch :1791 c0/c1, :1814 c1 -- */
     ssl->version.major = SSLv3_MAJOR;
@@ -628,6 +668,10 @@ int main(void)
         goto done;
     }
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_record_state(ssl, ctx))
+        puts("dtls13 record state checks done (with failures)");
+#endif
     wb_accept_fragmented(ssl, ctx);
     wb_check_epoch(ssl, ctx);
     wb_save_or_flush(ssl, ctx);

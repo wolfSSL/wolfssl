@@ -243,11 +243,8 @@ static void wb_stateless_reply_have_flags(WOLFSSL* ssl)
     WolfSSL_CH ch;
     size_t i;
 
-    /* Minimal well-formed extension bodies. Content beyond the header does not
-     * matter for the presence flags -- each parser is entered, and a parse
-     * failure exits before line 851 without touching the flags, so a vector
-     * that failed to parse would show up as a MISSING pair rather than a false
-     * pass. */
+    /* An empty key_share vector requests group selection. An entry with
+     * an empty key_exchange would fail parsing before the presence checks. */
     static const byte ext_sa[] = {          /* signature_algorithms 0x000d */
         0x00, 0x0d, 0x00, 0x04, 0x00, 0x02, 0x08, 0x04
     };
@@ -255,7 +252,7 @@ static void wb_stateless_reply_have_flags(WOLFSSL* ssl)
         0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x17
     };
     static const byte ext_ks[] = {          /* key_share            0x0033 */
-        0x00, 0x33, 0x00, 0x06, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00
+        0x00, 0x33, 0x00, 0x02, 0x00, 0x00
     };
 
     /* one row per vector: which of KS / SA / SG to include */
@@ -349,15 +346,17 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     };
     static const byte ext_sg[] = {0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x17
     };
-    static const byte ext_ks[] = {0x00, 0x33, 0x00, 0x06, 0x00, 0x04, 0x00, 0x17
-                                  , 0x00, 0x00};
-    static const byte ext_psk[] = {
-        0x00, 0x29, 0x00, 0x09, 0x00, 0x07, 0x00, 0x01, 0x41,
-        0x00, 0x00, 0x00, 0x00
+    static const byte ext_ks[] = {0x00, 0x33, 0x00, 0x02, 0x00, 0x00};
+    /* The stateless parser checks the binder vector's shape. Its contents
+     * are handled by the subsequent stateful handshake. */
+    static const byte ext_psk[4 + 9 + 3 + 32] = {
+        0x00, 0x29, 0x00, 0x2c, 0x00, 0x07, 0x00, 0x01, 0x41,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x20
     };
     static const byte ext_modes_dhe[] = {0x00, 0x2d, 0x00, 0x02, 0x01, 0x01};
     static const byte ext_modes_psk[] = {0x00, 0x2d, 0x00, 0x02, 0x01, 0x00};
-    byte exts[64];
+    byte exts[sizeof(ext_sa) + sizeof(ext_sg) + sizeof(ext_ks) +
+              sizeof(ext_modes_dhe) + sizeof(ext_psk)];
     word32 n;
 
     ssl->options.server_psk_cb = wb_psk_cb;
@@ -371,6 +370,10 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     if (ssl->suites == NULL) {
         ssl->suites = (Suites*)XMALLOC(sizeof(Suites), ssl->heap,
                                        DYNAMIC_TYPE_TMP_BUFFER);
+        if (ssl->suites == NULL) {
+            g_fail = 1;
+            return;
+        }
         XMEMSET(ssl->suites, 0, sizeof(Suites));
     }
     ssl->suites->suites[0] = 0x13;
@@ -382,9 +385,9 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     XMEMCPY(exts + n, ext_sa, sizeof(ext_sa)); n += sizeof(ext_sa);
     XMEMCPY(exts + n, ext_sg, sizeof(ext_sg)); n += sizeof(ext_sg);
     XMEMCPY(exts + n, ext_ks, sizeof(ext_ks)); n += sizeof(ext_ks);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_dhe, sizeof(ext_modes_dhe)); n += sizeof(
         ext_modes_dhe);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
 
     /* V2: PSK + PSK_KE + all exts -> 845 c0-F, 863 c0-T c1-T */
@@ -392,9 +395,9 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     XMEMCPY(exts + n, ext_sa, sizeof(ext_sa)); n += sizeof(ext_sa);
     XMEMCPY(exts + n, ext_sg, sizeof(ext_sg)); n += sizeof(ext_sg);
     XMEMCPY(exts + n, ext_ks, sizeof(ext_ks)); n += sizeof(ext_ks);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_psk, sizeof(ext_modes_psk)); n += sizeof(
         ext_modes_psk);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
 
     /* V3: PSK + DHE + noPskDheKePolicy=1 -> 845 c0-T c1-F, 863 c0-F */
@@ -403,9 +406,9 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     XMEMCPY(exts + n, ext_sa, sizeof(ext_sa)); n += sizeof(ext_sa);
     XMEMCPY(exts + n, ext_sg, sizeof(ext_sg)); n += sizeof(ext_sg);
     XMEMCPY(exts + n, ext_ks, sizeof(ext_ks)); n += sizeof(ext_ks);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_dhe, sizeof(ext_modes_dhe)); n += sizeof(
         ext_modes_dhe);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
     ssl->options.noPskDheKePolicy = 0;
 
@@ -415,9 +418,9 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     XMEMCPY(exts + n, ext_sa, sizeof(ext_sa)); n += sizeof(ext_sa);
     XMEMCPY(exts + n, ext_sg, sizeof(ext_sg)); n += sizeof(ext_sg);
     XMEMCPY(exts + n, ext_ks, sizeof(ext_ks)); n += sizeof(ext_ks);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_psk, sizeof(ext_modes_psk)); n += sizeof(
         ext_modes_psk);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
     ssl->options.onlyPskDheKe = 0;
 
@@ -426,27 +429,27 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     n = 0;
     XMEMCPY(exts + n, ext_sa, sizeof(ext_sa)); n += sizeof(ext_sa);
     XMEMCPY(exts + n, ext_ks, sizeof(ext_ks)); n += sizeof(ext_ks);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_dhe, sizeof(ext_modes_dhe)); n += sizeof(
         ext_modes_dhe);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
 
     /* V6: no usable mode + no KS -> 867 c0-T */
     n = 0;
     XMEMCPY(exts + n, ext_sa, sizeof(ext_sa)); n += sizeof(ext_sa);
     XMEMCPY(exts + n, ext_sg, sizeof(ext_sg)); n += sizeof(ext_sg);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_dhe, sizeof(ext_modes_dhe)); n += sizeof(
         ext_modes_dhe);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
 
     /* V7: no usable mode + no SA -> 867 c1-T */
     n = 0;
     XMEMCPY(exts + n, ext_sg, sizeof(ext_sg)); n += sizeof(ext_sg);
     XMEMCPY(exts + n, ext_ks, sizeof(ext_ks)); n += sizeof(ext_ks);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_dhe, sizeof(ext_modes_dhe)); n += sizeof(
         ext_modes_dhe);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
     ssl->options.noPskDheKePolicy = 0;
 
@@ -456,9 +459,9 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     XMEMCPY(exts + n, ext_sa, sizeof(ext_sa)); n += sizeof(ext_sa);
     XMEMCPY(exts + n, ext_sg, sizeof(ext_sg)); n += sizeof(ext_sg);
     XMEMCPY(exts + n, ext_ks, sizeof(ext_ks)); n += sizeof(ext_ks);
-    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     XMEMCPY(exts + n, ext_modes_dhe, sizeof(ext_modes_dhe)); n += sizeof(
         ext_modes_dhe);
+    XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
     wb_psk_keylen = 16;
 
@@ -551,6 +554,18 @@ static void wb_cid_parse_rows(WOLFSSL* ssl)
 
     input[0] = 4;
     XMEMCPY(input + 1, id.id, 4);
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* First negotiation with an empty CID leaves tx unset. */
+    info->tx = NULL;
+    info->negotiated = 0;
+    input[0] = 0;
+    if (TLSX_ConnectionID_Parse(ssl, input, 1, 1) != 0 ||
+        info->tx != NULL || !info->negotiated)
+        g_fail = 1;
+    input[0] = 4;
+    info->tx = (ConnectionID*)&id;
+#endif
 
     /* client side, tx set: re-handshake guard, all clauses true */
     WB_NOTE(TLSX_ConnectionID_Parse(ssl, input, sizeof(input), 1));
