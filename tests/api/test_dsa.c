@@ -136,6 +136,18 @@ int test_wc_DsaSignVerify(void)
     /* With domain checks disabled, verify must still reject an empty q. */
     ExpectIntEQ(wc_DsaVerify(hash, signature, &key, &answer),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(answer, 0);
+    {
+        byte oversized[DSA_MAX_HALF_SIZE + 1] = {1};
+
+        /* Reject a q that would need more than half the signature buffer. */
+        ExpectIntEQ(mp_read_unsigned_bin(&key.q, oversized, sizeof(oversized)),
+            MP_OKAY);
+        answer = 1;
+        ExpectIntEQ(wc_DsaVerify(hash, signature, &key, &answer),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(answer, 0);
+    }
 #endif
 
     mp_set(&key.q, 1);

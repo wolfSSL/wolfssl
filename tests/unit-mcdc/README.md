@@ -75,6 +75,7 @@ affects the API variant's own coverage row.
 | file | target source | reaches |
 |---|---|---|
 | `test_aes_whitebox.c` | `wolfcrypt/src/aes.c` | `GHASH` / `GHASH_UPDATE` internal `ptr != NULL` guards (Class 1, 13 conds) and `_AesNew_common` cross-argument `BAD_FUNC_ARG` checks (Class 2, 6 conds) |
+| `test_curve448_whitebox.c` | `wolfcrypt/src/curve448.c` | software backend errors in the generic and shared-secret APIs |
 | `test_x509_whitebox.c` | `src/x509.c`, `src/ssl_api_cert.c` | PEM output slots, directory names, certificate extensions and peer chain state |
 
 For the `ssl_api` campaign, add the following arguments to
@@ -84,6 +85,16 @@ so that both files use the same private helpers as the library.
 ```sh
 -w tests/unit-mcdc/test_x509_whitebox.c src/x509.c src/ssl_api_cert.c
 ```
+
+In the `curve448` campaign use `-w tests/unit-mcdc/test_curve448_whitebox.c`
+with the Curve448 group and `wolfcrypt/test/testwolfcrypt`. The two drivers
+above for X.509 and Curve448 need entries in the external campaign registry.
+
+The Curve25519 RNG lifecycle test requires a build with
+`WOLFSSL_CURVE25519_BLINDING`, such as `--enable-all --disable-intelasm`.
+The ChaCha20-Poly1305 fused error tests need an AVX-512 IFMA build and
+matching CPU support. The additional domain matching cases run with
+`CPPFLAGS=-DWOLFSSL_ALLOW_PARTIAL_WILDCARDS`.
 
 ### `test_aes_whitebox.c` - what it deliberately does **not** cover
 

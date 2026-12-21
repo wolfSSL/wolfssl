@@ -388,6 +388,28 @@ int test_wc_curve25519_shared_secret_ex(void)
     ExpectIntEQ(wc_curve25519_shared_secret_ex(&private_key, &public_key, out,
         &outLen, endian), 0);
 
+#if defined(WOLFSSL_CURVE25519_BLINDING) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_CURVE25519) && !defined(WOLF_CRYPTO_CB_FIND) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        byte saved[CURVE25519_KEYSIZE];
+        const byte empty[CURVE25519_KEYSIZE] = {0};
+
+        /* A detached RNG must fail without overwriting the caller's buffer.
+         * Reattaching it makes the same keys usable again. */
+        XMEMCPY(saved, out, sizeof(saved));
+        XMEMSET(out, 0, sizeof(out));
+        ExpectIntEQ(wc_curve25519_clear_rng(&private_key), 0);
+        ExpectIntEQ(wc_curve25519_shared_secret_ex(&private_key, &public_key,
+            out, &outLen, endian), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectBufEQ(out, empty, sizeof(out));
+        ExpectIntEQ(wc_curve25519_set_rng(&private_key, &rng), 0);
+        ExpectIntEQ(wc_curve25519_shared_secret_ex(&private_key, &public_key,
+            out, &outLen, endian), 0);
+        ExpectBufEQ(out, saved, sizeof(out));
+    }
+#endif
+
     /* test bad cases */
     ExpectIntEQ(wc_curve25519_shared_secret_ex(NULL, NULL, NULL, 0, endian),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));

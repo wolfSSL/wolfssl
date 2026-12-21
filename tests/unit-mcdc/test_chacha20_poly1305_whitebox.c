@@ -50,38 +50,10 @@
  *    guards (encrypt and decrypt arms), "len > 0" FALSE half: a zero-length
  *    data update, valid but unused by the tests.
  *
- * NOT closable, recorded in the exclusion record (three conditions,
- * one argument):
- *
- *   :943  if (ret == 0 && aead->state == CHACHA20_POLY1305_STATE_AAD)
- *   :975  if (ret == 0 && len > 0)          (encrypt arm)
- *   :999  if (ret == 0 && len > 0)          (decrypt arm)
- *
- *    all three "ret == 0" operands. ret is initialised to 0 at :904; the only
- *    statement that can assign it before :943 is at :938, inside the
- *    WOLFSSL_CHACHA20_POLY1305_FUSED_IFMA block, and it is a wc_Poly1305Update
- *    on &aead->poly (aead is checked non-NULL at :907) with a local buffer, so
- *    it cannot fail. :975 and :999 are additionally dominated by the enclosing
- *    "if (ret == 0)" at :951, and the only assignment between that and them is
- *    chacha20_poly1305_stitch_chunk() at :968/:992, which returns 0 except
- *    through SAVE_VECTOR_REGISTERS -- the literal 0 in a userspace build
- *    (types.h), the same dispatch residual already documented for the
- *    aes/chacha/sha save-vector guards.
- *
- *    wb_updatedata_pad_fault() below is the evidence for the :975/:999 half of
- *    that argument rather than a closure attempt: it interposes
- *    wc_Poly1305_Pad at preprocessing time (the mcdc_fault_hash.h technique --
- *    the wrapper is defined against the real declaration, and only then is the
- *    name #defined to the wrapper, so the involved .c's call sites, and only
- *    those, are redirected) and makes the AAD padding at :944 fail. That does
- *    drive ret non-zero, and the guards at :975/:999 are still not reached
- *    with it, because :951 skips the whole block -- which is exactly why no
- *    call shape pairs their first operand.
- *
- * No ciphertext or tag value is checked here: the AEAD KATs own correctness,
- * this file only drives the decisions. Every failure is reported as a skip and
- * main() always returns 0 -- a non-zero exit makes the harness discard the
- * whole variant.
+ * 4. Fused UpdateData error paths. A failed AAD pad skips the payload
+ *    altogether. To check the later guards, exercise failure while replaying
+ *    buffered AAD and while saving registers before the fused bulk operation.
+ *    The latter is a no-op on ordinary userspace builds.
  */
 
 /* Must be first, exactly as every wolfcrypt .c does it: establishes
@@ -113,6 +85,25 @@ static int wb_poly1305_pad(Poly1305* ctx, word32 lenToPad)
 }
 
 #define wc_Poly1305_Pad wb_poly1305_pad
+
+#if defined(WOLFSSL_CHACHA20_POLY1305_FUSED_IFMA) && \
+    defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING) && \
+    defined(CAN_SAVE_VECTOR_REGISTERS_ALWAYS_TRUE) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_FUSED_ERRORS
+static int wb_save_error;
+static int wb_update_error;
+
+#undef SAVE_VECTOR_REGISTERS
+#define SAVE_VECTOR_REGISTERS(fail_clause) do { \
+    if (wb_save_error != 0) {                     \
+        int _svr_ret = wb_save_error;             \
+        fail_clause                               \
+    }                                             \
+} while (0)
+#define wc_Poly1305Update(ctx, in, sz) \
+    (wb_update_error ? wb_update_error : wc_Poly1305Update((ctx), (in), (sz)))
+#endif
 
 #endif /* HAVE_CHACHA && HAVE_POLY1305 */
 
@@ -296,6 +287,47 @@ static void wb_updatedata_pad_fault(int isEncrypt)
     printf("  [wb] UpdateData with a failed AAD pad exercised (%s)\n", dir);
 }
 
+#ifdef WB_FUSED_ERRORS
+static int wb_fused_errors(int encrypt)
+{
+    /* Leave a byte for the non-fused tail even at an exact block threshold.
+     * The tail must be skipped when processing the preceding bulk fails. */
+    static const byte in[CHACHA20_POLY1305_STITCH_MIN + 1] = {0};
+    static byte out[sizeof(in)];
+    ChaChaPoly_Aead aead;
+    int i, ret;
+    int err = WC_NO_ERR_TRACE(WC_HW_E);
+
+    if (!chacha20_poly1305_use_fused_ifma())
+        return 0;
+    for (i = 0; i < 3; i++) {
+        XMEMSET(&aead, 0, sizeof(aead));
+        ret = wc_ChaCha20Poly1305_Init(&aead, wb_key, wb_iv, encrypt);
+        if (ret == 0)
+            ret = wc_ChaCha20Poly1305_UpdateAad(&aead, wb_aad, sizeof(wb_aad));
+        if (ret != 0) {
+            chacha20_poly1305_aead_zero(&aead);
+            return 1;
+        }
+        wb_update_error = i == 1 ? err : 0;
+        wb_save_error = i == 2 ? err : 0;
+        XMEMSET(out, 0xa5, sizeof(out));
+        ret = wc_ChaCha20Poly1305_UpdateData(&aead, in, out, sizeof(in));
+        wb_update_error = wb_save_error = 0;
+        if (ret != (i == 0 ? 0 : err) ||
+                aead.dataLen != (i == 0 ? sizeof(in) : 0) ||
+                (i != 0 && out[sizeof(out) - 1] != 0xa5)) {
+            printf("fused UpdateData failed, encrypt=%d, case=%d, ret=%d\n",
+                   encrypt, i, ret);
+            chacha20_poly1305_aead_zero(&aead);
+            return 1;
+        }
+        chacha20_poly1305_aead_zero(&aead);
+    }
+    return 0;
+}
+#endif
+
 static void wb_run(void)
 {
     wb_oneshot_aad_guard();
@@ -319,6 +351,11 @@ int main(void)
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("chacha20_poly1305.c white-box MC/DC supplement\n");
     wb_run();
+#ifdef WB_FUSED_ERRORS
+    if (wb_fused_errors(CHACHA20_POLY1305_AEAD_ENCRYPT) ||
+        wb_fused_errors(CHACHA20_POLY1305_AEAD_DECRYPT))
+        return 1;
+#endif
     printf("done (%s)\n", wb_fail ? "with skips" : "ok");
     /* Setup failures are surfaced as skips, not test failures: the harness
      * treats a nonzero exit as a failed variant and discards its coverage. */
