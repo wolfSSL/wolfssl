@@ -2289,7 +2289,7 @@ static void wb_encrypt_content_salt(void)
     ret = EncryptContent(input, (word32)sizeof(input), NULL, &outSz,
             "password", 8, PKCS5, PBES1_SHA1_DES, 0, salt, (word32)sizeof(salt),
             2048, 0, NULL, NULL);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(WC_NO_ERR_TRACE(LENGTH_ONLY_E)) ||
+    WB_CHECK(ret == WC_NO_ERR_TRACE(LENGTH_ONLY_E) ||
             ret == 0 || outSz > 0, "salt supplied (both operands false)");
 
     outSz = 0;

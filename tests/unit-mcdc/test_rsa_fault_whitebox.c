@@ -333,7 +333,9 @@ int main(void)
 #ifdef WB_RSA_KEYGEN_CHECKS
 static int wb_makekey_defensive_checks(WC_RNG* rng)
 {
-    static const int errors[] = { PRIME_GEN_E, MCDC_FM_ERR };
+    static const int errors[] = {
+        WC_NO_ERR_TRACE(PRIME_GEN_E), WC_NO_ERR_TRACE(MP_VAL)
+    };
     RsaKey key;
     unsigned int i;
     int ret;
@@ -343,7 +345,7 @@ static int wb_makekey_defensive_checks(WC_RNG* rng)
             return 0;
 
         wb_rsa_private_exponent = &key.d;
-        wb_rsa_fail_inverse = (errors[i] == MCDC_FM_ERR);
+        wb_rsa_fail_inverse = (errors[i] == WC_NO_ERR_TRACE(MP_VAL));
         ret = wc_MakeRsaKey(&key, WB_RSA_BITS, WC_RSA_EXPONENT, rng);
         wb_rsa_private_exponent = NULL;
         if (wc_FreeRsaKey(&key) != 0 || ret != errors[i]) {
@@ -375,7 +377,7 @@ static int wb_makekey_defensive_checks(WC_RNG* rng)
     i = (wb_fermat_stage == WB_FERMAT_FORCED);
     wb_fermat_stage = WB_FERMAT_OFF;
     wb_fermat_error = 0;
-    if (wc_FreeRsaKey(&key) != 0 || ret != WC_NO_ERR_TRACE(MCDC_FM_ERR) ||
+    if (wc_FreeRsaKey(&key) != 0 || ret != WC_NO_ERR_TRACE(MP_VAL) ||
             i == 0) {
         WB_NOTE("RSA key generation lost the distance calculation error");
         return 0;

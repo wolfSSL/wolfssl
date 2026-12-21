@@ -936,7 +936,7 @@ static void wb_sanity_check_certificate_request(void)
             int expected;
         } cases[] = {
             { 0, 0, 0, 0 },
-            { 0, 1, 0, SANITY_MSG_E },
+            { 0, 1, 0, WC_NO_ERR_TRACE(SANITY_MSG_E) },
             { 1, 1, 0, 0 },
         #ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
             { 0, 1, 1, 0 },
@@ -1173,9 +1173,11 @@ static void wb_quic_finished_and_key_update(void)
         int finishedResult, updateResult;
     } cases[] = {
         { 0, no_early_data, 0, 0 },
-        { 0, process_early_data, OUT_OF_ORDER_E, OUT_OF_ORDER_E },
-        { 1, no_early_data, 0, SANITY_MSG_E },
-        { 1, process_early_data, 0, SANITY_MSG_E }
+        { 0, process_early_data,
+          WC_NO_ERR_TRACE(OUT_OF_ORDER_E),
+          WC_NO_ERR_TRACE(OUT_OF_ORDER_E) },
+        { 1, no_early_data, 0, WC_NO_ERR_TRACE(SANITY_MSG_E) },
+        { 1, process_early_data, 0, WC_NO_ERR_TRACE(SANITY_MSG_E) }
     };
     WOLFSSL* ssl = wb_ssl_c;
     size_t i;
@@ -1722,11 +1724,11 @@ static void wb_ech_confirmation_bounds(void)
     } cases[] = {
         { HEADER,     CONF,     0, 0 },
         { HEADER,     CONF,     1, 0 },
-        { HEADER - 1, CONF,     0, BUFFER_ERROR },
-        { HEADER,     -1,       0, BUFFER_ERROR },
-        { HEADER,     CONF - HEADER - 1, 0, BUFFER_ERROR },
-        { HEADER + 1, CONF,     0, BUFFER_ERROR },
-        { HEADER + 1, CONF,     1, BUFFER_ERROR }
+        { HEADER - 1, CONF,     0, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { HEADER,     -1,       0, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { HEADER,     CONF - HEADER - 1, 0, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { HEADER + 1, CONF,     0, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { HEADER + 1, CONF,     1, WC_NO_ERR_TRACE(BUFFER_ERROR) }
     };
     byte hello[HEADER + CONF];
     byte confirmation[CONF];
@@ -1775,7 +1777,7 @@ static void wb_ech_confirmation_transcript(void)
         { hello_retry_request, 0, 0, 0 },
         { server_hello,        1, 1, 0 },
         { server_hello,        0, 0, 0 },
-        { server_hello,        0, 1, INVALID_PARAMETER }
+        { server_hello,        0, 1, WC_NO_ERR_TRACE(INVALID_PARAMETER) }
     };
     size_t i;
 
@@ -2034,15 +2036,17 @@ static void wb_client_psk_key_guards(void)
         int expected;
     } cases[] = {
         { cipher, 32, 1, 0, 0, 0 },
-        { "not-a-cipher", 32, 1, 0, 0, PSK_KEY_ERROR },
-        { NULL, 0, 1, 0, 0, PSK_KEY_ERROR },
-        { cipher, MAX_PSK_KEY_LEN + 1U, 1, 0, 0, PSK_KEY_ERROR },
+        { "not-a-cipher", 32, 1, 0, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
+        { NULL, 0, 1, 0, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
+        { cipher, MAX_PSK_KEY_LEN + 1U, 1, 0, 0,
+          WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
         { cipher, 32, 1, 1, 0, 0 },
-        { cipher, 32, 0, 1, 0, PSK_KEY_ERROR },
-        { cipher, 32, 0, 0, 1, PSK_KEY_ERROR },
-        { cipher, 32, 0, 0, 0, PSK_KEY_ERROR },
+        { cipher, 32, 0, 1, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
+        { cipher, 32, 0, 0, 1, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
+        { cipher, 32, 0, 0, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
         /* The suite comparison rejects this hardware sentinel before HKDF. */
-        { cipher, (unsigned int)USE_HW_PSK, 0, 1, 0, PSK_KEY_ERROR }
+        { cipher, (unsigned int)WC_NO_ERR_TRACE(USE_HW_PSK), 0, 1, 0,
+          WC_NO_ERR_TRACE(PSK_KEY_ERROR) }
     };
     WOLFSSL* ssl;
     PreSharedKey psk;
@@ -2091,10 +2095,10 @@ static void wb_client_psk_key_share_guards(void)
     } cases[] = {
         { 1, 1, 0,                     0, 0 },
         { 1, 1, WOLFSSL_ECC_SECP256R1, 0, 0 },
-        { 1, 1, WOLFSSL_ECC_SECP384R1, 0, PSK_KEY_ERROR },
+        { 1, 1, WOLFSSL_ECC_SECP384R1, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
         { 1, 0, 0,                     0, 0 },
         { 0, 0, 0,                     0, 0 },
-        { 0, 0, 0,                     1, PSK_KEY_ERROR }
+        { 0, 0, 0,                     1, WC_NO_ERR_TRACE(PSK_KEY_ERROR) }
     };
     WOLFSSL* ssl;
     PreSharedKey psk;
@@ -2399,9 +2403,13 @@ static void wb_server_change_cipher_guards(void)
         { STREAM, 1, 1, 0, 0, 0, 0, 0, 0, 1 },
         { STREAM, 1, 0, 1, 0, 0, 0, 0, CCS_SIZE, 1 },
         { STREAM, 1, 0, 1, 1, 0, 0, CCS_SIZE, 0, 1 },
-        { STREAM, 1, 0, 0, 0, WOLFSSL_CBIO_ERR_WANT_WRITE, WANT_WRITE,
+        { STREAM, 1, 0, 0, 0,
+          WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE),
+          WC_NO_ERR_TRACE(WANT_WRITE),
             0, CCS_SIZE, 1 },
-        { STREAM, 1, 0, 0, 0, WOLFSSL_CBIO_ERR_GENERAL, SOCKET_ERROR_E, 0,
+        { STREAM, 1, 0, 0, 0,
+          WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL),
+          WC_NO_ERR_TRACE(SOCKET_ERROR_E), 0,
             CCS_SIZE, 0 },
     #ifdef WOLFSSL_DTLS13
         { DATAGRAM, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
@@ -2835,20 +2843,26 @@ static void wb_server_hello_fields(void)
         int expected;
     } cases[] = {
         { SSLv3_MAJOR, TLSv1_2_MINOR, DTLS_MAJOR, DTLSv1_2_MINOR,
-          0, TLS13_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE, INVALID_PARAMETER },
+          0, TLS13_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE,
+          WC_NO_ERR_TRACE(INVALID_PARAMETER) },
         { SSLv3_MAJOR, TLSv1_2_MINOR, DTLS_MAJOR, DTLSv1_2_MINOR,
           ID_LEN + 1, TLS13_BYTE, TLS_AES_128_GCM_SHA256,
-          FIXED_SIZE + ID_LEN + 1, BUFFER_ERROR },
+          FIXED_SIZE + ID_LEN + 1, WC_NO_ERR_TRACE(BUFFER_ERROR) },
         { SSLv3_MAJOR, TLSv1_2_MINOR, DTLS_MAJOR, DTLSv1_2_MINOR,
-          1, TLS13_BYTE, TLS_AES_128_GCM_SHA256, SID_OFFSET + 1, BUFFER_ERROR },
+          1, TLS13_BYTE, TLS_AES_128_GCM_SHA256, SID_OFFSET + 1,
+          WC_NO_ERR_TRACE(BUFFER_ERROR) },
         { SSLv3_MAJOR, TLSv1_2_MINOR, DTLS_MAJOR, DTLSv1_2_MINOR,
-          0, ECC_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE, INVALID_PARAMETER },
+          0, ECC_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE,
+          WC_NO_ERR_TRACE(INVALID_PARAMETER) },
         { SSLv3_MAJOR, TLSv1_2_MINOR, DTLS_MAJOR, DTLSv1_2_MINOR,
-          0, TLS13_BYTE, TLS_AES_256_GCM_SHA384, FIXED_SIZE, INVALID_PARAMETER },
+          0, TLS13_BYTE, TLS_AES_256_GCM_SHA384, FIXED_SIZE,
+          WC_NO_ERR_TRACE(INVALID_PARAMETER) },
         { 0, TLSv1_2_MINOR, 0, DTLSv1_2_MINOR,
-          0, TLS13_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE, VERSION_ERROR },
+          0, TLS13_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE,
+          WC_NO_ERR_TRACE(VERSION_ERROR) },
         { SSLv3_MAJOR, TLSv1_3_MINOR, DTLS_MAJOR, DTLS_BOGUS_MINOR,
-          0, TLS13_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE, VERSION_ERROR }
+          0, TLS13_BYTE, TLS_AES_128_GCM_SHA256, FIXED_SIZE,
+          WC_NO_ERR_TRACE(VERSION_ERROR) }
     };
     int dtls;
     int transports = 1;
@@ -2927,7 +2941,8 @@ static void wb_encrypted_extensions_early_data(void)
         { empty, sizeof(empty), 0, 1, no_early_data, 1, 0 },
         { empty, sizeof(empty), 1, 1, no_early_data, 1, 0 },
         { accept, sizeof(accept), 1, 1, expecting_early_data, 0, 0 },
-        { accept, sizeof(accept), 1, 2, expecting_early_data, 0, PSK_KEY_ERROR }
+        { accept, sizeof(accept), 1, 2, expecting_early_data, 0,
+          WC_NO_ERR_TRACE(PSK_KEY_ERROR) }
     };
     size_t i;
 
@@ -3111,9 +3126,9 @@ static void wb_certificate_request_contexts(void)
         byte ctx;
         int expected;
     } cases[] = {
-        { 0, 0, BUFFER_ERROR },
-        { 1, 1, BUFFER_ERROR },
-        { 1, 2, INVALID_PARAMETER }
+        { 0, 0, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { 1, 1, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { 1, 2, WC_NO_ERR_TRACE(INVALID_PARAMETER) }
     };
     const byte request[] = { 1, 2 };
     size_t i;
@@ -3170,19 +3185,31 @@ static void wb_post_handshake_cert_response(void)
         byte transport, closed;
         int writeError, expected;
     } cases[] = {
-        { STREAM, 0, WANT_WRITE, WANT_WRITE },
-        { STREAM, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
+        { STREAM, 0, WC_NO_ERR_TRACE(WANT_WRITE), WC_NO_ERR_TRACE(WANT_WRITE) },
+        { STREAM, 0,
+          WC_NO_ERR_TRACE(SOCKET_ERROR_E),
+          WC_NO_ERR_TRACE(POST_HAND_AUTH_ERROR) },
     #ifdef WOLFSSL_ASYNC_CRYPT
-        { STREAM, 0, WC_PENDING_E, WC_PENDING_E },
+        { STREAM, 0,
+          WC_NO_ERR_TRACE(WC_PENDING_E),
+          WC_NO_ERR_TRACE(WC_PENDING_E) },
     #endif
         { STREAM, 1, 0, 0 },
     #ifdef WOLFSSL_DTLS13
-        { DATAGRAM, 0, WANT_WRITE, POST_HAND_AUTH_ERROR },
-        { DATAGRAM_ACKED, 0, WANT_WRITE, POST_HAND_AUTH_ERROR },
-        { DATAGRAM, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
+        { DATAGRAM, 0,
+          WC_NO_ERR_TRACE(WANT_WRITE),
+          WC_NO_ERR_TRACE(POST_HAND_AUTH_ERROR) },
+        { DATAGRAM_ACKED, 0,
+          WC_NO_ERR_TRACE(WANT_WRITE),
+          WC_NO_ERR_TRACE(POST_HAND_AUTH_ERROR) },
+        { DATAGRAM, 0,
+          WC_NO_ERR_TRACE(SOCKET_ERROR_E),
+          WC_NO_ERR_TRACE(POST_HAND_AUTH_ERROR) },
         { DATAGRAM, 1, 0, 0 },
     #ifdef WOLFSSL_ASYNC_CRYPT
-        { DATAGRAM, 0, WC_PENDING_E, WC_PENDING_E },
+        { DATAGRAM, 0,
+          WC_NO_ERR_TRACE(WC_PENDING_E),
+          WC_NO_ERR_TRACE(WC_PENDING_E) },
     #endif
     #endif
     };
@@ -3274,15 +3301,15 @@ static void wb_accept_credentials(void)
         int callback;
         int expected;
     } cases[] = {
-        { ABSENT, LOADED, 0, 0, NO_PRIVATE_KEY },
-        { EMPTY,  LOADED, 0, 0, NO_PRIVATE_KEY },
-        { LOADED, ABSENT, 0, 0, NO_PRIVATE_KEY },
-        { LOADED, EMPTY,  0, 0, NO_PRIVATE_KEY },
-        { LOADED, LOADED, 0, 0, WANT_WRITE },
+        { ABSENT, LOADED, 0, 0, WC_NO_ERR_TRACE(NO_PRIVATE_KEY) },
+        { EMPTY,  LOADED, 0, 0, WC_NO_ERR_TRACE(NO_PRIVATE_KEY) },
+        { LOADED, ABSENT, 0, 0, WC_NO_ERR_TRACE(NO_PRIVATE_KEY) },
+        { LOADED, EMPTY,  0, 0, WC_NO_ERR_TRACE(NO_PRIVATE_KEY) },
+        { LOADED, LOADED, 0, 0, WC_NO_ERR_TRACE(WANT_WRITE) },
     #ifdef WOLF_PRIVATE_KEY_ID
-        { LOADED, ABSENT, 1, 0, WANT_WRITE },
+        { LOADED, ABSENT, 1, 0, WC_NO_ERR_TRACE(WANT_WRITE) },
         #ifdef HAVE_PK_CALLBACKS
-        { LOADED, ABSENT, 0, 1, WANT_WRITE },
+        { LOADED, ABSENT, 0, 1, WC_NO_ERR_TRACE(WANT_WRITE) },
         #endif
     #endif
     };
@@ -3359,20 +3386,20 @@ static void wb_first_peer_message(void)
         int expected;
     } cases[] = {
         { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
-          0, key_update, OUT_OF_ORDER_E },
+          0, key_update, WC_NO_ERR_TRACE(OUT_OF_ORDER_E) },
         { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, SERVER_HELLO_COMPLETE,
-          0, key_update, BUFFER_E },
+          0, key_update, WC_NO_ERR_TRACE(BUFFER_E) },
         { WOLFSSL_SERVER_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
-          0, key_update, BUFFER_E },
+          0, key_update, WC_NO_ERR_TRACE(BUFFER_E) },
         { WOLFSSL_SERVER_END, NULL_STATE, NULL_STATE,
-          0, key_update, OUT_OF_ORDER_E },
+          0, key_update, WC_NO_ERR_TRACE(OUT_OF_ORDER_E) },
         { WOLFSSL_SERVER_END, NULL_STATE, NULL_STATE,
-          0, client_hello, BUFFER_ERROR },
+          0, client_hello, WC_NO_ERR_TRACE(BUFFER_ERROR) },
         { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
-          0, server_hello, BUFFER_ERROR },
+          0, server_hello, WC_NO_ERR_TRACE(BUFFER_ERROR) },
     #if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_NO_TLS12)
         { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
-          1, key_update, OUT_OF_ORDER_E },
+          1, key_update, WC_NO_ERR_TRACE(OUT_OF_ORDER_E) },
         { WOLFSSL_CLIENT_END, CLIENT_HELLO_COMPLETE, NULL_STATE,
           1, hello_verify_request, 0 },
     #endif
@@ -3968,14 +3995,14 @@ static void wb_finished_client_auth(void)
         byte peerVerify;
         int expected;
     } cases[] = {
-        { 0, 0, 0, 1, 1, BUFFER_E },
-        { 0, 0, 0, 0, 1, NO_PEER_CERT },
-        { 0, 0, 0, 1, 0, NO_PEER_CERT },
-        { 0, 1, 0, 1, 0, BUFFER_E },
-        { 1, 1, 0, 1, 0, NO_PEER_CERT },
-        { 0, 0, 1, 0, 0, BUFFER_E },
-        { 1, 0, 1, 0, 0, NO_PEER_CERT },
-        { 1, 1, 1, 1, 1, BUFFER_E },
+        { 0, 0, 0, 1, 1, WC_NO_ERR_TRACE(BUFFER_E) },
+        { 0, 0, 0, 0, 1, WC_NO_ERR_TRACE(NO_PEER_CERT) },
+        { 0, 0, 0, 1, 0, WC_NO_ERR_TRACE(NO_PEER_CERT) },
+        { 0, 1, 0, 1, 0, WC_NO_ERR_TRACE(BUFFER_E) },
+        { 1, 1, 0, 1, 0, WC_NO_ERR_TRACE(NO_PEER_CERT) },
+        { 0, 0, 1, 0, 0, WC_NO_ERR_TRACE(BUFFER_E) },
+        { 1, 0, 1, 0, 0, WC_NO_ERR_TRACE(NO_PEER_CERT) },
+        { 1, 1, 1, 1, 1, WC_NO_ERR_TRACE(BUFFER_E) },
     };
     size_t i;
 
@@ -4027,12 +4054,14 @@ static void wb_external_psk_server_auth(void)
         int verifyResult;
         int finishedResult;
     } cases[] = {
-        { 1, 1, 1, 1, 1, 0, BUFFER_E },
-        { 1, 1, 1, 0, 1, 0, NO_PEER_CERT },
-        { 1, 1, 1, 1, 0, 0, NO_PEER_CERT },
-        { 1, 1, 0, 1, 0, 0, BUFFER_E },
-        { 1, 0, 1, 1, 0, SANITY_MSG_E, BUFFER_E },
-        { 0, 0, 1, 1, 0, 0, BUFFER_E }
+        { 1, 1, 1, 1, 1, 0, WC_NO_ERR_TRACE(BUFFER_E) },
+        { 1, 1, 1, 0, 1, 0, WC_NO_ERR_TRACE(NO_PEER_CERT) },
+        { 1, 1, 1, 1, 0, 0, WC_NO_ERR_TRACE(NO_PEER_CERT) },
+        { 1, 1, 0, 1, 0, 0, WC_NO_ERR_TRACE(BUFFER_E) },
+        { 1, 0, 1, 1, 0,
+          WC_NO_ERR_TRACE(SANITY_MSG_E),
+          WC_NO_ERR_TRACE(BUFFER_E) },
+        { 0, 0, 1, 1, 0, 0, WC_NO_ERR_TRACE(BUFFER_E) }
     };
     size_t i;
 
@@ -4086,13 +4115,13 @@ static void wb_client_hello_session_versions(void)
         int legacyCall;
         int expected;
     } cases[] = {
-        { 1, SSLv3_MAJOR, TLSv1_2_MINOR, 1, MEMORY_E },
-        { 0, SSLv3_MAJOR, TLSv1_2_MINOR, 0, MEMORY_E },
-        { 1, 0,          TLSv1_2_MINOR, 0, MEMORY_E },
-        { 1, SSLv3_MAJOR, TLSv1_3_MINOR, 0, MEMORY_E },
-        { 1, DTLS_MAJOR,  TLSv1_3_MINOR, 0, VERSION_ERROR },
-        { 1, DTLS_MAJOR,  TLSv1_2_MINOR, 0, VERSION_ERROR },
-        { 1, SSLv3_MAJOR, TLSv1_3_MINOR + 1, 0, VERSION_ERROR }
+        { 1, SSLv3_MAJOR, TLSv1_2_MINOR, 1, WC_NO_ERR_TRACE(MEMORY_E) },
+        { 0, SSLv3_MAJOR, TLSv1_2_MINOR, 0, WC_NO_ERR_TRACE(MEMORY_E) },
+        { 1, 0,          TLSv1_2_MINOR, 0, WC_NO_ERR_TRACE(MEMORY_E) },
+        { 1, SSLv3_MAJOR, TLSv1_3_MINOR, 0, WC_NO_ERR_TRACE(MEMORY_E) },
+        { 1, DTLS_MAJOR,  TLSv1_3_MINOR, 0, WC_NO_ERR_TRACE(VERSION_ERROR) },
+        { 1, DTLS_MAJOR,  TLSv1_2_MINOR, 0, WC_NO_ERR_TRACE(VERSION_ERROR) },
+        { 1, SSLv3_MAJOR, TLSv1_3_MINOR + 1, 0, WC_NO_ERR_TRACE(VERSION_ERROR) }
     };
     size_t i;
 
@@ -4140,15 +4169,23 @@ static void wb_client_hello_legacy_versions(void)
         int hashCall;
         int expected;
     } cases[] = {
-        { 0, SSLv3_MAJOR, TLSv1_1_MINOR, TLSv1_MINOR,   1, MEMORY_E },
-        { 0, SSLv3_MAJOR, TLSv1_1_MINOR, TLSv1_2_MINOR, 0, VERSION_ERROR },
-        { 0, SSLv3_MAJOR, TLSv1_3_MINOR, TLSv1_2_MINOR, 0, VERSION_ERROR },
-        { 0, SSLv3_MAJOR, TLSv1_2_MINOR, TLSv1_2_MINOR, 0, BUFFER_ERROR },
+        { 0, SSLv3_MAJOR, TLSv1_1_MINOR, TLSv1_MINOR,   1,
+          WC_NO_ERR_TRACE(MEMORY_E) },
+        { 0, SSLv3_MAJOR, TLSv1_1_MINOR, TLSv1_2_MINOR, 0,
+          WC_NO_ERR_TRACE(VERSION_ERROR) },
+        { 0, SSLv3_MAJOR, TLSv1_3_MINOR, TLSv1_2_MINOR, 0,
+          WC_NO_ERR_TRACE(VERSION_ERROR) },
+        { 0, SSLv3_MAJOR, TLSv1_2_MINOR, TLSv1_2_MINOR, 0,
+          WC_NO_ERR_TRACE(BUFFER_ERROR) },
 #ifdef WOLFSSL_DTLS13
-        { 1, DTLS_MAJOR, DTLS_MINOR, DTLSv1_2_MINOR, 0, VERSION_ERROR },
-        { 1, DTLS_MAJOR, DTLS_MINOR, DTLS_MINOR,     1, MEMORY_E },
-        { 1, DTLS_MAJOR, DTLSv1_2_MINOR, DTLS_MINOR, 0, BUFFER_ERROR },
-        { 1, SSLv3_MAJOR, DTLS_MINOR, DTLS_MINOR,    0, VERSION_ERROR },
+        { 1, DTLS_MAJOR, DTLS_MINOR, DTLSv1_2_MINOR, 0,
+          WC_NO_ERR_TRACE(VERSION_ERROR) },
+        { 1, DTLS_MAJOR, DTLS_MINOR, DTLS_MINOR,     1,
+          WC_NO_ERR_TRACE(MEMORY_E) },
+        { 1, DTLS_MAJOR, DTLSv1_2_MINOR, DTLS_MINOR, 0,
+          WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { 1, SSLv3_MAJOR, DTLS_MINOR, DTLS_MINOR,    0,
+          WC_NO_ERR_TRACE(VERSION_ERROR) },
 #endif
     };
     size_t i;
@@ -4222,12 +4259,12 @@ static void wb_hrr_cookie_hmac_errors(void)
         int expected;
     } cases[] = {
         { 0, 0, 0, WB_HRR_COOKIE_DATA_SZ },
-        { 0, 0, 1, HRR_COOKIE_ERROR },
-        { 0, 1, 0, MEMORY_E },
+        { 0, 0, 1, WC_NO_ERR_TRACE(HRR_COOKIE_ERROR) },
+        { 0, 1, 0, WC_NO_ERR_TRACE(MEMORY_E) },
 #ifdef WOLFSSL_DTLS13
         { 1, 0, 0, WB_HRR_COOKIE_DATA_SZ },
-        { 1, 0, 1, HRR_COOKIE_ERROR },
-        { 1, 2, 0, MEMORY_E }
+        { 1, 0, 1, WC_NO_ERR_TRACE(HRR_COOKIE_ERROR) },
+        { 1, 2, 0, WC_NO_ERR_TRACE(MEMORY_E) }
 #endif
     };
     byte primary[32] = { 0x11 };
@@ -4333,8 +4370,9 @@ static void wb_server_psk_extension(void)
         { NULL, 32, WOLFSSL_DEF_PSK_CIPHER, 1, 1, 0 },
         { "not-a-cipher", 32, TLS_AES_128_GCM_SHA256, 1, 0, 0 },
         { cipher, MAX_PSK_KEY_LEN + 1U, TLS_AES_128_GCM_SHA256,
-          1, 0, PSK_KEY_ERROR },
-        { cipher, (unsigned int)USE_HW_PSK, TLS_AES_128_GCM_SHA256, 1, 1, 0 }
+          1, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
+        { cipher, (unsigned int)WC_NO_ERR_TRACE(USE_HW_PSK),
+          TLS_AES_128_GCM_SHA256, 1, 1, 0 }
     };
     WOLFSSL* ssl;
     PreSharedKey psk;
@@ -4451,9 +4489,9 @@ static void wb_external_psk_modes(void)
     } cases[] = {
         { 0, PSK_DHE_KE, 1, 2, 1, 0 },
         { 1, PSK_DHE_KE, 1, 2, 1, 0 },
-        { 0, PSK_KE,     1, 2, 0, PSK_KEY_ERROR },
-        { 0, PSK_DHE_KE, 0, 2, 1, EXT_MISSING },
-        { 0, PSK_DHE_KE, 1, 0, 0, MISSING_HANDSHAKE_DATA }
+        { 0, PSK_KE,     1, 2, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
+        { 0, PSK_DHE_KE, 0, 2, 1, WC_NO_ERR_TRACE(EXT_MISSING) },
+        { 0, PSK_DHE_KE, 1, 0, 0, WC_NO_ERR_TRACE(MISSING_HANDSHAKE_DATA) }
     };
     size_t i;
 
@@ -4687,14 +4725,15 @@ static void wb_ticket_bindings(void)
         int cacheRef;
         int expected;
     } cases[] = {
-        { SHORT_BINDER, 0, BAD_BINDER }, { WRONG_BINDER, 0, BAD_BINDER },
+        { SHORT_BINDER, 0, WC_NO_ERR_TRACE(BAD_BINDER) },
+        { WRONG_BINDER, 0, WC_NO_ERR_TRACE(BAD_BINDER) },
         { VALID_BINDER, 0, 0 },
         { SNI_MISMATCH, 1, 0 },          { ALPN_MISMATCH, 1, 0 },
         { SNI_HASH_ERROR, 1, 0 },        { ALPN_HASH_ERROR, 1, 0 },
         { DECRYPT_FAILED, 1, 0 },        { DECRYPT_FAILED, 0, 0 },
     #if defined(WOLFSSL_CERT_WITH_EXTERN_PSK) && !defined(NO_PSK)
-        { CERT_WITH_TICKET, 0, PSK_KEY_ERROR },
-        { CERT_WITH_TICKET, 1, PSK_KEY_ERROR },
+        { CERT_WITH_TICKET, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
+        { CERT_WITH_TICKET, 1, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
     #endif
     };
     byte binder[WC_SHA256_DIGEST_SIZE] = { 0 };
@@ -4957,9 +4996,11 @@ static void wb_client_hello_extensions(void)
         int expectedCalls;
         int expected;
     } cases[] = {
-        { no_early_data, 0, 0, BUFFER_ERROR },
-        { expecting_early_data, 0, 1, BUFFER_ERROR },
-        { expecting_early_data, MEMORY_E, 1, MEMORY_E }
+        { no_early_data, 0, 0, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { expecting_early_data, 0, 1, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { expecting_early_data,
+          WC_NO_ERR_TRACE(MEMORY_E), 1,
+          WC_NO_ERR_TRACE(MEMORY_E) }
     };
     size_t i;
     int dtls;
@@ -5090,23 +5131,23 @@ static void wb_server_hello_session_echo(void)
         byte echo;
         int expected;
     } cases[] = {
-        { STREAM, 0, 0, 0, EXT_MISSING },
-        { STREAM, 1, 0, 0, INVALID_PARAMETER },
-        { STREAM, 1, 1, 1, EXT_MISSING },
-        { STREAM, 1, 1, 2, INVALID_PARAMETER },
+        { STREAM, 0, 0, 0, WC_NO_ERR_TRACE(EXT_MISSING) },
+        { STREAM, 1, 0, 0, WC_NO_ERR_TRACE(INVALID_PARAMETER) },
+        { STREAM, 1, 1, 1, WC_NO_ERR_TRACE(EXT_MISSING) },
+        { STREAM, 1, 1, 2, WC_NO_ERR_TRACE(INVALID_PARAMETER) },
 #ifdef WOLFSSL_DTLS13
-        { DATAGRAM, 0, 0, 0, EXT_MISSING },
-        { DATAGRAM, 1, 0, 0, EXT_MISSING },
+        { DATAGRAM, 0, 0, 0, WC_NO_ERR_TRACE(EXT_MISSING) },
+        { DATAGRAM, 1, 0, 0, WC_NO_ERR_TRACE(EXT_MISSING) },
     #ifdef WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID
-        { DATAGRAM, 1, 1, 1, EXT_MISSING },
+        { DATAGRAM, 1, 1, 1, WC_NO_ERR_TRACE(EXT_MISSING) },
     #else
-        { DATAGRAM, 1, 1, 1, INVALID_PARAMETER },
+        { DATAGRAM, 1, 1, 1, WC_NO_ERR_TRACE(INVALID_PARAMETER) },
     #endif
 #endif
 #ifdef WOLFSSL_QUIC
-        { QUIC, 0, 0, 0, EXT_MISSING },
-        { QUIC, 1, 0, 0, EXT_MISSING },
-        { QUIC, 1, 1, 1, INVALID_PARAMETER },
+        { QUIC, 0, 0, 0, WC_NO_ERR_TRACE(EXT_MISSING) },
+        { QUIC, 1, 0, 0, WC_NO_ERR_TRACE(EXT_MISSING) },
+        { QUIC, 1, 1, 1, WC_NO_ERR_TRACE(INVALID_PARAMETER) },
 #endif
     };
     WOLFSSL_CTX* dtlsCtx = NULL;
@@ -5172,15 +5213,15 @@ static void wb_server_hello_without_supported_versions(void)
         byte minimum;
         int expected;
     } cases[] = {
-        { 0, TLSv1_MINOR,   WANT_READ },
-        { 0, TLSv1_2_MINOR, WANT_READ },
-        { 0, TLSv1_3_MINOR, VERSION_ERROR },
+        { 0, TLSv1_MINOR,   WC_NO_ERR_TRACE(WANT_READ) },
+        { 0, TLSv1_2_MINOR, WC_NO_ERR_TRACE(WANT_READ) },
+        { 0, TLSv1_3_MINOR, WC_NO_ERR_TRACE(VERSION_ERROR) },
     #ifdef WOLFSSL_DTLS13
         /* A permitted downgrade requires the DTLS client to have retained
          * CH1 for the DTLS 1.2 transcript. */
-        { 1, DTLS_MINOR,     BAD_STATE_E },
-        { 1, DTLSv1_2_MINOR, BAD_STATE_E },
-        { 1, DTLSv1_3_MINOR, VERSION_ERROR },
+        { 1, DTLS_MINOR,     WC_NO_ERR_TRACE(BAD_STATE_E) },
+        { 1, DTLSv1_2_MINOR, WC_NO_ERR_TRACE(BAD_STATE_E) },
+        { 1, DTLSv1_3_MINOR, WC_NO_ERR_TRACE(VERSION_ERROR) },
     #endif
     };
     WOLFSSL_CTX* dtlsCtx = NULL;
@@ -5240,7 +5281,10 @@ static void wb_ech_hrr_extension_state(void)
 {
     enum { ROWS = 4 };
     static const int expected[ROWS] = {
-        EXT_MISSING, WOLFSSL_FATAL_ERROR, WOLFSSL_FATAL_ERROR, MEMORY_E
+        WC_NO_ERR_TRACE(EXT_MISSING),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(MEMORY_E)
     };
     int row;
 
@@ -5332,21 +5376,21 @@ static void wb_server_hello_psk_selection(void)
         int expected;
         int keptId;
     } cases[] = {
-        { UNSELECTED, 0, 0, 0, EXT_MISSING, 0 },
-        { UNSELECTED, 0, 0, GROUP, EXT_MISSING, 0 },
-        { UNSELECTED, 0, 0, KEY_SHARE, EXT_MISSING, 0 },
+        { UNSELECTED, 0, 0, 0, WC_NO_ERR_TRACE(EXT_MISSING), 0 },
+        { UNSELECTED, 0, 0, GROUP, WC_NO_ERR_TRACE(EXT_MISSING), 0 },
+        { UNSELECTED, 0, 0, KEY_SHARE, WC_NO_ERR_TRACE(EXT_MISSING), 0 },
         { UNSELECTED, 0, 0, GROUP | KEY_SHARE, 0, 0 },
         { EXTERNAL, 0, 0, 0, 0, 0 },
-        { EXTERNAL, 1, 0, 0, MEMORY_ERROR, 1 },
+        { EXTERNAL, 1, 0, 0, WC_NO_ERR_TRACE(MEMORY_ERROR), 1 },
     #ifdef HAVE_SESSION_TICKET
         { TICKET, 0, 0, 0, 0, 1 },
         { TICKET, 1, 0, 0, 0, 1 },
     #endif
     #ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
-        { EXTERNAL, 0, 1, 0, EXT_MISSING, 1 },
+        { EXTERNAL, 0, 1, 0, WC_NO_ERR_TRACE(EXT_MISSING), 1 },
         { EXTERNAL, 0, 1, GROUP | KEY_SHARE, 0, 0 },
     #ifdef HAVE_SESSION_TICKET
-        { TICKET, 0, 1, 0, PSK_KEY_ERROR, 1 },
+        { TICKET, 0, 1, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR), 1 },
     #endif
     #endif
     };
@@ -5423,7 +5467,7 @@ static void wb_client_early_data_size(void)
     } cases[] = {
         { 0, 4, 1, 1 },
         { 5, 4, 1, 1 },
-        { 4, 4, WOLFSSL_FATAL_ERROR, 0 }
+        { 4, 4, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR), 0 }
     };
     size_t i;
     const byte data = 1;
@@ -5480,7 +5524,9 @@ static void wb_early_data_dtls_pending_output(void)
         { 1, 1, 0, 0, 0, 0 },
         { 0, 1, 1, 0, 0, 0 },
         { 1, 0, 1, 0, 0, 0 },
-        { 1, 1, 1, WOLFSSL_CBIO_ERR_WANT_WRITE, WOLFSSL_FATAL_ERROR, 0 }
+        { 1, 1, 1,
+          WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE),
+          WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR), 0 }
     };
     WOLFSSL_CTX* dtlsCtx;
     size_t i;
