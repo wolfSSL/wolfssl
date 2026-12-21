@@ -476,7 +476,60 @@ L_ualn_ld12_b:
 	or	t0, t0, t3
 L_ualn_ld12_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	ld	t1, 0(a0)
+#else
+	andi	t3, a0, 7
+	bnez	t3, L_ualn_ld_over8_w
+	ld	t1, 0(a0)
+	j	L_ualn_ld_over8_e
+L_ualn_ld_over8_w:
+	andi	t3, t3, 3
+	bnez	t3, L_ualn_ld_over8_h
+	lwu	t1, 0(a0)
+	lwu	t3, 4(a0)
+	slli	t3, t3, 32
+	or	t1, t1, t3
+	j	L_ualn_ld_over8_e
+L_ualn_ld_over8_h:
+	andi	t3, t3, 1
+	bnez	t3, L_ualn_ld_over8_b
+	lhu	t1, 0(a0)
+	lhu	t3, 2(a0)
+	slli	t3, t3, 16
+	or	t1, t1, t3
+	lhu	t3, 4(a0)
+	slli	t3, t3, 32
+	or	t1, t1, t3
+	lhu	t3, 6(a0)
+	slli	t3, t3, 48
+	or	t1, t1, t3
+	j	L_ualn_ld_over8_e
+L_ualn_ld_over8_b:
+	lbu	t1, 0(a0)
+	lbu	t3, 1(a0)
+	slli	t3, t3, 8
+	or	t1, t1, t3
+	lbu	t3, 2(a0)
+	slli	t3, t3, 16
+	or	t1, t1, t3
+	lbu	t3, 3(a0)
+	slli	t3, t3, 24
+	or	t1, t1, t3
+	lbu	t3, 4(a0)
+	slli	t3, t3, 32
+	or	t1, t1, t3
+	lbu	t3, 5(a0)
+	slli	t3, t3, 40
+	or	t1, t1, t3
+	lbu	t3, 6(a0)
+	slli	t3, t3, 48
+	or	t1, t1, t3
+	lbu	t3, 7(a0)
+	slli	t3, t3, 56
+	or	t1, t1, t3
+L_ualn_ld_over8_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t0, t0, t1
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t0, 0(a1)
@@ -559,7 +612,36 @@ L_ualn_lw14_b:
 	addiw	t0, t0, 0
 L_ualn_lw14_e:
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lw	t1, 0(a0)
+#else
+	andi	t3, a0, 3
+	bnez	t3, L_ualn_lw_over4_h
+	lw	t1, 0(a0)
+	j	L_ualn_lw_over4_e
+L_ualn_lw_over4_h:
+	andi	t3, t3, 1
+	bnez	t3, L_ualn_lw_over4_b
+	lhu	t1, 0(a0)
+	lhu	t3, 2(a0)
+	slli	t3, t3, 16
+	or	t1, t1, t3
+	addiw	t1, t1, 0
+	j	L_ualn_lw_over4_e
+L_ualn_lw_over4_b:
+	lbu	t1, 0(a0)
+	lbu	t3, 1(a0)
+	slli	t3, t3, 8
+	or	t1, t1, t3
+	lbu	t3, 2(a0)
+	slli	t3, t3, 16
+	or	t1, t1, t3
+	lbu	t3, 3(a0)
+	slli	t3, t3, 24
+	or	t1, t1, t3
+	addiw	t1, t1, 0
+L_ualn_lw_over4_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t0, t0, t1
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sw	t0, 0(a1)
@@ -600,7 +682,14 @@ L_chacha20_riscv64_use_over_lt_2:
 	slli	t3, t3, 8
 	or	t0, t0, t3
 #endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	lh	t1, 0(a0)
+#else
+	lbu	t1, 0(a0)
+	lb	t3, 1(a0)
+	slli	t3, t3, 8
+	or	t1, t1, t3
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	xor	t0, t0, t1
 #if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sh	t0, 0(a1)
