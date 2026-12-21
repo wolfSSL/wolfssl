@@ -242,6 +242,11 @@ ifeq "$(ENABLED_LINUXKM_PIE)" "yes"
         $(obj)/wolfcrypt/src/fips.o: ccflags-y += -include $(src)/linuxkm/compat/fips_7v0_kernel_shim.h
         $(obj)/wolfcrypt/src/fips_test.o: ccflags-y += -include $(src)/linuxkm/compat/fips_test_7v0_kernel_shim.h
     endif
+
+    # FRAME_POINTER kernels pass -fno-optimize-sibling-calls in KBUILD_CFLAGS;
+    # fips.c hot-path wrappers want sibling calls, and per-object ccflags land
+    # after KBUILD_CFLAGS, so the re-enable wins (last flag wins).
+    $(obj)/wolfcrypt/src/fips.o: ccflags-y += -foptimize-sibling-calls
 endif
 
 # An explicit FORCE_GLOBAL_OBJTOOL_OFF is refused outright with clang -- the
