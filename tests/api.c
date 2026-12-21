@@ -15988,7 +15988,18 @@ static int test_wolfSSL_certs(void)
 #else
     ExpectNotNull(ctx = SSL_CTX_new(SSLv23_client_method()));
 #endif
+#if !defined(NO_CHECK_PRIVATE_KEY) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    ExpectIntEQ(wolfSSL_CTX_check_private_key(ctx),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
     ExpectTrue(SSL_CTX_use_certificate_file(ctx, svrCertFile, SSL_FILETYPE_PEM));
+#if !defined(NO_CHECK_PRIVATE_KEY) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* A certificate alone cannot satisfy the key consistency check. */
+    ExpectIntEQ(wolfSSL_CTX_check_private_key(ctx),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
     ExpectTrue(SSL_CTX_use_PrivateKey_file(ctx, svrKeyFile, SSL_FILETYPE_PEM));
     ExpectTrue(SSL_CTX_use_PrivateKey_file(ctx, cliKeyFile, SSL_FILETYPE_PEM));
     #if !defined(NO_CHECK_PRIVATE_KEY)
@@ -49942,7 +49953,7 @@ TEST_CASE testCases[] = {
 
     TEST_DECL(test_wolfSSL_lhash),
 
-    TEST_DECL(test_wolfSSL_certs),
+    TEST_DECL_GROUP("ssl_cert", test_wolfSSL_certs),
     TEST_DECL(test_wolfSSL_X509_ext_d2i),
 
     TEST_DECL(test_wolfSSL_private_keys),

@@ -36,7 +36,7 @@ static int wb_fail_write;
 static int wb_write_number(mp_int* n, byte* out)
 {
     if (wb_fail_write > 0 && --wb_fail_write == 0)
-        return MP_VAL;
+        return WC_NO_ERR_TRACE(MP_VAL);
     return mp_to_unsigned_bin(n, out);
 }
 #undef mp_to_unsigned_bin

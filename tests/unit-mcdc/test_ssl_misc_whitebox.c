@@ -50,6 +50,38 @@ static size_t test_fread(void* buf, size_t size, size_t count, FILE* file)
 #define XFREAD test_fread
 #include <src/ssl.c>
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+static int wb_chunk_read(const char* path, long size)
+{
+    WOLFSSL_BIO* bio = wolfSSL_BIO_new_file(path, "rb");
+    char* data = NULL;
+    int failed = 0;
+    const int readError = -2;
+
+    if (bio == NULL)
+        return 1;
+    if (wolfssl_read_bio_file(bio, &data) != size || data == NULL)
+        failed = 1;
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    data = NULL;
+    if (wolfssl_read_bio_file(bio, &data) != 0 || data != NULL)
+        failed = 1;
+    wolfSSL_BIO_free(bio);
+
+    /* Unlike file EOF, memory BIO exhaustion can report an error.
+     * A failing read after a partial chunk must discard the prefix. */
+    bio = wolfSSL_BIO_new_mem_buf("data", 4);
+    if (bio == NULL)
+        return 1;
+    wolfSSL_BIO_set_mem_eof_return(bio, readError);
+    if (wolfssl_read_bio_file(bio, &data) != readError || data != NULL)
+        failed = 1;
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_BIO_free(bio);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     static const char path[] = "./certs/ca-cert.der";
@@ -67,6 +99,31 @@ int main(void)
         failed = 1;
     if (wolfssl_file_len(file, &size) != 0 || size <= 0 || ftell(file) != 0)
         failed = 1;
+
+#if defined(OPENSSL_EXTRA) || defined(PERSIST_CERT_CACHE)
+    {
+        char* data = NULL;
+        int len = 0;
+
+        if (wolfssl_read_file(NULL, &data, &len) !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
+            failed = 1;
+        shortRead = 1;
+        if (wolfssl_read_file(file, &data, &len) !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE) || data != NULL || len != 0)
+            failed = 1;
+        shortRead = 0;
+        rewind(file);
+        if (wolfssl_read_file(file, &data, &len) != 0 || data == NULL ||
+                len != size)
+            failed = 1;
+        XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        rewind(file);
+    }
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+    failed |= wb_chunk_read(path, size);
+#endif
 
     failSeek = SEEK_END;
     if (wolfssl_file_len(file, &size) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))

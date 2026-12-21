@@ -532,6 +532,10 @@ int test_wolfSSL_OCSP_parse_url_api(void)
         "example.com", "00080", "/p", 0), TEST_SUCCESS);
     ExpectIntEQ(test_ssl_crl_ocsp_url_ok("http://example.com:0/p",
         "example.com", "80", "/p", 0), TEST_SUCCESS);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(test_ssl_crl_ocsp_url_ok("http://example.com:7/p",
+        "example.com", "7", "/p", 0), TEST_SUCCESS);
+#endif
     ExpectIntEQ(test_ssl_crl_ocsp_url_ok("https://example.com:0/p",
         "example.com", "443", "/p", 1), TEST_SUCCESS);
     /* Only an exact ":0" is the default; "000" is a port in its own right. */

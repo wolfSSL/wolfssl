@@ -54,8 +54,55 @@
  */
 
 #include <wolfssl/options.h>
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 
 #include <wolfssl/wolfcrypt/wc_port.h>
+
+#if !defined(WOLFCRYPT_ONLY) && !defined(NO_CERTS) && !defined(NO_SKID) && \
+    !defined(NO_TLS) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#include <wolfssl/wolfcrypt/asn.h>
+#if defined(__linux__) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_STDIO_FILESYSTEM) && (!defined(NO_WOLFSSL_CLIENT) || \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) || defined(OPENSSL_EXTRA))
+    #define WB_CA_FILE
+    static int wb_short_read;
+    static size_t wb_read(void* buf, size_t size, size_t count, XFILE file)
+    {
+        if (wb_short_read && count > 0)
+            count--;
+        return XFREAD(buf, size, count, file);
+    }
+    #undef XFREAD
+    #define XFREAD wb_read
+#endif
+
+#ifdef WOLFSSL_AKID_NAME
+static int wb_hash_failure;
+static int wb_hash_id(const byte* data, word32 len, byte* hash)
+{
+    if (wb_hash_failure > 0 && --wb_hash_failure == 0)
+        return WC_NO_ERR_TRACE(WC_HW_E);
+    return CalcHashId(data, len, hash);
+}
+#define CalcHashId wb_hash_id
+#define WB_CA_HASH
+#endif
+
+#if defined(HAVE_CRL) && !defined(NO_RSA) && !defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+#include <wolfssl/crl.h>
+static int wb_crl_error;
+static int wb_check_crl(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_CRL* crl,
+    DecodedCert* cert, Signer* extraCa)
+{
+    if (wb_crl_error)
+        return WC_NO_ERR_TRACE(BAD_MUTEX_E);
+    return CheckCertCRLFromCm(cm, crl, cert, extraCa);
+}
+#define CheckCertCRLFromCm wb_check_crl
+#define WB_CRL_ERRORS
+#endif
+#endif
 
 #if defined(WOLFSSL_PTHREADS) && !defined(SINGLE_THREADED) && \
     !defined(NO_CERTS) && !defined(NO_SKID) && !defined(NO_TLS) && \
@@ -68,6 +115,12 @@
     #define wc_LockMutex(mutex) wb_lock_mutex(mutex)
 #endif
 #include <src/ssl.c>
+#ifdef WB_CA_HASH
+    #undef CalcHashId
+#endif
+#ifdef WB_CRL_ERRORS
+    #undef CheckCertCRLFromCm
+#endif
 #ifdef WB_CERTMAN_MUTEX_ERRORS
     #undef wc_InitMutex
     #undef wc_LockMutex
@@ -84,6 +137,7 @@ static int g_checks;
 #ifdef WB_CERTMAN_MUTEX_ERRORS
 static int wb_fail_next_init;
 static wolfSSL_Mutex* wb_failed_lock;
+static int wb_locks_before_failure;
 
 static int wb_init_mutex(wolfSSL_Mutex* mutex)
 {
@@ -96,8 +150,11 @@ static int wb_init_mutex(wolfSSL_Mutex* mutex)
 
 static int wb_lock_mutex(wolfSSL_Mutex* mutex)
 {
-    if (mutex == wb_failed_lock)
-        return BAD_MUTEX_E;
+    if (mutex == wb_failed_lock) {
+        if (wb_locks_before_failure == 0)
+            return WC_NO_ERR_TRACE(BAD_MUTEX_E);
+        wb_locks_before_failure--;
+    }
     return wc_LockMutex(mutex);
 }
 
@@ -138,6 +195,56 @@ static int wb_certman_mutex_errors(WOLFSSL_CERT_MANAGER* cm)
     #define USE_CERT_BUFFERS_2048
 #endif
 #include <wolfssl/certs_test.h>
+
+#ifdef WB_CRL_ERRORS
+/* The public verification wrapper merges the two results. Check the
+ * separate outputs used by the internal caller for a prior CRL verdict,
+ * a missing list, and a failure inside CRL processing. */
+static int wb_crl_results(WOLFSSL_CERT_MANAGER* cm)
+{
+    const int format = WOLFSSL_FILETYPE_ASN1;
+    const int verdict[] = { 0, WC_NO_ERR_TRACE(CRL_MISSING),
+        WC_NO_ERR_TRACE(CRL_CERT_REVOKED), WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR) };
+    const byte* cert = server_cert_der_2048;
+    long len = sizeof_server_cert_der_2048;
+    int crlErr;
+    int ret;
+    int failed = 0;
+    size_t i;
+
+    if (wolfSSL_CertManagerDisableCRL(cm) != WOLFSSL_SUCCESS ||
+            wolfSSL_CertManagerLoadCABuffer(cm, ca_cert_der_2048,
+                sizeof_ca_cert_der_2048, format) != WOLFSSL_SUCCESS)
+        return 1;
+    for (i = 0; i < XELEM_CNT(verdict); i++) {
+        ret = CM_VerifyBuffer_ex(cm, cert, NULL, len, format, verdict[i],
+            &crlErr);
+        if (ret != WOLFSSL_SUCCESS || crlErr != verdict[i]) {
+            printf("prior CRL result %d produced %d, %d\n", verdict[i],
+                ret, crlErr);
+            failed = 1;
+        }
+    }
+    if (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) != WOLFSSL_SUCCESS)
+        return 1;
+    ret = CM_VerifyBuffer_ex(cm, cert, NULL, len, format, 0, &crlErr);
+    if (ret != WOLFSSL_SUCCESS || crlErr != WC_NO_ERR_TRACE(CRL_MISSING)) {
+        printf("missing CRL produced %d, %d\n", ret, crlErr);
+        failed = 1;
+    }
+    wb_crl_error = 1;
+    ret = CM_VerifyBuffer_ex(cm, cert, NULL, len, format, 0, &crlErr);
+    if (ret != WC_NO_ERR_TRACE(BAD_MUTEX_E) || crlErr != 0) {
+        printf("CRL lock error produced %d, %d\n", ret, crlErr);
+        failed = 1;
+    }
+    wb_crl_error = 0;
+    if (wolfSSL_CertManagerDisableCRL(cm) != WOLFSSL_SUCCESS ||
+            wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS)
+        failed = 1;
+    return failed;
+}
+#endif
 
 static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
 {
@@ -273,6 +380,18 @@ static int wb_ca_by_key_hash(WOLFSSL_CERT_MANAGER* cm)
     if (GetCAByKeyHash(cm, hash) != &direct)
         failed = 1;
 
+#ifdef WB_CERTMAN_MUTEX_ERRORS
+    /* A matching subject key ID with a different public-key hash requires
+     * a second lookup. A lock failure on that lookup must return NULL. */
+    direct.subjectKeyHash[0] = 1;
+    wb_locks_before_failure = 1;
+    wb_failed_lock = &cm->caLock;
+    if (GetCAByKeyHash(cm, hash) != NULL || wb_locks_before_failure != 0)
+        failed = 1;
+    wb_failed_lock = NULL;
+    wb_locks_before_failure = 0;
+#endif
+
     /* A signer can be found through its public-key hash when its subject
      * key identifier differs. */
     direct.subjectKeyIdHash[0] = 1;
@@ -283,6 +402,130 @@ static int wb_ca_by_key_hash(WOLFSSL_CERT_MANAGER* cm)
         failed = 1;
 
     cm->caTable[HashSigner(hash)] = NULL;
+    return failed;
+}
+#endif
+
+#if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_CA_IMPORT
+static int wb_import(WOLFSSL_CERT_MANAGER* cm, const char* file, int type)
+{
+    DerBuffer* der = NULL;
+    int ret = wc_PemCertToDer_ex(file, &der);
+
+    if (ret == 0)
+        ret = AddCA(cm, &der, type, VERIFY_SKIP_DATE);
+    FreeDer(&der);
+    return ret;
+}
+
+/* A negative minimum disables this key type. The public minimum setters
+ * validate the size before it reaches the certificate manager. */
+static int wb_ca_minimum(WOLFSSL_CERT_MANAGER* cm, const char* file,
+    short* minimum, int error)
+{
+    short saved = *minimum;
+    int failed = 0;
+
+    *minimum = -1;
+    if (wb_import(cm, file, WOLFSSL_USER_CA) != error)
+        failed = 1;
+    *minimum = saved;
+    if (wb_import(cm, file, WOLFSSL_USER_CA) != WOLFSSL_SUCCESS)
+        failed = 1;
+    if (wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS)
+        failed = 1;
+    if (failed)
+        printf("unexpected CA minimum result for %s\n", file);
+    return failed;
+}
+
+static int wb_ca_import(WOLFSSL_CERT_MANAGER* cm)
+{
+    const char* ca = "./certs/ca-cert.pem";
+    const char* leaf = "./certs/intermediate/untrusted_anchor/leaf-cert.pem";
+    int failed = 0;
+    word32 row;
+
+    failed |= wb_ca_minimum(cm, ca, &cm->minRsaKeySz,
+        WC_NO_ERR_TRACE(RSA_KEY_SIZE_E));
+#ifdef HAVE_ECC
+    failed |= wb_ca_minimum(cm, "./certs/ca-ecc-cert.pem", &cm->minEccKeySz,
+        WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
+#endif
+#ifdef HAVE_ED25519
+    failed |= wb_ca_minimum(cm, "./certs/ed25519/ca-ed25519.pem",
+        &cm->minEccKeySz, WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
+#endif
+#ifdef HAVE_ED448
+    failed |= wb_ca_minimum(cm, "./certs/ed448/ca-ed448.pem",
+        &cm->minEccKeySz, WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
+#endif
+#ifdef WB_CERTMAN_MUTEX_ERRORS
+    wb_failed_lock = &cm->caLock;
+    if (wb_import(cm, ca, WOLFSSL_USER_CA) != WC_NO_ERR_TRACE(BAD_MUTEX_E))
+        failed = 1;
+    wb_failed_lock = NULL;
+#endif
+
+    /* Only the chain cache requires a certificate with the CA bit set. */
+    if (wb_import(cm, leaf, WOLFSSL_CHAIN_CA) != WC_NO_ERR_TRACE(NOT_CA_ERROR) ||
+            wb_import(cm, leaf, WOLFSSL_USER_CA) != WOLFSSL_SUCCESS ||
+            wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS ||
+            wb_import(cm, leaf, WOLFSSL_TEMP_CA) != WOLFSSL_SUCCESS ||
+            wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS ||
+            wb_import(cm, ca, WOLFSSL_CHAIN_CA) != WOLFSSL_SUCCESS)
+        return 1;
+
+    for (row = 0; row < CA_TABLE_SIZE; row++) {
+        byte hash[SIGNER_DIGEST_SIZE];
+        Signer* signer = cm->caTable[row];
+
+        if (signer == NULL)
+            continue;
+        XMEMCPY(hash, signer->subjectKeyIdHash, sizeof(hash));
+        if (RemoveCA(cm, hash, WOLFSSL_USER_CA) !=
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+            return 1;
+        /* HashSigner uses only the first word to select the row. */
+        hash[sizeof(hash) - 1] ^= 1;
+        if (RemoveCA(cm, hash, WOLFSSL_CHAIN_CA) !=
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+            return 1;
+        hash[sizeof(hash) - 1] ^= 1;
+        if (RemoveCA(cm, hash, WOLFSSL_CHAIN_CA) != WOLFSSL_SUCCESS ||
+                cm->caTable[row] != NULL)
+            return 1;
+        return failed;
+    }
+    return 1;
+}
+#endif
+
+#ifdef WB_CA_HASH
+static int wb_issuer_serial(WOLFSSL_CERT_MANAGER* cm)
+{
+    const byte issuer[] = "issuer";
+    const byte serial[] = { 1 };
+    Signer signer;
+    int failed = 0;
+    int i;
+
+    XMEMSET(&signer, 0, sizeof(signer));
+    if (CalcHashId(issuer, sizeof(issuer), signer.issuerNameHash) != 0 ||
+            CalcHashId(serial, sizeof(serial), signer.serialHash) != 0)
+        return 1;
+    cm->caTable[0] = &signer;
+    for (i = 0; i <= 2; i++) {
+        wb_hash_failure = i;
+        if (GetCAByAKID(cm, issuer, sizeof(issuer), serial, sizeof(serial)) !=
+                (i == 0 ? &signer : NULL) || wb_hash_failure != 0)
+            failed = 1;
+    }
+    wb_hash_failure = 0;
+    cm->caTable[0] = NULL;
     return failed;
 }
 #endif
@@ -357,6 +600,31 @@ int main(void)
     /* Detach before teardown: both Signers are on this stack frame. */
     cm->caTable[0] = NULL;
 
+#ifdef WB_CA_FILE
+    {
+        const char* path = "./certs/ca-cert.der";
+        int format = WOLFSSL_FILETYPE_ASN1;
+
+        if (wolfSSL_CertManagerVerify(cm, NULL, format) !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            failed = 1;
+        wb_short_read = 1;
+        if (wolfSSL_CertManagerVerify(cm, path, format) !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
+            failed = 1;
+        wb_short_read = 0;
+        /* A complete read reaches format validation. */
+        if (wolfSSL_CertManagerVerify(cm, path, -1) !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_FILETYPE))
+            failed = 1;
+    }
+#endif
+#ifdef WB_CA_HASH
+    if (wb_issuer_serial(cm)) {
+        puts("ssl_certman white-box: unexpected issuer or serial lookup");
+        failed = 1;
+    }
+#endif
 #if defined(HAVE_CRL) && !defined(MCDC_FA_UNAVAILABLE) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_crl_enable_failures(cm)) {
@@ -383,6 +651,19 @@ int main(void)
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_certman_alloc_errors(cm)) {
         puts("ssl_certman white-box: unexpected allocation result");
+        failed = 1;
+    }
+#ifdef WB_CRL_ERRORS
+    if (wb_crl_results(cm)) {
+        puts("ssl_certman white-box: unexpected CRL verification result");
+        failed = 1;
+    }
+#endif
+#endif
+
+#ifdef WB_CA_IMPORT
+    if (wb_ca_import(cm)) {
+        puts("ssl_certman white-box: unexpected CA import or removal result");
         failed = 1;
     }
 #endif
