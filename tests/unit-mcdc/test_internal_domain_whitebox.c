@@ -1,5 +1,5 @@
 /* test_internal_domain_whitebox.c -- MC/DC white-box driver for
- * wolfssl_local_MatchDomainName in src/internal.c
+ * certificate names and decoded certificate copies in src/internal.c
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -205,6 +205,154 @@ static int wb_alt_names(void)
     return 0;
 }
 
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_CERT_COPY
+
+/* The decoder normally supplies both the source and retained DER. Check
+ * each prerequisite for rebasing a URI, including the first invalid offset. */
+static int wb_cert_offsets(void)
+{
+    static DecodedCert cert;
+    byte src[] = "xhttp://ocsp";
+    byte copy[sizeof(src)];
+    DerBuffer der;
+    WOLFSSL_X509* x = wolfSSL_X509_new();
+    int failed = 0;
+    int i;
+    enum { VALID, NO_URI, NO_SOURCE, EMPTY, NO_DER, NO_BUFFER, AT_END };
+
+    if (x == NULL)
+        return 1;
+    XMEMSET(&cert, 0, sizeof(cert));
+    XMEMSET(&der, 0, sizeof(der));
+    XMEMCPY(copy, src, sizeof(src));
+    der.length = sizeof(copy);
+    cert.extAuthInfoListSz = 1;
+    cert.extAuthInfoList[0].method = AIA_OCSP_OID;
+    cert.extAuthInfoList[0].uriSz = sizeof(src) - 2;
+    for (i = VALID; i <= AT_END; i++) {
+        const byte* uri = i == AT_END ? src + sizeof(src) : src + 1;
+
+        cert.extAuthInfoList[0].uri = i == NO_URI ? NULL : uri;
+        cert.source = i == NO_SOURCE ? NULL : src;
+        cert.maxIdx = i == EMPTY ? 0 : sizeof(src);
+        x->derCert = i == NO_DER ? NULL : &der;
+        der.buffer = i == NO_BUFFER ? NULL : copy;
+        if (CopyDecodedAuthInfo(x, &cert) != 0 ||
+                x->authInfoListSz != 1 ||
+                x->authInfoList[0].method != AIA_OCSP_OID ||
+                x->authInfoList[0].uri != (i == VALID ? copy + 1 : NULL) ||
+                (i == AT_END && x->authInfoList[0].uriSz != 0))
+            failed = 1;
+    }
+    x->derCert = NULL; /* The fixture owns the DER. */
+#ifndef WOLFSSL_NO_CA_NAMES
+    {
+        const byte* names[] = { NULL, src, src + sizeof(src), src + 1 };
+        size_t n;
+
+        for (n = 0; n < XELEM_CNT(names); n++) {
+            x->subject.rawCertOff = 0;
+            SetX509NameCertOff(&x->subject, &cert, names[n]);
+            if (x->subject.rawCertOff != (names[n] == src + 1 ? 1U : 0U))
+                failed = 1;
+        }
+        cert.source = NULL;
+        x->subject.rawCertOff = 0;
+        SetX509NameCertOff(&x->subject, &cert, src + 1);
+        if (x->subject.rawCertOff != 0)
+            failed = 1;
+    }
+#endif
+    wolfSSL_X509_free(x);
+    return failed;
+}
+
+/* Parsed extensions with a non-NULL source but zero length must leave no
+ * owned allocation behind. A populated copy must outlive the source. */
+static int wb_cert_extensions(void)
+{
+    static DecodedCert cert;
+    byte src[] = { 0x30, 2, 0x80, 0, 0 };
+    int failed = 0;
+    int len;
+
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.source = src;
+    cert.maxIdx = sizeof(src);
+    cert.extAuthInfo = src;
+#ifdef WOLFSSL_ASN_CA_ISSUER
+    cert.extAuthInfoCaIssuer = src;
+#endif
+    cert.extCrlInfo = src;
+    cert.extCrlInfoRaw = src;
+    cert.extExtKeyUsageSrc = src;
+    cert.extAuthKeyIdSrc = src + 1;
+    cert.extSubjKeyIdSrc = src;
+#ifdef WOLFSSL_AKID_NAME
+    cert.extRawAuthKeyIdSrc = src;
+    cert.extRawAuthKeyIdSz = sizeof(src) - 1;
+#endif
+    for (len = 0; len <= 1; len++) {
+        WOLFSSL_X509* x = wolfSSL_X509_new();
+
+        if (x == NULL)
+            return 1;
+        cert.srcIdx = len ? sizeof(src) - 1 : 0;
+        cert.extAuthInfoSz = len;
+#ifdef WOLFSSL_ASN_CA_ISSUER
+        cert.extAuthInfoCaIssuerSz = len;
+#endif
+        cert.extCrlInfoSz = len;
+        cert.extCrlInfoRawSz = len;
+        cert.extExtKeyUsageSz = len;
+        cert.extAuthKeyIdSz = len;
+        cert.extSubjKeyIdSz = len;
+        if (CopyDecodedToX509(x, &cert) != 0 || x->derCert == NULL ||
+                x->derCert->buffer == src ||
+#ifdef WOLFSSL_ASN_TEMPLATE
+                x->derCert->length != (len ? sizeof(src) - 1 : sizeof(src)) ||
+#endif
+                (x->authInfo != NULL) != len ||
+#ifdef WOLFSSL_ASN_CA_ISSUER
+                (x->authInfoCaIssuer != NULL) != len ||
+#endif
+                (x->CRLInfo != NULL) != len || (x->rawCRLInfo != NULL) != len ||
+                (x->extKeyUsageSrc != NULL) != len ||
+                (x->authKeyId != NULL) != len || (x->subjKeyId != NULL) != len)
+            failed = 1;
+        if (!failed && len && (x->authKeyId == src + 1 ||
+                x->authKeyId[0] != src[1] || x->subjKeyId == src ||
+                x->subjKeyId[0] != src[0] || x->authInfo == src ||
+                x->authInfo[0] != src[0]))
+            failed = 1;
+        wolfSSL_X509_free(x);
+    }
+#ifdef WOLFSSL_AKID_NAME
+    {
+        const byte* ids[] = { src + 1, src, src + sizeof(src) - 1 };
+        size_t i;
+
+        /* Missing raw extension, identifier at start, or at end. */
+        for (i = 0; i < XELEM_CNT(ids); i++) {
+            WOLFSSL_X509* x = wolfSSL_X509_new();
+
+            if (x == NULL)
+                return 1;
+            cert.extRawAuthKeyIdSrc = i == 0 ? NULL : src;
+            cert.extAuthKeyIdSrc = ids[i];
+            if (CopyDecodedKeyIds(x, &cert) != WC_NO_ERR_TRACE(MEMORY_E) ||
+                    x->authKeyId != NULL || x->authKeyIdSrc != NULL ||
+                    x->subjKeyId == NULL)
+                failed = 1;
+            wolfSSL_X509_free(x);
+        }
+    }
+#endif
+    return failed;
+}
+#endif
+
 int main(void)
 {
     static const char kHost[]  = "www.example.com";
@@ -215,6 +363,7 @@ int main(void)
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal domain white-box: wolfSSL_Init failed\n");
+        failed = 1;
         goto done;
     }
 
@@ -287,6 +436,12 @@ int main(void)
     if (failed)
         puts("internal domain white-box: unexpected domain policy result");
 
+#ifdef WB_CERT_COPY
+    if (wb_cert_offsets() || wb_cert_extensions()) {
+        puts("internal domain white-box: decoded certificate copy failed");
+        failed = 1;
+    }
+#endif
     printf("internal domain white-box: %d vectors driven\n", g_checks);
 
 done:

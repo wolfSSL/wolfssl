@@ -3328,6 +3328,59 @@ int test_tls_fallback_scsv_no_downgrade_runtime_max(void)
     return EXPECT_RESULT();
 }
 
+int test_tls_ctx_version_mask(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_TLS) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    static const long disabled[] = {
+        WOLFSSL_OP_NO_TLSv1_3, WOLFSSL_OP_NO_TLSv1_2,
+        WOLFSSL_OP_NO_TLSv1_1, WOLFSSL_OP_NO_TLSv1, WOLFSSL_OP_NO_SSLv3
+    };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    size_t i;
+#ifdef WOLFSSL_TEST_STATIC_BUILD
+    WOLFSSL_CTX* original = NULL;
+
+    ExpectNotNull(original = wolfSSL_CTX_new(wolfTLS_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_SetMinVersion(original, WOLFSSL_TLSV1_2),
+        WOLFSSL_SUCCESS);
+#endif
+
+    /* With TLS 1.3 masked, the flexible method selects TLS 1.2. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLS_client_method()));
+    ExpectIntNE(wolfSSL_CTX_set_options(ctx, disabled[0]) & disabled[0], 0);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_version(ssl), TLS1_2_VERSION);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    for (i = 1; i < XELEM_CNT(disabled) && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wolfSSL_CTX_set_options(ctx, disabled[i]) & disabled[i],
+            disabled[i]);
+    #ifdef WOLFSSL_TEST_STATIC_BUILD
+        /* Applying the next mask to an initialized SSL must respect its
+         * minimum, even when the new context permits older versions. */
+        ExpectNotNull(ssl = wolfSSL_new(original));
+        ExpectIntEQ(SetSSL_CTX(ssl, ctx, 0), WC_NO_ERR_TRACE(VERSION_ERROR));
+        wolfSSL_free(ssl);
+        ssl = NULL;
+    #endif
+    }
+#ifdef WOLFSSL_TEST_STATIC_BUILD
+    wolfSSL_CTX_free(original);
+#endif
+    /* No protocol remains available for a new connection. */
+    ExpectNull(ssl = wolfSSL_new(ctx));
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA)
 /* A maximum or minimum past a fixed TLS method fails and never moves it. */
 static int test_tls_max_proto_fixed_case(method_provider method, int ver)
