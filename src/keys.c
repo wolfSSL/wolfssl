@@ -66,6 +66,19 @@ int SetCipherSpecs(WOLFSSL* ssl)
         }
     #endif /* WOLFSSL_TLS13 */
 
+    #if defined(HAVE_EXTENDED_MASTER) && defined(WOLFSSL_ALLOW_SSLV3)
+        /* SSL 3.0 has no extension mechanism, so an extended master secret
+         * cannot have been negotiated and haveEMS has to be cleared here. It is
+         * set optimistically when the extension is offered and is otherwise
+         * only cleared while parsing the peer's extensions, which never happens
+         * on an SSL 3.0 connection. RFC 7627 5.3 requires the two sides to
+         * agree on resumption, so a session recorded as using EMS when it does
+         * not cannot be resumed at all. */
+        if ((ssl->version.major == SSLv3_MAJOR) &&
+                (ssl->version.minor == SSLv3_MINOR)) {
+            ssl->options.haveEMS = 0;
+        }
+    #endif
     #ifdef WOLFSSL_ALLOW_SSLV3
          /* SSLv3 (RFC 6101) defines MAC algorithms as MD5 and SHA-1. SHA-256
           * was introduced in TLS 1.2 (RFC 5246). SSL_hmac for old SSLv3
@@ -3544,6 +3557,25 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
             copy = 1;
     }
 #endif /* HAVE_SECURE_RENEGOTIATION */
+
+#ifdef WOLFSSL_SCR_STAGE_SPECS
+    /* Snapshot what this side is being keyed for, before anything else can
+     * move ssl->specs on. Taken here because this is the one place a
+     * direction's keys are installed, so the parameters and the keys cannot
+     * get out of step. */
+    if (ssl->secure_renegotiation != NULL) {
+        if ((side == ENCRYPT_SIDE_ONLY) || (side == ENCRYPT_AND_DECRYPT_SIDE)) {
+            XMEMCPY(&ssl->secure_renegotiation->enc_specs, &ssl->specs,
+                    sizeof(CipherSpecs));
+            ssl->secure_renegotiation->enc_specs_set = 1;
+        }
+        if ((side == DECRYPT_SIDE_ONLY) || (side == ENCRYPT_AND_DECRYPT_SIDE)) {
+            XMEMCPY(&ssl->secure_renegotiation->dec_specs, &ssl->specs,
+                    sizeof(CipherSpecs));
+            ssl->secure_renegotiation->dec_specs_set = 1;
+        }
+    }
+#endif
 
     switch (side) {
         case ENCRYPT_SIDE_ONLY:

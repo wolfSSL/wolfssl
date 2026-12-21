@@ -71,6 +71,9 @@ int test_wolfSSL_ALPN_GetPeerProtocol_badlen_ext(void);
 int test_wolfSSL_get_secure_renegotiation_support_ext(void);
 int test_wolfSSL_set_alpn_protos_badlen_ext(void);
 int test_wolfSSL_ticket_key_cb_renew_ext(void);
+int test_wolfSSL_ticket_key_cb_zero_name(void);
+int test_wolfSSL_server_resume_id_with_ticket_request(void);
+int test_wolfSSL_get0_next_proto_negotiated_unset(void);
 
 #define TEST_SSL_EXT_DECLS                                                     \
         TEST_DECL_GROUP("ssl_ext", test_wolfSSL_NoTicketTLSv12_ext),           \
@@ -130,15 +133,21 @@ int test_wolfSSL_ticket_key_cb_renew_ext(void);
         TEST_DECL_GROUP("ssl_ext",                                             \
             test_wolfSSL_get_secure_renegotiation_support_ext),                \
         TEST_DECL_GROUP("ssl_ext", test_wolfSSL_set_alpn_protos_badlen_ext),   \
-        TEST_DECL_GROUP("ssl_ext", test_wolfSSL_ticket_key_cb_renew_ext),                  \
+        TEST_DECL_GROUP("ssl_ext", test_wolfSSL_ticket_key_cb_renew_ext),      \
         TEST_DECL_GROUP("ssl_ext", test_wolfSSL_ech_config_api),               \
         TEST_DECL_GROUP("ssl_ext", test_wolfSSL_api_null_burndown),            \
         TEST_DECL_GROUP("ssl_ext", test_wolfSSL_session_null_burndown),        \
         TEST_DECL_GROUP("ssl_ext", test_wolfSSL_api_null_operands),            \
         TEST_DECL_GROUP("ssl_ext", test_wolfSSL_public_null_operands),         \
-        TEST_DECL_GROUP("ssl_ext", test_wolfSSL_session_lifecycle_guards),   \
-        TEST_DECL_GROUP("ssl_ext", test_ssl_api_decision_coverage), \
-        TEST_DECL_GROUP("ssl_ext", test_ech_decision_coverage), \
-        TEST_DECL_GROUP("ssl_ext", test_ssl_api_ext_guards_decision_coverage)
+        TEST_DECL_GROUP("ssl_ext", test_wolfSSL_session_lifecycle_guards),     \
+        TEST_DECL_GROUP("ssl_ext", test_ssl_api_decision_coverage),            \
+        TEST_DECL_GROUP("ssl_ext", test_ech_decision_coverage),                \
+        TEST_DECL_GROUP("ssl_ext",                                             \
+            test_ssl_api_ext_guards_decision_coverage),                        \
+        TEST_DECL_GROUP("ssl_ext", test_wolfSSL_ticket_key_cb_zero_name),      \
+        TEST_DECL_GROUP("ssl_ext",                                             \
+            test_wolfSSL_server_resume_id_with_ticket_request),                \
+        TEST_DECL_GROUP("ssl_ext",                                             \
+            test_wolfSSL_get0_next_proto_negotiated_unset)
 
 #endif /* TESTS_API_SSL_EXT_H */

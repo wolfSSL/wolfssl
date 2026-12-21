@@ -101,6 +101,10 @@ if !BUILD_IPV6
 dist_noinst_SCRIPTS+= scripts/external.test
 dist_noinst_SCRIPTS+= scripts/google.test
 dist_noinst_SCRIPTS+= scripts/openssl.test
+# Protocol behaviour interop against the OpenSSL tools, in the style of BoGo -
+# refusals and resumption semantics rather than the suite matrix openssl.test
+# covers. Same opt-in gate (WOLFSSL_OPENSSL_TEST).
+dist_noinst_SCRIPTS+= scripts/openssl-behaviour.test
 
 if BUILD_OCSP
 dist_noinst_SCRIPTS+= scripts/ocsp.test
@@ -163,6 +167,7 @@ EXTRA_DIST +=  scripts/sniffer-static-rsa.pcap \
 
 # leave openssl.test as extra until non bash works
 EXTRA_DIST +=  scripts/openssl.test
+EXTRA_DIST +=  scripts/openssl-behaviour.test
 
 EXTRA_DIST +=  scripts/dertoc.pl
 

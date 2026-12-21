@@ -24,6 +24,10 @@
 
 #include <tests/api/api_decl.h>
 
+int test_tls13_early_data_record_bound(void);
+int test_tls13_second_client_hello_ext_order(void);
+int test_tls13_strict_second_client_hello(void);
+int test_tls13_key_share_before_server_hello(void);
 int test_tls13_apis(void);
 int test_tls13_version_range(void);
 int test_tls13_early_data_version_mask(void);
@@ -292,6 +296,10 @@ int test_tls13_sct_set_fail_keeps_list(void);
 int test_tls12_sct_ext_placement(void);
 
 #define TEST_TLS13_DECLS                                        \
+    TEST_DECL_GROUP("tls13", test_tls13_early_data_record_bound),      \
+    TEST_DECL_GROUP("tls13", test_tls13_second_client_hello_ext_order), \
+    TEST_DECL_GROUP("tls13", test_tls13_strict_second_client_hello),   \
+    TEST_DECL_GROUP("tls13", test_tls13_key_share_before_server_hello), \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
     TEST_DECL_GROUP("tls13", test_tls13_version_range),         \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_version_mask), \

@@ -37,7 +37,17 @@ abort_if_timed_out() {
 # OPENSSL            (openssl app to use)
 # OPENSSL_ENGINE_ID  (engine id if any i.e. "wolfengine")
 
-CERT_DIR="$PWD/$(dirname "$0")/../certs"
+# $0 is already absolute under "make check", so prefixing $PWD produced a
+# doubled path ("<builddir>//<srcdir>/scripts/../certs") and every case died
+# with "Could not open file ... server-key.pem". Only ever noticed now because
+# this script is gated on WOLFSSL_OPENSSL_TEST and had not run in CI.
+if [ -d "$PWD/certs" ]; then
+    CERT_DIR="$PWD/certs"
+elif [ -n "$srcdir" ] && [ -d "$srcdir/certs" ]; then
+    CERT_DIR="$srcdir/certs"
+else
+    CERT_DIR="$(cd "$(dirname "$0")/../certs" && pwd)"
+fi
 
 if ! test -n "$WOLFSSL_OPENSSL_TEST"; then
     echo "WOLFSSL_OPENSSL_TEST NOT set, won't run"
@@ -1464,6 +1474,7 @@ then
         fi
     fi
 fi
+
 do_cleanup
 
 echo -e "wolfSSL total cases   $wolf_cases_total"

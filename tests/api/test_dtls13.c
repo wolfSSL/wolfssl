@@ -319,6 +319,17 @@ int test_dtls13_frag_ch_pq_no_cookie(void)
 #define TEST_DTLS13_CH_FRAG
 #endif
 
+/* Every test in this file drives DTLS 1.3, and the option bits the
+ * ClientHello-fragmenting tests set - dtls13ChFrag and dtls13SendCh1Frag - are
+ * only compiled with DTLS 1.3. WOLFSSL_DTLS_CH_FRAG now covers DTLS 1.2
+ * reassembly too and needs only --enable-dtls, so it no longer implies DTLS
+ * 1.3 on its own and cannot gate these tests by itself. Distinct from
+ * TEST_DTLS13_CH_FRAG above, which is the much narrower "cookie exchange over
+ * memio with P-256, and fragmenting" combination. */
+#if defined(WOLFSSL_DTLS_CH_FRAG) && defined(WOLFSSL_DTLS13)
+#define TEST_DTLS13_HAVE_CH_FRAG
+#endif
+
 #if (defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
     && ((defined(WOLFSSL_DTLS_CH_FRAG) && defined(WOLFSSL_SEND_HRR_COOKIE)) \
     || (defined(HAVE_SESSION_TICKET) && \
@@ -433,7 +444,7 @@ static int test_dtls13_inject_four_frag_ch(struct test_memio_ctx* test_ctx,
 /* The retained bytes a pool holds for unverified ClientHellos */
 #define TEST_DTLS_RX_UNVERIFIED_LIMIT WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
 
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
 /* The most a pooled entry keyed on keySz bytes retains beside its message:
  * every bucket allowed. A budget takes a ClientHello it has room for with
  * that. */
@@ -984,7 +995,7 @@ static int test_dtls13_ch2_deliver(test_dtls13_ch2* t, int off, int len,
 #endif
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
-    && defined(WOLFSSL_DTLS_MTU) && defined(WOLFSSL_DTLS_CH_FRAG) && \
+    && defined(WOLFSSL_DTLS_MTU) && defined(TEST_DTLS13_HAVE_CH_FRAG) && \
     defined(WOLFSSL_AES_256)
 static int test_dtls_frag_ch_count_records(byte* b, int len)
 {
@@ -4653,7 +4664,7 @@ int test_dtls13_ch_drops_plaintext(void)
 #ifdef TEST_DTLS13_COOKIE
     int order = 0;
 
-#ifdef WOLFSSL_DTLS_CH_FRAG
+#ifdef TEST_DTLS13_HAVE_CH_FRAG
     /* With and without the pool */
     EXPECT_TEST(test_dtls13_ch_drops_plaintext_ex(0, 1, 0));
     EXPECT_TEST(test_dtls13_ch_drops_plaintext_ex(0, 1, 7));
@@ -5401,7 +5412,7 @@ int test_dtls13_drop_never_plaintext(void)
         if (at == TEST_DTLS13_AT_C_HVR || at == TEST_DTLS13_AT_S_DTLS12)
             continue;
 #endif
-#ifndef WOLFSSL_DTLS_CH_FRAG
+#ifndef TEST_DTLS13_HAVE_CH_FRAG
         if (at >= TEST_DTLS13_AT_S_HELD)
             continue;
 #endif
@@ -5459,7 +5470,7 @@ int test_dtls13_drop_bad_header(void)
         if (at == TEST_DTLS13_AT_C_HVR || at == TEST_DTLS13_AT_S_DTLS12)
             continue;
 #endif
-#ifndef WOLFSSL_DTLS_CH_FRAG
+#ifndef TEST_DTLS13_HAVE_CH_FRAG
         if (at >= TEST_DTLS13_AT_S_HELD)
             continue;
 #endif
@@ -6650,7 +6661,7 @@ int test_dtls13_hrr_again_client_ack(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(SINGLE_THREADED)
 #define TEST_CH_POOL_THREADS 2
 #define TEST_CH_POOL_OPS     5000
@@ -6744,7 +6755,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_pool_worker(void* args)
 int test_dtls13_ch_pool_threads(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(SINGLE_THREADED)
     THREAD_TYPE threads[TEST_CH_POOL_THREADS];
     func_args args[TEST_CH_POOL_THREADS];
@@ -7814,7 +7825,7 @@ int test_dtls13_frag_ch1_no_cookie_conflict(void)
 int test_dtls13_ch_pool_unit(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte* data = NULL;
     byte peerBuf[16];
@@ -8458,7 +8469,7 @@ int test_dtls13_ch_pool_head_kept(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
     !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
     !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
@@ -8596,7 +8607,7 @@ int test_dtls13_ch_pool_adopt_fails(void)
 int test_dtls13_ch_pool_peer_key(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte o1[16];
     byte o2[16];
@@ -8687,7 +8698,7 @@ int test_dtls13_ch_pool_peer_key(void)
 int test_dtls13_ch_pool_ctx_init(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX* tls = NULL;
     WOLFSSL_CTX* dtls = NULL;
 #ifndef NO_WOLFSSL_CLIENT
@@ -8740,7 +8751,7 @@ int test_dtls13_ch_pool_ctx_init(void)
 int test_dtls13_ch_pool_max_bytes_api(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX* dtls = NULL;
 #ifndef NO_WOLFSSL_CLIENT
     WOLFSSL_CTX* client = NULL;
@@ -8780,7 +8791,7 @@ int test_dtls13_ch_pool_max_bytes_api(void)
         ExpectTrue(test_dtls13_pool_ok(&dtls->dtlsChPool));
     }
     wolfSSL_CTX_free(dtls);
-#elif defined(WOLFSSL_DTLS_CH_FRAG) && defined(NO_WOLFSSL_SERVER) && \
+#elif defined(TEST_DTLS13_HAVE_CH_FRAG) && defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_WOLFSSL_CLIENT)
     /* Without a server there is no pool to size */
     WOLFSSL_CTX* client = NULL;
@@ -8801,7 +8812,7 @@ int test_dtls13_ch_pool_max_bytes_api(void)
 int test_dtls13_ch_pool_max_bytes(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX* ctx = NULL;
     DtlsChPool* pool = NULL;
     byte data[TEST_DTLS_CH_POOL_HELD + 24];
@@ -8876,7 +8887,7 @@ int test_dtls13_ch_pool_max_bytes(void)
 int test_dtls13_ch_pool_budget(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte* data = NULL;
     /* An entry is more than the largest ClientHello leaves of the budget */
@@ -9006,7 +9017,7 @@ int test_dtls13_ch_pool_budget(void)
 int test_dtls13_ch_pool_evict_behind_own(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte* data = NULL;
     const word32 msgSz = 1024;
@@ -9079,7 +9090,7 @@ int test_dtls13_ch_pool_evict_behind_own(void)
 int test_dtls13_ch_pool_accounting(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte data[64];
     size_t overhead = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, 0);
@@ -9111,7 +9122,7 @@ int test_dtls13_ch_pool_accounting(void)
 int test_dtls13_ch_pool_evict_own_oldest(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte* data = NULL;
     size_t overhead = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, 0);
@@ -9216,7 +9227,7 @@ int test_dtls13_ch_pool_evict_own_oldest(void)
 int test_dtls13_ch_pool_bucket_cap(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte* data = NULL;
     const word32 msgSz = 512;
@@ -9282,7 +9293,7 @@ int test_dtls13_ch_pool_bucket_cap(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
 /* Whether the pool holds exactly the peers ids names, one digit each, in that
  * order, read from the head forwards and from the tail backwards */
 static int test_dtls13_pool_order(const DtlsChPool* p, const char* ids)
@@ -9316,7 +9327,7 @@ static int test_dtls13_pool_order(const DtlsChPool* p, const char* ids)
 int test_dtls13_ch_pool_list(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     DtlsChPool pool;
     byte data[32];
     const word32 msgSz = (word32)sizeof(data);
@@ -9414,7 +9425,7 @@ int test_dtls13_ch_pool_list(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
 /* What an entry keyed on an int retains holding the bytes that the low 8
  * bits of set name: a bucket for each run of them, *runs in all */
 static size_t test_dtls13_set_retains(word32 set, int* runs)
@@ -9506,7 +9517,7 @@ static int test_dtls13_exact_store(WOLFSSL_CTX* ctx, const byte* data,
 int test_dtls13_ch_pool_exact_room(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX* ctx = NULL;
     DtlsChPool* pool = NULL;
     byte data[TEST_DTLS_CH_POOL_HELD + 24];
@@ -9651,7 +9662,7 @@ int test_dtls13_ch_pool_exact_room(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(SINGLE_THREADED)
 #define TEST_CH_STRESS_THREADS 4
 #define TEST_CH_STRESS_OPS     4000
@@ -9764,7 +9775,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_stress_monitor(void* args)
 int test_dtls13_ch_pool_stress_threads(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+#if defined(TEST_DTLS13_HAVE_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(SINGLE_THREADED)
     THREAD_TYPE threads[TEST_CH_STRESS_THREADS + 1];
     func_args args[TEST_CH_STRESS_THREADS + 1];

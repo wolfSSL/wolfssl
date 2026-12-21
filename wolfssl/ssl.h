@@ -3256,6 +3256,20 @@ enum {
                   | WOLFSSL_OP_TLS_ROLLBACK_BUG)
 };
 
+/* Reject a hello that repeats an extension type, including types wolfSSL does
+ * not recognize, and reject a ServerHello extension the client never offered.
+ * RFC 5246 7.4.1.4 makes both a MUST, but enforcing them by default would break
+ * peers that are loose about it, so this is opt-in.
+ *
+ * A macro rather than a member of the enum above: every bit below it is taken,
+ * and C requires each enumeration constant to fit an int, which 0x80000000 does
+ * not. The masks it goes into are unsigned long, so only the declaration was
+ * ever a problem. The option setters take a signed long, so on a 32-bit long
+ * this arrives negative and is stored by conversion; the bit pattern is
+ * preserved either way. */
+#define WOLFSSL_OP_STRICT_EXTENSIONS 0x80000000UL
+
+
 WOLFSSL_API void wolfSSL_CTX_set_default_passwd_cb_userdata(WOLFSSL_CTX* ctx,
                                                           void* userdata);
 WOLFSSL_API void wolfSSL_CTX_set_default_passwd_cb(WOLFSSL_CTX* ctx,
@@ -3644,6 +3658,8 @@ WOLFSSL_API int  wolfSSL_state(WOLFSSL* ssl);
 WOLFSSL_API void wolfSSL_cleanup_all_ex_data(void);
 WOLFSSL_API long wolfSSL_CTX_set_mode(WOLFSSL_CTX* ctx, long mode);
 WOLFSSL_API long wolfSSL_CTX_clear_mode(WOLFSSL_CTX* ctx, long mode);
+WOLFSSL_API long wolfSSL_set_mode(WOLFSSL* ssl, long mode);
+WOLFSSL_API long wolfSSL_clear_mode(WOLFSSL* ssl, long mode);
 WOLFSSL_API long wolfSSL_CTX_get_mode(WOLFSSL_CTX* ctx);
 WOLFSSL_API void wolfSSL_CTX_set_default_read_ahead(WOLFSSL_CTX* ctx, int m);
 WOLFSSL_API long wolfSSL_SSL_get_mode(WOLFSSL* ssl);
@@ -6785,6 +6801,9 @@ WOLFSSL_API const unsigned char* wolfSSL_dtls_cid_parse(const unsigned char* msg
 #endif /* defined(WOLFSSL_DTLS_CID) */
 
 #ifdef WOLFSSL_DTLS_CH_FRAG
+    WOLFSSL_API int wolfSSL_dtls_allow_ch_frag(WOLFSSL *ssl, int enabled);
+    /* Deprecated spelling of wolfSSL_dtls_allow_ch_frag(). The setting applies
+     * to DTLS 1.2 as well as DTLS 1.3. */
     WOLFSSL_API int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled);
     WOLFSSL_API int wolfSSL_dtls13_allow_send_ch1_fragmented(WOLFSSL* ssl,
         int enabled);

@@ -980,11 +980,26 @@ static int wolfssl_shutdown_recv_close_notify(WOLFSSL* ssl)
      * and reallocates inputBuffer. Require the pending data to be drained
      * first. */
     if (ssl->buffers.clearOutputBuffer.length > 0) {
+        /* Say which of the two documented ways out applies. ssl.h tells the
+         * caller to either keep calling wolfSSL_shutdown until it returns
+         * WOLFSSL_SUCCESS or call wolfSSL_read until it returns <= 0, and while
+         * application data is pending only the second can work: ProcessReply()
+         * must not run here, because clearOutputBuffer.buffer points into
+         * inputBuffer and ProcessReply() may reallocate it. Calling shutdown
+         * again makes no progress, and with nothing recorded the caller could
+         * not tell that from an ordinary "not done yet". The return value is
+         * unchanged; wolfSSL_get_error() now names the reason. */
         WOLFSSL_MSG("Pending application data, read it before shutdown");
+        ssl->error = APP_DATA_READY;
         ret = WOLFSSL_SHUTDOWN_NOT_DONE;
     }
     else {
-        if (ssl->error == WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E))
+        /* Clear either signal once past it, so neither is mistaken for a
+         * failure by the checks further down: APP_DATA_READY is set above when
+         * application data was still pending, SSL_SHUTDOWN_ALREADY_DONE_E by a
+         * shutdown that already completed. */
+        if ((ssl->error == WC_NO_ERR_TRACE(APP_DATA_READY)) ||
+            (ssl->error == WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E)))
             ssl->error = WOLFSSL_ERROR_NONE;
         ret = ProcessReply(ssl);
         if ((ret == WC_NO_ERR_TRACE(ZERO_RETURN)) ||
@@ -1070,9 +1085,12 @@ static int wolfssl_handshake_failed(const WOLFSSL* ssl)
         && !IsHsSuspendErr(ssl->error)
 #endif
 #ifdef WOLFSSL_CERT_SETUP_CB
-        /* The certificate setup callback asked to be called again. Positive
-         * value, so no WC_NO_ERR_TRACE(). */
-        && (ssl->error != WOLFSSL_ERROR_WANT_X509_LOOKUP)
+        /* The certificate setup or client-certificate callback asked to be
+         * called again. ssl->error holds the negative internal code, not the
+         * positive wolfSSL_get_error() value: CertSetupCbWrapper() and
+         * CompleteCertificateRequest() both have to return something a caller
+         * testing for < 0 sees as an error. */
+        && (ssl->error != WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E))
 #endif
         ;
 }

@@ -262,7 +262,13 @@ enum wolfSSL_ErrorCodes {
 
     DTLS_MSG_SEQUENCE_E          = -526,   /* DTLS message_seq would wrap */
 
-    WOLFSSL_LAST_E               = -526
+    GROUP_MISMATCH_E             = -527,   /* No named group in common with
+                                            * the peer */
+
+    ENCRYPT_THEN_MAC_NEEDED_E    = -528,   /* Renegotiation dropped
+                                            * encrypt-then-MAC */
+
+    WOLFSSL_LAST_E               = -528
 
     /* codes -1000 to -1999 are reserved for wolfCrypt. */
 };

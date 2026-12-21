@@ -2585,9 +2585,12 @@ int test_TLSX_WriteRequest_length_prefix_bounds(void)
  * WOLFSSL_LOCAL, reachable directly in this static build. */
 int test_TLSX_WriteResponse_bounds(void)
 {
+/* test_tls_bounds_load_server_cert() below is compiled under the same
+ * conditions as its own definition near the top of this file. */
 #if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_EXTENDED_MASTER) &&  !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
     defined(TEST_TLS_BOUNDS_SERVER_CERT) && \
-    defined(HAVE_TLS_EXTENSIONS)
+    defined(HAVE_TLS_EXTENSIONS) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM)
     EXPECT_DECLS;
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;

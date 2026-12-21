@@ -867,8 +867,14 @@ static int SendStatelessReplyDtls13(const WOLFSSL* ssl, WolfSSL_CH* ch)
     if (ret != 0)
         goto dtls13_cleanup;
     if (tlsxFound) {
+        /* No raw supported_groups block is passed: this path re-parses a
+         * single extension out of a stateless cookie exchange, not a whole
+         * ClientHello, so the RFC 9846 4.2.8 subset check has nothing to check
+         * against and is skipped rather than guessed at. The full ClientHello
+         * still goes through TLSX_Parse(), which does apply it. */
         ret = TLSX_KeyShare_Parse_ClientHello(ssl, tlsx.elements,
-                                        (word16)tlsx.size, &parsedExts);
+                                        (word16)tlsx.size, &parsedExts,
+                                        NULL, 0);
         if (ret != 0)
             goto dtls13_cleanup;
         haveKS = 1;
@@ -1085,6 +1091,8 @@ static int SendStatelessReply(const WOLFSSL* ssl, WolfSSL_CH* ch, byte isTls13)
 #if !defined(WOLFSSL_NO_TLS12)
         CookieSecrets cs;
         byte cookie[DTLS_COOKIE_SZ];
+        WOLFSSL* nonConstSSL = (WOLFSSL*)ssl;
+        byte savedMinor = nonConstSSL->version.minor;
 
         ret = wolfssl_local_CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
         if (ret == 0) {
@@ -1094,7 +1102,25 @@ static int SendStatelessReply(const WOLFSSL* ssl, WolfSSL_CH* ch, byte isTls13)
         }
         if (ret != 0)
             return ret;
-        ret = SendHelloVerifyRequest((WOLFSSL*)ssl, cookie, DTLS_COOKIE_SZ);
+
+        /* The HelloVerifyRequest record carries the version the server will
+         * negotiate, the older of what it supports and what the hello proposed.
+         * DTLS minor numbers run backwards (DTLS 1.0 = 0xFF), so the older
+         * version is the larger value.
+         *
+         * Set only for the duration of the send. The HelloVerifyRequest is
+         * emitted before the cookie has proven the peer owns its address, so
+         * nothing learned from this hello may be kept: persisting the lower
+         * version would let an off-path attacker pin the connection to DTLS 1.0
+         * with one spoofed ClientHello. */
+        if ((ch->pv != NULL) && (ch->pv->major == nonConstSSL->version.major) &&
+                (ch->pv->minor > nonConstSSL->version.minor)) {
+            nonConstSSL->version.minor = ch->pv->minor;
+        }
+
+        ret = SendHelloVerifyRequest(nonConstSSL, cookie, DTLS_COOKIE_SZ);
+
+        nonConstSSL->version.minor = savedMinor;
 #else
         WOLFSSL_MSG("DTLS1.2 disabled with WOLFSSL_NO_TLS12");
         WOLFSSL_ERROR_VERBOSE(NOT_COMPILED_IN);
@@ -1924,6 +1950,126 @@ byte wolfSSL_is_stateful(WOLFSSL* ssl)
 {
     return (byte)(ssl != NULL ? ssl->options.dtlsStateful : 0);
 }
+
+#ifdef WOLFSSL_DTLS_CH_FRAG
+/* Let a DTLS server reassemble a ClientHello that arrived in fragments.
+ *
+ * A server that has not verified a cookie normally drops such a hello rather
+ * than hold reassembly state for an unvalidated address. That costs
+ * interoperability with a client whose first hello exceeds the path MTU. The
+ * cookie exchange is unchanged, so the anti-amplification property is kept:
+ * nothing but a HelloVerifyRequest goes back to an unvalidated address.
+ *
+ * What it gives up is that a DTLS 1.2 server holds reassembly state for an
+ * unvalidated peer - unavoidably, since its HelloVerifyRequest cannot be built
+ * until the hello is whole, which is why DTLS 1.3 can require dtlsStateful for
+ * the same path. The exposure is bounded: WOLFSSL_DTLS_CH_FRAG_MAX bytes per
+ * message and DTLS_POOL_SZ messages, and anything larger is refused. Weigh
+ * that before enabling it on a server exposed to spoofed sources.
+ *
+ * @param [in, out] ssl      SSL/TLS object, server side only.
+ * @param [in]      enabled  1 to reassemble fragmented ClientHellos, 0 to
+ *                           refuse them.
+ *
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when ssl is NULL or is not a server.
+ */
+int wolfSSL_dtls_allow_ch_frag(WOLFSSL *ssl, int enabled)
+{
+    if ((ssl == NULL) || (ssl->options.side == WOLFSSL_CLIENT_END))
+        return WOLFSSL_FAILURE;
+    ssl->options.dtlsChFrag = !!enabled;
+#ifdef WOLFSSL_DTLS13
+    /* This is the version-agnostic entry point, so it drives the DTLS 1.3
+     * ClientHello pool as well, which wolfSSL_dtls13_allow_ch_frag() sets on
+     * its own. The two are separate bits because they hold different things:
+     * this one a DTLS 1.2 hello being reassembled for a HelloVerifyRequest,
+     * that one the per-WOLFSSL_CTX pool of pre-cookie DTLS 1.3 fragments. */
+    ssl->options.dtls13ChFrag = !!enabled;
+#endif
+    return WOLFSSL_SUCCESS;
+}
+
+/* Ask a DTLS client to send its first ClientHello in fragments.
+ *
+ * Not specific to DTLS 1.3 despite the name, and defined here rather than in
+ * src/dtls13.c so that a DTLS 1.2 only build with WOLFSSL_DTLS_CH_FRAG - now a
+ * supported combination - links. The option bit lives under
+ * WOLFSSL_DTLS_CH_FRAG, not under WOLFSSL_DTLS13.
+ *
+ * @param [in, out] ssl      SSL/TLS object.
+ * @param [in]      enabled  Whether to fragment the first ClientHello.
+ *
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ssl is NULL.
+ * @return  WOLFSSL_FAILURE when ssl is a server, or the build has no DTLS 1.3.
+ */
+int wolfSSL_dtls13_allow_send_ch1_fragmented(WOLFSSL* ssl, int enabled)
+{
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if (ssl->options.side == WOLFSSL_SERVER_END)
+        return WOLFSSL_FAILURE;
+#ifdef WOLFSSL_DTLS13
+    ssl->options.dtls13SendCh1Frag = !!enabled;
+    return WOLFSSL_SUCCESS;
+#else
+    /* Only a DTLS 1.3 ClientHello is fragmented at the client's own request;
+     * a DTLS 1.2 client fragments by MTU, through wolfSSL_dtls_set_mtu(). The
+     * option bit is not compiled without DTLS 1.3, so report the setting as
+     * unavailable rather than silently accepting it. */
+    (void)enabled;
+    return WOLFSSL_FAILURE;
+#endif
+}
+
+/* Set the byte ceiling on the context's pool of unverified ClientHellos.
+ *
+ * Defined here for the same reason as
+ * wolfSSL_dtls13_allow_send_ch1_fragmented() above: the pool is compiled
+ * whenever WOLFSSL_DTLS_CH_FRAG and a server are in the build, with no DTLS
+ * 1.3 dependency.
+ *
+ * @param [in, out] ctx       SSL/TLS context.
+ * @param [in]      maxBytes  Most bytes the pool may retain.
+ *
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ctx is NULL or maxBytes is not usable.
+ * @return  WOLFSSL_FAILURE when ctx is a client, or the build has no server.
+ */
+int wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(WOLFSSL_CTX* ctx,
+    size_t maxBytes)
+{
+    if (ctx == NULL)
+        return BAD_FUNC_ARG;
+    if (ctx->method->side == WOLFSSL_CLIENT_END)
+        return WOLFSSL_FAILURE;
+#ifndef NO_WOLFSSL_SERVER
+    if (DtlsChPoolSetMaxBytes(&ctx->dtlsChPool, ctx->heap, maxBytes) != 0)
+        return BAD_FUNC_ARG;
+    return WOLFSSL_SUCCESS;
+#else
+    /* No server, no pool to size */
+    (void)maxBytes;
+    return WOLFSSL_FAILURE;
+#endif
+}
+
+#ifndef WOLFSSL_DTLS13
+/* Kept for source compatibility. The setting is not specific to DTLS 1.3 any
+ * more, so new code should call wolfSSL_dtls_allow_ch_frag() instead.
+ *
+ * Only for the build without DTLS 1.3: there dtls13.c, which carries the
+ * definition that sets the DTLS 1.3 pool bit alone, is not compiled at all,
+ * while this prototype is guarded by WOLFSSL_DTLS_CH_FRAG by itself - so a
+ * DTLS 1.2 only build with ClientHello fragmenting, which is now a supported
+ * combination, would compile every caller and fail to link. */
+int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled)
+{
+    return wolfSSL_dtls_allow_ch_frag(ssl, enabled);
+}
+#endif
+#endif /* WOLFSSL_DTLS_CH_FRAG */
 
 #endif /* WOLFSSL_DTLS */
 

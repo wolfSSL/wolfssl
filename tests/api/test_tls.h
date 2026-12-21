@@ -30,6 +30,12 @@ int test_tls12_early_hello_request(void);
 int test_tls13_unexpected_ccs(void);
 int test_tls13_plaintext_record_version_ignored(void);
 int test_tls_record_version_still_checked(void);
+int test_tls_old_hello_cert_cb(void);
+int test_tls_export_keying_material_large(void);
+int test_tls_strict_extensions(void);
+int test_tls_set_mode_partial_write(void);
+int test_tls_cipher_list_exclusions(void);
+int test_tls_client_version_major(void);
 int test_tls_record_overflow_alert(void);
 int test_tls_peer_name_mismatch_verify_cb(void);
 int test_tls_peer_name_mismatch_verify_result(void);
@@ -47,6 +53,8 @@ int test_tls12_dhe_renegotiate_larger_prime(void);
 int test_tls12_dhe_reuse_prime_check(void);
 int test_tls12_ske_sig_param_binding(void);
 int test_tls12_bad_cv_sig_content(void);
+int test_tls12_zero_length_peer_cert(void);
+int test_tls12_malformed_peer_cert_alert(void);
 int test_tls13_curve_intersection(void);
 int test_tls_certreq_order(void);
 int test_tls12_certreq_odd_sigalgs(void);
@@ -94,11 +102,54 @@ int test_tls13_unsolicited_cert_not_recorded(void);
 int test_tls12_resume_ticket_client_auth_ok(void);
 int test_tls12_reuse_clears_use_ticket(void);
 int test_tls_clear_resets_state(void);
+int test_tls_clear_keeps_fixed_version(void);
 int test_tls12_scr_fresh_state(void);
 int test_tls13_clear_full_handshake_session(void);
 int test_tls12_clear_keeps_resumable_session(void);
 int test_tls13_clear_external_psk_session(void);
 int test_tls12_clear_pending_key(void);
+int test_tls_clear_resets_per_connection_state(void);
+int test_tls_alert_version_not_kept(void);
+int test_tls12_ticket_resumed_reset(void);
+int test_tls12_resume_version_mismatch(void);
+int test_tls12_suite_version_mismatch(void);
+int test_tls12_peer_cert_curve_not_advertised(void);
+int test_tls12_ske_curve_not_advertised(void);
+int test_tls_client_version_bad_major(void);
+int test_tls12_hello_suite_list_honoured(void);
+int test_tls_resume_hello_suites_match_version(void);
+int test_tls12_hello_sigalgs_present(void);
+int test_tls_hello_no_sigalgs_below_tls12(void);
+int test_tls12_server_resume_same_version(void);
+int test_tls_server_no_resume_across_versions(void);
+int test_tls12_split_handshake_body(void);
+int test_tls12_split_handshake_header(void);
+int test_tls12_psk_handshake(void);
+int test_ssl3_psk_client_key_exchange(void);
+int test_ssl3_server_suite_version(void);
+int test_ssl3_no_certificate_alert(void);
+int test_ssl3_session_resumption(void);
+int test_tls13_client_resumes_tls12_session(void);
+int test_tls_verify_callback_soft_fail(void);
+int test_tls_handshake_done_callback(void);
+int test_tls13_hs_done_post_handshake_auth(void);
+int test_tls12_cert_cb_deferred_implicit(void);
+int test_tls12_client_cert_cb_deferred(void);
+int test_tls_plaintext_record_length_bound(void);
+int test_tls_record_between_handshake_fragments(void);
+int test_tls_alert_flood_bounds(void);
+int test_tls_set_max_proto_version_family(void);
+int test_tls13_cert_cb_deferral_retry(void);
+int test_tls13_cert_cb_deferral_refused(void);
+int test_tls13_split_handshake_header(void);
+int test_tls_strict_extensions_unsolicited(void);
+int test_tls_set_clear_mode(void);
+int test_tls13_downgrade_cert_cb_deferred(void);
+int test_tls12_cert_cb_ready(void);
+int test_tls12_cert_cb_want_x509_lookup(void);
+int test_tls12_cert_cb_deferred_handshake(void);
+int test_tls_version_negotiation_still_works(void);
+int test_tls_client_hello_record_version(void);
 int test_tls12_resume_ticket_decline_fallback(void);
 int test_tls12_resume_suite_not_offered(void);
 int test_tls_session_fixed_version(void);
@@ -156,6 +207,7 @@ int test_tls_hmac_inner_cid_decision_coverage(void);
 int test_tls_unset_fd_no_stdin_io(void);
 int test_tls_async_read_pending_write(void);
 int test_tls_async_write_pending_read(void);
+int test_tls_drain_before_close_no_wait(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -166,6 +218,12 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls13_unexpected_ccs),                     \
         TEST_DECL_GROUP("tls", test_tls13_plaintext_record_version_ignored),   \
         TEST_DECL_GROUP("tls", test_tls_record_version_still_checked),         \
+        TEST_DECL_GROUP("tls", test_tls_old_hello_cert_cb),                 \
+        TEST_DECL_GROUP("tls", test_tls_export_keying_material_large),      \
+        TEST_DECL_GROUP("tls", test_tls_strict_extensions),                 \
+        TEST_DECL_GROUP("tls", test_tls_set_mode_partial_write),            \
+        TEST_DECL_GROUP("tls", test_tls_cipher_list_exclusions),            \
+        TEST_DECL_GROUP("tls", test_tls_client_version_major),              \
         TEST_DECL_GROUP("tls", test_tls_record_overflow_alert),                \
         TEST_DECL_GROUP("tls", test_tls_peer_name_mismatch_verify_cb),         \
         TEST_DECL_GROUP("tls", test_tls_peer_name_mismatch_verify_result),     \
@@ -183,6 +241,8 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls12_dhe_reuse_prime_check),              \
         TEST_DECL_GROUP("tls", test_tls12_ske_sig_param_binding),              \
         TEST_DECL_GROUP("tls", test_tls12_bad_cv_sig_content),                 \
+        TEST_DECL_GROUP("tls", test_tls12_zero_length_peer_cert),              \
+        TEST_DECL_GROUP("tls", test_tls12_malformed_peer_cert_alert),          \
         TEST_DECL_GROUP("tls", test_tls13_curve_intersection),                 \
         TEST_DECL_GROUP("tls", test_tls_certreq_order),                        \
         TEST_DECL_GROUP("tls", test_tls12_certreq_odd_sigalgs),                \
@@ -234,11 +294,59 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls12_resume_ticket_client_auth_ok),       \
         TEST_DECL_GROUP("tls", test_tls12_reuse_clears_use_ticket),            \
         TEST_DECL_GROUP("tls", test_tls_clear_resets_state),                   \
+        TEST_DECL_GROUP("tls", test_tls_clear_keeps_fixed_version),          \
         TEST_DECL_GROUP("tls", test_tls12_scr_fresh_state),                    \
         TEST_DECL_GROUP("tls", test_tls13_clear_full_handshake_session),       \
         TEST_DECL_GROUP("tls", test_tls12_clear_keeps_resumable_session),      \
         TEST_DECL_GROUP("tls", test_tls13_clear_external_psk_session),         \
         TEST_DECL_GROUP("tls", test_tls12_clear_pending_key),                  \
+        TEST_DECL_GROUP("tls", test_tls_clear_resets_per_connection_state),    \
+        TEST_DECL_GROUP("tls", test_tls_alert_version_not_kept),              \
+        TEST_DECL_GROUP("tls", test_tls12_ticket_resumed_reset),              \
+        TEST_DECL_GROUP("tls", test_tls12_resume_version_mismatch),            \
+        TEST_DECL_GROUP("tls", test_tls12_suite_version_mismatch),             \
+        TEST_DECL_GROUP("tls", test_tls12_peer_cert_curve_not_advertised), \
+        TEST_DECL_GROUP("tls", test_tls12_ske_curve_not_advertised),           \
+        TEST_DECL_GROUP("tls", test_tls_client_version_bad_major),             \
+        TEST_DECL_GROUP("tls", test_tls12_hello_suite_list_honoured),         \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls_resume_hello_suites_match_version),                       \
+        TEST_DECL_GROUP("tls", test_tls12_hello_sigalgs_present),             \
+        TEST_DECL_GROUP("tls", test_tls_hello_no_sigalgs_below_tls12),        \
+        TEST_DECL_GROUP("tls", test_tls12_server_resume_same_version),        \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls_server_no_resume_across_versions),                        \
+        TEST_DECL_GROUP("tls", test_tls12_split_handshake_body),              \
+        TEST_DECL_GROUP("tls", test_tls12_split_handshake_header),            \
+        TEST_DECL_GROUP("tls", test_tls12_psk_handshake),                     \
+        TEST_DECL_GROUP("tls", test_ssl3_psk_client_key_exchange),            \
+        TEST_DECL_GROUP("tls", test_ssl3_server_suite_version),                \
+        TEST_DECL_GROUP("tls", test_ssl3_no_certificate_alert),              \
+        TEST_DECL_GROUP("tls", test_ssl3_session_resumption),                \
+        TEST_DECL_GROUP("tls", test_tls13_client_resumes_tls12_session),     \
+        TEST_DECL_GROUP("tls", test_tls_verify_callback_soft_fail),          \
+        TEST_DECL_GROUP("tls", test_tls_handshake_done_callback),             \
+    TEST_DECL_GROUP("tls", test_tls13_hs_done_post_handshake_auth),           \
+        TEST_DECL_GROUP("tls", test_tls12_cert_cb_deferred_implicit),        \
+        TEST_DECL_GROUP("tls", test_tls12_client_cert_cb_deferred),          \
+        TEST_DECL_GROUP("tls", test_tls_plaintext_record_length_bound), \
+        TEST_DECL_GROUP("tls", test_tls_record_between_handshake_fragments), \
+        TEST_DECL_GROUP("tls", test_tls_alert_flood_bounds),          \
+        TEST_DECL_GROUP("tls", test_tls_set_max_proto_version_family), \
+        TEST_DECL_GROUP("tls", test_tls13_cert_cb_deferral_retry),            \
+        TEST_DECL_GROUP("tls", test_tls13_cert_cb_deferral_refused),          \
+        TEST_DECL_GROUP("tls", test_tls13_split_handshake_header),          \
+        TEST_DECL_GROUP("tls", test_tls_strict_extensions_unsolicited), \
+        TEST_DECL_GROUP("tls", test_tls_set_clear_mode),          \
+        TEST_DECL_GROUP("tls", test_tls13_downgrade_cert_cb_deferred), \
+        TEST_DECL_GROUP("tls", test_tls12_cert_cb_ready),                     \
+        TEST_DECL_GROUP("tls", test_tls12_cert_cb_want_x509_lookup),          \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls12_cert_cb_deferred_handshake),                            \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls_version_negotiation_still_works),                         \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls_client_hello_record_version),                             \
         TEST_DECL_GROUP("tls", test_tls12_resume_ticket_decline_fallback),     \
         TEST_DECL_GROUP("tls", test_tls12_resume_suite_not_offered),           \
         TEST_DECL_GROUP("tls", test_tls_session_fixed_version),                \
@@ -298,6 +406,7 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
         TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io),                 \
         TEST_DECL_GROUP("tls", test_tls_async_read_pending_write),             \
-        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read)
+        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read),             \
+        TEST_DECL_GROUP("tls", test_tls_drain_before_close_no_wait)
 
 #endif /* TESTS_API_TEST_TLS_H */

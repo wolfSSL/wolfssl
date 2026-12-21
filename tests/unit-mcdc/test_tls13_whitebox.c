@@ -2980,6 +2980,7 @@ static void wb_certificate_request_credentials(void)
         int ret;
 #ifdef WOLFSSL_CERT_SETUP_CB
         int setupResult = cases[i].setupResult;
+        int deferred = 0;
 #endif
 #ifdef HAVE_ECH
         WOLFSSL_EchConfig ech;
@@ -3005,10 +3006,18 @@ static void wb_certificate_request_credentials(void)
             expected = NO_CERT_ERROR;
 #endif
 #ifdef WOLFSSL_CERT_SETUP_CB
-        if (setupResult != 0)
+        if (setupResult != 0) {
             wolfSSL_CTX_set_cert_cb(wb_ctx_c, wb_cert_setup, &setupResult);
-        if (setupResult < 0)
-            expected = WOLFSSL_ERROR_WANT_X509_LOOKUP;
+            /* With a callback registered this function only records that a
+             * request arrived: the callback, and the tail that picks a
+             * signature algorithm, are run from wolfSSL_connect_TLSv13() once
+             * the server's flight has been read, so that a callback asking to
+             * be called again is not answered from the middle of it. */
+            expected = 0;
+            /* No client certificate is sent when ECH was rejected, so that
+             * case never reaches the callback and is not deferred. */
+            deferred = !cases[i].echRejected;
+        }
 #endif
 #ifdef HAVE_ECH
         oldEch = ssl->echConfigs;
@@ -3039,9 +3048,13 @@ static void wb_certificate_request_credentials(void)
 #endif
         ssl->buffers.certificate = oldCert;
         ssl->buffers.key = oldKey;
-        if (ret != expected || wb_pick_sig_calls != cases[i].expectedCalls ||
-                (ret == 0 && ssl->options.sendVerify !=
-                    (cases[i].expectedCalls ? SEND_CERT : SEND_BLANK_CERT))) {
+        if (deferred ? (ret != 0 || wb_pick_sig_calls != 0 ||
+                            !ssl->options.certReqCbPending)
+                     : (ret != expected ||
+                        wb_pick_sig_calls != cases[i].expectedCalls ||
+                        (ret == 0 && ssl->options.sendVerify !=
+                            (cases[i].expectedCalls ? SEND_CERT
+                                                    : SEND_BLANK_CERT)))) {
             printf("  [wb] CertificateRequest credential row %u: got %d, "
                 "expected %d, signature selection calls %d\n",
                 (unsigned)i, ret, expected, wb_pick_sig_calls);
@@ -4033,7 +4046,11 @@ static void wb_client_hello_session_versions(void)
         int legacyCall;
         int expected;
     } cases[] = {
-        { 1, SSLv3_MAJOR, TLSv1_2_MINOR, 1, MEMORY_E },
+        /* A pre-TLS-1.3 session no longer downgrades the hello: the ID goes
+         * out in legacy_session_id with TLS 1.3 still offered, so the legacy
+         * ClientHello is not sent and resuming stays set for a server that
+         * answers with TLS 1.2. */
+        { 1, SSLv3_MAJOR, TLSv1_2_MINOR, 0, MEMORY_E },
         { 0, SSLv3_MAJOR, TLSv1_2_MINOR, 0, MEMORY_E },
         { 1, 0,          TLSv1_2_MINOR, 0, MEMORY_E },
         { 1, SSLv3_MAJOR, TLSv1_3_MINOR, 0, MEMORY_E },

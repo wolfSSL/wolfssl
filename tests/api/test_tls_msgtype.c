@@ -1192,6 +1192,7 @@ int test_tls_msgtype_server_cert_type_tls12(void)
 int test_tls_msgtype_connection_id(void)
 {
     EXPECT_DECLS;
+/* wolfTLSv1_3_client_method() below needs TLS 1.3 compiled in. */
 #if defined(WOLFSSL_DTLS_CID) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
     defined(HAVE_TLS_EXTENSIONS) && defined(WOLFSSL_TLS13)
     WOLFSSL_CTX* ctx = NULL;

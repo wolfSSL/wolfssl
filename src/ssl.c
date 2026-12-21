@@ -1900,6 +1900,13 @@ int wolfSSL_get_error(WOLFSSL* ssl, int ret)
         return WOLFSSL_ERROR_WANT_READ;         /* convert to OpenSSL type */
     else if (ssl->error == WC_NO_ERR_TRACE(WANT_WRITE))
         return WOLFSSL_ERROR_WANT_WRITE;        /* convert to OpenSSL type */
+    else if (ssl->error ==
+             WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E))
+        /* A cert callback asked to be called again. Like the codes above it has
+         * a distinct internal (negative) form and OpenSSL-style (positive)
+         * form, and the caller needs the positive one to match against
+         * SSL_ERROR_WANT_X509_LOOKUP and retry. */
+        return WOLFSSL_ERROR_WANT_X509_LOOKUP;  /* convert to OpenSSL type */
     else if (ssl->error == WC_NO_ERR_TRACE(ZERO_RETURN) ||
              ssl->options.shutdownDone)
         return WOLFSSL_ERROR_ZERO_RETURN;       /* convert to OpenSSL type */
@@ -3762,6 +3769,19 @@ int wolfSSL_export_keying_material(WOLFSSL *ssl,
         return WOLFSSL_FAILURE;
     }
 
+    /* SSL 3.0 has no exporter. RFC 5705 defines this interface for TLS, and
+     * SSL 3.0 predates it - nothing specifies how to derive exporter output
+     * from an SSL 3.0 key block, so there is no value a peer could be expected
+     * to agree on. Refuse instead of quietly running the TLS 1.0 PRF over
+     * SSL 3.0 secrets, which is what happened before: the only thing stopping
+     * it was the PRF's own 224-byte output bound, so a request under that size
+     * returned material that meant nothing. */
+    if ((ssl->version.major == SSLv3_MAJOR) &&
+            (ssl->version.minor == SSLv3_MINOR)) {
+        WOLFSSL_MSG("Keying material export is not defined for SSL 3.0");
+        return WOLFSSL_FAILURE;
+    }
+
     /* check forbidden labels */
     for (fl = &forbiddenLabels[0]; fl->label != NULL; fl++) {
         if (labelLen >= fl->labelLen &&
@@ -3788,6 +3808,7 @@ int wolfSSL_export_keying_material(WOLFSSL *ssl,
     }
 #endif
 
+#ifdef WOLFSSL_HAVE_PRF
     /* Path for <=TLS 1.2 */
     seed = (byte*)XMALLOC(seedLen, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     if (seed == NULL) {
@@ -3822,6 +3843,16 @@ int wolfSSL_export_keying_material(WOLFSSL *ssl,
 
     XFREE(seed, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return WOLFSSL_SUCCESS;
+#else
+    /* No version below TLS 1.3 is built, so the branch above has returned for
+     * every version this object can hold and nothing reaches here. The PRF
+     * those versions derive with is not compiled either, so neither is the
+     * path that calls it. */
+    (void)seed;
+    (void)seedLen;
+    WOLFSSL_MSG("No TLS 1.2 or earlier PRF in this build");
+    return WOLFSSL_FAILURE;
+#endif /* WOLFSSL_HAVE_PRF */
 }
 #endif /* HAVE_KEYING_MATERIAL */
 
@@ -6710,18 +6741,60 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 #endif
 
         if (!keepResults) {
-            /* The peer's version is not the limit for the next connection. */
-            if (ssl->options.downgrade) {
-                int minor = SslAllowedMinor(ssl, SslMaxMinor(ssl));
+            int minor = SslAllowedMinor(ssl, SslMaxMinor(ssl));
+            int restore = 0;
 
-                if (minor >= 0 && minor != ssl->version.minor) {
-                    ssl->version.minor = (byte)minor;
-                    if (ResetSuitesForVersion(ssl) != 0)
-                        return WOLFSSL_FAILURE;
-                }
+            /* The peer's version is not the limit for the next connection.
+             *
+             * Not just for a downgrading object: SetAlertVersionToPeer() lowers
+             * ssl->version so a fatal alert goes out at a version the peer
+             * understands, and on a version-mismatch error it stays lowered. A
+             * fixed-version object would then offer the version it was rejected
+             * for in its next ClientHello.
+             *
+             * A downgrading object recomputes freely: there the walk down to
+             * minDowngrade is the configured behaviour, and a mask set after
+             * the last connection should take effect on the next one.
+             *
+             * A fixed-version object only ever moves to a newer version,
+             * because undoing that lowering is all this is for. Recomputing
+             * freely would move it where the application never asked:
+             * SslAllowedMinor() would step an object whose own version is
+             * masked off down to one it was never configured for - connecting
+             * where an object that had not been cleared fails with
+             * VERSION_ERROR - and SslMaxMinor() reads options.methodMinor,
+             * which wolfSSL_SetVersion() does not update, so a clear would
+             * undo an explicitly raised version. */
+            if (minor >= 0) {
+                if (ssl->options.downgrade)
+                    restore = minor != (int)ssl->version.minor;
+#ifdef WOLFSSL_DTLS
+                /* DTLS minors run backwards, so newer is a smaller value. */
+                else if (ssl->version.major == DTLS_MAJOR)
+                    restore = minor < (int)ssl->version.minor;
+#endif
+                else
+                    restore = minor > (int)ssl->version.minor;
+            }
+            if (restore) {
+                ssl->version.minor = (byte)minor;
+                if (ResetSuitesForVersion(ssl) != 0)
+                    return WOLFSSL_FAILURE;
             }
 
             ResetAlertHistory(ssl);
+            /* The lifetime DoS budgets, deliberately never reset inside a
+             * connection: DoAlert() relies on alertCountTotal surviving so a
+             * peer cannot stay under the consecutive-run limit forever by
+             * interleaving one useful record between bursts, and
+             * renegRefuseCount stops a peer being answered with
+             * no_renegotiation indefinitely. Only wolfSSL_clear() reaches this
+             * reset, and a clear means the next connection is a different peer.
+             * With WOLFSSL_ALERT_COUNT_MAX at 5 the lifetime bounds are 50
+             * alerts and 5 refusals, so a reused object starts each connection
+             * with its full budget. */
+            ssl->options.alertCountTotal = 0;
+            ssl->options.renegRefuseCount = 0;
         #ifdef WOLFSSL_EARLY_DATA
             ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_NOT_SENT;
         #endif
@@ -6772,6 +6845,11 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->buffers.certVerifyMsg.buffer = NULL;
         ssl->buffers.certVerifyMsg.length = 0;
 #endif
+        /* SendClientHello()'s DTLS path reads buildingMsg to tell "re-entered
+         * after WANT_WRITE" from "first time in", and fragOffset carries the
+         * position within a partly sent message. Left set from the previous
+         * connection, a reused object starts its first ClientHello believing it
+         * is resuming one. */
         ssl->fragOffset = 0;
         ssl->options.buildingMsg = 0;
         ssl->options.processReply = 0; /* doProcessInit */
@@ -6818,8 +6896,19 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         XFREE(ssl->certHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
         ssl->certHashSigAlgo = NULL;
         ssl->certHashSigAlgoSz = 0;
+#if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+        XFREE(ssl->reqHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
+        ssl->reqHashSigAlgo = NULL;
+        ssl->reqHashSigAlgoSz = 0;
+#endif
     #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
         ssl->options.peerSha1CertSigs = 0;
+    #endif
+    #ifdef WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO
+        /* Per handshake, not per object: left set, the next handshake on a
+         * reused object skips deriving the key exchange secret entirely. */
+        ssl->options.keyShareDerived = 0;
     #endif
     #endif
     #if defined(WOLFSSL_TLS13) || defined(HAVE_FFDHE)
@@ -6957,10 +7046,40 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->options.rejectTicket = 0;
         ssl->options.useTicket = 0;
         ssl->options.createTicket = 0;
+        /* The previous connection's ticket resumption is not this object's
+         * next one: wolfSSL_clear() keeps ssl->session for a server that
+         * finished a handshake, so leaving this set makes the next
+         * session-ID offer resume from the previous peer's session instead
+         * of the cache entry the client actually named. */
+        ssl->options.ticketResumed = 0;
     #endif
     #ifdef WOLFSSL_EARLY_DATA
         ssl->earlyData = no_early_data;
         ssl->earlyDataSz = 0;
+    #endif
+    #if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+        defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO)
+        /* The digest of this connection's first ClientHello. Left behind, the
+         * size is still non-zero on the next handshake, so a second
+         * ClientHello there is compared against the previous connection's
+         * first one and refused with INVALID_PARAMETER. Covered by
+         * test_tls_clear_resets_state(), which compares a cleared object
+         * against a fresh one byte for byte. */
+        XMEMSET(ssl->ch1Hash, 0, sizeof(ssl->ch1Hash));
+        ssl->ch1HashSz = 0;
+        XMEMSET(ssl->ch1PskId, 0, sizeof(ssl->ch1PskId));
+        ssl->ch1PskIdCnt = 0;
+        ssl->ch1PskIdTrunc = 0;
+    #endif
+    #ifdef WOLFSSL_CERT_SETUP_CB
+        /* Mid-handshake deferral markers, so they belong to the connection
+         * that just ended. An object cleared while a certificate callback was
+         * still deferring would otherwise run the tail of DoClientHello() or
+         * DoCertificateRequest() out of the retry blocks in wolfSSL_accept()
+         * and wolfSSL_connect() on the next handshake, before the message
+         * those tails belong to has been received. */
+        ssl->options.certSetupCbPending = 0;
+        ssl->options.certReqCbPending = 0;
     #endif
     #ifdef HAVE_RPK
         /* Drop the negotiated cert types so one peer's choice cannot carry into
@@ -7155,7 +7274,10 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->pendingMsgSz = 0;
         ssl->pendingMsgOffset = 0;
         ssl->pendingMsgType = 0;
-
+        /* Same for a handshake header split across records: a few bytes left
+         * over from the previous connection would be prepended to the first
+         * header of the next one. */
+        ssl->pendingHdrSz = 0;
         FreeCiphers(ssl);
         InitCiphers(ssl);
         SetDefaultHmac(ssl);
@@ -7239,6 +7361,62 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 
         /* WOLFSSL_MODE_AUTO_RETRY
          * Should not return WOLFSSL_FATAL_ERROR with renegotiation on read/write */
+
+        return 0;
+    }
+
+    /* Per-connection form of wolfSSL_CTX_set_mode(). A WOLFSSL starts from the
+     * mode its WOLFSSL_CTX had when it was created; this changes that one
+     * connection without disturbing the CTX or its other connections.
+     *
+     * Note that the WOLFSSL_MODE_* values are enumerated, not bit flags, so -
+     * as with wolfSSL_CTX_set_mode() - one mode may be set per call. */
+    long wolfSSL_set_mode(WOLFSSL* ssl, long mode)
+    {
+        WOLFSSL_ENTER("wolfSSL_set_mode");
+        if (ssl == NULL)
+            return BAD_FUNC_ARG;
+
+        switch (mode) {
+            case WOLFSSL_MODE_ENABLE_PARTIAL_WRITE:
+                ssl->options.partialWrite = 1;
+                break;
+            #if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
+            case SSL_MODE_RELEASE_BUFFERS:
+                WOLFSSL_MSG("SSL_MODE_RELEASE_BUFFERS not implemented.");
+                break;
+            #endif
+            case WOLFSSL_MODE_AUTO_RETRY:
+                ssl->options.autoRetry = 1;
+                break;
+            default:
+                WOLFSSL_MSG("Mode Not Implemented");
+        }
+
+        return mode;
+    }
+
+    long wolfSSL_clear_mode(WOLFSSL* ssl, long mode)
+    {
+        WOLFSSL_ENTER("wolfSSL_clear_mode");
+        if (ssl == NULL)
+            return BAD_FUNC_ARG;
+
+        switch (mode) {
+            case WOLFSSL_MODE_ENABLE_PARTIAL_WRITE:
+                ssl->options.partialWrite = 0;
+                break;
+            #if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
+            case SSL_MODE_RELEASE_BUFFERS:
+                WOLFSSL_MSG("SSL_MODE_RELEASE_BUFFERS not implemented.");
+                break;
+            #endif
+            case WOLFSSL_MODE_AUTO_RETRY:
+                ssl->options.autoRetry = 0;
+                break;
+            default:
+                WOLFSSL_MSG("Mode Not Implemented");
+        }
 
         return 0;
     }
@@ -8782,8 +8960,27 @@ int FilterSuitesForVersion(WOLFSSL* ssl)
             XMEMCPY(ssl->suitesUser, ssl->suites, sizeof(Suites));
         }
     }
-    if (ret == 0 && ssl->suitesUser != NULL)
+    if ((ret == 0) && (ssl->suitesUser != NULL)) {
         (void)FilterSuites(ssl->suites, ssl->suitesUser, f, setSuites);
+        /* Never narrow an explicitly configured list to nothing. The allowed
+         * set is what InitSuites() would generate for this version, so a suite
+         * the user named that the defaults would not offer here is dropped -
+         * and if that was the whole list, nothing is left for the hello.
+         * wolfSSL_set_cipher_list() has already returned success, so the
+         * failure surfaces as SUITES_ERROR with nothing to point at. PSK over
+         * SSL 3.0 shows it: InitSuites() treats the PSK suites as TLS-only.
+         *
+         * Send what the user asked for instead and let the peer answer with
+         * handshake_failure, which is diagnosable. Only an explicit list is
+         * restored (setSuites): an empty result from filtering a generated
+         * default really does mean the version has nothing to offer. */
+        if (setSuites && (ssl->suites->suiteSz == 0) &&
+                (ssl->suitesUser->suiteSz > 0)) {
+            XMEMCPY(ssl->suites->suites, ssl->suitesUser->suites,
+                    ssl->suitesUser->suiteSz);
+            ssl->suites->suiteSz = ssl->suitesUser->suiteSz;
+        }
+    }
 #ifdef WOLFSSL_SMALL_STACK
     XFREE(f, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -9796,6 +9993,16 @@ long wolfSSL_ctrl(WOLFSSL* ssl, int cmd, long opt, void* pt)
         return BAD_FUNC_ARG;
 
     switch (cmd) {
+        #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+            defined(HAVE_MEMCACHED)
+        case SSL_CTRL_MODE:
+            /* SSL_set_mode() is defined as a wolfSSL_ctrl() call, so it needs a
+             * case here: the default below does nothing, and a caller setting a
+             * mode per connection rather than on the CTX would have no effect.
+             */
+            WOLFSSL_MSG("Entering Case: SSL_CTRL_MODE.");
+            return wolfSSL_set_mode(ssl, opt);
+        #endif
         #if defined(WOLFSSL_NGINX) || defined(WOLFSSL_QT) || \
             defined(OPENSSL_ALL)
         #ifdef HAVE_SNI

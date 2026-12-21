@@ -9730,6 +9730,12 @@ int test_dtls_client_hello_timeout_downgrade(void)
         len = (size_t)((dtlsRH->length[0] << 8) | dtlsRH->length[1]);
         ExpectIntEQ(sizeof(DtlsRecordLayerHeader) + len, test_ctx.s_len);
 
+#ifdef WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT
+        /* The repeated ClientHello is not a retransmit trigger in this build,
+         * so the server sends its flight again only when its own timer
+         * fires. */
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s), WOLFSSL_SUCCESS);
+#endif
         /* Connection should be able to continue */
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
@@ -9894,6 +9900,12 @@ int test_dtls_dropped_ccs(void)
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
     ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_c), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT
+    /* Receiving the client's retransmission is not a retransmit trigger in
+     * this build, so the server sends its flight again only when its own
+     * timer fires. */
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s), WOLFSSL_SUCCESS);
+#endif
     /* Server ccs + finished rtx */
     ExpectIntEQ(wolfSSL_read(ssl_s, data, sizeof(data)), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
@@ -9912,7 +9924,7 @@ int test_dtls_dropped_ccs(void)
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
     && !defined(WOLFSSL_NO_TLS12)
 static int test_dtls_seq_num_downgrade_check_num(byte* ioBuf, int ioBufLen,
-        byte seq_num)
+        byte seq_num, byte pvMinor)
 {
     EXPECT_DECLS;
     DtlsRecordLayerHeader* dtlsRH;
@@ -9924,7 +9936,7 @@ static int test_dtls_seq_num_downgrade_check_num(byte* ioBuf, int ioBufLen,
     dtlsRH = (DtlsRecordLayerHeader*)ioBuf;
     ExpectIntEQ(dtlsRH->type, handshake);
     ExpectIntEQ(dtlsRH->pvMajor, DTLS_MAJOR);
-    ExpectIntEQ(dtlsRH->pvMinor, DTLSv1_2_MINOR);
+    ExpectIntEQ(dtlsRH->pvMinor, pvMinor);
     sequence_number[7] = seq_num;
     ExpectIntEQ(XMEMCMP(sequence_number, dtlsRH->sequence_number,
             sizeof(sequence_number)), 0);
@@ -9952,26 +9964,28 @@ int test_dtls_seq_num_downgrade(void)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_2_client_method, wolfDTLS_server_method), 0);
 
-    /* CH1 */
+    /* CH1. Both ClientHellos go out with DTLS 1.0 in the record header: it is
+     * a compatibility field and no version has been agreed yet. The proposed
+     * version lives in the ClientHello body. */
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
     ExpectIntEQ(test_dtls_seq_num_downgrade_check_num(test_ctx.s_buff,
-            test_ctx.s_len, 0), TEST_SUCCESS);
-    /* HVR */
+            test_ctx.s_len, 0, DTLS_MINOR), TEST_SUCCESS);
+    /* HVR. The server answers at the version it will go on to negotiate. */
     ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
     ExpectIntEQ(test_dtls_seq_num_downgrade_check_num(test_ctx.c_buff,
-            test_ctx.c_len, 0), TEST_SUCCESS);
+            test_ctx.c_len, 0, DTLSv1_2_MINOR), TEST_SUCCESS);
     /* CH2 */
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
     ExpectIntEQ(test_dtls_seq_num_downgrade_check_num(test_ctx.s_buff,
-            test_ctx.s_len, 1), TEST_SUCCESS);
+            test_ctx.s_len, 1, DTLS_MINOR), TEST_SUCCESS);
     /* Server first flight */
     ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
     ExpectIntEQ(test_dtls_seq_num_downgrade_check_num(test_ctx.c_buff,
-            test_ctx.c_len, 1), TEST_SUCCESS);
+            test_ctx.c_len, 1, DTLSv1_2_MINOR), TEST_SUCCESS);
 
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
@@ -10066,6 +10080,30 @@ static int test_dtls12_hvr_cookie_len_case(byte cookieLen, int reject)
 }
 #endif
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12)
+/* Pull the record-layer version and the ClientHello.client_version out of a
+ * buffered DTLS handshake flight. The DTLS record header is 13 bytes and the
+ * DTLS handshake header 12, so the body version sits at offset 25. */
+static int test_dtls_ch_versions(byte* ioBuf, int ioBufLen, byte* recMinor,
+        byte* bodyMinor)
+{
+    EXPECT_DECLS;
+
+    ExpectIntGE(ioBufLen, 27);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ioBuf[0], handshake);
+        ExpectIntEQ(ioBuf[1], DTLS_MAJOR);
+        ExpectIntEQ(ioBuf[13], client_hello);
+        ExpectIntEQ(ioBuf[25], DTLS_MAJOR);
+        *recMinor = ioBuf[2];
+        *bodyMinor = ioBuf[26];
+    }
+
+    return EXPECT_RESULT();
+}
+#endif
+
 int test_dtls12_hvr_cookie_len(void)
 {
     EXPECT_DECLS;
@@ -10077,6 +10115,1378 @@ int test_dtls12_hvr_cookie_len(void)
     ExpectIntEQ(test_dtls12_hvr_cookie_len_case(MAX_COOKIE_LEN + 1, 1),
         TEST_SUCCESS);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The record-layer version of a DTLS ClientHello is a compatibility field, not
+ * part of version negotiation - the proposed version is carried in
+ * ClientHello.client_version. It must be DTLS 1.0, the lowest version the
+ * client could negotiate, so that a version-intolerant server does not drop
+ * the record. wolfSSL used to stamp its own maximum there instead. The rule
+ * covers the ClientHello resent after a HelloVerifyRequest as well: that
+ * exchange still happens before any version has been agreed. OpenSSL sends
+ * {254,255} on both. */
+int test_dtls_client_hello_record_version(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte recMinor = 0, bodyMinor = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+
+    /* CH1 */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls_ch_versions(test_ctx.s_buff, test_ctx.s_len,
+            &recMinor, &bodyMinor), TEST_SUCCESS);
+    ExpectIntEQ(recMinor, DTLS_MINOR);
+    ExpectIntEQ(bodyMinor, DTLSv1_2_MINOR);
+
+    /* HVR */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* CH2, resent with the cookie and still before any agreed version. */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls_ch_versions(test_ctx.s_buff, test_ctx.s_len,
+            &recMinor, &bodyMinor), TEST_SUCCESS);
+    ExpectIntEQ(recMinor, DTLS_MINOR);
+    ExpectIntEQ(bodyMinor, DTLSv1_2_MINOR);
+
+    /* The handshake still completes at DTLS 1.2. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), DTLS1_2_VERSION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The DTLS version options sit on TLS option bits. OpenSSL puts
+ * SSL_OP_NO_DTLSv1 on the SSL_OP_NO_TLSv1 bit and SSL_OP_NO_DTLSv1_2 on the
+ * SSL_OP_NO_TLSv1_2 bit; wolfssl/ssl.h aliases SSL_OP_NO_DTLSv1 to
+ * WOLFSSL_OP_NO_TLSv1_1 instead, and DtlsMaskAllowedMinor() - which is what
+ * picks the version this test reads off the wire - follows wolfssl/ssl.h.
+ * wolfSSL compared only against TLS minor numbers, which never match a DTLS
+ * connection (its minors are 0xFF/0xFD/0xFC and run backwards), so disabling a
+ * version had no effect on DTLS whatsoever: the ClientHello still proposed the
+ * disabled version. */
+/* A DTLS version option stops the handshake from either side.
+ *
+ * test_dtls_version_options() stops at the version a client writes into its
+ * ClientHello, so nothing checked that the option actually refuses a
+ * handshake. This covers that end to end, with WOLFSSL_OP_NO_TLSv1_2 - which
+ * is SSL_OP_NO_DTLSv1_2 under either reading of the DTLS option aliases, so
+ * the case does not depend on how SSL_OP_NO_DTLSv1 is mapped.
+ *
+ * What this does NOT reach, measured by disabling them and seeing this test
+ * still pass: the version checks in CheckVersion() and DoClientHello(). Both
+ * fire only on a version the peer chose, and wolfSSL_set_options() already
+ * runs DtlsMaskAllowedMinor() over the mask when it is set, so a wolfSSL peer
+ * never offers or selects a masked version in the first place - every failure
+ * here is VERSION_ERROR raised before those walks. Covering them needs a
+ * crafted ServerHello or ClientHello fed in with test_memio_inject_message().
+ *
+ * Algorithm:
+ *   1. With no options set, a DTLS 1.2 handshake completes.
+ *   2. With the option on the client, the handshake fails.
+ *   3. With the option on the server, the handshake fails.
+ *
+ * @return  EXPECT_RESULT() of the checks.
+ */
+int test_dtls_version_options_refuse(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(OPENSSL_EXTRA) \
+    && !defined(NO_CERTS) && !defined(NO_RSA)
+    size_t i;
+    struct {
+        int onClient;
+        int onServer;
+        int expectOk;
+        const char* desc;
+    } cases[] = {
+        { 0, 0, 1, "no options" },
+        { 1, 0, 0, "client refuses DTLS 1.2" },
+        { 0, 1, 0, "server refuses DTLS 1.2" },
+    };
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+
+        /* 2./3. The option goes on whichever side the case names. */
+        if (cases[i].onClient)
+            wolfSSL_set_options(ssl_c, WOLFSSL_OP_NO_TLSv1_2);
+        if (cases[i].onServer)
+            wolfSSL_set_options(ssl_s, WOLFSSL_OP_NO_TLSv1_2);
+
+        /* 1. Only the unmasked case reaches a completed handshake. */
+        if (cases[i].expectOk)
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        else
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (!EXPECT_SUCCESS())
+            fprintf(stderr, "\n    case: %s\n", cases[i].desc);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+        if (!EXPECT_SUCCESS())
+            break;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_dtls_version_options(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(OPENSSL_EXTRA)
+    size_t i;
+    struct {
+        long mask;
+        byte expectMinor;
+        const char* desc;
+    } cases[] = {
+        { 0,                      DTLSv1_2_MINOR, "no options" },
+#ifndef NO_OLD_TLS
+        /* == SSL_OP_NO_DTLSv1_2, so DTLS 1.2 is off and DTLS 1.0 is proposed.
+         * Needs DTLS 1.0 to step down to: with NO_OLD_TLS there is no version
+         * left to propose and wolfSSL_negotiate() fails outright rather than
+         * sending a hello, so the case has nothing to assert. */
+        { WOLFSSL_OP_NO_TLSv1_2,  DTLS_MINOR,     "NO_TLSv1_2" },
+#endif
+        /* Whichever version each of these names, neither bars DTLS 1.2, so
+         * DTLS 1.2 stays the proposed version: a bit must not reach further
+         * than the version it names. */
+        { WOLFSSL_OP_NO_TLSv1_1,  DTLSv1_2_MINOR, "NO_TLSv1_1" },
+        { WOLFSSL_OP_NO_TLSv1,    DTLSv1_2_MINOR, "NO_TLSv1" },
+    };
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        byte recMinor = 0, bodyMinor = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLS_client_method, wolfDTLS_server_method), 0);
+        /* Start from DTLS 1.2 so the masks have somewhere to step from. */
+        ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c, DTLS1_2_VERSION),
+            WOLFSSL_SUCCESS);
+        if (cases[i].mask != 0)
+            wolfSSL_set_options(ssl_c, cases[i].mask);
+
+        ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_dtls_ch_versions(test_ctx.s_buff, test_ctx.s_len,
+                &recMinor, &bodyMinor), TEST_SUCCESS);
+        /* The record version is the compatibility floor either way. */
+        ExpectIntEQ(recMinor, DTLS_MINOR);
+        ExpectIntEQ(bodyMinor, cases[i].expectMinor);
+        if (!EXPECT_SUCCESS())
+            fprintf(stderr, "\n    case: %s\n", cases[i].desc);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+        if (!EXPECT_SUCCESS())
+            break;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wolfSSL_set_max_proto_version() only ever adjusted the option mask, which
+ * for DTLS meant it did nothing: a DTLS client asked for a maximum of
+ * DTLS 1.2 still proposed its own highest version. */
+int test_dtls_max_proto_version(void)
+{
+    EXPECT_DECLS;
+/* wolfSSL_set_max_proto_version() is declared under
+ * OPENSSL_EXTRA/OPENSSL_ALL. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) \
+    && (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte recMinor = 0, bodyMinor = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLS_client_method, wolfDTLS_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c, DTLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls_ch_versions(test_ctx.s_buff, test_ctx.s_len,
+            &recMinor, &bodyMinor), TEST_SUCCESS);
+    ExpectIntEQ(bodyMinor, DTLSv1_2_MINOR);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), DTLS1_2_VERSION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The HelloVerifyRequest is the first record a DTLS server sends, and it goes
+ * out before the ClientHello has been processed in full. It must still carry
+ * the version the server will go on to negotiate - the older of its own
+ * maximum and what the ClientHello proposed - rather than the server's own
+ * maximum, or a client that proposed an older version will reject it. */
+int test_dtls_hello_verify_request_version(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    /* DTLS 1.0 client against a server whose own maximum is DTLS 1.2. */
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_client_method, wolfDTLS_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_s, WOLFSSL_DTLSV1), WOLFSSL_SUCCESS);
+
+    /* CH proposing DTLS 1.0 */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* HVR */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGE(test_ctx.c_len, 14);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.c_buff[0], handshake);
+        ExpectIntEQ(test_ctx.c_buff[13], hello_verify_request);
+        ExpectIntEQ(test_ctx.c_buff[1], DTLS_MAJOR);
+        ExpectIntEQ(test_ctx.c_buff[2], DTLS_MINOR);
+    }
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), DTLS1_VERSION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) \
+    && !defined(NO_CERTS) && !defined(NO_RSA)
+static int test_dtls_cert_cb_defers = 0;
+static int test_dtls_cert_cb_calls  = 0;
+
+static int test_dtls_cert_setup_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)ssl;
+    (void)arg;
+    test_dtls_cert_cb_calls++;
+    if (test_dtls_cert_cb_defers > 0) {
+        test_dtls_cert_cb_defers--;
+        return -1;
+    }
+    return 1;
+}
+#endif
+
+/* A DTLS server whose cert setup callback defers has to pick the handshake up
+ * where it left off.
+ *
+ * DoHandShakeMsgType() advances ssl->keys.dtls_expected_peer_handshake_number
+ * only when the message it processed returned 0. A deferred ClientHello
+ * returns WOLFSSL_ERROR_WANT_X509_LOOKUP_E and is finished off out of band by
+ * CompleteClientHello(), so the advance was missed and the server went on
+ * waiting for a ClientHello it had already handled. Everything in the client's
+ * next flight then looked out of order and was buffered rather than processed
+ * - the ClientKeyExchange included - and the handshake died only later, when
+ * the ChangeCipherSpec was rejected with OUT_OF_ORDER_E for arriving without a
+ * ClientKeyExchange before it.
+ */
+int test_dtls_cert_cb_deferred_handshake(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) \
+    && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char msg[] = "dtls cert cb deferred";
+    char buf[64];
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_dtls_cert_cb_defers = 1;
+    test_dtls_cert_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    wolfSSL_CTX_set_cert_cb(ctx_s, test_dtls_cert_setup_cb, NULL);
+
+    /* CH1, HelloVerifyRequest, CH2 - the cookie exchange has to happen first,
+     * because it is the second ClientHello whose sequence number the resume
+     * has to account for. */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* The callback defers once on the second ClientHello. */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_X509_LOOKUP);
+    ExpectIntEQ(test_dtls_cert_cb_calls, 1);
+
+    /* With the certificate now available the handshake has to complete. */
+    for (i = 0; i < 10 && EXPECT_SUCCESS(); i++) {
+        (void)wolfSSL_negotiate(ssl_s);
+        (void)wolfSSL_negotiate(ssl_c);
+        if (wolfSSL_is_init_finished(ssl_c) && wolfSSL_is_init_finished(ssl_s))
+            break;
+    }
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+    ExpectIntEQ(test_dtls_cert_cb_calls, 2);
+
+    /* And the connection has to carry data. */
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), (int)sizeof(msg));
+    ExpectStrEQ(buf, msg);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The client side of the same problem, and the one that deadlocks rather than
+ * merely stalling.
+ *
+ * A DTLS client consults the cert setup callback while handling the server's
+ * CertificateRequest. Deferring there returned non-zero, so
+ * DoHandShakeMsgType() did not advance the expected peer handshake number, and
+ * the ServerHelloDone that follows in the same flight was then filed as out of
+ * order. That is a deadlock: the deferral is resumed from FIRST_REPLY_DONE,
+ * which is only reached once ServerHelloDone has been processed, and
+ * ServerHelloDone cannot be processed until the sequence moves on.
+ *
+ * It also went further than stalling. An out-of-order ServerHelloDone makes
+ * wolfSSL retransmit its own last flight, and the pool replays records exactly
+ * as built - so the ClientHello went back out carrying DTLS 1.0 in the record
+ * header, the compatibility floor it was created with, long after the peer had
+ * settled on DTLS 1.2. A peer that checks record versions drops the
+ * connection.
+ */
+int test_dtls_client_cert_cb_deferred(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) \
+    && !defined(NO_CERTS) && !defined(NO_RSA) \
+    && !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+#ifdef KEEP_PEER_CERT
+    WOLFSSL_X509* peer = NULL;
+#endif
+    struct test_memio_ctx test_ctx;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_dtls_cert_cb_defers = 1;
+    test_dtls_cert_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+
+    /* Settings copied out of the CTX at wolfSSL_new() time have to go on the
+     * SSL objects, which already exist. The cert callback is read through
+     * ssl->ctx when needed, so that one belongs on the CTX. */
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_cert_cb(ctx_c, test_dtls_cert_setup_cb, NULL);
+
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s,
+        WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+
+    for (i = 0; i < 20 && EXPECT_SUCCESS(); i++) {
+        (void)wolfSSL_negotiate(ssl_c);
+        (void)wolfSSL_negotiate(ssl_s);
+        if (wolfSSL_is_init_finished(ssl_c) && wolfSSL_is_init_finished(ssl_s))
+            break;
+    }
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+
+    /* Deferred once and then satisfied. */
+    ExpectIntEQ(test_dtls_cert_cb_calls, 2);
+    ExpectIntEQ(test_dtls_cert_cb_defers, 0);
+    /* The client really did send its certificate. Only a build that keeps the
+     * peer certificate can be asked for it - wolfSSL_get_peer_certificate() is
+     * compiled only under KEEP_PEER_CERT, which --enable-certsetupcb does not
+     * imply, so the rest of this test still runs without it. */
+#ifdef KEEP_PEER_CERT
+    peer = wolfSSL_get_peer_certificate(ssl_s);
+    ExpectNotNull(peer);
+    /* A duplicate, owned by this caller. */
+    wolfSSL_X509_free(peer);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU)
+/* Walk the DTLS records in a buffer, checking they are all fragments of one
+ * ClientHello, that together they cover it exactly once end to end, and that
+ * none of them exceeds the MTU. Returns the number of fragments. */
+static int test_dtls_count_ch_fragments(byte* buf, int len, word32 mtu,
+        int* fragCount)
+{
+    EXPECT_DECLS;
+    int   idx = 0;
+    word32 expectOffset = 0;
+    word32 msgLen = 0;
+    int   count = 0;
+
+    while (idx + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ <= len) {
+        word16 recLen;
+        word32 hsLen, fragOff, fragLen;
+        byte*  rec = buf + idx;
+
+        ExpectIntEQ(rec[0], handshake);
+        ato16(rec + 11, &recLen);
+        ExpectIntLE((word32)(DTLS_RECORD_HEADER_SZ + recLen), mtu);
+
+        ExpectIntEQ(rec[DTLS_RECORD_HEADER_SZ], client_hello);
+        c24to32(rec + DTLS_RECORD_HEADER_SZ + 1, &hsLen);
+        c24to32(rec + DTLS_RECORD_HEADER_SZ + 6, &fragOff);
+        c24to32(rec + DTLS_RECORD_HEADER_SZ + 9, &fragLen);
+
+        if (count == 0)
+            msgLen = hsLen;
+        else
+            ExpectIntEQ(hsLen, msgLen);   /* same message throughout */
+
+        /* Contiguous, in order, no overlap or gap. */
+        ExpectIntEQ(fragOff, expectOffset);
+        expectOffset += fragLen;
+        count++;
+
+        idx += DTLS_RECORD_HEADER_SZ + recLen;
+        if (!EXPECT_SUCCESS())
+            break;
+    }
+
+    /* The fragments account for the whole message and nothing else. */
+    ExpectIntEQ(expectOffset, msgLen);
+    ExpectIntEQ(idx, len);
+
+    if (fragCount != NULL)
+        *fragCount = count;
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A DTLS ClientHello has to be fragmented to the path MTU like any other
+ * handshake message (RFC 6347 4.2.3). wolfSSL built it straight into the
+ * output buffer and asked CheckAvailableSize() for the whole thing, which for
+ * DTLS fails with DTLS_SIZE_ERROR as soon as the message is larger than the
+ * MTU - so a client on a small-MTU path could not send a hello carrying a full
+ * cipher list or a session ticket at all. It now goes through
+ * SendHandshakeMsg(), the MTU aware sender SendCertificate() already used.
+ */
+/* Guarded to match its only caller, test_dtls_msg_seq_rebuilt_send(); an
+ * unguarded static helper is -Wunused-function in every other build. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(HAVE_SESSION_TICKET) && !defined(NO_CERTS) && !defined(NO_RSA)
+/* Walk the DTLS records in buf and check every fragment of the first handshake
+ * message of type hsType. All of them must carry one message sequence number
+ * and together tile the message exactly once. Scanning stops at the first
+ * non-handshake record, so this only ever looks at plaintext. */
+static int test_dtls_check_msg_fragments(byte* buf, int len, byte hsType,
+        int* fragCount)
+{
+    EXPECT_DECLS;
+    int    idx = 0;
+    int    count = 0;
+    word16 seq = 0;
+    word32 msgLen = 0;
+    word32 expectOffset = 0;
+
+    while (idx + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ <= len) {
+        word16 recLen, curSeq;
+        word32 hsLen, fragOff, fragLen;
+        byte*  rec = buf + idx;
+
+        if (rec[0] != handshake)
+            break;
+        ato16(rec + 11, &recLen);
+
+        if (rec[DTLS_RECORD_HEADER_SZ] == hsType) {
+            ato16(rec + DTLS_RECORD_HEADER_SZ + 4, &curSeq);
+            c24to32(rec + DTLS_RECORD_HEADER_SZ + 1, &hsLen);
+            c24to32(rec + DTLS_RECORD_HEADER_SZ + 6, &fragOff);
+            c24to32(rec + DTLS_RECORD_HEADER_SZ + 9, &fragLen);
+
+            if (count == 0) {
+                seq = curSeq;
+                msgLen = hsLen;
+            }
+            else {
+                /* One message, so one sequence number and one length. */
+                ExpectIntEQ(curSeq, seq);
+                ExpectIntEQ(hsLen, msgLen);
+            }
+            ExpectIntEQ(fragOff, expectOffset);
+            expectOffset += fragLen;
+            count++;
+        }
+
+        idx += DTLS_RECORD_HEADER_SZ + recLen;
+        if (!EXPECT_SUCCESS())
+            break;
+    }
+
+    ExpectIntGT(count, 0);
+    ExpectIntEQ(expectOffset, msgLen);
+
+    if (fragCount != NULL)
+        *fragCount = count;
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The ClientHello-fragmenting API is reachable in a DTLS 1.2 only build.
+ *
+ * WOLFSSL_DTLS_CH_FRAG needs only --enable-dtls now that DTLS 1.2 reassembles
+ * a fragmented ClientHello as well, so every entry point it declares has to
+ * link and behave without DTLS 1.3. Two of them used to be defined in
+ * src/dtls13.c alone, which compiled every caller and failed to link.
+ *
+ * wolfSSL_dtls13_allow_send_ch1_fragmented() is the one that cannot do its
+ * work here: it sets an option bit that only exists with DTLS 1.3, so it
+ * reports the setting as unavailable rather than accepting it silently.
+ *
+ * Algorithm:
+ *   1. Set up a DTLS 1.2 client and server over memio.
+ *   2. Check the version-agnostic opt-in and its deprecated spelling.
+ *   3. Check the first-ClientHello setting against the build.
+ *   4. Check the context pool ceiling and its argument guards.
+ *
+ * @return  EXPECT_RESULT() of the checks.
+ */
+int test_dtls_ch_frag_api_no_dtls13(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_CH_FRAG) \
+    && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    /* 1. Set up a DTLS 1.2 client and server over memio. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+
+    /* 2. Check the version-agnostic opt-in and its deprecated spelling. */
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(NULL, 1), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_c, 1), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+    /* 3. Check the first-ClientHello setting against the build. A server is
+     *    refused either way; the client depends on DTLS 1.3 being present. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_send_ch1_fragmented(NULL, 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_dtls13_allow_send_ch1_fragmented(ssl_s, 1),
+        WOLFSSL_FAILURE);
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(wolfSSL_dtls13_allow_send_ch1_fragmented(ssl_c, 1),
+        WOLFSSL_SUCCESS);
+#else
+    ExpectIntEQ(wolfSSL_dtls13_allow_send_ch1_fragmented(ssl_c, 1),
+        WOLFSSL_FAILURE);
+#endif
+
+    /* 4. Check the context pool ceiling and its argument guards. */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(NULL, 8192),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx_c, 8192),
+        WOLFSSL_FAILURE);
+#ifndef NO_WOLFSSL_SERVER
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx_s, 8192),
+        WOLFSSL_SUCCESS);
+#else
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx_s, 8192),
+        WOLFSSL_FAILURE);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server drops a fragmented ClientHello unless the application opts in with
+ * wolfSSL_dtls_allow_ch_frag(). A client whose hello does not fit the path MTU
+ * has to fragment it, so without the opt-in that handshake cannot complete. */
+int test_dtls_server_ch_frag(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    /* Default: the hello is fragmented, the server drops every fragment and
+     * the handshake never gets started. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 256), WOLFSSL_SUCCESS);
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntNE(wolfSSL_is_init_finished(ssl_s), 1);
+
+    /* The setting is server side only. */
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_c, 1), WOLFSSL_FAILURE);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    ctx_c = NULL; ctx_s = NULL; ssl_c = NULL; ssl_s = NULL;
+
+    /* Opted in: the same hello is reassembled and the handshake completes. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 256), WOLFSSL_SUCCESS);
+    /* The client sized its read buffer from its own MTU, so hold the server to
+     * the same one or its flight arrives in records the client cannot take. */
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, 256), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 50, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The pre-cookie reassembly slot is keyed only by (epoch, message_seq), both
+ * taken from the datagram, so an unvalidated source can open one. If it
+ * declares a total length the genuine client will not match, every real
+ * fragment is rejected by DtlsMsgSet() and nothing purges the slot - which
+ * wedged the handshake on a buffer nobody validated. The slot is restarted
+ * from the genuine fragment instead. */
+int test_dtls_ch_frag_slot_hijack(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    byte bogus[TEST_MEMIO_BUF_SZ];
+    int fragSizes[TEST_MEMIO_MAX_MSGS];
+    int chSz = 0, nFrag = 0, i, off;
+    /* the 24-bit total length follows the 1-byte handshake type */
+    const int lenOff = DTLS_RECORD_HEADER_SZ + OPAQUE8_LEN;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 128), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGT(nFrag = test_ctx.s_msg_count, 1);
+    ExpectIntGT(chSz = test_ctx.s_len, 0);
+    ExpectIntLE(chSz, (int)sizeof(ch));
+
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(ch, test_ctx.s_buff, (size_t)chSz);
+        /* Sizes have to be taken before anything is injected: injecting
+         * rewrites s_msg_sizes[], so reading it later returns the injected
+         * message's size rather than the captured fragments'. */
+        for (i = 0; i < nFrag; i++)
+            fragSizes[i] = test_ctx.s_msg_sizes[i];
+        test_ctx.s_len = 0;
+        test_ctx.s_msg_count = 0;
+        test_ctx.s_msg_pos = 0;
+
+        /* Whoever spoke first opens the slot with the genuine first fragment's
+         * sequence number but a larger declared total length. Larger keeps it
+         * past DtlsMsgSet()'s fragment-offset bound, so the slot is created
+         * and only the length disagrees. */
+        XMEMCPY(bogus, ch, (size_t)fragSizes[0]);
+        bogus[lenOff + 1] = (byte)(bogus[lenOff + 1] + 1);
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)bogus,
+        fragSizes[0]), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+
+    /* Now the genuine client's fragments, each on a fresh record sequence
+     * number so the replay window does not drop them as duplicates of the
+     * injected one. */
+    off = 0;
+    for (i = 0; i < nFrag && EXPECT_SUCCESS(); i++) {
+        int fsz = fragSizes[i];
+        byte frag[TEST_MEMIO_BUF_SZ];
+
+        XMEMCPY(frag, ch + off, (size_t)fsz);
+        /* low byte of the 6-byte record sequence, after the 2-byte epoch */
+        frag[DTLS_RECORD_HEADER_SZ - 3] = (byte)(frag[DTLS_RECORD_HEADER_SZ - 3]
+                                                 + 0x10);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+            fsz), 0);
+        off += fsz;
+    }
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+
+    /* The genuine hello got through: the server answered it. Wedged on the
+     * injected slot there is nothing to answer and the client's buffer stays
+     * empty. */
+    ExpectIntGT(test_ctx.c_len, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Before the cookie exchange a fragmented ClientHello is reassembled without
+ * anything having been validated, so the sequence number it arrives with is
+ * attacker-chosen. Only the first hello and the one resent after a
+ * HelloVerifyRequest are plausible, so DTLS_CH_PRECOOKIE_SEQ_MAX bounds it:
+ * a higher number is dropped rather than used as a reassembly key, which stops
+ * one spoofed datagram from parking a buffer under a sequence number the
+ * genuine client will never use. */
+int test_dtls_ch_frag_precookie_seq_bound(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_CERTS) && !defined(NO_RSA)
+    int i;
+    /* message_seq sits after the type and the 24-bit length. */
+    const int seqOff = DTLS_RECORD_HEADER_SZ + OPAQUE8_LEN + OPAQUE24_LEN;
+
+    /* i=0: the largest still-plausible number, which is accepted and becomes
+     * the reassembly key. i=1: one past it, which must be dropped. Without the
+     * accepted case the bound could refuse everything and still pass. */
+    for (i = 0; i < 2; i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        byte frag[TEST_MEMIO_BUF_SZ];
+        int fragSz = 0;
+        word16 seq = (word16)(DTLS_CH_PRECOOKIE_SEQ_MAX + i);
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 128), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        ExpectIntGT(test_ctx.s_msg_count, 1);
+        ExpectIntGT(fragSz = test_ctx.s_msg_sizes[0], seqOff + OPAQUE16_LEN);
+        ExpectIntLE(fragSz, (int)sizeof(frag));
+
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(frag, test_ctx.s_buff, (size_t)fragSz);
+            test_ctx.s_len = 0;
+            test_ctx.s_msg_count = 0;
+            test_ctx.s_msg_pos = 0;
+            c16toa(seq, frag + seqOff);
+        }
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+            fragSz), 0);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+        /* Both cases leave the server waiting, so the difference is whether
+         * the fragment was taken as a reassembly key or thrown away. */
+        if (EXPECT_SUCCESS()) {
+            if (i == 0) {
+                ExpectIntEQ(ssl_s->keys.dtls_expected_peer_handshake_number,
+                            seq);
+                ExpectIntGT(ssl_s->dtls_rx_msg_list_sz, 0);
+            }
+            else {
+                ExpectIntEQ(ssl_s->keys.dtls_expected_peer_handshake_number, 0);
+                ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+            }
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The same reset, but the genuine client's hello arrives whole and in one
+ * piece. It is answered straight away instead of being dropped.
+ *
+ * Dropping it was not wrong so much as expensive: the client had to wait out a
+ * retransmission timeout, and one spoofed datagram bought that delay, so an
+ * attacker that raised the sequence number again before each retransmit could
+ * hold the handshake off for as long as it cared to. Nothing about the hello
+ * needed the wait - it is complete, and a first hello is answered statelessly
+ * with a HelloVerifyRequest.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_dtls_ch_frag_lower_seq_complete(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL;
+    struct test_memio_ctx test_ctx;
+    byte frag[TEST_MEMIO_BUF_SZ];
+    byte whole[TEST_MEMIO_BUF_SZ];
+    int fragSz = 0;
+    int wholeSz = 0;
+    /* message_seq sits after the type and the 24-bit length. */
+    const int seqOff = DTLS_RECORD_HEADER_SZ + OPAQUE8_LEN + OPAQUE24_LEN;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 128), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+    /* One fragment to play the part of whoever spoke first on this 4-tuple. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGT(test_ctx.s_msg_count, 1);
+    ExpectIntGT(fragSz = test_ctx.s_msg_sizes[0], seqOff + OPAQUE16_LEN);
+    ExpectIntLE(fragSz, (int)sizeof(frag));
+    if (EXPECT_SUCCESS())
+        XMEMCPY(frag, test_ctx.s_buff, (size_t)fragSz);
+
+    /* And a second client at the path MTU, whose hello is a single record -
+     * the message this test is about. */
+    if (EXPECT_SUCCESS()) {
+        test_ctx.s_len = 0;
+        test_ctx.s_msg_count = 0;
+        test_ctx.s_msg_pos = 0;
+    }
+    ExpectNotNull(ssl_c2 = wolfSSL_new(ctx_c));
+    if (ssl_c2 != NULL) {
+        wolfSSL_SetIOWriteCtx(ssl_c2, &test_ctx);
+        wolfSSL_SetIOReadCtx(ssl_c2, &test_ctx);
+    }
+    ExpectIntEQ(wolfSSL_connect(ssl_c2), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    /* One record, or the hello fragmented after all and this would be
+     * measuring the other branch. */
+    ExpectIntEQ(test_ctx.s_msg_count, 1);
+    ExpectIntGT(wholeSz = test_ctx.s_msg_sizes[0], seqOff + OPAQUE16_LEN);
+    ExpectIntLE(wholeSz, (int)sizeof(whole));
+    if (EXPECT_SUCCESS())
+        XMEMCPY(whole, test_ctx.s_buff, (size_t)wholeSz);
+
+    /* Deliver the fragment at message_seq 1. The server buffers it and raises
+     * the sequence it expects to match. */
+    if (EXPECT_SUCCESS()) {
+        c16toa(1, frag + seqOff);
+        test_ctx.s_len = 0;
+        test_ctx.s_msg_count = 0;
+        test_ctx.s_msg_pos = 0;
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->keys.dtls_expected_peer_handshake_number, 1);
+        ExpectIntGT(ssl_s->dtls_rx_msg_list_sz, 0);
+    }
+
+    /* Now the whole hello at the lower message_seq 0, with the server's own
+     * output cleared so the check at the end sees only what this delivery
+     * produced. */
+    if (EXPECT_SUCCESS()) {
+        c16toa(0, whole + seqOff);
+        /* A fresh record sequence number, or the replay window drops this as a
+         * duplicate before the handshake layer sees it. The low byte of the
+         * 6-byte sequence follows the 2-byte epoch. */
+        whole[DTLS_RECORD_HEADER_SZ - 3] += 2;
+        test_ctx.s_len = 0;
+        test_ctx.s_msg_count = 0;
+        test_ctx.s_msg_pos = 0;
+        test_ctx.c_len = 0;
+        test_ctx.c_msg_count = 0;
+        test_ctx.c_msg_pos = 0;
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)whole,
+        wholeSz), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    if (ssl_s != NULL) {
+        /* The lower sequence was adopted and what was buffered under the
+         * higher one is gone. */
+        ExpectIntEQ(ssl_s->keys.dtls_expected_peer_handshake_number, 0);
+        ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+    }
+    /* And the hello was answered rather than dropped: a HelloVerifyRequest is
+     * waiting for the client. This is what the fix is for - before it the
+     * server wrote nothing and waited for a retransmission. */
+    ExpectIntGT(test_ctx.c_len,
+        DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ);
+    ExpectIntEQ(test_ctx.c_buff[0], handshake);
+    ExpectIntEQ(test_ctx.c_buff[DTLS_RECORD_HEADER_SZ], hello_verify_request);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A ClientHello arriving before the cookie exchange with a message sequence
+ * lower than the one being held is the genuine client - nothing has been
+ * accepted yet, so it is not a replay. The server adopts the lower sequence and
+ * drops what it had buffered under the higher one. Taking that path must still
+ * consume the record: it used to return success with the read index left at the
+ * ClientHello body, and the caller then read client_version and the start of
+ * the random as a handshake header, killing the handshake. */
+int test_dtls_ch_frag_lower_seq(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int fragSz = 0;
+    size_t buffered = 0;
+    /* message_seq sits after the type and the 24-bit length. */
+    const int seqOff = DTLS_RECORD_HEADER_SZ + OPAQUE8_LEN + OPAQUE24_LEN;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    /* Small enough that the ClientHello has to be fragmented - only a
+     * fragmented hello is buffered before the cookie exchange. Well below the
+     * smallest hello any configuration produces: at 256 this depended on the
+     * build, and an --enable-all one emits a 222-byte hello that did not
+     * fragment, so the test failed for want of a fragment rather than for
+     * anything it was checking. */
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 128), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+    /* Take a copy of the first fragment, then clear the server's buffer so the
+     * two deliveries below are the only things it reads. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGT(test_ctx.s_msg_count, 1);
+    ExpectIntGT(fragSz = test_ctx.s_msg_sizes[0], seqOff + OPAQUE16_LEN);
+    ExpectIntLE(fragSz, (int)sizeof(frag));
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(frag, test_ctx.s_buff, (size_t)fragSz);
+        test_ctx.s_len = 0;
+        test_ctx.s_msg_count = 0;
+        test_ctx.s_msg_pos = 0;
+        /* Whoever spoke first on this 4-tuple used message_seq 1. Nothing has
+         * been accepted, so the server buffers the fragment and raises the
+         * sequence number it is expecting to match it. */
+        c16toa(1, frag + seqOff);
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    /* The fragment is on the receive list, and counted against the byte
+     * budget DtlsMsgRxAdmit() enforces. */
+    if (EXPECT_SUCCESS()) {
+        buffered = ssl_s->dtls_rx_msg_list_bytes;
+    }
+    ExpectIntGT(buffered, 0);
+
+    /* Now the genuine client, at the lower message_seq 0. The server adopts it
+     * and drops what it buffered. */
+    if (EXPECT_SUCCESS()) {
+        c16toa(0, frag + seqOff);
+        /* A fresh record sequence number, or the replay window drops this as a
+         * duplicate of the one above before the handshake layer sees it. The
+         * low byte of the 6-byte sequence follows the 2-byte epoch. */
+        frag[DTLS_RECORD_HEADER_SZ - 3]++;
+        test_ctx.s_len = 0;
+        test_ctx.s_msg_count = 0;
+        test_ctx.s_msg_pos = 0;
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    /* Still only wanting more data. Before the record was consumed this came
+     * back as a parse failure on a re-read of the ClientHello body. */
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    /* The receive list is empty again, and so is the byte budget it is
+     * counted against. Resetting the list without its byte counter left the
+     * first fragment counted for good, so repeating this exchange would
+     * exhaust WOLFSSL_DTLS_RX_MAX_BYTES while the list held nothing - and
+     * this runs before the cookie exchange, so an unvalidated source can
+     * repeat it. */
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_bytes, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Every fragment of a DTLS handshake message has to carry the same message
+ * sequence number. A message whose send is interrupted part way is built again
+ * to resume it, and building takes the next sequence number, so the rest of the
+ * fragments must not be left holding a number of their own. */
+int test_dtls_msg_seq_rebuilt_send(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(HAVE_SESSION_TICKET) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int frags = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    /* Small enough that the session ticket has to be sent in two fragments.
+     * The ticket's own size varies with the build - the encrypted session
+     * state is what grows - so the MTU is set well under the smallest ticket
+     * any build produces rather than just under a particular one. A ticket
+     * carries WOLFSSL_TICKET_FIXED_SZ (66) bytes of key name, IV, length and
+     * MAC before any state, and the record and handshake headers take 25 of
+     * the MTU, so 150 leaves no build able to fit one in a single fragment. */
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, 150), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+
+    /* Run up to the point where the client has sent its Finished. The server's
+     * next flight is the one carrying the session ticket. */
+    for (i = 0; i < 20 && EXPECT_SUCCESS(); i++) {
+        wolfSSL_connect(ssl_c);
+        if (ssl_c->options.connectState >= FINISHED_DONE)
+            break;
+        wolfSSL_accept(ssl_s);
+    }
+    ExpectIntGE(ssl_c->options.connectState, FINISHED_DONE);
+
+    /* Interrupt that flight part way. The first fragment is built and its
+     * sequence number written, then the flush of it fails, so the server has
+     * to build the message again to send the rest of it. */
+    test_ctx.s_force_want_write = 1;
+    for (i = 0; i < 10 && EXPECT_SUCCESS(); i++) {
+        if ((wolfSSL_accept(ssl_s) != WOLFSSL_SUCCESS) &&
+                (wolfSSL_get_error(ssl_s, - 1) == WOLFSSL_ERROR_WANT_WRITE))
+            break;
+    }
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    /* Part way through the message, which is what makes the server build it
+     * again rather than start a new one. */
+    ExpectIntEQ(ssl_s->options.buildingMsg, 1);
+    ExpectIntGT(ssl_s->fragOffset, 0);
+    test_ctx.s_force_want_write = 0;
+
+    /* Let the server send the rest, but leave it unread so the whole flight is
+     * still sitting in the client's inbound buffer to be looked at. */
+    for (i = 0; i < 10 && EXPECT_SUCCESS(); i++) {
+        wolfSSL_accept(ssl_s);
+        if (!ssl_s->options.buildingMsg)
+            break;
+    }
+    ExpectIntEQ(ssl_s->options.buildingMsg, 0);
+    ExpectIntEQ(test_dtls_check_msg_fragments(test_ctx.c_buff, test_ctx.c_len,
+            session_ticket, &frags), TEST_SUCCESS);
+    ExpectIntGT(frags, 1);
+
+    /* And the peer can still make sense of it. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A ClientHello whose send is interrupted part way is built again to resume it,
+ * and the rebuild must not throw away the handshake transcript the first
+ * attempt hashed - the peer's Finished check fails if it does, and with
+ * extended master secret in use the peer cannot decrypt at all.
+ *
+ * This could not be covered until a wolfSSL server could reassemble a
+ * fragmented hello, since reaching the path needs both ends to be wolfSSL. It
+ * does not cover the other rebuild requirement, that the hello's extensions
+ * keep their order: reverting that fix leaves this test passing, because the
+ * extensions this client sends come out in the same order either way. */
+int test_dtls_client_hello_rebuilt_send(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && defined(WOLFSSL_DTLS_CH_FRAG) && defined(HAVE_SESSION_TICKET) \
+    && !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_SESSION_CACHE)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    int i;
+
+    /* One full handshake, to get a ticket worth resuming with. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    ssl_c = NULL; ssl_s = NULL;
+
+    /* Resume, with an MTU that makes the hello - now carrying the ticket - too
+     * big to go out in one record. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+    wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+    wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+    wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 256), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, 256), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+    /* First hello out, and the cookie back. */
+    wolfSSL_connect(ssl_c);
+    for (i = 0; i < 10 && EXPECT_SUCCESS(); i++) {
+        wolfSSL_accept(ssl_s);
+        if (test_ctx.c_len > 0)
+            break;
+    }
+    ExpectIntGT(test_ctx.c_len, 0);
+
+    /* Stop the second hello part way through its fragments. */
+    test_ctx.c_force_want_write = 1;
+    for (i = 0; i < 10 && EXPECT_SUCCESS(); i++) {
+        if ((wolfSSL_connect(ssl_c) != WOLFSSL_SUCCESS) &&
+                (wolfSSL_get_error(ssl_c, - 1) == WOLFSSL_ERROR_WANT_WRITE))
+            break;
+    }
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(ssl_c->options.buildingMsg, 1);
+    ExpectIntGT(ssl_c->fragOffset, 0);
+    test_ctx.c_force_want_write = 0;
+
+    /* The server has to be able to put the two halves back together, and the
+     * transcript both sides end up with has to agree. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 50, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Messages the handshake has already moved past must not be left in the receive
+ * list. One gets left there when a complete copy of a message arrives while
+ * fragments of it are still buffered - the complete copy is processed directly
+ * and nothing goes back for the fragments. Since the list is in sequence order
+ * the orphan sits at the head, is never the message being expected, and blocks
+ * everything behind it, so reassembly stops for good. Overlapping and
+ * duplicated fragments are legal DTLS (RFC 6347 4.2.3), so a peer that is
+ * behaving can cause this. */
+int test_dtls_rx_list_stale_purge(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte frag[16];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(frag, 0, sizeof(frag));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+
+    /* Buffer a fragment of message 0 that never completes. */
+    if (EXPECT_SUCCESS()) {
+        DtlsMsgStore(ssl_s, 0, 0, frag, 64, client_hello, 0, sizeof(frag),
+            ssl_s->heap);
+    }
+    ExpectNotNull(ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+
+    /* The handshake moves past it, as it does when the complete copy lands. */
+    if (EXPECT_SUCCESS())
+        ssl_s->keys.dtls_expected_peer_handshake_number = 1;
+    ExpectIntEQ(DtlsMsgDrain(ssl_s), 0);
+
+    /* The orphan is gone rather than stuck at the head of the list. */
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_dtls_client_hello_fragmented(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) \
+    && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_MTU) \
+    && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int frags = 0;
+
+    /* Small MTU: the hello must be split. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 128), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls_count_ch_fragments(test_ctx.s_buff, test_ctx.s_len,
+            256, &frags), TEST_SUCCESS);
+    ExpectIntGT(frags, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    ctx_c = NULL; ctx_s = NULL; ssl_c = NULL; ssl_s = NULL;
+
+    /* Room to spare: one fragment, and the handshake still completes. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 1400), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    frags = 0;
+    ExpectIntEQ(test_dtls_count_ch_fragments(test_ctx.s_buff, test_ctx.s_len,
+            1400, &frags), TEST_SUCCESS);
+    ExpectIntEQ(frags, 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
@@ -18602,6 +20012,68 @@ int test_wolfSSL_set_secret(void)
     return EXPECT_RESULT();
 }
 
+/* A malformed ChangeCipherSpec from a peer that has not answered a cookie is
+ * an injected datagram as far as the server can tell: anyone who can reach the
+ * 4-tuple can send one. Answering it with a fatal alert would let one spoofed
+ * packet tear down a healthy session, so it is dropped the same way a bad
+ * handshake message from an unverified peer is.
+ */
+int test_dtls_ccs_malformed_no_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_RSA) && !defined(NO_AES) && \
+    !defined(NO_SHA256)
+    /* ChangeCipherSpec, epoch 0, carrying 0 where RFC 5246 7.1 requires 1. */
+    const byte ccs[] = {
+        change_cipher_spec, DTLS_MAJOR, DTLSv1_2_MINOR,
+        0x00, 0x00,                         /* epoch */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* sequence number */
+        0x00, 0x01,                         /* length */
+        0x00                                /* not 1: malformed */
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+
+    /* Drive the handshake to the point where the server is waiting for the
+     * client's flight: ClientHello, HelloVerifyRequest, ClientHello with the
+     * cookie, then the server's own flight. A malformed ChangeCipherSpec is
+     * rejected before the out-of-order check, so it reaches the record error
+     * path from here whatever else the server is still expecting. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+        ExpectIntEQ(ssl_s->keys.encryptionOn, 0);
+        ExpectIntNE(ssl_s->alert_history.last_tx.level, alert_fatal);
+    }
+
+    /* Now the injected datagram. */
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ccs,
+                    (int)sizeof(ccs)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+
+    /* The record is refused, but the peer is not told to tear down. */
+    if (ssl_s != NULL)
+        ExpectIntNE(ssl_s->alert_history.last_tx.level, alert_fatal);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A multicast ChangeCipherSpec updates the sending peer's entry. */
 int test_wolfSSL_mcast_ccs_peer_entry(void)
 {
@@ -24697,6 +26169,93 @@ int test_dtls12_reuse_after_clear(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A cipher suite may only be used with the versions it is defined for. AEAD
+ * suites (RFC 5288 / RFC 5289) are TLS 1.2 and later only, and DTLS 1.0 is
+ * TLS 1.1 on the wire (RFC 4347 1), so a DTLS 1.0 ServerHello naming one is
+ * offering a suite whose record protection and PRF are undefined for that
+ * version. The client must refuse with a fatal alert rather than derive keys.
+ *
+ * The TLS side of this is test_tls12_suite_version_mismatch(); the DTLS minor
+ * numbers count downwards, so the version comparison that gates the check is a
+ * separate path and is pinned here.
+ *
+ * The ServerHello is injected so the peer can misbehave in a way a wolfSSL
+ * server never would. The suite is one the client really did offer, so the
+ * "suite must come from our ClientHello" check passes first and this isolates
+ * the version binding. */
+int test_dtls1_suite_version_mismatch(void)
+{
+    EXPECT_DECLS;
+/* Skipped where the build opts into pre-TLS-1.2 AEAD suites: there the suite
+ * this offers is one the build advertises, so it is not refused. Needs DTLS
+ * 1.0 to be built, as the crafted ServerHello names it. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    !defined(NO_OLD_TLS) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && \
+    !defined(NO_AES) && defined(HAVE_AESGCM) && !defined(NO_SHA256) && \
+    defined(HAVE_ECC) && !defined(WOLFSSL_OLDTLS_AEAD_CIPHERSUITES) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    /* ServerHello: version DTLS 1.0, suite ECDHE_RSA_AES128_GCM_SHA256. */
+    const byte badServerHello[] = {
+        /* record header: handshake, DTLS 1.0, epoch 0, sequence 0,
+         * length 0x39 (12 + 45) */
+        0x16, 0xfe, 0xff,
+        0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x39,
+        /* handshake header: ServerHello, length 45, message_seq 0,
+         * fragment_offset 0, fragment_length 45 */
+        0x02, 0x00, 0x00, 0x2d,
+        0x00, 0x00,
+        0x00, 0x00, 0x00,
+        0x00, 0x00, 0x2d,
+        /* server version: DTLS 1.0 */
+        0xfe, 0xff,
+        /* random: 32 bytes */
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+        /* session id length: 0 */
+        0x00,
+        /* cipher suite: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 */
+        0xc0, 0x2f,
+        /* compression method: null */
+        0x00,
+        /* extensions, total length 5: empty renegotiation_info. Required or
+         * the client rejects the ServerHello with SECURE_RENEGOTIATION_E
+         * before the suite is ever looked at (RFC 5746). */
+        0x00, 0x05,
+        0xff, 0x01, 0x00, 0x01, 0x00,
+    };
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+                    wolfDTLS_client_method, NULL), 0);
+    /* Allow the DTLS 1.0 ServerHello through the version check so the suite
+     * check is what has to fire. Set it on the SSL, not the CTX: ssl_c already
+     * exists, so a CTX-level change would not reach it. */
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_DTLSV1),
+            WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+            "ECDHE-RSA-AES128-GCM-SHA256"), WOLFSSL_SUCCESS);
+
+    /* Queue the crafted ServerHello, then let the client write its
+     * ClientHello and read the reply in one go. */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)badServerHello, sizeof(badServerHello)), 0);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
 #endif
     return EXPECT_RESULT();
 }

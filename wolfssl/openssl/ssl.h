@@ -1873,6 +1873,10 @@ typedef WOLFSSL_SRTP_PROTECTION_PROFILE      SRTP_PROTECTION_PROFILE;
 #define SSL_OP_SINGLE_ECDH_USE          WOLFSSL_OP_SINGLE_ECDH_USE
 #define SSL_OP_CIPHER_SERVER_PREFERENCE WOLFSSL_OP_CIPHER_SERVER_PREFERENCE
 #define SSL_OP_NO_RENEGOTIATION         WOLFSSL_OP_NO_RENEGOTIATION
+/* wolfSSL extension - OpenSSL has no SSL_OP_STRICT_EXTENSIONS. Spelled this
+ * way so an application that already uses the SSL_OP_ namespace can set it
+ * alongside the real ones; feature-test for it rather than assuming it. */
+#define SSL_OP_STRICT_EXTENSIONS        WOLFSSL_OP_STRICT_EXTENSIONS
 
 #define OPENSSL_config                  wolfSSL_OPENSSL_config
 #define OPENSSL_memdup                  wolfSSL_OPENSSL_memdup

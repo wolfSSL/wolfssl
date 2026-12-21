@@ -1320,7 +1320,15 @@ static int GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output,
         return WOLFSSL_FAILURE;
 
 #ifdef HAVE_SESSION_TICKET
-    if (ssl->options.side == WOLFSSL_SERVER_END && ssl->options.useTicket == 1)
+    /* A server that resumed from a ticket has its session already and has no
+     * reason to consult the cache. A server that has merely been asked for a
+     * ticket - the client sent a blank ticket extension because it supports
+     * them and has none - is a different matter: the client may still have
+     * offered a session ID, and the cache is exactly where that has to be
+     * looked up. Testing useTicket here conflated the two and made a server
+     * unable to resume by ID for any client that advertised ticket support. */
+    if ((ssl->options.side == WOLFSSL_SERVER_END) &&
+            (ssl->options.ticketResumed == 1))
         return WOLFSSL_FAILURE;
 #endif
 
@@ -2344,8 +2352,25 @@ void AddSession(WOLFSSL* ssl)
     /* Do this only for the client because if the server doesn't have an ID at
      * this point, it won't on resumption. */
     if (idSz == 0 && ssl->options.side == WOLFSSL_CLIENT_END) {
+        /* The random ID generated below is a local handle for a session the
+         * server names with a ticket rather than an ID (RFC 5077 3.4). With no
+         * ticket and none coming there is nothing to present on resumption, so
+         * the entry could never be used: it costs a cache slot and tells the
+         * application through the new-session callback that it has a resumable
+         * session. OpenSSL declines the same case in ssl_update_cache().
+         *
+         * expect_session_ticket is set when the server echoes the
+         * session_ticket extension (RFC 5077 3.3), which arrives before the
+         * client's Finished, so a ticket not yet received is still known about
+         * here. The member exists only in a build with a client, hence the
+         * second half of the guard. */
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT)
         int genRet = BAD_FUNC_ARG;
 
+        if ((session->ticketLen == 0) && (!ssl->expect_session_ticket)) {
+            WOLFSSL_MSG("Client session has no ID and no ticket, not caching");
+            return;
+        }
         if (ssl->rng != NULL) {
             genRet = wc_RNG_GenerateBlock(ssl->rng,
                 ssl->session->altSessionID, ID_LEN);
@@ -2361,6 +2386,15 @@ void AddSession(WOLFSSL* ssl)
         ssl->session->haveAltSessionID = 1;
         id = ssl->session->altSessionID;
         idSz = ID_LEN;
+#else
+        /* No ticket support compiled in, so an empty ID means there is no
+         * second way to name this session and nothing to resume with. There is
+         * no alternate ID to fall back on either: generating one below would
+         * be unreachable after this return, which is why that code sits in the
+         * arm above rather than after the #endif. */
+        WOLFSSL_MSG("Client session has no ID and no ticket, not caching");
+        return;
+#endif
     }
 
 #ifdef HAVE_EXT_CACHE

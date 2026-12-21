@@ -4144,33 +4144,9 @@ int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled)
     return WOLFSSL_SUCCESS;
 }
 
-int wolfSSL_dtls13_allow_send_ch1_fragmented(WOLFSSL* ssl, int enabled)
-{
-    if (ssl == NULL)
-        return BAD_FUNC_ARG;
-    if (ssl->options.side == WOLFSSL_SERVER_END)
-        return WOLFSSL_FAILURE;
-    ssl->options.dtls13SendCh1Frag = !!enabled;
-    return WOLFSSL_SUCCESS;
-}
-
-int wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(WOLFSSL_CTX* ctx,
-    size_t maxBytes)
-{
-    if (ctx == NULL)
-        return BAD_FUNC_ARG;
-    if (ctx->method->side == WOLFSSL_CLIENT_END)
-        return WOLFSSL_FAILURE;
-#ifndef NO_WOLFSSL_SERVER
-    if (DtlsChPoolSetMaxBytes(&ctx->dtlsChPool, ctx->heap, maxBytes) != 0)
-        return BAD_FUNC_ARG;
-    return WOLFSSL_SUCCESS;
-#else
-    /* No server, no pool to size */
-    (void)maxBytes;
-    return WOLFSSL_FAILURE;
-#endif
-}
+/* Moved to src/dtls.c: neither the option bit nor the ClientHello pool is
+ * specific to DTLS 1.3 any more, and leaving them here made a DTLS 1.2 only
+ * build with ClientHello fragmenting compile every caller and fail to link. */
 #endif
 
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME

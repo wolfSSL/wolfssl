@@ -555,8 +555,19 @@ int wolfSSL_connect(WOLFSSL* ssl)
         if (ssl->options.serverState ==
                 SERVER_HELLOVERIFYREQUEST_COMPLETE) {
             if (IsDtlsNotSctpMode(ssl)) {
-                /* re-init hashes, exclude first hello and verify request */
-                if ((ssl->error = InitHandshakeHashes(ssl)) != 0) {
+                /* Re-init hashes, excluding the first hello and the
+                 * HelloVerifyRequest, then send the second hello.
+                 *
+                 * Only when starting that hello. If it could not be sent in one
+                 * go - a small MTU, or a partial non-blocking write -
+                 * connectState is still HELLO_AGAIN on the way back in and this
+                 * would run again, discarding the hash of the hello it is about
+                 * to resume sending. SendHandshakeMsg() hashes a message once,
+                 * so nothing puts it back and the transcript loses the
+                 * ClientHello entirely. buildingMsg marks a message part way
+                 * out. */
+                if ((!ssl->options.buildingMsg) &&
+                        ((ssl->error = InitHandshakeHashes(ssl)) != 0)) {
                     WOLFSSL_ERROR(ssl->error);
                     return WOLFSSL_FATAL_ERROR;
                 }
@@ -602,6 +613,28 @@ int wolfSSL_connect(WOLFSSL* ssl)
         if (ssl->options.certOnly) {
             return WOLFSSL_SUCCESS;
         }
+        #if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS)
+        /* The cert setup callback asked to be called again while the
+         * CertificateRequest was being handled. That message is marked
+         * received as it is parsed and is never replayed, so its tail - the
+         * callback, and the sendVerify decision that depends on it - is run
+         * here instead, as many times as the application needs.
+         *
+         * Guarded as CompleteCertificateRequest() is, which deliberately does
+         * not test WOLFSSL_NO_CLIENT_AUTH: that option stops the server asking
+         * for a client certificate, not a client being asked by someone else,
+         * and the callback is how the application reads the request. A build
+         * with the option set still reaches the callback, so it still needs
+         * somewhere to be asked again. */
+        if (ssl->options.certReqCbPending) {
+            ssl->error = CompleteCertificateRequest(ssl);
+            if (ssl->error != 0) {
+                WOLFSSL_ERROR(ssl->error);
+                return WOLFSSL_FATAL_ERROR;
+            }
+        }
+        #endif
+
         #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_CLIENT_AUTH)
         #ifdef WOLFSSL_TLS13
         if (ssl->options.tls1_3) {
@@ -878,8 +911,7 @@ static int wolfssl_accept_check_creds(WOLFSSL* ssl)
  * return from inside a receive loop, where a break would only leave
  * the loop.
  */
-WOLFSSL_ABI
-int wolfSSL_accept(WOLFSSL* ssl)
+static int Tls12Accept(WOLFSSL* ssl)
 {
     int ret = 0;
 
@@ -1028,6 +1060,22 @@ int wolfSSL_accept(WOLFSSL* ssl)
         FALL_THROUGH;
 
     case ACCEPT_FIRST_REPLY_DONE :
+#ifdef WOLFSSL_CERT_SETUP_CB
+        /* The cert setup callback asked to be called again. DoClientHello()
+         * marks the ClientHello complete as soon as it has the random, so the
+         * message is never replayed and the tail of it - the callback itself
+         * and, crucially, suite selection - would otherwise be skipped
+         * entirely, leaving the handshake to fail later with no certificate.
+         * Run that tail here instead, as many times as the application needs.
+         */
+        if (ssl->options.certSetupCbPending) {
+            ssl->error = CompleteClientHello(ssl);
+            if (ssl->error != 0) {
+                WOLFSSL_ERROR(ssl->error);
+                return WOLFSSL_FATAL_ERROR;
+            }
+        }
+#endif
         if (ssl->options.returnOnGoodCh) {
             /* Higher level in stack wants us to return. Simulate a
              * WANT_WRITE to accomplish this. */
@@ -1234,6 +1282,29 @@ int wolfSSL_accept(WOLFSSL* ssl)
         return WOLFSSL_FATAL_ERROR;
     }
     #endif /* !WOLFSSL_NO_TLS12 */
+}
+
+/* The server accepting a connection from a client.
+ *
+ * Thin wrapper over Tls12Accept() so that a handshake giving up anywhere on the
+ * accept path still tells the peer why - see SendAlertForHandshakeError(). The
+ * TLS 1.3 path reached from here wraps itself the same way and sends first;
+ * the already-sent-a-fatal-alert check in the helper keeps this one quiet
+ * rather than sending a second, vaguer alert over the top.
+ *
+ * @param [in, out] ssl  SSL/TLS object.
+ * @return  As wolfSSL_accept() has always returned - see the comment above
+ *          Tls12Accept().
+ */
+WOLFSSL_ABI
+int wolfSSL_accept(WOLFSSL* ssl)
+{
+    int ret = Tls12Accept(ssl);
+
+    if (ret != WOLFSSL_SUCCESS)
+        SendAlertForHandshakeError(ssl);
+
+    return ret;
 }
 
 #endif /* !NO_WOLFSSL_SERVER && !NO_TLS */

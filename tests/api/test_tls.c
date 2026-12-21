@@ -32,8 +32,23 @@
 #include <tests/api/test_tls.h>
 #include <wolfssl/internal.h>
 #include <wolfssl/ssl_sess.h>
+
+/* Several helpers below are shared by tests whose guards differ, so no single
+ * condition describes "is anything that uses this compiled in". Mark them
+ * rather than trying to track the union by hand - the same approach
+ * test_tls_bounds.c takes with TEST_TLS_BOUNDS_UNUSED. */
+#if defined(__GNUC__) || defined(__clang__)
+    #define TEST_TLS_UNUSED __attribute__((unused))
+#else
+    #define TEST_TLS_UNUSED
+#endif
 #include <wolfssl/ssl.h>
 #include <stdlib.h>
+#if defined(OPENSSL_EXTRA) && !defined(OPENSSL_COEXIST)
+    /* For SSL_set_mode(), which is the wolfSSL_ctrl() entry point under
+     * test. */
+    #include <wolfssl/openssl/ssl.h>
+#endif
 
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
@@ -542,6 +557,529 @@ int test_tls13_plaintext_record_version_ignored(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OLD_HELLO_ALLOWED) && defined(WOLFSSL_CERT_SETUP_CB) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_FILESYSTEM)
+/* Cert callback that defers once, the way an application fetching a
+ * certificate asynchronously does, then installs one. */
+static int test_tls_old_hello_defers;
+static int test_tls_old_hello_calls;
+static int test_tls_old_hello_install_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)arg;
+    test_tls_old_hello_calls++;
+    if (test_tls_old_hello_defers && (test_tls_old_hello_calls == 1))
+        return WOLFSSL_ERROR_WANT_X509_LOOKUP_E;
+    if (wolfSSL_use_certificate_file(ssl, svrCertFile,
+            TEST_CERT_FILETYPE) != WOLFSSL_SUCCESS)
+        return 0;
+    if (wolfSSL_use_PrivateKey_file(ssl, svrKeyFile,
+            TEST_CERT_FILETYPE) != WOLFSSL_SUCCESS)
+        return 0;
+    return 1;
+}
+#endif
+
+/* A ClientHello in the SSLv2 record format has to go through the certificate
+ * setup callback like any other.
+ *
+ * ProcessOldClientHello() called MatchSuite() directly instead of finishing
+ * through CompleteClientHello(). An application that picks its certificate in
+ * the cert setup callback had not supplied one at that point, so haveRSA was
+ * still clear, VerifyServerSuite() turned down every suite needing it, and the
+ * handshake died with MATCH_SUITE_ERROR even though both ends shared a suite.
+ * Both callback shapes are exercised: installing immediately, and deferring
+ * once first.
+ *
+ * This covers the routing only. A callback that defers also needed the record
+ * closed out, or the next ProcessReply() re-entered the old-hello state and
+ * re-parsed a consumed buffer - reverting that leaves this test passing,
+ * because reaching it needs the peer's next flight to arrive afterwards.
+ * BoGo's SendV2ClientHello-Async is the coverage for that half.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_tls_old_hello_cert_cb(void)
+{
+    EXPECT_DECLS;
+/* The crafted hello offers only AES128-SHA and RC4-SHA, both static-RSA
+ * suites. Without one of them built the server has nothing to match and stops
+ * with a suite error, which is the very thing this test asserts does not
+ * happen - so it has to skip rather than fail. */
+#if defined(OLD_HELLO_ALLOWED) && defined(WOLFSSL_CERT_SETUP_CB) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    (defined(BUILD_TLS_RSA_WITH_AES_128_CBC_SHA) || \
+     defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256))
+    int defer;
+
+    for (defer = 0; defer <= 1 && EXPECT_SUCCESS(); defer++) {
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int ret, err, i;
+        /* SSLv2-format ClientHello offering TLS_RSA_WITH_AES_128_CBC_SHA
+         * (0x00002F), TLS_RSA_WITH_RC4_128_SHA (0x000005) and
+         * TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 (0x00C02F). The first two are
+         * static-RSA suites that an ordinary build does not have, so the third
+         * is what lets this run outside a WOLFSSL_STATIC_RSA configuration -
+         * the server only has to match one of them. */
+        byte hello[] = {
+            0x80, 0x32,             /* 2-byte length header, high bit set */
+            0x01,                   /* msg type: client hello */
+            0x03, 0x03,             /* version: TLS 1.2 */
+            0x00, 0x09,             /* cipher spec length (3 x 3 bytes) */
+            0x00, 0x00,             /* session id length */
+            0x00, 0x20,             /* challenge length (32) */
+            0x00, 0x00, 0x2f,       /* AES128-SHA */
+            0x00, 0x00, 0x05,       /* RC4-SHA */
+            0x00, 0xc0, 0x2f,       /* ECDHE-RSA-AES128-GCM-SHA256 */
+            /* 32-byte challenge */
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+            0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+            0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20
+        };
+
+        test_tls_old_hello_defers = defer;
+        test_tls_old_hello_calls  = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                (const char*)hello, sizeof(hello)), 0);
+        ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s,
+            NULL, wolfTLSv1_2_server_method), 0);
+        /* No certificate up front: the callback is the only source of one,
+         * which is the case that used to fail. */
+        if (EXPECT_SUCCESS())
+            wolfSSL_CTX_set_cert_cb(ctx_s, test_tls_old_hello_install_cb, NULL);
+
+        /* Drive the server. It cannot finish - there is no real client - but it
+         * must get past the hello and be waiting for the rest of the client's
+         * flight, not stopped on a suite or buffer error. */
+        for (i = 0; i < 4; i++) {
+            ret = wolfSSL_accept(ssl_s);
+            err = wolfSSL_get_error(ssl_s, ret);
+            if (err != WOLFSSL_ERROR_WANT_X509_LOOKUP)
+                break;
+        }
+        ExpectIntNE(ret, WOLFSSL_SUCCESS);
+        ExpectIntEQ(err, WOLFSSL_ERROR_WANT_READ);
+        /* The callback really was consulted, and deferral really deferred. */
+        ExpectIntGT(test_tls_old_hello_calls, defer ? 1 : 0);
+
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The cipher-list exclusion test and its helper need the OpenSSL-compat
+ * cipher-list API, a client, TLS 1.2, and the algorithms whose exclusion is
+ * under test compiled in. The baseline needs the static-RSA suites the RC4
+ * and MD5 suites live in. */
+#if defined(OPENSSL_EXTRA) && !defined(NO_RC4) && !defined(NO_DES3) && \
+    !defined(NO_MD5) && !defined(NO_WOLFSSL_CLIENT) && \
+    defined(WOLFSSL_STATIC_RSA) && !defined(WOLFSSL_NO_TLS12)
+#define TEST_TLS_CIPHER_LIST_EXCL
+#endif
+
+#ifdef TEST_TLS_CIPHER_LIST_EXCL
+
+/* What a cipher list leaves on offer, by algorithm.
+ *
+ * Which suites a build has depends on more than the algorithms being
+ * compiled in - NO_OLD_TLS drops RC4-MD5 and RC4-SHA, NO_DES3_TLS_SUITES
+ * drops the 3DES suites - so the test reads the baseline rather than
+ * assuming it.
+ */
+typedef struct CipherListSeen {
+    /* Number of suites the list leaves on offer. */
+    int suites;
+    /* An RC4 suite is offered. */
+    int rc4;
+    /* An MD5-MAC suite is offered. */
+    int md5;
+    /* A 3DES suite is offered. */
+    int des3;
+    /* An RC4 suite that is not also an MD5 suite is offered. */
+    int rc4NoMd5;
+    /* An MD5 suite that is not also an RC4 suite is offered. */
+    int md5NoRc4;
+    /* A SHA-1-MAC suite is offered. */
+    int sha1;
+    /* An AES-128 suite is offered. */
+    int aes128;
+} CipherListSeen;
+
+/* Set a cipher list and record what it leaves on offer.
+ *
+ * Reads the result back through wolfSSL_get_ciphers_compat(), which is what
+ * would go on the wire, by the name an OpenSSL caller sees.
+ *
+ * @param [out] seen  What the resulting list offers.
+ * @param [in]  list  Cipher list string to set.
+ *
+ * @return  The wolfSSL_CTX_set_cipher_list() return value.
+ * @return  -1 when a CTX or SSL could not be created.
+ */
+static int test_tls_cipher_list_offer(CipherListSeen* seen, const char* list)
+{
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLF_STACK_OF(WOLFSSL_CIPHER)* sk = NULL;
+    int ret = -1;
+    int n;
+    int k;
+
+    XMEMSET(seen, 0, sizeof(*seen));
+
+    ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    if (ctx == NULL)
+        return -1;
+
+    ret = wolfSSL_CTX_set_cipher_list(ctx, list);
+
+    ssl = wolfSSL_new(ctx);
+    if (ssl == NULL) {
+        wolfSSL_CTX_free(ctx);
+        return -1;
+    }
+
+    sk = wolfSSL_get_ciphers_compat(ssl);
+    n = (sk != NULL) ? wolfSSL_sk_num(sk) : 0;
+    for (k = 0; k < n; k++) {
+        const char* nm = wolfSSL_CIPHER_get_name(
+                (WOLFSSL_CIPHER*)wolfSSL_sk_value(sk, k));
+        int isRC4;
+        int isMD5;
+        size_t nmLen;
+
+        if (nm == NULL)
+            continue;
+
+        nmLen = XSTRLEN(nm);
+        isRC4 = XSTRSTR(nm, "RC4") != NULL;
+        isMD5 = XSTRSTR(nm, "MD5") != NULL;
+
+        seen->suites++;
+        if (isRC4)
+            seen->rc4 = 1;
+        if (isMD5)
+            seen->md5 = 1;
+        if (isRC4 && (!isMD5))
+            seen->rc4NoMd5 = 1;
+        if (isMD5 && (!isRC4))
+            seen->md5NoRc4 = 1;
+        if ((XSTRSTR(nm, "DES-CBC3") != NULL) ||
+                (XSTRSTR(nm, "3DES") != NULL)) {
+            seen->des3 = 1;
+        }
+        /* wolfSSL_CIPHER_get_name() gives IANA names here, so the MAC is the
+         * tail: "_SHA" is SHA-1, while "_SHA256" and "_SHA384" are not. */
+        if (nmLen >= 4) {
+            if (XSTRCMP(nm + nmLen - 4, "_SHA") == 0)
+                seen->sha1 = 1;
+        }
+        if (XSTRSTR(nm, "AES_128") != NULL)
+            seen->aes128 = 1;
+    }
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+
+    return ret;
+}
+
+#endif /* TEST_TLS_CIPHER_LIST_EXCL */
+
+/* "!RC4" in a cipher string has to actually remove RC4.
+ *
+ * The algorithm-name keywords were compiled only under
+ * WOLFSSL_SYS_CRYPTO_POLICY, so in a normal build "!RC4" was not recognised:
+ * the token fell through to the cipher-suite-name lookup, matched nothing and
+ * was dropped, while wolfSSL_CTX_set_cipher_list() still returned success. An
+ * application asking for "DEFAULT:!RC4" - the ordinary way to disable RC4 in an
+ * nginx or Apache configuration - kept offering it and had no way to tell.
+ *
+ * "!aNULL" and "!eNULL" were handled separately and did work, which is what
+ * made this easy to miss: part of the exclusion syntax functioned.
+ *
+ * The baseline is read from "DEFAULT" rather than assumed, because which of
+ * these suites a build has varies: NO_OLD_TLS leaves "RC4-MD5" and "RC4-SHA"
+ * as recognised names that build an empty list, and NO_DES3_TLS_SUITES drops
+ * the 3DES suites while 3DES itself stays compiled in. An algorithm the
+ * baseline does not offer has nothing to exclude, so its case is skipped.
+ *
+ * Algorithm:
+ *  1. Read the baseline from "DEFAULT".
+ *  2. For each algorithm the baseline offers, exclude it from "DEFAULT" and
+ *     from the other list-building keywords, and check it is gone while the
+ *     list is not emptied.
+ *  3. Check the exclusion does not take the other algorithms with it, beyond
+ *     what the suites shared between them force.
+ *  4. Check an exclusion on its own fails closed rather than quietly becoming
+ *     "everything except this".
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_tls_cipher_list_exclusions(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS_CIPHER_LIST_EXCL
+    CipherListSeen base;
+    CipherListSeen seen;
+
+    /* 1. Read the baseline from "DEFAULT". */
+    ExpectIntEQ(test_tls_cipher_list_offer(&base, "DEFAULT"), 1);
+    ExpectIntGT(base.suites, 0);
+
+    /* 2. Each exclusion removes its own algorithm and does not empty the
+     *    list. 3. It leaves the others, except where the only suite carrying
+     *    one is also carrying the other - RC4-MD5 is both. */
+    if (EXPECT_SUCCESS() && base.rc4) {
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "DEFAULT:!RC4"), 1);
+        ExpectIntEQ(seen.rc4, 0);
+        ExpectIntGT(seen.suites, 0);
+        ExpectIntEQ(seen.md5, base.md5NoRc4);
+        ExpectIntEQ(seen.des3, base.des3);
+
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "ALL:!RC4"), 1);
+        ExpectIntEQ(seen.rc4, 0);
+        ExpectIntGT(seen.suites, 0);
+
+        /* HIGH additionally drops static RSA, so only the exclusion itself
+         * is checked here. */
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "HIGH:!RC4"), 1);
+        ExpectIntEQ(seen.rc4, 0);
+    }
+    if (EXPECT_SUCCESS() && base.md5) {
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "DEFAULT:!MD5"), 1);
+        ExpectIntEQ(seen.md5, 0);
+        ExpectIntGT(seen.suites, 0);
+        ExpectIntEQ(seen.rc4, base.rc4NoMd5);
+        ExpectIntEQ(seen.des3, base.des3);
+
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "ALL:!MD5"), 1);
+        ExpectIntEQ(seen.md5, 0);
+        ExpectIntGT(seen.suites, 0);
+    }
+    if (EXPECT_SUCCESS() && base.des3) {
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "DEFAULT:!3DES"), 1);
+        ExpectIntEQ(seen.des3, 0);
+        ExpectIntGT(seen.suites, 0);
+        /* No 3DES suite carries RC4 or an MD5 MAC, so both survive whole. */
+        ExpectIntEQ(seen.rc4, base.rc4);
+        ExpectIntEQ(seen.md5, base.md5);
+
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "ALL:!3DES"), 1);
+        ExpectIntEQ(seen.des3, 0);
+        ExpectIntGT(seen.suites, 0);
+    }
+
+    /* "SHA" and "SHA1" are one token to OpenSSL, so both spellings have to
+     * drop the SHA-1 suites. Matching only "SHA1" left "DEFAULT:!SHA" falling
+     * through to the suite-name lookup, dropped while the call still reported
+     * success - the same silent failure the keywords were added to fix. */
+    if (EXPECT_SUCCESS() && base.sha1) {
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "DEFAULT:!SHA1"), 1);
+        ExpectIntEQ(seen.sha1, 0);
+        ExpectIntGT(seen.suites, 0);
+
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "DEFAULT:!SHA"), 1);
+        ExpectIntEQ(seen.sha1, 0);
+        ExpectIntGT(seen.suites, 0);
+    }
+    if (EXPECT_SUCCESS() && base.aes128) {
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "DEFAULT:!AES128"), 1);
+        ExpectIntEQ(seen.aes128, 0);
+        ExpectIntGT(seen.suites, 0);
+    }
+
+    /* 4. An exclusion on its own builds nothing, and fails closed. */
+    ExpectIntEQ(test_tls_cipher_list_offer(&seen, "!RC4"), 0);
+    ExpectIntEQ(test_tls_cipher_list_offer(&seen, "!MD5"), 0);
+    ExpectIntEQ(test_tls_cipher_list_offer(&seen, "!3DES"), 0);
+    ExpectIntEQ(test_tls_cipher_list_offer(&seen, "!SHA"), 0);
+
+    /* A suite named outright is offered, unless an exclusion also names its
+     * algorithm, which OpenSSL applies to the explicit list as well. Only
+     * checked where the build has the suite: NO_OLD_TLS leaves "RC4-SHA" a
+     * recognised name that builds an empty list. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_tls_cipher_list_offer(&seen, "RC4-SHA"), 1);
+        if (EXPECT_SUCCESS() && (seen.suites > 0)) {
+            ExpectIntEQ(seen.rc4, 1);
+            ExpectIntEQ(test_tls_cipher_list_offer(&seen, "RC4-SHA:!RC4"), 0);
+            ExpectIntEQ(seen.suites, 0);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* WOLFSSL_OP_STRICT_EXTENSIONS: a ServerHello must not repeat an extension
+ * type, nor carry one the client never offered (RFC 5246 7.4.1.4, RFC 8446
+ * 4.2). Both are opt-in, so the default build must accept what it always did.
+ *
+ * The extension block is built by hand because no wolfSSL server produces
+ * either shape; wolfssl_local_TLSX_Parse() is driven directly, which is where
+ * both checks live.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_tls_strict_extensions(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_TLS_EXTENSIONS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    /* Two blocks of the same *unrecognized* type, each empty. A type wolfSSL
+     * knows is already caught by the semaphore check in
+     * wolfssl_local_TLSX_Parse() whatever
+     * the option says; the gap this option closes is the unknown one. */
+    static const byte dupExt[] = { 0x7a, 0x7a, 0x00, 0x00,
+                                   0x7a, 0x7a, 0x00, 0x00 };
+    /* One extension the client never sent. */
+    static const byte unofferedExt[] = { 0x7a, 0x7b, 0x00, 0x00 };
+
+    /* Default build: neither is rejected, so turning the option on is the only
+     * thing that changes behaviour. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntNE(wolfssl_local_TLSX_Parse(ssl, dupExt,
+            (word16)sizeof(dupExt), server_hello, NULL),
+            DUPLICATE_TLS_EXT_E);
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL; ssl = NULL;
+
+    /* With the option set, a repeated type is refused... */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (EXPECT_SUCCESS()) {
+        ssl->options.mask |= (unsigned long)WOLFSSL_OP_STRICT_EXTENSIONS;
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, dupExt,
+            (word16)sizeof(dupExt), server_hello, NULL),
+            DUPLICATE_TLS_EXT_E);
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL; ssl = NULL;
+
+    /* ...and so is one the ClientHello never offered. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (EXPECT_SUCCESS()) {
+        ssl->options.mask |= (unsigned long)WOLFSSL_OP_STRICT_EXTENSIONS;
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, unofferedExt,
+            (word16)sizeof(unofferedExt), server_hello, NULL),
+            EXT_NOT_ALLOWED);
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wolfSSL_set_mode() must change the mode of one connection.
+ *
+ * SSL_set_mode() is defined as a wolfSSL_ctrl() call, and wolfSSL_ctrl() had no
+ * SSL_CTRL_MODE case, so it fell through to "Case not implemented" and returned
+ * failure without touching anything. Only the WOLFSSL_CTX form worked, which
+ * left no way to set a mode for a single connection.
+ *
+ * WOLFSSL_MODE_ENABLE_PARTIAL_WRITE is used here because it is visible through
+ * the public API: wolfSSL_write_ex() treats a short write as a failure unless
+ * the mode is set, and internally only one record goes out per call.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_tls_set_mode_partial_write(void)
+{
+    EXPECT_DECLS;
+/* wolfSSL_set_mode()/wolfSSL_clear_mode() are compiled under the same
+ * condition as the WOLFSSL_CTX pair they mirror. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    (defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+     defined(HAVE_MEMCACHED))
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    /* Bigger than one record, so a partial write is a short one. */
+    static byte payload[20000];
+    size_t wr = 0;
+
+    XMEMSET(payload, 'A', sizeof(payload));
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* The CTX was never told to enable partial writes, so this connection
+     * starts without it and writes everything in one call. */
+    ExpectIntEQ(wolfSSL_write_ex(ssl_c, payload, sizeof(payload), &wr), 1);
+    ExpectIntEQ(wr, sizeof(payload));
+    test_memio_clear_buffer(&test_ctx, 0);
+
+    /* Now set the mode on the connection alone, through the same entry point an
+     * OpenSSL-compatible caller uses. SSL_set_mode() is a macro and is only
+     * defined for OPENSSL_ALL and friends, so test for it directly rather than
+     * trying to restate its condition. */
+#ifdef SSL_set_mode
+    ExpectIntEQ(SSL_set_mode(ssl_c, SSL_MODE_ENABLE_PARTIAL_WRITE),
+        WOLFSSL_MODE_ENABLE_PARTIAL_WRITE);
+#else
+    ExpectIntEQ(wolfSSL_set_mode(ssl_c, WOLFSSL_MODE_ENABLE_PARTIAL_WRITE),
+        WOLFSSL_MODE_ENABLE_PARTIAL_WRITE);
+#endif
+    wr = 0;
+    ExpectIntEQ(wolfSSL_write_ex(ssl_c, payload, sizeof(payload), &wr), 1);
+    /* One record went out rather than the whole buffer, and the short write is
+     * reported as success because the mode says to expect it. */
+    ExpectIntGT(wr, 0);
+    ExpectIntLT(wr, sizeof(payload));
+    test_memio_clear_buffer(&test_ctx, 0);
+
+    /* The CTX is untouched, so a second connection made from it still writes
+     * everything - this is per-connection state, not a back door to the CTX.
+     * test_memio_setup() reuses a CTX that is already non-NULL. */
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+        struct test_memio_ctx test_ctx2;
+        size_t wr2 = 0;
+
+        XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+        ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2,
+            &ssl_s2, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_write_ex(ssl_c2, payload, sizeof(payload), &wr2),
+            1);
+        ExpectIntEQ(wr2, sizeof(payload));
+        wolfSSL_free(ssl_c2);
+        wolfSSL_free(ssl_s2);
+    }
+
+    /* And clearing it puts the connection back. */
+    ExpectIntEQ(wolfSSL_clear_mode(ssl_c, WOLFSSL_MODE_ENABLE_PARTIAL_WRITE),
+        0);
+    wr = 0;
+    ExpectIntEQ(wolfSSL_write_ex(ssl_c, payload, sizeof(payload), &wr), 1);
+    ExpectIntEQ(wr, sizeof(payload));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* The record version check that stays in place alongside the TLS 1.3
  * relaxation: once a downgrade-capable client has negotiated TLS 1.2, every
  * record must match the negotiated version. */
@@ -577,6 +1115,184 @@ int test_tls_record_version_still_checked(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The keying-material exporter is not capped at 224 bytes below TLS 1.2.
+ *
+ * wc_PRF_TLSv1() rejected any digLen above MAX_PRF_DIG, the constant sizing the
+ * fixed buffer that holds the SHA half of its XOR. That turned a buffer bound
+ * into a limit on exporter output: RFC 5705 sets none, and TLS 1.2 - which uses
+ * a different PRF path - had no such ceiling, so the same call succeeded at
+ * TLS 1.2 and failed at TLS 1.0/1.1.
+ *
+ * Exports on both ends and compares, so a silently wrong answer fails too, not
+ * just a refused one.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_tls_export_keying_material_large(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_KEYING_MATERIAL) && !defined(NO_OLD_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    /* 1024 is what BoGo asks for; well past the old 224-byte bound. */
+    static byte outC[1024];
+    static byte outS[1024];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_1_client_method, wolfTLSv1_1_server_method), 0);
+    /* The exporter needs the handshake randoms kept. */
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_KeepArrays(ssl_c);
+        wolfSSL_KeepArrays(ssl_s);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    XMEMSET(outC, 0, sizeof(outC));
+    XMEMSET(outS, 0, sizeof(outS));
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, outC, sizeof(outC),
+            "label", 5, (const unsigned char*)"context", 7, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_s, outS, sizeof(outS),
+            "label", 5, (const unsigned char*)"context", 7, 1),
+                WOLFSSL_SUCCESS);
+    /* Both ends derive the same material, and it is not left as zeros. */
+    ExpectIntEQ(XMEMCMP(outC, outS, sizeof(outC)), 0);
+    if (EXPECT_SUCCESS()) {
+        static byte zeros[1024];
+        XMEMSET(zeros, 0, sizeof(zeros));
+        ExpectIntNE(XMEMCMP(outC, zeros, sizeof(outC)), 0);
+    }
+
+    /* A small request still works, so the fixed-buffer path is intact. */
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, outC, 32,
+            "label", 5, (const unsigned char*)"context", 7, 1),
+                WOLFSSL_SUCCESS);
+
+#if defined(WOLFSSL_ALLOW_SSLV3) && !defined(NO_OLD_TLS)
+    /* SSL 3.0 has no exporter, so it must be refused at any size. Before the
+     * PRF bound was lifted, a 1024-byte request happened to fail here for the
+     * wrong reason; a small one succeeded and returned meaningless bytes. */
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_CTX *ctx_c3 = NULL, *ctx_s3 = NULL;
+        WOLFSSL *ssl_c3 = NULL, *ssl_s3 = NULL;
+        struct test_memio_ctx test_ctx3;
+
+        XMEMSET(&test_ctx3, 0, sizeof(test_ctx3));
+        ExpectIntEQ(test_memio_setup(&test_ctx3, &ctx_c3, &ctx_s3, &ssl_c3,
+            &ssl_s3, wolfSSLv3_client_method, wolfSSLv3_server_method), 0);
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_KeepArrays(ssl_c3);
+            wolfSSL_KeepArrays(ssl_s3);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c3, ssl_s3, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_export_keying_material(ssl_c3, outC, 32,
+                "label", 5, (const unsigned char*)"context", 7, 1),
+            WOLFSSL_FAILURE);
+        ExpectIntEQ(wolfSSL_export_keying_material(ssl_c3, outC, sizeof(outC),
+                "label", 5, (const unsigned char*)"context", 7, 1),
+            WOLFSSL_FAILURE);
+        wolfSSL_free(ssl_c3);
+        wolfSSL_CTX_free(ctx_c3);
+        wolfSSL_free(ssl_s3);
+        wolfSSL_CTX_free(ctx_s3);
+    }
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A ClientHello naming a version newer than the server knows gets the server's
+ * highest, not a refusal.
+ *
+ * RFC 5246 E.1: "A TLS server can also receive a ClientHello containing a
+ * version number greater than the highest version supported by the server. ...
+ * the server MUST reply according to the highest version it supports."
+ *
+ * wolfSSL rejected every client_version whose major was not 3. That check was
+ * added for a real bug - a client_version of 0x0200 fell through to minor-only
+ * downgrade logic and got negotiated as SSL 3.0 - but it is only correct in the
+ * downward direction. A client offering 0x0400 could not connect at all.
+ *
+ * Both directions are checked here: 0x0400 negotiates, 0x0200 is still refused.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_tls_client_version_major(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+    size_t i;
+    /* {client_version, expect the server to answer} */
+    struct {
+        byte major;
+        byte minor;
+        int  accept;
+    } cases[] = {
+        { 0x04, 0x00, 1 },   /* newer than anything: answer with our highest */
+        { 0x02, 0x00, 0 },   /* SSLv2: no common version, refuse */
+    };
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        /* Minimal ClientHello: one suite, no extensions, no session id. */
+        byte hello[] = {
+            0x16, 0x03, 0x01, 0x00, 0x2d,             /* record header */
+            0x01, 0x00, 0x00, 0x29,                   /* client_hello, len 41 */
+            0x00, 0x00,
+                /* client_version <- set */
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,   /* random */
+            0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+            0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+            0x00,                                     /* session id len */
+            0x00, 0x02, 0x00, 0x2f,                   /* suites: AES128-SHA */
+            0x01, 0x00                                /* compression: null */
+        };
+        int ret;
+
+        hello[9]  = cases[i].major;
+        hello[10] = cases[i].minor;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                (const char*)hello, sizeof(hello)), 0);
+        ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s,
+            NULL, wolfTLSv1_2_server_method), 0);
+
+        ret = wolfSSL_accept(ssl_s);
+        /* Either way the handshake cannot finish - there is no real client -
+         * but a refused version fails with VERSION_ERROR where an accepted one
+         * runs on and stops for want of the rest of the client's flight. */
+        ExpectIntNE(ret, WOLFSSL_SUCCESS);
+        if (cases[i].accept) {
+            ExpectIntNE(wolfSSL_get_error(ssl_s, ret),
+                        WC_NO_ERR_TRACE(VERSION_ERROR));
+            /* Answered at the server's own maximum. */
+            ExpectIntEQ(ssl_s->version.minor, TLSv1_2_MINOR);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+                        WC_NO_ERR_TRACE(VERSION_ERROR));
+        }
+
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -1592,13 +2308,18 @@ int test_tls_shutdown_in_init(void)
 
 #ifdef WOLFSSL_CERT_SETUP_CB
     /* A certificate setup callback that asked to be called again leaves the
-     * handshake resumable as well. */
+     * handshake resumable as well. The negative internal code is what gets
+     * stored: CertSetupCbWrapper() and CompleteCertificateRequest() have to
+     * return something a caller testing for < 0 reads as an error, and
+     * wolfSSL_get_error() maps it back to the positive
+     * WOLFSSL_ERROR_WANT_X509_LOOKUP for the application. */
     if (ssl_c != NULL)
-        ssl_c->error = WOLFSSL_ERROR_WANT_X509_LOOKUP;
+        ssl_c->error = WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E);
     ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(test_ctx.s_len, len);
     if (ssl_c != NULL) {
-        ExpectIntEQ(ssl_c->error, WOLFSSL_ERROR_WANT_X509_LOOKUP);
+        ExpectIntEQ(ssl_c->error,
+            WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E));
         ssl_c->error = WC_NO_ERR_TRACE(WANT_READ);
     }
 #endif
@@ -2231,6 +2952,223 @@ int test_tls12_bad_cv_sig_content(void)
     /* ...and that the content mismatch was the reason for failure. */
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
             WC_NO_ERR_TRACE(VERIFY_CERT_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls12_zero_length_peer_cert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    /* RFC 5246 Section 7.4.2 declares the certificate in a certificate_list as
+     * opaque ASN.1Cert<1..2^24-1>, so an entry of length 0 is below the
+     * declared minimum. RFC 5246 Section 7.2.2 defines decode_error as the
+     * alert for a field outside its specified range, which is what tlsfuzzer's
+     * test-certificate-malformed.py "sanity - empty client cert" probe expects.
+     *
+     * Before ProcessPeerCerts() checked the lower bound, the zero-length entry
+     * was handed to the ASN.1 parser, whose content error became the generic
+     * handshake_failure. An empty certificate_list is a different message and
+     * stays legal - listSz of 0 never enters the loop - so this pins the
+     * distinction rather than "the handshake failed somehow". */
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* msg = NULL;
+    int msgSz = 0;
+    int i;
+    int certIdx = -1;
+    int off = 0;
+    byte* b = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    /* Server asks for a client certificate so the client sends the message
+     * this test rewrites. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+                    WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+                    WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+
+    /* One handshake message per record, so the Certificate can be rewritten
+     * without disturbing the messages around it. */
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_c), 1);
+
+    /* ClientHello. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    /* ServerHello .. CertificateRequest .. ServerHelloDone. */
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    /* Certificate, ClientKeyExchange, CertificateVerify, CCS, Finished. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* Locate the client's Certificate record. */
+    for (i = 0; test_memio_get_message(&test_ctx, 0, &msg, &msgSz, i) == 0;
+            i++) {
+        if ((msgSz >= 15) && ((byte)msg[0] == handshake) &&
+                ((byte)msg[5] == certificate)) {
+            certIdx = i;
+            break;
+        }
+    }
+    ExpectIntGE(certIdx, 0);
+
+    if (EXPECT_SUCCESS()) {
+        b = (byte*)msg;
+        off = (int)(b - test_ctx.s_buff);
+        /* record hdr[5] | hs hdr[4] | certificate_list len[3] | cert len[3].
+         * All three lengths agree - 6 bytes of handshake body holding a
+         * 3-byte list that holds one 3-byte header declaring a 0-byte
+         * certificate - so nothing but the lower bound rejects this. */
+        b[3] = 0x00; b[4] = 0x0A;               /* record length 10 */
+        b[5] = certificate;
+        b[6] = 0x00; b[7] = 0x00; b[8] = 0x06;  /* handshake length 6 */
+        b[9] = 0x00; b[10] = 0x00; b[11] = 0x03;/* certificate_list length 3 */
+        b[12] = 0x00; b[13] = 0x00; b[14] = 0x00;/* certificate length 0 */
+        /* Drop the rest of the flight: the server must reject the Certificate
+         * before it reaches the CCS and Finished that followed it. */
+        test_ctx.s_len = off + 15;
+    }
+
+    /* The message is rejected... */
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    /* ...as a malformed message rather than a bad certificate... */
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    /* ...the peer was not authenticated... */
+    ExpectIntEQ(ssl_s->options.peerAuthGood, 0);
+
+    /* ...and the alert on the wire is decode_error, not handshake_failure. */
+    if (EXPECT_SUCCESS()) {
+        int found = 0;
+        for (i = 0; test_memio_get_message(&test_ctx, 1, &msg, &msgSz, i) == 0;
+                i++) {
+            if ((msgSz >= 7) && ((byte)msg[0] == alert)) {
+                ExpectIntEQ((byte)msg[5], alert_fatal);
+                ExpectIntEQ((byte)msg[6], decode_error);
+                found = 1;
+            }
+        }
+        ExpectIntEQ(found, 1);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls12_malformed_peer_cert_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    (defined(WOLFSSL_EXTRA_ALERTS) || defined(OPENSSL_EXTRA) || \
+     defined(OPENSSL_EXTRA_X509_SMALL))
+    /* A Certificate message whose TLS lengths are all consistent but whose
+     * certificate is not valid ASN.1. RFC 5246 Section 7.2.2 reserves
+     * decode_error for a field out of range or a message of incorrect length;
+     * "a certificate was corrupt" is bad_certificate, which is what the
+     * tlsfuzzer probes "fuzz empty certificate - overall 8, certs 5, cert 2"
+     * and "overall 7, certs 4, cert 1" expect.
+     *
+     * ProcessPeerCerts() parses the peer certificate twice - once early for
+     * the trusted-peer/untrusted-depth check and once for real - and only the
+     * second reported the failure through DoCertFatalAlert(). The first fell
+     * through to the generic mapping and said decode_error, so the alert the
+     * peer saw depended on which parse ran first; that is why those probes
+     * were intermittent rather than steadily wrong. */
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* msg = NULL;
+    int msgSz = 0;
+    int i;
+    int certIdx = -1;
+    int off = 0;
+    byte* b = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+                    WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+                    WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_c), 1);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    for (i = 0; test_memio_get_message(&test_ctx, 0, &msg, &msgSz, i) == 0;
+            i++) {
+        if ((msgSz >= 17) && ((byte)msg[0] == handshake) &&
+                ((byte)msg[5] == certificate)) {
+            certIdx = i;
+            break;
+        }
+    }
+    ExpectIntGE(certIdx, 0);
+
+    if (EXPECT_SUCCESS()) {
+        b = (byte*)msg;
+        off = (int)(b - test_ctx.s_buff);
+        /* record hdr[5] | hs hdr[4] | list len[3] | cert len[3] | cert[2].
+         * 2 + 3 = 5 = certificate_list length, 3 + 5 = 8 = handshake length,
+         * 4 + 8 = 12 = record length: every length agrees, so the only thing
+         * wrong is that 0x00 0x00 is not a certificate. */
+        b[3] = 0x00; b[4] = 0x0C;                 /* record length 12 */
+        b[5] = certificate;
+        b[6] = 0x00; b[7] = 0x00; b[8] = 0x08;    /* handshake length 8 */
+        b[9] = 0x00; b[10] = 0x00; b[11] = 0x05;  /* certificate_list len 5 */
+        b[12] = 0x00; b[13] = 0x00; b[14] = 0x02; /* certificate length 2 */
+        b[15] = 0x00; b[16] = 0x00;               /* not ASN.1 */
+        test_ctx.s_len = off + 17;
+    }
+
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(ssl_s->options.peerAuthGood, 0);
+
+    /* The alert names the certificate, not the encoding. */
+    if (EXPECT_SUCCESS()) {
+        int found = 0;
+        for (i = 0; test_memio_get_message(&test_ctx, 1, &msg, &msgSz, i) == 0;
+                i++) {
+            if ((msgSz >= 7) && ((byte)msg[0] == alert)) {
+                ExpectIntEQ((byte)msg[5], alert_fatal);
+                ExpectIntEQ((byte)msg[6], bad_certificate);
+                found = 1;
+            }
+        }
+        ExpectIntEQ(found, 1);
+    }
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -7289,6 +8227,67 @@ static int test_resumed_keeps_verify_result(void)
 #endif
 #endif
 
+/* wolfSSL_clear() must not move a fixed-version object to another version.
+ *
+ * The clear recomputes the version so a lowering done by
+ * SetAlertVersionToPeer() does not outlive the connection. For an object that
+ * cannot downgrade that recomputation has to be able to raise the version
+ * only, because the two values it is built from are both wrong for such an
+ * object in the other direction: SslAllowedMinor() walks down to minDowngrade,
+ * and SslMaxMinor() reads options.methodMinor, which wolfSSL_SetVersion() does
+ * not update.
+ *
+ * Algorithm:
+ *   1. A fixed TLS 1.2 object with TLS 1.2 masked off keeps TLS 1.2, rather
+ *      than being stepped down to a version it was never configured for.
+ *   2. A version raised with wolfSSL_SetVersion() survives a clear.
+ *
+ * @return  EXPECT_RESULT() of the checks.
+ */
+int test_tls_clear_keeps_fixed_version(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_TLS12) \
+    && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+    /* 1. The object's own version is masked off. Walking down from it would
+     *    connect at a lower version, where an object that had not been
+     *    cleared fails with VERSION_ERROR. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_2) &
+        WOLFSSL_OP_NO_TLSv1_2, WOLFSSL_OP_NO_TLSv1_2);
+    ExpectIntEQ(wolfSSL_clear(ssl), WOLFSSL_SUCCESS);
+    if (ssl != NULL)
+        ExpectIntEQ(ssl->version.minor, TLSv1_2_MINOR);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+#ifdef WOLFSSL_TLS13
+    /* 2. wolfSSL_SetVersion() raised the version above the method's. It sets
+     *    maxVersionMinor and clears downgrade, but leaves methodMinor, so a
+     *    recomputation that trusted methodMinor would undo it. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_3), WOLFSSL_SUCCESS);
+    if (ssl != NULL)
+        ExpectIntEQ(ssl->version.minor, TLSv1_3_MINOR);
+    ExpectIntEQ(wolfSSL_clear(ssl), WOLFSSL_SUCCESS);
+    if (ssl != NULL)
+        ExpectIntEQ(ssl->version.minor, TLSv1_3_MINOR);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Catches per-connection state that wolfSSL_clear() forgets, rather than one
  * field at a time, after connections that end in different ways. Every
  * WOLFSSL is born inside XMEMSET(ssl, 0, sizeof(WOLFSSL)), so padding and
@@ -10555,11 +11554,23 @@ int test_tls12_session_id_resumption_alpn_mismatch(void)
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
-    /* Expected behavior: server falls back to a full handshake because the
-     * negotiated ALPN does not match the ALPN bound to the cached session.
-     * Both sides should report no resumption. */
+#ifdef WOLFSSL_TLS12_ALPN_BINDS_SESSION
+    /* With ALPN bound to the session, the server falls back to a full
+     * handshake because the negotiated ALPN does not match the ALPN bound to
+     * the cached session. Both sides report no resumption. */
     ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_c), 0);
+#else
+    /* Default: ALPN does not bind the session. RFC 7301 3.1 - the extension
+     * "does not establish properties of the session, only of the connection",
+     * and on resumption "the previous contents of this extension are
+     * irrelevant". The session resumes and the connection simply uses the newly
+      * negotiated protocol. Contrast
+      * test_tls12_session_id_resumption_sni_mismatch,
+     * where RFC 6066 3 does require the full handshake. */
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+#endif
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
@@ -11923,6 +12934,456 @@ int test_dhe_psk_max_premaster(void)
     return EXPECT_RESULT();
 }
 
+/* RFC 5246 7.4.1.3 / F.1.4: an abbreviated handshake reuses the session's
+ * master secret without a fresh key exchange, so the ServerHello must name the
+ * same protocol version the session was established with. Accepting a
+ * different one lets an active attacker move a TLS 1.2 session down to TLS 1.0
+ * or SSL 3.0 and inherit its secret. OpenSSL reports this as
+ * OLD_SESSION_VERSION_NOT_RETURNED.
+ *
+ * The mismatch is staged the way test_tls12_resume_ticket_wrong_suite() stages
+ * a suite mismatch: set the session, start the handshake, then move the cached
+ * version. The ClientHello and ServerHello are both still TLS 1.2, but the
+ * session now claims TLS 1.1 - exactly the state a downgraded resumption
+ * produces. */
+/* A ticket resumption is a property of one connection, not of the object that
+ * served it. ticketResumed is set in TLSX_SessionTicket_Parse() beside
+ * useTicket, and the decisions that read it - whether to look the offered
+ * session ID up in the cache, or to resume from ssl->session - have to see
+ * this hello's answer, not the last one's. Left set on a reused server, a
+ * plain session-ID offer resumes the previous peer's session instead of the
+ * cache entry the client named.
+ *
+ * Both reset sites are covered: wolfSSL_clear(), and the per-hello clear in
+ * DoClientHello() that an SCR deliberately skips.
+ */
+/* State that belongs to one connection and must not reach the next one on a
+ * reused object.
+ *
+ * The lifetime DoS budgets survive everything inside a connection - that is
+ * what makes them work - but a wolfSSL_clear() hands the object to a new peer,
+ * and with WOLFSSL_ALERT_COUNT_MAX at its default of 5 the bounds are 50
+ * warning alerts and 5 refused renegotiations. Carried over, a long-lived
+ * reused object would start failing connections that had done nothing.
+ *
+ * The certificate callback deferral markers are the same kind of thing: they
+ * say a callback asked to be called again during the handshake that just
+ * ended. Left set, the retry blocks in wolfSSL_accept()/wolfSSL_connect() run
+ * the tail of DoClientHello() or DoCertificateRequest() on the next handshake,
+ * before the message those tails belong to has been received.
+ */
+int test_tls_clear_resets_per_connection_state(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_AES) && \
+    !defined(NO_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* As a peer that spent the connection misbehaving would leave them. */
+    if (ssl_s != NULL) {
+        ssl_s->options.alertCount = 1;
+        ssl_s->options.alertCountTotal = WOLFSSL_ALERT_COUNT_MAX * 10;
+        ssl_s->options.renegRefuseCount = WOLFSSL_ALERT_COUNT_MAX;
+    #ifdef WOLFSSL_CERT_SETUP_CB
+        /* As an object cleared while a certificate callback was still
+         * deferring would be left. */
+        ssl_s->options.certSetupCbPending = 1;
+        ssl_s->options.certReqCbPending = 1;
+    #endif
+    }
+
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.alertCount, 0);
+        ExpectIntEQ(ssl_s->options.alertCountTotal, 0);
+        ExpectIntEQ(ssl_s->options.renegRefuseCount, 0);
+    #ifdef WOLFSSL_CERT_SETUP_CB
+        ExpectIntEQ(ssl_s->options.certSetupCbPending, 0);
+        ExpectIntEQ(ssl_s->options.certReqCbPending, 0);
+    #endif
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fatal alert is sent at a version the peer will understand, which
+ * SetAlertVersionToPeer() arranges by lowering ssl->version - and on a
+ * version-mismatch error it is still lowered when the error returns. A
+ * fixed-version object must not carry that into its next connection: the
+ * version it offers is its own configuration, not the one a peer named while
+ * being rejected for it.
+ *
+ * The lowering is applied here rather than driven through a handshake. For it
+ * to come from a peer, a ServerHello body has to name a version the record
+ * layer's own version check accepts, since that check runs first and returns
+ * VERSION_ERROR on its own - a well-behaved server never sends that
+ * combination, and the ones that do are BoGo's crafted peers rather than
+ * anything test_memio can build from a wolfSSL server.
+ */
+int test_tls_alert_version_not_kept(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS) && \
+    !defined(NO_RSA) && !defined(NO_AES) && !defined(NO_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    /* A client fixed at TLS 1.2: no downgrade, so its version is settled by
+     * its configuration and nothing a peer says may move it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->options.downgrade, 0);
+
+    /* As SetAlertVersionToPeer() leaves it after a rejected ServerHello. */
+    if (ssl_c != NULL)
+        ssl_c->version.minor = TLSv1_1_MINOR;
+
+    /* Clearing for reuse puts the configured version back ... */
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->version.minor, TLSv1_2_MINOR);
+
+    /* ... and the next ClientHello offers it, so the TLS 1.2-only server -
+     * which would reject a TLS 1.1 hello - completes the handshake. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_2_VERSION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls12_ticket_resumed_reset(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL *ssl_c3 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+
+    /* First handshake: establish a ticket-based TLS 1.2 session. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    /* Second handshake resumes from the ticket, so the server records it. */
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 1);
+    if (ssl_s2 != NULL)
+        ExpectIntEQ(ssl_s2->options.ticketResumed, 1);
+
+    /* Clearing the server for reuse has to forget it. */
+    ExpectIntEQ(wolfSSL_clear(ssl_s2), WOLFSSL_SUCCESS);
+    if (ssl_s2 != NULL)
+        ExpectIntEQ(ssl_s2->options.ticketResumed, 0);
+
+    /* And so does the next ClientHello, for an object handed on without a
+     * clear. Forced back on here so this covers the DoClientHello() reset
+     * rather than the one just checked above. The third client is a fresh
+     * one that never asked for a ticket: its hello cannot set the flag, so
+     * only the reset can clear it. */
+    if (ssl_s2 != NULL)
+        ssl_s2->options.ticketResumed = 1;
+#ifdef WOLFSSL_BLIND_PRIVATE_KEY
+    /* The handshake unloaded the object-owned blinded key: reload it so the
+     * object can be reused. */
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s2, svrKeyFile, CERT_FILETYPE),
+            WOLFSSL_SUCCESS);
+#endif
+#ifndef NO_DH
+    /* The handshake released the DH params: re-arm like test_memio_setup. */
+    if (ssl_s2 != NULL)
+        SetDH(ssl_s2);
+#endif
+    test_memio_clear_buffer(&test_ctx2, 0);
+    test_memio_clear_buffer(&test_ctx2, 1);
+    ExpectNotNull(ssl_c3 = wolfSSL_new(ctx_c));
+    wolfSSL_SetIOWriteCtx(ssl_c3, &test_ctx2);
+    wolfSSL_SetIOReadCtx(ssl_c3, &test_ctx2);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c3, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c3), 0);
+    if (ssl_s2 != NULL)
+        ExpectIntEQ(ssl_s2->options.ticketResumed, 0);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c3);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls12_resume_version_mismatch(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL *ssl_c3 = NULL, *ssl_s3 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+    struct test_memio_ctx test_ctx3;
+    int ret;
+
+    /* First handshake: establish a ticket-based TLS 1.2 session. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    /* Case 1 - session records a different version than the one negotiated on
+     * the resumed connection. Must be refused. */
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    /* Put the ClientHello on the wire before moving the cached version. The
+     * version reconciliation that runs once at the start of the handshake
+     * (SslReconcileVersion()) declines a session whose version this connection
+     * is not going to offer, so a session moved to TLS 1.1 beforehand makes
+     * the client simply do a full handshake - no resumption, nothing for the
+     * check below to catch. Moving it afterwards leaves the state a downgraded
+     * resumption actually produces: the hello went out as TLS 1.2 and the
+     * server answers an abbreviated handshake at a version the session was
+     * never established with. That is the half a hostile server controls, and
+     * the half the client has to refuse. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c2), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+    if ((ssl_c2 != NULL) && (ssl_c2->session != NULL))
+        ssl_c2->session->version.minor = TLSv1_1_MINOR;
+    ret = test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL);
+    ExpectIntNE(ret, 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(VERSION_ERROR));
+
+    /* Case 2 - an untouched session still resumes, so the new check does not
+     * break ordinary resumption. ssl_c2 holds a reference to the very same
+     * session object, so put the version back first. */
+    if (sess != NULL)
+        sess->version.minor = TLSv1_2_MINOR;
+
+    XMEMSET(&test_ctx3, 0, sizeof(test_ctx3));
+    ExpectIntEQ(test_memio_setup(&test_ctx3, &ctx_c, &ctx_s, &ssl_c3, &ssl_s3,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c3, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c3, ssl_s3, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c3), 1);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_free(ssl_c3);
+    wolfSSL_free(ssl_s3);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A cipher suite may only be used with the versions it is defined for. AEAD
+ * suites (RFC 5288 / RFC 5289) and the SHA-256 / SHA-384 HMAC suites (RFC 5246
+ * A.5) are TLS 1.2 and later only. A server answering with a TLS 1.1
+ * ServerHello that names one of them is offering a suite whose record
+ * protection and PRF are undefined for that version; the client must refuse
+ * rather than derive keys anyway.
+ *
+ * The ServerHello is injected so the peer can misbehave in a way a wolfSSL
+ * server never would. The suite is one the client really did offer, so the
+ * existing "suite must come from our ClientHello" check passes first and this
+ * isolates the version binding. */
+int test_tls12_suite_version_mismatch(void)
+{
+    EXPECT_DECLS;
+/* Skipped where the build opts into pre-TLS-1.2 AEAD or SHA-2 suites: there
+ * the suite this offers is one the build advertises, so it is not refused.
+ * Needs TLS 1.1 to be built: the crafted ServerHello names it, and
+ * wolfSSL_SetMinVersion() has to accept it for the suite check to be what
+ * fires. NO_OLD_TLS builds have no TLS 1.1 to allow. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&                          \
+    !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_RSA) && !defined(NO_AES) && defined(HAVE_AESGCM) && \
+    !defined(NO_SHA256) && defined(HAVE_ECC) && !defined(NO_OLD_TLS) && \
+    !defined(WOLFSSL_OLDTLS_AEAD_CIPHERSUITES) && \
+    !defined(WOLFSSL_OLDTLS_SHA2_CIPHERSUITES) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    /* ServerHello: version TLS 1.1, suite ECDHE_RSA_AES128_GCM_SHA256. */
+    const byte badServerHello[] = {
+        /* record header: handshake, TLS 1.1, length 0x31 (4 + 45) */
+        0x16, 0x03, 0x02, 0x00, 0x31,
+        /* handshake header: ServerHello, body length 45 */
+        0x02, 0x00, 0x00, 0x2d,
+        /* server version: TLS 1.1 */
+        0x03, 0x02,
+        /* random: 32 bytes */
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+        /* session id length: 0 */
+        0x00,
+        /* cipher suite: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 */
+        0xc0, 0x2f,
+        /* compression method: null */
+        0x00,
+        /* extensions, total length 5: empty renegotiation_info. Required or
+         * the client rejects the ServerHello with SECURE_RENEGOTIATION_E
+         * before the suite is ever looked at (RFC 5746). */
+        0x00, 0x05,
+        0xff, 0x01, 0x00, 0x01, 0x00,
+    };
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+                    wolfSSLv23_client_method, NULL), 0);
+    /* Allow the TLS 1.1 ServerHello through the version check so the suite
+     * check is what has to fire. Set it on the SSL, not the CTX: ssl_c already
+     * exists, so a CTX-level change would not reach it. */
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_TLSV1_1),
+            WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+            "ECDHE-RSA-AES128-GCM-SHA256"), WOLFSSL_SUCCESS);
+
+    /* Queue the crafted ServerHello, then let the client write its
+     * ClientHello and read the reply in one go. */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)badServerHello, sizeof(badServerHello)), 0);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 4492 5.4 / RFC 8422 5.4: the curve named in the ServerKeyExchange must
+ * be one the client advertised in supported_groups. Validating only that
+ * wolfSSL knows the curve would let a server ignore the client's configured
+ * preferences and pick anything it liked.
+ *
+ * A well-behaved wolfSSL server always honours the client's list, so the
+ * mismatch is staged from the client side: let the ClientHello go out
+ * normally, then rewrite the names in the client's own advertised-group list
+ * so that whatever curve the server picks from the real ClientHello is no
+ * longer one this client claims to have offered. The ServerKeyExchange parser
+ * then has to reject it. */
+/* A peer's ECDSA certificate must sit on a curve we advertised.
+ *
+ * RFC 4492 5.1 scopes supported_groups to the curves we accept for ECDH and
+ * for the ECDSA keys in the peer's certificates. The sibling test below covers
+ * the ServerKeyExchange curve; this covers the certificate, a different path
+ * (ProcessPeerCertDecodeKey).
+ *
+ * The two have to be separated deliberately, because both report
+ * ECC_CURVE_ERROR: the client advertises only P-384, so the key exchange has a
+ * curve it can legitimately use, while the server's certificate is on P-256 and
+ * only the certificate check can object. Rewriting the advertised list after
+ * the fact - what the sibling test does - would trip both.
+ */
+int test_tls12_peer_cert_curve_not_advertised(void)
+{
+    EXPECT_DECLS;
+/* wolfSSL_set1_groups_list() is declared under OPENSSL_EXTRA. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && \
+    defined(HAVE_SUPPORTED_CURVES) && !defined(NO_AES) && \
+    !defined(NO_SHA256) && defined(HAVE_AESGCM) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_ECC384) && \
+    defined(OPENSSL_EXTRA) && \
+    defined(BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+    const char* suite = "ECDHE-ECDSA-AES128-GCM-SHA256";
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    /* Server certificate is ECDSA on P-256 (certs/server-ecc). */
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, eccCertFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, eccKeyFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caEccCertFile, NULL),
+                    WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+    /* Advertise P-384 only: usable for the key exchange, but not the curve the
+     * server's certificate is on. set1_groups_list() replaces the list, which
+     * UseSupportedCurve() does not - it appends, leaving P-256 on offer. */
+    ExpectIntEQ(wolfSSL_set1_groups_list(ssl_c, "P-384"), WOLFSSL_SUCCESS);
+    /* Verify the chain too, so the handshake fails on the curve rather than
+     * on an untrusted certificate. The check itself does not depend on this. */
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(ECC_CURVE_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && \
     defined(WOLF_PRIVATE_KEY_ID) && defined(WOLF_CRYPTO_CB) && \
     !defined(NO_CHECK_PRIVATE_KEY) && !defined(WOLFSSL_BLIND_PRIVATE_KEY) && \
@@ -12540,6 +14001,316 @@ int test_tls12_chain_verify_cb_bad_der(void)
     return EXPECT_RESULT();
 }
 
+int test_tls12_ske_curve_not_advertised(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && \
+    defined(HAVE_SUPPORTED_CURVES) && !defined(NO_RSA) && !defined(NO_AES) && \
+    !defined(NO_SHA256) && defined(HAVE_AESGCM) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    const char* suite = "ECDHE-RSA-AES128-GCM-SHA256";
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    TLSX* ext = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+
+    /* Send the ClientHello with the real group list. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* Now make the client's record of what it advertised disagree with the
+     * ClientHello already on the wire: 0xFFFF is not a real group, so no
+     * curve the server can choose will match. */
+    if (EXPECT_SUCCESS() && (ssl_c != NULL)) {
+        for (ext = ssl_c->extensions; ext != NULL; ext = ext->next) {
+            if (ext->type == TLSX_SUPPORTED_GROUPS) {
+                SupportedCurves* curves = (SupportedCurves*)ext->data;
+                word16 ci;
+                for (ci = 0; curves != NULL && ci < curves->count; ci++) {
+                    curves->name[ci] = 0xFFFF;
+                }
+            }
+        }
+    }
+
+    /* Server answers the original ClientHello, picking a curve it really did
+     * offer, and waits for the ClientKeyExchange. */
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* The client must refuse the ServerKeyExchange curve. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(ECC_CURVE_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 5246 7.2.2: a ClientHello naming a version the server cannot negotiate
+ * must be refused with a fatal protocol_version alert. The major number has to
+ * be checked before the minor number means anything - a client_version of
+ * 0x0200 (major 2) was previously carried into the downgrade logic, which
+ * compares minor numbers only, and was negotiated as SSL 3.0 because 0x00
+ * happens to be SSLv3_MINOR. */
+int test_tls_client_version_bad_major(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS)
+    /* ClientHello carrying client_version 0x0200. */
+    const byte badClientHello[] = {
+        /* record header: handshake, TLS 1.2, length 0x2d (4 + 41). The record
+         * layer version is a separate field from client_version below and has
+         * to be one the server will accept, or the record is dropped before
+         * version negotiation is ever reached. */
+        0x16, 0x03, 0x03, 0x00, 0x2d,
+        /* handshake header: ClientHello, body length 41 */
+        0x01, 0x00, 0x00, 0x29,
+        /* client version 0x0202. Major 2 is not a protocol family we
+         * speak. The minor (2) deliberately matches TLSv1_1_MINOR: with no
+         * major check the downgrade logic compares only the minor and
+         * negotiates TLS 1.1, so this value separates the fix from the
+         * pre-existing minimum-version rejection. */
+        0x02, 0x02,
+        /* random: 32 bytes */
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+        /* session id length: 0 */
+        0x00,
+        /* cipher suites length 2: TLS_RSA_WITH_AES_128_CBC_SHA */
+        0x00, 0x02, 0x00, 0x2f,
+        /* compression methods: 1 entry, null */
+        0x01, 0x00,
+    };
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+            (const char*)badClientHello, sizeof(badClientHello)), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s,
+                    NULL, wolfSSLv23_server_method), 0);
+    /* Permit a TLS 1.1 downgrade, so a server without the major check would
+     * take 0x0202 for TLS 1.1 instead of stopping at the configured minimum
+     * version. */
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_s, WOLFSSL_TLSV1_1),
+            WOLFSSL_SUCCESS);
+    /* Cap at TLS 1.2 so the record version above is the one the server
+     * expects for its initial state. */
+    ExpectIntNE(wolfSSL_set_options(ssl_s, WOLFSSL_OP_NO_TLSv1_3), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(VERSION_ERROR));
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+/* Pull the offered cipher suites out of a ClientHello sitting in a memio
+ * buffer. Returns the ClientHello's client_version, or 0 if the buffer does
+ * not hold a parseable ClientHello. The suites are written to the caller's
+ * array with the count returned through suiteCnt.
+ *
+ * The suite list is what actually goes on the wire, so this is the honest
+ * place to assert what a client offered - ssl->suites can be rebuilt after
+ * the hello is composed. */
+TEST_TLS_UNUSED
+static word16 test_tls_parse_client_hello_suites(const byte* buf, int len,
+    word16* suites, int suiteMax, int* suiteCnt)
+{
+    word16 vers;
+    word16 listLen;
+    int    idx;
+    int    i;
+
+    *suiteCnt = 0;
+    /* record(5) + hs hdr(4) + version(2) + random(32) + session id len(1) */
+    if (len < 5 + 4 + 2 + RAN_LEN + 1)
+        return 0;
+    if ((buf[0] != handshake) || (buf[5] != client_hello))
+        return 0;
+
+    vers = (word16)((buf[9] << 8) | buf[10]);
+    idx  = 5 + 4 + 2 + RAN_LEN;
+    idx += 1 + buf[idx];                 /* skip session id */
+    if (idx + 2 > len)
+        return 0;
+    listLen = (word16)((buf[idx] << 8) | buf[idx + 1]);
+    idx += 2;
+    if (idx + listLen > len)
+        return 0;
+
+    for (i = 0; i + 1 < listLen && *suiteCnt < suiteMax; i += 2) {
+        suites[(*suiteCnt)++] =
+            (word16)((buf[idx + i] << 8) | buf[idx + i + 1]);
+    }
+    return vers;
+}
+
+/* Guarded to match its two callers, test_tls12_hello_sigalgs_present() and
+ * test_tls_hello_no_sigalgs_below_tls12(), rather than the wider block around
+ * it, whose sibling parser has callers that block still covers. Both callers
+ * need !NO_CERTS and !WOLFSSL_NO_SIGALG; past that their conditions differ, so
+ * this is their disjunction - the helper has to exist whenever either one
+ * does, and must not be left behind when both are compiled out. */
+#if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG) && \
+    (defined(HAVE_TLS_EXTENSIONS) || \
+     (!defined(NO_OLD_TLS) && defined(HAVE_SESSION_TICKET) && \
+      !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_RSA) && \
+      !defined(NO_AES) && !defined(NO_SHA256) && \
+      (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))))
+/* Does the ClientHello in the buffer carry the given extension type? Returns
+ * -1 if the buffer does not hold a parseable ClientHello. */
+static int test_tls_client_hello_has_ext(const byte* buf, int len, word16 want)
+{
+    int    idx;
+    word16 listLen;
+    word16 extsLen;
+    int    end;
+
+    if (len < 5 + 4 + 2 + RAN_LEN + 1)
+        return -1;
+    if ((buf[0] != handshake) || (buf[5] != client_hello))
+        return -1;
+
+    idx  = 5 + 4 + 2 + RAN_LEN;
+    idx += 1 + buf[idx];                 /* session id */
+    if (idx + 2 > len)
+        return -1;
+    listLen = (word16)((buf[idx] << 8) | buf[idx + 1]);
+    idx += 2 + listLen;                  /* cipher suites */
+    if (idx >= len)
+        return -1;
+    idx += 1 + buf[idx];                 /* compression methods */
+    if (idx + 2 > len)
+        return 0;                        /* no extension block at all */
+    extsLen = (word16)((buf[idx] << 8) | buf[idx + 1]);
+    idx += 2;
+    end = idx + extsLen;
+    if (end > len)
+        return -1;
+
+    while (idx + 4 <= end) {
+        word16 type = (word16)((buf[idx] << 8) | buf[idx + 1]);
+        word16 sz   = (word16)((buf[idx + 2] << 8) | buf[idx + 3]);
+        if (type == want)
+            return 1;
+        idx += 4 + sz;
+    }
+    return 0;
+}
+#endif /* !NO_OLD_TLS && HAVE_SESSION_TICKET && ... */
+
+/* Is this suite one that is only defined for TLS 1.2 and later? The AEAD
+ * suites (RFC 5288 / RFC 5289) and the SHA-256 / SHA-384 HMAC suites
+ * (RFC 5246 A.5).
+ *
+ * Marked rather than guarded: its callers' conditions differ and change, so no
+ * single #if describes "is anything using this compiled in". */
+TEST_TLS_UNUSED
+static int test_tls_suite_is_tls12_only(word16 suite)
+{
+    switch (suite) {
+    case 0x009C: /* TLS_RSA_WITH_AES_128_GCM_SHA256      */
+    case 0x009D: /* TLS_RSA_WITH_AES_256_GCM_SHA384      */
+    case 0x003C: /* TLS_RSA_WITH_AES_128_CBC_SHA256      */
+    case 0x003D: /* TLS_RSA_WITH_AES_256_CBC_SHA256      */
+    case 0xC02B: /* ECDHE_ECDSA_AES_128_GCM_SHA256       */
+    case 0xC02C: /* ECDHE_ECDSA_AES_256_GCM_SHA384       */
+    case 0xC02F: /* ECDHE_RSA_AES_128_GCM_SHA256         */
+    case 0xC030: /* ECDHE_RSA_AES_256_GCM_SHA384         */
+    case 0xC023: /* ECDHE_ECDSA_AES_128_CBC_SHA256       */
+    case 0xC027: /* ECDHE_RSA_AES_128_CBC_SHA256         */
+    case 0x009E: /* DHE_RSA_AES_128_GCM_SHA256           */
+    case 0x009F: /* DHE_RSA_AES_256_GCM_SHA384           */
+        return 1;
+    default:
+        return 0;
+    }
+}
+#endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && !WOLFSSL_NO_TLS12 */
+
+/* Guard: an explicitly configured cipher list must survive onto the wire.
+ *
+ * wolfSSL_CTX_set_cipher_list() marks the suite list as user-set, and
+ * InitSuites() then deliberately leaves it alone. Any version-based filtering
+ * added on top of that must narrow the list to what the offered version
+ * allows, never discard the user's selection or drop suites that are perfectly
+ * legal at the version being offered. This pins both halves at TLS 1.2. */
+int test_tls12_hello_suite_list_honoured(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_AES) && \
+    defined(HAVE_AESGCM) && !defined(NO_SHA256) && defined(HAVE_ECC) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+    word16 suites[128];
+    int cnt = 0;
+    word16 vers = 0;
+    int i;
+    int found = 0;
+    int offered = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+                    wolfTLSv1_2_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_c,
+            "ECDHE-RSA-AES128-GCM-SHA256"), WOLFSSL_SUCCESS);
+
+    /* Emit the ClientHello. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    vers = test_tls_parse_client_hello_suites((const byte*)test_ctx.s_buff,
+            test_ctx.s_len, suites, 128, &cnt);
+    ExpectIntEQ(vers, 0x0303);
+    /* Exactly the one suite that was asked for, and nothing else.
+     *
+     * TLS_EMPTY_RENEGOTIATION_INFO_SCSV does not count: RFC 5746 3.4 has the
+     * client signal with it in cipher_suites without offering it as a suite,
+     * and ParseCipherList() appends it in a HAVE_RENEGOTIATION_INDICATION
+     * build. */
+    for (i = 0; i < cnt; i++) {
+        if (suites[i] == ((CIPHER_BYTE << 8) |
+                TLS_EMPTY_RENEGOTIATION_INFO_SCSV)) {
+            continue;
+        }
+        offered++;
+        if (suites[i] == 0xC02F)
+            found = 1;
+    }
+    ExpectIntEQ(offered, 1);
+    ExpectIntEQ(found, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls12_chain_verify_cb_bad_chain(void)
 {
     EXPECT_DECLS;
@@ -12698,6 +14469,92 @@ int test_tls13_chain_verify_cb_postauth(void)
     return EXPECT_RESULT();
 }
 
+/* A resumed connection must not advertise suites the version it is offering
+ * cannot carry.
+ *
+ * wolfSSL_SetSession() adopts the session's protocol version, but the suite
+ * list was built for whatever version the connection started out at. With a
+ * user-set cipher list InitSuites() deliberately leaves that list alone, so
+ * the two disagreed: a ClientHello announcing TLS 1.1 still offered TLS 1.2
+ * only suites (AEAD and the SHA-256/384 HMAC suites). RFC 5246 does not allow
+ * that and a strict peer rejects the hello outright.
+ *
+ * Establish a session at TLS 1.1 against a TLS 1.1 server, then start a fresh
+ * connection with that session and inspect the ClientHello that goes on the
+ * wire. The cipher list is set explicitly because that is what turns off
+ * InitSuites()' re-derivation and exposes the bug. */
+int test_tls_resume_hello_suites_match_version(void)
+{
+    EXPECT_DECLS;
+/* wolfSSL_set_max_proto_version() is declared under
+ * OPENSSL_EXTRA/OPENSSL_ALL. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_RSA) && !defined(NO_AES) && !defined(NO_SHA256) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+    word16 suites[128];
+    int cnt = 0;
+    int i;
+    int tls12Only = 0;
+    word16 vers = 0;
+
+    /* Session established at TLS 1.1. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfTLSv1_1_server_method), 0);
+    /* Marks the list user-set, which is what stops InitSuites() rebuilding
+     * it for the version later adopted from the session. */
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_c, "ALL"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_1_VERSION);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    /* Fresh connection resuming it: the hello must announce TLS 1.1 and offer
+     * only suites TLS 1.1 can carry. */
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfSSLv23_client_method, wolfTLSv1_1_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    /* Ask for TLS 1.1 outright rather than leaning on wolfSSL_SetSession()
+     * happening to pull the version down to the session's, which is incidental
+     * to what this test checks. */
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c2, TLS1_1_VERSION),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c2), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    vers = test_tls_parse_client_hello_suites((const byte*)test_ctx2.s_buff,
+            test_ctx2.s_len, suites, 128, &cnt);
+    ExpectIntEQ(vers, 0x0302);
+    ExpectIntGT(cnt, 0);
+    for (i = 0; i < cnt; i++) {
+        if (test_tls_suite_is_tls12_only(suites[i]))
+            tls12Only++;
+    }
+    ExpectIntEQ(tls12Only, 0);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_chain_verify_cb_min_key(void)
 {
     EXPECT_DECLS;
@@ -12743,6 +14600,598 @@ int test_chain_verify_cb_min_key(void)
     return EXPECT_RESULT();
 }
 
+/* Guard: signature_algorithms must still be offered at TLS 1.2.
+ *
+ * RFC 5246 7.4.1.4.1 introduced the extension in TLS 1.2 and clients are
+ * expected to send it there. Any version-based suppression added for older
+ * versions must not reach back and strip it from a TLS 1.2 hello, which would
+ * leave the server guessing at the client's signature preferences. */
+int test_tls12_hello_sigalgs_present(void)
+{
+    EXPECT_DECLS;
+/* HAVE_TLS_EXTENSIONS as well: TLSX_SIGNATURE_ALGORITHMS is declared inside
+ * the extension enum, which that macro gates. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && \
+    defined(HAVE_TLS_EXTENSIONS) && !defined(WOLFSSL_NO_SIGALG)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+                    wolfTLSv1_2_client_method, NULL), 0);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(test_tls_client_hello_has_ext((const byte*)test_ctx.s_buff,
+            test_ctx.s_len, TLSX_SIGNATURE_ALGORITHMS), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A hello offering below TLS 1.2 must not carry signature_algorithms.
+ *
+ * RFC 5246 7.4.1.4.1: clients "MUST NOT offer it if they are offering prior
+ * versions". The extension was suppressed only when the hash/sig list was
+ * empty, with no version test, so a connection whose version had been lowered
+ * still advertised it - and a strict peer rejects the hello outright.
+ *
+ * Same shape as test_tls_resume_hello_suites_match_version(): take a session
+ * established at TLS 1.1, resume it, and read the ClientHello off the wire. */
+int test_tls_hello_no_sigalgs_below_tls12(void)
+{
+    EXPECT_DECLS;
+/* wolfSSL_set_max_proto_version() is declared under
+ * OPENSSL_EXTRA/OPENSSL_ALL. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG) && \
+    !defined(NO_RSA) && !defined(NO_AES) && !defined(NO_SHA256) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+    word16 suites[128];
+    int cnt = 0;
+    word16 vers = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfTLSv1_1_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_1_VERSION);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfSSLv23_client_method, wolfTLSv1_1_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    /* Ask for TLS 1.1 outright rather than leaning on wolfSSL_SetSession()
+     * happening to pull the version down to the session's, which is incidental
+     * to what this test checks. */
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c2, TLS1_1_VERSION),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c2), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* Offering TLS 1.1 ... */
+    vers = test_tls_parse_client_hello_suites((const byte*)test_ctx2.s_buff,
+            test_ctx2.s_len, suites, 128, &cnt);
+    ExpectIntEQ(vers, 0x0302);
+    /* ... so no signature_algorithms. */
+    ExpectIntEQ(test_tls_client_hello_has_ext((const byte*)test_ctx2.s_buff,
+            test_ctx2.s_len, TLSX_SIGNATURE_ALGORITHMS), 0);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Guard: a server must still resume a session offered at the same version it
+ * was established with. Any version check added to the server's resume path
+ * must reject only genuine mismatches, never ordinary resumption. */
+int test_tls12_server_resume_same_version(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+
+    /* Both ends agree the session was reused. */
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 1);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 1);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server must not resume a session at a version other than the one it was
+ * established with, and must not lower the connection to the session's version
+ * in order to do so.
+ *
+ * An abbreviated handshake reuses the session's master secret without a fresh
+ * key exchange. Honouring a stale ticket by dropping the connection to that
+ * ticket's version lets an attacker replay an old ticket to drag a fresh
+ * connection down to an older protocol and hand it the old secret -- the
+ * server-side mirror of what CheckResumptionConsistency() refuses on the
+ * client. RFC 5077 3.4 lets a server decline a ticket and fall back to a full
+ * handshake, so that is what has to happen.
+ *
+ * A session is taken at TLS 1.1, then offered to a TLS 1.2 connection on the
+ * same server CTX (the ticket key persists, so the ticket really does decrypt
+ * and only the version differs). */
+int test_tls_server_no_resume_across_versions(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_RSA) && !defined(NO_AES) && !defined(NO_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    /* The second connection needs its own client CTX: test_memio_setup() only
+     * builds one when the pointer it is given is NULL, so reusing ctx_c would
+     * silently ignore the TLS 1.2 method and hand back another TLS 1.1 client.
+     * The server CTX is deliberately shared, so the ticket key persists and
+     * the ticket really does decrypt. */
+    WOLFSSL_CTX *ctx_c2 = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+
+    /* Session at TLS 1.1 against a downgrade-capable server. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_1_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_s), TLS1_1_VERSION);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    /* Offer that TLS 1.1 session on a TLS 1.2 connection. Same server CTX, so
+     * the ticket decrypts; only the version disagrees. The session version is
+     * lifted to TLS 1.2 because wolfSSL_SetSession() copies the session's
+     * version into ssl->version, which would otherwise pin this ClientHello
+     * back down to TLS 1.1 and leave no mismatch for the server to catch. The
+     * ticket itself still records TLS 1.1, and that is what the server
+     * checks. */
+    if (sess != NULL)
+        sess->version.minor = TLSv1_2_MINOR;
+
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c2, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfTLSv1_2_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    /* Drive the ClientHello out and let the server decide on it. The server
+     * answers and then waits for the client's key exchange, so WANT_READ here
+     * means it chose a full handshake. Only the server's decision is under
+     * test, so the handshake is not run to completion. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c2), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s2), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* Resumption refused, and the connection stayed at the version actually
+     * negotiated rather than being pulled down to the ticket's. */
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_s2), TLS1_2_VERSION);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_c2);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Guards both the ServerHello blob and test_tls_split_server_hello() below,
+ * which is its only user: the guard matches that helper's callers,
+ * test_tls12_split_handshake_header() and test_tls12_split_server_hello_body(),
+ * since an unguarded static is -Wunused-function elsewhere. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)
+/* A ServerHello the client will accept: TLS 1.2, a suite it offers by default,
+ * and an empty renegotiation_info (without which the client rejects the hello
+ * before anything else is looked at). Handshake message only - the record
+ * framing is added by the splitter below. */
+static const byte kTestServerHelloMsg[] = {
+    /* handshake header: ServerHello, body length 45 */
+    0x02, 0x00, 0x00, 0x2d,
+    /* server version: TLS 1.2 */
+    0x03, 0x03,
+    /* random: 32 bytes */
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+    0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+    0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+    /* session id length: 0 */
+    0x00,
+    /* cipher suite: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA */
+    0xc0, 0x13,
+    /* compression: null */
+    0x00,
+    /* extensions: empty renegotiation_info */
+    0x00, 0x05,
+    0xff, 0x01, 0x00, 0x01, 0x00,
+};
+
+/* Feed kTestServerHelloMsg to a client as two handshake records, split at
+ * splitAt bytes into the message. RFC 5246 6.2.1 allows a handshake message to
+ * be fragmented across records at any point, so any split has to work -
+ * including one that lands inside the four byte handshake header.
+ *
+ * Returns whatever wolfSSL_get_error() reports after the client has consumed
+ * both records. WOLFSSL_ERROR_WANT_READ means the ServerHello was accepted and
+ * the client is waiting for the rest of the server's flight. */
+static int test_tls_split_server_hello(int splitAt)
+{
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+    byte rec[128];
+    int err;
+    int len1 = splitAt;
+    int len2 = (int)sizeof(kTestServerHelloMsg) - splitAt;
+    int idx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    if (test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+                         wolfTLSv1_2_client_method, NULL) != 0) {
+        return -1;
+    }
+
+    /* ClientHello out. */
+    if ((wolfSSL_connect(ssl_c) != WOLFSSL_FATAL_ERROR) ||
+            (wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR) !=
+                WOLFSSL_ERROR_WANT_READ)) {
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        return -1;
+    }
+
+    /* record 1 */
+    idx = 0;
+    rec[idx++] = 0x16; rec[idx++] = 0x03; rec[idx++] = 0x03;
+    rec[idx++] = (byte)(len1 >> 8); rec[idx++] = (byte)(len1 & 0xff);
+    XMEMCPY(rec + idx, kTestServerHelloMsg, (size_t)len1);
+    idx += len1;
+    /* record 2 */
+    rec[idx++] = 0x16; rec[idx++] = 0x03; rec[idx++] = 0x03;
+    rec[idx++] = (byte)(len2 >> 8); rec[idx++] = (byte)(len2 & 0xff);
+    XMEMCPY(rec + idx, kTestServerHelloMsg + len1, (size_t)len2);
+    idx += len2;
+
+    if (test_memio_inject_message(&test_ctx, 1, (const char*)rec, idx) != 0) {
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        return -1;
+    }
+
+    wolfSSL_connect(ssl_c);
+    err = wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    return err;
+}
+#endif
+
+/* Guard: a handshake message split across records *after* its header is
+ * already reassembled correctly (ssl->pendingMsg). Pin that, so the header
+ * handling added alongside it cannot disturb the body path. */
+int test_tls12_split_handshake_body(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)
+    /* Split right after the 4 byte header, and again mid-body. */
+    ExpectIntEQ(test_tls_split_server_hello(4), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_tls_split_server_hello(20), WOLFSSL_ERROR_WANT_READ);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A handshake message split inside its four byte header must reassemble.
+ *
+ * RFC 5246 6.2.1: "a single message may be fragmented across several records".
+ * Nothing exempts the header, and a peer that sends one byte per record - as
+ * BoGo's MaxHandshakeRecordLength=1 does - splits it every time.
+ * GetHandshakeHeader() used to fail outright when fewer than four bytes were
+ * left in the record, so such a peer could not complete a handshake at all.
+ *
+ * Every split point inside the header is covered: after 1, 2 and 3 bytes. */
+int test_tls12_split_handshake_header(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)
+    ExpectIntEQ(test_tls_split_server_hello(1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_tls_split_server_hello(2), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_tls_split_server_hello(3), WOLFSSL_ERROR_WANT_READ);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_PSK) && \
+    defined(WOLFSSL_STATIC_PSK) && !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_PSK_WITH_AES_128_CBC_SHA)
+static const byte kTestPskKey[] = {
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+    0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f
+};
+static const char kTestPskId[] = "wolfssl psk test";
+
+static unsigned int test_tls_psk_client_cb(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int id_max_len, unsigned char* key,
+    unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    if ((id_max_len <= XSTRLEN(kTestPskId)) ||
+            (key_max_len < sizeof(kTestPskKey)))
+        return 0;
+    XSTRNCPY(identity, kTestPskId, id_max_len);
+    XMEMCPY(key, kTestPskKey, sizeof(kTestPskKey));
+    return (unsigned int)sizeof(kTestPskKey);
+}
+
+static unsigned int test_tls_psk_server_cb(WOLFSSL* ssl, const char* id,
+    unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    if ((id == NULL) || (key_max_len < sizeof(kTestPskKey)))
+        return 0;
+    if (XSTRCMP(id, kTestPskId) != 0)
+        return 0;
+    XMEMCPY(key, kTestPskKey, sizeof(kTestPskKey));
+    return (unsigned int)sizeof(kTestPskKey);
+}
+
+/* Run a plain-PSK (psk_kea) handshake at the given method pair. */
+static int test_tls_psk_handshake(method_provider cm, method_provider sm)
+{
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int ret;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    if (test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s, cm, sm)
+            != 0) {
+        return -1;
+    }
+    wolfSSL_set_psk_client_callback(ssl_c, test_tls_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, test_tls_psk_server_cb);
+    if ((wolfSSL_set_cipher_list(ssl_c, "PSK-AES128-CBC-SHA") !=
+                WOLFSSL_SUCCESS) ||
+            (wolfSSL_set_cipher_list(ssl_s, "PSK-AES128-CBC-SHA") !=
+                WOLFSSL_SUCCESS)) {
+        ret = -1;
+        goto done;
+    }
+
+    ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+done:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return ret;
+}
+#endif
+
+/* Guard: a plain-PSK handshake at TLS 1.2 works. The PSK identity in the
+ * ClientKeyExchange is an opaque psk_identity<0..2^16-1> (RFC 4279 2), so it
+ * carries a two byte length; pin that the length handling stays correct at the
+ * versions that already work. */
+int test_tls12_psk_handshake(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_PSK) && \
+    defined(WOLFSSL_STATIC_PSK) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_PSK_WITH_AES_128_CBC_SHA)
+    ExpectIntEQ(test_tls_psk_handshake(wolfTLSv1_2_client_method,
+                                       wolfTLSv1_2_server_method), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The PSK identity in a ClientKeyExchange is an opaque psk_identity<0..2^16-1>
+ * (RFC 4279 2), so it is always preceded by its two byte length. wolfSSL
+ * omitted that length under SSL 3.0, because the SSL 3.0 exception for the
+ * bare RSA encrypted premaster secret was applied to every key exchange. The
+ * server side always reads the length, so wolfSSL's own client and server
+ * disagreed and the handshake failed with CLIENT_ID_ERROR.
+ *
+ * The cipher list is pinned to the PSK suite so the suite really is negotiated
+ * at SSL 3.0 (wolfSSL does not offer PSK there by default, RFC 4279 being
+ * TLS-only) and the encoding path is exercised. */
+int test_ssl3_psk_client_key_exchange(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_PSK) && \
+    defined(WOLFSSL_STATIC_PSK) && defined(WOLFSSL_ALLOW_SSLV3) && \
+    !defined(NO_OLD_TLS) && !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_PSK_WITH_AES_128_CBC_SHA)
+    ExpectIntEQ(test_tls_psk_handshake(wolfSSLv3_client_method,
+                                       wolfSSLv3_server_method), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_ALL) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA)
+static int test_tls_verify_cb_calls = 0;
+
+/* Mirrors SSL_CTX_set_cert_verify_callback: replaces chain verification
+ * wholesale. Zero means the application rejected the chain. */
+static int test_tls_reject_chain_cb(WOLFSSL_X509_STORE_CTX* store, void* arg)
+{
+    (void)arg;
+    test_tls_verify_cb_calls++;
+    wolfSSL_X509_STORE_CTX_set_error(store,
+        WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION);
+    return 0;
+}
+#endif
+
+/* An application verify callback that rejects the chain must not fail the
+ * handshake when the peer is not being verified.
+ *
+ * SSL_CTX_set_cert_verify_callback() replaces chain verification, and under
+ * WOLFSSL_VERIFY_NONE OpenSSL completes the handshake anyway and leaves the
+ * reason to be read back with SSL_get_verify_result(). That is what lets an
+ * application observe, or apply a policy of its own, without the library
+ * enforcing one. wolfSSL failed the handshake with VERIFY_CERT_ERROR whatever
+ * the verify mode said, so the callback could not be used to watch without
+ * also enforcing - and the reason was never recorded, so
+ * SSL_get_verify_result() had nothing to report either.
+ */
+int test_tls_verify_callback_soft_fail(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_ALL) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_tls_verify_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_CTX_set_cert_verify_callback(ctx_c, test_tls_reject_chain_cb, NULL);
+    /* Not verifying the peer: the callback's verdict is information, not
+     * policy. */
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntGT(test_tls_verify_cb_calls, 0);
+    /* ... and the reason is there to be read. */
+    ExpectIntEQ(wolfSSL_get_verify_result(ssl_c),
+        WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    /* Same again with a chain, which is what a real server sends. The
+     * callback is consulted for every certificate, not just the leaf
+     * (OPENSSL_EXTRA defines WOLFSSL_VERIFY_CB_ALL_CERTS), and a rejection on
+     * an intermediate used to be folded into a fatal error at the leaf before
+     * the not-verifying exemption could clear it - so the handshake failed on
+     * any peer sending more than a bare leaf, while the single-certificate
+     * case above passed. The chain has to go on the WOLFSSL, not the CTX: the
+     * CTX has already been used by wolfSSL_new() here. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ctx_c = NULL; ctx_s = NULL; ssl_c = NULL; ssl_s = NULL;
+    test_tls_verify_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_CTX_set_cert_verify_callback(ctx_c, test_tls_reject_chain_cb, NULL);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s,
+        "./certs/intermediate/server-chain.pem"), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* Every certificate in the chain was offered to the callback... */
+    ExpectIntGT(test_tls_verify_cb_calls, 1);
+    /* ...and the rejection is still readable afterwards. */
+    ExpectIntEQ(wolfSSL_get_verify_result(ssl_c),
+        WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    /* With WOLFSSL_VERIFY_PEER the same rejection is enforced. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ctx_c = NULL; ctx_s = NULL; ssl_c = NULL; ssl_s = NULL;
+    test_tls_verify_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_CTX_set_cert_verify_callback(ctx_c, test_tls_reject_chain_cb, NULL);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntGT(test_tls_verify_cb_calls, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_chain_verify_cb_dtls(void)
 {
     EXPECT_DECLS;
@@ -12778,6 +15227,75 @@ int test_chain_verify_cb_dtls(void)
         WC_NO_ERR_TRACE(CHAIN_VERIFY_UNSUPPORTED_E)), TEST_SUCCESS);
 
     test_chain_verify_cb_free(&ctx_c, &ctx_s, &ssl_c, &ssl_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A TLS 1.3 capable client must still be able to resume a session it
+ * established at an earlier version.
+ *
+ * TLS 1.3 has no session-ID resumption - it resumes with a PSK - but the
+ * ClientHello still carries legacy_session_id, and a server that answers with
+ * TLS 1.2 or lower can resume from it. OpenSSL relies on exactly that.
+ *
+ * SendTls13ClientHello() used to give up instead: on finding a session older
+ * than the version it was about to offer it cleared ssl->options.resuming,
+ * pulled ssl->version down to the session's version and sent a legacy
+ * ClientHello - throwing the resumption away even though the hello it then
+ * sent could have carried the session ID.
+ *
+ * The effect was hidden because wolfSSL_SetSession() separately pins
+ * ssl->version to the session's version, so the TLS 1.3 path was rarely
+ * reached. This test drives it directly by restoring the client's own maximum
+ * after setting the session, which is what that pinning would otherwise
+ * prevent.
+ */
+int test_tls13_client_resumes_tls12_session(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(NO_SESSION_CACHE)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+
+    /* Session established at TLS 1.2 with a TLS 1.3 capable client. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_2_VERSION);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    /* Offer it again from a client that is still willing to speak TLS 1.3.
+     * The ClientHello goes out at TLS 1.3 with the TLS 1.2 session's ID in
+     * legacy_session_id; the TLS 1.2 server resumes from it. */
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfSSLv23_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    /* Undo the version pinning wolfSSL_SetSession() applies, so the TLS 1.3
+     * ClientHello path is the one under test. */
+    if (ssl_c2 != NULL) {
+        ssl_c2->version.major = SSLv3_MAJOR;
+        ssl_c2->version.minor = TLSv1_3_MINOR;
+    }
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c2), TLS1_2_VERSION);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 1);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
@@ -13109,7 +15627,8 @@ int test_internal_CheckVersion_DecisionCoverage(void)
     /* Refs WOLFSSL_LOCAL CheckVersion(), hidden from the .so - shared
      * builds compile this out; WOLFSSL_TEST_STATIC_BUILD is set for
      * static-only builds (configure) and by the MC/DC variant. */
-#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_SECURE_RENEGOTIATION) && \
+#if defined(WOLFSSL_TEST_STATIC_BUILD) &&                                     \
+    defined(HAVE_SECURE_RENEGOTIATION) && \
     !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT) && \
     !defined(NO_TLS) && !defined(WOLFCRYPT_ONLY)
     WOLFSSL_CTX *ctx = NULL;
@@ -13392,7 +15911,7 @@ int test_tls_hmac_inner_cid_decision_coverage(void)
     ExpectNotNull(dssl);
     ExpectIntEQ(wolfSSL_dtls_cid_use(dssl), WOLFSSL_SUCCESS);
     txCid = NULL;
-    if (dssl != NULL && dssl->dtlsCidInfo != NULL) {
+    if ((dssl != NULL) && (dssl->dtlsCidInfo != NULL)) {
         txCid = (ConnectionID*)XMALLOC(sizeof(ConnectionID) + sizeof(cid),
                                       dssl->heap, DYNAMIC_TYPE_TLSX);
     }
@@ -13566,6 +16085,330 @@ static int test_tls_async_sw_connect(struct test_memio_ctx* test_ctx,
     return EXPECT_RESULT();
 }
 #endif
+/* The drain that runs after a fatal handshake alert must not wait on the peer.
+ *
+ * DrainBeforeClose() reads and discards what the peer is still sending so that
+ * the peer reaches its own read() and sees the alert instead of ECONNRESET.
+ * The byte budget bounds how much it will read, but not how long it will wait:
+ * on a blocking socket recv() waits for the next segment, so a peer that goes
+ * quiet while holding the connection open held this thread indefinitely. The
+ * drain now sets MSG_DONTWAIT on its reads, which is the only thing that makes
+ * the loop's stop-on-unready-read test true for a blocking transport too.
+ *
+ * Driven entirely through wolfSSL_accept(), which is where
+ * SendAlertForHandshakeError() runs. The socket is deliberately left blocking.
+ * SO_RCVTIMEO bounds a regression to the timeout rather than letting it hang
+ * the suite: without MSG_DONTWAIT this test takes the full ten seconds and
+ * fails on elapsed time, instead of never returning.
+ *
+ * A TLS 1.3 server, which is not incidental. On the TLS 1.2 path every
+ * handshake message error goes through SendFatalAlertOnly() in
+ * DoProcessReplyEx(), so by the time SendAlertForHandshakeError() runs a fatal
+ * alert has already gone out and its first check returns before the drain. The
+ * TLS 1.3 handshake path leaves the alert to that function, which is how the
+ * drain is reached at all.
+ */
+int test_tls_drain_before_close_no_wait(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DRAIN_BEFORE_CLOSE) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_TLS) && defined(USE_WOLFSSL_IO) && !defined(NO_ASN_TIME) && \
+    (defined(__unix__) || defined(__APPLE__)) && !defined(NO_RSA) && \
+    defined(WOLFSSL_TLS13) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    int sv[2] = { -1, -1 };
+    struct timeval rcvto;
+    time_t start = 0;
+    time_t done = 0;
+    /* A handshake header announcing a message far larger than
+     * MAX_HANDSHAKE_SZ. That is the case this feature was written for: the
+     * server gives up on the message mid-stream while the peer is still
+     * writing. HANDSHAKE_SIZE_ERROR sends no alert where it is raised and maps
+     * to internal_error, so the alert comes from SendAlertForHandshakeError()
+     * - which is the only path that reaches the drain. A malformed body does
+     * not work here: those paths alert where they fail, and the
+     * already-sent-a-fatal-alert check at the top of that function then skips
+     * the drain. */
+    static const byte hugeHello[] = {
+        0x16, 0x03, 0x03, 0x00, 0x04,   /* handshake record, 4 bytes */
+        0x01, 0xff, 0xff, 0xff          /* ClientHello, length 16MB */
+    };
+
+    ExpectIntEQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+
+    /* Left blocking on purpose - that is the case under test. The timeout only
+     * keeps a regression finite. */
+    rcvto.tv_sec = 10;
+    rcvto.tv_usec = 0;
+    ExpectIntEQ(setsockopt(sv[0], SOL_SOCKET, SO_RCVTIMEO, &rcvto,
+                    (socklen_t)sizeof(rcvto)), 0);
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx, svrCertFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx, svrKeyFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_fd(ssl, sv[0]), WOLFSSL_SUCCESS);
+
+    /* The peer sends what it has and then goes quiet without closing. */
+    ExpectIntEQ((int)send(sv[1], hugeHello, sizeof(hugeHello), 0),
+                    (int)sizeof(hugeHello));
+
+    start = XTIME(0);
+    ExpectIntEQ(wolfSSL_accept(ssl), WOLFSSL_FATAL_ERROR);
+    done = XTIME(0);
+
+    /* A fatal alert went out, so the drain ran rather than being skipped for
+     * want of anything for the peer to read. */
+    if (ssl != NULL)
+        ExpectIntEQ(ssl->alert_history.last_tx.level, alert_fatal);
+
+    /* Nowhere near the ten second receive timeout: the drain took what had
+     * arrived and stopped. */
+    ExpectIntLE((int)(done - start), 2);
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    if (sv[0] >= 0)
+        close(sv[0]);
+    if (sv[1] >= 0)
+        close(sv[1]);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* SSL 3.0 has no extension mechanism, so an extended master secret cannot have
+ * been negotiated on an SSL 3.0 connection.
+ *
+ * ssl->options.haveEMS is set optimistically when the extension is offered and
+ * is only cleared while parsing the peer's extensions - which never happens
+ * under SSL 3.0. The session was therefore stored claiming EMS when the
+ * connection had none, and since RFC 7627 5.3 requires the two to agree on
+ * resumption, the resumption was refused with EXT_MASTER_SECRET_NEEDED_E. The
+ * effect was that an SSL 3.0 session could never be resumed at all.
+ *
+ * Note this test guards the behaviour but does not reproduce the fault on its
+ * own: between two wolfSSL peers haveEMS is already clear by the time the
+ * session is stored, so it passes with or without the fix. The failing case
+  * needs the peer configuration BoGo uses;
+  * SSL3-{RC4-SHA,RC4-MD5,3DES-SHA}-client
+ * are what actually discriminate.
+ *
+ * The client is left TLS 1.3 capable on purpose: its ClientHello goes out at
+ * TLS 1.3 carrying the SSL 3.0 session's ID in legacy_session_id, and the
+ * SSL 3.0 server resumes from it.
+ */
+int test_ssl3_session_resumption(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_ALLOW_SSLV3) && !defined(NO_OLD_TLS) && \
+    defined(HAVE_EXTENDED_MASTER) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(NO_SESSION_CACHE) && defined(WOLFSSL_STATIC_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_RSA_WITH_AES_256_CBC_SHA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "AES256-SHA";
+    /* The client has to arrive at SSL 3.0 by downgrade, offering the extended
+     * master secret extension on the way: that is what sets haveEMS
+     * optimistically. An SSL 3.0 only client never offers it and so never hit
+     * this. */
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfSSLv3_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_SSLV3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), SSL3_VERSION);
+
+    /* The session must not claim an extended master secret it cannot have. */
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    if (sess != NULL)
+        ExpectIntEQ(sess->haveEMS, 0);
+
+    /* And it must be resumable. */
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    test_ctx2.c_ciphers = test_ctx2.s_ciphers = "AES256-SHA";
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+                    wolfSSLv23_client_method, wolfSSLv3_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c2, WOLFSSL_SSLV3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 1);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* SSL 3.0 has no empty Certificate message. A client that has no certificate
+ * to offer answers a CertificateRequest with a no_certificate warning alert
+ * instead; TLS 1.0 replaced that with an empty Certificate message.
+ *
+ * wolfSSL's client sends the alert but its server ignored it, went on waiting
+ * for a Certificate, and then rejected the ClientKeyExchange that followed
+ * with OUT_OF_ORDER_E. Both ends of this test are wolfSSL, so the gap broke
+ * wolfSSL against its own client.
+ */
+int test_ssl3_no_certificate_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_ALLOW_SSLV3) && !defined(NO_OLD_TLS) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && defined(OPENSSL_EXTRA) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && defined(WOLFSSL_STATIC_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA) && \
+    defined(BUILD_TLS_RSA_WITH_AES_256_CBC_SHA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "AES256-SHA";
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv3_client_method, wolfSSLv3_server_method), 0);
+
+    /* Server asks for a client certificate but does not insist on one, so an
+     * anonymous client is allowed. The client has none loaded, so it answers
+     * with the SSL 3.0 no_certificate alert. */
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), SSL3_VERSION);
+
+    /* The handshake completed with no client certificate. */
+    /* OPENSSL_EXTRA brings KEEP_PEER_CERT with it unless the build has
+     * explicitly opted out with NO_KEEP_PEER_CERT, and only a build that keeps
+     * the peer certificate compiles wolfSSL_get_peer_certificate(). */
+#ifdef KEEP_PEER_CERT
+    ExpectNull(wolfSSL_get_peer_certificate(ssl_s));
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The suites with a SHA-256 or SHA-384 MAC, and the AEAD suites, were
+ * introduced by TLS 1.2 (RFC 5246 A.5) and are not defined below it. A server
+ * that has negotiated an older version must therefore skip them when picking
+ * from the client's list rather than select one and fail later.
+ *
+ * wolfSSL selected the TLS 1.2 only suite, committed to it in the ServerHello,
+ * and only then noticed in SetCipherSpecs() - which rejects a MAC larger than
+ * SHA-1 under SSL 3.0 - so the handshake died with UNSUPPORTED_SUITE even
+ * though the client had offered a suite that works perfectly well there.
+ *
+ * The cipher list puts the TLS 1.2 only suite first so that a server which
+ * does not apply the version rule really does pick it.
+ */
+int test_ssl3_server_suite_version(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_ALLOW_SSLV3) && !defined(NO_OLD_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    defined(WOLFSSL_STATIC_RSA) && !defined(NO_AES) && !defined(NO_SHA) && \
+    !defined(NO_SHA256) && defined(BUILD_TLS_RSA_WITH_AES_256_CBC_SHA) && \
+    defined(BUILD_TLS_RSA_WITH_AES_256_CBC_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* cipher = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    /* A TLS 1.2 capable client against a server that only speaks SSL 3.0. */
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfSSLv3_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_SSLV3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+                    "AES256-SHA256:AES256-SHA"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s,
+                    "AES256-SHA256:AES256-SHA"), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), SSL3_VERSION);
+
+    /* The SHA-1 suite is the only one defined at SSL 3.0, so it must be the
+     * one negotiated. */
+    ExpectNotNull(cipher = wolfSSL_get_cipher_name(ssl_c));
+    if (cipher != NULL)
+        ExpectStrEQ(cipher, "AES256-SHA");
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    defined(OPENSSL_EXTRA)
+static int test_tls_hs_done_client = 0;
+static int test_tls_hs_done_server = 0;
+
+static void test_tls_hs_done_cb(const WOLFSSL* ssl, int type, int val)
+{
+    (void)val;
+    if (type == WOLFSSL_CB_HANDSHAKE_DONE) {
+        if (wolfSSL_is_server((WOLFSSL*)ssl))
+            test_tls_hs_done_server++;
+        else
+            test_tls_hs_done_client++;
+    }
+}
+
+static int test_tls_hs_done_run(method_provider client_method,
+        method_provider server_method)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_tls_hs_done_client = 0;
+    test_tls_hs_done_server = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    client_method, server_method), 0);
+    wolfSSL_set_info_callback(ssl_c, test_tls_hs_done_cb);
+    wolfSSL_set_info_callback(ssl_s, test_tls_hs_done_cb);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Both peers reach the end of the same handshake, so both are told about
+     * it, exactly once. */
+    ExpectIntEQ(test_tls_hs_done_client, 1);
+    ExpectIntEQ(test_tls_hs_done_server, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif
 
 /* A read during a suspended write must wait for the write, then refuse a
  * forged record and deliver genuine ones. */
@@ -13664,6 +16507,1248 @@ int test_tls_async_read_pending_write(void)
     return EXPECT_RESULT();
 }
 
+/* WOLFSSL_CB_HANDSHAKE_DONE was raised only from SendFinished(), so only the
+ * peer that sends the last Finished ever saw it: the server on a full
+ * handshake and the client on a resumed one. The peer that completes by
+ * *receiving* the peer's Finished got WOLFSSL_CB_CONNECT_LOOP /
+ * WOLFSSL_CB_ACCEPT_LOOP instead and no end-of-handshake event at all. Under
+ * TLS 1.3 neither peer saw it, the event never having been raised there.
+ *
+ * OpenSSL raises SSL_CB_HANDSHAKE_DONE on both peers at the end of every
+ * handshake, and an application that waits for it - as it must when it never
+ * calls SSL_connect()/SSL_accept() and lets the handshake happen implicitly on
+ * the first read - hangs or misreports without it.
+ */
+int test_tls_handshake_done_callback(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    defined(OPENSSL_EXTRA)
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntEQ(test_tls_hs_done_run(wolfTLSv1_2_client_method,
+                                     wolfTLSv1_2_server_method), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_TLS13
+    ExpectIntEQ(test_tls_hs_done_run(wolfTLSv1_3_client_method,
+                                     wolfTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A post-handshake re-authentication is not a new handshake, so neither peer
+ * should be told the handshake finished a second time. The server side was
+ * already guarded; the client side was not, because
+ * DoTls13CertificateRequest() winds connectState back to FIRST_REPLY_DONE and
+ * leaves handShakeDone set, which sends the client's flight - Finished
+ * included - back through SendTls13Finished().
+ *
+ * An application that drives the handshake implicitly and waits for
+ * WOLFSSL_CB_HANDSHAKE_DONE sees a repeat as a renegotiation that never
+ * happened.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_tls13_hs_done_post_handshake_auth(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_TLS13) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char msg[] = "ping";
+    char buf[sizeof(msg)];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_tls_hs_done_client = 0;
+    test_tls_hs_done_server = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_info_callback(ssl_c, test_tls_hs_done_cb);
+    wolfSSL_set_info_callback(ssl_s, test_tls_hs_done_cb);
+    /* The client has to have offered post_handshake_auth for the server to be
+     * allowed to ask later. */
+    ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+                    WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(test_tls_hs_done_client, 1);
+    ExpectIntEQ(test_tls_hs_done_server, 1);
+
+    /* Re-authenticate. The server's write carries the CertificateRequest, the
+     * client's read answers it with Certificate, CertificateVerify and
+     * Finished, and the server's read takes that Finished in - so both peers
+     * run the code that raises the event, for the second time. */
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+                    TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+                    WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                    (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                    (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                    (int)sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+                    (int)sizeof(msg));
+    /* The server did take a certificate in, so the re-authentication really
+     * happened rather than the request being dropped - without which both
+     * counters would read 1 for the wrong reason. The flag rather than
+     * wolfSSL_get_peer_certificate(), which only exists under
+     * KEEP_PEER_CERT. */
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.havePeerCert, 1);
+        ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+    }
+
+    ExpectIntEQ(test_tls_hs_done_client, 1);
+    ExpectIntEQ(test_tls_hs_done_server, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS)
+static int test_tls_cert_cb_defers = 0;
+static int test_tls_cert_cb_calls  = 0;
+
+/* Mirrors the OpenSSL SSL_CTX_set_cert_cb contract: 1 means the certificate is
+ * set up, 0 is a fatal error, and a negative return asks to be called again
+ * (SSL_ERROR_WANT_X509_LOOKUP). */
+static int test_tls_cert_setup_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)ssl;
+    (void)arg;
+    test_tls_cert_cb_calls++;
+    if (test_tls_cert_cb_defers > 0) {
+        test_tls_cert_cb_defers--;
+        return -1;
+    }
+    return 1;
+}
+#endif
+
+/* Guard: a cert setup callback that is ready straight away completes the
+ * handshake, and is consulted exactly once. */
+int test_tls12_cert_cb_ready(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    test_tls_cert_cb_defers = 0;
+    test_tls_cert_cb_calls = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_CTX_set_cert_cb(ctx_s, test_tls_cert_setup_cb, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(test_tls_cert_cb_calls, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A cert setup callback that asks to be called again must surface as
+ * SSL_ERROR_WANT_X509_LOOKUP.
+ *
+ * Two things were wrong. CertSetupCbWrapper() returned the positive
+ * WOLFSSL_ERROR_WANT_X509_LOOKUP - a wolfSSL_get_error() value - where callers
+ * detect errors with < 0, so the deferral was read as success and the
+ * handshake continued without a certificate, failing later in
+ * SendCertificate() with a buffer error. And wolfSSL_get_error() did not
+ * convert the internal WOLFSSL_ERROR_WANT_X509_LOOKUP_E (-4) to the
+ * OpenSSL-style value the way it does for WANT_READ and friends, so an
+ * application could not recognise the condition even once it propagated. */
+int test_tls12_cert_cb_want_x509_lookup(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    test_tls_cert_cb_defers = 1;   /* defer on the first call */
+    test_tls_cert_cb_calls = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_CTX_set_cert_cb(ctx_s, test_tls_cert_setup_cb, NULL);
+
+    /* ClientHello out. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+
+    /* The server consults the callback, which defers. That must reach the
+     * caller as a want-lookup, not be mistaken for success. */
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(test_tls_cert_cb_calls, 1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_X509_LOOKUP);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && !defined(NO_RSA)
+/* Drive a full TLS 1.2 handshake where the server's cert setup callback defers
+ * `defers` times before installing the certificate, then exchange application
+ * data over the result. Returns 0 when everything succeeded. */
+static int test_tls_cert_cb_deferred_handshake(int defers)
+{
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char msg[] = "cert cb deferred";
+    char buf[64];
+    int ret = -1;
+    int i;
+
+    test_tls_cert_cb_defers = defers;
+    test_tls_cert_cb_calls = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    if (test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                         wolfTLSv1_2_client_method,
+                         wolfTLSv1_2_server_method) != 0) {
+        goto done;
+    }
+    wolfSSL_CTX_set_cert_cb(ctx_s, test_tls_cert_setup_cb, NULL);
+
+    /* ClientHello out. */
+    if ((wolfSSL_connect(ssl_c) != WOLFSSL_FATAL_ERROR) ||
+            (wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR) !=
+                WOLFSSL_ERROR_WANT_READ)) {
+        goto done;
+    }
+
+    /* Each deferral has to come back as a want-lookup and leave the
+     * connection usable, however many times the application asks. */
+    for (i = 0; i < defers; i++) {
+        if ((wolfSSL_accept(ssl_s) != WOLFSSL_FATAL_ERROR) ||
+                (wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR) !=
+                    WOLFSSL_ERROR_WANT_X509_LOOKUP)) {
+            goto done;
+        }
+        if (test_tls_cert_cb_calls != i + 1)
+            goto done;
+    }
+
+    /* The certificate is available now: the handshake has to run to
+     * completion from where it left off. */
+    if (test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) != 0)
+        goto done;
+    /* One call per deferral plus the one that succeeded. */
+    if (test_tls_cert_cb_calls != defers + 1)
+        goto done;
+
+    /* And the connection genuinely works. */
+    if (wolfSSL_write(ssl_c, msg, (int)sizeof(msg)) != (int)sizeof(msg))
+        goto done;
+    XMEMSET(buf, 0, sizeof(buf));
+    if (wolfSSL_read(ssl_s, buf, (int)sizeof(buf)) != (int)sizeof(msg))
+        goto done;
+    if (XMEMCMP(buf, msg, sizeof(msg)) != 0)
+        goto done;
+
+    ret = 0;
+done:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return ret;
+}
+#endif
+
+/* A handshake must complete through a cert setup callback that defers.
+ *
+ * DoClientHello() marks the ClientHello complete as soon as it has parsed the
+ * random, so the message is never replayed; the tail of it - the callback and
+ * the suite selection that depends on the certificate - is re-run by
+ * wolfSSL_accept() through CompleteClientHello(). Getting there also needed
+ * the deferral to stop being mistaken for success, to reach the application as
+ * SSL_ERROR_WANT_X509_LOOKUP, to stop raising a fatal alert, and to leave the
+ * record layer ready for the peer's next flight.
+ *
+ * Repeated deferrals are covered too: the application may need several
+ * attempts before the certificate is available. */
+int test_tls12_cert_cb_deferred_handshake(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && !defined(NO_RSA)
+    ExpectIntEQ(test_tls_cert_cb_deferred_handshake(1), 0);
+    ExpectIntEQ(test_tls_cert_cb_deferred_handshake(3), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The client consults the cert setup callback while it is handling the
+ * server's CertificateRequest, which happens inside ProcessReply(). A callback
+ * that deferred there was never consulted again and wolfSSL_connect() returned
+ * WOLFSSL_ERROR_WANT_X509_LOOKUP forever:
+ *
+ *   - ProcessReply() refuses to run while ssl->error is set, and its list of
+ *     conditions that may be retried (WC_PENDING_E, OCSP_WANT_READ, ...) did
+ *     not include the deferral, so the connect state machine could never get
+ *     past CLIENT_HELLO_SENT; and
+ *   - the CertificateRequest is marked received as it is parsed and is never
+ *     replayed, so the tail of its handler - the callback, and the sendVerify
+ *     decision that depends on what the callback supplies - had no way to run
+ *     a second time. sendVerify was therefore left unset, so the client would
+ *     not have sent a certificate even if it had got that far.
+ */
+/* A TLS 1.3-capable server that is handed a TLS 1.2 ClientHello runs the
+ * downgrade path inside DoTls13ClientHello(). If its certificate setup callback
+ * defers there, DoClientHello() deliberately keeps ssl->clSuites alive for the
+ * retry - but the TLS 1.3 exit path frees it on the way out, and the retry then
+ * reaches MatchSuite() with a NULL suite list. */
+int test_tls13_downgrade_cert_cb_deferred(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_tls_cert_cb_defers = 1;
+    test_tls_cert_cb_calls = 0;
+
+    /* Server can do TLS 1.3; the client only asks for TLS 1.2. */
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfSSLv23_server_method), 0);
+    wolfSSL_CTX_set_cert_cb(ctx_s, test_tls_cert_setup_cb, NULL);
+
+    /* A deferral surfaces as WANT_X509_LOOKUP, which the memio helper will not
+     * tolerate, so drive both ends by hand. */
+    for (i = 0; i < 20; i++) {
+        (void)wolfSSL_negotiate(ssl_c);
+        (void)wolfSSL_negotiate(ssl_s);
+        if (wolfSSL_is_init_finished(ssl_c) &&
+                wolfSSL_is_init_finished(ssl_s))
+            break;
+    }
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+    /* Deferred once and then satisfied. */
+    ExpectIntEQ(test_tls_cert_cb_calls, 2);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wolfSSL_set_mode()/wolfSSL_clear_mode(): every branch, including the two
+ * that only report a state change through ssl->options and the NULL-argument
+ * guard. An unimplemented or unknown mode still returns the mode it was given
+ * and must leave the other flags alone. */
+int test_tls_set_clear_mode(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+    ExpectIntEQ(wolfSSL_set_mode(NULL, WOLFSSL_MODE_AUTO_RETRY),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_clear_mode(NULL, WOLFSSL_MODE_AUTO_RETRY),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+
+    if (EXPECT_SUCCESS()) {
+        /* Start from a known state rather than assuming the defaults - a
+         * WOLFSSL inherits autoRetry from its CTX, which an application or
+         * build may already have turned on. */
+        wolfSSL_clear_mode(ssl, WOLFSSL_MODE_ENABLE_PARTIAL_WRITE);
+        wolfSSL_clear_mode(ssl, WOLFSSL_MODE_AUTO_RETRY);
+        ExpectIntEQ(ssl->options.partialWrite, 0);
+        ExpectIntEQ(ssl->options.autoRetry, 0);
+
+        ExpectIntEQ(wolfSSL_set_mode(ssl, WOLFSSL_MODE_ENABLE_PARTIAL_WRITE),
+                    WOLFSSL_MODE_ENABLE_PARTIAL_WRITE);
+        ExpectIntEQ(ssl->options.partialWrite, 1);
+        ExpectIntEQ(ssl->options.autoRetry, 0);   /* untouched */
+
+        ExpectIntEQ(wolfSSL_set_mode(ssl, WOLFSSL_MODE_AUTO_RETRY),
+                    WOLFSSL_MODE_AUTO_RETRY);
+        ExpectIntEQ(ssl->options.autoRetry, 1);
+        ExpectIntEQ(ssl->options.partialWrite, 1); /* still set */
+
+        /* An unknown mode is accepted and changes nothing. */
+        ExpectIntEQ(wolfSSL_set_mode(ssl, 0x40000000L), 0x40000000L);
+        ExpectIntEQ(ssl->options.partialWrite, 1);
+        ExpectIntEQ(ssl->options.autoRetry, 1);
+
+        ExpectIntEQ(wolfSSL_clear_mode(ssl,
+            WOLFSSL_MODE_ENABLE_PARTIAL_WRITE), 0);
+        ExpectIntEQ(ssl->options.partialWrite, 0);
+        ExpectIntEQ(ssl->options.autoRetry, 1);   /* untouched */
+
+        ExpectIntEQ(wolfSSL_clear_mode(ssl, WOLFSSL_MODE_AUTO_RETRY), 0);
+        ExpectIntEQ(ssl->options.autoRetry, 0);
+
+        ExpectIntEQ(wolfSSL_clear_mode(ssl, 0x40000000L), 0);
+        ExpectIntEQ(ssl->options.partialWrite, 0);
+        ExpectIntEQ(ssl->options.autoRetry, 0);
+    }
+
+#if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
+    /* Recognised but not implemented: accepted, touches nothing. */
+    ExpectIntEQ(wolfSSL_set_mode(ssl, SSL_MODE_RELEASE_BUFFERS),
+                SSL_MODE_RELEASE_BUFFERS);
+    ExpectIntEQ(wolfSSL_clear_mode(ssl, SSL_MODE_RELEASE_BUFFERS), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl->options.partialWrite, 0);
+        ExpectIntEQ(ssl->options.autoRetry, 0);
+    }
+#endif
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 5246 7.4.1.4: an extension type must not appear in the ServerHello unless
+ * the same type appeared in the ClientHello, and the RFC names
+ * unsupported_extension for a violation. WOLFSSL_OP_STRICT_EXTENSIONS turns
+ * that MUST into an enforced check on the client.
+ *
+ * Driven at handshake level rather than through wolfssl_local_TLSX_Parse()
+ * directly, so the
+ * "did we offer it" lookup runs against a real connection - it has to consider
+ * ssl->extensions, ctx->extensions and the few types emitted straight from
+ * connection state without a TLSX node at all. */
+int test_tls_strict_extensions_unsolicited(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA) && !defined(NO_FILESYSTEM) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)
+    int strict;
+
+    /* kTestServerHelloMsg with one extension the client never offered: an
+     * unassigned type, so nothing type-specific can account for the result.
+     * Body length and the extensions block both grow by its four bytes. */
+    const byte shUnsolicited[] = {
+        0x02, 0x00, 0x00, 0x31,             /* ServerHello, body length 49 */
+        0x03, 0x03,
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+        0x00,                               /* session id length */
+        0xc0, 0x13,                         /* ECDHE-RSA-AES128-CBC-SHA */
+        0x00,                               /* compression: null */
+        0x00, 0x09,                         /* extensions length */
+        0xff, 0x01, 0x00, 0x01, 0x00,       /* empty renegotiation_info */
+        0x42, 0x42, 0x00, 0x00              /* unsolicited, unassigned type */
+    };
+
+    /* The same ServerHello carrying extended_master_secret as well. The client
+     * offers EMS from connection state rather than through a TLSX node, so
+     * TLSX_Find() does not see it and the strict check accepts it only because
+     * TLSX_IsImplicitlyOffered() reports ssl->options.haveEMS. */
+    const byte shImplicitOnly[] = {
+        0x02, 0x00, 0x00, 0x31,             /* ServerHello, body length 49 */
+        0x03, 0x03,
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+        0x00,
+        0xc0, 0x13,
+        0x00,
+        0x00, 0x09,                         /* extensions length */
+        0xff, 0x01, 0x00, 0x01, 0x00,       /* empty renegotiation_info */
+        0x00, 0x17, 0x00, 0x00              /* extended_master_secret */
+    };
+
+    /* strict=0 is the control: the same hello must NOT be refused for this
+     * reason when the option is off, so the rejection is attributable to the
+     * option and not to the hello being malformed. strict=2 runs the
+     * implicitly-offered hello with the option on. */
+    for (strict = 0; strict <= 2; strict++) {
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL* ssl_c = NULL;
+        struct test_memio_ctx test_ctx;
+        byte rec[256];
+        int idx = 0, err;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+                        wolfTLSv1_2_client_method, NULL), 0);
+        if ((strict != 0) && EXPECT_SUCCESS())
+            wolfSSL_set_options(ssl_c, WOLFSSL_OP_STRICT_EXTENSIONS);
+
+        /* ClientHello out. */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                    WOLFSSL_ERROR_WANT_READ);
+
+        if (EXPECT_SUCCESS()) {
+            const byte* sh = (strict == 2) ? shImplicitOnly : shUnsolicited;
+            word16 shSz = (word16)((strict == 2) ? sizeof(shImplicitOnly)
+                                                 : sizeof(shUnsolicited));
+            rec[idx++] = 0x16; rec[idx++] = 0x03; rec[idx++] = 0x03;
+            rec[idx++] = (byte)(shSz >> 8);
+            rec[idx++] = (byte)(shSz & 0xff);
+            XMEMCPY(rec + idx, sh, (size_t)shSz);
+            idx += (int)shSz;
+        }
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)rec,
+                    idx), 0);
+
+        wolfSSL_connect(ssl_c);
+        err = wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR);
+
+        if (strict == 1) {
+            ExpectIntEQ(err, WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+        }
+        else {
+            /* strict == 0: option off. strict == 2: option on but every
+             * extension present was offered, implicitly or otherwise. */
+            ExpectIntNE(err, WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The TLS 1.3 twin of test_tls12_split_handshake_header(): a handshake message
+ * split inside its four byte header must reassemble there too. TLS 1.3 has its
+ * own copy of the pendingHdr machinery in DoTls13HandShakeMsg(), and a server
+ * built with wolfTLSv1_3_server_method() runs the initial ClientHello through
+ * it - the hello is still in the clear, so the split can be built here.
+ * Every split point inside the header is covered: after 1, 2 and 3 bytes. */
+int test_tls13_split_handshake_header(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) \
+    && !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+    int splitAt;
+
+    for (splitAt = 1; splitAt <= 3 && EXPECT_SUCCESS(); splitAt++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        byte ch[TEST_MEMIO_BUF_SZ];
+        byte rec[TEST_MEMIO_BUF_SZ];
+        int chSz = 0, bodySz, len2, idx = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method),
+                    0);
+
+        /* Take a real ClientHello, then rebuild it as two records. */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                    WOLFSSL_ERROR_WANT_READ);
+        ExpectIntGT(chSz = test_ctx.s_msg_sizes[0], RECORD_HEADER_SZ + 4);
+        ExpectIntLE(chSz, (int)sizeof(ch));
+
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(ch, test_ctx.s_buff, (size_t)chSz);
+            test_ctx.s_len = 0;
+            test_ctx.s_msg_count = 0;
+            test_ctx.s_msg_pos = 0;
+
+            /* The handshake message, without its record header. */
+            bodySz = chSz - RECORD_HEADER_SZ;
+            len2 = bodySz - splitAt;
+
+            rec[idx++] = 0x16; rec[idx++] = 0x03; rec[idx++] = 0x03;
+            rec[idx++] = 0x00; rec[idx++] = (byte)splitAt;
+            XMEMCPY(rec + idx, ch + RECORD_HEADER_SZ, (size_t)splitAt);
+            idx += splitAt;
+
+            rec[idx++] = 0x16; rec[idx++] = 0x03; rec[idx++] = 0x03;
+            rec[idx++] = (byte)(len2 >> 8); rec[idx++] = (byte)(len2 & 0xff);
+            XMEMCPY(rec + idx, ch + RECORD_HEADER_SZ + splitAt, (size_t)len2);
+            idx += len2;
+        }
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+                    idx), 0);
+
+        /* Reassembled and acted on: the server answers and then waits for the
+         * client's next flight, rather than failing to parse. */
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                    WOLFSSL_ERROR_WANT_READ);
+        ExpectIntGT(test_ctx.c_len, 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A TLS 1.3 client whose certificate setup callback asks to be called again
+ * is called again, and the handshake completes. DoTls13CertificateRequest()
+ * keeps the request's signature algorithms on ssl and its tail is re-run from
+ * wolfSSL_connect_TLSv13(), as the TLS 1.2 path does from wolfSSL_connect().
+ *
+ * The server half has no such machinery and is refused instead - that is
+ * test_tls13_cert_cb_deferral_refused() below. */
+int test_tls13_cert_cb_deferral_retry(void)
+{
+    EXPECT_DECLS;
+/* !WOLFSSL_NO_TLS12 although this is a TLS 1.3 test: it drives the shared
+ * test_tls_cert_setup_cb helper above, which is compiled under that guard. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) \
+    && defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS) \
+    && !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT) \
+    && !defined(NO_WOLFSSL_SERVER) \
+    && !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int j;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    /* Defer once, then be ready. */
+    test_tls_cert_cb_defers = 1;
+    test_tls_cert_cb_calls  = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    /* On the client this time, so the CertificateRequest path is the one that
+     * has to honour the deferral. */
+    wolfSSL_CTX_set_cert_cb(ctx_c, test_tls_cert_setup_cb, NULL);
+    /* Make the server ask for a client certificate, or the callback is never
+     * reached, and let it accept the one the client holds. */
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    /* The shared callback reports readiness without installing anything, so
+     * the credential itself is loaded here: what is under test is that the
+     * deferral is honoured, not how the callback supplies a certificate. */
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+
+    /* A deferral surfaces as an error the memio driver will not tolerate, so
+     * drive both ends by hand. */
+    for (j = 0; j < 20; j++) {
+        (void)wolfSSL_negotiate(ssl_c);
+        (void)wolfSSL_negotiate(ssl_s);
+        if (wolfSSL_is_init_finished(ssl_c) &&
+                wolfSSL_is_init_finished(ssl_s))
+            break;
+    }
+
+    /* Called twice - deferred, then asked again - and the handshake finished,
+     * rather than being refused as it was before the retry existed. */
+    ExpectIntEQ(test_tls_cert_cb_calls, 2);
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Only the TLS 1.2 paths carry the certificate-setup-callback resume
+ * machinery. Under TLS 1.3 a callback that asks to be called again cannot be,
+ * so the request is refused outright with a fatal internal_error rather than
+ * being taken as success and stalling the handshake with no certificate. */
+int test_tls13_cert_cb_deferral_refused(void)
+{
+    EXPECT_DECLS;
+/* !WOLFSSL_NO_TLS12 although this is a TLS 1.3 test: it drives the shared
+ * test_tls_cert_setup_cb helper above, which is compiled under that guard. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) \
+    && defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS) \
+    && !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT) \
+    && !defined(NO_WOLFSSL_SERVER) \
+    && !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+    int i;
+
+    /* i=0: the callback defers, which TLS 1.3 cannot honour. i=1: the same
+     * callback ready straight away, which must still complete - without it a
+     * callback that always failed would pass the case above. */
+    for (i = 0; i < 2; i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int j;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_tls_cert_cb_defers = (i == 0) ? 1 : 0;
+        test_tls_cert_cb_calls  = 0;
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method),
+                    0);
+        wolfSSL_CTX_set_cert_cb(ctx_s, test_tls_cert_setup_cb, NULL);
+
+        /* A deferral surfaces as an error the memio driver will not tolerate,
+         * so drive both ends by hand. */
+        for (j = 0; j < 20; j++) {
+            (void)wolfSSL_negotiate(ssl_c);
+            (void)wolfSSL_negotiate(ssl_s);
+            if (wolfSSL_is_init_finished(ssl_c) &&
+                    wolfSSL_is_init_finished(ssl_s))
+                break;
+        }
+
+        if (i == 0) {
+            WOLFSSL_ALERT_HISTORY history;
+            XMEMSET(&history, 0, sizeof(history));
+            ExpectIntNE(wolfSSL_is_init_finished(ssl_s), 1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                        WC_NO_ERR_TRACE(CLIENT_CERT_CB_ERROR));
+            /* And the peer is told, rather than left waiting. */
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(history.last_tx.level, alert_fatal);
+            ExpectIntEQ(history.last_tx.code, internal_error);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_is_init_finished(ssl_c), 1);
+            ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+            ExpectIntEQ(test_tls_cert_cb_calls, 1);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wolfSSL_set_max_proto_version() must refuse a version from the wrong protocol
+ * family, and must refuse it before touching ssl->options.mask - the DTLS cases
+ * stopped being no-ops once they started writing the mask. Two consequences the
+ * check prevents: on a TLS object a DTLS version latched WOLFSSL_OP_NO_TLSv1_3
+ * while still reporting success, silently capping the connection at TLS 1.2;
+ * and "no maximum" (0) searches protoVerTbl backwards, so DTLS1_2_VERSION is
+ * tried first and must not match a TLS object at all. */
+int test_tls_set_max_proto_version_family(void)
+{
+    EXPECT_DECLS;
+#if (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_CLIENT) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    long maskBefore;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+
+    /* A DTLS version on a TLS object: refused, and the option mask is left
+     * exactly as it was rather than half-written. */
+    if (EXPECT_SUCCESS()) {
+        maskBefore = (long)wolfSSL_get_options(ssl);
+        ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, DTLS1_2_VERSION),
+                    WOLFSSL_FAILURE);
+        ExpectIntEQ((long)wolfSSL_get_options(ssl), maskBefore);
+        ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, DTLS1_VERSION),
+                    WOLFSSL_FAILURE);
+        ExpectIntEQ((long)wolfSSL_get_options(ssl), maskBefore);
+    }
+
+    /* wolfSSL does not support SSLv2, whatever the object. */
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, SSL2_VERSION),
+                WOLFSSL_FAILURE);
+
+    /* "No maximum" is accepted and must not disable TLS 1.3 on the way past
+     * the DTLS entries in protoVerTbl. */
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_options(ssl) & WOLFSSL_OP_NO_TLSv1_3, 0);
+
+    /* Right family still works. */
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, TLS1_2_VERSION),
+                WOLFSSL_SUCCESS);
+    ExpectIntNE(wolfSSL_get_options(ssl) & WOLFSSL_OP_NO_TLSv1_3, 0);
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    ssl = NULL;
+    ctx = NULL;
+
+    /* And the mirror image: a TLS version on a DTLS object. */
+#ifdef WOLFSSL_DTLS
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLS_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (EXPECT_SUCCESS()) {
+        maskBefore = (long)wolfSSL_get_options(ssl);
+        ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, TLS1_2_VERSION),
+                    WOLFSSL_FAILURE);
+        ExpectIntEQ((long)wolfSSL_get_options(ssl), maskBefore);
+    }
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, DTLS1_2_VERSION),
+                WOLFSSL_SUCCESS);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    ssl = NULL;
+    ctx = NULL;
+
+#ifdef WOLFSSL_DTLS13
+    /* "No maximum" on a DTLS 1.3 object must leave it at DTLS 1.3. The search
+     * walks protoVerTbl backwards, so before DTLS1_3_VERSION was in the table
+     * the first entry it met was DTLS1_2_VERSION - which matched the major and
+     * silently capped the object one version low. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, 0), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl->version.minor, DTLSv1_3_MINOR);
+    /* And naming it explicitly is accepted rather than refused as a
+     * wrong-family version. */
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, DTLS1_3_VERSION),
+                WOLFSSL_SUCCESS);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    ssl = NULL;
+    ctx = NULL;
+
+    /* The CTX-side twin: objects created from it must not start life capped
+     * at DTLS 1.2 either. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_set_max_proto_version(ctx, 0), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl->version.minor, DTLSv1_3_MINOR);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Not with OLD_HELLO_ALLOWED. Before the handshake completes, that build routes
+ * any record whose type is neither handshake nor change_cipher_spec to the
+ * SSLv2-hello parser, which rejects it with PARSE_ERROR before the check under
+ * test is reached. The alert records below are exactly such a record, so the
+ * result would say nothing about what this is checking. */
+/* Warning alerts are bounded two ways. alertCount is the consecutive run,
+ * reset by any record that shows progress, which stops a flood without
+ * punishing a long connection that sees the occasional warning.
+ * alertCountTotal is never reset, so a peer cannot sit just under the run
+ * limit forever by interleaving one useful record between bursts. close_notify
+ * is exempt from both - it is how a peer is supposed to leave.
+ *
+ * The lifetime bound is staged rather than reached by sending fifty alerts:
+ * what is under test is that the total fires on its own, with the consecutive
+ * run nowhere near its limit. */
+int test_tls_alert_flood_bounds(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(OLD_HELLO_ALLOWED)
+    int i;
+    /* warning alert, user_canceled. */
+    const byte warnAlert[]   = { 0x15, 0x03, 0x03, 0x00, 0x02, 0x01, 0x5A };
+    /* warning alert, close_notify. */
+    const byte closeNotify[] = { 0x15, 0x03, 0x03, 0x00, 0x02, 0x01, 0x00 };
+
+    for (i = 0; i < 3; i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int err, j;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method),
+                    0);
+
+        if (i == 0) {
+            /* The consecutive run on its own. */
+            for (j = 0; j < WOLFSSL_ALERT_COUNT_MAX; j++) {
+                ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                            (const char*)warnAlert, 7), 0);
+            }
+        }
+        else {
+            /* One short of the lifetime bound, with the run at zero. */
+            if (EXPECT_SUCCESS()) {
+                ssl_s->options.alertCount = 0;
+                ssl_s->options.alertCountTotal =
+                    (word16)(WOLFSSL_ALERT_COUNT_MAX * 10) - 1;
+            }
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                        (const char*)((i == 1) ? warnAlert : closeNotify), 7),
+                        0);
+        }
+
+        ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        err = wolfSSL_get_error(ssl_s, -1);
+
+        if (i == 2) {
+            /* close_notify is exempt: it must not be what trips the bound,
+             * even sitting right on it. */
+            ExpectIntNE(err, WC_NO_ERR_TRACE(ALERT_COUNT_E));
+        }
+        else {
+            ExpectIntEQ(err, WC_NO_ERR_TRACE(ALERT_COUNT_E));
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Not with OLD_HELLO_ALLOWED. Before the handshake completes, that build routes
+ * any record whose type is neither handshake nor change_cipher_spec to the
+ * SSLv2-hello parser, which rejects it with PARSE_ERROR before the check under
+ * test is reached. The alert records below are exactly such a record, so the
+ * result would say nothing about what this is checking. */
+/* A record of another type must not arrive while part of a handshake message
+ * header is still being held. Splicing one in lets the two halves of a header
+ * be attributed to different records, so the rule is refused in every version -
+ * unlike the fragmented-message half of the same check, which is TLS 1.3 only
+ * because application data during a TLS 1.2 renegotiation is normal.
+ *
+ * The interleaved record here is a warning alert, which is otherwise accepted
+ * at this point in the handshake - so a rejection can only come from the
+ * interleaving itself, not from the record being unwelcome on its own. */
+int test_tls_record_between_handshake_fragments(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(OLD_HELLO_ALLOWED)
+    int i;
+    /* handshake record carrying only 2 of the 4 header bytes: type
+     * client_hello, then the first byte of the 24-bit length. */
+    const byte partialHdr[] = { 0x16, 0x03, 0x03, 0x00, 0x02, 0x01, 0x00 };
+    /* warning alert, user_canceled - benign on its own. */
+    const byte warnAlert[]  = { 0x15, 0x03, 0x03, 0x00, 0x02, 0x01, 0x5A };
+    /* the remaining 2 header bytes, as a handshake record. */
+    const byte restOfHdr[]  = { 0x16, 0x03, 0x03, 0x00, 0x02, 0x00, 0x00 };
+
+    for (i = 0; i < 2; i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        const byte* second = (i == 0) ? warnAlert : restOfHdr;
+        int err;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method),
+                    0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                    (const char*)partialHdr, (int)sizeof(partialHdr)), 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                    (const char*)second, 7), 0);
+
+        ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        err = wolfSSL_get_error(ssl_s, -1);
+
+        if (i == 0) {
+            WOLFSSL_ALERT_HISTORY history;
+            XMEMSET(&history, 0, sizeof(history));
+            /* Refused, and the peer is told why rather than being left to see
+             * only the application's close_notify. */
+            ExpectIntEQ(err, WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(history.last_tx.level, alert_fatal);
+            ExpectIntEQ(history.last_tx.code, unexpected_message);
+        }
+        else {
+            /* Two handshake records carrying one header between them is not
+             * the interleaving case, so whatever happens next it is not this
+             * rejection. */
+            ExpectIntNE(err, WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 9846 5.1, and RFC 5246 6.2.1 before it, caps a TLSPlaintext at 2^14
+ * bytes: "The record layer fragments information blocks into TLSPlaintext
+ * records carrying data in chunks of 2^14 bytes or less." The extra allowances
+ * for a MAC, an IV and padding belong to a TLSCiphertext, so a record arriving
+ * while the read side is still in the clear does not get them - announcing more
+ * than 2^14 there is a record_overflow, which LENGTH_ERROR produces.
+ *
+ * Only the record header is injected: GetRecordHeader() decides on the
+ * announced length before any of the body is read, so a 5-byte header is the
+ * whole input the check needs. */
+int test_tls_plaintext_record_length_bound(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_CERTS) && !defined(NO_RSA)
+    int i;
+    /* 2^14 + 1: one byte past the TLSPlaintext ceiling. Before the read-side
+     * allowances were scoped to ciphertext this sat inside the old bound of
+     * 2^14 + MAX_MSG_EXTRA + MAX_PAD_SIZE and was accepted. */
+    const byte tooBig[]  = { 0x16, 0x03, 0x03, 0x40, 0x01 };
+    /* Exactly 2^14: still legal, so the server waits for the body rather than
+     * rejecting. This is the control - without it a bound that refused
+     * everything would pass the case above. */
+    const byte atLimit[] = { 0x16, 0x03, 0x03, 0x40, 0x00 };
+
+    for (i = 0; i < 2; i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        const byte* rec = (i == 0) ? tooBig : atLimit;
+        int ret, err;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method),
+                    0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+                    5), 0);
+
+        ret = wolfSSL_accept(ssl_s);
+        err = wolfSSL_get_error(ssl_s, ret);
+        ExpectIntNE(ret, WOLFSSL_SUCCESS);
+        if (i == 0) {
+            /* Refused on the length alone. */
+            ExpectIntEQ(err, WC_NO_ERR_TRACE(LENGTH_ERROR));
+        }
+        else {
+            /* Accepted as a length; only the body is missing. */
+            ExpectIntEQ(err, WOLFSSL_ERROR_WANT_READ);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls12_client_cert_cb_deferred(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+#ifdef KEEP_PEER_CERT
+    WOLFSSL_X509* peer = NULL;
+#endif
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_tls_cert_cb_defers = 2;
+    test_tls_cert_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    /* The SSL objects already exist, so anything that is copied out of the
+     * CTX at wolfSSL_new() time has to be set on them directly. The cert
+     * callback is read through ssl->ctx when it is needed, so the CTX is the
+     * right place for that one. */
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        TEST_CERT_FILETYPE), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_cert_cb(ctx_c, test_tls_cert_setup_cb, NULL);
+
+    /* Server asks for a client certificate and can verify it. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s,
+        WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+
+    /* The memio helper only tolerates WANT_READ/WANT_WRITE, so drive the two
+     * ends by hand: a deferral surfaces as WANT_X509_LOOKUP and the loop has
+     * to keep going. */
+    {
+        int i;
+        for (i = 0; i < 20; i++) {
+            (void)wolfSSL_negotiate(ssl_c);
+            (void)wolfSSL_negotiate(ssl_s);
+            if (wolfSSL_is_init_finished(ssl_c) &&
+                    wolfSSL_is_init_finished(ssl_s))
+                break;
+        }
+    }
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+
+    /* Deferred twice and then satisfied, so consulted three times - which it
+     * can only be if the connect state machine kept coming back to it. */
+    ExpectIntEQ(test_tls_cert_cb_calls, 3);
+    ExpectIntEQ(test_tls_cert_cb_defers, 0);
+
+    /* And the client really did send its certificate, rather than carrying on
+     * with sendVerify left unset. */
+    /* wolfSSL_get_peer_certificate() is compiled only under KEEP_PEER_CERT,
+     * which --enable-certsetupcb does not imply, so the rest of this test still
+     * runs without it. */
+#ifdef KEEP_PEER_CERT
+    peer = wolfSSL_get_peer_certificate(ssl_s);
+    ExpectNotNull(peer);
+    /* A duplicate, owned by this caller. */
+    wolfSSL_X509_free(peer);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A deferred cert setup callback has to be retryable when the handshake is
+ * being driven implicitly - the application never calls wolfSSL_accept(), it
+ * just reads, and wolfSSL runs the handshake from inside wolfSSL_read().
+ *
+ * ReceiveData() refuses to run when ssl->error is set, forgiving only a short
+ * list of retryable conditions (WANT_READ, WANT_WRITE, WC_PENDING_E,
+ * APP_DATA_READY). WOLFSSL_ERROR_WANT_X509_LOOKUP_E was not on that list, so
+ * once the callback deferred, every later wolfSSL_read() bounced straight back
+ * out with the stored error and the callback was never called a second time:
+ * the handshake could not make progress and the peer waited forever.
+ * wolfSSL_accept() was unaffected, which is why this only showed up on the
+ * implicit path.
+ */
+int test_tls12_cert_cb_deferred_implicit(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char msg[] = "implicit handshake";
+    char buf[64];
+    int i;
+    int readRet = -1;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_tls_cert_cb_defers = 2;
+    test_tls_cert_cb_calls = 0;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_CTX_set_cert_cb(ctx_s, test_tls_cert_setup_cb, NULL);
+
+    /* The server never calls wolfSSL_accept(): it only ever reads, so the
+     * handshake has to be driven from inside wolfSSL_read(). */
+    for (i = 0; i < 40 && EXPECT_SUCCESS(); i++) {
+        int cret = wolfSSL_connect(ssl_c);
+        if (cret != WOLFSSL_SUCCESS) {
+            int cerr = wolfSSL_get_error(ssl_c, cret);
+            if ((cerr != WOLFSSL_ERROR_WANT_READ) &&
+                    (cerr != WOLFSSL_ERROR_WANT_WRITE)) {
+                ExpectIntEQ(cerr, WOLFSSL_ERROR_WANT_READ);
+                break;
+            }
+        }
+        readRet = wolfSSL_read(ssl_s, buf, (int)sizeof(buf));
+        if (readRet > 0)
+            break;
+        if (wolfSSL_is_init_finished(ssl_c) && (cret == WOLFSSL_SUCCESS)) {
+            /* Handshake done - send something for the server to read. */
+            ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                    (int)sizeof(msg));
+        }
+    }
+
+    /* The callback deferred twice and then succeeded, so it ran three times,
+     * which it can only do if wolfSSL_read() kept driving the handshake. */
+    ExpectIntEQ(test_tls_cert_cb_calls, 3);
+    ExpectIntEQ(test_tls_cert_cb_defers, 0);
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+    ExpectIntEQ(readRet, (int)sizeof(msg));
+    ExpectStrEQ(buf, msg);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A write during a suspended read must wait for the read, then both records
  * go through intact. */
 int test_tls_async_write_pending_read(void)
@@ -13736,6 +17821,117 @@ int test_tls_async_write_pending_read(void)
     }
 
     wolfAsync_DevClose(&devId);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Guard: version negotiation still works across the range, and the connection
+ * carries data afterwards. The record layer version of the initial ClientHello
+ * is a compatibility field, so lowering it must not disturb which version is
+ * actually negotiated. */
+int test_tls_version_negotiation_still_works(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS) && !defined(NO_RSA) && \
+    !defined(NO_AES) && !defined(NO_SHA256)
+    struct {
+        method_provider cm;
+        method_provider sm;
+        int             expect;
+    } cases[] = {
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+          TLS1_2_VERSION },
+        { wolfTLSv1_1_client_method, wolfTLSv1_1_server_method,
+          TLS1_1_VERSION },
+        { wolfSSLv23_client_method,  wolfTLSv1_1_server_method,
+          TLS1_1_VERSION },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        const char msg[] = "version negotiation";
+        char buf[64];
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                        cases[i].cm, cases[i].sm), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_version(ssl_c), cases[i].expect);
+        ExpectIntEQ(wolfSSL_version(ssl_s), cases[i].expect);
+
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+        XMEMSET(buf, 0, sizeof(buf));
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The record layer version of the first ClientHello must be the lowest version
+ * the client might negotiate, capped at TLS 1.0.
+ *
+ * RFC 5246 E.1: that field is a compatibility hint, not the version being
+ * proposed - ClientHello.client_version carries the proposal. Servers that are
+ * intolerant of a higher record version drop the record outright, so every
+ * implementation sends 0x0301 (or lower, if that is all it supports). wolfSSL
+ * stamped its own maximum.
+ *
+ * A renegotiation also returns connectState to CONNECT_BEGIN, so the cap is
+ * checked to apply only to the first hello: by then a version is agreed and the
+ * records are encrypted, and lowering it would have the peer reject them. */
+int test_tls_client_hello_record_version(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_OLD_TLS) && !defined(NO_RSA)
+    struct {
+        method_provider cm;
+        word16          expectRecord;   /* record layer version */
+        word16          expectClient;   /* ClientHello.client_version */
+    } cases[] = {
+        /* TLS 1.2 client: proposes 1.2, stamps the record 1.0. */
+        { wolfTLSv1_2_client_method, 0x0301, 0x0303 },
+        /* TLS 1.1 client: same cap. */
+        { wolfTLSv1_1_client_method, 0x0301, 0x0302 },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL *ssl_c = NULL;
+        struct test_memio_ctx test_ctx;
+        const byte* rec;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+                        cases[i].cm, NULL), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+
+        ExpectIntGT(test_ctx.s_len, 5 + 4 + 2);
+        rec = (const byte*)test_ctx.s_buff;
+        ExpectIntEQ(rec[0], handshake);
+        ExpectIntEQ((rec[1] << 8) | rec[2], cases[i].expectRecord);
+        /* The proposal itself is untouched. */
+        ExpectIntEQ(rec[5], client_hello);
+        ExpectIntEQ((rec[9] << 8) | rec[10], cases[i].expectClient);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+    }
 #endif
     return EXPECT_RESULT();
 }
