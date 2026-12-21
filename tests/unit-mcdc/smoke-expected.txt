@@ -10,6 +10,7 @@ test_blake2s_whitebox
 test_chacha20_poly1305_whitebox
 test_chacha_whitebox
 test_cmac_whitebox
+test_cpuid_whitebox
 test_crl_whitebox
 test_cryptocb_whitebox
 test_curve25519_whitebox
