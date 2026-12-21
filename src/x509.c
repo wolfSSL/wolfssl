@@ -12424,6 +12424,111 @@ WOLFSSL_ASN1_INTEGER* wolfSSL_X509_get_serialNumber(WOLFSSL_X509* x509)
 
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
 
+WC_MAYBE_UNUSED static int x509_pubkey_encode(const WOLFSSL_EVP_PKEY* pkey,
+    void* heap, byte** der, int* derSz)
+{
+    int ret = WOLFSSL_SUCCESS;
+    int sz = 0;
+    byte* p = NULL;
+#if (defined(WOLFSSL_KEY_GEN) || defined(OPENSSL_EXTRA)) && !defined(NO_RSA)
+    RsaKey* rsa = NULL;
+#endif
+#if !defined(HAVE_SELFTEST) && (defined(WOLFSSL_KEY_GEN) || \
+        defined(WOLFSSL_CERT_GEN)) && !defined(NO_DSA)
+    DsaKey* dsa = NULL;
+#endif
+#ifdef HAVE_ECC
+    ecc_key* ecc = NULL;
+#endif
+
+    (void)heap;
+
+    switch (pkey->type) {
+#if (defined(WOLFSSL_KEY_GEN) || defined(OPENSSL_EXTRA)) && !defined(NO_RSA)
+    case WC_EVP_PKEY_RSA:
+        if ((pkey->rsa == NULL) || (pkey->rsa->internal == NULL)) {
+            ret = WOLFSSL_FAILURE;
+        }
+        else {
+            rsa = (RsaKey*)pkey->rsa->internal;
+            sz = wc_RsaPublicKeyDerSize(rsa, 1);
+        }
+        break;
+#endif
+#if !defined(HAVE_SELFTEST) && (defined(WOLFSSL_KEY_GEN) || \
+        defined(WOLFSSL_CERT_GEN)) && !defined(NO_DSA)
+    case WC_EVP_PKEY_DSA:
+        if ((pkey->dsa == NULL) || (pkey->dsa->internal == NULL)) {
+            ret = WOLFSSL_FAILURE;
+        }
+        else {
+            dsa = (DsaKey*)pkey->dsa->internal;
+            /* size of pub, priv, p, q, g + ASN.1 additional information */
+            sz = 5 * mp_unsigned_bin_size(&dsa->g) + MAX_ALGO_SZ;
+        }
+        break;
+#endif
+#ifdef HAVE_ECC
+    case WC_EVP_PKEY_EC:
+        if ((pkey->ecc == NULL) || (pkey->ecc->internal == NULL)) {
+            ret = WOLFSSL_FAILURE;
+        }
+        else {
+            ecc = (ecc_key*)pkey->ecc->internal;
+            sz = wc_EccPublicKeyDerSize(ecc, 1);
+        }
+        break;
+#endif
+    default:
+        ret = WOLFSSL_FAILURE;
+        break;
+    }
+
+    if (ret == WOLFSSL_SUCCESS) {
+        if (sz > 0) {
+            p = (byte*)XMALLOC((size_t)sz, heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        }
+        if (p == NULL) {
+            ret = WOLFSSL_FAILURE;
+        }
+    }
+    if (ret == WOLFSSL_SUCCESS) {
+        switch (pkey->type) {
+    #if (defined(WOLFSSL_KEY_GEN) || defined(OPENSSL_EXTRA)) && !defined(NO_RSA)
+        case WC_EVP_PKEY_RSA:
+            sz = wc_RsaKeyToPublicDer(rsa, p, (word32)sz);
+            break;
+    #endif
+    #if !defined(HAVE_SELFTEST) && (defined(WOLFSSL_KEY_GEN) || \
+            defined(WOLFSSL_CERT_GEN)) && !defined(NO_DSA)
+        case WC_EVP_PKEY_DSA:
+            sz = wc_DsaKeyToPublicDer(dsa, p, (word32)sz);
+            break;
+    #endif
+    #ifdef HAVE_ECC
+        case WC_EVP_PKEY_EC:
+            sz = wc_EccPublicKeyToDer(ecc, p, (word32)sz, 1);
+            break;
+    #endif
+        default:
+            sz = 0;
+            break;
+        }
+        if (sz <= 0) {
+            ret = WOLFSSL_FAILURE;
+        }
+    }
+
+    if (ret == WOLFSSL_SUCCESS) {
+        *der = p;
+        *derSz = sz;
+    }
+    else {
+        XFREE(p, heap, DYNAMIC_TYPE_PUBLIC_KEY);
+    }
+    return ret;
+}
+
 #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA) || \
     defined(WOLFSSL_APACHE_HTTPD) || defined(WOLFSSL_HAPROXY) || \
     defined(WOLFSSL_WPAS)
@@ -12658,6 +12763,7 @@ void wolfSSL_X509_PUBKEY_free(WOLFSSL_X509_PUBKEY *x)
         if (x->pkey) {
             wolfSSL_EVP_PKEY_free(x->pkey);
         }
+        XFREE(x->pubKeyDer, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
         XFREE(x, NULL, DYNAMIC_TYPE_OPENSSL);
     }
 }
@@ -12784,8 +12890,19 @@ int wolfSSL_X509_PUBKEY_get0_param(WOLFSSL_ASN1_OBJECT **ppkalg,
         *ppkalg = algor->algorithm;
 
     if ((pk != NULL) || (ppklen != NULL)) {
-        bitStr = (const unsigned char*)pkey->pkey.ptr;
-        bitStrSz = pkey->pkey_sz;
+        if (pub->pubKeyDer != NULL) {
+            bitStr = pub->pubKeyDer;
+            bitStrSz = pub->pubKeyDerSz;
+        }
+        else if (pkey->isPriv) {
+            /* Never return pkey.ptr while it holds a private key. */
+            WOLFSSL_MSG("X509_PUBKEY key holds a private key");
+            return WOLFSSL_FAILURE;
+        }
+        else {
+            bitStr = (const unsigned char*)pkey->pkey.ptr;
+            bitStrSz = pkey->pkey_sz;
+        }
 
         /* try to parse BIT STRING from SPKI, otherwise return the
          * pointer as is */
@@ -12929,6 +13046,15 @@ int wolfSSL_X509_PUBKEY_set(WOLFSSL_X509_PUBKEY **x, WOLFSSL_EVP_PKEY *key)
         else
             wolfSSL_ASN1_STRING_free((WOLFSSL_ASN1_STRING *)pval);
         goto error;
+    }
+
+    /* pkey.ptr of a key pair is the private key, so encode the public part */
+    if (key->isPriv) {
+        if (x509_pubkey_encode(key, NULL, &pk->pubKeyDer, &pk->pubKeyDerSz) !=
+                WOLFSSL_SUCCESS) {
+            WOLFSSL_MSG("Failed to encode public key");
+            goto error;
+        }
     }
 
     if (!wolfSSL_EVP_PKEY_up_ref(key)) {
@@ -18365,51 +18491,17 @@ int wolfSSL_X509_set_pubkey(WOLFSSL_X509 *cert, WOLFSSL_EVP_PKEY *pkey)
     switch (pkey->type) {
 #if (defined(WOLFSSL_KEY_GEN) || defined(OPENSSL_EXTRA)) && !defined(NO_RSA)
     case WC_EVP_PKEY_RSA:
-        {
-            RsaKey* rsa;
-
-            if (pkey->rsa == NULL || pkey->rsa->internal == NULL)
-                return WOLFSSL_FAILURE;
-
-            rsa = (RsaKey*)pkey->rsa->internal;
-            derSz = wc_RsaPublicKeyDerSize(rsa, 1);
-            if (derSz <= 0)
-                return WOLFSSL_FAILURE;
-
-            p = (byte*)XMALLOC(derSz, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-            if (p == NULL)
-                return WOLFSSL_FAILURE;
-
-            if ((derSz = wc_RsaKeyToPublicDer(rsa, p, (word32)derSz)) <= 0) {
-                XFREE(p, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-                return WOLFSSL_FAILURE;
-            }
-            cert->pubKeyOID = RSAk;
-        }
+        if (x509_pubkey_encode(pkey, cert->heap, &p, &derSz) != WOLFSSL_SUCCESS)
+            return WOLFSSL_FAILURE;
+        cert->pubKeyOID = RSAk;
         break;
 #endif /* (WOLFSSL_KEY_GEN || OPENSSL_EXTRA) && !NO_RSA */
 #if !defined(HAVE_SELFTEST) && (defined(WOLFSSL_KEY_GEN) || \
         defined(WOLFSSL_CERT_GEN)) && !defined(NO_DSA)
     case WC_EVP_PKEY_DSA:
-        {
-            DsaKey* dsa;
-
-            if (pkey->dsa == NULL || pkey->dsa->internal == NULL)
-                return WOLFSSL_FAILURE;
-
-            dsa = (DsaKey*)pkey->dsa->internal;
-            /* size of pub, priv, p, q, g + ASN.1 additional information */
-            derSz = 5 * mp_unsigned_bin_size(&dsa->g) + MAX_ALGO_SZ;
-            p = (byte*)XMALLOC(derSz, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-            if (p == NULL)
-                return WOLFSSL_FAILURE;
-
-            if ((derSz = wc_DsaKeyToPublicDer(dsa, p, (word32)derSz)) <= 0) {
-                XFREE(p, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-                return WOLFSSL_FAILURE;
-            }
-            cert->pubKeyOID = DSAk;
-        }
+        if (x509_pubkey_encode(pkey, cert->heap, &p, &derSz) != WOLFSSL_SUCCESS)
+            return WOLFSSL_FAILURE;
+        cert->pubKeyOID = DSAk;
         break;
 #endif /* !HAVE_SELFTEST && (WOLFSSL_KEY_GEN || WOLFSSL_CERT_GEN) && !NO_DSA */
 #ifdef HAVE_ECC
@@ -18417,22 +18509,10 @@ int wolfSSL_X509_set_pubkey(WOLFSSL_X509 *cert, WOLFSSL_EVP_PKEY *pkey)
         {
             ecc_key* ecc;
 
-            if (pkey->ecc == NULL || pkey->ecc->internal == NULL)
+            if (x509_pubkey_encode(pkey, cert->heap, &p, &derSz) !=
+                    WOLFSSL_SUCCESS)
                 return WOLFSSL_FAILURE;
-
             ecc = (ecc_key*)pkey->ecc->internal;
-            derSz = wc_EccPublicKeyDerSize(ecc, 1);
-            if (derSz <= 0)
-                return WOLFSSL_FAILURE;
-
-            p = (byte*)XMALLOC(derSz, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-            if (p == NULL)
-                return WOLFSSL_FAILURE;
-
-            if ((derSz = wc_EccPublicKeyToDer(ecc, p, (word32)derSz, 1)) <= 0) {
-                XFREE(p, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-                return WOLFSSL_FAILURE;
-            }
             cert->pubKeyOID = ECDSAk;
             if (ecc->dp != NULL)
                 cert->pkCurveOID = ecc->dp->oidSum;

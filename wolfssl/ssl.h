@@ -788,6 +788,8 @@ struct WOLFSSL_X509_PUBKEY {
     WOLFSSL_X509_ALGOR* algor;
     WOLFSSL_EVP_PKEY* pkey;
     int pubKeyOID;
+    byte* pubKeyDer;    /* public-only SPKI when set from a key pair */
+    int pubKeyDerSz;
 };
 
 enum BIO_TYPE {
