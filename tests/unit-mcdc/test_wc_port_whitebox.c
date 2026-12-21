@@ -364,6 +364,53 @@ static int wb_init_cleanup_abort(void)
 }
 #endif
 
+#if defined(WOLFSSL_USE_ALIGN) && !defined(WOLFSSL_WIDE_BYTE) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#ifdef NO_INLINE
+    #include <wolfssl/wolfcrypt/misc.h>
+#elif !defined(WOLFSSL_MISC_INCLUDED)
+    #define WOLFSSL_MISC_INCLUDED
+    #include <wolfcrypt/src/misc.c>
+#endif
+
+/* Digest APIs generally reverse words in place. Vary the two addresses
+ * independently to also check each one-sided copy in misc.c. */
+static int wb_byte_reverse(void)
+{
+    static const byte data[] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    static const byte rev32[] = { 3, 2, 1, 0, 7, 6, 5, 4 };
+#if defined(WORD64_AVAILABLE) && !defined(WOLFSSL_NO_WORD64_OPS)
+    static const byte rev64[] = { 7, 6, 5, 4, 3, 2, 1, 0 };
+    ALIGN16 word64 in64[2], out64[2];
+#endif
+    ALIGN16 word32 in32[4], out32[4];
+    int i, j;
+
+    for (i = 0; i <= 1; i++) {
+        for (j = 0; j <= 1; j++) {
+            void* in = (byte*)in32 + i;
+            void* out = (byte*)out32 + j;
+
+            XMEMCPY(in, data, sizeof(data));
+            XMEMSET(out32, 0xff, sizeof(out32));
+            ByteReverseWords((word32*)out, (const word32*)in, sizeof(data));
+            if (XMEMCMP(out, rev32, sizeof(rev32)) != 0)
+                return 1;
+#if defined(WORD64_AVAILABLE) && !defined(WOLFSSL_NO_WORD64_OPS)
+            in = (byte*)in64 + i;
+            out = (byte*)out64 + j;
+            XMEMCPY(in, data, sizeof(data));
+            XMEMSET(out64, 0xff, sizeof(out64));
+            ByteReverseWords64((word64*)out, (const word64*)in, sizeof(data));
+            if (XMEMCMP(out, rev64, sizeof(rev64)) != 0)
+                return 1;
+#endif
+        }
+    }
+    return 0;
+}
+#endif
+
 int main(void)
 {
     int failed = 0;
@@ -374,6 +421,13 @@ int main(void)
     wb_cloexec_wrappers();
 #if defined(WOLF_CRYPTO_CB) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     failed = wb_init_cleanup_abort();
+#endif
+#if defined(WOLFSSL_USE_ALIGN) && !defined(WOLFSSL_WIDE_BYTE) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (wb_byte_reverse() != 0) {
+        WB_NOTE("byte reversal failed for aligned or offset buffers");
+        failed = 1;
+    }
 #endif
     printf("  [wb] failures: %d\n", wb_fail);
     return failed;

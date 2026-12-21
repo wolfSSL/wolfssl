@@ -20,6 +20,21 @@ It builds the working tree with clang coverage instrumentation (cached per
 configuration in `~/.cache/wolfssl-mcdc`), runs the tests and white-boxes and
 prints the conditions not covered per file. `-h` lists the options.
 
+The signature wrapper propagates `MP_WOULDBLOCK` from RSA and ECC verification
+only with nonblocking keys. Run the existing public tests on the C backend
+with the low-memory RSA path required by nonblocking SP.
+
+    tests/unit-mcdc/mcdc-measure.sh \
+        -c '--enable-sp=yes,nonblock --disable-sp-asm --enable-rsa=nonblock --enable-ecc=nonblock CPPFLAGS=-DRSA_LOW_MEM' \
+        -t 'tests/unit.test --no-wc --group signature' \
+        -t wolfcrypt/test/testwolfcrypt \
+        -w tests/unit-mcdc/test_signature_whitebox.c wolfcrypt/src/signature.c
+
+Use `-c '--enable-staticmemory'` with `--group memory --group port` to run the
+public fixed and shared IO pool tests. On x86-64 use `-c '--enable-intelasm'`
+with `--group sha512` and `-w tests/unit-mcdc/test_sha512_whitebox.c` for the
+multi-block transform error path.
+
 ## Why a separate module
 
 The `tests/api` suite drives each source file through its *public* API. A handful

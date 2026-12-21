@@ -686,6 +686,23 @@ static int test_lsm_shared_io_malloc(WOLFSSL_HEAP_HINT* heap)
     XFREE(general, heap, tag);
     ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &stats), 1);
     ExpectIntEQ(stats.avaIO, avaIO - 1);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (avaIO == 2) {
+        byte* last = NULL;
+        byte* fallback = NULL;
+        /* With both IO buffers in use a request that fits in one must
+         * fall back to general memory. Neither IO buffer may be reused. */
+        ExpectNotNull(last = (byte*)XMALLOC(WOLFMEM_IO_SZ, heap, tag));
+        ExpectNotNull(fallback = (byte*)XMALLOC(WOLFMEM_IO_SZ, heap, tag));
+        ExpectPtrNE(fallback, last);
+        ExpectPtrNE(fallback, ioBuf);
+        ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &stats), 1);
+        ExpectIntEQ(stats.avaIO, 0);
+        if (fallback != last && fallback != ioBuf)
+            XFREE(fallback, heap, tag);
+        XFREE(last, heap, tag);
+    }
+#endif
     XFREE(ioBuf, heap, tag);
     ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &stats), 1);
     ExpectIntEQ(stats.avaIO, avaIO);
@@ -742,6 +759,10 @@ static int test_wc_LoadStaticMemory_CTX(void)
         heap)));
     ExpectIntEQ(wolfSSL_CTX_load_static_memory(&ctx1, NULL, ioMemory,
         sizeof(ioMemory), WOLFMEM_IO_POOL_FIXED, 0), WOLFSSL_SUCCESS);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* A fixed buffer is assigned to a connection, never to the CTX hint. */
+    ExpectNull(XMALLOC(WOLFMEM_IO_SZ, heap, DYNAMIC_TYPE_IN_BUFFER));
+#endif
     ExpectNotNull(ssl = wolfSSL_new(ctx1));
     if (EXPECT_SUCCESS()) {
         ExpectIntEQ(test_lsm_fixed_io_malloc(ssl), TEST_SUCCESS);
@@ -49568,9 +49589,9 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfCrypt_Init),
     TEST_DECL(test_wc_CtxInit_misaligned),
 
-    TEST_DECL(test_wc_LoadStaticMemory_ex),
-    TEST_DECL(test_wc_LoadStaticMemory_CTX),
-    TEST_DECL(test_wc_StaticMemory_LargeSize),
+    TEST_DECL_GROUP("memory", test_wc_LoadStaticMemory_ex),
+    TEST_DECL_GROUP("memory", test_wc_LoadStaticMemory_CTX),
+    TEST_DECL_GROUP("memory", test_wc_StaticMemory_LargeSize),
     TEST_DECL(test_wc_ecc_ctx_new_ex_heap),
     TEST_DECL(test_wc_ecc_gen_k_heap),
 

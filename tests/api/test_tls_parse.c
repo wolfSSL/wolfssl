@@ -134,7 +134,9 @@ static word16 test_tls_parse_build_ext(byte* out, word16 outCap,
  * immediately after, so it never affects unrelated allocations.
  */
 #if defined(WOLFSSL_TEST_STATIC_BUILD) && !defined(NO_TLS) && \
-    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY)
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
+    defined(USE_WOLFSSL_MEMORY)
+#define TEST_TLS_PARSE_ALLOCATORS
 static int tls_parse_fail_after = -1;
 static int tls_parse_alloc_seen = 0;
 
@@ -315,8 +317,7 @@ static void test_tls_parse_free_kse(WOLFSSL* ssl, KeyShareEntry* kse)
     XFREE(kse, heap, DYNAMIC_TYPE_TLSX);
 }
 
-#if !defined(NO_TLS) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && defined(USE_WOLFSSL_MEMORY)
+#ifdef TEST_TLS_PARSE_ALLOCATORS
 /* TLSX_Push's first allocation is the list node. Fail that one so the
  * direct free above runs. Later allocations in this call are allowed. */
 TEST_TLS_PARSE_UNUSED
@@ -1094,9 +1095,6 @@ int test_TLSX_SecureRenegotiation_parse(void)
     WOLFSSL* ssl = NULL;
     byte ext[8 + 2 * TLS_FINISHED_SZ];
     word16 extLen;
-    wolfSSL_Malloc_cb prevM = NULL;
-    wolfSSL_Free_cb prevF = NULL;
-    wolfSSL_Realloc_cb prevR = NULL;
 
     ctx = test_tls_parse_server_ctx(wolfTLSv1_2_server_method());
     ExpectNotNull(ctx);
@@ -1143,6 +1141,7 @@ int test_TLSX_SecureRenegotiation_parse(void)
     wolfSSL_free(ssl);
     ssl = NULL;
 
+#ifdef TEST_TLS_PARSE_ALLOCATORS
     /* Force the one allocation inside TLSX_UseSecureRenegotiation() to
      * fail, so ret picks up a third, distinct value. */
     if (ctx != NULL)
@@ -1150,6 +1149,9 @@ int test_TLSX_SecureRenegotiation_parse(void)
     if (ssl != NULL) {
         Suites* suites = (Suites*)WOLFSSL_SUITES(ssl);
         const byte req[] = { 0x00 };
+        wolfSSL_Malloc_cb prevM = NULL;
+        wolfSSL_Free_cb prevF = NULL;
+        wolfSSL_Realloc_cb prevR = NULL;
 
         extLen = test_tls_parse_build_ext(ext, sizeof(ext), TLSXT_RENEGOTIATION_INFO,
                 req, (word16)sizeof(req));
@@ -1167,6 +1169,7 @@ int test_TLSX_SecureRenegotiation_parse(void)
         (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
     }
     wolfSSL_free(ssl);
+#endif
     wolfSSL_CTX_free(ctx);
 
     /* Client side response direction: *input == 2*TLS_FINISHED_SZ, but the
@@ -1649,7 +1652,7 @@ int test_TLSX_CSR_parse(void)
      * point in a synthetic parse (no prior certificate chain was
      * processed), so a real handshake is not needed to force a memory
      * failure at that one allocation. */
-#ifdef WOLFSSL_TEST_STATIC_BUILD
+#ifdef TEST_TLS_PARSE_ALLOCATORS
     if (ctx != NULL)
         ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL) {
@@ -2375,7 +2378,7 @@ int test_TLSX_SupportedGroups_parse(void)
         TLSX_FreeAll(extensions, NULL);
         extensions = NULL;
 
-#ifdef WOLFSSL_TEST_STATIC_BUILD
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* First entry is a real, supported curve, but its allocation is
          * forced to fail: a distinct error (neither WOLFSSL_SUCCESS nor
          * BAD_FUNC_ARG) that aborts the scan immediately. */
@@ -2464,7 +2467,7 @@ int test_TLSX_SupportedGroups_parse(void)
         TLSX_FreeAll(extensions, NULL);
         extensions = NULL;
 
-#ifdef WOLFSSL_TEST_STATIC_BUILD
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* New lists come from malloc and do not depend on realloc(NULL). */
         {
             wolfSSL_Malloc_cb prevM = NULL;
@@ -3075,7 +3078,7 @@ int test_TLSX_KeyShare_gen(void)
             kse = NULL;
         }
 
-#ifdef WOLFSSL_TEST_STATIC_BUILD
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* "ret == 0" itself: force some allocation inside the shared DH
          * key setup (the params/key object itself, ahead of either
          * buffer's own allocation) to fail, so ret is non-zero by the
@@ -3116,8 +3119,7 @@ int test_TLSX_KeyShare_gen(void)
             }
         }
 #endif
-#if !defined(NO_TLS) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && defined(USE_WOLFSSL_MEMORY)
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* Key is generated. The next allocation, the list node, fails.
          * A failed Expect skips the assignment, so drop the freed pointer. */
         kse = NULL;
@@ -3181,8 +3183,7 @@ int test_TLSX_KeyShare_gen(void)
             test_tls_parse_free_kse(ssl, kse);
             kse = NULL;
         }
-#if !defined(NO_TLS) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && defined(USE_WOLFSSL_MEMORY)
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* Key is generated. The next allocation, the list node, fails.
          * A failed Expect skips the assignment, so drop the freed pointer. */
         kse = NULL;
@@ -3241,8 +3242,7 @@ int test_TLSX_KeyShare_gen(void)
             test_tls_parse_free_kse(ssl, kse);
             kse = NULL;
         }
-#if !defined(NO_TLS) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && defined(USE_WOLFSSL_MEMORY)
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* Key is generated. The next allocation, the list node, fails.
          * A failed Expect skips the assignment, so drop the freed pointer. */
         kse = NULL;
@@ -3294,8 +3294,7 @@ int test_TLSX_KeyShare_gen(void)
             test_tls_parse_free_kse(ssl, kse);
             kse = NULL;
         }
-#if !defined(NO_TLS) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && defined(USE_WOLFSSL_MEMORY)
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* Key is generated. The next allocation, the list node, fails.
          * A failed Expect skips the assignment, so drop the freed pointer. */
         kse = NULL;
@@ -3346,8 +3345,7 @@ int test_TLSX_KeyShare_gen(void)
             test_tls_parse_free_kse(ssl, kse);
             kse = NULL;
         }
-#if !defined(NO_TLS) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && defined(USE_WOLFSSL_MEMORY)
+#ifdef TEST_TLS_PARSE_ALLOCATORS
         /* Key is generated. The next allocation, the list node, fails.
          * A failed Expect skips the assignment, so drop the freed pointer. */
         kse = NULL;

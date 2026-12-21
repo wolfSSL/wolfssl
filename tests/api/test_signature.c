@@ -311,6 +311,12 @@ int test_wc_SignatureDecisionCoverage(void)
         ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256, sig_type,
             hash, hash_len, sig, sig_len, &ecc, 0),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* A nonzero short key reaches the size check in the wrapper. */
+        ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256, sig_type,
+            hash, hash_len, sig, sig_len, &ecc, key_len - 1),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
         /* sig_len greater than wc_SignatureGetSize() allows */
         ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256, sig_type,
@@ -357,6 +363,11 @@ int test_wc_SignatureDecisionCoverage(void)
             ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256, sig_type,
                 data, data_len, sig, sig_len, &ecc, 0),
                 WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+            ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256, sig_type,
+                data, data_len, sig, sig_len, &ecc, key_len - 1),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
             /* sig_len too large for the key/sig_type */
             ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256, sig_type,

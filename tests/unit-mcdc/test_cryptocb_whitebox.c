@@ -40,8 +40,8 @@
  * all three are reachable by registering one device with a callback and one
  * without.
  *
- * A single software callback (wb_cb) is registered; it ignores its
- * arguments and always returns CRYPTOCB_UNAVAILABLE, so every dispatch
+ * The software callback (wb_cb) checks the XTS descriptor and always
+ * returns CRYPTOCB_UNAVAILABLE, so every dispatch
  * function's `if (dev && dev->cb)` body runs (dev->cb is invoked) and
  * returns cleanly without ever touching the algorithm payload buffers.
  * That means the key/context structs passed in only need their `devId`
@@ -82,12 +82,6 @@
  * family-specific key setup (wc_SHE, LmsKey, XmssKey, falcon_key, SlhDsaKey)
  * that is out of scope for this pass; see the WB_NOTE calls below for
  * exactly which are skipped.
- *
- * Crash-safety: wb_cb() always returns CRYPTOCB_UNAVAILABLE before touching
- * `info`, so every `if (dev && dev->cb)` body returns immediately after the
- * call; no payload buffer is ever read or written by the callback. All
- * wc_CryptoCb_* return values are discarded (this is a crash-safety pass,
- * not a correctness assertion pass).
  *
  * Second pass - extra arg-validation / post-cb guards: beyond the top-level
  * `dev && dev->cb` guard, a handful of dispatch functions have additional
@@ -187,8 +181,27 @@ static int wb_bad = 0;
  * other devId in this file and never equal to INVALID_DEVID. */
 #define WB_DEVID_FILL  500
 
+#if defined(WOLFSSL_AES_XTS) && !defined(NO_AES) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+static int wb_xts_calls;
+#endif
+
 static int wb_cb(int devId, wc_CryptoInfo* info, void* ctx)
 {
+#if defined(WOLFSSL_AES_XTS) && !defined(NO_AES) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    if (info != NULL && info->algo_type == WC_ALGO_TYPE_CIPHER &&
+            info->cipher.type == WC_CIPHER_AES_XTS) {
+        XtsAes* xts = info->cipher.aesxts.xaes;
+
+        wb_xts_calls++;
+        if (xts == NULL || info->cipher.aesxts.aes != &xts->aes ||
+                info->cipher.aesxts.tweak != &xts->tweak ||
+                info->cipher.aesxts.op != WC_AES_XTS_OP_ONESHOT ||
+                info->cipher.aesxts.stream != NULL)
+            wb_bad = 1;
+    }
+#endif
     (void)devId;
     (void)info;
     (void)ctx;
@@ -731,6 +744,31 @@ int main(void)
             wc_CryptoCb_AesEcbEncrypt(&aes, out2, in, sizeof(in)));
         WB_DRIVE3(aes.devId,
             wc_CryptoCb_AesEcbDecrypt(&aes, out2, in, sizeof(in)));
+#endif
+
+#if defined(WOLFSSL_AES_XTS) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+        {
+            XtsAes xts;
+
+            XMEMSET(&xts, 0, sizeof(xts));
+            xts.aes.devId = WB_DEVID;
+            wb_xts_calls = 0;
+            if (wc_CryptoCb_AesXts(NULL, &xts.aes, 1, WC_AES_XTS_OP_ONESHOT,
+                    out2, in, sizeof(in), tag, sizeof(tag), NULL) !=
+                    WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+                wb_bad = 1;
+            if (wc_CryptoCb_AesXts(&xts, NULL, 1, WC_AES_XTS_OP_ONESHOT,
+                    out2, in, sizeof(in), tag, sizeof(tag), NULL) !=
+                    WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+                wb_bad = 1;
+            if (wb_xts_calls != 0)
+                wb_bad = 1;
+            WB_DRIVE3(xts.aes.devId, wc_CryptoCb_AesXts(&xts, &xts.aes, 1,
+                WC_AES_XTS_OP_ONESHOT, out2, in, sizeof(in), tag, sizeof(tag),
+                NULL));
+            if (!wb_fail && wb_xts_calls != 1)
+                wb_bad = 1;
+        }
 #endif
 
 #ifdef WOLF_CRYPTO_CB_AES_SETKEY

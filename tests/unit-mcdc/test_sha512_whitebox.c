@@ -50,13 +50,10 @@
  * except where the block transform writes it: the two earlier error exits
  * (buffLen >= block size -> BUFFER_E, and wc_Sha512Update's argument checks)
  * return before the guard is reached. In the plain C / ARMASM variants
- * Transform_Sha512() resolves to a transform with no failing return, so the
- * FALSE half is only reachable where the transform is dispatched through the
- * file-static Transform_Sha512_p -- i.e. exactly this USE_INTEL_SPEEDUP build.
- * Retargeting that pointer at a stub returning BAD_FUNC_ARG (and NULLing
- * Transform_Sha512_Len_p so the per-block loop, not the Len transform, runs)
- * makes the first loop iteration break with ret != 0; the guard is then
- * evaluated with idx0 FALSE and idx1 short-circuited (never read).
+ * the software transform always succeeds. The Intel build can return a
+ * failure from the multi-block transform
+ * via Transform_Sha512_Len_p. The per-block loop calls the scratch transform
+ * directly and does not consult Transform_Sha512_p.
  * Vectors, all in this one binary:
  *     stub + 3 whole blocks          -> (F, -)   [the residual]
  *     C transform + 1 block + 5      -> (T, T)
@@ -157,19 +154,18 @@ static void wb_intel_dispatch(void)
     defined(WOLFSSL_X86_64_BUILD) && defined(USE_INTEL_SPEEDUP) && \
     !defined(WC_C_DYNAMIC_FALLBACK) && \
     !defined(WC_NO_INTERNAL_FUNCTION_POINTERS) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
     (defined(HAVE_INTEL_AVX1) || defined(HAVE_INTEL_AVX2))
 
-static int wb_transform_fails(wc_Sha512* sha512)
+static int wb_transform_fails(wc_Sha512* sha512, word32 len)
 {
     (void)sha512;
-    return BAD_FUNC_ARG;
+    (void)len;
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 }
 
 static void wb_update_transform_err(void)
 {
-    /* Three whole blocks: the loop breaks on the first transform (len is
-     * decremented before it), leaving len == 2 * block size at the guard --
-     * immaterial, since idx1 is short-circuited when idx0 is FALSE. */
     byte  buf[3 * WC_SHA512_BLOCK_SIZE];
     byte  hash[WC_SHA512_DIGEST_SIZE];
     int (*saved_p)(wc_Sha512*)             = Transform_Sha512_p;
@@ -186,20 +182,13 @@ static void wb_update_transform_err(void)
         wb_fail = 1;
     }
     else {
-        /* Pin the per-block route, then make that block transform fail.
-         * intel_flags is zeroed so the C transform the baselines use sees a
-         * byte-reversed block; it is restored at the end. */
-        Transform_Sha512_Len_p = NULL;
-        Transform_Sha512_p     = wb_transform_fails;
-        intel_flags            = 0;
-
+        Transform_Sha512_Len_p = wb_transform_fails;
         ret = wc_Sha512Update(&sha, buf, (word32)sizeof(buf));
-        if (ret == 0) {
-            WB_NOTE("faulted wc_Sha512Update unexpectedly succeeded");
+        Transform_Sha512_Len_p = saved_len_p;
+        if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG) || sha.buffLen != 0) {
+            WB_NOTE("failed transform must return its error with no remainder");
             wb_fail = 1;
         }
-        /* The context is poisoned; no digest is taken from it. */
-        Transform_Sha512_p = _Transform_Sha512;
         wc_Sha512Free(&sha);
     }
 
@@ -262,7 +251,7 @@ int main(void)
 #else
     wb_intel_dispatch();
     wb_update_transform_err();
-    printf("done (%s)\n", wb_fail ? "with skips" : "ok");
-    return 0;
+    printf("done (%s)\n", wb_fail ? "FAILED" : "ok");
+    return wb_fail ? 1 : 0;
 #endif
 }

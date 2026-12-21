@@ -521,12 +521,32 @@ int main(void)
      * ================================================================== */
     WB_NOTE("wolfSSL_Malloc/Free: IO_POOL_FIXED/IO_POOL && (OUT||IN) [:1068,:1083,:1257,:1263]");
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* These IO-only pools have no general buckets to fall back to. The
+     * application may have a heap hint before it reserves a fixed pair. */
+    WB_CHECK(wolfSSL_Malloc(64, hintIOFixed, DYNAMIC_TYPE_OUT_BUFFER) == NULL,
+            "fixed IO buffer not reserved");
+    WB_CHECK(wolfSSL_Malloc(WOLFMEM_IO_SZ + 1, hintIOPool,
+            DYNAMIC_TYPE_OUT_BUFFER) == NULL, "oversized shared IO buffer");
+    {
+        wc_Memory* saved = hintIOPool->memory->io;
+        hintIOPool->memory->io = NULL;
+        WB_CHECK(wolfSSL_Malloc(64, hintIOPool, DYNAMIC_TYPE_OUT_BUFFER) == NULL,
+                "shared IO list exhausted");
+        hintIOPool->memory->io = saved;
+    }
+#endif
+
     /* Wire up fixed IO buffers for Heap_IOFixed (needs >=2 IO buckets in
      * heap->io, guaranteed by the >=2x WOLFMEM_IO_SZ buffer size above). */
     WB_CHECK(SetFixedIO(hintIOFixed->memory, &hintIOFixed->outBuf) == 1,
             "SetFixedIO(outBuf) grabs a bucket");
     WB_CHECK(SetFixedIO(hintIOFixed->memory, &hintIOFixed->inBuf) == 1,
             "SetFixedIO(inBuf) grabs a bucket");
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    WB_CHECK(wolfSSL_Malloc(WOLFMEM_IO_SZ + 1, hintIOFixed,
+            DYNAMIC_TYPE_OUT_BUFFER) == NULL, "oversized fixed IO buffer");
+#endif
 
     /* :1068 IO_POOL_FIXED && (OUT||IN): true via OUT, true via IN (also
      * demonstrates the nested OR's two true arms), and true-outer/false-OR
@@ -779,6 +799,5 @@ int main(void)
     printf("  USE_WOLFSSL_MEMORY / WOLFSSL_STATIC_MEMORY not defined; "
            "nothing to exercise\n");
 #endif
-    (void)wb_fail;
-    return 0;
+    return wb_fail ? 1 : 0;
 }

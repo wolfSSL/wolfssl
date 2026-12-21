@@ -128,6 +128,33 @@
     #define HAVE_THREAD_LS
 #endif
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    defined(WOLFSSL_HAVE_ERROR_QUEUE) && defined(ERROR_QUEUE_PER_THREAD)
+#include <stdarg.h>
+#include <stdio.h>
+
+/* The prefix contains only two bounded integers, so varying the filename
+ * cannot cause the first formatting call to fail or report truncation. */
+static int wb_format_result;
+static int wb_format_calls;
+static int wb_snprintf(char* dst, size_t cap, const char* fmt, ...)
+{
+    int ret;
+    va_list args;
+
+    va_start(args, fmt);
+    ret = XVSNPRINTF(dst, cap, fmt, args);
+    va_end(args);
+    if (++wb_format_calls == 1 && wb_format_result != 0)
+        ret = wb_format_result;
+    return ret;
+}
+
+#undef XSNPRINTF
+#define XSNPRINTF wb_snprintf
+#endif
+
 /* Pull logging.c in verbatim so its file-static state (loggingCertEnabled,
  * wc_errors, get_abs_idx(), ...) is in scope and instrumented in THIS
  * binary. logging.c includes settings.h (which picks up user_settings.h via
@@ -242,6 +269,27 @@ static void wb_error_queue(void)
     wc_ClearErrorNodes();
 
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        static const int results[] = { 0, -1, WOLFSSL_MAX_ERROR_SZ };
+        size_t i;
+
+        for (i = 0; i < sizeof(results) / sizeof(results[0]); ++i) {
+            wb_format_result = results[i];
+            wb_format_calls = 0;
+            WOLFSSL_ERROR_LINE(WC_NO_ERR_TRACE(BAD_FUNC_ARG), "wb", 111,
+                "wb.c", NULL);
+            wb_format_result = 0;
+            /* Append the filename only if the prefix fit. In every case
+             * the original error and source location must be queued. */
+            if (wb_format_calls != (i == 0 ? 2 : 1) ||
+                    wc_PeekErrorNode(0, &file, &reason, &line) !=
+                        -WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+                    line != 111 || file == NULL || XSTRCMP(file, "wb.c") != 0)
+                wb_fail = 1;
+            wc_ClearErrorNodes();
+        }
+    }
+
     if (wc_SetErrorNodeMark() != 0)
         wb_fail = 1;
 #endif
