@@ -2679,6 +2679,7 @@ int test_wolfSSL_Mtc_certCache(void)
     EXPECT_DECLS;
 #if defined(MTC_TEST_CERTS) && defined(PERSIST_CERT_CACHE) && \
     !defined(NO_CERTS) && !defined(NO_WOLFSSL_CM_VERIFY) && \
+    !defined(NO_TLS) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(NO_WOLFSSL_SERVER))
     MtcTestCtx c;
     MtcLeafOpts o;
