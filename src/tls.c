@@ -11650,6 +11650,14 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
                         ssl->arrays->preMasterSecret + offset,
                         &ssl->arrays->preMasterSz, 0, 0, NULL, 0);
             }
+            else {
+                /* The module's join computes X25519 after ML-KEM and fills
+                 * preMasterSecret from the start.  Until the join runs,
+                 * preMasterSz still holds the buffer-size sentinel from
+                 * ReinitSSL, which the KEM staging below would otherwise
+                 * read as a fill offset, one full buffer past the start. */
+                ssl->arrays->preMasterSz = 0;
+            }
         }
         else
     #endif
@@ -12553,6 +12561,15 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                     ret = TLSX_KeyShare_ProcessX25519_ex(ssl, ecc_kse,
                             ssl->arrays->preMasterSecret + ssOffset,
                             &ssl->arrays->preMasterSz, 0, 0, NULL, 0);
+                }
+                else {
+                    /* The module's join computes X25519 after ML-KEM and
+                     * fills preMasterSecret from the start.  Until the join
+                     * runs, preMasterSz still holds the buffer-size sentinel
+                     * from ReinitSSL, which the KEM staging below would
+                     * otherwise read as a fill offset, one full buffer past
+                     * the start. */
+                    ssl->arrays->preMasterSz = 0;
                 }
             }
             else
