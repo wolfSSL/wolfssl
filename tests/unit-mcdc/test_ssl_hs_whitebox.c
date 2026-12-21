@@ -20,7 +20,91 @@
  */
 
 #include <wolfssl/options.h>
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#include <wolfssl/internal.h>
+#define WB_DTLS_ACK
+enum { WB_ACK_TLS, WB_ACK_LEGACY, WB_ACK_OFF, WB_ACK_NO_HEADER, WB_ACK_SEND };
+static WOLFSSL* wb_ack_client;
+static int wb_ack_case;
+static int wb_replies;
+static int wb_acks;
+
+/* Model the state after the first reply. Stop the receive loop when
+ * another record is requested, independently of datagram timing. */
+static int wb_process_reply(WOLFSSL* ssl)
+{
+    if (ssl != wb_ack_client)
+        return ProcessReply(ssl);
+    if (++wb_replies > 1)
+        return WANT_READ;
+    ssl->options.dtls = wb_ack_case != WB_ACK_TLS;
+    ssl->version = wb_ack_case == WB_ACK_TLS ? MakeTLSv1_3() :
+        wb_ack_case == WB_ACK_LEGACY ? MakeDTLSv1_2() : MakeDTLSv1_3();
+    ssl->dtls13Rtx.sendAcks = wb_ack_case != WB_ACK_OFF;
+    ssl->options.seenUnifiedHdr = wb_ack_case != WB_ACK_NO_HEADER;
+    return 0;
+}
+
+static int wb_send_ack(WOLFSSL* ssl)
+{
+    if (ssl != wb_ack_client)
+        return SendDtls13Ack(ssl);
+    ++wb_acks;
+    return WANT_WRITE;
+}
+#define ProcessReply wb_process_reply
+#define SendDtls13Ack wb_send_ack
+#endif
+
 #include <src/ssl.c>
+#ifdef WB_DTLS_ACK
+#undef ProcessReply
+#undef SendDtls13Ack
+
+static int wb_ack_after_reply(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    int failed = 0;
+
+    if (ctx == NULL)
+        return 1;
+    for (wb_ack_case = WB_ACK_TLS; wb_ack_case <= WB_ACK_SEND; wb_ack_case++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int sendAck = wb_ack_case == WB_ACK_SEND;
+        int ret;
+
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        ssl->options.connectState = CLIENT_HELLO_SENT;
+        wb_replies = wb_acks = 0;
+        wb_ack_client = ssl;
+        ret = wolfSSL_connect(ssl);
+        wb_ack_client = NULL;
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+                ssl->error != (sendAck ? WC_NO_ERR_TRACE(WANT_WRITE) :
+                                         WC_NO_ERR_TRACE(WANT_READ)) ||
+                wb_replies != (sendAck ? 1 : 2) || wb_acks != sendAck ||
+                ssl->dtls13SendingAckOrRtx != sendAck ||
+                ssl->dtls13Rtx.sendAcks !=
+                    (!sendAck && wb_ack_case != WB_ACK_OFF)) {
+            printf("ACK row %d returned %d, error %d, replies %d, ACKs %d\n",
+                wb_ack_case, ret, ssl->error, wb_replies, wb_acks);
+            failed = 1;
+        }
+        ssl->options.dtls = 1;
+        ssl->version = MakeDTLSv1_2();
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
 
 #if !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
@@ -132,6 +216,9 @@ int main(void)
     if (sent == 0)
         failed = 1;
     XFREE(ssl, NULL, DYNAMIC_TYPE_SSL);
+#ifdef WB_DTLS_ACK
+    failed |= wb_ack_after_reply();
+#endif
     if (failed)
         puts("ssl_api_hs white-box: unexpected buffered handshake state");
     return failed;

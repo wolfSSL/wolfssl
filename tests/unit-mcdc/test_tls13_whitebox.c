@@ -38,6 +38,52 @@
 
 #if !defined(NO_TLS) && defined(WOLFSSL_TLS13) && !defined(WOLFCRYPT_ONLY) && \
     !defined(NO_WOLFSSL_CLIENT)
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_CURVE25519) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    !defined(NO_RSA) && !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_PSK) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+#define WB_HELLO_EXTENSIONS
+static WOLFSSL* wb_reorder_psk;
+
+/* The wire parser enforces PSK-last. Simulate a later extension being
+ * prepended before DoTls13ClientHello checks the parsed list itself. */
+static int wb_parse_hello(WOLFSSL* ssl, const byte* input, word16 len,
+    byte type, Suites* suites)
+{
+    int ret = wolfssl_local_TLSX_Parse(ssl, input, len, type, suites);
+    if (ret == 0 && ssl == wb_reorder_psk && type == client_hello) {
+        TLSX* first = ssl->extensions;
+        if (first != NULL && first->type == TLSX_PRE_SHARED_KEY &&
+                first->next != NULL) {
+            TLSX* second = first->next;
+            first->next = second->next;
+            second->next = first;
+            ssl->extensions = second;
+            wb_reorder_psk = NULL;
+        }
+    }
+    return ret;
+}
+#define wolfssl_local_TLSX_Parse wb_parse_hello
+
+#ifdef HAVE_ECH
+/* Only the ClientHello lookup sees this unlinked extension. */
+static TLSX* wb_ech_entry;
+static TLSX* wb_find_extension(TLSX* list, TLSX_Type type)
+{
+    if (type == TLSX_ECH && wb_ech_entry != NULL) {
+        TLSX* entry = wb_ech_entry;
+        wb_ech_entry = NULL;
+        return entry;
+    }
+    return TLSX_Find(list, type);
+}
+#define TLSX_Find wb_find_extension
+#endif
+#endif
+
 /* Only the individual fixture under test bypasses these downstream steps. */
 #ifndef NO_WOLFSSL_SERVER
 static WOLFSSL* wb_retry_ssl;
@@ -284,6 +330,12 @@ static int wb_pick_sig_algo(WOLFSSL* ssl, const byte* algorithms,
 #endif
 #endif
 #include <src/tls13.c>
+#ifdef WB_HELLO_EXTENSIONS
+#undef wolfssl_local_TLSX_Parse
+#ifdef HAVE_ECH
+#undef TLSX_Find
+#endif
+#endif
 #undef TicketSniHash
 #undef TicketAlpnHash
 #undef wolfSSL_SSL_CTX_remove_session
@@ -5511,6 +5563,12 @@ static void wb_retry_key_shares(void)
 #ifdef HAVE_CURVE448
         EXTRA,
 #endif
+#ifdef WB_HELLO_EXTENSIONS
+        PSK_REORDERED,
+#ifdef HAVE_ECH
+        ECH_EMPTY, ECH_PRESENT,
+#endif
+#endif
         CASE_COUNT
     };
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method());
@@ -5534,6 +5592,15 @@ static void wb_retry_key_shares(void)
         WOLFSSL* ssl = wolfSSL_new(ctx);
         int ret;
         int expected = WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA);
+        int pskLast = state == PSK_LAST;
+#ifdef WB_HELLO_EXTENSIONS
+    #ifdef HAVE_ECH
+        TLSX ext;
+        WOLFSSL_ECH ech;
+    #endif
+        if (state == PSK_REORDERED)
+            pskLast = 1;
+#endif
 
         if (ssl == NULL) {
             WB_NOTE("retry server allocation failed");
@@ -5553,7 +5620,7 @@ static void wb_retry_key_shares(void)
         pos += OPAQUE16_LEN;
         XMEMCPY(pos, extensions, sizeof(extensions));
         pos += sizeof(extensions);
-        if (state == PSK_FIRST || state == PSK_LAST) {
+        if (state == PSK_FIRST || pskLast) {
             XMEMCPY(pos, modes, sizeof(modes));
             pos += sizeof(modes);
         }
@@ -5586,7 +5653,7 @@ static void wb_retry_key_shares(void)
 #endif
             }
         }
-        if (state == PSK_LAST) {
+        if (pskLast) {
             XMEMCPY(pos, psk, sizeof(psk));
             pos += sizeof(psk);
         }
@@ -5595,7 +5662,7 @@ static void wb_retry_key_shares(void)
         hello[0] = client_hello;
         c32to24(len, hello + 1);
         ssl->hrr_keyshare_group = (state == DIFFERENT || state == PSK_FIRST ||
-            state == PSK_LAST) ? WOLFSSL_ECC_X448 : WOLFSSL_ECC_X25519;
+            pskLast) ? WOLFSSL_ECC_X448 : WOLFSSL_ECC_X25519;
         if (state == ABSENT)
             expected = WC_NO_ERR_TRACE(INCOMPLETE_DATA);
         else if (state == MATCHING || state == SAME_SUITE)
@@ -5612,7 +5679,41 @@ static void wb_retry_key_shares(void)
             if (state != SAME_SUITE)
                 expected = WC_NO_ERR_TRACE(INVALID_PARAMETER);
         }
+#ifdef WB_HELLO_EXTENSIONS
+        if (state == PSK_REORDERED) {
+            expected = WC_NO_ERR_TRACE(PSK_KEY_ERROR);
+            wb_reorder_psk = ssl;
+        }
+    #ifdef HAVE_ECH
+        if (state == ECH_EMPTY || state == ECH_PRESENT) {
+            expected = 0;
+            XMEMSET(&ext, 0, sizeof(ext));
+            XMEMSET(&ech, 0, sizeof(ech));
+            ext.type = TLSX_ECH;
+            if (state == ECH_PRESENT)
+                ext.data = &ech;
+            ssl->options.disableECH = 0;
+            wb_ech_entry = &ext;
+        }
+    #endif
+#endif
         ret = DoTls13ClientHello(ssl, hello, &idx, len);
+#ifdef WB_HELLO_EXTENSIONS
+        if (wb_reorder_psk != NULL) {
+            WB_NOTE("PSK list fixture missed the parsed extension");
+            wb_reorder_psk = NULL;
+            wb_fail = 1;
+        }
+    #ifdef HAVE_ECH
+        if (wb_ech_entry != NULL || (state == ECH_PRESENT &&
+                (ech.aad != hello + HANDSHAKE_HEADER_SZ ||
+                 ech.aadLen != len))) {
+            WB_NOTE("unexpected ECH ClientHello associated data");
+            wb_ech_entry = NULL;
+            wb_fail = 1;
+        }
+    #endif
+#endif
         if (ret != expected || (ret == 0 && idx != len + HANDSHAKE_HEADER_SZ)) {
             printf("  [wb] retry key share case %d: result %d, index %u\n",
                 state, ret, (unsigned)idx);

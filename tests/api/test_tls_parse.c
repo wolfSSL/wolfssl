@@ -1935,6 +1935,9 @@ int test_TLSX_SNI_parse(void)
         const byte lenMismatch[] = {
             0x00, 0x05, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA
         };
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        const byte emptyList[] = { 0x00, 0x00 };
+#endif
         /* [server_name_list length(2)][name_type(1)][name length(2)][name] */
         byte good[2 + 1 + 2 + 11];
         word16 off = 2;
@@ -1946,6 +1949,14 @@ int test_TLSX_SNI_parse(void)
                 lenMismatch, (word16)sizeof(lenMismatch));
         ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
                     suites), WC_NO_ERR_TRACE(BUFFER_ERROR));
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* The length matches the payload, but RFC 6066 requires a name. */
+        extLen = test_tls_parse_build_ext(ext, sizeof(ext), TLSXT_SERVER_NAME,
+                emptyList, (word16)sizeof(emptyList));
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
+                    suites), WC_NO_ERR_TRACE(BUFFER_ERROR));
+#endif
 
         good[off++] = WOLFSSL_SNI_HOST_NAME;
         good[off++] = 0x00; good[off++] = 11;

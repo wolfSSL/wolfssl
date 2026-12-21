@@ -18,7 +18,26 @@
  * object.
  */
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/wolfcrypt/hash.h>
+
+#if !defined(WOLFSSL_AEAD_ONLY) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_NO_HASH_RAW) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(NO_SHA256)
+/* The built-in hash table supplies both sizes together. Simulate a backend
+ * that recognizes the digest but cannot supply its block size. */
+static int wb_block_error;
+static int wb_hash_block_size(enum wc_HashType type)
+{
+    if (wb_block_error)
+        return BAD_FUNC_ARG;
+    return wc_HashGetBlockSize(type);
+}
+#define wc_HashGetBlockSize wb_hash_block_size
+#endif
+
 #include <src/tls.c>
+#undef wc_HashGetBlockSize
 
 #include <stdio.h>
 
@@ -39,9 +58,15 @@ static void wb_hmac_outer_hash(void)
     XMEMSET(&hmac, 0, sizeof(hmac));
     XMEMSET(mac, 0, sizeof(mac));
     hmac.macType = WC_SHA256;
-    (void)Hmac_OuterHash(&hmac, mac);
+    if (Hmac_OuterHash(&hmac, mac) != 0)
+        wb_fail++;
+    wb_block_error = 1;
+    if (Hmac_OuterHash(&hmac, mac) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        wb_fail++;
+    wb_block_error = 0;
     hmac.macType = (enum wc_HashType)100;
-    (void)Hmac_OuterHash(&hmac, mac);
+    if (Hmac_OuterHash(&hmac, mac) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        wb_fail++;
 }
 
 /* Hmac_UpdateFinal_CT: the macLen > sizeof(innerHash) clause. The
@@ -78,6 +103,35 @@ static void wb_hmac_updatefinal_ct(void)
 #else
 static void wb_hmac_outer_hash(void) { WB_NOTE("HMAC rows skipped"); }
 static void wb_hmac_updatefinal_ct(void) { }
+#endif
+
+#if defined(HAVE_TLS_EXTENSIONS) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+/* A disabled ALPN size helper returns zero even for an empty extension.
+ * With ALPN enabled a nonempty, oversized list also returns zero. */
+static void wb_alpn_size(void)
+{
+    TLSX ext;
+    byte semaphore[9] = {0}; /* TLSX semaphore holds 72 flags. */
+    word16 len = 0;
+#ifdef HAVE_ALPN
+    ALPN item;
+    XMEMSET(&item, 0, sizeof(item));
+    item.protocol_nameSz = WOLFSSL_MAX_16BIT;
+#else
+    byte item = 0;
+#endif
+
+    XMEMSET(&ext, 0, sizeof(ext));
+    ext.type = TLSX_APPLICATION_LAYER_PROTOCOL;
+    if (TLSX_GetSize(&ext, semaphore, client_hello, &len) != 0)
+        wb_fail++;
+    XMEMSET(semaphore, 0, sizeof(semaphore));
+    ext.data = &item;
+    if (TLSX_GetSize(&ext, semaphore, client_hello, &len) !=
+            WC_NO_ERR_TRACE(LENGTH_ERROR))
+        wb_fail++;
+}
 #endif
 
 #if defined(HAVE_ALPN)
@@ -201,7 +255,13 @@ static void wb_sni_parse_rows(void)
     WOLFSSL *ssl = NULL;
     byte in[8];
 
-    ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method());
+#ifndef NO_WOLFSSL_CLIENT
+    /* A server method can require credentials before wolfSSL_new succeeds.
+     * This parser uses the request flag for direction. */
+    ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+#else
+    ctx = wolfSSL_CTX_new(wolfSSLv23_server_method());
+#endif
     if (ctx == NULL)
         return;
     ssl = wolfSSL_new(ctx);
@@ -209,9 +269,6 @@ static void wb_sni_parse_rows(void)
         wolfSSL_CTX_free(ctx);
         return;
     }
-
-    c16toa(0, in);
-    (void)TLSX_SNI_Parse(ssl, in, OPAQUE16_LEN, 1);
 
     /* Well-formed host-name SNI, nothing configured: the find-miss row. */
     in[0] = 0; in[1] = 4;
@@ -224,6 +281,15 @@ static void wb_sni_parse_rows(void)
     (void)TLSX_UseSNI(&ssl->extensions, WOLFSSL_SNI_HOST_NAME, "a", 1,
                       ssl->heap);
     (void)TLSX_SNI_Parse(ssl, in, 6, 1);
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Without a configured name, a server can skip parsing the list. */
+    c16toa(0, in);
+    if (TLSX_SNI_Parse(ssl, in, OPAQUE16_LEN, 1) !=
+            WC_NO_ERR_TRACE(BUFFER_ERROR))
+        wb_fail++;
+    c16toa(4, in);
+#endif
 
     /* cacheOnly row. */
     ctx->sniRecvCb = (CallbackSniRecv)1;
@@ -1073,6 +1139,7 @@ int main(void)
 #if defined(HAVE_TLS_EXTENSIONS) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
     wb_extension_arguments();
+    wb_alpn_size();
 #ifdef HAVE_RPK
     wb_cert_type_messages();
 #endif

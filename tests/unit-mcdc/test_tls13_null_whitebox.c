@@ -38,6 +38,7 @@
 #include <stdio.h>
 
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
+static int wbn_failed;
 
 /* Every group below needs a live WOLFSSL built through the public API. A
  * CLIENT method is used for the same reason as in test_tls13_whitebox.c:
@@ -526,10 +527,8 @@ static void wbn_sanity_check_cid_guards(void)
  * status_request extension on ssl->extensions, and whose CTX still does. Every
  * operand of it is ordinary object state that this file sets directly.
  *
- * SSL_CM(ssl) (operand 0 of :9786) is NOT driven here: ssl->ctx is invariant
- * non-NULL for a live WOLFSSL and ctx->cm is allocated by wolfSSL_CTX_new(),
- * so that operand has no false row for any caller, direct or not. It is an
- * exclusions.json entry, not a test.
+ * The fixture owns the context. Temporarily detach its certificate manager
+ * to exercise the missing-manager case with the status callback installed.
  *
  * Call sequence -- the order matters, because each call can change the state
  * the next one reads:
@@ -618,7 +617,31 @@ static void wbn_setup_ocsp_resp_guards(void)
          * entry point being compiled. */
         SSL_CM(wbn_ssl)->ocsp_stapling->statusCb = wbn_status_cb;
         SSL_CM(wbn_ssl)->ocsp_stapling->statusCbArg = NULL;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        if (SetupOcspResp(wbn_ssl) != 0)
+            wbn_failed = 1;
+        if (TLSX_Find(wbn_ssl->extensions, TLSX_STATUS_REQUEST) != NULL &&
+                wbn_ssl->buffers.certificate == NULL) {
+            WOLFSSL_CERT_MANAGER** slot = &wbn_ctx->cm;
+            WOLFSSL_CERT_MANAGER* saved;
+            int ret;
+
+#ifdef WOLFSSL_LOCAL_X509_STORE
+            if (wbn_ssl->x509_store_pt != NULL)
+                slot = &wbn_ssl->x509_store_pt->cm;
+            else if (wbn_ctx->x509_store_pt != NULL)
+                slot = &wbn_ctx->x509_store_pt->cm;
+#endif
+            saved = *slot;
+            *slot = NULL;
+            ret = SetupOcspResp(wbn_ssl);
+            *slot = saved;
+            if (ret != WC_NO_ERR_TRACE(BUFFER_ERROR))
+                wbn_failed = 1;
+        }
+#else
         (void)SetupOcspResp(wbn_ssl);
+#endif
         SSL_CM(wbn_ssl)->ocsp_stapling->statusCb = NULL;
     }
     else {
@@ -732,8 +755,6 @@ int main(void)
     WB_NOTE("no TLS 1.3 client on this build axis; nothing to drive");
 #endif
 
-    printf("done\n");
-    /* Always 0: a nonzero exit is scored as a failed white-box and its
-     * coverage is discarded. */
-    return 0;
+    printf("done (%s)\n", wbn_failed ? "with failures" : "ok");
+    return wbn_failed;
 }
