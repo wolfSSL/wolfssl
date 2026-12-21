@@ -2258,8 +2258,25 @@ static int test_ecc_import_compressed_no_root(int curveId, const byte* noRoot,
     ExpectIntEQ(wc_ecc_import_point_der_ex(noRoot, noRootSz, idx, pt, 0),
         WC_NO_ERR_TRACE(MP_VAL));
     if (boundary != NULL) {
+        /* Check both compressed encodings for this fixed x coordinate.
+         * The generated key below only exercises one parity per run. */
+        byte encoded[ECC_ASN963_MAX_BUF_SZ];
+
         ExpectIntEQ(wc_ecc_import_point_der_ex(boundary, boundarySz, idx, pt,
             0), 0);
+        ExpectIntEQ(wc_ecc_export_point_der_ex(idx, pt, out, &outLen, 1), 0);
+        ExpectIntEQ(outLen, boundarySz);
+        ExpectBufEQ(out, boundary, boundarySz);
+
+        XMEMCPY(encoded, boundary, boundarySz);
+        encoded[0] = ECC_POINT_COMP_ODD;
+        ExpectIntEQ(wc_ecc_import_point_der_ex(encoded, boundarySz, idx, pt,
+            0), 0);
+        outLen = (word32)sizeof(out);
+        ExpectIntEQ(wc_ecc_export_point_der_ex(idx, pt, out, &outLen, 1), 0);
+        ExpectIntEQ(outLen, boundarySz);
+        ExpectBufEQ(out, encoded, boundarySz);
+        outLen = (word32)sizeof(out);
     }
 
     ExpectIntEQ(wc_ecc_init(&key), 0);

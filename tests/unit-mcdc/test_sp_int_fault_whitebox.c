@@ -479,6 +479,39 @@ static void wb_baseline(void)
         mp_clear(&m);
         mp_clear(&a);
     }
+#ifdef WOLFSSL_SP_PRIME_GEN
+    /* Check the helper's final status with fixed inputs. The public prime
+     * test screens these small numbers before it gets to this stage. */
+    {
+        static const struct {
+            unsigned int n, base;
+            int expected;
+        } cases[] = {
+            { 13, 2, MP_YES }, { 21, 2, MP_NO }, { 21, 8, MP_NO }
+        };
+        sp_int n, b, n1, r;
+        unsigned int i;
+
+        if (mp_init_multi(&n, &b, &n1, &r, NULL, NULL) != MP_OKAY) {
+            wb_bad = 1;
+            return;
+        }
+        for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            int result = -1;
+            if (mp_set(&n, cases[i].n) != MP_OKAY ||
+                    mp_set(&b, cases[i].base) != MP_OKAY ||
+                    sp_prime_miller_rabin(&n, &b, &result, &n1, &r) !=
+                        MP_OKAY || result != cases[i].expected) {
+                WB_NOTE("unexpected primality test status");
+                wb_bad = 1;
+            }
+        }
+        mp_clear(&r);
+        mp_clear(&n1);
+        mp_clear(&b);
+        mp_clear(&n);
+    }
+#endif
 #endif
 }
 

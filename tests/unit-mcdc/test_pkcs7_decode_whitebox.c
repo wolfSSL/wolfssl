@@ -2144,6 +2144,14 @@ static void wb_stage7_signature_rows(void)
     ret = wb_stage7_signature((word32)sizeof(wbStage7Si));
     WB_CHECK(ret != WC_NO_ERR_TRACE(BUFFER_E),
             ":8237 ret == 0 on arrival, the OCTET STRING tag is read");
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    wbStage7Si[WB_STAGE7_SI_ONLY] = ASN_INTEGER;
+    ret = wb_stage7_signature((word32)sizeof(wbStage7Si));
+    wbStage7Si[WB_STAGE7_SI_ONLY] = ASN_OCTET_STRING;
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+            "signature must be an OCTET STRING");
+#endif
 }
 #else
 static void wb_stage7_signature_rows(void)
@@ -2154,8 +2162,7 @@ static void wb_stage7_signature_rows(void)
 #endif /* !NO_PKCS7_STREAM && !NO_RSA && !NO_SHA256 */
 
 /* ------------------------------------------------------------------------- *
- * main -- always returns 0 so the test harness keeps this variant's
- * coverage even if an individual sub-section's build config disables it.
+ * A failed expectation must also fail the standalone driver.
  * ------------------------------------------------------------------------- */
 int main(void)
 {
