@@ -812,7 +812,8 @@ static int test_wc_AesCbcEncryptDecrypt_WithKey(Aes* aes, byte* key,
             ExpectIntEQ(cipher[i], 0x00);
     }
 #endif
-#if !defined(WOLFSSL_AES_CBC_LENGTH_CHECKS) && defined(WOLFSSL_AESNI) && \
+#if !defined(WOLFSSL_AES_CBC_LENGTH_CHECKS) && \
+    (defined(WOLFSSL_AESNI) || defined(FREESCALE_LTC)) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     /* Without length checks only whole blocks are encrypted; the partial
      * trailing block must not be rounded up and written. */
@@ -825,6 +826,14 @@ static int test_wc_AesCbcEncryptDecrypt_WithKey(Aes* aes, byte* key,
                 i++)
             ExpectIntEQ(cipher[i], 0x00);
     }
+    /* Less than a block changes neither the output nor the IV, and the IV
+     * chains from the last whole block. */
+    ExpectIntEQ(wc_AesCbcEncrypt(aes, cipher + vector_len - WC_AES_BLOCK_SIZE,
+        vector, WC_AES_BLOCK_SIZE - 1), 0);
+    ExpectIntEQ(cipher[vector_len - WC_AES_BLOCK_SIZE], 0x00);
+    ExpectIntEQ(wc_AesCbcEncrypt(aes, cipher + vector_len - WC_AES_BLOCK_SIZE,
+        vector + vector_len - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE), 0);
+    ExpectBufEQ(cipher, vector_enc, vector_len);
     ExpectIntEQ(wc_AesSetIV(aes, iv), 0);
 #endif
     ExpectIntEQ(wc_AesCbcEncrypt(aes, cipher, vector, vector_len),
