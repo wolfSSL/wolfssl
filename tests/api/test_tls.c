@@ -9805,6 +9805,190 @@ int test_tls12_session_id_sni_mismatch_peer_cert(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && defined(KEEP_PEER_CERT) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_SESSION_CACHE)
+#define TICKET_PEER_HONEST     0
+#define TICKET_PEER_SNI        1
+#define TICKET_PEER_ALPN       2
+#define TICKET_PEER_EMS        3
+
+static int test_tls12_declined_ticket_peer_cert_ex(int mode, int askCert)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    WOLFSSL_X509* peer = NULL;
+    struct test_memio_ctx test_ctx;
+#ifdef HAVE_SNI
+    const char* sniA = "private.example";
+    const char* sniB = "public.example";
+#endif
+#ifdef HAVE_ALPN
+    char alpnS[] = "h2,http/1.1";
+    char alpnA[] = "h2";
+    char alpnB[] = "http/1.1";
+#endif
+
+    /* 1: the victim authenticates with its certificate to a server that asks
+     * for one but does not require it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+                WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+                    CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+                    CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+#ifdef HAVE_SNI
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, sniA,
+                    (word16)XSTRLEN(sniA)), WOLFSSL_SUCCESS);
+    wolfSSL_SNI_SetOptions(ssl_s, WOLFSSL_SNI_HOST_NAME,
+        WOLFSSL_SNI_ANSWER_ON_MISMATCH);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, sniA,
+                    (word16)XSTRLEN(sniA)), WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_ALPN
+    ExpectIntEQ(wolfSSL_UseALPN(ssl_s, alpnS, (word32)XSTRLEN(alpnS),
+                    WOLFSSL_ALPN_CONTINUE_ON_MISMATCH), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseALPN(ssl_c, alpnA, (word32)XSTRLEN(alpnA),
+                    WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_EXTENDED_MASTER
+    if (mode == TICKET_PEER_EMS)
+        ExpectIntEQ(wolfSSL_DisableExtendedMasterSecret(ssl_c),
+                    WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+    wolfSSL_X509_free(peer);
+    peer = NULL;
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    ExpectIntGT(sess != NULL ? sess->ticketLen : 0, 0);
+    if (mode == TICKET_PEER_EMS && sess != NULL) {
+        /* The attacker's client offers EMS with the victim's non-EMS
+         * ticket, so the server declines the resumption. */
+        sess->haveEMS = 1;
+    }
+
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    /* 2: another client, without a certificate, offers the victim's ticket.
+     * Only the parameter under test differs from the victim's connection.
+     * With askCert the server asks for a certificate and gets an empty one;
+     * otherwise no client Certificate message is sent at all. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_set_verify(ssl_s, askCert ? WOLFSSL_VERIFY_PEER :
+                                        WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+#ifdef HAVE_SNI
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, sniA,
+                    (word16)XSTRLEN(sniA)), WOLFSSL_SUCCESS);
+    wolfSSL_SNI_SetOptions(ssl_s, WOLFSSL_SNI_HOST_NAME,
+        WOLFSSL_SNI_ANSWER_ON_MISMATCH);
+    if (mode == TICKET_PEER_SNI) {
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, sniB,
+                        (word16)XSTRLEN(sniB)), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, sniA,
+                        (word16)XSTRLEN(sniA)), WOLFSSL_SUCCESS);
+    }
+#endif
+#ifdef HAVE_ALPN
+    ExpectIntEQ(wolfSSL_UseALPN(ssl_s, alpnS, (word32)XSTRLEN(alpnS),
+                    WOLFSSL_ALPN_CONTINUE_ON_MISMATCH), WOLFSSL_SUCCESS);
+    if (mode == TICKET_PEER_ALPN) {
+        ExpectIntEQ(wolfSSL_UseALPN(ssl_c, alpnB, (word32)XSTRLEN(alpnB),
+                        WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_UseALPN(ssl_c, alpnA, (word32)XSTRLEN(alpnA),
+                        WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
+    }
+#endif
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    if (mode == TICKET_PEER_HONEST) {
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+    #if defined(OPENSSL_ALL) && !defined(NO_CERT_IN_TICKET)
+        /* The resumed session keeps the certificate from the ticket. */
+        ExpectNotNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+    #endif
+    }
+    else {
+        /* Declined: the certificate restored from the ticket must not be
+         * reported for a client that sent none. */
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
+        ExpectNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+    #ifdef SESSION_CERTS
+        ExpectIntEQ(wolfSSL_get_chain_count(wolfSSL_get_peer_chain(ssl_s)),
+                    0);
+    #endif
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A TLS 1.2 ticket can restore the client certificate it was issued for
+ * before the server decides to resume. When the server then declines the
+ * resumption (SNI or ALPN binding, EMS mismatch) and the client sends an
+ * empty Certificate, or none because the server does not ask for one, in the
+ * full handshake, that certificate must not be reported as the peer's. */
+int test_tls12_declined_ticket_peer_cert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && defined(KEEP_PEER_CERT) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_SESSION_CACHE)
+    int askCert;
+
+    for (askCert = 1; askCert >= 0; askCert--) {
+        ExpectIntEQ(test_tls12_declined_ticket_peer_cert_ex(TICKET_PEER_HONEST,
+                        askCert), TEST_SUCCESS);
+    #ifdef HAVE_SNI
+        ExpectIntEQ(test_tls12_declined_ticket_peer_cert_ex(TICKET_PEER_SNI,
+                        askCert), TEST_SUCCESS);
+    #endif
+    #ifdef HAVE_ALPN
+        ExpectIntEQ(test_tls12_declined_ticket_peer_cert_ex(TICKET_PEER_ALPN,
+                        askCert), TEST_SUCCESS);
+    #endif
+    #ifdef HAVE_EXTENDED_MASTER
+        ExpectIntEQ(test_tls12_declined_ticket_peer_cert_ex(TICKET_PEER_EMS,
+                        askCert), TEST_SUCCESS);
+    #endif
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A TLS 1.2 ticket that decrypts is copied to the session before it can be
  * declined, and the server writes its next ticket before SetupSession()
  * resets that. The new ticket must record only what the full handshake

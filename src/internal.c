@@ -46930,24 +46930,48 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ret = HandleTlsResumption(ssl, ssl->clSuites);
             if (ret != 0)
                 goto out;
+        }
 
+#ifdef HAVE_SESSION_TICKET
+        if (ssl->options.resumeFromTicket) {
+            ssl->options.resumeFromTicket = 0;
+            /* The ticket's resumption was declined (SNI/ALPN binding, EMS,
+             * expiry, ...) and a full handshake follows. Drop the peer
+             * certificate and chain restored from the ticket: nothing in this
+             * handshake has authenticated them, and they would survive it
+             * when the client sends no certificate or an empty one. Drop the
+             * ticket's session ID too, so the new session is not cached over
+             * the ticket's one and given its chain back. */
+            if (!ssl->options.resuming) {
+                ForceZero(ssl->session->altSessionID, ID_LEN);
+                ssl->session->haveAltSessionID = 0;
+            #ifdef KEEP_PEER_CERT
+                FreePeerCert(ssl);
+            #endif
+            #ifdef SESSION_CERTS
+                ResetSessionCertChain(ssl);
+            #endif
+            }
+        }
+#endif /* HAVE_SESSION_TICKET */
+
+        /* Still resuming only when HandleTlsResumption accepted the
+         * session. A declined resumption clears resuming and goes on to
+         * MatchSuite below. */
+        if (ssl->options.resuming) {
 #if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_ENCRYPT_THEN_MAC) && \
     !defined(WOLFSSL_AEAD_ONLY)
-            /* Only respond to ETM here when resumption actually succeeded;
-             * HandleTlsResumption populates ssl->specs via SetCipherSpecs only
-             * on the success path. If resumption failed, resuming has been
-             * cleared and ssl->specs.cipher_type is still zero-initialized,
-             * so we must defer the ETM decision until after MatchSuite. */
-            if (ssl->options.resuming) {
-                if (ssl->options.encThenMac &&
-                                          ssl->specs.cipher_type == block) {
-                    ret = TLSX_EncryptThenMac_Respond(ssl);
-                    if (ret != 0)
-                        goto out;
-                }
-                else
-                    ssl->options.encThenMac = 0;
+            /* HandleTlsResumption populates ssl->specs via SetCipherSpecs
+             * only on the success path, so the ETM decision is made here for
+             * a resumed session and after MatchSuite for a full handshake. */
+            if (ssl->options.encThenMac &&
+                                      ssl->specs.cipher_type == block) {
+                ret = TLSX_EncryptThenMac_Respond(ssl);
+                if (ret != 0)
+                    goto out;
             }
+            else
+                ssl->options.encThenMac = 0;
 #endif
             if (ssl->options.clientState == CLIENT_KEYEXCHANGE_COMPLETE) {
                 WOLFSSL_LEAVE("DoClientHello", ret);
