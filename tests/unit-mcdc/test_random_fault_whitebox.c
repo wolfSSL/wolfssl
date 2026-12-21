@@ -230,6 +230,28 @@ static int wb_reset_status(int ret)
 #endif
 #endif
 
+#if defined(WB_RNG_CAS_FAULT) && defined(WC_RNG_HAVE_LOCK_FULL_MUTEX) && \
+    defined(WC_RNG_HAVE_AUTO_LOCK) && defined(WOLFSSL_PTHREADS) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && !defined(wc_UnLockMutex)
+#define WB_UNLOCK_ERROR
+static wolfSSL_Mutex* wb_mutex;
+static int wb_unlocks;
+static int wb_report_error;
+
+static int wb_unlock_mutex(wolfSSL_Mutex* mutex)
+{
+    /* Always release the real mutex, even when reporting a port error. */
+    int ret = wc_UnLockMutex(mutex);
+    if (mutex == wb_mutex) {
+        wb_unlocks++;
+        if (wb_report_error && ret == 0)
+            ret = BAD_MUTEX_E;
+    }
+    return ret;
+}
+#define wc_UnLockMutex wb_unlock_mutex
+#endif
+
 /* random.c is #included AFTER the interposers are installed. */
 #include <wolfcrypt/src/random.c>
 
@@ -1866,6 +1888,80 @@ static int wb_invalidation_faults(void)
 }
 #endif
 
+#ifdef WB_UNLOCK_ERROR
+/* Simulate the latch held by a different caller without creating a second
+ * thread. Each row leaves the mutex free for the next operation. */
+static int wb_lock_errors(int mode)
+{
+    static const struct {
+        unsigned int state;
+        int expected;
+    } cases[] = {
+        { WC_RNG_LOCK_HELD, WC_NO_ERR_TRACE(BUSY_E) },
+        { WC_RNG_LOCK_HELD | WC_RNG_LOCK_ORPHANED,
+            WC_NO_ERR_TRACE(OBJECT_ORPHANED_E) },
+        { WC_RNG_LOCK_ENTROPY_INVALIDATED, WC_NO_ERR_TRACE(NEEDS_RECOVERY_E) },
+        { WC_RNG_LOCK_FREE, WC_NO_ERR_TRACE(UNEXPECTED_STATE_E) }
+    };
+    WC_RNG rng;
+    int failed = 0;
+    int conditional;
+    size_t i;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng_ex2(&rng, NULL, INVALID_DEVID, mode != 0 ?
+            WC_RNG_INIT_FLAG_USE_FULL_MUTEX : WC_RNG_INIT_FLAG_NO_AUTO_LOCK))
+        return 1;
+    wb_mutex = mode != 0 ? &rng.mutex : NULL;
+    wb_report_error = mode == 2;
+    for (conditional = 0; conditional <= 1; conditional++) {
+        for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            int ret;
+            WOLFSSL_ATOMIC_STORE(rng.lock, cases[i].state);
+            /* A stale snapshot causes a failed exchange on a free latch. */
+            if (cases[i].state == WC_RNG_LOCK_FREE)
+                wb_lock_word = &rng.lock;
+            wb_unlocks = 0;
+            ret = conditional ? wc_RNG_lock_get_conditional(&rng, 0, 0) :
+                wc_RNG_lock_get(&rng, 0);
+            wb_lock_word = NULL;
+            wb_retry_error = 0;
+            /* The conditional getter masks HELD in its expected word.
+             * A pre-held latch skips the exchange that would refresh it. */
+            if (ret != (conditional && cases[i].state == WC_RNG_LOCK_HELD ?
+                    WC_NO_ERR_TRACE(UNEXPECTED_STATE_E) : cases[i].expected) ||
+                wb_unlocks != (mode != 0) ||
+                WOLFSSL_ATOMIC_LOAD(rng.lock) != cases[i].state)
+                failed = 1;
+        }
+    }
+
+    /* A busy latch stops free before teardown. A producer in flight stops
+     * it inside teardown. Both paths must leave the mutex usable. */
+    WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_HELD);
+    wb_unlocks = 0;
+    if (wc_FreeRng(&rng) != WC_NO_ERR_TRACE(BUSY_E) ||
+            wb_unlocks != (mode != 0))
+        failed = 1;
+    WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_FREE);
+    WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, WC_DRBG_NEXT_SEED_PRODUCING);
+    wb_unlocks = 0;
+    if (wc_FreeRng(&rng) != WC_NO_ERR_TRACE(BUSY_E) ||
+            wb_unlocks != (mode != 0) || WOLFSSL_ATOMIC_LOAD(rng.lock) != 0)
+        failed = 1;
+    WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, WC_DRBG_NEXT_SEED_EMPTY);
+    wb_report_error = 0;
+    if (wc_RNG_lock_get(&rng, 0) != 0 || wc_RNG_lock_put(&rng, 0) != 0 ||
+        wc_RNG_lock_get_conditional(&rng, 0, 0) != 0 ||
+        wc_RNG_lock_put(&rng, 0) != 0)
+        failed = 1;
+    wb_mutex = NULL;
+    if (wc_FreeRng(&rng) != 0)
+        failed = 1;
+    return failed;
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1879,6 +1975,12 @@ int main(void)
     if (wb_event_delivery()) {
         printf("event delivery: done (with failures)\n");
         return 0;
+    }
+#endif
+#ifdef WB_UNLOCK_ERROR
+    if (wb_lock_errors(0) || wb_lock_errors(1) || wb_lock_errors(2)) {
+        puts("RNG lock cleanup with failures");
+        return 1;
     }
 #endif
     if (wb_invalidation_faults()) {
