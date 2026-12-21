@@ -323,7 +323,7 @@ static void wb_encode_name(void)
 {
     EncodedName name;
     int ret;
-    static char longStr[200];
+    static char longStr[sizeof(name.encoded) + 1];
 
     WB_NOTE("EncodeName(): NULL-arg OR / buffer-size check [~27894,27983]");
 
@@ -344,11 +344,13 @@ static void wb_encode_name(void)
     ret = EncodeName(&name, "Test", CTC_UTF8, ASN_COMMON_NAME, ASN_UTF8STRING, NULL);
     WB_CHECK(ret > 0 && name.used == 1, ":27894 both false, :27983 false (fits)");
 
-    /* Both valid, oversized string -> :27983 true (encoding exceeds
-     * name->encoded[CTC_NAME_SIZE*2]). */
+    /* The value alone fills the configured buffer. The OID and DER headers
+     * make the encoded name too large for any WC_CTC_NAME_SIZE. */
     XMEMSET(&name, 0, sizeof(name));
-    ret = EncodeName(&name, longStr, CTC_UTF8, ASN_COMMON_NAME, ASN_UTF8STRING, NULL);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E), ":27983 true (encoding too big for buffer)");
+    ret = EncodeName(&name, longStr, CTC_UTF8, ASN_COMMON_NAME,
+                     ASN_UTF8STRING, NULL);
+    WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E),
+             "encoded name exceeds configured buffer");
 
 #ifdef WOLFSSL_CUSTOM_OID
     WB_NOTE("EncodeName(): ASN_CUSTOM_NAME cname-or-oidSz==0 short-circuit [~27901]");
