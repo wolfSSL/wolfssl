@@ -27,6 +27,8 @@ int test_ocsp_check_validity(void);
 int test_ocsp_certid_dup(void);
 int test_ocsp_resp_find_status_serial_prefix(void);
 int test_ocsp_resp_times(void);
+int test_ocsp_response_lookup(void);
+int test_ocsp_request_certid(void);
 int test_ocsp_status_callback(void);
 int test_ocsp_status_request_scr(void);
 int test_ocsp_basic_verify(void);

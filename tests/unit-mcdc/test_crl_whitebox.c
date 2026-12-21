@@ -694,6 +694,115 @@ done:
 }
 #endif
 
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_crl_fields(void)
+{
+    byte date[MAX_DATE_SIZE];
+    byte ext[] = { 0x30, 0x00 };
+    RevokedCert src;
+    RevokedCert copy;
+    int failed;
+
+    XMEMSET(date, '0', sizeof(date));
+    if (GetDateLen(date) != MAX_DATE_SIZE)
+        return 1;
+    date[MAX_DATE_SIZE - 1] = 0;
+    if (GetDateLen(date) != MAX_DATE_SIZE - 1)
+        return 1;
+
+    /* Parsed extensions always have matching pointers and lengths. */
+    XMEMSET(&src, 0, sizeof(src));
+    XMEMSET(&copy, 0, sizeof(copy));
+    src.extensionsSz = sizeof(ext);
+    if (DupRevokedCert(&copy, &src, NULL) != 0 || copy.extensions != NULL)
+        return 1;
+    src.extensions = ext;
+    src.extensionsSz = 0;
+    if (DupRevokedCert(&copy, &src, NULL) != 0 || copy.extensions != NULL)
+        return 1;
+    src.extensionsSz = sizeof(ext);
+    if (DupRevokedCert(&copy, &src, NULL) != 0)
+        return 1;
+    failed = copy.extensions == NULL || copy.extensions == ext ||
+        copy.extensionsSz != sizeof(ext) ||
+        XMEMCMP(copy.extensions, ext, sizeof(ext)) != 0;
+    if (copy.extensions != ext)
+        XFREE(copy.extensions, NULL, DYNAMIC_TYPE_REVOKED);
+    return failed;
+}
+
+#if !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC)
+/* An unverified entry owns a separate copy of the signed data, signature
+ * and optional PSS parameters. Fail one allocation at a time, then check
+ * that the same source can still be duplicated. */
+static int wb_crl_duplicate(WOLFSSL_CERT_MANAGER* cm)
+{
+    WOLFSSL_CRL src;
+    WOLFSSL_CRL* copy;
+    CRL_Entry entry;
+    byte tbs[] = { 0x30, 0x00 };
+    byte sig[] = { 0x01 };
+    int n;
+    int failed = 0;
+    int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+
+    if (InitCRL(&src, cm) != 0)
+        return 1;
+    if (DupX509_CRL(NULL, &src) != bad || DupX509_CRL(&src, NULL) != bad)
+        failed = 1;
+    copy = wolfSSL_X509_CRL_dup(&src);
+    if (copy == NULL || copy->crlList != NULL)
+        failed = 1;
+    FreeCRL(copy, 1);
+    XMEMSET(&entry, 0, sizeof(entry));
+    entry.toBeSigned = tbs;
+    entry.tbsSz = sizeof(tbs);
+    entry.signature = sig;
+    entry.signatureSz = sizeof(sig);
+#ifdef WC_RSA_PSS
+    entry.sigParams = tbs;
+    entry.sigParamsSz = sizeof(tbs);
+#endif
+    src.crlList = &entry;
+    copy = wolfSSL_X509_CRL_dup(&src);
+    if (copy == NULL)
+        failed = 1;
+    FreeCRL(copy, 1);
+    entry.issuer = wolfSSL_X509_NAME_new();
+    if (entry.issuer == NULL)
+        failed = 1;
+    mcdc_fa_install();
+    /* Stop at the first allocation index past the end of the copy. */
+    for (n = 1; n <= 32; n++) {
+        int reached;
+        mcdc_fa_arm_only(n);
+        copy = wolfSSL_X509_CRL_dup(&src);
+        reached = mcdc_fa_count >= (unsigned long)n;
+        mcdc_fa_disarm();
+        if (copy != NULL) {
+            if (copy->crlList == NULL || copy->crlList->toBeSigned == tbs ||
+                copy->crlList->signature == sig)
+                failed = 1;
+            FreeCRL(copy, 1);
+        }
+        if (!reached)
+            break;
+    }
+    mcdc_fa_restore();
+    copy = wolfSSL_X509_CRL_dup(&src);
+    if (copy == NULL || copy->crlList == NULL ||
+        copy->crlList->signatureSz != sizeof(sig) ||
+        XMEMCMP(copy->crlList->signature, sig, sizeof(sig)) != 0)
+        failed = 1;
+    FreeCRL(copy, 1);
+    wolfSSL_X509_NAME_free(entry.issuer);
+    src.crlList = NULL;
+    FreeCRL(&src, 0);
+    return failed;
+}
+#endif
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
@@ -750,6 +859,18 @@ int main(void)
 #endif
     wb_load_crl(cm);
     wb_store_crl(cm);
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (wb_crl_fields()) {
+        puts("crl white-box: date or extension checks failed");
+        failed = 1;
+    }
+#if !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC)
+    if (wb_crl_duplicate(cm)) {
+        puts("crl white-box: CRL duplication failed");
+        failed = 1;
+    }
+#endif
+#endif
 
     printf("crl white-box: %d vectors driven\n", g_checks);
     /* Smoke checks the marker. The MC/DC runner keeps the profile. */

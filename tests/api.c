@@ -32970,7 +32970,8 @@ static int test_wolfSSL_X509_CRL_add_revoked_oversized_revocation_date(void)
     revoked.revocationDate = &revDate;
     revoked.reason = CRL_REASON_NONE;
 
-    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &revoked), BAD_FUNC_ARG);
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &revoked),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     wolfSSL_ASN1_INTEGER_free(serial);
     wolfSSL_X509_CRL_free(crl);
@@ -33018,7 +33019,8 @@ static int test_wolfSSL_X509_CRL_add_revoked_leading_zero(void)
     if (serial != NULL) {
         serial->data[2] = 0x00;
     }
-    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &revoked), BAD_FUNC_ARG);
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &revoked),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     wolfSSL_ASN1_INTEGER_free(serial);
     wolfSSL_X509_CRL_free(crl);
@@ -33062,6 +33064,24 @@ static int test_wolfSSL_X509_CRL_get_REVOKED_after_update(void)
     }
     ExpectNotNull(crl);
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        WOLFSSL_X509_STORE* other = NULL;
+        WOLFSSL_X509_STORE empty;
+
+        XMEMSET(&empty, 0, sizeof(empty));
+        ExpectNotNull(other = wolfSSL_X509_STORE_new());
+        ExpectIntEQ(wolfSSL_X509_STORE_add_crl(NULL, crl),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfSSL_X509_STORE_add_crl(other, NULL),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfSSL_X509_STORE_add_crl(&empty, crl),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfSSL_X509_STORE_add_crl(other, crl), WOLFSSL_SUCCESS);
+        ExpectPtrNE(other->crl, crl);
+        wolfSSL_X509_STORE_free(other);
+    }
+#endif
     /* Build and cache the stack */
     ExpectNotNull(revokedSk = wolfSSL_X509_CRL_get_REVOKED(crl));
     ExpectIntEQ(wolfSSL_sk_X509_REVOKED_num(revokedSk), 1);
@@ -33462,6 +33482,14 @@ static int test_wolfSSL_X509_CRL_sign_large(void)
         fp = XBADFILE;
     }
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(wolfSSL_X509_CRL_sign(NULL, pkey, wolfSSL_EVP_sha256()),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_sign(crl, NULL, wolfSSL_EVP_sha256()),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_sign(crl, pkey, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     ExpectIntEQ(wolfSSL_X509_CRL_sign(crl, pkey, wolfSSL_EVP_sha256()),
         WOLFSSL_SUCCESS);
 
@@ -49909,7 +49937,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_X509_set_authority_key_id_roundtrip),
     TEST_DECL(test_wolfSSL_X509_set_authority_key_id_ex_roundtrip),
     TEST_DECL(test_wolfSSL_X509_set_authority_key_id_overwrite),
-    TEST_DECL(test_wolfSSL_X509_CRL),
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL),
 #ifndef NO_BIO
     TEST_DECL(test_wolfSSL_X509_print),
     TEST_DECL(test_wolfSSL_X509_print_basic_constraints),
@@ -49922,7 +49950,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_X509_print_dual_alg_unsupported),
     TEST_DECL(test_wolfSSL_X509_print_altname_ctrl),
     TEST_DECL(test_wolfSSL_X509_print_name_ctrl),
-    TEST_DECL(test_wolfSSL_X509_CRL_print),
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_print),
 #endif
 
     /* X509 Store tests */
@@ -49937,24 +49965,25 @@ TEST_CASE testCases[] = {
     /* OpenSSL sk_X509 API test */
     TEST_DECL(test_sk_X509),
     /* OpenSSL sk_X509_CRL API test */
-    TEST_DECL(test_sk_X509_CRL_decode),
+    TEST_DECL_GROUP("certman", test_sk_X509_CRL_decode),
 #if (defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)) && !defined(NO_CERTS) && \
     defined(HAVE_CRL) && defined(WOLFSSL_CERT_GEN) && !defined(NO_ASN_TIME)
-    TEST_DECL(test_wolfSSL_X509_CRL_add_revoked_oversized_revocation_date),
-    TEST_DECL(test_wolfSSL_X509_CRL_add_revoked_leading_zero),
+    TEST_DECL_GROUP("certman",
+        test_wolfSSL_X509_CRL_add_revoked_oversized_revocation_date),
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_add_revoked_leading_zero),
 #endif
 #if defined(OPENSSL_ALL) && !defined(NO_CERTS) && defined(HAVE_CRL) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
-    TEST_DECL(test_wolfSSL_X509_CRL_get_REVOKED_after_update),
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_get_REVOKED_after_update),
 #endif
 #if (defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)) && !defined(NO_CERTS) && \
     defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && \
     !defined(NO_STDIO_FILESYSTEM)
-    TEST_DECL(test_wolfSSL_X509_CRL_reason_critical_boolean),
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_reason_critical_boolean),
 #endif
-    TEST_DECL(test_sk_X509_CRL_encode),
-    TEST_DECL(test_wolfSSL_X509_CRL_sign_large),
+    TEST_DECL_GROUP("certman", test_sk_X509_CRL_encode),
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_sign_large),
     TEST_DECL(test_wc_MakeCRL_max_crlnum),
     TEST_DECL(test_wc_SignCRL_mldsa),
     TEST_DECL(test_wc_SignCRL_slhdsa),
@@ -50025,17 +50054,17 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_verify_result),
     TEST_DECL(test_wolfSSL_msg_callback),
 
-    TEST_DECL(test_wolfSSL_OCSP_id_get0_info),
-    TEST_DECL(test_wolfSSL_i2d_OCSP_CERTID),
-    TEST_DECL(test_wolfSSL_d2i_OCSP_CERTID),
-    TEST_DECL(test_wolfSSL_OCSP_id_cmp),
-    TEST_DECL(test_wolfSSL_OCSP_SINGLERESP_get0_id),
-    TEST_DECL(test_wolfSSL_OCSP_single_get0_status),
-    TEST_DECL(test_wolfSSL_OCSP_resp_count),
-    TEST_DECL(test_wolfSSL_OCSP_resp_get0),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_OCSP_id_get0_info),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_i2d_OCSP_CERTID),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_d2i_OCSP_CERTID),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_OCSP_id_cmp),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_OCSP_SINGLERESP_get0_id),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_OCSP_single_get0_status),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_OCSP_resp_count),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_OCSP_resp_get0),
     TEST_DECL(test_wolfIO_OcspDestAllowed),
     TEST_DECL(test_wolfIO_OcspDestAllowed_fallback),
-    TEST_DECL(test_wolfSSL_OCSP_REQ_CTX),
+    TEST_DECL_GROUP("ocsp", test_wolfSSL_OCSP_REQ_CTX),
     TEST_DECL(test_wolfSSL_X509_get1_ca_issuers),
     TEST_DECL(test_wolfSSL_X509_get1_aia_multi),
     TEST_DECL(test_wolfSSL_X509_get1_aia_overflow),
@@ -50625,6 +50654,8 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_ocsp_certid_dup),
     TEST_DECL_GROUP("ocsp", test_ocsp_resp_find_status_serial_prefix),
     TEST_DECL_GROUP("ocsp", test_ocsp_resp_times),
+    TEST_DECL_GROUP("ocsp", test_ocsp_response_lookup),
+    TEST_DECL_GROUP("ocsp", test_ocsp_request_certid),
     TEST_DECL(test_ocsp_tls_cert_cb),
     TEST_DECL_GROUP("ocsp", test_ocsp_status_request_v2_multi_revoked_single),
     TEST_DECL_GROUP("ocsp", test_ocsp_status_verify_cb_undecodable_staple),

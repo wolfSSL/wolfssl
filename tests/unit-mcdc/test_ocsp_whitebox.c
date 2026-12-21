@@ -794,6 +794,40 @@ static int wb_responder_replies(WOLFSSL_CERT_MANAGER* cm)
     return failed;
 }
 
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* i2d always supplies both size pointers and reserves the full outer
+ * sequence. Check sizing separately from the capacity checks on writing. */
+static int wb_certid_sizes(void)
+{
+    OcspEntry id;
+    CertStatus status;
+    byte buf[256];
+    word32 total = 0;
+    word32 inner = 0;
+    word32 shortSz = 0;
+    int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+
+    XMEMSET(&id, 0, sizeof(id));
+    XMEMSET(&status, 0, sizeof(status));
+    id.hashAlgoOID = wc_HashGetOID(OCSP_DIGEST);
+    id.status = &status;
+    status.serialSz = 1;
+    status.serial[0] = 1;
+    if (OcspEncodeCertID(NULL, NULL, &total, &inner) != bad ||
+        OcspEncodeCertID(&id, NULL, NULL, &inner) != bad ||
+        OcspEncodeCertID(&id, NULL, &total, NULL) != bad ||
+        OcspEncodeCertID(&id, NULL, &total, &inner) != 0 ||
+        total > sizeof(buf) || inner == 0 || total <= inner)
+        return 1;
+    if (OcspEncodeCertID(&id, buf, &shortSz, &inner) != bad)
+        return 1;
+    shortSz = inner;
+    if (OcspEncodeCertID(&id, buf, &shortSz, &inner) != bad)
+        return 1;
+    return OcspEncodeCertID(&id, buf, &total, &inner) != 0;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
@@ -844,6 +878,12 @@ int main(void)
     cm->ocspFailIfNotSupported = 0;
     if (wb_responder_replies(cm))
         failed = 1;
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (wb_certid_sizes()) {
+        puts("ocsp white-box: CertID size checks failed");
+        failed = 1;
+    }
+#endif
 
     printf("ocsp white-box: %d vectors driven\n", g_checks);
     /* Smoke checks the marker. The MC/DC runner keeps the profile. */

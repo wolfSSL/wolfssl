@@ -3521,6 +3521,67 @@ static int crl_static_chain_len(const WOLFSSL_X509_CRL* crl)
 }
 #endif
 
+int test_wolfSSL_CRL_revoked_fields(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
+    !defined(NO_CERTS) && !defined(NO_ASN_TIME) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    WOLFSSL_X509_CRL* crl = NULL;
+    WOLFSSL_X509_REVOKED rev;
+    WOLFSSL_ASN1_INTEGER sn;
+    WOLFSSL_ASN1_TIME date;
+    byte serial[] = { 0, 0x80 };
+
+    XMEMSET(&rev, 0, sizeof(rev));
+    XMEMSET(&sn, 0, sizeof(sn));
+    XMEMSET(&date, 0, sizeof(date));
+    ExpectNotNull(crl = wolfSSL_X509_CRL_new());
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &rev),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    rev.serialNumber = &sn;
+    sn.length = sizeof(serial);
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &rev),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    sn.data = serial;
+    sn.dataMax = sizeof(serial);
+    sn.length = 0;
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &rev),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    sn.length = sizeof(serial);
+    rev.revocationDate = &date;
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &rev),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectNotNull(wolfSSL_ASN1_TIME_adj(&date, XTIME(NULL), 0, 0));
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(NULL, &rev),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &rev), WOLFSSL_SUCCESS);
+    ExpectIntEQ(crl->crlList->totalCerts, 1);
+    ExpectIntEQ(crl->crlList->certs->serialSz, 1);
+    ExpectIntEQ(crl->crlList->certs->serialNumber[0], 0x80);
+    ExpectBufEQ(crl->crlList->certs->revDate, date.data, date.length);
+    wolfSSL_X509_CRL_free(crl);
+
+#if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048)
+    crl = NULL;
+    ExpectNotNull(crl = wolfSSL_X509_CRL_new());
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked_cert(NULL, server_cert_der_2048,
+        sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked_cert(crl, NULL,
+        sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked_cert(crl, server_cert_der_2048,
+        0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked_cert(crl, server_cert_der_2048,
+        sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+    ExpectIntEQ(crl->crlList->totalCerts, 1);
+    wolfSSL_X509_CRL_free(crl);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CRL_static_revoked_list_add(void)
 {
     EXPECT_DECLS;
