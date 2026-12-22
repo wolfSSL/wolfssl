@@ -2628,19 +2628,6 @@ else()
     endif()
 endif()
 
-# Base64
-set(BASE64_ENCODE_DEFAULT "no")
-if("${CMAKE_SYSTEM_PROCESSOR}" MATCHES "x86_64|AMD64|arm64")
-    set(BASE64_ENCODE_DEFAULT "yes")
-endif()
-
-set(WOLFSSL_BASE64_ENCODE_HELP_STRING "Enable Base64 encoding (default: enabled on x86_64)")
-add_option("WOLFSSL_BASE64_ENCODE" ${WOLFSSL_BASE64_ENCODE_HELP_STRING} ${BASE64_ENCODE_DEFAULT} "yes;no")
-
-if(WOLFSSL_BASE64_ENCODE)
-    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_BASE64_ENCODE")
-endif()
-
 # TODO: - Base16
 
 # DES3
@@ -3912,6 +3899,19 @@ add_option("WOLFSSL_HPKE"
 add_option("WOLFSSL_ECH"
         "Enable wolfSSL encrypted client hello (default: disabled)"
         "no" "yes;no")
+
+# Base64. After WOLFSSL_ECH, whose resolved value turns the default on.
+set(BASE64_ENCODE_DEFAULT "no")
+if("${CMAKE_SYSTEM_PROCESSOR}" MATCHES "x86_64|AMD64|arm64" OR WOLFSSL_ECH)
+    set(BASE64_ENCODE_DEFAULT "yes")
+endif()
+
+set(WOLFSSL_BASE64_ENCODE_HELP_STRING "Enable Base64 encoding (default: enabled on x86_64)")
+add_option("WOLFSSL_BASE64_ENCODE" ${WOLFSSL_BASE64_ENCODE_HELP_STRING} ${BASE64_ENCODE_DEFAULT} "yes;no")
+
+if(WOLFSSL_BASE64_ENCODE)
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_BASE64_ENCODE")
+endif()
 
 # Keying Material Exporter / TLS Exporter
 add_option("WOLFSSL_KEYING_MATERIAL"

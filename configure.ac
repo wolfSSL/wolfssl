@@ -3012,6 +3012,7 @@ then
     test "$enable_sha256" = "" && enable_sha256=yes
     test "$enable_sni" = "" && enable_sni=yes
     test "$enable_tls13" = "" && enable_tls13=yes
+    test "$enable_base64encode" = "" && enable_base64encode=yes
 fi
 
 # DTLS
