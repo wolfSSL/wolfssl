@@ -2199,11 +2199,256 @@ static unsigned int wb_psk_not_called(WOLFSSL* ssl, const char* hint,
 }
 #endif
 
+#if defined(WOLFSSL_ASYNC_IO) && !defined(NO_PSK)
+static unsigned int wb_client_key_length;
+static unsigned int wb_identity_length;
+static int wb_client_key_calls;
+static unsigned int wb_client_key(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int idSz, unsigned char* key, unsigned int keySz)
+{
+    (void)ssl;
+    (void)hint;
+    if (wb_identity_length > idSz)
+        return 0;
+    wb_client_key_calls++;
+    XMEMSET(identity, 'a', wb_identity_length);
+    if (wb_identity_length < idSz)
+        identity[wb_identity_length] = '\0';
+    if (wb_client_key_length <= keySz)
+        XMEMSET(key, 0x5a, wb_client_key_length);
+    return wb_client_key_length;
+}
+
+#if defined(HAVE_ECC) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_ECC_KEY_EXPORT)
+#define WB_PSK_ECDHE
+static int wb_stop_agreement(WOLFSSL* ssl, ecc_key* peer, byte* pub,
+    word32* pubSz, byte* out, word32* outSz, int side, void* ctx)
+{
+    (void)ssl;
+    (void)peer;
+    (void)pub;
+    (void)pubSz;
+    (void)out;
+    (void)outSz;
+    (void)side;
+    (void)ctx;
+    return WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+}
+#endif
+
+/* Resume at the callback, after peer key setup. Stop accepted lengths at
+ * the following allocation or shared-secret operation. */
+static int wb_psk_exchange(WOLFSSL* ssl)
+{
+    static const byte exchanges[] = {
+        psk_kea,
+#ifndef NO_DH
+        dhe_psk_kea,
+#endif
+#ifdef WB_PSK_ECDHE
+        ecdhe_psk_kea,
+#endif
+    };
+    static const struct {
+        unsigned int length;
+        int valid;
+    } rows[] = {
+        { 0, 0 }, { MAX_PSK_KEY_LEN + 1, 0 }, { MAX_PSK_KEY_LEN, 1 },
+        { (unsigned int)WC_NO_ERR_TRACE(USE_HW_PSK), 1 }
+    };
+    size_t i, j;
+    int failed = 0;
+
+    ssl->options.client_psk_cb = wb_client_key;
+#ifdef WB_PSK_ECDHE
+    ssl->ctx->EccSharedSecretCb = wb_stop_agreement;
+#endif
+    for (i = 0; i < XELEM_CNT(exchanges); i++) {
+        ssl->specs.kea = exchanges[i];
+        for (j = 0; j < XELEM_CNT(rows); j++) {
+            int expected = WC_NO_ERR_TRACE(PSK_KEY_ERROR);
+            int ret;
+
+            wb_client_key_calls = 0;
+            wb_client_key_length = rows[j].length;
+            wb_identity_length = 1;
+            if (exchanges[i] == psk_kea && j == 2)
+                wb_identity_length = MAX_PSK_ID_LEN;
+            if (rows[j].valid) {
+                expected = wb_identity_length > MAX_ENCRYPT_SZ ?
+                    WC_NO_ERR_TRACE(CLIENT_ID_ERROR) : WC_NO_ERR_TRACE(MEMORY_E);
+#ifdef WB_PSK_ECDHE
+                if (exchanges[i] == ecdhe_psk_kea)
+                    expected = WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+#endif
+            }
+            ssl->options.asyncState = TLS_ASYNC_BUILD;
+            ssl->options.buildingMsg = 1;
+            XMEMSET(ssl->async->args, 0, sizeof(SckeArgs));
+            ssl->async->freeArgs = FreeSckeArgs;
+            mcdc_fa_install();
+            mcdc_fa_arm_only(2);
+            ret = SendClientKeyExchange(ssl);
+            mcdc_fa_restore();
+            if (ret != expected || wb_client_key_calls != 1) {
+                printf("client PSK exchange %u row %u returned %d\n",
+                    (unsigned)i, (unsigned)j, ret);
+                failed = 1;
+            }
+        }
+    }
+#ifdef WB_PSK_ECDHE
+    ssl->ctx->EccSharedSecretCb = NULL;
+#endif
+    return failed;
+}
+
+#if !defined(NO_DH) || defined(HAVE_ECC)
+/* Validate the saved peer output on resumption. A complete row advances to
+ * the output allocation, which the fixture deliberately fails. */
+static int wb_exchange_output(WOLFSSL* ssl)
+{
+    static const struct {
+        byte kea;
+        int present;
+        word32 length;
+        int result;
+    } rows[] = {
+#ifndef NO_DH
+        { dhe_psk_kea, 0, 1, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { dhe_psk_kea, 1, 0, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { dhe_psk_kea, 1, 1, WC_NO_ERR_TRACE(MEMORY_E) },
+        { diffie_hellman_kea, 1, 1, WC_NO_ERR_TRACE(MEMORY_E) },
+#endif
+#ifdef HAVE_ECC
+        { ecdhe_psk_kea, 0, 1, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { ecdhe_psk_kea, 1, ENCRYPT_LEN + 1, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { ecdhe_psk_kea, 1, 1, WC_NO_ERR_TRACE(MEMORY_E) },
+#endif
+        { psk_kea, 1, 1, WC_NO_ERR_TRACE(MEMORY_E) }
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        SckeArgs* args = (SckeArgs*)ssl->async->args;
+        byte output[OPAQUE16_LEN + 1] = {0};
+        int ret;
+
+        XMEMSET(args, 0, sizeof(*args));
+        args->output = rows[i].present ? output : NULL;
+        args->length = rows[i].length;
+        ssl->arrays->psk_keySz = 0;
+        ssl->arrays->preMasterSz = 0;
+        ssl->options.buildingMsg = 1;
+        ssl->options.asyncState = TLS_ASYNC_VERIFY;
+        ssl->options.tls = (byte)(rows[i].kea == psk_kea);
+        ssl->specs.kea = rows[i].kea;
+        ssl->async->freeArgs = FreeSckeArgs;
+        mcdc_fa_install();
+        mcdc_fa_arm_only(1);
+        ret = SendClientKeyExchange(ssl);
+        mcdc_fa_restore();
+        if (ret != rows[i].result)
+            return 1;
+    }
+    return 0;
+}
+#endif
+#endif
+
 static int wb_send_key_exchange(WOLFSSL* ssl)
 {
     ssl->options.buildingMsg = 0;
     return SendClientKeyExchange(ssl);
 }
+
+#if defined(HAVE_PK_CALLBACKS) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WC_NO_RNG)
+static int wb_pms_reply;
+static int wb_pms_calls;
+static int wb_encrypt_calls;
+
+static int wb_generate_pms(WOLFSSL* ssl, byte* secret, word32 sz, void* ctx)
+{
+    (void)ctx;
+    wb_pms_calls++;
+    if (wb_pms_reply == 0) {
+        if (sz < SECRET_LEN)
+            return WC_NO_ERR_TRACE(BUFFER_E);
+        XMEMSET(secret, 0x5a, SECRET_LEN);
+        ssl->arrays->preMasterSz = SECRET_LEN;
+    }
+    return wb_pms_reply;
+}
+
+static int wb_stop_encryption(WOLFSSL* ssl, const byte* in, unsigned int inSz,
+    byte* out, word32* outSz, const byte* key, unsigned int keySz, void* ctx)
+{
+    (void)out;
+    (void)outSz;
+    (void)key;
+    (void)keySz;
+    (void)ctx;
+    wb_encrypt_calls++;
+    if (inSz != SECRET_LEN || ssl->arrays->preMasterSz != SECRET_LEN)
+        return WC_NO_ERR_TRACE(BUFFER_E);
+    if (wb_pms_calls && wb_pms_reply == 0) {
+        if (in[0] != 0x5a || in[1] != 0x5a)
+            return WC_NO_ERR_TRACE(BAD_STATE_E);
+    }
+    else if (in[0] != ssl->chVersion.major || in[1] != ssl->chVersion.minor)
+        return WC_NO_ERR_TRACE(BAD_STATE_E);
+    return WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+}
+
+static int wb_premaster_callbacks(WOLFSSL* ssl)
+{
+    static const struct {
+        int useCallback;
+        int reply;
+        int encrypt;
+    } rows[] = {
+        { 0, 0, 1 },
+        { 1, 0, 1 },
+        { 1, WC_NO_ERR_TRACE(PROTOCOLCB_UNAVAILABLE), 1 },
+        { 1, WC_NO_ERR_TRACE(BAD_FUNC_ARG), 0 },
+#ifdef WOLFSSL_ASYNC_IO
+        { 1, WC_NO_ERR_TRACE(WC_PENDING_E), 0 },
+#endif
+    };
+    WC_RNG rng;
+    int failed = 0;
+    size_t i;
+
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    ssl->rng = &rng;
+    ssl->chVersion = ssl->version;
+    ssl->ctx->RsaEncCb = wb_stop_encryption;
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        int ret;
+
+        wb_pms_calls = wb_encrypt_calls = 0;
+        wb_pms_reply = rows[i].reply;
+        ssl->ctx->GenPreMasterCb = rows[i].useCallback ? wb_generate_pms : NULL;
+        ret = wb_send_key_exchange(ssl);
+        if (ret != (rows[i].encrypt ? WC_NO_ERR_TRACE(NOT_COMPILED_IN) :
+                rows[i].reply) || wb_pms_calls != rows[i].useCallback ||
+                wb_encrypt_calls != rows[i].encrypt)
+            failed = 1;
+#ifdef WOLFSSL_ASYNC_IO
+        /* Cancel the deferred request before reusing the fixture. */
+        FreeAsyncCtx(ssl, 0);
+#endif
+    }
+    ssl->ctx->GenPreMasterCb = NULL;
+    ssl->ctx->RsaEncCb = NULL;
+    ssl->rng = NULL;
+    wc_FreeRng(&rng);
+    return failed;
+}
+#endif
 
 static int wb_missing_exchange_keys(WbFix* f)
 {
@@ -2247,6 +2492,10 @@ static int wb_missing_exchange_keys(WbFix* f)
         mcdc_fa_restore();
         if (ret != WC_NO_ERR_TRACE(MEMORY_E))
             failed = 1;
+#if defined(HAVE_PK_CALLBACKS) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WC_NO_RNG)
+        failed |= wb_premaster_callbacks(f->ssl);
+#endif
         FreePeerCertKeys(f->ssl);
     }
 #endif
@@ -2289,6 +2538,12 @@ static int wb_missing_exchange_keys(WbFix* f)
         f->ssl->buffers.serverDH_G.buffer = NULL;
         f->ssl->buffers.serverDH_Pub.buffer = NULL;
     }
+#endif
+#if defined(WOLFSSL_ASYNC_IO) && !defined(NO_PSK)
+    failed |= wb_psk_exchange(f->ssl);
+#if !defined(NO_DH) || defined(HAVE_ECC)
+    failed |= wb_exchange_output(f->ssl);
+#endif
 #endif
 #ifdef WOLFSSL_ASYNC_IO
     FreeAsyncCtx(f->ssl, 1);
