@@ -77,7 +77,7 @@
 #define WB_IO_HOOKS
 static enum {
     WB_IO_REAL, WB_IO_INTERRUPTED, WB_IO_ERROR, WB_IO_READY,
-    WB_IO_GETOPT_FAIL, WB_IO_REFUSED, WB_IO_RESTORE_FAIL,
+    WB_IO_GETOPT_FAIL, WB_IO_INVALID_FD, WB_IO_REFUSED, WB_IO_RESTORE_FAIL,
     WB_IO_NO_ADDRESS, WB_IO_RESOLVE_FAIL
 } wb_io_mode;
 
@@ -94,7 +94,7 @@ static int wb_poll(struct pollfd* pfd, nfds_t n, int timeout)
 {
     if (wb_io_mode < WB_IO_INTERRUPTED || wb_io_mode > WB_IO_REFUSED)
         return poll(pfd, n, timeout);
-    pfd->revents = POLLOUT;
+    pfd->revents = wb_io_mode == WB_IO_INVALID_FD ? POLLNVAL : POLLOUT;
     return wb_wait_result();
 }
 
@@ -207,6 +207,15 @@ static int wb_socket_wait(void)
         wb_io_mode = WB_IO_REFUSED;
         if (wolfIO_SelectWait(fd, 1) != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
             failed = 1;
+#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+        /* poll counts an invalid descriptor as an event. It does not
+         * indicate completion of the pending connect. */
+        if (fd >= FD_SETSIZE) {
+            wb_io_mode = WB_IO_INVALID_FD;
+            if (wolfIO_SelectWait(fd, 1) != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+                failed = 1;
+        }
+#endif
     }
     wb_io_mode = WB_IO_REAL;
     return failed;
