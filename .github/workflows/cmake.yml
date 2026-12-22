@@ -277,3 +277,77 @@ jobs:
         jobs=$(getconf _NPROCESSORS_ONLN)
         cmake --build build -j $jobs
         ctest --test-dir build -j $jobs --output-on-failure
+
+  build-riscv-cross:
+    if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Vector code, batched Keccak; VLEN changes lane counts.
+          - asm: 'zv,zba,zbb'
+            march: 'rv64gcv_zba_zbb'
+            ndefs: 4
+          # Zvkb with the scalar + vector Keccak kernel, and the ML-DSA
+          # tr = H(pk) cache.
+          - asm: 'zv,zvkb,sha3-hybrid-batch'
+            march: 'rv64gcv'
+            ndefs: 5
+            extra: '-DWOLFSSL_MLDSA_CACHE_TR=yes'
+
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Install cross toolchain
+      uses: ./.github/actions/install-apt-deps
+      with:
+        packages: cmake crossbuild-essential-riscv64 qemu-user
+        ghcr-debs-tag: ubuntu-24.04-cross
+        # The cross-toolchain outgrows the default per-attempt apt limit.
+        budget-seconds: '1200'
+
+# RISC-V assembly from the WOLFSSL_RISCV_ASM list, run under qemu. ChaCha and
+# Poly1305 off: the vector ChaCha test fails above VLEN 128.
+    - name: Build wolfssl with RISC-V assembly
+      run: |
+        cmake -B build -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
+            -DCMAKE_C_COMPILER=riscv64-linux-gnu-gcc \
+            -DCMAKE_C_FLAGS="-march=${{ matrix.march }}" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-riscv64 \
+            -DWOLFSSL_RISCV_ASM="${{ matrix.asm }}" \
+            -DWOLFSSL_CRYPT_ONLY=yes -DWOLFSSL_MLDSA=yes -DWOLFSSL_MLKEM=yes \
+            -DWOLFSSL_CHACHA=no -DWOLFSSL_POLY1305=no -DWOLFSSL_EXAMPLES=no \
+            ${{ matrix.extra }}
+        grep -q '^#define WOLFSSL_RISCV_ASM$' build/wolfssl/options.h
+        if [ -n "${{ matrix.extra }}" ]; then
+            grep -q '^#define WC_MLDSA_CACHE_TR$' build/wolfssl/options.h
+        fi
+        n=$(grep -c '^#define WOLFSSL_RISCV_' build/wolfssl/options.h)
+        if [ "$n" -ne ${{ matrix.ndefs }} ]; then
+            echo "::error::Expected ${{ matrix.ndefs }} WOLFSSL_RISCV_ defines, got $n"
+            exit 1
+        fi
+        missing=$(.github/scripts/cmake-config-defines.sh names build)
+        if [ -n "$missing" ]; then
+            echo "::error::Not exported by cmake/options.h.in:" $missing
+            exit 1
+        fi
+        cmake --build build -j $(nproc)
+        # The tests must run under the emulator, not through the runner's
+        # binfmt registration (which may not be there).
+        ctest --test-dir build -N -V | grep -q 'qemu-riscv64'
+        for vlen in 128 512; do
+            QEMU_LD_PREFIX=/usr/riscv64-linux-gnu QEMU_CPU=max,vlen=$vlen \
+                ctest --test-dir build -j $(nproc) --output-on-failure
+        done
+
+    - name: Reject an unknown RISC-V extension
+      run: |
+        ! cmake -B build-bad -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
+            -DCMAKE_C_COMPILER=riscv64-linux-gnu-gcc \
+            -DWOLFSSL_RISCV_ASM=zv,zfoo > bad.log 2>&1
+        grep -q 'Invalid WOLFSSL_RISCV_ASM option' bad.log

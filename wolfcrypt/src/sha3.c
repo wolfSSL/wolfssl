@@ -843,6 +843,196 @@ void BlockSha3(word64* s)
 #endif /* !WOLFSSL_ARMASM && !WOLFSSL_RISCV_ASM && !WOLFSSL_PPC64_ASM &&
         * !WOLFSSL_PPC32_ASM */
 
+#if defined(WOLFSSL_RISCV_SHA3_HYBRID_BATCH) && \
+    !defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH)
+    #error "WOLFSSL_RISCV_SHA3_HYBRID_BATCH needs WOLFSSL_RISCV_SHA3_SCALAR_BATCH"
+#endif
+#if defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR) && \
+    defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH) && \
+    (defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA))
+/* RISC-V vector builds with WOLFSSL_RISCV_SHA3_SCALAR_BATCH: the batched
+ * Keccak entry points used by ML-KEM and ML-DSA permute their states one at a
+ * time with the scalar BlockSha3, in place of the vector code that holds one
+ * state per 64-bit element. For cores whose vector unit is slow at Keccak's
+ * logic, shift and rotate operations (no Zvkb, or two cycles an operation):
+ * there the scalar permutation, which dual-issues, takes fewer cycles a state.
+ * The ML-KEM and ML-DSA callers then schedule for one lane.
+ *
+ * WOLFSSL_RISCV_SHA3_HYBRID_BATCH adds passes of the hybrid kernel: up to
+ * VLEN / 64 states in vector elements and SHA3_RISCV64_HYBRID_SCALAR in the
+ * scalar registers, their instructions interleaved, for cores that issue a
+ * scalar and a vector instruction together.
+ */
+
+#ifdef WOLFSSL_RISCV_SHA3_HYBRID_BATCH
+/* Fewest vector states a hybrid pass is used for: it takes about as long
+ * whatever the vector count, so with fewer the scalar code alone is faster.
+ * The default, 4, needs VLEN >= 256: at VLEN 128 two vector states do not
+ * pay for the vector rounds (modelled on a C908: 2002 cycles a state against
+ * 1754 for the scalar permutation; X60 at VLEN 256: 1608). */
+#ifndef SHA3_RISCV64_HYBRID_MIN_V
+    #define SHA3_RISCV64_HYBRID_MIN_V    4
+#endif
+
+#endif
+
+/* Permute n contiguous 25-word states: hybrid passes while there are enough
+ * states, the scalar permutation for the rest.
+ *
+ * @param [in, out] s  States.
+ * @param [in]      n  Number of states.
+ */
+static void sha3_blocksxn_run(word64* s, unsigned int n)
+{
+#ifdef WOLFSSL_RISCV_SHA3_HYBRID_BATCH
+    unsigned int vmax = sha3_riscv64_vlen64();
+
+    while ((vmax >= SHA3_RISCV64_HYBRID_MIN_V) &&
+           (n >= SHA3_RISCV64_HYBRID_MIN_V + SHA3_RISCV64_HYBRID_SCALAR)) {
+        unsigned int vn = n - SHA3_RISCV64_HYBRID_SCALAR;
+
+        if (vn > vmax) {
+            vn = vmax;
+        }
+        sha3_blocksxn_hybrid_riscv64(s, vn);
+        s += 25 * (vn + SHA3_RISCV64_HYBRID_SCALAR);
+        n -= vn + SHA3_RISCV64_HYBRID_SCALAR;
+    }
+#endif
+    while (n > 0) {
+        BlockSha3(s);
+        s += 25;
+        n--;
+    }
+}
+
+/* Permute n contiguous 25-word states.
+ *
+ * @param [in, out] s  States.
+ * @param [in]      n  Number of states.
+ */
+void sha3_blocksxn_riscv64(word64* s, unsigned int n)
+{
+    sha3_blocksxn_run(s, n);
+}
+
+/* Build n SHAKE states from a shared seed and permute them.
+ *
+ * Words 0..words-1 are the seed, word 'words' the nonce the caller wrote, the
+ * rest zero bar the padding bit at the end of the rate (word 'pad'). words is
+ * 4 or 8.
+ *
+ * @param [in, out] s      States, nonce word set.
+ * @param [in]      seed   Seed bytes.
+ * @param [in]      n      Number of states.
+ * @param [in]      words  Seed length in words.
+ * @param [in]      pad    Word holding the last bit of the rate.
+ */
+static void sha3_blocksxn_seed_scalar(word64* s, const byte* seed,
+    unsigned int n, unsigned int words, unsigned int pad)
+{
+    unsigned int i;
+    unsigned int k;
+
+    for (i = 0; i < n; i++) {
+        word64* st = s + 25 * i;
+
+        for (k = 0; k < words; k++) {
+            st[k] = readUnalignedWord64(seed + 8 * k);
+        }
+        /* Explicit stores: a zeroing loop becomes a memset call, which
+         * costs more than the 20 stores for one 200-byte state. */
+        if (words == 4) {
+            st[5] = 0; st[6] = 0; st[7] = 0; st[8] = 0;
+        }
+        st[ 9] = 0; st[10] = 0; st[11] = 0; st[12] = 0;
+        st[13] = 0; st[14] = 0; st[15] = 0; st[16] = 0;
+        st[17] = 0; st[18] = 0; st[19] = 0; st[20] = 0;
+        st[21] = 0; st[22] = 0; st[23] = 0; st[24] = 0;
+        st[pad] = W64LIT(0x8000000000000000);
+    }
+    sha3_blocksxn_run(s, n);
+}
+
+/* SHAKE-128 states from a 32-byte seed: rate 168 bytes (padding in word 20).
+ */
+void sha3_128_blocksxn_seed_riscv64(word64* s, byte* seed, unsigned int n)
+{
+    sha3_blocksxn_seed_scalar(s, seed, n, 4, 20);
+}
+
+/* SHAKE-256 states from a 32-byte seed: rate 136 bytes (padding in word 16).
+ */
+void sha3_256_blocksxn_seed_riscv64(word64* s, byte* seed, unsigned int n)
+{
+    sha3_blocksxn_seed_scalar(s, seed, n, 4, 16);
+}
+
+/* SHAKE-256 states from a 64-byte seed. */
+void sha3_256_blocksxn_seed_64_riscv64(word64* s, byte* seed, unsigned int n)
+{
+    sha3_blocksxn_seed_scalar(s, seed, n, 8, 16);
+}
+#endif
+
+#if defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR) && \
+    (defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA))
+/* States a vector register holds one 64-bit element each of: VLEN / 64,
+ * read from vlenb (CSR 0xc22, by number: no V needed in -march). At least 1,
+ * so callers can divide by it.
+ *
+ * @return  VLEN / 64.
+ */
+unsigned int sha3_riscv64_vlen64(void)
+{
+    word64 vlenb;
+
+    __asm__ __volatile__ ("csrr %0, 0xc22" : "=r" (vlenb));
+    return (vlenb < 8) ? 1 : (unsigned int)(vlenb / 8);
+}
+
+/* Permute those of n contiguous states that still need a block: bit i of mask
+ * set for state i. One at a time with WOLFSSL_RISCV_SHA3_SCALAR_BATCH, where a
+ * state not needed costs a whole permutation; otherwise the vector passes over
+ * the states up to the last one needed, the others riding along in lanes that
+ * would be there anyway.
+ *
+ * @param [in, out] s     States.
+ * @param [in]      n     Number of states, at most 32.
+ * @param [in]      mask  States to permute.
+ */
+void sha3_blocksxn_mask_riscv64(word64* s, unsigned int n, word32 mask)
+{
+#ifdef WOLFSSL_RISCV_SHA3_SCALAR_BATCH
+    unsigned int i = 0;
+
+    /* Each run of needed states together: the hybrid passes need them
+     * contiguous. */
+    while (i < n) {
+        unsigned int e = i;
+
+        while ((e < n) && (((mask >> e) & 1) != 0)) {
+            e++;
+        }
+        if (e > i) {
+            sha3_blocksxn_run(s + 25 * i, e - i);
+            i = e;
+        }
+        else {
+            i++;
+        }
+    }
+#else
+    while ((n > 0) && (((mask >> (n - 1)) & 1) == 0)) {
+        n--;
+    }
+    if (n > 0) {
+        sha3_blocksxn_riscv64(s, n);
+    }
+#endif
+}
+#endif
+
 #if defined(WOLFSSL_PPC64_ASM)
 #if defined(WOLFSSL_PPC64_ASM_POWER8)
 /* PowerPC64 provides two Keccak-f[1600] implementations: the scalar

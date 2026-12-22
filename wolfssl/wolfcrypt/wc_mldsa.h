@@ -698,6 +698,14 @@ typedef struct wc_MlDsaNonBlock {
 } wc_MlDsaNonBlock;
 #endif /* WC_MLDSA_NONBLOCK */
 
+/* WC_MLDSA_CACHE_TR: cache tr = H(pk) in the key, so verification does not
+ * hash the public key, 1312 to 2592 bytes, every time. Ignored with
+ * WOLFSSL_MLDSA_ASSIGN_KEY, where the public key is caller memory that may
+ * change under the key. */
+#if defined(WC_MLDSA_CACHE_TR) && defined(WOLFSSL_MLDSA_ASSIGN_KEY)
+    #undef WC_MLDSA_CACHE_TR
+#endif
+
 struct wc_MlDsaKey {
     /* Set when this object holds the public key bytes in p. A key generated
      * on a crypto-callback device has none here and leaves it clear. */
@@ -748,6 +756,12 @@ struct wc_MlDsaKey {
 
     const wc_MlDsaParams* params;
     wc_Shake shake;
+#ifdef WC_MLDSA_CACHE_TR
+    /* tr = H(pk): kept from key generation or the first verification so
+     * later verifications need not hash the public key again. */
+    byte tr[MLDSA_TR_SZ];
+    byte trSet;
+#endif
 #ifdef WC_MLDSA_NONBLOCK
     wc_MlDsaNonBlock* nb;  /* non-NULL selects resumable operation */
 #endif
@@ -1239,6 +1253,71 @@ WOLFSSL_LOCAL void wc_mldsa_encode_w1_88_avx512_vbmi(const sword32* w1,
 WOLFSSL_LOCAL void wc_mldsa_encode_t0_t1_avx512_vbmi(const sword32* t,
     byte* t0, byte* t1);
 #endif /* WOLFSSL_MLDSA_HAVE_INTEL_AVX512_VBMI */
+#endif
+
+/* RISC-V 64-bit. The transforms work in place and leave coefficients in
+ * natural order; results are bit-identical to the C code. Scalar (RV64GC)
+ * without WOLFSSL_RISCV_VECTOR, vector (RVV 1.0, any VLEN >= 128) with it.
+ * The transforms and multiplies are in both. */
+#if defined(WOLFSSL_RISCV_ASM)
+WOLFSSL_LOCAL void mldsa_riscv64_ntt(sword32* r);
+WOLFSSL_LOCAL void mldsa_riscv64_invntt(sword32* r);
+WOLFSSL_LOCAL void mldsa_riscv64_mul(sword32* r, sword32* a, sword32* b);
+/* One row of the matrix-vector product: r = sum of m[j] * v[j], j < l. */
+WOLFSSL_LOCAL void mldsa_riscv64_mul_vec(sword32* r, const sword32* m,
+    const sword32* v, unsigned int l);
+/* 23-bit uniform rejection sampling: at most len values from rLen bytes;
+ * returns how many. p[0..len-1] may be written past the values returned. */
+WOLFSSL_LOCAL unsigned int mldsa_riscv64_rej_uniform(sword32* p,
+    unsigned int len, const byte* r, unsigned int rLen);
+#endif
+/* RISC-V 64-bit vector only. */
+#if defined(WOLFSSL_RISCV_ASM) && defined(WOLFSSL_RISCV_VECTOR)
+/* The rest have the semantics of the AArch32 NEON functions of the same
+ * name below. */
+WOLFSSL_LOCAL void mldsa_riscv64_decompose_q88(const sword32* r, sword32* r0,
+    sword32* r1);
+WOLFSSL_LOCAL void mldsa_riscv64_decompose_q32(const sword32* r, sword32* r0,
+    sword32* r1);
+WOLFSSL_LOCAL void mldsa_riscv64_use_hint_q88(sword32* w1);
+WOLFSSL_LOCAL void mldsa_riscv64_use_hint_q32(sword32* w1);
+WOLFSSL_LOCAL void mldsa_riscv64_poly_add(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_riscv64_poly_sub(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_riscv64_poly_make_pos(sword32* a);
+WOLFSSL_LOCAL void mldsa_riscv64_poly_red(sword32* a);
+WOLFSSL_LOCAL int mldsa_riscv64_vec_check_low(const sword32* a, byte l,
+    sword32 hi);
+WOLFSSL_LOCAL void mldsa_riscv64_decode_eta_2(const byte* p, sword32* z);
+WOLFSSL_LOCAL void mldsa_riscv64_decode_eta_4(const byte* p, sword32* z);
+WOLFSSL_LOCAL void mldsa_riscv64_decode_t1(const byte* p, sword32* z);
+WOLFSSL_LOCAL void mldsa_riscv64_decode_t0(const byte* p, sword32* z);
+WOLFSSL_LOCAL void mldsa_riscv64_decode_gamma1_17(const byte* p, sword32* z);
+WOLFSSL_LOCAL void mldsa_riscv64_decode_gamma1_19(const byte* p, sword32* z);
+WOLFSSL_LOCAL void mldsa_riscv64_encode_w1_88(const sword32* w1, byte* w1e);
+WOLFSSL_LOCAL void mldsa_riscv64_encode_w1_32(const sword32* w1, byte* w1e);
+WOLFSSL_LOCAL void mldsa_riscv64_encode_gamma1_17(const sword32* z, byte* s);
+WOLFSSL_LOCAL void mldsa_riscv64_encode_gamma1_19(const sword32* z, byte* s);
+/* Key generation: s as eta - s in 3 or 4 bits; t as Power2Round's t0 (13
+ * bits) and t1 (10 bits). One polynomial per call. */
+WOLFSSL_LOCAL void mldsa_riscv64_encode_eta_2(const sword32* s, byte* p);
+WOLFSSL_LOCAL void mldsa_riscv64_encode_eta_4(const sword32* s, byte* p);
+WOLFSSL_LOCAL void mldsa_riscv64_encode_t0(const sword32* t, byte* p);
+WOLFSSL_LOCAL void mldsa_riscv64_encode_t1(const sword32* t, byte* p);
+/* Signing: c*s1 and c*s2 by a 16-bit NTT modulo 769, in the ML-KEM shape. */
+WOLFSSL_LOCAL void mldsa_riscv64_ntt16_pack(sword16* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_riscv64_ntt16_ntt(sword16* r);
+WOLFSSL_LOCAL void mldsa_riscv64_ntt16_invntt(sword16* r);
+WOLFSSL_LOCAL void mldsa_riscv64_ntt16_basemul(sword16* r, const sword16* a,
+    const sword16* b);
+WOLFSSL_LOCAL void mldsa_riscv64_ntt16_widen(sword32* r, const sword16* a);
+WOLFSSL_LOCAL void mldsa_riscv64_extract_coeffs_eta2(const byte* z,
+    unsigned int zLen, sword32* s, unsigned int* cnt);
+WOLFSSL_LOCAL void mldsa_riscv64_extract_coeffs_eta4(const byte* z,
+    unsigned int zLen, sword32* s, unsigned int* cnt);
+/* Returns the new count, or -1 when it would pass omega: then nothing past
+ * omega is written. */
+WOLFSSL_LOCAL int mldsa_riscv64_make_hint(const sword32* s, const sword32* w1,
+    byte* h, int idx, int omega, sword32 gamma2);
 #endif
 
 /* AArch32 NEON. Every ML-DSA operation the AArch64 assembly covers is here

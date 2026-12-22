@@ -56,7 +56,7 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/install-apt-deps
         with:
-          packages: autoconf automake libtool build-essential bubblewrap crossbuild-essential-arm64 crossbuild-essential-armhf qemu-user
+          packages: autoconf automake libtool build-essential bubblewrap crossbuild-essential-arm64 crossbuild-essential-armhf crossbuild-essential-riscv64 qemu-user
           ghcr-debs-tag: ubuntu-24.04-cross
           # The cross-toolchains outgrow the default per-attempt apt limit.
           budget-seconds: '1200'

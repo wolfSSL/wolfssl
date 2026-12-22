@@ -8101,6 +8101,274 @@ int test_mldsa_make_key_from_seed(void)
     return EXPECT_RESULT();
 }
 
+/* A non-blocking key generation into an object that already holds a key:
+ * wc_MlDsaKey_GenMu() between its steps hashes the half-written public key
+ * into the tr cache. The finished private key must still carry H(pk), so its
+ * signatures verify with the public key in another object. */
+int test_mldsa_nonblock_keygen_tr(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_NATIVE) && \
+    defined(WC_MLDSA_NONBLOCK) && \
+    defined(WC_MLDSA_CACHE_TR) && defined(WOLFSSL_MLDSA_PUBLIC_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY)
+    wc_MlDsaKey* key = NULL;
+    wc_MlDsaKey* vfy = NULL;
+    wc_MlDsaNonBlock nb;
+    WC_RNG rng;
+    byte* sig = NULL;
+    byte* pub = NULL;
+    word32 sigLen = MLDSA_MAX_SIG_SIZE;
+    word32 pubLen = MLDSA_MAX_PUB_KEY_SIZE;
+    byte mu[64];
+    byte muChk[64];
+    byte msg[] = "non-blocking keygen tr";
+    byte level;
+    int yields = 0;
+    int res;
+    int ret;
+
+#ifndef WOLFSSL_NO_ML_DSA_44
+    level = WC_ML_DSA_44;
+#elif !defined(WOLFSSL_NO_ML_DSA_65)
+    level = WC_ML_DSA_65;
+#else
+    level = WC_ML_DSA_87;
+#endif
+
+    XMEMSET(&nb, 0, sizeof(nb));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectNotNull(key = (wc_MlDsaKey*)XMALLOC(sizeof(*key), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(vfy = (wc_MlDsaKey*)XMALLOC(sizeof(*vfy), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    /* Zeroed so Free is safe if a failure skips Init. */
+    if (key != NULL) {
+        XMEMSET(key, 0, sizeof(*key));
+    }
+    if (vfy != NULL) {
+        XMEMSET(vfy, 0, sizeof(*vfy));
+    }
+    ExpectNotNull(sig = (byte*)XMALLOC(MLDSA_MAX_SIG_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(pub = (byte*)XMALLOC(MLDSA_MAX_PUB_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_MlDsaKey_Init(key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(key, level), 0);
+    ExpectIntEQ(wc_MlDsaKey_Init(vfy, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(vfy, level), 0);
+
+    /* A first key, made blocking, so the object holds a public key. */
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(key, &rng), 0);
+
+    /* Non-blocking: two steps, the second starting to write the public key.
+     * mu then hashes the public key as it stands and caches that tr. */
+    ExpectIntEQ(wc_MlDsaKey_set_nonblock(key, &nb), 0);
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(key, &rng),
+        WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(key, &rng),
+        WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(wc_MlDsaKey_GenMu(key, NULL, 0, msg, sizeof(msg), mu,
+        sizeof(mu)), 0);
+    do {
+        ret = wc_MlDsaKey_MakeKey(key, &rng);
+    } while ((ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK)) && (++yields < 10000));
+    ExpectIntEQ(ret, 0);
+    ExpectIntEQ(wc_MlDsaKey_set_nonblock(key, NULL), 0);
+
+    /* Signed with the finished key, verified from its exported public key. */
+    ExpectIntEQ(wc_MlDsaKey_SignCtx(key, NULL, 0, sig, &sigLen, msg,
+        sizeof(msg), &rng), 0);
+    ExpectIntEQ(wc_MlDsaKey_ExportPubRaw(key, pub, &pubLen), 0);
+    ExpectIntEQ(wc_MlDsaKey_ImportPubRaw(vfy, pub, pubLen), 0);
+    res = 0;
+    ExpectIntEQ(wc_MlDsaKey_VerifyCtx(vfy, sig, sigLen, NULL, 0, msg,
+        sizeof(msg), &res), 0);
+    ExpectIntEQ(res, 1);
+    /* Both objects compute mu from the same tr. */
+    ExpectIntEQ(wc_MlDsaKey_GenMu(key, NULL, 0, msg, sizeof(msg), mu,
+        sizeof(mu)), 0);
+    ExpectIntEQ(wc_MlDsaKey_GenMu(vfy, NULL, 0, msg, sizeof(msg), muChk,
+        sizeof(muChk)), 0);
+    ExpectBufEQ(mu, muChk, sizeof(mu));
+
+    wc_MlDsaKey_Free(key);
+    wc_MlDsaKey_Free(vfy);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(vfy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Verifying again with the same object uses the tr = H(pk) kept from the
+ * first verification; importing another public key or making a new key must
+ * replace it. Also checks verification and mu after setting the parameters
+ * and importing again, and with a public key derived from a private key. */
+int test_mldsa_verify_tr_cache(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_NATIVE) && \
+    defined(WOLFSSL_MLDSA_PUBLIC_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY)
+    wc_MlDsaKey* key[2] = { NULL, NULL };
+    wc_MlDsaKey* vfy = NULL;
+    WC_RNG rng;
+    byte* sig[2] = { NULL, NULL };
+    byte* pub[2] = { NULL, NULL };
+    word32 sigLen[2] = { 0, 0 };
+    word32 pubLen[2] = { 0, 0 };
+    byte mu[2][64];
+    byte msg[] = "tr cache";
+    byte level;
+    int res;
+    int i;
+
+#ifndef WOLFSSL_NO_ML_DSA_44
+    level = WC_ML_DSA_44;
+#elif !defined(WOLFSSL_NO_ML_DSA_65)
+    level = WC_ML_DSA_65;
+#else
+    level = WC_ML_DSA_87;
+#endif
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectNotNull(vfy = (wc_MlDsaKey*)XMALLOC(sizeof(*vfy), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    /* Zeroed so Free is safe if a failure skips Init. */
+    if (vfy != NULL) {
+        XMEMSET(vfy, 0, sizeof(*vfy));
+    }
+    ExpectIntEQ(wc_MlDsaKey_Init(vfy, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(vfy, level), 0);
+    for (i = 0; i < 2; i++) {
+        ExpectNotNull(key[i] = (wc_MlDsaKey*)XMALLOC(sizeof(*key[i]), NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        if (key[i] != NULL) {
+            XMEMSET(key[i], 0, sizeof(*key[i]));
+        }
+        ExpectNotNull(sig[i] = (byte*)XMALLOC(MLDSA_MAX_SIG_SIZE, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(pub[i] = (byte*)XMALLOC(MLDSA_MAX_PUB_KEY_SIZE, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(wc_MlDsaKey_Init(key[i], NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_MlDsaKey_SetParams(key[i], level), 0);
+        ExpectIntEQ(wc_MlDsaKey_MakeKey(key[i], &rng), 0);
+        sigLen[i] = MLDSA_MAX_SIG_SIZE;
+        ExpectIntEQ(wc_MlDsaKey_SignCtx(key[i], NULL, 0, sig[i], &sigLen[i],
+            msg, sizeof(msg), &rng), 0);
+        pubLen[i] = MLDSA_MAX_PUB_KEY_SIZE;
+        ExpectIntEQ(wc_MlDsaKey_ExportPubRaw(key[i], pub[i], &pubLen[i]), 0);
+        /* mu from the key that made the pair: tr kept from key generation. */
+        ExpectIntEQ(wc_MlDsaKey_GenMu(key[i], NULL, 0, msg, sizeof(msg),
+            mu[i], sizeof(mu[i])), 0);
+    }
+
+    for (i = 0; i < 2; i++) {
+        byte muChk[64];
+
+        ExpectIntEQ(wc_MlDsaKey_ImportPubRaw(vfy, pub[i], pubLen[i]), 0);
+        /* First fills the cache, second uses it. */
+        res = 0;
+        ExpectIntEQ(wc_MlDsaKey_VerifyCtx(vfy, sig[i], sigLen[i], NULL, 0,
+            msg, sizeof(msg), &res), 0);
+        ExpectIntEQ(res, 1);
+        res = 0;
+        ExpectIntEQ(wc_MlDsaKey_VerifyCtx(vfy, sig[i], sigLen[i], NULL, 0,
+            msg, sizeof(msg), &res), 0);
+        ExpectIntEQ(res, 1);
+        /* The other key's signature must not verify. */
+        res = 1;
+        ExpectIntEQ(wc_MlDsaKey_VerifyCtx(vfy, sig[1 - i], sigLen[1 - i],
+            NULL, 0, msg, sizeof(msg), &res), 0);
+        ExpectIntEQ(res, 0);
+        /* A public key only object computes the same mu. */
+        ExpectIntEQ(wc_MlDsaKey_GenMu(vfy, NULL, 0, msg, sizeof(msg), muChk,
+            sizeof(muChk)), 0);
+        ExpectBufEQ(muChk, mu[i], sizeof(muChk));
+    }
+
+    /* Parameters set again and the public key imported again. */
+    ExpectIntEQ(wc_MlDsaKey_SetParams(vfy, level), 0);
+    ExpectIntEQ(wc_MlDsaKey_ImportPubRaw(vfy, pub[0], pubLen[0]), 0);
+    res = 0;
+    ExpectIntEQ(wc_MlDsaKey_VerifyCtx(vfy, sig[0], sigLen[0], NULL, 0, msg,
+        sizeof(msg), &res), 0);
+    ExpectIntEQ(res, 1);
+
+#if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
+    defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY)
+    /* Public key derived from an imported private key, in a fresh object:
+     * verification and mu as for the key it came from. */
+    {
+        byte* priv = NULL;
+        word32 privLen = MLDSA_MAX_PRV_KEY_SIZE;
+        byte muChk[64];
+
+        ExpectNotNull(priv = (byte*)XMALLOC(MLDSA_MAX_PRV_KEY_SIZE, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(key[1], priv, &privLen), 0);
+        wc_MlDsaKey_Free(vfy);
+        ExpectIntEQ(wc_MlDsaKey_Init(vfy, NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_MlDsaKey_SetParams(vfy, level), 0);
+        ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(vfy, priv, privLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_MakePublicKey(vfy), 0);
+        res = 0;
+        ExpectIntEQ(wc_MlDsaKey_VerifyCtx(vfy, sig[1], sigLen[1], NULL, 0,
+            msg, sizeof(msg), &res), 0);
+        ExpectIntEQ(res, 1);
+        res = 1;
+        ExpectIntEQ(wc_MlDsaKey_VerifyCtx(vfy, sig[0], sigLen[0], NULL, 0,
+            msg, sizeof(msg), &res), 0);
+        ExpectIntEQ(res, 0);
+        ExpectIntEQ(wc_MlDsaKey_GenMu(vfy, NULL, 0, msg, sizeof(msg), muChk,
+            sizeof(muChk)), 0);
+        ExpectBufEQ(muChk, mu[1], sizeof(muChk));
+        if (priv != NULL) {
+            XMEMSET(priv, 0, MLDSA_MAX_PRV_KEY_SIZE);
+        }
+        XFREE(priv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+#endif
+
+    /* A new key made into an object that has verified (tr kept): the new
+     * key's signatures verify, the old key's do not. */
+    res = 0;
+    ExpectIntEQ(wc_MlDsaKey_VerifyCtx(key[0], sig[0], sigLen[0], NULL, 0, msg,
+        sizeof(msg), &res), 0);
+    ExpectIntEQ(res, 1);
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(key[0], &rng), 0);
+    sigLen[1] = MLDSA_MAX_SIG_SIZE;
+    ExpectIntEQ(wc_MlDsaKey_SignCtx(key[0], NULL, 0, sig[1], &sigLen[1], msg,
+        sizeof(msg), &rng), 0);
+    res = 0;
+    ExpectIntEQ(wc_MlDsaKey_VerifyCtx(key[0], sig[1], sigLen[1], NULL, 0, msg,
+        sizeof(msg), &res), 0);
+    ExpectIntEQ(res, 1);
+    res = 1;
+    ExpectIntEQ(wc_MlDsaKey_VerifyCtx(key[0], sig[0], sigLen[0], NULL, 0, msg,
+        sizeof(msg), &res), 0);
+    ExpectIntEQ(res, 0);
+
+    for (i = 0; i < 2; i++) {
+        wc_MlDsaKey_Free(key[i]);
+        XFREE(key[i], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(sig[i], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(pub[i], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    wc_MlDsaKey_Free(vfy);
+    XFREE(vfy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Regenerating a key into the same object must not sign or verify with the
  * vectors cached for the previous key. */
 int test_mldsa_make_key_twice(void)

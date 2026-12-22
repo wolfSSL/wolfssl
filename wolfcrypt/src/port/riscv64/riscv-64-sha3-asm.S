@@ -38,7 +38,7 @@
 #ifdef WOLFSSL_RISCV_ASM
 #ifndef WOLFSSL_RISCV_ASM_INLINE
 #ifdef WOLFSSL_SHA3
-#ifdef WOLFSSL_RISCV_VECTOR
+#if defined(WOLFSSL_RISCV_VECTOR) && (defined(WOLFSSL_RISCV_SHA3_VECTOR_BLOCK) || (defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) && !defined(WOLFSSL_RISCV_SHA3_SCALAR_BLOCK) && !defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH)))
 	.section	.rodata
 	.type	L_SHA3_transform_vector_r, %object
 	.size	L_SHA3_transform_vector_r, 192
@@ -63,6 +63,15 @@ L_SHA3_transform_vector_r:
 	.type	BlockSha3,@function
 	.align	2
 BlockSha3:
+	addi	sp, sp, -64
+	sd	s1, 0(sp)
+	sd	s2, 8(sp)
+	sd	s3, 16(sp)
+	sd	s4, 24(sp)
+	sd	s5, 32(sp)
+	sd	s6, 40(sp)
+	sd	s7, 48(sp)
+	sd	s8, 56(sp)
 	la	t0, L_SHA3_transform_vector_r
 #if defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
 	.option arch, +v, +zvkb, +zvbb
@@ -70,506 +79,761 @@ BlockSha3:
 	.option arch, +v
 #endif /* defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
 	vsetivli	zero, 1, e64, m1, ta, ma
-	li	t3, 24
-	mv	t1, t0
-	mv	t2, a0
-	vlseg8e64.v	v0, (t2)
-	addi	t2, a0, 64
-	vlseg8e64.v	v8, (t2)
-	addi	t2, a0, 128
-	vlseg8e64.v	v16, (t2)
-	addi	t2, a0, 192
-	vle64.v	v24, (t2)
-L_riscv_64_block_sha3_vector_loop:
-	# COLUMN MIX
-	vxor.vv	v25, v0, v5
-	vxor.vv	v26, v1, v6
-	vxor.vv	v27, v2, v7
-	vxor.vv	v28, v3, v8
-	vxor.vv	v29, v4, v9
-	vxor.vv	v25, v25, v10
-	vxor.vv	v26, v26, v11
-	vxor.vv	v27, v27, v12
-	vxor.vv	v28, v28, v13
-	vxor.vv	v29, v29, v14
-	vxor.vv	v25, v25, v15
-	vxor.vv	v26, v26, v16
-	vxor.vv	v27, v27, v17
-	vxor.vv	v28, v28, v18
-	vxor.vv	v29, v29, v19
-	vxor.vv	v25, v25, v20
-	vxor.vv	v26, v26, v21
-	vxor.vv	v27, v27, v22
-	vxor.vv	v28, v28, v23
-	vxor.vv	v29, v29, v24
+	mv	t4, a0
+	vlseg8e64.v	v0, (t4)
+	addi	t4, a0, 64
+	vlseg8e64.v	v8, (t4)
+	addi	t4, a0, 128
+	vlseg8e64.v	v16, (t4)
+	addi	t4, a0, 192
+	vle64.v	v24, (t4)
 #if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 63
-	vsll.vi	v31, v26, 1
-	vsrl.vx	v30, v26, t2
-	vxor.vv	v31, v31, v29
-	vxor.vv	v31, v31, v30
-	vxor.vv	v0, v0, v31
-	vxor.vv	v5, v5, v31
-	vxor.vv	v10, v10, v31
-	vxor.vv	v15, v15, v31
-	vxor.vv	v20, v20, v31
-	vsll.vi	v31, v27, 1
-	vsrl.vx	v30, v27, t2
-	vxor.vv	v31, v31, v25
-	vxor.vv	v31, v31, v30
-	vxor.vv	v1, v1, v31
-	vxor.vv	v6, v6, v31
-	vxor.vv	v11, v11, v31
-	vxor.vv	v16, v16, v31
-	vxor.vv	v21, v21, v31
-	vsll.vi	v31, v28, 1
-	vsrl.vx	v30, v28, t2
-	vxor.vv	v31, v31, v26
-	vxor.vv	v31, v31, v30
-	vxor.vv	v2, v2, v31
-	vxor.vv	v7, v7, v31
-	vxor.vv	v12, v12, v31
-	vxor.vv	v17, v17, v31
-	vxor.vv	v22, v22, v31
-	vsll.vi	v31, v29, 1
-	vsrl.vx	v30, v29, t2
-	vxor.vv	v31, v31, v27
-	vxor.vv	v31, v31, v30
-	vxor.vv	v3, v3, v31
-	vxor.vv	v8, v8, v31
-	vxor.vv	v13, v13, v31
-	vxor.vv	v18, v18, v31
-	vxor.vv	v23, v23, v31
-	vsll.vi	v31, v25, 1
-	vsrl.vx	v30, v25, t2
-	vxor.vv	v31, v31, v28
-	vxor.vv	v31, v31, v30
-	vxor.vv	v4, v4, v31
-	vxor.vv	v9, v9, v31
-	vxor.vv	v14, v14, v31
-	vxor.vv	v19, v19, v31
-	vxor.vv	v24, v24, v31
-#else
-	vror.vi	v30, v26, 63
-	vror.vi	v31, v27, 63
+	li	t5, 63
+	li	t6, 62
+	li	a1, 61
+	li	a2, 56
+	li	a3, 44
+	li	a4, 43
+	li	a5, 39
+	li	a6, 36
+	li	a7, 58
+	li	s1, 55
+	li	s2, 54
+	li	s3, 50
+	li	s4, 49
+	li	s5, 46
+	li	s6, 45
+	li	s7, 41
+	li	s8, 37
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+	mv	t1, t0
+	li	t3, 12
+L_sha3_block_vector_round:
+	ld	t4, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vsrl.vx	v31, v26, t5
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
 	vxor.vv	v30, v30, v29
-	vxor.vv	v31, v31, v25
 	vxor.vv	v0, v0, v30
 	vxor.vv	v5, v5, v30
 	vxor.vv	v10, v10, v30
 	vxor.vv	v15, v15, v30
 	vxor.vv	v20, v20, v30
-	vxor.vv	v1, v1, v31
-	vxor.vv	v6, v6, v31
-	vxor.vv	v11, v11, v31
-	vxor.vv	v16, v16, v31
-	vxor.vv	v21, v21, v31
-	vror.vi	v30, v28, 63
-	vror.vi	v31, v29, 63
-	vror.vi	v25, v25, 63
+	vsrl.vx	v31, v27, t5
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, t5
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
 	vxor.vv	v30, v30, v26
-	vxor.vv	v31, v31, v27
-	vxor.vv	v25, v25, v28
 	vxor.vv	v2, v2, v30
 	vxor.vv	v7, v7, v30
 	vxor.vv	v12, v12, v30
 	vxor.vv	v17, v17, v30
 	vxor.vv	v22, v22, v30
-	vxor.vv	v3, v3, v31
-	vxor.vv	v8, v8, v31
-	vxor.vv	v13, v13, v31
-	vxor.vv	v18, v18, v31
-	vxor.vv	v23, v23, v31
+	vsrl.vx	v31, v29, t5
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vsrl.vx	v31, v25, t5
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vsrl.vx	v28, v18, a4
+	vsll.vi	v27, v18, 21
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v24, s3
+	vsll.vi	v18, v24, 14
+	vor.vv	v18, v18, v28
+	vsrl.vi	v28, v12, 21
+	vsll.vx	v24, v12, a4
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v6, 20
+	vsll.vx	v12, v6, a3
+	vor.vv	v12, v12, v28
+	vand.vv	v25, v18, v0
+	vor.vv	v26, v0, v12
+	vand.vv	v6, v12, v24
+	vxor.vv	v0, v0, v6
+	vor.vv	v6, v24, v27
+	vxor.vv	v6, v6, v24
+	vxor.vv	v12, v12, v6
+	vor.vv	v6, v27, v18
+	vxor.vv	v24, v24, v6
+	vnot.v	v24, v24
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vsrl.vx	v28, v3, a6
+	vsll.vi	v27, v3, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, a3
+	vsll.vi	v3, v9, 20
+	vor.vv	v3, v3, v28
+	vsrl.vi	v28, v22, 3
+	vsll.vx	v9, v22, a1
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v16, 19
+	vsll.vx	v22, v16, s6
+	vor.vv	v22, v22, v28
+	vsrl.vx	v28, v10, a1
+	vsll.vi	v10, v10, 3
+	vor.vv	v10, v10, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v3
+	vand.vv	v16, v3, v10
+	vxor.vv	v16, v27, v16
+	vor.vv	v27, v10, v22
+	vxor.vv	v3, v3, v27
+	vnot.v	v27, v22
+	vor.vv	v27, v27, v9
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, a5
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v19, a2
+	vsll.vi	v13, v19, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v7, a7
+	vsll.vi	v19, v7, 6
+	vor.vv	v19, v19, v28
+	vsrl.vx	v28, v1, t5
+	vsll.vi	v7, v1, 1
+	vor.vv	v7, v7, v28
+	vsrl.vx	v28, v20, s5
+	vsll.vi	v20, v20, 18
+	vor.vv	v20, v20, v28
+	vnot.v	v25, v7
+	vor.vv	v25, v25, v20
+	vor.vv	v26, v7, v19
+	vand.vv	v1, v19, v27
+	vxor.vv	v7, v7, v1
+	vor.vv	v1, v27, v13
+	vxor.vv	v19, v19, v1
+	vand.vv	v1, v13, v20
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vsrl.vi	v28, v23, 8
+	vsll.vx	v27, v23, a2
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v4, s8
+	vsll.vi	v23, v4, 27
+	vor.vv	v23, v23, v28
+	vsrl.vx	v28, v17, s4
+	vsll.vi	v4, v17, 15
+	vor.vv	v4, v4, v28
+	vsrl.vx	v28, v11, s2
+	vsll.vi	v17, v11, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v5, 28
+	vsll.vx	v5, v5, a6
+	vor.vv	v5, v5, v28
+	vor.vv	v25, v27, v23
+	vand.vv	v26, v23, v5
+	vor.vv	v11, v5, v17
+	vxor.vv	v23, v23, v11
+	vor.vv	v11, v17, v4
+	vxor.vv	v11, v11, v4
+	vxor.vv	v5, v5, v11
+	vand.vv	v11, v4, v27
+	vxor.vv	v17, v17, v11
 	vxor.vv	v4, v4, v25
-	vxor.vv	v9, v9, v25
-	vxor.vv	v14, v14, v25
-	vxor.vv	v19, v19, v25
-	vxor.vv	v24, v24, v25
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	# SWAP ROTL (rho + pi)
-	vmv.v.v	v26, v1
-	vmv.v.v	v25, v10
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 63
-	vsll.vi	v10, v26, 1
-	vsrl.vx	v26, v26, t2
-	vor.vv	v10, v10, v26
-#else
-	vror.vi	v10, v26, 63
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v7
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 61
-	vsll.vi	v7, v25, 3
-	vsrl.vx	v25, v25, t2
-	vor.vv	v7, v7, v25
-#else
-	vror.vi	v7, v25, 61
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v11
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 58
-	vsll.vi	v11, v26, 6
-	vsrl.vx	v26, v26, t2
-	vor.vv	v11, v11, v26
-#else
-	vror.vi	v11, v26, 58
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v17
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 54
-	vsll.vi	v17, v25, 10
-	vsrl.vx	v25, v25, t2
-	vor.vv	v17, v17, v25
-#else
-	vror.vi	v17, v25, 54
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v18
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 49
-	vsll.vi	v18, v26, 15
-	vsrl.vx	v26, v26, t2
-	vor.vv	v18, v18, v26
-#else
-	vror.vi	v18, v26, 49
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v3
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 43
-	vsll.vi	v3, v25, 21
-	vsrl.vx	v25, v25, t2
-	vor.vv	v3, v3, v25
-#else
-	vror.vi	v3, v25, 43
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v5
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 36
-	vsll.vi	v5, v26, 28
-	vsrl.vx	v26, v26, t2
-	vor.vv	v5, v5, v26
-#else
-	vror.vi	v5, v26, 36
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v16
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 36
-	vsrl.vi	v16, v25, 28
-	vsll.vx	v25, v25, t2
-	vor.vv	v16, v16, v25
-#else
-	vror.vi	v16, v25, 28
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v8
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 45
-	vsrl.vi	v8, v26, 19
-	vsll.vx	v26, v26, t2
-	vor.vv	v8, v8, v26
-#else
-	vror.vi	v8, v26, 19
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v21
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 55
-	vsrl.vi	v21, v25, 9
-	vsll.vx	v25, v25, t2
-	vor.vv	v21, v21, v25
-#else
-	vror.vi	v21, v25, 9
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v24
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 62
-	vsll.vi	v24, v26, 2
-	vsrl.vx	v26, v26, t2
-	vor.vv	v24, v24, v26
-#else
-	vror.vi	v24, v26, 62
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v4
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 50
-	vsll.vi	v4, v25, 14
-	vsrl.vx	v25, v25, t2
-	vor.vv	v4, v4, v25
-#else
-	vror.vi	v4, v25, 50
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v15
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 37
-	vsll.vi	v15, v26, 27
-	vsrl.vx	v26, v26, t2
-	vor.vv	v15, v15, v26
-#else
-	vror.vi	v15, v26, 37
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v23
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 41
-	vsrl.vi	v23, v25, 23
-	vsll.vx	v25, v25, t2
-	vor.vv	v23, v23, v25
-#else
-	vror.vi	v23, v25, 23
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v19
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 56
-	vsrl.vi	v19, v26, 8
-	vsll.vx	v26, v26, t2
-	vor.vv	v19, v19, v26
-#else
-	vror.vi	v19, v26, 8
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v13
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 56
-	vsll.vi	v13, v25, 8
-	vsrl.vx	v25, v25, t2
-	vor.vv	v13, v13, v25
-#else
-	vror.vi	v13, v25, 56
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v12
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 39
-	vsll.vi	v12, v26, 25
-	vsrl.vx	v26, v26, t2
-	vor.vv	v12, v12, v26
-#else
-	vror.vi	v12, v26, 39
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v2
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 43
-	vsrl.vi	v2, v25, 21
-	vsll.vx	v25, v25, t2
-	vor.vv	v2, v2, v25
-#else
-	vror.vi	v2, v25, 21
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v20
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 62
-	vsrl.vi	v20, v26, 2
-	vsll.vx	v26, v26, t2
-	vor.vv	v20, v20, v26
-#else
-	vror.vi	v20, v26, 2
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v14
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 46
-	vsll.vi	v14, v25, 18
-	vsrl.vx	v25, v25, t2
-	vor.vv	v14, v14, v25
-#else
-	vror.vi	v14, v25, 46
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v22
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 39
-	vsrl.vi	v22, v26, 25
-	vsll.vx	v26, v26, t2
-	vor.vv	v22, v22, v26
-#else
-	vror.vi	v22, v26, 25
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v26, v9
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 61
-	vsrl.vi	v9, v25, 3
-	vsll.vx	v25, v25, t2
-	vor.vv	v9, v9, v25
-#else
-	vror.vi	v9, v25, 3
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v6
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	li	t2, 44
-	vsll.vi	v6, v26, 20
-	vsrl.vx	v26, v26, t2
-	vor.vv	v6, v6, v26
-#else
-	vror.vi	v6, v26, 44
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	li	t2, 44
-	vsrl.vi	v1, v25, 20
-	vsll.vx	v25, v25, t2
-	vor.vv	v1, v1, v25
-	# ROW MIX (chi)
-	vmv.v.v	v25, v0
-	vmv.v.v	v26, v1
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	vnot.v	v30, v1
-	vnot.v	v31, v2
-	vand.vv	v30, v30, v2
-	vand.vv	v31, v31, v3
-	vxor.vv	v0, v30, v0
-	vxor.vv	v1, v31, v1
-	vnot.v	v30, v3
-	vnot.v	v31, v4
-	vand.vv	v30, v30, v4
-	vand.vv	v31, v31, v25
-	vnot.v	v25, v25
-	vxor.vv	v2, v30, v2
-	vand.vv	v25, v25, v26
-	vxor.vv	v3, v31, v3
-	vxor.vv	v4, v25, v4
-#else
-	vandn.vv	v30, v2, v1
-	vandn.vv	v31, v3, v2
-	vxor.vv	v0, v30, v0
-	vxor.vv	v1, v31, v1
-	vandn.vv	v30, v4, v3
-	vandn.vv	v31, v25, v4
-	vandn.vv	v25, v26, v25
-	vxor.vv	v2, v30, v2
-	vxor.vv	v3, v31, v3
-	vxor.vv	v4, v25, v4
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v5
-	vmv.v.v	v26, v6
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	vnot.v	v30, v6
-	vnot.v	v31, v7
-	vand.vv	v30, v30, v7
-	vand.vv	v31, v31, v8
-	vxor.vv	v5, v30, v5
-	vxor.vv	v6, v31, v6
-	vnot.v	v30, v8
-	vnot.v	v31, v9
-	vand.vv	v30, v30, v9
-	vand.vv	v31, v31, v25
-	vnot.v	v25, v25
-	vxor.vv	v7, v30, v7
-	vand.vv	v25, v25, v26
-	vxor.vv	v8, v31, v8
-	vxor.vv	v9, v25, v9
-#else
-	vandn.vv	v30, v7, v6
-	vandn.vv	v31, v8, v7
-	vxor.vv	v5, v30, v5
-	vxor.vv	v6, v31, v6
-	vandn.vv	v30, v9, v8
-	vandn.vv	v31, v25, v9
-	vandn.vv	v25, v26, v25
-	vxor.vv	v7, v30, v7
-	vxor.vv	v8, v31, v8
-	vxor.vv	v9, v25, v9
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v10
-	vmv.v.v	v26, v11
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	vnot.v	v30, v11
-	vnot.v	v31, v12
-	vand.vv	v30, v30, v12
-	vand.vv	v31, v31, v13
-	vxor.vv	v10, v30, v10
-	vxor.vv	v11, v31, v11
-	vnot.v	v30, v13
-	vnot.v	v31, v14
-	vand.vv	v30, v30, v14
-	vand.vv	v31, v31, v25
-	vnot.v	v25, v25
-	vxor.vv	v12, v30, v12
-	vand.vv	v25, v25, v26
-	vxor.vv	v13, v31, v13
-	vxor.vv	v14, v25, v14
-#else
-	vandn.vv	v30, v12, v11
-	vandn.vv	v31, v13, v12
-	vxor.vv	v10, v30, v10
-	vxor.vv	v11, v31, v11
-	vandn.vv	v30, v14, v13
-	vandn.vv	v31, v25, v14
-	vandn.vv	v25, v26, v25
-	vxor.vv	v12, v30, v12
-	vxor.vv	v13, v31, v13
-	vxor.vv	v14, v25, v14
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v15
-	vmv.v.v	v26, v16
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	vnot.v	v30, v16
-	vnot.v	v31, v17
-	vand.vv	v30, v30, v17
-	vand.vv	v31, v31, v18
-	vxor.vv	v15, v30, v15
-	vxor.vv	v16, v31, v16
-	vnot.v	v30, v18
-	vnot.v	v31, v19
-	vand.vv	v30, v30, v19
-	vand.vv	v31, v31, v25
-	vnot.v	v25, v25
-	vxor.vv	v17, v30, v17
-	vand.vv	v25, v25, v26
-	vxor.vv	v18, v31, v18
-	vxor.vv	v19, v25, v19
-#else
-	vandn.vv	v30, v17, v16
-	vandn.vv	v31, v18, v17
-	vxor.vv	v15, v30, v15
-	vxor.vv	v16, v31, v16
-	vandn.vv	v30, v19, v18
-	vandn.vv	v31, v25, v19
-	vandn.vv	v25, v26, v25
-	vxor.vv	v17, v30, v17
-	vxor.vv	v18, v31, v18
-	vxor.vv	v19, v25, v19
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	vmv.v.v	v25, v20
-	vmv.v.v	v26, v21
-#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
-	vnot.v	v30, v21
-	vnot.v	v31, v22
-	vand.vv	v30, v30, v22
-	vand.vv	v31, v31, v23
-	vxor.vv	v20, v30, v20
-	vxor.vv	v21, v31, v21
-	vnot.v	v30, v23
-	vnot.v	v31, v24
-	vand.vv	v30, v30, v24
-	vand.vv	v31, v31, v25
-	vnot.v	v25, v25
-	vxor.vv	v22, v30, v22
-	vand.vv	v25, v25, v26
-	vxor.vv	v23, v31, v23
-	vxor.vv	v24, v25, v24
-#else
-	vandn.vv	v30, v22, v21
-	vandn.vv	v31, v23, v22
-	vxor.vv	v20, v30, v20
-	vxor.vv	v21, v31, v21
-	vandn.vv	v30, v24, v23
-	vandn.vv	v31, v25, v24
-	vandn.vv	v25, v26, v25
-	vxor.vv	v22, v30, v22
-	vxor.vv	v23, v31, v23
-	vxor.vv	v24, v25, v24
-#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
-	# IOTA (round constant)
-	vl1re64.v	v25, (t1)
-	addi	t1, t1, 8
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vsrl.vi	v28, v8, 9
+	vsll.vx	v27, v8, s1
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v14, 25
+	vsll.vx	v8, v14, a5
+	vor.vv	v8, v8, v28
+	vsrl.vi	v28, v2, 2
+	vsll.vx	v14, v2, t6
+	vor.vv	v14, v14, v28
+	vsrl.vx	v28, v21, t6
+	vsll.vi	v2, v21, 2
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v15, 23
+	vsll.vx	v15, v15, s7
+	vor.vv	v15, v15, v28
+	vand.vv	v25, v2, v14
+	vor.vv	v26, v14, v27
+	vand.vv	v21, v27, v8
+	vxor.vv	v14, v14, v21
+	vnot.v	v21, v15
+	vor.vv	v21, v21, v8
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v15, v2
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, t4
+	ld	t4, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vsrl.vx	v31, v26, t5
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vsrl.vx	v31, v27, t5
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, t5
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vsrl.vx	v31, v29, t5
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vsrl.vx	v31, v25, t5
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vsrl.vx	v28, v4, a4
+	vsll.vi	v27, v4, 21
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v2, s3
+	vsll.vi	v4, v2, 14
+	vor.vv	v4, v4, v28
+	vsrl.vi	v28, v1, 21
+	vsll.vx	v2, v1, a4
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v3, 20
+	vsll.vx	v1, v3, a3
+	vor.vv	v1, v1, v28
+	vand.vv	v25, v4, v0
+	vor.vv	v26, v0, v1
+	vand.vv	v3, v1, v2
+	vxor.vv	v0, v0, v3
+	vor.vv	v3, v2, v27
+	vxor.vv	v3, v3, v2
+	vxor.vv	v1, v1, v3
+	vor.vv	v3, v27, v4
+	vxor.vv	v2, v2, v3
+	vnot.v	v2, v2
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vsrl.vx	v28, v6, a6
+	vsll.vi	v27, v6, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, a3
+	vsll.vi	v6, v9, 20
+	vor.vv	v6, v6, v28
+	vsrl.vi	v28, v8, 3
+	vsll.vx	v9, v8, a1
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v5, 19
+	vsll.vx	v8, v5, s6
+	vor.vv	v8, v8, v28
+	vsrl.vx	v28, v7, a1
+	vsll.vi	v7, v7, 3
+	vor.vv	v7, v7, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v6
+	vand.vv	v5, v6, v7
+	vxor.vv	v5, v27, v5
+	vor.vv	v27, v7, v8
+	vxor.vv	v6, v6, v27
+	vnot.v	v27, v8
+	vor.vv	v27, v27, v9
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, a5
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v11, a2
+	vsll.vi	v13, v11, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v10, a7
+	vsll.vi	v11, v10, 6
+	vor.vv	v11, v11, v28
+	vsrl.vx	v28, v12, t5
+	vsll.vi	v10, v12, 1
+	vor.vv	v10, v10, v28
+	vsrl.vx	v28, v14, s5
+	vsll.vi	v14, v14, 18
+	vor.vv	v14, v14, v28
+	vnot.v	v25, v10
+	vor.vv	v25, v25, v14
+	vor.vv	v26, v10, v11
+	vand.vv	v12, v11, v27
+	vxor.vv	v10, v10, v12
+	vor.vv	v12, v27, v13
+	vxor.vv	v11, v11, v12
+	vand.vv	v12, v13, v14
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vsrl.vi	v28, v15, 8
+	vsll.vx	v27, v15, a2
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v18, s8
+	vsll.vi	v15, v18, 27
+	vor.vv	v15, v15, v28
+	vsrl.vx	v28, v17, s4
+	vsll.vi	v18, v17, 15
+	vor.vv	v18, v18, v28
+	vsrl.vx	v28, v19, s2
+	vsll.vi	v17, v19, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v16, 28
+	vsll.vx	v16, v16, a6
+	vor.vv	v16, v16, v28
+	vor.vv	v25, v27, v15
+	vand.vv	v26, v15, v16
+	vor.vv	v19, v16, v17
+	vxor.vv	v15, v15, v19
+	vor.vv	v19, v17, v18
+	vxor.vv	v19, v19, v18
+	vxor.vv	v16, v16, v19
+	vand.vv	v19, v18, v27
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vsrl.vi	v28, v22, 9
+	vsll.vx	v27, v22, s1
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v20, 25
+	vsll.vx	v22, v20, a5
+	vor.vv	v22, v22, v28
+	vsrl.vi	v28, v24, 2
+	vsll.vx	v20, v24, t6
+	vor.vv	v20, v20, v28
+	vsrl.vx	v28, v21, t6
+	vsll.vi	v24, v21, 2
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v23, 23
+	vsll.vx	v23, v23, s7
+	vor.vv	v23, v23, v28
+	vand.vv	v25, v24, v20
+	vor.vv	v26, v20, v27
+	vand.vv	v21, v27, v22
+	vxor.vv	v20, v20, v21
+	vnot.v	v21, v23
+	vor.vv	v21, v21, v22
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v23, v24
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, t4
+	addi	t1, t1, 16
 	addi	t3, t3, -1
-	vxor.vv	v0, v0, v25
-	bnez	t3, L_riscv_64_block_sha3_vector_loop
-	mv	t2, a0
-	vsseg8e64.v	v0, (t2)
-	addi	t2, a0, 64
-	vsseg8e64.v	v8, (t2)
-	addi	t2, a0, 128
-	vsseg8e64.v	v16, (t2)
-	addi	t2, a0, 192
-	vse64.v	v24, (t2)
+	bnez	t3, L_sha3_block_vector_round
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+#else
+	mv	t1, t0
+	li	t3, 12
+L_sha3_block_vector_round_vbm:
+	ld	t4, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vror.vi	v27, v18, 43
+	vror.vi	v18, v24, 50
+	vror.vi	v24, v12, 21
+	vror.vi	v12, v6, 20
+	vandn.vv	v25, v0, v18
+	vandn.vv	v26, v12, v0
+	vandn.vv	v6, v24, v12
+	vxor.vv	v0, v0, v6
+	vandn.vv	v6, v27, v24
+	vxor.vv	v12, v12, v6
+	vandn.vv	v6, v18, v27
+	vxor.vv	v24, v24, v6
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vror.vi	v27, v3, 36
+	vror.vi	v3, v9, 44
+	vror.vi	v9, v22, 3
+	vror.vi	v22, v16, 19
+	vror.vi	v10, v10, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v3, v27
+	vandn.vv	v16, v10, v3
+	vxor.vv	v16, v27, v16
+	vandn.vv	v27, v22, v10
+	vxor.vv	v3, v3, v27
+	vandn.vv	v27, v9, v22
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v19, 56
+	vror.vi	v19, v7, 58
+	vror.vi	v7, v1, 63
+	vror.vi	v20, v20, 46
+	vandn.vv	v25, v7, v20
+	vandn.vv	v26, v19, v7
+	vandn.vv	v1, v27, v19
+	vxor.vv	v7, v7, v1
+	vandn.vv	v1, v13, v27
+	vxor.vv	v19, v19, v1
+	vandn.vv	v1, v20, v13
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vror.vi	v27, v23, 8
+	vror.vi	v23, v4, 37
+	vror.vi	v4, v17, 49
+	vror.vi	v17, v11, 54
+	vror.vi	v5, v5, 28
+	vandn.vv	v25, v23, v27
+	vandn.vv	v26, v5, v23
+	vandn.vv	v11, v17, v5
+	vxor.vv	v23, v23, v11
+	vandn.vv	v11, v4, v17
+	vxor.vv	v5, v5, v11
+	vandn.vv	v11, v27, v4
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vror.vi	v27, v8, 9
+	vror.vi	v8, v14, 25
+	vror.vi	v14, v2, 2
+	vror.vi	v2, v21, 62
+	vror.vi	v15, v15, 23
+	vandn.vv	v25, v14, v2
+	vandn.vv	v26, v27, v14
+	vandn.vv	v21, v8, v27
+	vxor.vv	v14, v14, v21
+	vandn.vv	v21, v15, v8
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v2, v15
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, t4
+	ld	t4, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vror.vi	v27, v4, 43
+	vror.vi	v4, v2, 50
+	vror.vi	v2, v1, 21
+	vror.vi	v1, v3, 20
+	vandn.vv	v25, v0, v4
+	vandn.vv	v26, v1, v0
+	vandn.vv	v3, v2, v1
+	vxor.vv	v0, v0, v3
+	vandn.vv	v3, v27, v2
+	vxor.vv	v1, v1, v3
+	vandn.vv	v3, v4, v27
+	vxor.vv	v2, v2, v3
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vror.vi	v27, v6, 36
+	vror.vi	v6, v9, 44
+	vror.vi	v9, v8, 3
+	vror.vi	v8, v5, 19
+	vror.vi	v7, v7, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v6, v27
+	vandn.vv	v5, v7, v6
+	vxor.vv	v5, v27, v5
+	vandn.vv	v27, v8, v7
+	vxor.vv	v6, v6, v27
+	vandn.vv	v27, v9, v8
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v11, 56
+	vror.vi	v11, v10, 58
+	vror.vi	v10, v12, 63
+	vror.vi	v14, v14, 46
+	vandn.vv	v25, v10, v14
+	vandn.vv	v26, v11, v10
+	vandn.vv	v12, v27, v11
+	vxor.vv	v10, v10, v12
+	vandn.vv	v12, v13, v27
+	vxor.vv	v11, v11, v12
+	vandn.vv	v12, v14, v13
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vror.vi	v27, v15, 8
+	vror.vi	v15, v18, 37
+	vror.vi	v18, v17, 49
+	vror.vi	v17, v19, 54
+	vror.vi	v16, v16, 28
+	vandn.vv	v25, v15, v27
+	vandn.vv	v26, v16, v15
+	vandn.vv	v19, v17, v16
+	vxor.vv	v15, v15, v19
+	vandn.vv	v19, v18, v17
+	vxor.vv	v16, v16, v19
+	vandn.vv	v19, v27, v18
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vror.vi	v27, v22, 9
+	vror.vi	v22, v20, 25
+	vror.vi	v20, v24, 2
+	vror.vi	v24, v21, 62
+	vror.vi	v23, v23, 23
+	vandn.vv	v25, v20, v24
+	vandn.vv	v26, v27, v20
+	vandn.vv	v21, v22, v27
+	vxor.vv	v20, v20, v21
+	vandn.vv	v21, v23, v22
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v24, v23
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, t4
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_block_vector_round_vbm
+#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t4, a0
+	vsseg8e64.v	v0, (t4)
+	addi	t4, a0, 64
+	vsseg8e64.v	v8, (t4)
+	addi	t4, a0, 128
+	vsseg8e64.v	v16, (t4)
+	addi	t4, a0, 192
+	vse64.v	v24, (t4)
+	ld	s1, 0(sp)
+	ld	s2, 8(sp)
+	ld	s3, 16(sp)
+	ld	s4, 24(sp)
+	ld	s5, 32(sp)
+	ld	s6, 40(sp)
+	ld	s7, 48(sp)
+	ld	s8, 56(sp)
+	addi	sp, sp, 64
 	ret
 	.size	BlockSha3,.-BlockSha3
 #else
 	.section	.rodata
 	.type	L_SHA3_transform_riscv_r, %object
-	.size	L_SHA3_transform_riscv_r, 192
+	.size	L_SHA3_transform_riscv_r, 200
 	# 8-byte aligned, 64-bit aligned
 	.align	3
 L_SHA3_transform_riscv_r:
@@ -585,644 +849,17209 @@ L_SHA3_transform_riscv_r:
 	.quad	0x000000000000800a,0x800000008000000a
 	.quad	0x8000000080008081,0x8000000000008080
 	.quad	0x0000000080000001,0x8000000080008008
+	.quad	0x0000000000000000
 	.text
 	.globl	BlockSha3
 	WC_ASM_ATT_HIDDEN(BlockSha3)
 	.type	BlockSha3,@function
 	.align	2
 BlockSha3:
-	addi	sp, sp, -128
-	sd	s0, 32(sp)
-	sd	s1, 40(sp)
-	sd	s2, 48(sp)
-	sd	s3, 56(sp)
-	sd	s4, 64(sp)
-	sd	s5, 72(sp)
-	sd	s6, 80(sp)
-	sd	s7, 88(sp)
-	sd	s8, 96(sp)
-	sd	s9, 104(sp)
-	sd	s10, 112(sp)
-	sd	s11, 120(sp)
+	addi	sp, sp, -144
+	sd	s0, 48(sp)
+	sd	s1, 56(sp)
+	sd	s2, 64(sp)
+	sd	s3, 72(sp)
+	sd	s4, 80(sp)
+	sd	s5, 88(sp)
+	sd	s6, 96(sp)
+	sd	s7, 104(sp)
+	sd	s8, 112(sp)
+	sd	s9, 120(sp)
+	sd	s10, 128(sp)
+	sd	s11, 136(sp)
 	la	t0, L_SHA3_transform_riscv_r
-	li	s0, 24
+	sd	ra, 32(sp)
+	sd	a0, 0(sp)
+	sd	t0, 8(sp)
 	ld	t1, 0(a0)
-	ld	t2, 8(a0)
-	ld	t3, 16(a0)
-	ld	t4, 24(a0)
-	ld	t5, 32(a0)
-	ld	t6, 40(a0)
-	ld	a1, 48(a0)
-	ld	a2, 56(a0)
-	ld	a3, 64(a0)
-	ld	a4, 72(a0)
-	ld	a5, 80(a0)
-	ld	a6, 88(a0)
-	ld	a7, 96(a0)
-	ld	s1, 104(a0)
-	ld	s2, 112(a0)
-	ld	s3, 120(a0)
-	ld	s4, 128(a0)
-	ld	s5, 136(a0)
-	ld	s6, 144(a0)
-	ld	s7, 152(a0)
-	ld	s8, 160(a0)
-	ld	s9, 168(a0)
-	ld	s10, 176(a0)
+	sd	t1, 16(sp)
+	ld	ra, 8(a0)
+	ld	t4, 16(a0)
+	ld	t5, 24(a0)
+	ld	t6, 32(a0)
+	ld	a1, 40(a0)
+	ld	a2, 48(a0)
+	ld	a3, 56(a0)
+	ld	a4, 64(a0)
+	ld	a5, 72(a0)
+	ld	a6, 80(a0)
+	ld	a7, 88(a0)
+	ld	s1, 96(a0)
+	ld	s2, 104(a0)
+	ld	s3, 112(a0)
+	ld	s4, 120(a0)
+	ld	s5, 128(a0)
+	ld	s6, 136(a0)
+	ld	s7, 144(a0)
+	ld	s8, 152(a0)
+	ld	s9, 160(a0)
+	ld	s10, 168(a0)
+	ld	s11, 176(a0)
+	ld	s0, 184(a0)
+	ld	a0, 192(a0)
+#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
+	not	ra, ra
+	not	a3, a3
+	not	a4, a4
+	not	s3, s3
+	not	s6, s6
+	not	s11, s11
 L_riscv_64_block_sha3_loop:
-	sd	s0, 16(sp)
-	# COLUMN MIX
-	ld	s11, 184(a0)
-	ld	s0, 192(a0)
-	xor	s8, s8, t1
-	xor	s9, s9, t2
-	xor	s10, s10, t3
-	xor	s11, s11, t4
-	xor	s0, s0, t5
-	xor	s8, s8, t6
-	xor	s9, s9, a1
-	xor	s10, s10, a2
-	xor	s11, s11, a3
-	xor	s0, s0, a4
-	xor	s8, s8, a5
-	xor	s9, s9, a6
-	xor	s10, s10, a7
-	xor	s11, s11, s1
-	xor	s0, s0, s2
-	xor	s8, s8, s3
-	xor	s9, s9, s4
-	xor	s10, s10, s5
-	xor	s11, s11, s6
-	xor	s0, s0, s7
-	sd	s9, 0(sp)
-	sd	s11, 8(sp)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s11, s9, 63
-	slli	s9, s9, 1
-	or	s9, s9, s11
-#else
-	# rori s9, s9, 63
-	.word	0x63fcdc93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s11, 160(a0)
-	xor	s9, s9, s0
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a1
+	xor	t1, t1, a6
+	xor	t1, t1, s4
 	xor	t1, t1, s9
-	xor	t6, t6, s9
-	xor	s11, s11, s9
-	xor	a5, a5, s9
-	xor	s3, s3, s9
-	sd	s11, 160(a0)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s11, s10, 63
-	slli	s9, s10, 1
-	or	s9, s9, s11
-#else
-	# rori s9, s10, 63
-	.word	0x63fd5c93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s11, 168(a0)
-	xor	s9, s9, s8
-	xor	t2, t2, s9
-	xor	a1, a1, s9
-	xor	s11, s11, s9
-	xor	a6, a6, s9
-	xor	s4, s4, s9
-	sd	s11, 168(a0)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s11, s0, 63
-	slli	s0, s0, 1
-	or	s0, s0, s11
-#else
-	# rori s0, s0, 63
-	.word	0x63f45413
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s11, 184(a0)
-	xor	s0, s0, s10
-	xor	t4, t4, s0
-	xor	a3, a3, s0
-	xor	s11, s11, s0
-	xor	s1, s1, s0
-	xor	s6, s6, s0
-	sd	s11, 184(a0)
-	ld	s11, 8(sp)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s10, s8, 63
-	slli	s8, s8, 1
-	or	s8, s8, s10
-#else
-	# rori s8, s8, 63
-	.word	0x63fc5c13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s0, 192(a0)
-	xor	s8, s8, s11
-	xor	t5, t5, s8
-	xor	a4, a4, s8
-	xor	s0, s0, s8
-	xor	s2, s2, s8
-	xor	s7, s7, s8
-	ld	s9, 0(sp)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s10, s11, 63
-	slli	s11, s11, 1
-	or	s11, s11, s10
-#else
-	# rori s11, s11, 63
-	.word	0x63fddd93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s10, 176(a0)
-	xor	s11, s11, s9
-	xor	t3, t3, s11
-	xor	a2, a2, s11
-	xor	s10, s10, s11
-	xor	a7, a7, s11
-	xor	s5, s5, s11
-	# SWAP ROTL (rho + pi)
-	mv	s8, a5
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s9, t2, 63
-	slli	a5, t2, 1
-	or	a5, a5, s9
-#else
-	# rori a5, t2, 63
-	.word	0x63f3d793
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, a2
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	a2, s8, 61
-	slli	s8, s8, 3
-	or	a2, a2, s8
-#else
-	# rori a2, s8, 61
-	.word	0x63dc5613
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, a6
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	a6, s9, 58
-	slli	s9, s9, 6
-	or	a6, a6, s9
-#else
-	# rori a6, s9, 58
-	.word	0x63acd813
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, s5
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s5, s8, 54
-	slli	s8, s8, 10
-	or	s5, s5, s8
-#else
-	# rori s5, s8, 54
-	.word	0x636c5a93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, s6
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s6, s9, 49
-	slli	s9, s9, 15
-	or	s6, s6, s9
-#else
-	# rori s6, s9, 49
-	.word	0x631cdb13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, t4
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	t4, s8, 43
-	slli	s8, s8, 21
-	or	t4, t4, s8
-#else
-	# rori t4, s8, 43
-	.word	0x62bc5e93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, t6
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	t6, s9, 36
-	slli	s9, s9, 28
-	or	t6, t6, s9
-#else
-	# rori t6, s9, 36
-	.word	0x624cdf93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, s4
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s4, s8, 28
-	slli	s8, s8, 36
-	or	s4, s4, s8
-#else
-	# rori s4, s8, 28
-	.word	0x61cc5a13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, a3
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	a3, s9, 19
-	slli	s9, s9, 45
-	or	a3, a3, s9
-#else
-	# rori a3, s9, 19
-	.word	0x613cd693
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s9, 168(a0)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s11, s8, 9
-	slli	s8, s8, 55
-	or	s8, s8, s11
-#else
-	# rori s8, s8, 9
-	.word	0x609c5c13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	sd	s8, 168(a0)
-	mv	s8, s0
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s0, s9, 62
-	slli	s9, s9, 2
-	or	s0, s0, s9
-#else
-	# rori s0, s9, 62
-	.word	0x63ecd413
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, t5
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	t5, s8, 50
-	slli	s8, s8, 14
-	or	t5, t5, s8
-#else
-	# rori t5, s8, 50
-	.word	0x632c5f13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, s3
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s3, s9, 37
-	slli	s9, s9, 27
-	or	s3, s3, s9
-#else
-	# rori s3, s9, 37
-	.word	0x625cd993
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s9, 184(a0)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s11, s8, 23
-	slli	s8, s8, 41
-	or	s8, s8, s11
-#else
-	# rori s8, s8, 23
-	.word	0x617c5c13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	sd	s8, 184(a0)
-	mv	s8, s7
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s7, s9, 8
-	slli	s9, s9, 56
-	or	s7, s7, s9
-#else
-	# rori s7, s9, 8
-	.word	0x608cdb93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, s1
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s1, s8, 56
-	slli	s8, s8, 8
-	or	s1, s1, s8
-#else
-	# rori s1, s8, 56
-	.word	0x638c5493
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, a7
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	a7, s9, 39
-	slli	s9, s9, 25
-	or	a7, a7, s9
-#else
-	# rori a7, s9, 39
-	.word	0x627cd893
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, t3
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	t3, s8, 21
-	slli	s8, s8, 43
-	or	t3, t3, s8
-#else
-	# rori t3, s8, 21
-	.word	0x615c5e13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	ld	s8, 160(a0)
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s11, s9, 2
-	slli	s9, s9, 62
-	or	s9, s9, s11
-#else
-	# rori s9, s9, 2
-	.word	0x602cdc93
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	sd	s9, 160(a0)
-	mv	s9, s2
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s2, s8, 46
-	slli	s8, s8, 18
-	or	s2, s2, s8
-#else
-	# rori s2, s8, 46
-	.word	0x62ec5913
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, s10
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	s10, s9, 25
-	slli	s9, s9, 39
-	or	s10, s10, s9
-#else
-	# rori s10, s9, 25
-	.word	0x619cdd13
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s9, a4
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	a4, s8, 3
-	slli	s8, s8, 61
-	or	a4, a4, s8
-#else
-	# rori a4, s8, 3
-	.word	0x603c5713
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	mv	s8, a1
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	a1, s9, 44
-	slli	s9, s9, 20
-	or	a1, a1, s9
-#else
-	# rori a1, s9, 44
-	.word	0x62ccd593
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	srli	t2, s8, 20
-	slli	s8, s8, 44
-	or	t2, t2, s8
-#else
-	# rori t2, s8, 20
-	.word	0x614c5393
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	# ROW MIX (chi)
-	mv	s8, t1
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, t2
-	and	s11, s11, t3
-#else
-	# andn s11, t3, t2
-	.word	0x407e7db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	t1, t1, s11
-	mv	s9, t2
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, t3
-	and	s11, s11, t4
-#else
-	# andn s11, t4, t3
-	.word	0x41cefdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
+	xor	t2, t4, a3
+	xor	t2, t2, s1
+	xor	t2, t2, s6
 	xor	t2, t2, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, t4
-	and	s11, s11, t5
-#else
-	# andn s11, t5, t4
-	.word	0x41df7db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	t3, t3, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, t5
-	and	s11, s11, s8
-#else
-	# andn s11, s8, t5
-	.word	0x41ec7db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	t4, t4, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s8
-	and	s11, s11, s9
-#else
-	# andn s11, s9, s8
-	.word	0x418cfdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	t5, t5, s11
-	mv	s8, t6
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, a1
-	and	s11, s11, a2
-#else
-	# andn s11, a2, a1
-	.word	0x40b67db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	t6, t6, s11
-	mv	s9, a1
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, a2
-	and	s11, s11, a3
-#else
-	# andn s11, a3, a2
-	.word	0x40c6fdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	a1, a1, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, a3
-	and	s11, s11, a4
-#else
-	# andn s11, a4, a3
-	.word	0x40d77db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	a2, a2, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, a4
-	and	s11, s11, s8
-#else
-	# andn s11, s8, a4
-	.word	0x40ec7db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	a3, a3, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s8
-	and	s11, s11, s9
-#else
-	# andn s11, s9, s8
-	.word	0x418cfdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	a4, a4, s11
-	mv	s8, a5
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, a6
-	and	s11, s11, a7
-#else
-	# andn s11, a7, a6
-	.word	0x4108fdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	a5, a5, s11
-	mv	s9, a6
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, a7
-	and	s11, s11, s1
-#else
-	# andn s11, s1, a7
-	.word	0x4114fdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	a6, a6, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s1
-	and	s11, s11, s2
-#else
-	# andn s11, s2, s1
-	.word	0x40997db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	a7, a7, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s2
-	and	s11, s11, s8
-#else
-	# andn s11, s8, s2
-	.word	0x412c7db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s1, s1, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s8
-	and	s11, s11, s9
-#else
-	# andn s11, s9, s8
-	.word	0x418cfdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s2, s2, s11
-	mv	s8, s3
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s4
-	and	s11, s11, s5
-#else
-	# andn s11, s5, s4
-	.word	0x414afdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s3, s3, s11
-	mv	s9, s4
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s5
-	and	s11, s11, s6
-#else
-	# andn s11, s6, s5
-	.word	0x415b7db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s4, s4, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s6
-	and	s11, s11, s7
-#else
-	# andn s11, s7, s6
-	.word	0x416bfdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s5, s5, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s7
-	and	s11, s11, s8
-#else
-	# andn s11, s8, s7
-	.word	0x417c7db3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s6, s6, s11
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s11, s8
-	and	s11, s11, s9
-#else
-	# andn s11, s9, s8
-	.word	0x418cfdb3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s7, s7, s11
-	sd	s3, 120(a0)
-	sd	s4, 128(a0)
-	sd	s5, 136(a0)
-	ld	s8, 160(a0)
-	ld	s9, 168(a0)
-	ld	s11, 184(a0)
-	mv	s3, s8
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s5, s9
-	and	s5, s5, s10
-#else
-	# andn s5, s10, s9
-	.word	0x419d7ab3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s8, s8, s5
-	mv	s4, s9
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s5, s10
-	and	s5, s5, s11
-#else
-	# andn s5, s11, s10
-	.word	0x41adfab3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s9, s9, s5
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s5, s11
-	and	s5, s5, s0
-#else
-	# andn s5, s0, s11
-	.word	0x41b47ab3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s10, s10, s5
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s5, s0
-	and	s5, s5, s3
-#else
-	# andn s5, s3, s0
-	.word	0x4089fab3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s11, s11, s5
-#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
-	not	s5, s3
-	and	s5, s5, s4
-#else
-	# andn s5, s4, s3
-	.word	0x413a7ab3
-#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
-	xor	s0, s0, s5
-	ld	s3, 120(a0)
-	ld	s4, 128(a0)
-	ld	s5, 136(a0)
-	sd	s8, 160(a0)
-	sd	s9, 168(a0)
-	sd	s10, 176(a0)
-	sd	s11, 184(a0)
-	sd	s0, 192(a0)
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, ra, a2
+	xor	t0, t0, a7
+	xor	t0, t0, s5
+	xor	t0, t0, s10
+	xor	ra, ra, t3
+	xor	a2, a2, t3
+	xor	a7, a7, t3
+	xor	s5, s5, t3
+	xor	s10, s10, t3
+	xor	t3, t5, a4
+	xor	t3, t3, s2
+	xor	t3, t3, s7
+	xor	t3, t3, s0
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t6, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	xor	t6, t6, t1
+	xor	a5, a5, t1
+	xor	s3, s3, t1
+	xor	s8, s8, t1
+	xor	a0, a0, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a1, a1, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a4, a4, t0
+	xor	s2, s2, t0
+	xor	s7, s7, t0
+	xor	s0, s0, t0
+	# Row 0
+	srli	t1, s7, 43
+	slli	t3, s7, 21
+	or	t3, t3, t1
+	srli	t1, a0, 50
+	slli	s7, a0, 14
+	or	s7, s7, t1
+	srli	t1, s1, 21
+	slli	a0, s1, 43
+	or	a0, a0, t1
+	srli	t1, a2, 20
+	slli	s1, a2, 44
+	or	s1, s1, t1
+	ld	t2, 16(sp)
+	and	t1, s7, t2
+	or	t0, t2, s1
+	and	a2, s1, a0
+	xor	t2, t2, a2
 	# IOTA (round constant)
-	ld	s0, 16(sp)
-	ld	s11, 0(t0)
-	addi	t0, t0, 8
-	addi	s0, s0, -1
-	xor	t1, t1, s11
-	bnez	s0, L_riscv_64_block_sha3_loop
-	sd	t1, 0(a0)
-	sd	t2, 8(a0)
-	sd	t3, 16(a0)
-	sd	t4, 24(a0)
-	sd	t5, 32(a0)
-	sd	t6, 40(a0)
-	sd	a1, 48(a0)
-	sd	a2, 56(a0)
-	sd	a3, 64(a0)
-	sd	a4, 72(a0)
-	sd	a5, 80(a0)
-	sd	a6, 88(a0)
-	sd	a7, 96(a0)
-	sd	s1, 104(a0)
-	sd	s2, 112(a0)
-	sd	s3, 120(a0)
-	sd	s4, 128(a0)
-	sd	s5, 136(a0)
-	sd	s6, 144(a0)
-	sd	s7, 152(a0)
-	ld	s0, 32(sp)
-	ld	s1, 40(sp)
-	ld	s2, 48(sp)
-	ld	s3, 56(sp)
-	ld	s4, 64(sp)
-	ld	s5, 72(sp)
-	ld	s6, 80(sp)
-	ld	s7, 88(sp)
-	ld	s8, 96(sp)
-	ld	s9, 104(sp)
-	ld	s10, 112(sp)
-	ld	s11, 120(sp)
-	addi	sp, sp, 128
+	ld	a2, 8(sp)
+	ld	a2, 0(a2)
+	xor	t2, t2, a2
+	sd	t2, 16(sp)
+	or	t2, a0, t3
+	xor	t2, t2, a0
+	xor	s1, s1, t2
+	or	t2, t3, s7
+	xor	a0, a0, t2
+	not	a0, a0
+	xor	a2, t3, t1
+	xor	s7, s7, t0
+	# Row 1
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a5, 44
+	slli	t5, a5, 20
+	or	t5, t5, t1
+	srli	t1, s11, 3
+	slli	a5, s11, 61
+	or	a5, a5, t1
+	srli	t1, s5, 19
+	slli	s11, s5, 45
+	or	s11, s11, t1
+	srli	t1, a6, 61
+	slli	a6, a6, 3
+	or	a6, a6, t1
+	and	t1, a5, t3
+	or	t2, t3, t5
+	and	s5, t5, a6
+	xor	s5, t3, s5
+	or	t3, a6, s11
+	xor	t5, t5, t3
+	not	t3, s11
+	or	t3, t3, a5
+	xor	a6, a6, t3
+	xor	s11, s11, t1
+	xor	a5, a5, t2
+	# Row 2
+	srli	t1, s2, 39
+	slli	t3, s2, 25
+	or	t3, t3, t1
+	srli	t1, s8, 56
+	slli	s2, s8, 8
+	or	s2, s2, t1
+	srli	t1, a3, 58
+	slli	s8, a3, 6
+	or	s8, s8, t1
+	srli	t1, ra, 63
+	slli	a3, ra, 1
+	or	a3, a3, t1
+	srli	t1, s9, 46
+	slli	s9, s9, 18
+	or	s9, s9, t1
+	not	t1, a3
+	or	t1, t1, s9
+	or	t2, a3, s8
+	and	ra, s8, t3
+	xor	a3, a3, ra
+	or	ra, t3, s2
+	xor	s8, s8, ra
+	and	ra, s2, s9
+	xor	ra, t3, ra
+	xor	s2, s2, t1
+	xor	s9, s9, t2
+	# Row 3
+	srli	t1, s0, 8
+	slli	t3, s0, 56
+	or	t3, t3, t1
+	srli	t1, t6, 37
+	slli	s0, t6, 27
+	or	s0, s0, t1
+	srli	t1, s6, 49
+	slli	t6, s6, 15
+	or	t6, t6, t1
+	srli	t1, a7, 54
+	slli	s6, a7, 10
+	or	s6, s6, t1
+	srli	t1, a1, 28
+	slli	a1, a1, 36
+	or	a1, a1, t1
+	or	t1, t3, s0
+	and	t2, s0, a1
+	or	a7, a1, s6
+	xor	s0, s0, a7
+	or	a7, s6, t6
+	xor	a7, a7, t6
+	xor	a1, a1, a7
+	and	a7, t6, t3
+	xor	s6, s6, a7
+	xor	t6, t6, t1
+	xor	a7, t3, t2
+	# Row 4
+	srli	t1, a4, 9
+	slli	t3, a4, 55
+	or	t3, t3, t1
+	srli	t1, s3, 25
+	slli	a4, s3, 39
+	or	a4, a4, t1
+	srli	t1, t4, 2
+	slli	s3, t4, 62
+	or	s3, s3, t1
+	srli	t1, s10, 62
+	slli	t4, s10, 2
+	or	t4, t4, t1
+	srli	t1, s4, 23
+	slli	s4, s4, 41
+	or	s4, s4, t1
+	and	t1, t4, s3
+	or	t2, s3, t3
+	and	s10, t3, a4
+	xor	s3, s3, s10
+	not	s10, s4
+	or	s10, s10, a4
+	xor	s10, t3, s10
+	or	t3, s4, t4
+	xor	a4, a4, t3
+	xor	s4, s4, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s5
+	xor	t1, t1, a3
+	xor	t1, t1, s0
+	xor	t1, t1, s3
+	xor	t2, a0, a6
+	xor	t2, t2, ra
+	xor	t2, t2, s6
+	xor	t2, t2, a4
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s1, t5
+	xor	t0, t0, s8
+	xor	t0, t0, a1
+	xor	t0, t0, s10
+	xor	s1, s1, t3
+	xor	t5, t5, t3
+	xor	s8, s8, t3
+	xor	a1, a1, t3
+	xor	s10, s10, t3
+	xor	t3, a2, s11
+	xor	t3, t3, s2
+	xor	t3, t3, t6
+	xor	t3, t3, s4
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a0, a0, t3
+	xor	a6, a6, t3
+	xor	ra, ra, t3
+	xor	s6, s6, t3
+	xor	a4, a4, t3
+	xor	t3, s7, a5
+	xor	t3, t3, s9
+	xor	t3, t3, a7
+	xor	t3, t3, t4
+	xor	s7, s7, t1
+	xor	a5, a5, t1
+	xor	s9, s9, t1
+	xor	a7, a7, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s5, s5, t1
+	xor	a3, a3, t1
+	xor	s0, s0, t1
+	xor	s3, s3, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a2, a2, t0
+	xor	s11, s11, t0
+	xor	s2, s2, t0
+	xor	t6, t6, t0
+	xor	s4, s4, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a2, 36
+	slli	t3, a2, 28
+	or	t3, t3, t1
+	srli	t1, a5, 44
+	slli	a2, a5, 20
+	or	a2, a2, t1
+	srli	t1, a4, 3
+	slli	a5, a4, 61
+	or	a5, a5, t1
+	srli	t1, a1, 19
+	slli	a4, a1, 45
+	or	a4, a4, t1
+	srli	t1, a3, 61
+	slli	a3, a3, 3
+	or	a3, a3, t1
+	and	t1, a5, t3
+	or	t2, t3, a2
+	and	a1, a2, a3
+	xor	a1, t3, a1
+	or	t3, a3, a4
+	xor	a2, a2, t3
+	not	t3, a4
+	or	t3, t3, a5
+	xor	a3, a3, t3
+	xor	a4, a4, t1
+	xor	a5, a5, t2
+	# Row 2
+	srli	t1, s2, 39
+	slli	t3, s2, 25
+	or	t3, t3, t1
+	srli	t1, a7, 56
+	slli	s2, a7, 8
+	or	s2, s2, t1
+	srli	t1, a6, 58
+	slli	a7, a6, 6
+	or	a7, a7, t1
+	srli	t1, s1, 63
+	slli	a6, s1, 1
+	or	a6, a6, t1
+	srli	t1, s3, 46
+	slli	s3, s3, 18
+	or	s3, s3, t1
+	not	t1, a6
+	or	t1, t1, s3
+	or	t2, a6, a7
+	and	s1, a7, t3
+	xor	a6, a6, s1
+	or	s1, t3, s2
+	xor	a7, a7, s1
+	and	s1, s2, s3
+	xor	s1, t3, s1
+	xor	s2, s2, t1
+	xor	s3, s3, t2
+	# Row 3
+	srli	t1, s4, 8
+	slli	t3, s4, 56
+	or	t3, t3, t1
+	srli	t1, s7, 37
+	slli	s4, s7, 27
+	or	s4, s4, t1
+	srli	t1, s6, 49
+	slli	s7, s6, 15
+	or	s7, s7, t1
+	srli	t1, s8, 54
+	slli	s6, s8, 10
+	or	s6, s6, t1
+	srli	t1, s5, 28
+	slli	s5, s5, 36
+	or	s5, s5, t1
+	or	t1, t3, s4
+	and	t2, s4, s5
+	or	s8, s5, s6
+	xor	s4, s4, s8
+	or	s8, s6, s7
+	xor	s8, s8, s7
+	xor	s5, s5, s8
+	and	s8, s7, t3
+	xor	s6, s6, s8
+	xor	s7, s7, t1
+	xor	s8, t3, t2
+	# Row 4
+	srli	t1, s11, 9
+	slli	t3, s11, 55
+	or	t3, t3, t1
+	srli	t1, s9, 25
+	slli	s11, s9, 39
+	or	s11, s11, t1
+	srli	t1, a0, 2
+	slli	s9, a0, 62
+	or	s9, s9, t1
+	srli	t1, s10, 62
+	slli	a0, s10, 2
+	or	a0, a0, t1
+	srli	t1, s0, 23
+	slli	s0, s0, 41
+	or	s0, s0, t1
+	and	t1, a0, s9
+	or	t2, s9, t3
+	and	s10, t3, s11
+	xor	s9, s9, s10
+	not	s10, s0
+	or	s10, s10, s11
+	xor	s10, t3, s10
+	or	t3, s0, a0
+	xor	s11, s11, t3
+	xor	s0, s0, t1
+	xor	a0, a0, t2
+	# Next two round constants (zero terminated)
+	ld	t1, 8(sp)
+	addi	t1, t1, 16
+	sd	t1, 8(sp)
+	ld	t2, 0(t1)
+	bnez	t2, L_riscv_64_block_sha3_loop
+	not	ra, ra
+	not	a3, a3
+	not	a4, a4
+	not	s3, s3
+	not	s6, s6
+	not	s11, s11
+#else
+L_riscv_64_block_sha3_loop_bm:
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a1
+	xor	t1, t1, a6
+	xor	t1, t1, s4
+	xor	t1, t1, s9
+	xor	t2, t4, a3
+	xor	t2, t2, s1
+	xor	t2, t2, s6
+	xor	t2, t2, s11
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a2
+	xor	t0, t0, a7
+	xor	t0, t0, s5
+	xor	t0, t0, s10
+	xor	ra, ra, t3
+	xor	a2, a2, t3
+	xor	a7, a7, t3
+	xor	s5, s5, t3
+	xor	s10, s10, t3
+	xor	t3, t5, a4
+	xor	t3, t3, s2
+	xor	t3, t3, s7
+	xor	t3, t3, s0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t6, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	xor	t6, t6, t1
+	xor	a5, a5, t1
+	xor	s3, s3, t1
+	xor	s8, s8, t1
+	xor	a0, a0, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a4, a4, t0
+	xor	s2, s2, t0
+	xor	s7, s7, t0
+	xor	s0, s0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a1, a1, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	# Row 0
+	# rori t3, s7, 43
+	.word	0x62bbde13
+	# rori s7, a0, 50
+	.word	0x63255b93
+	# rori a0, s1, 21
+	.word	0x6154d513
+	# rori s1, a2, 20
+	.word	0x61465493
+	ld	t2, 16(sp)
+	# andn t1, t2, s7
+	.word	0x4173f333
+	# andn t0, s1, t2
+	.word	0x4074f2b3
+	# andn a2, a0, s1
+	.word	0x40957633
+	xor	t2, t2, a2
+	# IOTA (round constant)
+	ld	a2, 8(sp)
+	ld	a2, 0(a2)
+	xor	t2, t2, a2
+	sd	t2, 16(sp)
+	# andn t2, t3, a0
+	.word	0x40ae73b3
+	xor	s1, s1, t2
+	# andn t2, s7, t3
+	.word	0x41cbf3b3
+	xor	a0, a0, t2
+	xor	a2, t3, t1
+	xor	s7, s7, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a5, 44
+	.word	0x62c7df13
+	# rori a5, s11, 3
+	.word	0x603dd793
+	# rori s11, s5, 19
+	.word	0x613add93
+	# rori a6, a6, 61
+	.word	0x63d85813
+	# andn t1, t3, a5
+	.word	0x40fe7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s5, a6, t5
+	.word	0x41e87ab3
+	xor	s5, t3, s5
+	# andn t3, s11, a6
+	.word	0x410dfe33
+	xor	t5, t5, t3
+	# andn t3, a5, s11
+	.word	0x41b7fe33
+	xor	a6, a6, t3
+	xor	s11, s11, t1
+	xor	a5, a5, t2
+	# Row 2
+	# rori t3, s2, 39
+	.word	0x62795e13
+	# rori s2, s8, 56
+	.word	0x638c5913
+	# rori s8, a3, 58
+	.word	0x63a6dc13
+	# rori a3, ra, 63
+	.word	0x63f0d693
+	# rori s9, s9, 46
+	.word	0x62ecdc93
+	# andn t1, a3, s9
+	.word	0x4196f333
+	# andn t2, s8, a3
+	.word	0x40dc73b3
+	# andn ra, t3, s8
+	.word	0x418e70b3
+	xor	a3, a3, ra
+	# andn ra, s2, t3
+	.word	0x41c970b3
+	xor	s8, s8, ra
+	# andn ra, s9, s2
+	.word	0x412cf0b3
+	xor	ra, t3, ra
+	xor	s2, s2, t1
+	xor	s9, s9, t2
+	# Row 3
+	# rori t3, s0, 8
+	.word	0x60845e13
+	# rori s0, t6, 37
+	.word	0x625fd413
+	# rori t6, s6, 49
+	.word	0x631b5f93
+	# rori s6, a7, 54
+	.word	0x6368db13
+	# rori a1, a1, 28
+	.word	0x61c5d593
+	# andn t1, s0, t3
+	.word	0x41c47333
+	# andn t2, a1, s0
+	.word	0x4085f3b3
+	# andn a7, s6, a1
+	.word	0x40bb78b3
+	xor	s0, s0, a7
+	# andn a7, t6, s6
+	.word	0x416ff8b3
+	xor	a1, a1, a7
+	# andn a7, t3, t6
+	.word	0x41fe78b3
+	xor	s6, s6, a7
+	xor	t6, t6, t1
+	xor	a7, t3, t2
+	# Row 4
+	# rori t3, a4, 9
+	.word	0x60975e13
+	# rori a4, s3, 25
+	.word	0x6199d713
+	# rori s3, t4, 2
+	.word	0x602ed993
+	# rori t4, s10, 62
+	.word	0x63ed5e93
+	# rori s4, s4, 23
+	.word	0x617a5a13
+	# andn t1, s3, t4
+	.word	0x41d9f333
+	# andn t2, t3, s3
+	.word	0x413e73b3
+	# andn s10, a4, t3
+	.word	0x41c77d33
+	xor	s3, s3, s10
+	# andn s10, s4, a4
+	.word	0x40ea7d33
+	xor	s10, t3, s10
+	# andn t3, t4, s4
+	.word	0x414efe33
+	xor	a4, a4, t3
+	xor	s4, s4, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s5
+	xor	t1, t1, a3
+	xor	t1, t1, s0
+	xor	t1, t1, s3
+	xor	t2, a0, a6
+	xor	t2, t2, ra
+	xor	t2, t2, s6
+	xor	t2, t2, a4
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, s1, t5
+	xor	t0, t0, s8
+	xor	t0, t0, a1
+	xor	t0, t0, s10
+	xor	s1, s1, t3
+	xor	t5, t5, t3
+	xor	s8, s8, t3
+	xor	a1, a1, t3
+	xor	s10, s10, t3
+	xor	t3, a2, s11
+	xor	t3, t3, s2
+	xor	t3, t3, t6
+	xor	t3, t3, s4
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a0, a0, t3
+	xor	a6, a6, t3
+	xor	ra, ra, t3
+	xor	s6, s6, t3
+	xor	a4, a4, t3
+	xor	t3, s7, a5
+	xor	t3, t3, s9
+	xor	t3, t3, a7
+	xor	t3, t3, t4
+	xor	s7, s7, t1
+	xor	a5, a5, t1
+	xor	s9, s9, t1
+	xor	a7, a7, t1
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a2, a2, t0
+	xor	s11, s11, t0
+	xor	s2, s2, t0
+	xor	t6, t6, t0
+	xor	s4, s4, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s5, s5, t1
+	xor	a3, a3, t1
+	xor	s0, s0, t1
+	xor	s3, s3, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a2, 36
+	.word	0x62465e13
+	# rori a2, a5, 44
+	.word	0x62c7d613
+	# rori a5, a4, 3
+	.word	0x60375793
+	# rori a4, a1, 19
+	.word	0x6135d713
+	# rori a3, a3, 61
+	.word	0x63d6d693
+	# andn t1, t3, a5
+	.word	0x40fe7333
+	# andn t2, a2, t3
+	.word	0x41c673b3
+	# andn a1, a3, a2
+	.word	0x40c6f5b3
+	xor	a1, t3, a1
+	# andn t3, a4, a3
+	.word	0x40d77e33
+	xor	a2, a2, t3
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	xor	a4, a4, t1
+	xor	a5, a5, t2
+	# Row 2
+	# rori t3, s2, 39
+	.word	0x62795e13
+	# rori s2, a7, 56
+	.word	0x6388d913
+	# rori a7, a6, 58
+	.word	0x63a85893
+	# rori a6, s1, 63
+	.word	0x63f4d813
+	# rori s3, s3, 46
+	.word	0x62e9d993
+	# andn t1, a6, s3
+	.word	0x41387333
+	# andn t2, a7, a6
+	.word	0x4108f3b3
+	# andn s1, t3, a7
+	.word	0x411e74b3
+	xor	a6, a6, s1
+	# andn s1, s2, t3
+	.word	0x41c974b3
+	xor	a7, a7, s1
+	# andn s1, s3, s2
+	.word	0x4129f4b3
+	xor	s1, t3, s1
+	xor	s2, s2, t1
+	xor	s3, s3, t2
+	# Row 3
+	# rori t3, s4, 8
+	.word	0x608a5e13
+	# rori s4, s7, 37
+	.word	0x625bda13
+	# rori s7, s6, 49
+	.word	0x631b5b93
+	# rori s6, s8, 54
+	.word	0x636c5b13
+	# rori s5, s5, 28
+	.word	0x61cada93
+	# andn t1, s4, t3
+	.word	0x41ca7333
+	# andn t2, s5, s4
+	.word	0x414af3b3
+	# andn s8, s6, s5
+	.word	0x415b7c33
+	xor	s4, s4, s8
+	# andn s8, s7, s6
+	.word	0x416bfc33
+	xor	s5, s5, s8
+	# andn s8, t3, s7
+	.word	0x417e7c33
+	xor	s6, s6, s8
+	xor	s7, s7, t1
+	xor	s8, t3, t2
+	# Row 4
+	# rori t3, s11, 9
+	.word	0x609dde13
+	# rori s11, s9, 25
+	.word	0x619cdd93
+	# rori s9, a0, 2
+	.word	0x60255c93
+	# rori a0, s10, 62
+	.word	0x63ed5513
+	# rori s0, s0, 23
+	.word	0x61745413
+	# andn t1, s9, a0
+	.word	0x40acf333
+	# andn t2, t3, s9
+	.word	0x419e73b3
+	# andn s10, s11, t3
+	.word	0x41cdfd33
+	xor	s9, s9, s10
+	# andn s10, s0, s11
+	.word	0x41b47d33
+	xor	s10, t3, s10
+	# andn t3, a0, s0
+	.word	0x40857e33
+	xor	s11, s11, t3
+	xor	s0, s0, t1
+	xor	a0, a0, t2
+	# Next two round constants (zero terminated)
+	ld	t1, 8(sp)
+	addi	t1, t1, 16
+	sd	t1, 8(sp)
+	ld	t2, 0(t1)
+	bnez	t2, L_riscv_64_block_sha3_loop_bm
+#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
+	ld	t1, 0(sp)
+	sd	ra, 8(t1)
+	sd	t4, 16(t1)
+	sd	t5, 24(t1)
+	sd	t6, 32(t1)
+	sd	a1, 40(t1)
+	sd	a2, 48(t1)
+	sd	a3, 56(t1)
+	sd	a4, 64(t1)
+	sd	a5, 72(t1)
+	sd	a6, 80(t1)
+	sd	a7, 88(t1)
+	sd	s1, 96(t1)
+	sd	s2, 104(t1)
+	sd	s3, 112(t1)
+	sd	s4, 120(t1)
+	sd	s5, 128(t1)
+	sd	s6, 136(t1)
+	sd	s7, 144(t1)
+	sd	s8, 152(t1)
+	sd	s9, 160(t1)
+	sd	s10, 168(t1)
+	sd	s11, 176(t1)
+	sd	s0, 184(t1)
+	sd	a0, 192(t1)
+	ld	t2, 16(sp)
+	sd	t2, 0(t1)
+	# Wipe the state lane and parity from the stack
+	sd	zero, 16(sp)
+	sd	zero, 24(sp)
+	ld	ra, 32(sp)
+	ld	s0, 48(sp)
+	ld	s1, 56(sp)
+	ld	s2, 64(sp)
+	ld	s3, 72(sp)
+	ld	s4, 80(sp)
+	ld	s5, 88(sp)
+	ld	s6, 96(sp)
+	ld	s7, 104(sp)
+	ld	s8, 112(sp)
+	ld	s9, 120(sp)
+	ld	s10, 128(sp)
+	ld	s11, 136(sp)
+	addi	sp, sp, 144
 	ret
 	.size	BlockSha3,.-BlockSha3
-#endif /* WOLFSSL_RISCV_VECTOR */
+#endif /* defined(WOLFSSL_RISCV_VECTOR) && (defined(WOLFSSL_RISCV_SHA3_VECTOR_BLOCK) || (defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) && !defined(WOLFSSL_RISCV_SHA3_SCALAR_BLOCK) && !defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH))) */
+#if defined(WOLFSSL_RISCV_VECTOR) && !defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH)
+#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA)
+	.section	.rodata
+	.type	L_SHA3_blocksxn_riscv64_r, %object
+	.size	L_SHA3_blocksxn_riscv64_r, 192
+	# 8-byte aligned, 64-bit aligned
+	.align	3
+L_SHA3_blocksxn_riscv64_r:
+	.quad	0x0000000000000001,0x0000000000008082
+	.quad	0x800000000000808a,0x8000000080008000
+	.quad	0x000000000000808b,0x0000000080000001
+	.quad	0x8000000080008081,0x8000000000008009
+	.quad	0x000000000000008a,0x0000000000000088
+	.quad	0x0000000080008009,0x000000008000000a
+	.quad	0x000000008000808b,0x800000000000008b
+	.quad	0x8000000000008089,0x8000000000008003
+	.quad	0x8000000000008002,0x8000000000000080
+	.quad	0x000000000000800a,0x800000008000000a
+	.quad	0x8000000080008081,0x8000000000008080
+	.quad	0x0000000080000001,0x8000000080008008
+	.text
+	.globl	sha3_blocksxn_riscv64
+	WC_ASM_ATT_HIDDEN(sha3_blocksxn_riscv64)
+	.type	sha3_blocksxn_riscv64,@function
+	.align	2
+sha3_blocksxn_riscv64:
+	addi	sp, sp, -80
+	sd	s1, 0(sp)
+	sd	s2, 8(sp)
+	sd	s3, 16(sp)
+	sd	s4, 24(sp)
+	sd	s5, 32(sp)
+	sd	s6, 40(sp)
+	sd	s7, 48(sp)
+	sd	s8, 56(sp)
+	sd	s9, 64(sp)
+	sd	s10, 72(sp)
+	la	t0, L_SHA3_blocksxn_riscv64_r
+#if defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	.option arch, +v, +zvkb, +zvbb
+#else
+	.option arch, +v
+#endif /* defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t4, a0
+	li	t6, 200
+	mv	a2, a1
+	slli	a2, a2, 32
+	srli	a2, a2, 32
+L_sha3_blocksxn_riscv64_pass:
+	vsetvli	a3, a2, e64, m1, ta, ma
+	addi	t5, t4, 0
+	vlse64.v	v0, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v1, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v2, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v3, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v4, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v5, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v6, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v7, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v8, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v9, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v10, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v11, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v12, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v13, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v14, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v15, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v16, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v17, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v18, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v19, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v20, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v21, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v22, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v23, (t5), t6
+	addi	t5, t5, 8
+	vlse64.v	v24, (t5), t6
+#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	li	a5, 63
+	li	a6, 62
+	li	a7, 61
+	li	s1, 56
+	li	s2, 44
+	li	s3, 43
+	li	s4, 39
+	li	s5, 36
+	li	s6, 58
+	li	s7, 55
+	li	s8, 54
+	li	s9, 50
+	li	s10, 49
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+	mv	t1, t0
+	li	t3, 12
+L_sha3_blocksxn_riscv64_round:
+	ld	a4, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vsrl.vx	v31, v26, a5
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vsrl.vx	v31, v27, a5
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a5
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vsrl.vx	v31, v29, a5
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vsrl.vx	v31, v25, a5
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vsrl.vx	v28, v18, s3
+	vsll.vi	v27, v18, 21
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v24, s9
+	vsll.vi	v18, v24, 14
+	vor.vv	v18, v18, v28
+	vsrl.vi	v28, v12, 21
+	vsll.vx	v24, v12, s3
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v6, 20
+	vsll.vx	v12, v6, s2
+	vor.vv	v12, v12, v28
+	vand.vv	v25, v18, v0
+	vor.vv	v26, v0, v12
+	vand.vv	v6, v12, v24
+	vxor.vv	v0, v0, v6
+	vor.vv	v6, v24, v27
+	vxor.vv	v6, v6, v24
+	vxor.vv	v12, v12, v6
+	vor.vv	v6, v27, v18
+	vxor.vv	v24, v24, v6
+	vnot.v	v24, v24
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vsrl.vx	v28, v3, s5
+	vsll.vi	v27, v3, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s2
+	vsll.vi	v3, v9, 20
+	vor.vv	v3, v3, v28
+	vsrl.vi	v28, v22, 3
+	vsll.vx	v9, v22, a7
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v16, 19
+	li	t2, 45
+	vsll.vx	v22, v16, t2
+	vor.vv	v22, v22, v28
+	vsrl.vx	v28, v10, a7
+	vsll.vi	v10, v10, 3
+	vor.vv	v10, v10, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v3
+	vand.vv	v16, v3, v10
+	vxor.vv	v16, v27, v16
+	vor.vv	v27, v10, v22
+	vxor.vv	v3, v3, v27
+	vnot.v	v27, v22
+	vor.vv	v27, v27, v9
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s4
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v19, s1
+	vsll.vi	v13, v19, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v7, s6
+	vsll.vi	v19, v7, 6
+	vor.vv	v19, v19, v28
+	vsrl.vx	v28, v1, a5
+	vsll.vi	v7, v1, 1
+	vor.vv	v7, v7, v28
+	li	t2, 46
+	vsrl.vx	v28, v20, t2
+	vsll.vi	v20, v20, 18
+	vor.vv	v20, v20, v28
+	vnot.v	v25, v7
+	vor.vv	v25, v25, v20
+	vor.vv	v26, v7, v19
+	vand.vv	v1, v19, v27
+	vxor.vv	v7, v7, v1
+	vor.vv	v1, v27, v13
+	vxor.vv	v19, v19, v1
+	vand.vv	v1, v13, v20
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vsrl.vi	v28, v23, 8
+	vsll.vx	v27, v23, s1
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v4, t2
+	vsll.vi	v23, v4, 27
+	vor.vv	v23, v23, v28
+	vsrl.vx	v28, v17, s10
+	vsll.vi	v4, v17, 15
+	vor.vv	v4, v4, v28
+	vsrl.vx	v28, v11, s8
+	vsll.vi	v17, v11, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v5, 28
+	vsll.vx	v5, v5, s5
+	vor.vv	v5, v5, v28
+	vor.vv	v25, v27, v23
+	vand.vv	v26, v23, v5
+	vor.vv	v11, v5, v17
+	vxor.vv	v23, v23, v11
+	vor.vv	v11, v17, v4
+	vxor.vv	v11, v11, v4
+	vxor.vv	v5, v5, v11
+	vand.vv	v11, v4, v27
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vsrl.vi	v28, v8, 9
+	vsll.vx	v27, v8, s7
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v14, 25
+	vsll.vx	v8, v14, s4
+	vor.vv	v8, v8, v28
+	vsrl.vi	v28, v2, 2
+	vsll.vx	v14, v2, a6
+	vor.vv	v14, v14, v28
+	vsrl.vx	v28, v21, a6
+	vsll.vi	v2, v21, 2
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v15, 23
+	li	t2, 41
+	vsll.vx	v15, v15, t2
+	vor.vv	v15, v15, v28
+	vand.vv	v25, v2, v14
+	vor.vv	v26, v14, v27
+	vand.vv	v21, v27, v8
+	vxor.vv	v14, v14, v21
+	vnot.v	v21, v15
+	vor.vv	v21, v21, v8
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v15, v2
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a4
+	ld	a4, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vsrl.vx	v31, v26, a5
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vsrl.vx	v31, v27, a5
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a5
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vsrl.vx	v31, v29, a5
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vsrl.vx	v31, v25, a5
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vsrl.vx	v28, v4, s3
+	vsll.vi	v27, v4, 21
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v2, s9
+	vsll.vi	v4, v2, 14
+	vor.vv	v4, v4, v28
+	vsrl.vi	v28, v1, 21
+	vsll.vx	v2, v1, s3
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v3, 20
+	vsll.vx	v1, v3, s2
+	vor.vv	v1, v1, v28
+	vand.vv	v25, v4, v0
+	vor.vv	v26, v0, v1
+	vand.vv	v3, v1, v2
+	vxor.vv	v0, v0, v3
+	vor.vv	v3, v2, v27
+	vxor.vv	v3, v3, v2
+	vxor.vv	v1, v1, v3
+	vor.vv	v3, v27, v4
+	vxor.vv	v2, v2, v3
+	vnot.v	v2, v2
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vsrl.vx	v28, v6, s5
+	vsll.vi	v27, v6, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s2
+	vsll.vi	v6, v9, 20
+	vor.vv	v6, v6, v28
+	vsrl.vi	v28, v8, 3
+	vsll.vx	v9, v8, a7
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v5, 19
+	li	t2, 45
+	vsll.vx	v8, v5, t2
+	vor.vv	v8, v8, v28
+	vsrl.vx	v28, v7, a7
+	vsll.vi	v7, v7, 3
+	vor.vv	v7, v7, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v6
+	vand.vv	v5, v6, v7
+	vxor.vv	v5, v27, v5
+	vor.vv	v27, v7, v8
+	vxor.vv	v6, v6, v27
+	vnot.v	v27, v8
+	vor.vv	v27, v27, v9
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s4
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v11, s1
+	vsll.vi	v13, v11, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v10, s6
+	vsll.vi	v11, v10, 6
+	vor.vv	v11, v11, v28
+	vsrl.vx	v28, v12, a5
+	vsll.vi	v10, v12, 1
+	vor.vv	v10, v10, v28
+	li	t2, 46
+	vsrl.vx	v28, v14, t2
+	vsll.vi	v14, v14, 18
+	vor.vv	v14, v14, v28
+	vnot.v	v25, v10
+	vor.vv	v25, v25, v14
+	vor.vv	v26, v10, v11
+	vand.vv	v12, v11, v27
+	vxor.vv	v10, v10, v12
+	vor.vv	v12, v27, v13
+	vxor.vv	v11, v11, v12
+	vand.vv	v12, v13, v14
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vsrl.vi	v28, v15, 8
+	vsll.vx	v27, v15, s1
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v18, t2
+	vsll.vi	v15, v18, 27
+	vor.vv	v15, v15, v28
+	vsrl.vx	v28, v17, s10
+	vsll.vi	v18, v17, 15
+	vor.vv	v18, v18, v28
+	vsrl.vx	v28, v19, s8
+	vsll.vi	v17, v19, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v16, 28
+	vsll.vx	v16, v16, s5
+	vor.vv	v16, v16, v28
+	vor.vv	v25, v27, v15
+	vand.vv	v26, v15, v16
+	vor.vv	v19, v16, v17
+	vxor.vv	v15, v15, v19
+	vor.vv	v19, v17, v18
+	vxor.vv	v19, v19, v18
+	vxor.vv	v16, v16, v19
+	vand.vv	v19, v18, v27
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vsrl.vi	v28, v22, 9
+	vsll.vx	v27, v22, s7
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v20, 25
+	vsll.vx	v22, v20, s4
+	vor.vv	v22, v22, v28
+	vsrl.vi	v28, v24, 2
+	vsll.vx	v20, v24, a6
+	vor.vv	v20, v20, v28
+	vsrl.vx	v28, v21, a6
+	vsll.vi	v24, v21, 2
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v23, 23
+	li	t2, 41
+	vsll.vx	v23, v23, t2
+	vor.vv	v23, v23, v28
+	vand.vv	v25, v24, v20
+	vor.vv	v26, v20, v27
+	vand.vv	v21, v27, v22
+	vxor.vv	v20, v20, v21
+	vnot.v	v21, v23
+	vor.vv	v21, v21, v22
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v23, v24
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a4
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_blocksxn_riscv64_round
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+#else
+	mv	t1, t0
+	li	t3, 12
+L_sha3_blocksxn_riscv64_round_vbm:
+	ld	a4, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vror.vi	v27, v18, 43
+	vror.vi	v18, v24, 50
+	vror.vi	v24, v12, 21
+	vror.vi	v12, v6, 20
+	vandn.vv	v25, v0, v18
+	vandn.vv	v26, v12, v0
+	vandn.vv	v6, v24, v12
+	vxor.vv	v0, v0, v6
+	vandn.vv	v6, v27, v24
+	vxor.vv	v12, v12, v6
+	vandn.vv	v6, v18, v27
+	vxor.vv	v24, v24, v6
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vror.vi	v27, v3, 36
+	vror.vi	v3, v9, 44
+	vror.vi	v9, v22, 3
+	vror.vi	v22, v16, 19
+	vror.vi	v10, v10, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v3, v27
+	vandn.vv	v16, v10, v3
+	vxor.vv	v16, v27, v16
+	vandn.vv	v27, v22, v10
+	vxor.vv	v3, v3, v27
+	vandn.vv	v27, v9, v22
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v19, 56
+	vror.vi	v19, v7, 58
+	vror.vi	v7, v1, 63
+	vror.vi	v20, v20, 46
+	vandn.vv	v25, v7, v20
+	vandn.vv	v26, v19, v7
+	vandn.vv	v1, v27, v19
+	vxor.vv	v7, v7, v1
+	vandn.vv	v1, v13, v27
+	vxor.vv	v19, v19, v1
+	vandn.vv	v1, v20, v13
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vror.vi	v27, v23, 8
+	vror.vi	v23, v4, 37
+	vror.vi	v4, v17, 49
+	vror.vi	v17, v11, 54
+	vror.vi	v5, v5, 28
+	vandn.vv	v25, v23, v27
+	vandn.vv	v26, v5, v23
+	vandn.vv	v11, v17, v5
+	vxor.vv	v23, v23, v11
+	vandn.vv	v11, v4, v17
+	vxor.vv	v5, v5, v11
+	vandn.vv	v11, v27, v4
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vror.vi	v27, v8, 9
+	vror.vi	v8, v14, 25
+	vror.vi	v14, v2, 2
+	vror.vi	v2, v21, 62
+	vror.vi	v15, v15, 23
+	vandn.vv	v25, v14, v2
+	vandn.vv	v26, v27, v14
+	vandn.vv	v21, v8, v27
+	vxor.vv	v14, v14, v21
+	vandn.vv	v21, v15, v8
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v2, v15
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a4
+	ld	a4, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vror.vi	v27, v4, 43
+	vror.vi	v4, v2, 50
+	vror.vi	v2, v1, 21
+	vror.vi	v1, v3, 20
+	vandn.vv	v25, v0, v4
+	vandn.vv	v26, v1, v0
+	vandn.vv	v3, v2, v1
+	vxor.vv	v0, v0, v3
+	vandn.vv	v3, v27, v2
+	vxor.vv	v1, v1, v3
+	vandn.vv	v3, v4, v27
+	vxor.vv	v2, v2, v3
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vror.vi	v27, v6, 36
+	vror.vi	v6, v9, 44
+	vror.vi	v9, v8, 3
+	vror.vi	v8, v5, 19
+	vror.vi	v7, v7, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v6, v27
+	vandn.vv	v5, v7, v6
+	vxor.vv	v5, v27, v5
+	vandn.vv	v27, v8, v7
+	vxor.vv	v6, v6, v27
+	vandn.vv	v27, v9, v8
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v11, 56
+	vror.vi	v11, v10, 58
+	vror.vi	v10, v12, 63
+	vror.vi	v14, v14, 46
+	vandn.vv	v25, v10, v14
+	vandn.vv	v26, v11, v10
+	vandn.vv	v12, v27, v11
+	vxor.vv	v10, v10, v12
+	vandn.vv	v12, v13, v27
+	vxor.vv	v11, v11, v12
+	vandn.vv	v12, v14, v13
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vror.vi	v27, v15, 8
+	vror.vi	v15, v18, 37
+	vror.vi	v18, v17, 49
+	vror.vi	v17, v19, 54
+	vror.vi	v16, v16, 28
+	vandn.vv	v25, v15, v27
+	vandn.vv	v26, v16, v15
+	vandn.vv	v19, v17, v16
+	vxor.vv	v15, v15, v19
+	vandn.vv	v19, v18, v17
+	vxor.vv	v16, v16, v19
+	vandn.vv	v19, v27, v18
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vror.vi	v27, v22, 9
+	vror.vi	v22, v20, 25
+	vror.vi	v20, v24, 2
+	vror.vi	v24, v21, 62
+	vror.vi	v23, v23, 23
+	vandn.vv	v25, v20, v24
+	vandn.vv	v26, v27, v20
+	vandn.vv	v21, v22, v27
+	vxor.vv	v20, v20, v21
+	vandn.vv	v21, v23, v22
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v24, v23
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a4
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_blocksxn_riscv64_round_vbm
+#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t5, t4
+	vsse64.v	v0, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v1, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v2, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v3, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v4, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v5, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v6, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v7, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v8, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v9, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v10, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v11, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v12, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v13, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v14, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v15, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v16, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v17, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v18, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v19, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v20, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v21, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v22, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v23, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v24, (t5), t6
+	sub	a2, a2, a3
+	li	a4, 200
+	mul	a4, a4, a3
+	add	t4, t4, a4
+	bnez	a2, L_sha3_blocksxn_riscv64_pass
+	ld	s1, 0(sp)
+	ld	s2, 8(sp)
+	ld	s3, 16(sp)
+	ld	s4, 24(sp)
+	ld	s5, 32(sp)
+	ld	s6, 40(sp)
+	ld	s7, 48(sp)
+	ld	s8, 56(sp)
+	ld	s9, 64(sp)
+	ld	s10, 72(sp)
+	addi	sp, sp, 80
+	ret
+	.size	sha3_blocksxn_riscv64,.-sha3_blocksxn_riscv64
+	.text
+	.globl	sha3_128_blocksxn_seed_riscv64
+	WC_ASM_ATT_HIDDEN(sha3_128_blocksxn_seed_riscv64)
+	.type	sha3_128_blocksxn_seed_riscv64,@function
+	.align	2
+sha3_128_blocksxn_seed_riscv64:
+	addi	sp, sp, -80
+	sd	s1, 0(sp)
+	sd	s2, 8(sp)
+	sd	s3, 16(sp)
+	sd	s4, 24(sp)
+	sd	s5, 32(sp)
+	sd	s6, 40(sp)
+	sd	s7, 48(sp)
+	sd	s8, 56(sp)
+	sd	s9, 64(sp)
+	sd	s10, 72(sp)
+	la	t0, L_SHA3_blocksxn_riscv64_r
+#if defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	.option arch, +v, +zvkb, +zvbb
+#else
+	.option arch, +v
+#endif /* defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t4, a0
+	li	t6, 200
+	mv	a3, a2
+	slli	a3, a3, 32
+	srli	a3, a3, 32
+L_sha3_128_blocksxn_seed_riscv64_pass:
+	vsetvli	a4, a3, e64, m1, ta, ma
+	# Seed words are reloaded each pass: GPRs go to shift amounts
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 0(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld1_w
+	ld	a5, 0(a1)
+	j	L_ualn_ld1_e
+L_ualn_ld1_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld1_h
+	lwu	a5, 0(a1)
+	lwu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld1_e
+L_ualn_ld1_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld1_b
+	lhu	a5, 0(a1)
+	lhu	a6, 2(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 6(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld1_e
+L_ualn_ld1_b:
+	lbu	a5, 0(a1)
+	lbu	a6, 1(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 2(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 3(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 5(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 6(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 7(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld1_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v0, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 8(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld2_w
+	ld	a5, 8(a1)
+	j	L_ualn_ld2_e
+L_ualn_ld2_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld2_h
+	lwu	a5, 8(a1)
+	lwu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld2_e
+L_ualn_ld2_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld2_b
+	lhu	a5, 8(a1)
+	lhu	a6, 10(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 14(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld2_e
+L_ualn_ld2_b:
+	lbu	a5, 8(a1)
+	lbu	a6, 9(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 10(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 11(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 13(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 14(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 15(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld2_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v1, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 16(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld3_w
+	ld	a5, 16(a1)
+	j	L_ualn_ld3_e
+L_ualn_ld3_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld3_h
+	lwu	a5, 16(a1)
+	lwu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld3_e
+L_ualn_ld3_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld3_b
+	lhu	a5, 16(a1)
+	lhu	a6, 18(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 22(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld3_e
+L_ualn_ld3_b:
+	lbu	a5, 16(a1)
+	lbu	a6, 17(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 18(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 19(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 21(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 22(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 23(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld3_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v2, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 24(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld4_w
+	ld	a5, 24(a1)
+	j	L_ualn_ld4_e
+L_ualn_ld4_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld4_h
+	lwu	a5, 24(a1)
+	lwu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld4_e
+L_ualn_ld4_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld4_b
+	lhu	a5, 24(a1)
+	lhu	a6, 26(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 30(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld4_e
+L_ualn_ld4_b:
+	lbu	a5, 24(a1)
+	lbu	a6, 25(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 26(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 27(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 29(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 30(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 31(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld4_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v3, a5
+	addi	t5, t4, 32
+	vlse64.v	v4, (t5), t6
+	li	a5, 1
+	slli	a5, a5, 63
+	vmv.v.i	v5, 0
+	vmv.v.i	v6, 0
+	vmv.v.i	v7, 0
+	vmv.v.i	v8, 0
+	vmv.v.i	v9, 0
+	vmv.v.i	v10, 0
+	vmv.v.i	v11, 0
+	vmv.v.i	v12, 0
+	vmv.v.i	v13, 0
+	vmv.v.i	v14, 0
+	vmv.v.i	v15, 0
+	vmv.v.i	v16, 0
+	vmv.v.i	v17, 0
+	vmv.v.i	v18, 0
+	vmv.v.i	v19, 0
+	vmv.v.x	v20, a5
+	vmv.v.i	v21, 0
+	vmv.v.i	v22, 0
+	vmv.v.i	v23, 0
+	vmv.v.i	v24, 0
+#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	li	a7, 63
+	li	s1, 62
+	li	s2, 61
+	li	s3, 56
+	li	s4, 44
+	li	s5, 43
+	li	s6, 39
+	li	s7, 36
+	li	s8, 58
+	li	s9, 55
+	li	s10, 54
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+	mv	t1, t0
+	li	t3, 12
+L_sha3_128_blocksxn_seed_riscv64_round:
+	ld	a5, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vsrl.vx	v31, v26, a7
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vsrl.vx	v31, v27, a7
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a7
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vsrl.vx	v31, v29, a7
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vsrl.vx	v31, v25, a7
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vsrl.vx	v28, v18, s5
+	vsll.vi	v27, v18, 21
+	vor.vv	v27, v27, v28
+	li	t2, 50
+	vsrl.vx	v28, v24, t2
+	vsll.vi	v18, v24, 14
+	vor.vv	v18, v18, v28
+	vsrl.vi	v28, v12, 21
+	vsll.vx	v24, v12, s5
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v6, 20
+	vsll.vx	v12, v6, s4
+	vor.vv	v12, v12, v28
+	vand.vv	v25, v18, v0
+	vor.vv	v26, v0, v12
+	vand.vv	v6, v12, v24
+	vxor.vv	v0, v0, v6
+	vor.vv	v6, v24, v27
+	vxor.vv	v6, v6, v24
+	vxor.vv	v12, v12, v6
+	vor.vv	v6, v27, v18
+	vxor.vv	v24, v24, v6
+	vnot.v	v24, v24
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vsrl.vx	v28, v3, s7
+	vsll.vi	v27, v3, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s4
+	vsll.vi	v3, v9, 20
+	vor.vv	v3, v3, v28
+	vsrl.vi	v28, v22, 3
+	vsll.vx	v9, v22, s2
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v16, 19
+	li	t2, 45
+	vsll.vx	v22, v16, t2
+	vor.vv	v22, v22, v28
+	vsrl.vx	v28, v10, s2
+	vsll.vi	v10, v10, 3
+	vor.vv	v10, v10, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v3
+	vand.vv	v16, v3, v10
+	vxor.vv	v16, v27, v16
+	vor.vv	v27, v10, v22
+	vxor.vv	v3, v3, v27
+	vnot.v	v27, v22
+	vor.vv	v27, v27, v9
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s6
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v19, s3
+	vsll.vi	v13, v19, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v7, s8
+	vsll.vi	v19, v7, 6
+	vor.vv	v19, v19, v28
+	vsrl.vx	v28, v1, a7
+	vsll.vi	v7, v1, 1
+	vor.vv	v7, v7, v28
+	li	t2, 46
+	vsrl.vx	v28, v20, t2
+	vsll.vi	v20, v20, 18
+	vor.vv	v20, v20, v28
+	vnot.v	v25, v7
+	vor.vv	v25, v25, v20
+	vor.vv	v26, v7, v19
+	vand.vv	v1, v19, v27
+	vxor.vv	v7, v7, v1
+	vor.vv	v1, v27, v13
+	vxor.vv	v19, v19, v1
+	vand.vv	v1, v13, v20
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vsrl.vi	v28, v23, 8
+	vsll.vx	v27, v23, s3
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v4, t2
+	vsll.vi	v23, v4, 27
+	vor.vv	v23, v23, v28
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	vsll.vi	v4, v17, 15
+	vor.vv	v4, v4, v28
+	vsrl.vx	v28, v11, s10
+	vsll.vi	v17, v11, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v5, 28
+	vsll.vx	v5, v5, s7
+	vor.vv	v5, v5, v28
+	vor.vv	v25, v27, v23
+	vand.vv	v26, v23, v5
+	vor.vv	v11, v5, v17
+	vxor.vv	v23, v23, v11
+	vor.vv	v11, v17, v4
+	vxor.vv	v11, v11, v4
+	vxor.vv	v5, v5, v11
+	vand.vv	v11, v4, v27
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vsrl.vi	v28, v8, 9
+	vsll.vx	v27, v8, s9
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v14, 25
+	vsll.vx	v8, v14, s6
+	vor.vv	v8, v8, v28
+	vsrl.vi	v28, v2, 2
+	vsll.vx	v14, v2, s1
+	vor.vv	v14, v14, v28
+	vsrl.vx	v28, v21, s1
+	vsll.vi	v2, v21, 2
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v15, 23
+	li	t2, 41
+	vsll.vx	v15, v15, t2
+	vor.vv	v15, v15, v28
+	vand.vv	v25, v2, v14
+	vor.vv	v26, v14, v27
+	vand.vv	v21, v27, v8
+	vxor.vv	v14, v14, v21
+	vnot.v	v21, v15
+	vor.vv	v21, v21, v8
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v15, v2
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	ld	a5, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vsrl.vx	v31, v26, a7
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vsrl.vx	v31, v27, a7
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a7
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vsrl.vx	v31, v29, a7
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vsrl.vx	v31, v25, a7
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vsrl.vx	v28, v4, s5
+	vsll.vi	v27, v4, 21
+	vor.vv	v27, v27, v28
+	li	t2, 50
+	vsrl.vx	v28, v2, t2
+	vsll.vi	v4, v2, 14
+	vor.vv	v4, v4, v28
+	vsrl.vi	v28, v1, 21
+	vsll.vx	v2, v1, s5
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v3, 20
+	vsll.vx	v1, v3, s4
+	vor.vv	v1, v1, v28
+	vand.vv	v25, v4, v0
+	vor.vv	v26, v0, v1
+	vand.vv	v3, v1, v2
+	vxor.vv	v0, v0, v3
+	vor.vv	v3, v2, v27
+	vxor.vv	v3, v3, v2
+	vxor.vv	v1, v1, v3
+	vor.vv	v3, v27, v4
+	vxor.vv	v2, v2, v3
+	vnot.v	v2, v2
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vsrl.vx	v28, v6, s7
+	vsll.vi	v27, v6, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s4
+	vsll.vi	v6, v9, 20
+	vor.vv	v6, v6, v28
+	vsrl.vi	v28, v8, 3
+	vsll.vx	v9, v8, s2
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v5, 19
+	li	t2, 45
+	vsll.vx	v8, v5, t2
+	vor.vv	v8, v8, v28
+	vsrl.vx	v28, v7, s2
+	vsll.vi	v7, v7, 3
+	vor.vv	v7, v7, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v6
+	vand.vv	v5, v6, v7
+	vxor.vv	v5, v27, v5
+	vor.vv	v27, v7, v8
+	vxor.vv	v6, v6, v27
+	vnot.v	v27, v8
+	vor.vv	v27, v27, v9
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s6
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v11, s3
+	vsll.vi	v13, v11, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v10, s8
+	vsll.vi	v11, v10, 6
+	vor.vv	v11, v11, v28
+	vsrl.vx	v28, v12, a7
+	vsll.vi	v10, v12, 1
+	vor.vv	v10, v10, v28
+	li	t2, 46
+	vsrl.vx	v28, v14, t2
+	vsll.vi	v14, v14, 18
+	vor.vv	v14, v14, v28
+	vnot.v	v25, v10
+	vor.vv	v25, v25, v14
+	vor.vv	v26, v10, v11
+	vand.vv	v12, v11, v27
+	vxor.vv	v10, v10, v12
+	vor.vv	v12, v27, v13
+	vxor.vv	v11, v11, v12
+	vand.vv	v12, v13, v14
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vsrl.vi	v28, v15, 8
+	vsll.vx	v27, v15, s3
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v18, t2
+	vsll.vi	v15, v18, 27
+	vor.vv	v15, v15, v28
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	vsll.vi	v18, v17, 15
+	vor.vv	v18, v18, v28
+	vsrl.vx	v28, v19, s10
+	vsll.vi	v17, v19, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v16, 28
+	vsll.vx	v16, v16, s7
+	vor.vv	v16, v16, v28
+	vor.vv	v25, v27, v15
+	vand.vv	v26, v15, v16
+	vor.vv	v19, v16, v17
+	vxor.vv	v15, v15, v19
+	vor.vv	v19, v17, v18
+	vxor.vv	v19, v19, v18
+	vxor.vv	v16, v16, v19
+	vand.vv	v19, v18, v27
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vsrl.vi	v28, v22, 9
+	vsll.vx	v27, v22, s9
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v20, 25
+	vsll.vx	v22, v20, s6
+	vor.vv	v22, v22, v28
+	vsrl.vi	v28, v24, 2
+	vsll.vx	v20, v24, s1
+	vor.vv	v20, v20, v28
+	vsrl.vx	v28, v21, s1
+	vsll.vi	v24, v21, 2
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v23, 23
+	li	t2, 41
+	vsll.vx	v23, v23, t2
+	vor.vv	v23, v23, v28
+	vand.vv	v25, v24, v20
+	vor.vv	v26, v20, v27
+	vand.vv	v21, v27, v22
+	vxor.vv	v20, v20, v21
+	vnot.v	v21, v23
+	vor.vv	v21, v21, v22
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v23, v24
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_128_blocksxn_seed_riscv64_round
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+#else
+	mv	t1, t0
+	li	t3, 12
+L_sha3_128_blocksxn_seed_riscv64_round_vbm:
+	ld	a5, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vror.vi	v27, v18, 43
+	vror.vi	v18, v24, 50
+	vror.vi	v24, v12, 21
+	vror.vi	v12, v6, 20
+	vandn.vv	v25, v0, v18
+	vandn.vv	v26, v12, v0
+	vandn.vv	v6, v24, v12
+	vxor.vv	v0, v0, v6
+	vandn.vv	v6, v27, v24
+	vxor.vv	v12, v12, v6
+	vandn.vv	v6, v18, v27
+	vxor.vv	v24, v24, v6
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vror.vi	v27, v3, 36
+	vror.vi	v3, v9, 44
+	vror.vi	v9, v22, 3
+	vror.vi	v22, v16, 19
+	vror.vi	v10, v10, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v3, v27
+	vandn.vv	v16, v10, v3
+	vxor.vv	v16, v27, v16
+	vandn.vv	v27, v22, v10
+	vxor.vv	v3, v3, v27
+	vandn.vv	v27, v9, v22
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v19, 56
+	vror.vi	v19, v7, 58
+	vror.vi	v7, v1, 63
+	vror.vi	v20, v20, 46
+	vandn.vv	v25, v7, v20
+	vandn.vv	v26, v19, v7
+	vandn.vv	v1, v27, v19
+	vxor.vv	v7, v7, v1
+	vandn.vv	v1, v13, v27
+	vxor.vv	v19, v19, v1
+	vandn.vv	v1, v20, v13
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vror.vi	v27, v23, 8
+	vror.vi	v23, v4, 37
+	vror.vi	v4, v17, 49
+	vror.vi	v17, v11, 54
+	vror.vi	v5, v5, 28
+	vandn.vv	v25, v23, v27
+	vandn.vv	v26, v5, v23
+	vandn.vv	v11, v17, v5
+	vxor.vv	v23, v23, v11
+	vandn.vv	v11, v4, v17
+	vxor.vv	v5, v5, v11
+	vandn.vv	v11, v27, v4
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vror.vi	v27, v8, 9
+	vror.vi	v8, v14, 25
+	vror.vi	v14, v2, 2
+	vror.vi	v2, v21, 62
+	vror.vi	v15, v15, 23
+	vandn.vv	v25, v14, v2
+	vandn.vv	v26, v27, v14
+	vandn.vv	v21, v8, v27
+	vxor.vv	v14, v14, v21
+	vandn.vv	v21, v15, v8
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v2, v15
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	ld	a5, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vror.vi	v27, v4, 43
+	vror.vi	v4, v2, 50
+	vror.vi	v2, v1, 21
+	vror.vi	v1, v3, 20
+	vandn.vv	v25, v0, v4
+	vandn.vv	v26, v1, v0
+	vandn.vv	v3, v2, v1
+	vxor.vv	v0, v0, v3
+	vandn.vv	v3, v27, v2
+	vxor.vv	v1, v1, v3
+	vandn.vv	v3, v4, v27
+	vxor.vv	v2, v2, v3
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vror.vi	v27, v6, 36
+	vror.vi	v6, v9, 44
+	vror.vi	v9, v8, 3
+	vror.vi	v8, v5, 19
+	vror.vi	v7, v7, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v6, v27
+	vandn.vv	v5, v7, v6
+	vxor.vv	v5, v27, v5
+	vandn.vv	v27, v8, v7
+	vxor.vv	v6, v6, v27
+	vandn.vv	v27, v9, v8
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v11, 56
+	vror.vi	v11, v10, 58
+	vror.vi	v10, v12, 63
+	vror.vi	v14, v14, 46
+	vandn.vv	v25, v10, v14
+	vandn.vv	v26, v11, v10
+	vandn.vv	v12, v27, v11
+	vxor.vv	v10, v10, v12
+	vandn.vv	v12, v13, v27
+	vxor.vv	v11, v11, v12
+	vandn.vv	v12, v14, v13
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vror.vi	v27, v15, 8
+	vror.vi	v15, v18, 37
+	vror.vi	v18, v17, 49
+	vror.vi	v17, v19, 54
+	vror.vi	v16, v16, 28
+	vandn.vv	v25, v15, v27
+	vandn.vv	v26, v16, v15
+	vandn.vv	v19, v17, v16
+	vxor.vv	v15, v15, v19
+	vandn.vv	v19, v18, v17
+	vxor.vv	v16, v16, v19
+	vandn.vv	v19, v27, v18
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vror.vi	v27, v22, 9
+	vror.vi	v22, v20, 25
+	vror.vi	v20, v24, 2
+	vror.vi	v24, v21, 62
+	vror.vi	v23, v23, 23
+	vandn.vv	v25, v20, v24
+	vandn.vv	v26, v27, v20
+	vandn.vv	v21, v22, v27
+	vxor.vv	v20, v20, v21
+	vandn.vv	v21, v23, v22
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v24, v23
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_128_blocksxn_seed_riscv64_round_vbm
+#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t5, t4
+	vsse64.v	v0, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v1, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v2, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v3, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v4, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v5, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v6, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v7, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v8, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v9, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v10, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v11, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v12, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v13, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v14, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v15, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v16, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v17, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v18, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v19, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v20, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v21, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v22, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v23, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v24, (t5), t6
+	sub	a3, a3, a4
+	li	a5, 200
+	mul	a5, a5, a4
+	add	t4, t4, a5
+	bnez	a3, L_sha3_128_blocksxn_seed_riscv64_pass
+	ld	s1, 0(sp)
+	ld	s2, 8(sp)
+	ld	s3, 16(sp)
+	ld	s4, 24(sp)
+	ld	s5, 32(sp)
+	ld	s6, 40(sp)
+	ld	s7, 48(sp)
+	ld	s8, 56(sp)
+	ld	s9, 64(sp)
+	ld	s10, 72(sp)
+	addi	sp, sp, 80
+	ret
+	.size	sha3_128_blocksxn_seed_riscv64,.-sha3_128_blocksxn_seed_riscv64
+	.text
+	.globl	sha3_256_blocksxn_seed_riscv64
+	WC_ASM_ATT_HIDDEN(sha3_256_blocksxn_seed_riscv64)
+	.type	sha3_256_blocksxn_seed_riscv64,@function
+	.align	2
+sha3_256_blocksxn_seed_riscv64:
+	addi	sp, sp, -80
+	sd	s1, 0(sp)
+	sd	s2, 8(sp)
+	sd	s3, 16(sp)
+	sd	s4, 24(sp)
+	sd	s5, 32(sp)
+	sd	s6, 40(sp)
+	sd	s7, 48(sp)
+	sd	s8, 56(sp)
+	sd	s9, 64(sp)
+	sd	s10, 72(sp)
+	la	t0, L_SHA3_blocksxn_riscv64_r
+#if defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	.option arch, +v, +zvkb, +zvbb
+#else
+	.option arch, +v
+#endif /* defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t4, a0
+	li	t6, 200
+	mv	a3, a2
+	slli	a3, a3, 32
+	srli	a3, a3, 32
+L_sha3_256_blocksxn_seed_riscv64_pass:
+	vsetvli	a4, a3, e64, m1, ta, ma
+	# Seed words are reloaded each pass: GPRs go to shift amounts
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 0(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld5_w
+	ld	a5, 0(a1)
+	j	L_ualn_ld5_e
+L_ualn_ld5_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld5_h
+	lwu	a5, 0(a1)
+	lwu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld5_e
+L_ualn_ld5_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld5_b
+	lhu	a5, 0(a1)
+	lhu	a6, 2(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 6(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld5_e
+L_ualn_ld5_b:
+	lbu	a5, 0(a1)
+	lbu	a6, 1(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 2(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 3(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 5(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 6(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 7(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld5_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v0, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 8(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld6_w
+	ld	a5, 8(a1)
+	j	L_ualn_ld6_e
+L_ualn_ld6_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld6_h
+	lwu	a5, 8(a1)
+	lwu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld6_e
+L_ualn_ld6_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld6_b
+	lhu	a5, 8(a1)
+	lhu	a6, 10(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 14(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld6_e
+L_ualn_ld6_b:
+	lbu	a5, 8(a1)
+	lbu	a6, 9(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 10(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 11(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 13(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 14(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 15(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld6_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v1, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 16(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld7_w
+	ld	a5, 16(a1)
+	j	L_ualn_ld7_e
+L_ualn_ld7_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld7_h
+	lwu	a5, 16(a1)
+	lwu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld7_e
+L_ualn_ld7_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld7_b
+	lhu	a5, 16(a1)
+	lhu	a6, 18(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 22(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld7_e
+L_ualn_ld7_b:
+	lbu	a5, 16(a1)
+	lbu	a6, 17(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 18(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 19(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 21(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 22(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 23(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld7_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v2, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 24(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld8_w
+	ld	a5, 24(a1)
+	j	L_ualn_ld8_e
+L_ualn_ld8_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld8_h
+	lwu	a5, 24(a1)
+	lwu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld8_e
+L_ualn_ld8_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld8_b
+	lhu	a5, 24(a1)
+	lhu	a6, 26(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 30(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld8_e
+L_ualn_ld8_b:
+	lbu	a5, 24(a1)
+	lbu	a6, 25(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 26(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 27(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 29(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 30(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 31(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld8_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v3, a5
+	addi	t5, t4, 32
+	vlse64.v	v4, (t5), t6
+	li	a5, 1
+	slli	a5, a5, 63
+	vmv.v.i	v5, 0
+	vmv.v.i	v6, 0
+	vmv.v.i	v7, 0
+	vmv.v.i	v8, 0
+	vmv.v.i	v9, 0
+	vmv.v.i	v10, 0
+	vmv.v.i	v11, 0
+	vmv.v.i	v12, 0
+	vmv.v.i	v13, 0
+	vmv.v.i	v14, 0
+	vmv.v.i	v15, 0
+	vmv.v.x	v16, a5
+	vmv.v.i	v17, 0
+	vmv.v.i	v18, 0
+	vmv.v.i	v19, 0
+	vmv.v.i	v20, 0
+	vmv.v.i	v21, 0
+	vmv.v.i	v22, 0
+	vmv.v.i	v23, 0
+	vmv.v.i	v24, 0
+#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	li	a7, 63
+	li	s1, 62
+	li	s2, 61
+	li	s3, 56
+	li	s4, 44
+	li	s5, 43
+	li	s6, 39
+	li	s7, 36
+	li	s8, 58
+	li	s9, 55
+	li	s10, 54
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+	mv	t1, t0
+	li	t3, 12
+L_sha3_256_blocksxn_seed_riscv64_round:
+	ld	a5, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vsrl.vx	v31, v26, a7
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vsrl.vx	v31, v27, a7
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a7
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vsrl.vx	v31, v29, a7
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vsrl.vx	v31, v25, a7
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vsrl.vx	v28, v18, s5
+	vsll.vi	v27, v18, 21
+	vor.vv	v27, v27, v28
+	li	t2, 50
+	vsrl.vx	v28, v24, t2
+	vsll.vi	v18, v24, 14
+	vor.vv	v18, v18, v28
+	vsrl.vi	v28, v12, 21
+	vsll.vx	v24, v12, s5
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v6, 20
+	vsll.vx	v12, v6, s4
+	vor.vv	v12, v12, v28
+	vand.vv	v25, v18, v0
+	vor.vv	v26, v0, v12
+	vand.vv	v6, v12, v24
+	vxor.vv	v0, v0, v6
+	vor.vv	v6, v24, v27
+	vxor.vv	v6, v6, v24
+	vxor.vv	v12, v12, v6
+	vor.vv	v6, v27, v18
+	vxor.vv	v24, v24, v6
+	vnot.v	v24, v24
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vsrl.vx	v28, v3, s7
+	vsll.vi	v27, v3, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s4
+	vsll.vi	v3, v9, 20
+	vor.vv	v3, v3, v28
+	vsrl.vi	v28, v22, 3
+	vsll.vx	v9, v22, s2
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v16, 19
+	li	t2, 45
+	vsll.vx	v22, v16, t2
+	vor.vv	v22, v22, v28
+	vsrl.vx	v28, v10, s2
+	vsll.vi	v10, v10, 3
+	vor.vv	v10, v10, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v3
+	vand.vv	v16, v3, v10
+	vxor.vv	v16, v27, v16
+	vor.vv	v27, v10, v22
+	vxor.vv	v3, v3, v27
+	vnot.v	v27, v22
+	vor.vv	v27, v27, v9
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s6
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v19, s3
+	vsll.vi	v13, v19, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v7, s8
+	vsll.vi	v19, v7, 6
+	vor.vv	v19, v19, v28
+	vsrl.vx	v28, v1, a7
+	vsll.vi	v7, v1, 1
+	vor.vv	v7, v7, v28
+	li	t2, 46
+	vsrl.vx	v28, v20, t2
+	vsll.vi	v20, v20, 18
+	vor.vv	v20, v20, v28
+	vnot.v	v25, v7
+	vor.vv	v25, v25, v20
+	vor.vv	v26, v7, v19
+	vand.vv	v1, v19, v27
+	vxor.vv	v7, v7, v1
+	vor.vv	v1, v27, v13
+	vxor.vv	v19, v19, v1
+	vand.vv	v1, v13, v20
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vsrl.vi	v28, v23, 8
+	vsll.vx	v27, v23, s3
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v4, t2
+	vsll.vi	v23, v4, 27
+	vor.vv	v23, v23, v28
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	vsll.vi	v4, v17, 15
+	vor.vv	v4, v4, v28
+	vsrl.vx	v28, v11, s10
+	vsll.vi	v17, v11, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v5, 28
+	vsll.vx	v5, v5, s7
+	vor.vv	v5, v5, v28
+	vor.vv	v25, v27, v23
+	vand.vv	v26, v23, v5
+	vor.vv	v11, v5, v17
+	vxor.vv	v23, v23, v11
+	vor.vv	v11, v17, v4
+	vxor.vv	v11, v11, v4
+	vxor.vv	v5, v5, v11
+	vand.vv	v11, v4, v27
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vsrl.vi	v28, v8, 9
+	vsll.vx	v27, v8, s9
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v14, 25
+	vsll.vx	v8, v14, s6
+	vor.vv	v8, v8, v28
+	vsrl.vi	v28, v2, 2
+	vsll.vx	v14, v2, s1
+	vor.vv	v14, v14, v28
+	vsrl.vx	v28, v21, s1
+	vsll.vi	v2, v21, 2
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v15, 23
+	li	t2, 41
+	vsll.vx	v15, v15, t2
+	vor.vv	v15, v15, v28
+	vand.vv	v25, v2, v14
+	vor.vv	v26, v14, v27
+	vand.vv	v21, v27, v8
+	vxor.vv	v14, v14, v21
+	vnot.v	v21, v15
+	vor.vv	v21, v21, v8
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v15, v2
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	ld	a5, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vsrl.vx	v31, v26, a7
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vsrl.vx	v31, v27, a7
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a7
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vsrl.vx	v31, v29, a7
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vsrl.vx	v31, v25, a7
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vsrl.vx	v28, v4, s5
+	vsll.vi	v27, v4, 21
+	vor.vv	v27, v27, v28
+	li	t2, 50
+	vsrl.vx	v28, v2, t2
+	vsll.vi	v4, v2, 14
+	vor.vv	v4, v4, v28
+	vsrl.vi	v28, v1, 21
+	vsll.vx	v2, v1, s5
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v3, 20
+	vsll.vx	v1, v3, s4
+	vor.vv	v1, v1, v28
+	vand.vv	v25, v4, v0
+	vor.vv	v26, v0, v1
+	vand.vv	v3, v1, v2
+	vxor.vv	v0, v0, v3
+	vor.vv	v3, v2, v27
+	vxor.vv	v3, v3, v2
+	vxor.vv	v1, v1, v3
+	vor.vv	v3, v27, v4
+	vxor.vv	v2, v2, v3
+	vnot.v	v2, v2
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vsrl.vx	v28, v6, s7
+	vsll.vi	v27, v6, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s4
+	vsll.vi	v6, v9, 20
+	vor.vv	v6, v6, v28
+	vsrl.vi	v28, v8, 3
+	vsll.vx	v9, v8, s2
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v5, 19
+	li	t2, 45
+	vsll.vx	v8, v5, t2
+	vor.vv	v8, v8, v28
+	vsrl.vx	v28, v7, s2
+	vsll.vi	v7, v7, 3
+	vor.vv	v7, v7, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v6
+	vand.vv	v5, v6, v7
+	vxor.vv	v5, v27, v5
+	vor.vv	v27, v7, v8
+	vxor.vv	v6, v6, v27
+	vnot.v	v27, v8
+	vor.vv	v27, v27, v9
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s6
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v11, s3
+	vsll.vi	v13, v11, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v10, s8
+	vsll.vi	v11, v10, 6
+	vor.vv	v11, v11, v28
+	vsrl.vx	v28, v12, a7
+	vsll.vi	v10, v12, 1
+	vor.vv	v10, v10, v28
+	li	t2, 46
+	vsrl.vx	v28, v14, t2
+	vsll.vi	v14, v14, 18
+	vor.vv	v14, v14, v28
+	vnot.v	v25, v10
+	vor.vv	v25, v25, v14
+	vor.vv	v26, v10, v11
+	vand.vv	v12, v11, v27
+	vxor.vv	v10, v10, v12
+	vor.vv	v12, v27, v13
+	vxor.vv	v11, v11, v12
+	vand.vv	v12, v13, v14
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vsrl.vi	v28, v15, 8
+	vsll.vx	v27, v15, s3
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v18, t2
+	vsll.vi	v15, v18, 27
+	vor.vv	v15, v15, v28
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	vsll.vi	v18, v17, 15
+	vor.vv	v18, v18, v28
+	vsrl.vx	v28, v19, s10
+	vsll.vi	v17, v19, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v16, 28
+	vsll.vx	v16, v16, s7
+	vor.vv	v16, v16, v28
+	vor.vv	v25, v27, v15
+	vand.vv	v26, v15, v16
+	vor.vv	v19, v16, v17
+	vxor.vv	v15, v15, v19
+	vor.vv	v19, v17, v18
+	vxor.vv	v19, v19, v18
+	vxor.vv	v16, v16, v19
+	vand.vv	v19, v18, v27
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vsrl.vi	v28, v22, 9
+	vsll.vx	v27, v22, s9
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v20, 25
+	vsll.vx	v22, v20, s6
+	vor.vv	v22, v22, v28
+	vsrl.vi	v28, v24, 2
+	vsll.vx	v20, v24, s1
+	vor.vv	v20, v20, v28
+	vsrl.vx	v28, v21, s1
+	vsll.vi	v24, v21, 2
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v23, 23
+	li	t2, 41
+	vsll.vx	v23, v23, t2
+	vor.vv	v23, v23, v28
+	vand.vv	v25, v24, v20
+	vor.vv	v26, v20, v27
+	vand.vv	v21, v27, v22
+	vxor.vv	v20, v20, v21
+	vnot.v	v21, v23
+	vor.vv	v21, v21, v22
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v23, v24
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_256_blocksxn_seed_riscv64_round
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+#else
+	mv	t1, t0
+	li	t3, 12
+L_sha3_256_blocksxn_seed_riscv64_round_vbm:
+	ld	a5, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vror.vi	v27, v18, 43
+	vror.vi	v18, v24, 50
+	vror.vi	v24, v12, 21
+	vror.vi	v12, v6, 20
+	vandn.vv	v25, v0, v18
+	vandn.vv	v26, v12, v0
+	vandn.vv	v6, v24, v12
+	vxor.vv	v0, v0, v6
+	vandn.vv	v6, v27, v24
+	vxor.vv	v12, v12, v6
+	vandn.vv	v6, v18, v27
+	vxor.vv	v24, v24, v6
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vror.vi	v27, v3, 36
+	vror.vi	v3, v9, 44
+	vror.vi	v9, v22, 3
+	vror.vi	v22, v16, 19
+	vror.vi	v10, v10, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v3, v27
+	vandn.vv	v16, v10, v3
+	vxor.vv	v16, v27, v16
+	vandn.vv	v27, v22, v10
+	vxor.vv	v3, v3, v27
+	vandn.vv	v27, v9, v22
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v19, 56
+	vror.vi	v19, v7, 58
+	vror.vi	v7, v1, 63
+	vror.vi	v20, v20, 46
+	vandn.vv	v25, v7, v20
+	vandn.vv	v26, v19, v7
+	vandn.vv	v1, v27, v19
+	vxor.vv	v7, v7, v1
+	vandn.vv	v1, v13, v27
+	vxor.vv	v19, v19, v1
+	vandn.vv	v1, v20, v13
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vror.vi	v27, v23, 8
+	vror.vi	v23, v4, 37
+	vror.vi	v4, v17, 49
+	vror.vi	v17, v11, 54
+	vror.vi	v5, v5, 28
+	vandn.vv	v25, v23, v27
+	vandn.vv	v26, v5, v23
+	vandn.vv	v11, v17, v5
+	vxor.vv	v23, v23, v11
+	vandn.vv	v11, v4, v17
+	vxor.vv	v5, v5, v11
+	vandn.vv	v11, v27, v4
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vror.vi	v27, v8, 9
+	vror.vi	v8, v14, 25
+	vror.vi	v14, v2, 2
+	vror.vi	v2, v21, 62
+	vror.vi	v15, v15, 23
+	vandn.vv	v25, v14, v2
+	vandn.vv	v26, v27, v14
+	vandn.vv	v21, v8, v27
+	vxor.vv	v14, v14, v21
+	vandn.vv	v21, v15, v8
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v2, v15
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	ld	a5, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vror.vi	v27, v4, 43
+	vror.vi	v4, v2, 50
+	vror.vi	v2, v1, 21
+	vror.vi	v1, v3, 20
+	vandn.vv	v25, v0, v4
+	vandn.vv	v26, v1, v0
+	vandn.vv	v3, v2, v1
+	vxor.vv	v0, v0, v3
+	vandn.vv	v3, v27, v2
+	vxor.vv	v1, v1, v3
+	vandn.vv	v3, v4, v27
+	vxor.vv	v2, v2, v3
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vror.vi	v27, v6, 36
+	vror.vi	v6, v9, 44
+	vror.vi	v9, v8, 3
+	vror.vi	v8, v5, 19
+	vror.vi	v7, v7, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v6, v27
+	vandn.vv	v5, v7, v6
+	vxor.vv	v5, v27, v5
+	vandn.vv	v27, v8, v7
+	vxor.vv	v6, v6, v27
+	vandn.vv	v27, v9, v8
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v11, 56
+	vror.vi	v11, v10, 58
+	vror.vi	v10, v12, 63
+	vror.vi	v14, v14, 46
+	vandn.vv	v25, v10, v14
+	vandn.vv	v26, v11, v10
+	vandn.vv	v12, v27, v11
+	vxor.vv	v10, v10, v12
+	vandn.vv	v12, v13, v27
+	vxor.vv	v11, v11, v12
+	vandn.vv	v12, v14, v13
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vror.vi	v27, v15, 8
+	vror.vi	v15, v18, 37
+	vror.vi	v18, v17, 49
+	vror.vi	v17, v19, 54
+	vror.vi	v16, v16, 28
+	vandn.vv	v25, v15, v27
+	vandn.vv	v26, v16, v15
+	vandn.vv	v19, v17, v16
+	vxor.vv	v15, v15, v19
+	vandn.vv	v19, v18, v17
+	vxor.vv	v16, v16, v19
+	vandn.vv	v19, v27, v18
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vror.vi	v27, v22, 9
+	vror.vi	v22, v20, 25
+	vror.vi	v20, v24, 2
+	vror.vi	v24, v21, 62
+	vror.vi	v23, v23, 23
+	vandn.vv	v25, v20, v24
+	vandn.vv	v26, v27, v20
+	vandn.vv	v21, v22, v27
+	vxor.vv	v20, v20, v21
+	vandn.vv	v21, v23, v22
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v24, v23
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_256_blocksxn_seed_riscv64_round_vbm
+#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t5, t4
+	vsse64.v	v0, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v1, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v2, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v3, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v4, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v5, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v6, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v7, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v8, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v9, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v10, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v11, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v12, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v13, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v14, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v15, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v16, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v17, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v18, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v19, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v20, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v21, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v22, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v23, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v24, (t5), t6
+	sub	a3, a3, a4
+	li	a5, 200
+	mul	a5, a5, a4
+	add	t4, t4, a5
+	bnez	a3, L_sha3_256_blocksxn_seed_riscv64_pass
+	ld	s1, 0(sp)
+	ld	s2, 8(sp)
+	ld	s3, 16(sp)
+	ld	s4, 24(sp)
+	ld	s5, 32(sp)
+	ld	s6, 40(sp)
+	ld	s7, 48(sp)
+	ld	s8, 56(sp)
+	ld	s9, 64(sp)
+	ld	s10, 72(sp)
+	addi	sp, sp, 80
+	ret
+	.size	sha3_256_blocksxn_seed_riscv64,.-sha3_256_blocksxn_seed_riscv64
+	.text
+	.globl	sha3_256_blocksxn_seed_64_riscv64
+	WC_ASM_ATT_HIDDEN(sha3_256_blocksxn_seed_64_riscv64)
+	.type	sha3_256_blocksxn_seed_64_riscv64,@function
+	.align	2
+sha3_256_blocksxn_seed_64_riscv64:
+	addi	sp, sp, -80
+	sd	s1, 0(sp)
+	sd	s2, 8(sp)
+	sd	s3, 16(sp)
+	sd	s4, 24(sp)
+	sd	s5, 32(sp)
+	sd	s6, 40(sp)
+	sd	s7, 48(sp)
+	sd	s8, 56(sp)
+	sd	s9, 64(sp)
+	sd	s10, 72(sp)
+	la	t0, L_SHA3_blocksxn_riscv64_r
+#if defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	.option arch, +v, +zvkb, +zvbb
+#else
+	.option arch, +v
+#endif /* defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t4, a0
+	li	t6, 200
+	mv	a3, a2
+	slli	a3, a3, 32
+	srli	a3, a3, 32
+L_sha3_256_blocksxn_seed_64_riscv64_pass:
+	vsetvli	a4, a3, e64, m1, ta, ma
+	# Seed words are reloaded each pass: GPRs go to shift amounts
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 0(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld9_w
+	ld	a5, 0(a1)
+	j	L_ualn_ld9_e
+L_ualn_ld9_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld9_h
+	lwu	a5, 0(a1)
+	lwu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld9_e
+L_ualn_ld9_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld9_b
+	lhu	a5, 0(a1)
+	lhu	a6, 2(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 6(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld9_e
+L_ualn_ld9_b:
+	lbu	a5, 0(a1)
+	lbu	a6, 1(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 2(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 3(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 4(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 5(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 6(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 7(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld9_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v0, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 8(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld10_w
+	ld	a5, 8(a1)
+	j	L_ualn_ld10_e
+L_ualn_ld10_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld10_h
+	lwu	a5, 8(a1)
+	lwu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld10_e
+L_ualn_ld10_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld10_b
+	lhu	a5, 8(a1)
+	lhu	a6, 10(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 14(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld10_e
+L_ualn_ld10_b:
+	lbu	a5, 8(a1)
+	lbu	a6, 9(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 10(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 11(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 12(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 13(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 14(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 15(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld10_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v1, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 16(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld11_w
+	ld	a5, 16(a1)
+	j	L_ualn_ld11_e
+L_ualn_ld11_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld11_h
+	lwu	a5, 16(a1)
+	lwu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld11_e
+L_ualn_ld11_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld11_b
+	lhu	a5, 16(a1)
+	lhu	a6, 18(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 22(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld11_e
+L_ualn_ld11_b:
+	lbu	a5, 16(a1)
+	lbu	a6, 17(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 18(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 19(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 20(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 21(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 22(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 23(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld11_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v2, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 24(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld12_w
+	ld	a5, 24(a1)
+	j	L_ualn_ld12_e
+L_ualn_ld12_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld12_h
+	lwu	a5, 24(a1)
+	lwu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld12_e
+L_ualn_ld12_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld12_b
+	lhu	a5, 24(a1)
+	lhu	a6, 26(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 30(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld12_e
+L_ualn_ld12_b:
+	lbu	a5, 24(a1)
+	lbu	a6, 25(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 26(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 27(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 28(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 29(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 30(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 31(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld12_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v3, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 32(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld13_w
+	ld	a5, 32(a1)
+	j	L_ualn_ld13_e
+L_ualn_ld13_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld13_h
+	lwu	a5, 32(a1)
+	lwu	a6, 36(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld13_e
+L_ualn_ld13_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld13_b
+	lhu	a5, 32(a1)
+	lhu	a6, 34(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 36(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 38(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld13_e
+L_ualn_ld13_b:
+	lbu	a5, 32(a1)
+	lbu	a6, 33(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 34(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 35(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 36(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 37(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 38(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 39(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld13_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v4, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 40(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld14_w
+	ld	a5, 40(a1)
+	j	L_ualn_ld14_e
+L_ualn_ld14_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld14_h
+	lwu	a5, 40(a1)
+	lwu	a6, 44(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld14_e
+L_ualn_ld14_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld14_b
+	lhu	a5, 40(a1)
+	lhu	a6, 42(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 44(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 46(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld14_e
+L_ualn_ld14_b:
+	lbu	a5, 40(a1)
+	lbu	a6, 41(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 42(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 43(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 44(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 45(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 46(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 47(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld14_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v5, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 48(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld15_w
+	ld	a5, 48(a1)
+	j	L_ualn_ld15_e
+L_ualn_ld15_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld15_h
+	lwu	a5, 48(a1)
+	lwu	a6, 52(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld15_e
+L_ualn_ld15_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld15_b
+	lhu	a5, 48(a1)
+	lhu	a6, 50(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 52(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 54(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld15_e
+L_ualn_ld15_b:
+	lbu	a5, 48(a1)
+	lbu	a6, 49(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 50(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 51(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 52(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 53(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 54(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 55(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld15_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v6, a5
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
+	ld	a5, 56(a1)
+#else
+	andi	a6, a1, 7
+	bnez	a6, L_ualn_ld16_w
+	ld	a5, 56(a1)
+	j	L_ualn_ld16_e
+L_ualn_ld16_w:
+	andi	a6, a6, 3
+	bnez	a6, L_ualn_ld16_h
+	lwu	a5, 56(a1)
+	lwu	a6, 60(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	j	L_ualn_ld16_e
+L_ualn_ld16_h:
+	andi	a6, a6, 1
+	bnez	a6, L_ualn_ld16_b
+	lhu	a5, 56(a1)
+	lhu	a6, 58(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lhu	a6, 60(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lhu	a6, 62(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	j	L_ualn_ld16_e
+L_ualn_ld16_b:
+	lbu	a5, 56(a1)
+	lbu	a6, 57(a1)
+	slli	a6, a6, 8
+	or	a5, a5, a6
+	lbu	a6, 58(a1)
+	slli	a6, a6, 16
+	or	a5, a5, a6
+	lbu	a6, 59(a1)
+	slli	a6, a6, 24
+	or	a5, a5, a6
+	lbu	a6, 60(a1)
+	slli	a6, a6, 32
+	or	a5, a5, a6
+	lbu	a6, 61(a1)
+	slli	a6, a6, 40
+	or	a5, a5, a6
+	lbu	a6, 62(a1)
+	slli	a6, a6, 48
+	or	a5, a5, a6
+	lbu	a6, 63(a1)
+	slli	a6, a6, 56
+	or	a5, a5, a6
+L_ualn_ld16_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+	vmv.v.x	v7, a5
+	addi	t5, t4, 64
+	vlse64.v	v8, (t5), t6
+	li	a5, 1
+	slli	a5, a5, 63
+	vmv.v.i	v9, 0
+	vmv.v.i	v10, 0
+	vmv.v.i	v11, 0
+	vmv.v.i	v12, 0
+	vmv.v.i	v13, 0
+	vmv.v.i	v14, 0
+	vmv.v.i	v15, 0
+	vmv.v.x	v16, a5
+	vmv.v.i	v17, 0
+	vmv.v.i	v18, 0
+	vmv.v.i	v19, 0
+	vmv.v.i	v20, 0
+	vmv.v.i	v21, 0
+	vmv.v.i	v22, 0
+	vmv.v.i	v23, 0
+	vmv.v.i	v24, 0
+#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	li	a7, 63
+	li	s1, 62
+	li	s2, 61
+	li	s3, 56
+	li	s4, 44
+	li	s5, 43
+	li	s6, 39
+	li	s7, 36
+	li	s8, 58
+	li	s9, 55
+	li	s10, 54
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+	mv	t1, t0
+	li	t3, 12
+L_sha3_256_blocksxn_seed_64_riscv64_round:
+	ld	a5, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vsrl.vx	v31, v26, a7
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vsrl.vx	v31, v27, a7
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a7
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vsrl.vx	v31, v29, a7
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vsrl.vx	v31, v25, a7
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vsrl.vx	v28, v18, s5
+	vsll.vi	v27, v18, 21
+	vor.vv	v27, v27, v28
+	li	t2, 50
+	vsrl.vx	v28, v24, t2
+	vsll.vi	v18, v24, 14
+	vor.vv	v18, v18, v28
+	vsrl.vi	v28, v12, 21
+	vsll.vx	v24, v12, s5
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v6, 20
+	vsll.vx	v12, v6, s4
+	vor.vv	v12, v12, v28
+	vand.vv	v25, v18, v0
+	vor.vv	v26, v0, v12
+	vand.vv	v6, v12, v24
+	vxor.vv	v0, v0, v6
+	vor.vv	v6, v24, v27
+	vxor.vv	v6, v6, v24
+	vxor.vv	v12, v12, v6
+	vor.vv	v6, v27, v18
+	vxor.vv	v24, v24, v6
+	vnot.v	v24, v24
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vsrl.vx	v28, v3, s7
+	vsll.vi	v27, v3, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s4
+	vsll.vi	v3, v9, 20
+	vor.vv	v3, v3, v28
+	vsrl.vi	v28, v22, 3
+	vsll.vx	v9, v22, s2
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v16, 19
+	li	t2, 45
+	vsll.vx	v22, v16, t2
+	vor.vv	v22, v22, v28
+	vsrl.vx	v28, v10, s2
+	vsll.vi	v10, v10, 3
+	vor.vv	v10, v10, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v3
+	vand.vv	v16, v3, v10
+	vxor.vv	v16, v27, v16
+	vor.vv	v27, v10, v22
+	vxor.vv	v3, v3, v27
+	vnot.v	v27, v22
+	vor.vv	v27, v27, v9
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s6
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v19, s3
+	vsll.vi	v13, v19, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v7, s8
+	vsll.vi	v19, v7, 6
+	vor.vv	v19, v19, v28
+	vsrl.vx	v28, v1, a7
+	vsll.vi	v7, v1, 1
+	vor.vv	v7, v7, v28
+	li	t2, 46
+	vsrl.vx	v28, v20, t2
+	vsll.vi	v20, v20, 18
+	vor.vv	v20, v20, v28
+	vnot.v	v25, v7
+	vor.vv	v25, v25, v20
+	vor.vv	v26, v7, v19
+	vand.vv	v1, v19, v27
+	vxor.vv	v7, v7, v1
+	vor.vv	v1, v27, v13
+	vxor.vv	v19, v19, v1
+	vand.vv	v1, v13, v20
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vsrl.vi	v28, v23, 8
+	vsll.vx	v27, v23, s3
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v4, t2
+	vsll.vi	v23, v4, 27
+	vor.vv	v23, v23, v28
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	vsll.vi	v4, v17, 15
+	vor.vv	v4, v4, v28
+	vsrl.vx	v28, v11, s10
+	vsll.vi	v17, v11, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v5, 28
+	vsll.vx	v5, v5, s7
+	vor.vv	v5, v5, v28
+	vor.vv	v25, v27, v23
+	vand.vv	v26, v23, v5
+	vor.vv	v11, v5, v17
+	vxor.vv	v23, v23, v11
+	vor.vv	v11, v17, v4
+	vxor.vv	v11, v11, v4
+	vxor.vv	v5, v5, v11
+	vand.vv	v11, v4, v27
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vsrl.vi	v28, v8, 9
+	vsll.vx	v27, v8, s9
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v14, 25
+	vsll.vx	v8, v14, s6
+	vor.vv	v8, v8, v28
+	vsrl.vi	v28, v2, 2
+	vsll.vx	v14, v2, s1
+	vor.vv	v14, v14, v28
+	vsrl.vx	v28, v21, s1
+	vsll.vi	v2, v21, 2
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v15, 23
+	li	t2, 41
+	vsll.vx	v15, v15, t2
+	vor.vv	v15, v15, v28
+	vand.vv	v25, v2, v14
+	vor.vv	v26, v14, v27
+	vand.vv	v21, v27, v8
+	vxor.vv	v14, v14, v21
+	vnot.v	v21, v15
+	vor.vv	v21, v21, v8
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v15, v2
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	ld	a5, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vsrl.vx	v31, v26, a7
+	vsll.vi	v30, v26, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vsrl.vx	v31, v27, a7
+	vsll.vi	v30, v27, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vsrl.vx	v31, v28, a7
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vsrl.vx	v31, v29, a7
+	vsll.vi	v30, v29, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vsrl.vx	v31, v25, a7
+	vsll.vi	v30, v25, 1
+	vor.vv	v30, v30, v31
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vsrl.vx	v28, v4, s5
+	vsll.vi	v27, v4, 21
+	vor.vv	v27, v27, v28
+	li	t2, 50
+	vsrl.vx	v28, v2, t2
+	vsll.vi	v4, v2, 14
+	vor.vv	v4, v4, v28
+	vsrl.vi	v28, v1, 21
+	vsll.vx	v2, v1, s5
+	vor.vv	v2, v2, v28
+	vsrl.vi	v28, v3, 20
+	vsll.vx	v1, v3, s4
+	vor.vv	v1, v1, v28
+	vand.vv	v25, v4, v0
+	vor.vv	v26, v0, v1
+	vand.vv	v3, v1, v2
+	vxor.vv	v0, v0, v3
+	vor.vv	v3, v2, v27
+	vxor.vv	v3, v3, v2
+	vxor.vv	v1, v1, v3
+	vor.vv	v3, v27, v4
+	vxor.vv	v2, v2, v3
+	vnot.v	v2, v2
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vsrl.vx	v28, v6, s7
+	vsll.vi	v27, v6, 28
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v9, s4
+	vsll.vi	v6, v9, 20
+	vor.vv	v6, v6, v28
+	vsrl.vi	v28, v8, 3
+	vsll.vx	v9, v8, s2
+	vor.vv	v9, v9, v28
+	vsrl.vi	v28, v5, 19
+	li	t2, 45
+	vsll.vx	v8, v5, t2
+	vor.vv	v8, v8, v28
+	vsrl.vx	v28, v7, s2
+	vsll.vi	v7, v7, 3
+	vor.vv	v7, v7, v28
+	vand.vv	v25, v9, v27
+	vor.vv	v26, v27, v6
+	vand.vv	v5, v6, v7
+	vxor.vv	v5, v27, v5
+	vor.vv	v27, v7, v8
+	vxor.vv	v6, v6, v27
+	vnot.v	v27, v8
+	vor.vv	v27, v27, v9
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vsrl.vx	v28, v13, s6
+	vsll.vi	v27, v13, 25
+	vor.vv	v27, v27, v28
+	vsrl.vx	v28, v11, s3
+	vsll.vi	v13, v11, 8
+	vor.vv	v13, v13, v28
+	vsrl.vx	v28, v10, s8
+	vsll.vi	v11, v10, 6
+	vor.vv	v11, v11, v28
+	vsrl.vx	v28, v12, a7
+	vsll.vi	v10, v12, 1
+	vor.vv	v10, v10, v28
+	li	t2, 46
+	vsrl.vx	v28, v14, t2
+	vsll.vi	v14, v14, 18
+	vor.vv	v14, v14, v28
+	vnot.v	v25, v10
+	vor.vv	v25, v25, v14
+	vor.vv	v26, v10, v11
+	vand.vv	v12, v11, v27
+	vxor.vv	v10, v10, v12
+	vor.vv	v12, v27, v13
+	vxor.vv	v11, v11, v12
+	vand.vv	v12, v13, v14
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vsrl.vi	v28, v15, 8
+	vsll.vx	v27, v15, s3
+	vor.vv	v27, v27, v28
+	li	t2, 37
+	vsrl.vx	v28, v18, t2
+	vsll.vi	v15, v18, 27
+	vor.vv	v15, v15, v28
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	vsll.vi	v18, v17, 15
+	vor.vv	v18, v18, v28
+	vsrl.vx	v28, v19, s10
+	vsll.vi	v17, v19, 10
+	vor.vv	v17, v17, v28
+	vsrl.vi	v28, v16, 28
+	vsll.vx	v16, v16, s7
+	vor.vv	v16, v16, v28
+	vor.vv	v25, v27, v15
+	vand.vv	v26, v15, v16
+	vor.vv	v19, v16, v17
+	vxor.vv	v15, v15, v19
+	vor.vv	v19, v17, v18
+	vxor.vv	v19, v19, v18
+	vxor.vv	v16, v16, v19
+	vand.vv	v19, v18, v27
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vsrl.vi	v28, v22, 9
+	vsll.vx	v27, v22, s9
+	vor.vv	v27, v27, v28
+	vsrl.vi	v28, v20, 25
+	vsll.vx	v22, v20, s6
+	vor.vv	v22, v22, v28
+	vsrl.vi	v28, v24, 2
+	vsll.vx	v20, v24, s1
+	vor.vv	v20, v20, v28
+	vsrl.vx	v28, v21, s1
+	vsll.vi	v24, v21, 2
+	vor.vv	v24, v24, v28
+	vsrl.vi	v28, v23, 23
+	li	t2, 41
+	vsll.vx	v23, v23, t2
+	vor.vv	v23, v23, v28
+	vand.vv	v25, v24, v20
+	vor.vv	v26, v20, v27
+	vand.vv	v21, v27, v22
+	vxor.vv	v20, v20, v21
+	vnot.v	v21, v23
+	vor.vv	v21, v21, v22
+	vxor.vv	v21, v27, v21
+	vor.vv	v27, v23, v24
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_256_blocksxn_seed_64_riscv64_round
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+#else
+	mv	t1, t0
+	li	t3, 12
+L_sha3_256_blocksxn_seed_64_riscv64_round_vbm:
+	ld	a5, 0(t1)
+	# THETA
+	vxor.vv	v25, v0, v5
+	vxor.vv	v25, v25, v10
+	vxor.vv	v25, v25, v15
+	vxor.vv	v25, v25, v20
+	vxor.vv	v26, v1, v6
+	vxor.vv	v26, v26, v11
+	vxor.vv	v26, v26, v16
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v2, v7
+	vxor.vv	v27, v27, v12
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v22
+	vxor.vv	v28, v3, v8
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v18
+	vxor.vv	v28, v28, v23
+	vxor.vv	v29, v4, v9
+	vxor.vv	v29, v29, v14
+	vxor.vv	v29, v29, v19
+	vxor.vv	v29, v29, v24
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v15, v15, v30
+	vxor.vv	v20, v20, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v1, v1, v30
+	vxor.vv	v6, v6, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v2, v2, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v12, v12, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v22, v22, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v3, v3, v30
+	vxor.vv	v8, v8, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v18, v18, v30
+	vxor.vv	v23, v23, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v4, v4, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v14, v14, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v24, v24, v30
+	# Row 0
+	vror.vi	v27, v18, 43
+	vror.vi	v18, v24, 50
+	vror.vi	v24, v12, 21
+	vror.vi	v12, v6, 20
+	vandn.vv	v25, v0, v18
+	vandn.vv	v26, v12, v0
+	vandn.vv	v6, v24, v12
+	vxor.vv	v0, v0, v6
+	vandn.vv	v6, v27, v24
+	vxor.vv	v12, v12, v6
+	vandn.vv	v6, v18, v27
+	vxor.vv	v24, v24, v6
+	vxor.vv	v6, v27, v25
+	vxor.vv	v18, v18, v26
+	# Row 1
+	vror.vi	v27, v3, 36
+	vror.vi	v3, v9, 44
+	vror.vi	v9, v22, 3
+	vror.vi	v22, v16, 19
+	vror.vi	v10, v10, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v3, v27
+	vandn.vv	v16, v10, v3
+	vxor.vv	v16, v27, v16
+	vandn.vv	v27, v22, v10
+	vxor.vv	v3, v3, v27
+	vandn.vv	v27, v9, v22
+	vxor.vv	v10, v10, v27
+	vxor.vv	v22, v22, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v19, 56
+	vror.vi	v19, v7, 58
+	vror.vi	v7, v1, 63
+	vror.vi	v20, v20, 46
+	vandn.vv	v25, v7, v20
+	vandn.vv	v26, v19, v7
+	vandn.vv	v1, v27, v19
+	vxor.vv	v7, v7, v1
+	vandn.vv	v1, v13, v27
+	vxor.vv	v19, v19, v1
+	vandn.vv	v1, v20, v13
+	vxor.vv	v1, v27, v1
+	vxor.vv	v13, v13, v25
+	vxor.vv	v20, v20, v26
+	# Row 3
+	vror.vi	v27, v23, 8
+	vror.vi	v23, v4, 37
+	vror.vi	v4, v17, 49
+	vror.vi	v17, v11, 54
+	vror.vi	v5, v5, 28
+	vandn.vv	v25, v23, v27
+	vandn.vv	v26, v5, v23
+	vandn.vv	v11, v17, v5
+	vxor.vv	v23, v23, v11
+	vandn.vv	v11, v4, v17
+	vxor.vv	v5, v5, v11
+	vandn.vv	v11, v27, v4
+	vxor.vv	v17, v17, v11
+	vxor.vv	v4, v4, v25
+	vxor.vv	v11, v27, v26
+	# Row 4
+	vror.vi	v27, v8, 9
+	vror.vi	v8, v14, 25
+	vror.vi	v14, v2, 2
+	vror.vi	v2, v21, 62
+	vror.vi	v15, v15, 23
+	vandn.vv	v25, v14, v2
+	vandn.vv	v26, v27, v14
+	vandn.vv	v21, v8, v27
+	vxor.vv	v14, v14, v21
+	vandn.vv	v21, v15, v8
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v2, v15
+	vxor.vv	v8, v8, v27
+	vxor.vv	v15, v15, v25
+	vxor.vv	v2, v2, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	ld	a5, 8(t1)
+	# THETA
+	vxor.vv	v25, v0, v16
+	vxor.vv	v25, v25, v7
+	vxor.vv	v25, v25, v23
+	vxor.vv	v25, v25, v14
+	vxor.vv	v26, v12, v3
+	vxor.vv	v26, v26, v19
+	vxor.vv	v26, v26, v5
+	vxor.vv	v26, v26, v21
+	vxor.vv	v27, v24, v10
+	vxor.vv	v27, v27, v1
+	vxor.vv	v27, v27, v17
+	vxor.vv	v27, v27, v8
+	vxor.vv	v28, v6, v22
+	vxor.vv	v28, v28, v13
+	vxor.vv	v28, v28, v4
+	vxor.vv	v28, v28, v15
+	vxor.vv	v29, v18, v9
+	vxor.vv	v29, v29, v20
+	vxor.vv	v29, v29, v11
+	vxor.vv	v29, v29, v2
+	vror.vi	v30, v26, 63
+	vxor.vv	v30, v30, v29
+	vxor.vv	v0, v0, v30
+	vxor.vv	v16, v16, v30
+	vxor.vv	v7, v7, v30
+	vxor.vv	v23, v23, v30
+	vxor.vv	v14, v14, v30
+	vror.vi	v30, v27, 63
+	vxor.vv	v30, v30, v25
+	vxor.vv	v12, v12, v30
+	vxor.vv	v3, v3, v30
+	vxor.vv	v19, v19, v30
+	vxor.vv	v5, v5, v30
+	vxor.vv	v21, v21, v30
+	vror.vi	v30, v28, 63
+	vxor.vv	v30, v30, v26
+	vxor.vv	v24, v24, v30
+	vxor.vv	v10, v10, v30
+	vxor.vv	v1, v1, v30
+	vxor.vv	v17, v17, v30
+	vxor.vv	v8, v8, v30
+	vror.vi	v30, v29, 63
+	vxor.vv	v30, v30, v27
+	vxor.vv	v6, v6, v30
+	vxor.vv	v22, v22, v30
+	vxor.vv	v13, v13, v30
+	vxor.vv	v4, v4, v30
+	vxor.vv	v15, v15, v30
+	vror.vi	v30, v25, 63
+	vxor.vv	v30, v30, v28
+	vxor.vv	v18, v18, v30
+	vxor.vv	v9, v9, v30
+	vxor.vv	v20, v20, v30
+	vxor.vv	v11, v11, v30
+	vxor.vv	v2, v2, v30
+	# Row 0
+	vror.vi	v27, v4, 43
+	vror.vi	v4, v2, 50
+	vror.vi	v2, v1, 21
+	vror.vi	v1, v3, 20
+	vandn.vv	v25, v0, v4
+	vandn.vv	v26, v1, v0
+	vandn.vv	v3, v2, v1
+	vxor.vv	v0, v0, v3
+	vandn.vv	v3, v27, v2
+	vxor.vv	v1, v1, v3
+	vandn.vv	v3, v4, v27
+	vxor.vv	v2, v2, v3
+	vxor.vv	v3, v27, v25
+	vxor.vv	v4, v4, v26
+	# Row 1
+	vror.vi	v27, v6, 36
+	vror.vi	v6, v9, 44
+	vror.vi	v9, v8, 3
+	vror.vi	v8, v5, 19
+	vror.vi	v7, v7, 61
+	vandn.vv	v25, v27, v9
+	vandn.vv	v26, v6, v27
+	vandn.vv	v5, v7, v6
+	vxor.vv	v5, v27, v5
+	vandn.vv	v27, v8, v7
+	vxor.vv	v6, v6, v27
+	vandn.vv	v27, v9, v8
+	vxor.vv	v7, v7, v27
+	vxor.vv	v8, v8, v25
+	vxor.vv	v9, v9, v26
+	# Row 2
+	vror.vi	v27, v13, 39
+	vror.vi	v13, v11, 56
+	vror.vi	v11, v10, 58
+	vror.vi	v10, v12, 63
+	vror.vi	v14, v14, 46
+	vandn.vv	v25, v10, v14
+	vandn.vv	v26, v11, v10
+	vandn.vv	v12, v27, v11
+	vxor.vv	v10, v10, v12
+	vandn.vv	v12, v13, v27
+	vxor.vv	v11, v11, v12
+	vandn.vv	v12, v14, v13
+	vxor.vv	v12, v27, v12
+	vxor.vv	v13, v13, v25
+	vxor.vv	v14, v14, v26
+	# Row 3
+	vror.vi	v27, v15, 8
+	vror.vi	v15, v18, 37
+	vror.vi	v18, v17, 49
+	vror.vi	v17, v19, 54
+	vror.vi	v16, v16, 28
+	vandn.vv	v25, v15, v27
+	vandn.vv	v26, v16, v15
+	vandn.vv	v19, v17, v16
+	vxor.vv	v15, v15, v19
+	vandn.vv	v19, v18, v17
+	vxor.vv	v16, v16, v19
+	vandn.vv	v19, v27, v18
+	vxor.vv	v17, v17, v19
+	vxor.vv	v18, v18, v25
+	vxor.vv	v19, v27, v26
+	# Row 4
+	vror.vi	v27, v22, 9
+	vror.vi	v22, v20, 25
+	vror.vi	v20, v24, 2
+	vror.vi	v24, v21, 62
+	vror.vi	v23, v23, 23
+	vandn.vv	v25, v20, v24
+	vandn.vv	v26, v27, v20
+	vandn.vv	v21, v22, v27
+	vxor.vv	v20, v20, v21
+	vandn.vv	v21, v23, v22
+	vxor.vv	v21, v27, v21
+	vandn.vv	v27, v24, v23
+	vxor.vv	v22, v22, v27
+	vxor.vv	v23, v23, v25
+	vxor.vv	v24, v24, v26
+	# IOTA
+	vxor.vx	v0, v0, a5
+	addi	t1, t1, 16
+	addi	t3, t3, -1
+	bnez	t3, L_sha3_256_blocksxn_seed_64_riscv64_round_vbm
+#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	mv	t5, t4
+	vsse64.v	v0, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v1, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v2, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v3, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v4, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v5, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v6, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v7, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v8, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v9, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v10, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v11, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v12, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v13, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v14, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v15, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v16, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v17, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v18, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v19, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v20, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v21, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v22, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v23, (t5), t6
+	addi	t5, t5, 8
+	vsse64.v	v24, (t5), t6
+	sub	a3, a3, a4
+	li	a5, 200
+	mul	a5, a5, a4
+	add	t4, t4, a5
+	bnez	a3, L_sha3_256_blocksxn_seed_64_riscv64_pass
+	ld	s1, 0(sp)
+	ld	s2, 8(sp)
+	ld	s3, 16(sp)
+	ld	s4, 24(sp)
+	ld	s5, 32(sp)
+	ld	s6, 40(sp)
+	ld	s7, 48(sp)
+	ld	s8, 56(sp)
+	ld	s9, 64(sp)
+	ld	s10, 72(sp)
+	addi	sp, sp, 80
+	ret
+	.size	sha3_256_blocksxn_seed_64_riscv64,.-sha3_256_blocksxn_seed_64_riscv64
+#endif /* defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) */
+#endif /* defined(WOLFSSL_RISCV_VECTOR) && !defined(WOLFSSL_RISCV_SHA3_SCALAR_BATCH) */
+#if defined(WOLFSSL_RISCV_VECTOR) && defined(WOLFSSL_RISCV_SHA3_HYBRID_BATCH) && (defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA))
+	.section	.rodata
+	.type	L_SHA3_hybrid_riscv64_r, %object
+	.size	L_SHA3_hybrid_riscv64_r, 200
+	# 8-byte aligned, 64-bit aligned
+	.align	3
+L_SHA3_hybrid_riscv64_r:
+	.quad	0x0000000000000001,0x0000000000008082
+	.quad	0x800000000000808a,0x8000000080008000
+	.quad	0x000000000000808b,0x0000000080000001
+	.quad	0x8000000080008081,0x8000000000008009
+	.quad	0x000000000000008a,0x0000000000000088
+	.quad	0x0000000080008009,0x000000008000000a
+	.quad	0x000000008000808b,0x800000000000008b
+	.quad	0x8000000000008089,0x8000000000008003
+	.quad	0x8000000000008002,0x8000000000000080
+	.quad	0x000000000000800a,0x800000008000000a
+	.quad	0x8000000080008081,0x8000000000008080
+	.quad	0x0000000080000001,0x8000000080008008
+	.quad	0x0000000000000000
+	.text
+	.globl	sha3_blocksxn_hybrid_riscv64
+	WC_ASM_ATT_HIDDEN(sha3_blocksxn_hybrid_riscv64)
+	.type	sha3_blocksxn_hybrid_riscv64,@function
+	.align	2
+sha3_blocksxn_hybrid_riscv64:
+	addi	sp, sp, -160
+	sd	s0, 64(sp)
+	sd	s1, 72(sp)
+	sd	s2, 80(sp)
+	sd	s3, 88(sp)
+	sd	s4, 96(sp)
+	sd	s5, 104(sp)
+	sd	s6, 112(sp)
+	sd	s7, 120(sp)
+	sd	s8, 128(sp)
+	sd	s9, 136(sp)
+	sd	s10, 144(sp)
+	sd	s11, 152(sp)
+	la	t0, L_SHA3_hybrid_riscv64_r
+#if defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+	.option arch, +v, +zvkb, +zvbb
+#else
+	.option arch, +v
+#endif /* defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	sd	ra, 32(sp)
+	slli	a1, a1, 32
+	srli	a1, a1, 32
+	vsetvli	zero, a1, e64, m1, ta, ma
+	# Vector states: lane k of each in v<k>
+	mv	t1, a0
+	li	t2, 200
+	vlse64.v	v0, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v1, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v2, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v3, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v4, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v5, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v6, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v7, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v8, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v9, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v10, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v11, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v12, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v13, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v14, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v15, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v16, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v17, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v18, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v19, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v20, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v21, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v22, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v23, (t1), t2
+	addi	t1, t1, 8
+	vlse64.v	v24, (t1), t2
+	sd	a0, 48(sp)
+	# Scalar states follow the vector ones
+	li	t3, 200
+	mul	t3, t3, a1
+	add	t3, t3, a0
+	sd	t3, 0(sp)
+	sd	t0, 8(sp)
+	sd	t0, 40(sp)
+	sd	t0, 56(sp)
+	ld	t1, 0(sp)
+	ld	t3, 0(t1)
+	sd	t3, 16(sp)
+	ld	ra, 8(t1)
+	ld	t4, 16(t1)
+	ld	t5, 24(t1)
+	ld	t6, 32(t1)
+	ld	a2, 40(t1)
+	ld	a3, 48(t1)
+	ld	a4, 56(t1)
+	ld	a5, 64(t1)
+	ld	a6, 72(t1)
+	ld	a7, 80(t1)
+	ld	s1, 88(t1)
+	ld	s2, 96(t1)
+	ld	s3, 104(t1)
+	ld	s4, 112(t1)
+	ld	s5, 120(t1)
+	ld	s6, 128(t1)
+	ld	s7, 136(t1)
+	ld	s8, 144(t1)
+	ld	s9, 152(t1)
+	ld	s10, 160(t1)
+	ld	s11, 168(t1)
+	ld	s0, 176(t1)
+	ld	a0, 184(t1)
+	ld	a1, 192(t1)
+#if !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION)
+#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+L_sha3_hybrid_riscv64_loop:
+	# Scalar rounds with vector chunk 0
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vxor.vv	v25, v0, v5
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	vxor.vv	v25, v25, v10
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v25, v25, v15
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	vxor.vv	v25, v25, v20
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	vxor.vv	v26, v1, v6
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vxor.vv	v26, v26, v11
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vxor.vv	v26, v26, v16
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	vxor.vv	v26, v26, v21
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vxor.vv	v27, v2, v7
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	vxor.vv	v27, v27, v12
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vxor.vv	v27, v27, v17
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	vxor.vv	v27, v27, v22
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	vxor.vv	v28, v3, v8
+	slli	s2, a3, 44
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	vxor.vv	v28, v28, v13
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	vxor.vv	v28, v28, v18
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vxor.vv	v28, v28, v23
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	vxor.vv	v29, v4, v9
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	vxor.vv	v29, v29, v14
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	vxor.vv	v29, v29, v19
+	xor	s6, t3, s6
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	vxor.vv	v29, v29, v24
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	li	t2, 63
+	vsrl.vx	v31, v26, t2
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vsll.vi	v30, v26, 1
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	vor.vv	v30, v30, v31
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	vxor.vv	v30, v30, v29
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vxor.vv	v0, v0, v30
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	vxor.vv	v5, v5, v30
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	vxor.vv	v10, v10, v30
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	xor	a2, a2, s1
+	vxor.vv	v15, v15, v30
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	vxor.vv	v20, v20, v30
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	li	t2, 63
+	vsrl.vx	v31, v27, t2
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	vsll.vi	v30, v27, 1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	vor.vv	v30, v30, v31
+	xor	s11, t3, s11
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v30, v30, v25
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	vxor.vv	v1, v1, v30
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	vxor.vv	v6, v6, v30
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v11, v11, v30
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	vxor.vv	v16, v16, v30
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	vxor.vv	v21, v21, v30
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	li	t2, 63
+	vsrl.vx	v31, v28, t2
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	vsll.vi	v30, v28, 1
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vor.vv	v30, v30, v31
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	vxor.vv	v30, v30, v26
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v2, v2, v30
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vxor.vv	v7, v7, v30
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	vxor.vv	v12, v12, v30
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	vxor.vv	v17, v17, v30
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vxor.vv	v22, v22, v30
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	li	t2, 63
+	vsrl.vx	v31, v29, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	vsll.vi	v30, v29, 1
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vor.vv	v30, v30, v31
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	vxor.vv	v30, v30, v27
+	or	a4, a4, t1
+	and	t1, a6, t3
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	vxor.vv	v3, v3, v30
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	vxor.vv	v8, v8, v30
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	vxor.vv	v13, v13, v30
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	vxor.vv	v18, v18, v30
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	or	t2, a7, s1
+	and	s2, s1, t3
+	vxor.vv	v23, v23, v30
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	li	t1, 63
+	vsrl.vx	v31, v25, t1
+	xor	s4, s4, t2
+	# Row 3
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	vsll.vi	v30, v25, 1
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	vor.vv	v30, v30, v31
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	vxor.vv	v30, v30, v28
+	or	s9, s6, s7
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	vxor.vv	v4, v4, v30
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	vxor.vv	v9, v9, v30
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vxor.vv	v14, v14, v30
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	vxor.vv	v19, v19, v30
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	vxor.vv	v24, v24, v30
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 1
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	li	t3, 43
+	vsrl.vx	v28, v18, t3
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	vsll.vi	v27, v18, 21
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vor.vv	v27, v27, v28
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	li	t2, 50
+	vsrl.vx	v28, v24, t2
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	vsll.vi	v18, v24, 14
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vor.vv	v18, v18, v28
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vsrl.vi	v28, v12, 21
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	li	t1, 43
+	vsll.vx	v24, v12, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vor.vv	v24, v24, v28
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	vsrl.vi	v28, v6, 20
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	li	t1, 44
+	vsll.vx	v12, v6, t1
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	vor.vv	v12, v12, v28
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	vand.vv	v25, v18, v0
+	slli	s2, a3, 44
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	vor.vv	v26, v0, v12
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	vand.vv	v6, v12, v24
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vxor.vv	v0, v0, v6
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	vor.vv	v6, v24, v27
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	vxor.vv	v6, v6, v24
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	vxor.vv	v12, v12, v6
+	xor	s6, t3, s6
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	vor.vv	v6, v27, v18
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	vxor.vv	v24, v24, v6
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vnot.v	v24, v24
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	vxor.vv	v6, v27, v25
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	vxor.vv	v18, v18, v26
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	li	t1, 36
+	vsrl.vx	v28, v3, t1
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	vsll.vi	v27, v3, 28
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	vor.vv	v27, v27, v28
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	xor	a2, a2, s1
+	li	t0, 44
+	vsrl.vx	v28, v9, t0
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	vsll.vi	v3, v9, 20
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	vor.vv	v3, v3, v28
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	vsrl.vi	v28, v22, 3
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	li	t0, 61
+	vsll.vx	v9, v22, t0
+	xor	s11, t3, s11
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vor.vv	v9, v9, v28
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	vsrl.vi	v28, v16, 19
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	li	t0, 45
+	vsll.vx	v22, v16, t0
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vor.vv	v22, v22, v28
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	sd	t2, 24(sp)
+	li	t2, 61
+	vsrl.vx	v28, v10, t2
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	vsll.vi	v10, v10, 3
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	vor.vv	v10, v10, v28
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	vand.vv	v25, v9, v27
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vor.vv	v26, v27, v3
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	vand.vv	v16, v3, v10
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v16, v27, v16
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vor.vv	v27, v10, v22
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	vxor.vv	v3, v3, v27
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	vnot.v	v27, v22
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vor.vv	v27, v27, v9
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	vxor.vv	v10, v10, v27
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	vxor.vv	v22, v22, v25
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vxor.vv	v9, v9, v26
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	li	t2, 39
+	vsrl.vx	v28, v13, t2
+	or	a4, a4, t1
+	and	t1, a6, t3
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	vsll.vi	v27, v13, 25
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	vor.vv	v27, v27, v28
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	li	t1, 56
+	vsrl.vx	v28, v19, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	vsll.vi	v13, v19, 8
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	or	t2, a7, s1
+	and	s2, s1, t3
+	vor.vv	v13, v13, v28
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	li	t1, 58
+	vsrl.vx	v28, v7, t1
+	xor	s4, s4, t2
+	# Row 3
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	vsll.vi	v19, v7, 6
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	vor.vv	v19, v19, v28
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	li	t0, 63
+	vsrl.vx	v28, v1, t0
+	or	s9, s6, s7
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	vsll.vi	v7, v1, 1
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	vor.vv	v7, v7, v28
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	li	t2, 46
+	vsrl.vx	v28, v20, t2
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	vsll.vi	v20, v20, 18
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	vor.vv	v20, v20, v28
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 2
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vnot.v	v25, v7
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	vor.vv	v25, v25, v20
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vor.vv	v26, v7, v19
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	vand.vv	v1, v19, v27
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	vxor.vv	v7, v7, v1
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vor.vv	v1, v27, v13
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vxor.vv	v19, v19, v1
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	vand.vv	v1, v13, v20
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vxor.vv	v1, v27, v1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	vxor.vv	v13, v13, v25
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vxor.vv	v20, v20, v26
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	vsrl.vi	v28, v23, 8
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	li	t2, 56
+	vsll.vx	v27, v23, t2
+	slli	s2, a3, 44
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	vor.vv	v27, v27, v28
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	li	t2, 37
+	vsrl.vx	v28, v4, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vsll.vi	v23, v4, 27
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	vor.vv	v23, v23, v28
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	li	t1, 49
+	vsrl.vx	v28, v17, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	vsll.vi	v4, v17, 15
+	xor	s6, t3, s6
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	vor.vv	v4, v4, v28
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	li	t2, 54
+	vsrl.vx	v28, v11, t2
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vsll.vi	v17, v11, 10
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	vor.vv	v17, v17, v28
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	vsrl.vi	v28, v5, 28
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	li	t1, 36
+	vsll.vx	v5, v5, t1
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	vor.vv	v5, v5, v28
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	vor.vv	v25, v27, v23
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	xor	a2, a2, s1
+	vand.vv	v26, v23, v5
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	vor.vv	v11, v5, v17
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	vxor.vv	v23, v23, v11
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	vor.vv	v11, v17, v4
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	vxor.vv	v11, v11, v4
+	xor	s11, t3, s11
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v5, v5, v11
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	vand.vv	v11, v4, v27
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	vxor.vv	v17, v17, v11
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v4, v4, v25
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	vxor.vv	v11, v27, v26
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	vsrl.vi	v28, v8, 9
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	li	t2, 55
+	vsll.vx	v27, v8, t2
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	vor.vv	v27, v27, v28
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vsrl.vi	v28, v14, 25
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	li	t2, 39
+	vsll.vx	v8, v14, t2
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vor.vv	v8, v8, v28
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vsrl.vi	v28, v2, 2
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	li	t2, 62
+	vsll.vx	v14, v2, t2
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	vor.vv	v14, v14, v28
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	li	t2, 62
+	vsrl.vx	v28, v21, t2
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	vsll.vi	v2, v21, 2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	vor.vv	v2, v2, v28
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vsrl.vi	v28, v15, 23
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	li	t2, 41
+	vsll.vx	v15, v15, t2
+	or	a4, a4, t1
+	and	t1, a6, t3
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	vor.vv	v15, v15, v28
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	vand.vv	v25, v2, v14
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	vor.vv	v26, v14, v27
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	vand.vv	v21, v27, v8
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	or	t2, a7, s1
+	and	s2, s1, t3
+	vxor.vv	v14, v14, v21
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vnot.v	v21, v15
+	xor	s4, s4, t2
+	# Row 3
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	vor.vv	v21, v21, v8
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	vxor.vv	v21, v27, v21
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	vor.vv	v27, v15, v2
+	or	s9, s6, s7
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	vxor.vv	v8, v8, v27
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	vxor.vv	v15, v15, v25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vxor.vv	v2, v2, v26
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	ld	t2, 40(sp)
+	ld	t2, 0(t2)
+	vxor.vx	v0, v0, t2
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	vxor.vv	v25, v0, v16
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 3
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vxor.vv	v25, v25, v7
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	vxor.vv	v25, v25, v23
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v25, v25, v14
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	vxor.vv	v26, v12, v3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	vxor.vv	v26, v26, v19
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vxor.vv	v26, v26, v5
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vxor.vv	v26, v26, v21
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	vxor.vv	v27, v24, v10
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vxor.vv	v27, v27, v1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	vxor.vv	v27, v27, v17
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vxor.vv	v27, v27, v8
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	vxor.vv	v28, v6, v22
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	vxor.vv	v28, v28, v13
+	slli	s2, a3, 44
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	vxor.vv	v28, v28, v4
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	vxor.vv	v28, v28, v15
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vxor.vv	v29, v18, v9
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	vxor.vv	v29, v29, v20
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	vxor.vv	v29, v29, v11
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	vxor.vv	v29, v29, v2
+	xor	s6, t3, s6
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	li	t3, 63
+	vsrl.vx	v31, v26, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	vsll.vi	v30, v26, 1
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vor.vv	v30, v30, v31
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	vxor.vv	v30, v30, v29
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	vxor.vv	v0, v0, v30
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vxor.vv	v16, v16, v30
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	vxor.vv	v7, v7, v30
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	vxor.vv	v23, v23, v30
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	xor	a2, a2, s1
+	vxor.vv	v14, v14, v30
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	li	t2, 63
+	vsrl.vx	v31, v27, t2
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	vsll.vi	v30, v27, 1
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	vor.vv	v30, v30, v31
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	vxor.vv	v30, v30, v25
+	xor	s11, t3, s11
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v12, v12, v30
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	vxor.vv	v3, v3, v30
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	vxor.vv	v19, v19, v30
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v5, v5, v30
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	vxor.vv	v21, v21, v30
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	li	t2, 63
+	vsrl.vx	v31, v28, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	vsll.vi	v30, v28, 1
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	vor.vv	v30, v30, v31
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vxor.vv	v30, v30, v26
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	vxor.vv	v24, v24, v30
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v10, v10, v30
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vxor.vv	v1, v1, v30
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	vxor.vv	v17, v17, v30
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	vxor.vv	v8, v8, v30
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	li	t2, 63
+	vsrl.vx	v31, v29, t2
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	vsll.vi	v30, v29, 1
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	vor.vv	v30, v30, v31
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vxor.vv	v30, v30, v27
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	vxor.vv	v6, v6, v30
+	or	a4, a4, t1
+	and	t1, a6, t3
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	vxor.vv	v22, v22, v30
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	vxor.vv	v13, v13, v30
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	vxor.vv	v4, v4, v30
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	vxor.vv	v15, v15, v30
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	or	t2, a7, s1
+	and	s2, s1, t3
+	li	t0, 63
+	vsrl.vx	v31, v25, t0
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vsll.vi	v30, v25, 1
+	xor	s4, s4, t2
+	# Row 3
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	vor.vv	v30, v30, v31
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	vxor.vv	v30, v30, v28
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	vxor.vv	v18, v18, v30
+	or	s9, s6, s7
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	vxor.vv	v9, v9, v30
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	vxor.vv	v20, v20, v30
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vxor.vv	v11, v11, v30
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	vxor.vv	v2, v2, v30
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	li	t3, 43
+	vsrl.vx	v28, v4, t3
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 4
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vsll.vi	v27, v4, 21
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	vor.vv	v27, v27, v28
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	li	t3, 50
+	vsrl.vx	v28, v2, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	vsll.vi	v4, v2, 14
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	vor.vv	v4, v4, v28
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vsrl.vi	v28, v1, 21
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	li	t2, 43
+	vsll.vx	v2, v1, t2
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	vor.vv	v2, v2, v28
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vsrl.vi	v28, v3, 20
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	li	t1, 44
+	vsll.vx	v1, v3, t1
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vor.vv	v1, v1, v28
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	vand.vv	v25, v4, v0
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	vor.vv	v26, v0, v1
+	slli	s2, a3, 44
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	vand.vv	v3, v1, v2
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	vxor.vv	v0, v0, v3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vor.vv	v3, v2, v27
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	vxor.vv	v3, v3, v2
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	vxor.vv	v1, v1, v3
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	vor.vv	v3, v27, v4
+	xor	s6, t3, s6
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	vxor.vv	v2, v2, v3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	vnot.v	v2, v2
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vxor.vv	v3, v27, v25
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	vxor.vv	v4, v4, v26
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	li	t0, 36
+	vsrl.vx	v28, v6, t0
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vsll.vi	v27, v6, 28
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	vor.vv	v27, v27, v28
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	li	t2, 44
+	vsrl.vx	v28, v9, t2
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	xor	a2, a2, s1
+	vsll.vi	v6, v9, 20
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	vor.vv	v6, v6, v28
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	vsrl.vi	v28, v8, 3
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	li	t1, 61
+	vsll.vx	v9, v8, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	vor.vv	v9, v9, v28
+	xor	s11, t3, s11
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vsrl.vi	v28, v5, 19
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	li	t3, 45
+	vsll.vx	v8, v5, t3
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	vor.vv	v8, v8, v28
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	li	t3, 61
+	vsrl.vx	v28, v7, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	vsll.vi	v7, v7, 3
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	vor.vv	v7, v7, v28
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	vand.vv	v25, v9, v27
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	vor.vv	v26, v27, v6
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vand.vv	v5, v6, v7
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	vxor.vv	v5, v27, v5
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vor.vv	v27, v7, v8
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vxor.vv	v6, v6, v27
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	vnot.v	v27, v8
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	vor.vv	v27, v27, v9
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vxor.vv	v7, v7, v27
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	vxor.vv	v8, v8, v25
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	vxor.vv	v9, v9, v26
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	li	t2, 39
+	vsrl.vx	v28, v13, t2
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	vsll.vi	v27, v13, 25
+	or	a4, a4, t1
+	and	t1, a6, t3
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	vor.vv	v27, v27, v28
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	li	t1, 56
+	vsrl.vx	v28, v11, t1
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	vsll.vi	v13, v11, 8
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	vor.vv	v13, v13, v28
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	or	t2, a7, s1
+	and	s2, s1, t3
+	li	t0, 58
+	vsrl.vx	v28, v10, t0
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vsll.vi	v11, v10, 6
+	xor	s4, s4, t2
+	# Row 3
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	vor.vv	v11, v11, v28
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	li	t2, 63
+	vsrl.vx	v28, v12, t2
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	vsll.vi	v10, v12, 1
+	or	s9, s6, s7
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	vor.vv	v10, v10, v28
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	li	t2, 46
+	vsrl.vx	v28, v14, t2
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vsll.vi	v14, v14, 18
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	vor.vv	v14, v14, v28
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	vnot.v	v25, v10
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 5
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vor.vv	v25, v25, v14
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	vor.vv	v26, v10, v11
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	vand.vv	v12, v11, v27
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	vxor.vv	v10, v10, v12
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	vor.vv	v12, v27, v13
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	vxor.vv	v11, v11, v12
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	vand.vv	v12, v13, v14
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vxor.vv	v12, v27, v12
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	vxor.vv	v13, v13, v25
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v14, v14, v26
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	vsrl.vi	v28, v15, 8
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	li	t1, 56
+	vsll.vx	v27, v15, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	slli	s2, a3, 44
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	vor.vv	v27, v27, v28
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	li	t2, 37
+	vsrl.vx	v28, v18, t2
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	vsll.vi	v15, v18, 27
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	vor.vv	v15, v15, v28
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	li	t1, 49
+	vsrl.vx	v28, v17, t1
+	srli	t1, s6, 19
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	vsll.vi	v18, v17, 15
+	or	t2, t3, t5
+	and	s6, t5, a7
+	xor	s6, t3, s6
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	vor.vv	v18, v18, v28
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	li	t2, 54
+	vsrl.vx	v28, v19, t2
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	vsll.vi	v17, v19, 10
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	vor.vv	v17, v17, v28
+	not	t1, a4
+	or	t1, t1, s10
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	or	ra, t3, s3
+	vsrl.vi	v28, v16, 28
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	li	t2, 36
+	vsll.vx	v16, v16, t2
+	or	t3, t3, t1
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	vor.vv	v16, v16, v28
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	vor.vv	v25, v27, v15
+	or	t1, t3, a0
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	vand.vv	v26, v15, v16
+	xor	a2, a2, s1
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	vor.vv	v19, v16, v17
+	slli	t3, a5, 55
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	vxor.vv	v15, v15, v19
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	slli	s5, s5, 41
+	vor.vv	v19, v17, v18
+	or	s5, s5, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	vxor.vv	v19, v19, v18
+	xor	s11, t3, s11
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v16, v16, v19
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	vand.vv	v19, v18, v27
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	vxor.vv	v17, v17, v19
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v18, v18, v25
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	sd	t2, 24(sp)
+	vxor.vv	v19, v27, v26
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	vsrl.vi	v28, v22, 9
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	li	t2, 55
+	vsll.vx	v27, v22, t2
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	vor.vv	v27, v27, v28
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	vsrl.vi	v28, v20, 25
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	li	t2, 39
+	vsll.vx	v22, v20, t2
+	xor	s4, s4, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	vor.vv	v22, v22, v28
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	vsrl.vi	v28, v24, 2
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	li	t2, 62
+	vsll.vx	v20, v24, t2
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	vor.vv	v20, v20, v28
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	li	t2, 62
+	vsrl.vx	v28, v21, t2
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	not	t4, t4
+	vsll.vi	v24, v21, 2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	vor.vv	v24, v24, v28
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	vsrl.vi	v28, v23, 23
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	or	a4, a4, t1
+	and	t1, a6, t3
+	or	t2, t3, a3
+	li	t0, 41
+	vsll.vx	v23, v23, t0
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	vor.vv	v23, v23, v28
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	vand.vv	v25, v24, v20
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	vor.vv	v26, v20, v27
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	vand.vv	v21, v27, v22
+	or	t2, a7, s1
+	and	s2, s1, t3
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	vxor.vv	v20, v20, v21
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	vnot.v	v21, v23
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	srli	t1, s9, 54
+	vor.vv	v21, v21, v22
+	slli	s7, s9, 10
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	vxor.vv	v21, v27, v21
+	and	t2, s5, s6
+	or	s9, s6, s7
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	vor.vv	v27, v23, v24
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	vxor.vv	v22, v22, v27
+	srli	t1, s10, 25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	vxor.vv	v23, v23, v25
+	srli	t1, s11, 62
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	vxor.vv	v24, v24, v26
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	ld	t3, 40(sp)
+	ld	t3, 8(t3)
+	vxor.vx	v0, v0, t3
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Next two vector round constants: done when zero
+	ld	t3, 40(sp)
+	addi	t3, t3, 16
+	sd	t3, 40(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_done
+	# Scalar state done when its round constants run out
+	ld	t3, 8(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_swap
+	j	L_sha3_hybrid_riscv64_loop
+L_sha3_hybrid_riscv64_swap:
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+	ld	t1, 0(sp)
+	sd	ra, 8(t1)
+	sd	t4, 16(t1)
+	sd	t5, 24(t1)
+	sd	t6, 32(t1)
+	sd	a2, 40(t1)
+	sd	a3, 48(t1)
+	sd	a4, 56(t1)
+	sd	a5, 64(t1)
+	sd	a6, 72(t1)
+	sd	a7, 80(t1)
+	sd	s1, 88(t1)
+	sd	s2, 96(t1)
+	sd	s3, 104(t1)
+	sd	s4, 112(t1)
+	sd	s5, 120(t1)
+	sd	s6, 128(t1)
+	sd	s7, 136(t1)
+	sd	s8, 144(t1)
+	sd	s9, 152(t1)
+	sd	s10, 160(t1)
+	sd	s11, 168(t1)
+	sd	s0, 176(t1)
+	sd	a0, 184(t1)
+	sd	a1, 192(t1)
+	ld	t3, 16(sp)
+	sd	t3, 0(t1)
+	ld	t1, 0(sp)
+	addi	t1, t1, 200
+	sd	t1, 0(sp)
+	ld	t1, 0(sp)
+	ld	t3, 0(t1)
+	sd	t3, 16(sp)
+	ld	ra, 8(t1)
+	ld	t4, 16(t1)
+	ld	t5, 24(t1)
+	ld	t6, 32(t1)
+	ld	a2, 40(t1)
+	ld	a3, 48(t1)
+	ld	a4, 56(t1)
+	ld	a5, 64(t1)
+	ld	a6, 72(t1)
+	ld	a7, 80(t1)
+	ld	s1, 88(t1)
+	ld	s2, 96(t1)
+	ld	s3, 104(t1)
+	ld	s4, 112(t1)
+	ld	s5, 120(t1)
+	ld	s6, 128(t1)
+	ld	s7, 136(t1)
+	ld	s8, 144(t1)
+	ld	s9, 152(t1)
+	ld	s10, 160(t1)
+	ld	s11, 168(t1)
+	ld	s0, 176(t1)
+	ld	a0, 184(t1)
+	ld	a1, 192(t1)
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+	ld	t3, 56(sp)
+	sd	t3, 8(sp)
+	j	L_sha3_hybrid_riscv64_loop
+L_sha3_hybrid_riscv64_done:
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+#else
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+L_sha3_hybrid_riscv64_loop_bm:
+	# Scalar rounds with vector chunk 0
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	vxor.vv	v25, v0, v5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	vxor.vv	v25, v25, v10
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vxor.vv	v25, v25, v15
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v25, v25, v20
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	vxor.vv	v26, v1, v6
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	vxor.vv	v26, v26, v11
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vxor.vv	v26, v26, v16
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	vxor.vv	v26, v26, v21
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	vxor.vv	v27, v2, v7
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	vxor.vv	v27, v27, v12
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	vxor.vv	v27, v27, v17
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	vxor.vv	v27, v27, v22
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	vxor.vv	v28, v3, v8
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	vxor.vv	v28, v28, v13
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	# rori s2, a3, 20
+	.word	0x6146d913
+	vxor.vv	v28, v28, v18
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vxor.vv	v28, v28, v23
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	vxor.vv	v29, v4, v9
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	vxor.vv	v29, v29, v14
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	vxor.vv	v29, v29, v19
+	# rori a6, s0, 3
+	.word	0x60345813
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	vxor.vv	v29, v29, v24
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	li	t3, 63
+	vsrl.vx	v31, v26, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vsll.vi	v30, v26, 1
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	vor.vv	v30, v30, v31
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	vxor.vv	v30, v30, v29
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vxor.vv	v0, v0, v30
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	vxor.vv	v5, v5, v30
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	vxor.vv	v10, v10, v30
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	vxor.vv	v15, v15, v30
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	vxor.vv	v20, v20, v30
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	li	t1, 63
+	vsrl.vx	v31, v27, t1
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	vsll.vi	v30, v27, 1
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	vor.vv	v30, v30, v31
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v30, v30, v25
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	vxor.vv	v1, v1, v30
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	vxor.vv	v6, v6, v30
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	vxor.vv	v11, v11, v30
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v16, v16, v30
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vxor.vv	v21, v21, v30
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	li	t3, 63
+	vsrl.vx	v31, v28, t3
+	vsll.vi	v30, v28, 1
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vor.vv	v30, v30, v31
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	vxor.vv	v30, v30, v26
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v2, v2, v30
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vxor.vv	v7, v7, v30
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	vxor.vv	v12, v12, v30
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	vxor.vv	v17, v17, v30
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	vxor.vv	v22, v22, v30
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	li	t0, 63
+	vsrl.vx	v31, v29, t0
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vsll.vi	v30, v29, 1
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vor.vv	v30, v30, v31
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	vxor.vv	v30, v30, v27
+	# rori t3, a3, 36
+	.word	0x6246de13
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	vxor.vv	v3, v3, v30
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	# andn a2, a4, a3
+	.word	0x40d77633
+	vxor.vv	v8, v8, v30
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	vxor.vv	v13, v13, v30
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	vxor.vv	v18, v18, v30
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	vxor.vv	v23, v23, v30
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	li	t0, 63
+	vsrl.vx	v31, v25, t0
+	xor	s1, s1, s2
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vsll.vi	v30, v25, 1
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	vor.vv	v30, v30, v31
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	vxor.vv	v30, v30, v28
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	vxor.vv	v4, v4, v30
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	vxor.vv	v9, v9, v30
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vxor.vv	v14, v14, v30
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	vxor.vv	v19, v19, v30
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	vxor.vv	v24, v24, v30
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 1
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	li	t2, 43
+	vsrl.vx	v28, v18, t2
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	vsll.vi	v27, v18, 21
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vor.vv	v27, v27, v28
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	li	t3, 50
+	vsrl.vx	v28, v24, t3
+	vsll.vi	v18, v24, 14
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	vor.vv	v18, v18, v28
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vsrl.vi	v28, v12, 21
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	li	t3, 43
+	vsll.vx	v24, v12, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	vor.vv	v24, v24, v28
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	vsrl.vi	v28, v6, 20
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	li	t2, 44
+	vsll.vx	v12, v6, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	vor.vv	v12, v12, v28
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	vand.vv	v25, v18, v0
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	vor.vv	v26, v0, v12
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	# rori s2, a3, 20
+	.word	0x6146d913
+	vand.vv	v6, v12, v24
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vxor.vv	v0, v0, v6
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	vor.vv	v6, v24, v27
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	vxor.vv	v6, v6, v24
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	vxor.vv	v12, v12, v6
+	# rori a6, s0, 3
+	.word	0x60345813
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	vor.vv	v6, v27, v18
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	vxor.vv	v24, v24, v6
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vnot.v	v24, v24
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	vxor.vv	v6, v27, v25
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	vxor.vv	v18, v18, v26
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	li	t0, 36
+	vsrl.vx	v28, v3, t0
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	vsll.vi	v27, v3, 28
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	vor.vv	v27, v27, v28
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	li	t0, 44
+	vsrl.vx	v28, v9, t0
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	vsll.vi	v3, v9, 20
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	vor.vv	v3, v3, v28
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	vsrl.vi	v28, v22, 3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	li	t0, 61
+	vsll.vx	v9, v22, t0
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vor.vv	v9, v9, v28
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	vsrl.vi	v28, v16, 19
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	li	t3, 45
+	vsll.vx	v22, v16, t3
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	vor.vv	v22, v22, v28
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	li	t3, 61
+	vsrl.vx	v28, v10, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vsll.vi	v10, v10, 3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	vor.vv	v10, v10, v28
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	vand.vv	v25, v9, v27
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vor.vv	v26, v27, v3
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	vand.vv	v16, v3, v10
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v16, v27, v16
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vor.vv	v27, v10, v22
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	vxor.vv	v3, v3, v27
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	vnot.v	v27, v22
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	vor.vv	v27, v27, v9
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	vxor.vv	v10, v10, v27
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vxor.vv	v22, v22, v25
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vxor.vv	v9, v9, v26
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	li	t1, 39
+	vsrl.vx	v28, v13, t1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	vsll.vi	v27, v13, 25
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	# andn a2, a4, a3
+	.word	0x40d77633
+	vor.vv	v27, v27, v28
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	li	t0, 56
+	vsrl.vx	v28, v19, t0
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	vsll.vi	v13, v19, 8
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	vor.vv	v13, v13, v28
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	li	t0, 58
+	vsrl.vx	v28, v7, t0
+	xor	s1, s1, s2
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vsll.vi	v19, v7, 6
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	vor.vv	v19, v19, v28
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	li	t0, 63
+	vsrl.vx	v28, v1, t0
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	vsll.vi	v7, v1, 1
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	vor.vv	v7, v7, v28
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	li	t1, 46
+	vsrl.vx	v28, v20, t1
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	vsll.vi	v20, v20, 18
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	vor.vv	v20, v20, v28
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 2
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	vnot.v	v25, v7
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	vor.vv	v25, v25, v20
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vor.vv	v26, v7, v19
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vand.vv	v1, v19, v27
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	vxor.vv	v7, v7, v1
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	vor.vv	v1, v27, v13
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vxor.vv	v19, v19, v1
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	vand.vv	v1, v13, v20
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	vxor.vv	v1, v27, v1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	vxor.vv	v13, v13, v25
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	vxor.vv	v20, v20, v26
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	vsrl.vi	v28, v23, 8
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	li	t2, 56
+	vsll.vx	v27, v23, t2
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	vor.vv	v27, v27, v28
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	# rori s2, a3, 20
+	.word	0x6146d913
+	li	t1, 37
+	vsrl.vx	v28, v4, t1
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vsll.vi	v23, v4, 27
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	vor.vv	v23, v23, v28
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	vsll.vi	v4, v17, 15
+	# rori a6, s0, 3
+	.word	0x60345813
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	vor.vv	v4, v4, v28
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	li	t3, 54
+	vsrl.vx	v28, v11, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vsll.vi	v17, v11, 10
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	vor.vv	v17, v17, v28
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	vsrl.vi	v28, v5, 28
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	li	t0, 36
+	vsll.vx	v5, v5, t0
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	vor.vv	v5, v5, v28
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	vor.vv	v25, v27, v23
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	vand.vv	v26, v23, v5
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	vor.vv	v11, v5, v17
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	vxor.vv	v23, v23, v11
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	vor.vv	v11, v17, v4
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	vxor.vv	v11, v11, v4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v5, v5, v11
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	vand.vv	v11, v4, v27
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	vxor.vv	v17, v17, v11
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	vxor.vv	v4, v4, v25
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v11, v27, v26
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vsrl.vi	v28, v8, 9
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	li	t3, 55
+	vsll.vx	v27, v8, t3
+	vor.vv	v27, v27, v28
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vsrl.vi	v28, v14, 25
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	li	t1, 39
+	vsll.vx	v8, v14, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vor.vv	v8, v8, v28
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vsrl.vi	v28, v2, 2
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	li	t2, 62
+	vsll.vx	v14, v2, t2
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	vor.vv	v14, v14, v28
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	li	t1, 62
+	vsrl.vx	v28, v21, t1
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	vsll.vi	v2, v21, 2
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vor.vv	v2, v2, v28
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vsrl.vi	v28, v15, 23
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	li	t1, 41
+	vsll.vx	v15, v15, t1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	vor.vv	v15, v15, v28
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	# andn a2, a4, a3
+	.word	0x40d77633
+	vand.vv	v25, v2, v14
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	vor.vv	v26, v14, v27
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	vand.vv	v21, v27, v8
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	vxor.vv	v14, v14, v21
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	vnot.v	v21, v15
+	xor	s1, s1, s2
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vor.vv	v21, v21, v8
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	vxor.vv	v21, v27, v21
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	vor.vv	v27, v15, v2
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	vxor.vv	v8, v8, v27
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	vxor.vv	v15, v15, v25
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vxor.vv	v2, v2, v26
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	ld	t0, 40(sp)
+	ld	t0, 0(t0)
+	vxor.vx	v0, v0, t0
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	vxor.vv	v25, v0, v16
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 3
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	vxor.vv	v25, v25, v7
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	vxor.vv	v25, v25, v23
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vxor.vv	v25, v25, v14
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v26, v12, v3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	vxor.vv	v26, v26, v19
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	vxor.vv	v26, v26, v5
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vxor.vv	v26, v26, v21
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	vxor.vv	v27, v24, v10
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	vxor.vv	v27, v27, v1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	vxor.vv	v27, v27, v17
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	vxor.vv	v27, v27, v8
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	vxor.vv	v28, v6, v22
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	vxor.vv	v28, v28, v13
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	vxor.vv	v28, v28, v4
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	# rori s2, a3, 20
+	.word	0x6146d913
+	vxor.vv	v28, v28, v15
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vxor.vv	v29, v18, v9
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	vxor.vv	v29, v29, v20
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	vxor.vv	v29, v29, v11
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	vxor.vv	v29, v29, v2
+	# rori a6, s0, 3
+	.word	0x60345813
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	li	t2, 63
+	vsrl.vx	v31, v26, t2
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	vsll.vi	v30, v26, 1
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vor.vv	v30, v30, v31
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	vxor.vv	v30, v30, v29
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	vxor.vv	v0, v0, v30
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vxor.vv	v16, v16, v30
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	vxor.vv	v7, v7, v30
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	vxor.vv	v23, v23, v30
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	vxor.vv	v14, v14, v30
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	li	t1, 63
+	vsrl.vx	v31, v27, t1
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	vsll.vi	v30, v27, 1
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	vor.vv	v30, v30, v31
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	vxor.vv	v30, v30, v25
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v12, v12, v30
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	vxor.vv	v3, v3, v30
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	vxor.vv	v19, v19, v30
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	vxor.vv	v5, v5, v30
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v21, v21, v30
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	li	t3, 63
+	vsrl.vx	v31, v28, t3
+	vsll.vi	v30, v28, 1
+	vor.vv	v30, v30, v31
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vxor.vv	v30, v30, v26
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	vxor.vv	v24, v24, v30
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v10, v10, v30
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vxor.vv	v1, v1, v30
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	vxor.vv	v17, v17, v30
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	vxor.vv	v8, v8, v30
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	li	t1, 63
+	vsrl.vx	v31, v29, t1
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	vsll.vi	v30, v29, 1
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vor.vv	v30, v30, v31
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vxor.vv	v30, v30, v27
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	vxor.vv	v6, v6, v30
+	# rori t3, a3, 36
+	.word	0x6246de13
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	vxor.vv	v22, v22, v30
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	# andn a2, a4, a3
+	.word	0x40d77633
+	vxor.vv	v13, v13, v30
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	vxor.vv	v4, v4, v30
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	vxor.vv	v15, v15, v30
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	li	t2, 63
+	vsrl.vx	v31, v25, t2
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	vsll.vi	v30, v25, 1
+	xor	s1, s1, s2
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vor.vv	v30, v30, v31
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	vxor.vv	v30, v30, v28
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	vxor.vv	v18, v18, v30
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	vxor.vv	v9, v9, v30
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	vxor.vv	v20, v20, v30
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vxor.vv	v11, v11, v30
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	vxor.vv	v2, v2, v30
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	li	t3, 43
+	vsrl.vx	v28, v4, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 4
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	vsll.vi	v27, v4, 21
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	vor.vv	v27, v27, v28
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	li	t3, 50
+	vsrl.vx	v28, v2, t3
+	vsll.vi	v4, v2, 14
+	vor.vv	v4, v4, v28
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	vsrl.vi	v28, v1, 21
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	li	t3, 43
+	vsll.vx	v2, v1, t3
+	vor.vv	v2, v2, v28
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	vsrl.vi	v28, v3, 20
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	li	t1, 44
+	vsll.vx	v1, v3, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	vor.vv	v1, v1, v28
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	vand.vv	v25, v4, v0
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	vor.vv	v26, v0, v1
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	vand.vv	v3, v1, v2
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	# rori s2, a3, 20
+	.word	0x6146d913
+	vxor.vv	v0, v0, v3
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vor.vv	v3, v2, v27
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	vxor.vv	v3, v3, v2
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	vxor.vv	v1, v1, v3
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	vor.vv	v3, v27, v4
+	# rori a6, s0, 3
+	.word	0x60345813
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	vxor.vv	v2, v2, v3
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	vnot.v	v2, v2
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vxor.vv	v3, v27, v25
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	vxor.vv	v4, v4, v26
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	li	t0, 36
+	vsrl.vx	v28, v6, t0
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vsll.vi	v27, v6, 28
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	vor.vv	v27, v27, v28
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	li	t2, 44
+	vsrl.vx	v28, v9, t2
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	vsll.vi	v6, v9, 20
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	vor.vv	v6, v6, v28
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	vsrl.vi	v28, v8, 3
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	li	t0, 61
+	vsll.vx	v9, v8, t0
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	vor.vv	v9, v9, v28
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vsrl.vi	v28, v5, 19
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	li	t2, 45
+	vsll.vx	v8, v5, t2
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	vor.vv	v8, v8, v28
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	li	t3, 61
+	vsrl.vx	v28, v7, t3
+	vsll.vi	v7, v7, 3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vor.vv	v7, v7, v28
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	vand.vv	v25, v9, v27
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	vor.vv	v26, v27, v6
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vand.vv	v5, v6, v7
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	vxor.vv	v5, v27, v5
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vor.vv	v27, v7, v8
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vxor.vv	v6, v6, v27
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	vnot.v	v27, v8
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	vor.vv	v27, v27, v9
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	vxor.vv	v7, v7, v27
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	vxor.vv	v8, v8, v25
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	vxor.vv	v9, v9, v26
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	xor	ra, ra, t2
+	li	t2, 39
+	vsrl.vx	v28, v13, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	vsll.vi	v27, v13, 25
+	# rori t3, a3, 36
+	.word	0x6246de13
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	vor.vv	v27, v27, v28
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	# andn a2, a4, a3
+	.word	0x40d77633
+	li	t0, 56
+	vsrl.vx	v28, v11, t0
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	vsll.vi	v13, v11, 8
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	vor.vv	v13, v13, v28
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	li	t2, 58
+	vsrl.vx	v28, v10, t2
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	vsll.vi	v11, v10, 6
+	xor	s1, s1, s2
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vor.vv	v11, v11, v28
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	li	t1, 63
+	vsrl.vx	v28, v12, t1
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	vsll.vi	v10, v12, 1
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	vor.vv	v10, v10, v28
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	li	t1, 46
+	vsrl.vx	v28, v14, t1
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vsll.vi	v14, v14, 18
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	vor.vv	v14, v14, v28
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	vnot.v	v25, v10
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 5
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	vor.vv	v25, v25, v14
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	vor.vv	v26, v10, v11
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vand.vv	v12, v11, v27
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	vxor.vv	v10, v10, v12
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	vor.vv	v12, v27, v13
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	vxor.vv	v11, v11, v12
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vand.vv	v12, v13, v14
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	vxor.vv	v12, v27, v12
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	vxor.vv	v13, v13, v25
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v14, v14, v26
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	vsrl.vi	v28, v15, 8
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	li	t2, 56
+	vsll.vx	v27, v15, t2
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	vor.vv	v27, v27, v28
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	li	t1, 37
+	vsrl.vx	v28, v18, t1
+	# rori a1, s2, 21
+	.word	0x61595593
+	# rori s2, a3, 20
+	.word	0x6146d913
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	vsll.vi	v15, v18, 27
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	vor.vv	v15, v15, v28
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	li	t2, 49
+	vsrl.vx	v28, v17, t2
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vsll.vi	v18, v17, 15
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	# rori a6, s0, 3
+	.word	0x60345813
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	vor.vv	v18, v18, v28
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	li	t3, 54
+	vsrl.vx	v28, v19, t3
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	vsll.vi	v17, v19, 10
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	vor.vv	v17, v17, v28
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	vsrl.vi	v28, v16, 28
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	li	t0, 36
+	vsll.vx	v16, v16, t0
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	vor.vv	v16, v16, v28
+	# rori a0, t6, 37
+	.word	0x625fd513
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	vor.vv	v25, v27, v15
+	# andn t1, a0, t3
+	.word	0x41c57333
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	vand.vv	v26, v15, v16
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	vor.vv	v19, v16, v17
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	vxor.vv	v15, v15, v19
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	vor.vv	v19, v17, v18
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	vxor.vv	v19, v19, v18
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	vxor.vv	v16, v16, v19
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	vand.vv	v19, v18, v27
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	vxor.vv	v17, v17, v19
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	vxor.vv	v18, v18, v25
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v19, v27, v26
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	vsrl.vi	v28, v22, 9
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	li	t3, 55
+	vsll.vx	v27, v22, t3
+	vor.vv	v27, v27, v28
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	vsrl.vi	v28, v20, 25
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	li	t1, 39
+	vsll.vx	v22, v20, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	vor.vv	v22, v22, v28
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	vsrl.vi	v28, v24, 2
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	li	t3, 62
+	vsll.vx	v20, v24, t3
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	vor.vv	v20, v20, v28
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	li	t1, 62
+	vsrl.vx	v28, v21, t1
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	vsll.vi	v24, v21, 2
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	vor.vv	v24, v24, v28
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	vsrl.vi	v28, v23, 23
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	# rori a3, a6, 44
+	.word	0x62c85693
+	li	t1, 41
+	vsll.vx	v23, v23, t1
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	vor.vv	v23, v23, v28
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	# andn a2, a4, a3
+	.word	0x40d77633
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	vand.vv	v25, v24, v20
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	vor.vv	v26, v20, v27
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	vand.vv	v21, v27, v22
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	vxor.vv	v20, v20, v21
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	xor	s1, s1, s2
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	vnot.v	v21, v23
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	vor.vv	v21, v21, v22
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	vxor.vv	v21, v27, v21
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	vor.vv	v27, v23, v24
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	vxor.vv	v22, v22, v27
+	# rori t3, s0, 9
+	.word	0x60945e13
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vxor.vv	v23, v23, v25
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	vxor.vv	v24, v24, v26
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	ld	t3, 40(sp)
+	ld	t3, 8(t3)
+	vxor.vx	v0, v0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Next two vector round constants: done when zero
+	ld	t3, 40(sp)
+	addi	t3, t3, 16
+	sd	t3, 40(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_done_bm
+	# Scalar state done when its round constants run out
+	ld	t3, 8(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_swap_bm
+	j	L_sha3_hybrid_riscv64_loop_bm
+L_sha3_hybrid_riscv64_swap_bm:
+	ld	t1, 0(sp)
+	sd	ra, 8(t1)
+	sd	t4, 16(t1)
+	sd	t5, 24(t1)
+	sd	t6, 32(t1)
+	sd	a2, 40(t1)
+	sd	a3, 48(t1)
+	sd	a4, 56(t1)
+	sd	a5, 64(t1)
+	sd	a6, 72(t1)
+	sd	a7, 80(t1)
+	sd	s1, 88(t1)
+	sd	s2, 96(t1)
+	sd	s3, 104(t1)
+	sd	s4, 112(t1)
+	sd	s5, 120(t1)
+	sd	s6, 128(t1)
+	sd	s7, 136(t1)
+	sd	s8, 144(t1)
+	sd	s9, 152(t1)
+	sd	s10, 160(t1)
+	sd	s11, 168(t1)
+	sd	s0, 176(t1)
+	sd	a0, 184(t1)
+	sd	a1, 192(t1)
+	ld	t3, 16(sp)
+	sd	t3, 0(t1)
+	ld	t1, 0(sp)
+	addi	t1, t1, 200
+	sd	t1, 0(sp)
+	ld	t1, 0(sp)
+	ld	t3, 0(t1)
+	sd	t3, 16(sp)
+	ld	ra, 8(t1)
+	ld	t4, 16(t1)
+	ld	t5, 24(t1)
+	ld	t6, 32(t1)
+	ld	a2, 40(t1)
+	ld	a3, 48(t1)
+	ld	a4, 56(t1)
+	ld	a5, 64(t1)
+	ld	a6, 72(t1)
+	ld	a7, 80(t1)
+	ld	s1, 88(t1)
+	ld	s2, 96(t1)
+	ld	s3, 104(t1)
+	ld	s4, 112(t1)
+	ld	s5, 120(t1)
+	ld	s6, 128(t1)
+	ld	s7, 136(t1)
+	ld	s8, 144(t1)
+	ld	s9, 152(t1)
+	ld	s10, 160(t1)
+	ld	s11, 168(t1)
+	ld	s0, 176(t1)
+	ld	a0, 184(t1)
+	ld	a1, 192(t1)
+	ld	t3, 56(sp)
+	sd	t3, 8(sp)
+	j	L_sha3_hybrid_riscv64_loop_bm
+L_sha3_hybrid_riscv64_done_bm:
+	vnot.v	v1, v1
+	vnot.v	v7, v7
+	vnot.v	v8, v8
+	vnot.v	v14, v14
+	vnot.v	v17, v17
+	vnot.v	v22, v22
+#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
+#else
+#if !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION)
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+L_sha3_hybrid_riscv64_loop_vbm:
+	# Scalar rounds with vector chunk 0
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	vxor.vv	v25, v0, v5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v25, v25, v10
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	vxor.vv	v25, v25, v15
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vxor.vv	v25, v25, v20
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	vxor.vv	v26, v1, v6
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	vxor.vv	v26, v26, v11
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v26, v26, v16
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	vxor.vv	v26, v26, v21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	slli	s2, a3, 44
+	vxor.vv	v27, v2, v7
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	vxor.vv	v27, v27, v12
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vxor.vv	v27, v27, v17
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	vxor.vv	v27, v27, v22
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	xor	s6, t3, s6
+	vxor.vv	v28, v3, v8
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	vxor.vv	v28, v28, v13
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vxor.vv	v28, v28, v18
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	vxor.vv	v28, v28, v23
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vxor.vv	v29, v4, v9
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	vxor.vv	v29, v29, v14
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	vxor.vv	v29, v29, v19
+	xor	a2, a2, s1
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	vxor.vv	v29, v29, v24
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	vror.vi	v30, v26, 63
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	xor	s11, t3, s11
+	vxor.vv	v30, v30, v29
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	vxor.vv	v0, v0, v30
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	vxor.vv	v5, v5, v30
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vxor.vv	v10, v10, v30
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	vxor.vv	v15, v15, v30
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vxor.vv	v20, v20, v30
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vror.vi	v30, v27, 63
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	vxor.vv	v30, v30, v25
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vxor.vv	v1, v1, v30
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	vxor.vv	v6, v6, v30
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	vxor.vv	v11, v11, v30
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	vxor.vv	v16, v16, v30
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vxor.vv	v21, v21, v30
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	or	a4, a4, t1
+	and	t1, a6, t3
+	vror.vi	v30, v28, 63
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	vxor.vv	v30, v30, v26
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	vxor.vv	v2, v2, v30
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	vxor.vv	v7, v7, v30
+	or	t2, a7, s1
+	and	s2, s1, t3
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	vxor.vv	v12, v12, v30
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	vxor.vv	v17, v17, v30
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	or	s9, s6, s7
+	vxor.vv	v22, v22, v30
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	vror.vi	v30, v29, 63
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vxor.vv	v30, v30, v27
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	vxor.vv	v3, v3, v30
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 1
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	vxor.vv	v8, v8, v30
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v13, v13, v30
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	vxor.vv	v18, v18, v30
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vxor.vv	v23, v23, v30
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	vror.vi	v30, v25, 63
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	vxor.vv	v30, v30, v28
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v4, v4, v30
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	vxor.vv	v9, v9, v30
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	slli	s2, a3, 44
+	vxor.vv	v14, v14, v30
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	vxor.vv	v19, v19, v30
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vxor.vv	v24, v24, v30
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	vror.vi	v27, v18, 43
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	xor	s6, t3, s6
+	vror.vi	v18, v24, 50
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	vror.vi	v24, v12, 21
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vror.vi	v12, v6, 20
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	vandn.vv	v25, v0, v18
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vandn.vv	v26, v12, v0
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	vandn.vv	v6, v24, v12
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	vxor.vv	v0, v0, v6
+	xor	a2, a2, s1
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	vandn.vv	v6, v27, v24
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	vxor.vv	v12, v12, v6
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	xor	s11, t3, s11
+	vandn.vv	v6, v18, v27
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	vxor.vv	v24, v24, v6
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	vxor.vv	v6, v27, v25
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vxor.vv	v18, v18, v26
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	vror.vi	v27, v3, 36
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vror.vi	v3, v9, 44
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vror.vi	v9, v22, 3
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	vror.vi	v22, v16, 19
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vror.vi	v10, v10, 61
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	vandn.vv	v25, v27, v9
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	vandn.vv	v26, v3, v27
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	vandn.vv	v16, v10, v3
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vxor.vv	v16, v27, v16
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	or	a4, a4, t1
+	and	t1, a6, t3
+	vandn.vv	v27, v22, v10
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	vxor.vv	v3, v3, v27
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	vandn.vv	v27, v9, v22
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	vxor.vv	v10, v10, v27
+	or	t2, a7, s1
+	and	s2, s1, t3
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	vxor.vv	v22, v22, v25
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	vxor.vv	v9, v9, v26
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	or	s9, s6, s7
+	vror.vi	v27, v13, 39
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	vror.vi	v13, v19, 56
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vror.vi	v19, v7, 58
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	vror.vi	v7, v1, 63
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 2
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	vror.vi	v20, v20, 46
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vandn.vv	v25, v7, v20
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	vandn.vv	v26, v19, v7
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vandn.vv	v1, v27, v19
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	vxor.vv	v7, v7, v1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	vandn.vv	v1, v13, v27
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v19, v19, v1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	vandn.vv	v1, v20, v13
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	slli	s2, a3, 44
+	vxor.vv	v1, v27, v1
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	vxor.vv	v13, v13, v25
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vxor.vv	v20, v20, v26
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	vror.vi	v27, v23, 8
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	xor	s6, t3, s6
+	vror.vi	v23, v4, 37
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	vror.vi	v4, v17, 49
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vror.vi	v17, v11, 54
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	vror.vi	v5, v5, 28
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vandn.vv	v25, v23, v27
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	vandn.vv	v26, v5, v23
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	vandn.vv	v11, v17, v5
+	xor	a2, a2, s1
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	vxor.vv	v23, v23, v11
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	vandn.vv	v11, v4, v17
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	xor	s11, t3, s11
+	vxor.vv	v5, v5, v11
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	vandn.vv	v11, v27, v4
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	vxor.vv	v17, v17, v11
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vxor.vv	v4, v4, v25
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	vxor.vv	v11, v27, v26
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vror.vi	v27, v8, 9
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vror.vi	v8, v14, 25
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	vror.vi	v14, v2, 2
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vror.vi	v2, v21, 62
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	vror.vi	v15, v15, 23
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	vandn.vv	v25, v14, v2
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	vandn.vv	v26, v27, v14
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vandn.vv	v21, v8, v27
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	or	a4, a4, t1
+	and	t1, a6, t3
+	vxor.vv	v14, v14, v21
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	vandn.vv	v21, v15, v8
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	vxor.vv	v21, v27, v21
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	vandn.vv	v27, v2, v15
+	or	t2, a7, s1
+	and	s2, s1, t3
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	vxor.vv	v8, v8, v27
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	vxor.vv	v15, v15, v25
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	or	s9, s6, s7
+	vxor.vv	v2, v2, v26
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	ld	t2, 40(sp)
+	ld	t2, 0(t2)
+	vxor.vx	v0, v0, t2
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vxor.vv	v25, v0, v16
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	vxor.vv	v25, v25, v7
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 3
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	vxor.vv	v25, v25, v23
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v25, v25, v14
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	vxor.vv	v26, v12, v3
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vxor.vv	v26, v26, v19
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	vxor.vv	v26, v26, v5
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	vxor.vv	v26, v26, v21
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v27, v24, v10
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	vxor.vv	v27, v27, v1
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	slli	s2, a3, 44
+	vxor.vv	v27, v27, v17
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	vxor.vv	v27, v27, v8
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vxor.vv	v28, v6, v22
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	vxor.vv	v28, v28, v13
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	xor	s6, t3, s6
+	vxor.vv	v28, v28, v4
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	vxor.vv	v28, v28, v15
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vxor.vv	v29, v18, v9
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	vxor.vv	v29, v29, v20
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vxor.vv	v29, v29, v11
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	vxor.vv	v29, v29, v2
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	vror.vi	v30, v26, 63
+	xor	a2, a2, s1
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	vxor.vv	v30, v30, v29
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	vxor.vv	v0, v0, v30
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	xor	s11, t3, s11
+	vxor.vv	v16, v16, v30
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	vxor.vv	v7, v7, v30
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	vxor.vv	v23, v23, v30
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vxor.vv	v14, v14, v30
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	vror.vi	v30, v27, 63
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vxor.vv	v30, v30, v25
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vxor.vv	v12, v12, v30
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	vxor.vv	v3, v3, v30
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vxor.vv	v19, v19, v30
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	vxor.vv	v5, v5, v30
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	vxor.vv	v21, v21, v30
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	vror.vi	v30, v28, 63
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vxor.vv	v30, v30, v26
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	or	a4, a4, t1
+	and	t1, a6, t3
+	vxor.vv	v24, v24, v30
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	vxor.vv	v10, v10, v30
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	vxor.vv	v1, v1, v30
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	vxor.vv	v17, v17, v30
+	or	t2, a7, s1
+	and	s2, s1, t3
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	vxor.vv	v8, v8, v30
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	vror.vi	v30, v29, 63
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	or	s9, s6, s7
+	vxor.vv	v30, v30, v27
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	vxor.vv	v6, v6, v30
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vxor.vv	v22, v22, v30
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	vxor.vv	v13, v13, v30
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 4
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	vxor.vv	v4, v4, v30
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	vxor.vv	v15, v15, v30
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	vror.vi	v30, v25, 63
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	vxor.vv	v30, v30, v28
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	vxor.vv	v18, v18, v30
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	vxor.vv	v9, v9, v30
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	vxor.vv	v20, v20, v30
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	vxor.vv	v11, v11, v30
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	srli	t1, a3, 20
+	slli	s2, a3, 44
+	vxor.vv	v2, v2, v30
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	vror.vi	v27, v4, 43
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vror.vi	v4, v2, 50
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	vror.vi	v2, v1, 21
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	xor	s6, t3, s6
+	vror.vi	v1, v3, 20
+	or	t3, a7, s0
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	vandn.vv	v25, v0, v4
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	slli	s3, s9, 8
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	vandn.vv	v26, v1, v0
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	vandn.vv	v3, v2, v1
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	vxor.vv	v0, v0, v3
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	vandn.vv	v3, v27, v2
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	and	t2, a0, a2
+	or	s1, a2, s7
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	vxor.vv	v1, v1, v3
+	xor	a2, a2, s1
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	vandn.vv	v3, v4, v27
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	srli	t1, s5, 23
+	vxor.vv	v2, v2, v3
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	xor	s11, t3, s11
+	vxor.vv	v3, v27, v25
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	vxor.vv	v4, v4, v26
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	vror.vi	v27, v6, 36
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	vror.vi	v6, v9, 44
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	vror.vi	v9, v8, 3
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vror.vi	v8, v5, 19
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	vror.vi	v7, v7, 61
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	vandn.vv	v25, v27, v9
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	vandn.vv	v26, v6, v27
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	vandn.vv	v5, v7, v6
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	vxor.vv	v5, v27, v5
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	vandn.vv	v27, v8, v7
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vxor.vv	v6, v6, v27
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	or	a4, a4, t1
+	and	t1, a6, t3
+	vandn.vv	v27, v9, v8
+	or	t2, t3, a3
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	vxor.vv	v7, v7, v27
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	vxor.vv	v8, v8, v25
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	or	a7, a7, t1
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	vxor.vv	v9, v9, v26
+	or	t2, a7, s1
+	and	s2, s1, t3
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	vror.vi	v27, v13, 39
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	vror.vi	v13, v11, 56
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	or	t1, t3, s5
+	and	t2, s5, s6
+	or	s9, s6, s7
+	vror.vi	v11, v10, 58
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	vror.vi	v10, v12, 63
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	srli	t1, s11, 62
+	vror.vi	v14, v14, 46
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	vandn.vv	v25, v10, v14
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 5
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	vandn.vv	v26, v11, v10
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	vandn.vv	v12, v27, v11
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	vxor.vv	v10, v10, v12
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	vandn.vv	v12, v13, v27
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	vxor.vv	v11, v11, v12
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	vandn.vv	v12, v14, v13
+	xor	s10, s10, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	vxor.vv	v12, v27, v12
+	xor	a0, a0, t0
+	# Row 0
+	srli	t1, s8, 43
+	slli	t3, s8, 21
+	or	t3, t3, t1
+	srli	t1, a1, 50
+	slli	s8, a1, 14
+	or	s8, s8, t1
+	srli	t1, s2, 21
+	slli	a1, s2, 43
+	or	a1, a1, t1
+	vxor.vv	v13, v13, v25
+	srli	t1, a3, 20
+	slli	s2, a3, 44
+	or	s2, s2, t1
+	ld	t2, 16(sp)
+	and	t1, s8, t2
+	or	t0, t2, s2
+	and	a3, s2, a1
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	vxor.vv	v14, v14, v26
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	or	t2, a1, t3
+	xor	t2, t2, a1
+	xor	s2, s2, t2
+	or	t2, t3, s8
+	xor	a1, a1, t2
+	not	a1, a1
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	vror.vi	v27, v15, 8
+	srli	t1, t5, 36
+	slli	t3, t5, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	t5, a6, 20
+	or	t5, t5, t1
+	srli	t1, s0, 3
+	slli	a6, s0, 61
+	or	a6, a6, t1
+	srli	t1, s6, 19
+	vror.vi	v15, v18, 37
+	slli	s0, s6, 45
+	or	s0, s0, t1
+	srli	t1, a7, 61
+	slli	a7, a7, 3
+	or	a7, a7, t1
+	and	t1, a6, t3
+	or	t2, t3, t5
+	and	s6, t5, a7
+	xor	s6, t3, s6
+	or	t3, a7, s0
+	vror.vi	v18, v17, 49
+	xor	t5, t5, t3
+	not	t3, s0
+	or	t3, t3, a6
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s9, 56
+	vror.vi	v17, v19, 54
+	slli	s3, s9, 8
+	or	s3, s3, t1
+	srli	t1, a4, 58
+	slli	s9, a4, 6
+	or	s9, s9, t1
+	srli	t1, ra, 63
+	slli	a4, ra, 1
+	or	a4, a4, t1
+	srli	t1, s10, 46
+	slli	s10, s10, 18
+	vror.vi	v16, v16, 28
+	or	s10, s10, t1
+	not	t1, a4
+	or	t1, t1, s10
+	or	t2, a4, s9
+	and	ra, s9, t3
+	xor	a4, a4, ra
+	or	ra, t3, s3
+	xor	s9, s9, ra
+	and	ra, s3, s10
+	xor	ra, t3, ra
+	vandn.vv	v25, v15, v27
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	srli	t1, a0, 8
+	slli	t3, a0, 56
+	or	t3, t3, t1
+	srli	t1, t6, 37
+	slli	a0, t6, 27
+	or	a0, a0, t1
+	srli	t1, s7, 49
+	slli	t6, s7, 15
+	vandn.vv	v26, v16, v15
+	or	t6, t6, t1
+	srli	t1, s1, 54
+	slli	s7, s1, 10
+	or	s7, s7, t1
+	srli	t1, a2, 28
+	slli	a2, a2, 36
+	or	a2, a2, t1
+	or	t1, t3, a0
+	and	t2, a0, a2
+	or	s1, a2, s7
+	vandn.vv	v19, v17, v16
+	xor	a0, a0, s1
+	or	s1, s7, t6
+	xor	s1, s1, t6
+	xor	a2, a2, s1
+	and	s1, t6, t3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	srli	t1, a5, 9
+	slli	t3, a5, 55
+	vxor.vv	v15, v15, v19
+	or	t3, t3, t1
+	srli	t1, s4, 25
+	slli	a5, s4, 39
+	or	a5, a5, t1
+	srli	t1, t4, 2
+	slli	s4, t4, 62
+	or	s4, s4, t1
+	srli	t1, s11, 62
+	slli	t4, s11, 2
+	or	t4, t4, t1
+	vandn.vv	v19, v18, v17
+	srli	t1, s5, 23
+	slli	s5, s5, 41
+	or	s5, s5, t1
+	and	t1, t4, s4
+	or	t2, s4, t3
+	and	s11, t3, a5
+	xor	s4, s4, s11
+	not	s11, s5
+	or	s11, s11, a5
+	xor	s11, t3, s11
+	vxor.vv	v16, v16, v19
+	or	t3, s5, t4
+	xor	a5, a5, t3
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	vandn.vv	v19, v27, v18
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	srli	t0, t2, 63
+	slli	t3, t2, 1
+	or	t3, t3, t0
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	vxor.vv	v17, v17, v19
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	vxor.vv	v18, v18, v25
+	sd	t2, 24(sp)
+	srli	t2, t1, 63
+	slli	t1, t1, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	srli	t2, t3, 63
+	slli	t3, t3, 1
+	or	t3, t3, t2
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	vxor.vv	v19, v27, v26
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	vror.vi	v27, v22, 9
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	srli	t2, t0, 63
+	slli	t1, t0, 1
+	or	t1, t1, t2
+	xor	t1, t1, t3
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	vror.vi	v22, v20, 25
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	ld	t2, 24(sp)
+	srli	t1, t3, 63
+	slli	t0, t3, 1
+	or	t0, t0, t1
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vror.vi	v20, v24, 2
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	# Row 0
+	srli	t1, t6, 43
+	slli	t3, t6, 21
+	or	t3, t3, t1
+	srli	t1, t4, 50
+	slli	t6, t4, 14
+	or	t6, t6, t1
+	vror.vi	v24, v21, 62
+	srli	t1, ra, 21
+	slli	t4, ra, 43
+	or	t4, t4, t1
+	srli	t1, t5, 20
+	slli	ra, t5, 44
+	or	ra, ra, t1
+	ld	t2, 16(sp)
+	and	t1, t6, t2
+	or	t0, t2, ra
+	and	t5, ra, t4
+	vror.vi	v23, v23, 23
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	or	t2, t4, t3
+	xor	t2, t2, t4
+	xor	ra, ra, t2
+	or	t2, t3, t6
+	xor	t4, t4, t2
+	vandn.vv	v25, v20, v24
+	not	t4, t4
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	srli	t1, a3, 36
+	slli	t3, a3, 28
+	or	t3, t3, t1
+	srli	t1, a6, 44
+	slli	a3, a6, 20
+	or	a3, a3, t1
+	srli	t1, a5, 3
+	vandn.vv	v26, v27, v20
+	slli	a6, a5, 61
+	or	a6, a6, t1
+	srli	t1, a2, 19
+	slli	a5, a2, 45
+	or	a5, a5, t1
+	srli	t1, a4, 61
+	slli	a4, a4, 3
+	or	a4, a4, t1
+	and	t1, a6, t3
+	or	t2, t3, a3
+	vandn.vv	v21, v22, v27
+	and	a2, a3, a4
+	xor	a2, t3, a2
+	or	t3, a4, a5
+	xor	a3, a3, t3
+	not	t3, a5
+	or	t3, t3, a6
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	srli	t1, s3, 39
+	vxor.vv	v20, v20, v21
+	slli	t3, s3, 25
+	or	t3, t3, t1
+	srli	t1, s1, 56
+	slli	s3, s1, 8
+	or	s3, s3, t1
+	srli	t1, a7, 58
+	slli	s1, a7, 6
+	or	s1, s1, t1
+	srli	t1, s2, 63
+	slli	a7, s2, 1
+	vandn.vv	v21, v23, v22
+	or	a7, a7, t1
+	srli	t1, s4, 46
+	slli	s4, s4, 18
+	or	s4, s4, t1
+	not	t1, a7
+	or	t1, t1, s4
+	or	t2, a7, s1
+	and	s2, s1, t3
+	xor	a7, a7, s2
+	or	s2, t3, s3
+	vxor.vv	v21, v27, v21
+	xor	s1, s1, s2
+	and	s2, s3, s4
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	srli	t1, s5, 8
+	slli	t3, s5, 56
+	or	t3, t3, t1
+	srli	t1, s8, 37
+	slli	s5, s8, 27
+	vandn.vv	v27, v24, v23
+	or	s5, s5, t1
+	srli	t1, s7, 49
+	slli	s8, s7, 15
+	or	s8, s8, t1
+	srli	t1, s9, 54
+	slli	s7, s9, 10
+	or	s7, s7, t1
+	srli	t1, s6, 28
+	slli	s6, s6, 36
+	or	s6, s6, t1
+	vxor.vv	v22, v22, v27
+	or	t1, t3, s5
+	and	t2, s5, s6
+	or	s9, s6, s7
+	xor	s5, s5, s9
+	or	s9, s7, s8
+	xor	s9, s9, s8
+	xor	s6, s6, s9
+	and	s9, s8, t3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	vxor.vv	v23, v23, v25
+	xor	s9, t3, t2
+	# Row 4
+	srli	t1, s0, 9
+	slli	t3, s0, 55
+	or	t3, t3, t1
+	srli	t1, s10, 25
+	slli	s0, s10, 39
+	or	s0, s0, t1
+	srli	t1, a1, 2
+	slli	s10, a1, 62
+	or	s10, s10, t1
+	vxor.vv	v24, v24, v26
+	srli	t1, s11, 62
+	slli	a1, s11, 2
+	or	a1, a1, t1
+	srli	t1, a0, 23
+	slli	a0, a0, 41
+	or	a0, a0, t1
+	and	t1, a1, s10
+	or	t2, s10, t3
+	and	s11, t3, s0
+	xor	s10, s10, s11
+	ld	t0, 40(sp)
+	ld	t0, 8(t0)
+	vxor.vx	v0, v0, t0
+	not	s11, a0
+	or	s11, s11, s0
+	xor	s11, t3, s11
+	or	t3, a0, a1
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Next two vector round constants: done when zero
+	ld	t3, 40(sp)
+	addi	t3, t3, 16
+	sd	t3, 40(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_done_vbm
+	# Scalar state done when its round constants run out
+	ld	t3, 8(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_swap_vbm
+	j	L_sha3_hybrid_riscv64_loop_vbm
+L_sha3_hybrid_riscv64_swap_vbm:
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+	ld	t1, 0(sp)
+	sd	ra, 8(t1)
+	sd	t4, 16(t1)
+	sd	t5, 24(t1)
+	sd	t6, 32(t1)
+	sd	a2, 40(t1)
+	sd	a3, 48(t1)
+	sd	a4, 56(t1)
+	sd	a5, 64(t1)
+	sd	a6, 72(t1)
+	sd	a7, 80(t1)
+	sd	s1, 88(t1)
+	sd	s2, 96(t1)
+	sd	s3, 104(t1)
+	sd	s4, 112(t1)
+	sd	s5, 120(t1)
+	sd	s6, 128(t1)
+	sd	s7, 136(t1)
+	sd	s8, 144(t1)
+	sd	s9, 152(t1)
+	sd	s10, 160(t1)
+	sd	s11, 168(t1)
+	sd	s0, 176(t1)
+	sd	a0, 184(t1)
+	sd	a1, 192(t1)
+	ld	t3, 16(sp)
+	sd	t3, 0(t1)
+	ld	t1, 0(sp)
+	addi	t1, t1, 200
+	sd	t1, 0(sp)
+	ld	t1, 0(sp)
+	ld	t3, 0(t1)
+	sd	t3, 16(sp)
+	ld	ra, 8(t1)
+	ld	t4, 16(t1)
+	ld	t5, 24(t1)
+	ld	t6, 32(t1)
+	ld	a2, 40(t1)
+	ld	a3, 48(t1)
+	ld	a4, 56(t1)
+	ld	a5, 64(t1)
+	ld	a6, 72(t1)
+	ld	a7, 80(t1)
+	ld	s1, 88(t1)
+	ld	s2, 96(t1)
+	ld	s3, 104(t1)
+	ld	s4, 112(t1)
+	ld	s5, 120(t1)
+	ld	s6, 128(t1)
+	ld	s7, 136(t1)
+	ld	s8, 144(t1)
+	ld	s9, 152(t1)
+	ld	s10, 160(t1)
+	ld	s11, 168(t1)
+	ld	s0, 176(t1)
+	ld	a0, 184(t1)
+	ld	a1, 192(t1)
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+	ld	t3, 56(sp)
+	sd	t3, 8(sp)
+	j	L_sha3_hybrid_riscv64_loop_vbm
+L_sha3_hybrid_riscv64_done_vbm:
+	not	ra, ra
+	not	a4, a4
+	not	a5, a5
+	not	s4, s4
+	not	s7, s7
+	not	s0, s0
+#else
+L_sha3_hybrid_riscv64_loop_vbm_bm:
+	# Scalar rounds with vector chunk 0
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vxor.vv	v25, v0, v5
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vxor.vv	v25, v25, v10
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	vxor.vv	v25, v25, v15
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	vxor.vv	v25, v25, v20
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vxor.vv	v26, v1, v6
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vxor.vv	v26, v26, v11
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v26, v26, v16
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vxor.vv	v26, v26, v21
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	vxor.vv	v27, v2, v7
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	vxor.vv	v27, v27, v12
+	# rori s2, a3, 20
+	.word	0x6146d913
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vxor.vv	v27, v27, v17
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	vxor.vv	v27, v27, v22
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	# rori a6, s0, 3
+	.word	0x60345813
+	vxor.vv	v28, v3, v8
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	vxor.vv	v28, v28, v13
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vxor.vv	v28, v28, v18
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	vxor.vv	v28, v28, v23
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vxor.vv	v29, v4, v9
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	vxor.vv	v29, v29, v14
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	vxor.vv	v29, v29, v19
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	vxor.vv	v29, v29, v24
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	vror.vi	v30, v26, 63
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	xor	a5, a5, t3
+	vxor.vv	v30, v30, v29
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	vxor.vv	v0, v0, v30
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	vxor.vv	v5, v5, v30
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	vxor.vv	v10, v10, v30
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	vxor.vv	v15, v15, v30
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	vxor.vv	v20, v20, v30
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vror.vi	v30, v27, 63
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	vxor.vv	v30, v30, v25
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vxor.vv	v1, v1, v30
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vxor.vv	v6, v6, v30
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	vxor.vv	v11, v11, v30
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	vxor.vv	v16, v16, v30
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vxor.vv	v21, v21, v30
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	vror.vi	v30, v28, 63
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	vxor.vv	v30, v30, v26
+	# andn a2, a4, a3
+	.word	0x40d77633
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	xor	a4, a4, t3
+	vxor.vv	v2, v2, v30
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	vxor.vv	v7, v7, v30
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	xor	s1, s1, s2
+	vxor.vv	v12, v12, v30
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	vxor.vv	v17, v17, v30
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	vxor.vv	v22, v22, v30
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	vror.vi	v30, v29, 63
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vxor.vv	v30, v30, v27
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	vxor.vv	v3, v3, v30
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 1
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vxor.vv	v8, v8, v30
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vxor.vv	v13, v13, v30
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	vxor.vv	v18, v18, v30
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	vxor.vv	v23, v23, v30
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vror.vi	v30, v25, 63
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vxor.vv	v30, v30, v28
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v4, v4, v30
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vxor.vv	v9, v9, v30
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	vxor.vv	v14, v14, v30
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	vxor.vv	v19, v19, v30
+	# rori s2, a3, 20
+	.word	0x6146d913
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vxor.vv	v24, v24, v30
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	vror.vi	v27, v18, 43
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	# rori a6, s0, 3
+	.word	0x60345813
+	vror.vi	v18, v24, 50
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	vror.vi	v24, v12, 21
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vror.vi	v12, v6, 20
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	vandn.vv	v25, v0, v18
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vandn.vv	v26, v12, v0
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	vandn.vv	v6, v24, v12
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	vxor.vv	v0, v0, v6
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	vandn.vv	v6, v27, v24
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	vxor.vv	v12, v12, v6
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	xor	a5, a5, t3
+	vandn.vv	v6, v18, v27
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	vxor.vv	v24, v24, v6
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	vxor.vv	v6, v27, v25
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	vxor.vv	v18, v18, v26
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	vror.vi	v27, v3, 36
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	vror.vi	v3, v9, 44
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vror.vi	v9, v22, 3
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	vror.vi	v22, v16, 19
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vror.vi	v10, v10, 61
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vandn.vv	v25, v27, v9
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	vandn.vv	v26, v3, v27
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	vandn.vv	v16, v10, v3
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vxor.vv	v16, v27, v16
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	vandn.vv	v27, v22, v10
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	vxor.vv	v3, v3, v27
+	# andn a2, a4, a3
+	.word	0x40d77633
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	xor	a4, a4, t3
+	vandn.vv	v27, v9, v22
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	vxor.vv	v10, v10, v27
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	xor	s1, s1, s2
+	vxor.vv	v22, v22, v25
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	vxor.vv	v9, v9, v26
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	vror.vi	v27, v13, 39
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	vror.vi	v13, v19, 56
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vror.vi	v19, v7, 58
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	vror.vi	v7, v1, 63
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 2
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vror.vi	v20, v20, 46
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vandn.vv	v25, v7, v20
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	vandn.vv	v26, v19, v7
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	vandn.vv	v1, v27, v19
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vxor.vv	v7, v7, v1
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vandn.vv	v1, v13, v27
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v19, v19, v1
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vandn.vv	v1, v20, v13
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	vxor.vv	v1, v27, v1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	vxor.vv	v13, v13, v25
+	# rori s2, a3, 20
+	.word	0x6146d913
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vxor.vv	v20, v20, v26
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	vror.vi	v27, v23, 8
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	# rori a6, s0, 3
+	.word	0x60345813
+	vror.vi	v23, v4, 37
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	vror.vi	v4, v17, 49
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vror.vi	v17, v11, 54
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	vror.vi	v5, v5, 28
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vandn.vv	v25, v23, v27
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	vandn.vv	v26, v5, v23
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	vandn.vv	v11, v17, v5
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	vxor.vv	v23, v23, v11
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	vandn.vv	v11, v4, v17
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	xor	a5, a5, t3
+	vxor.vv	v5, v5, v11
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	vandn.vv	v11, v27, v4
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	vxor.vv	v17, v17, v11
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	vxor.vv	v4, v4, v25
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	vxor.vv	v11, v27, v26
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	vror.vi	v27, v8, 9
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vror.vi	v8, v14, 25
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	vror.vi	v14, v2, 2
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vror.vi	v2, v21, 62
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vror.vi	v15, v15, 23
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	vandn.vv	v25, v14, v2
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	vandn.vv	v26, v27, v14
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vandn.vv	v21, v8, v27
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	vxor.vv	v14, v14, v21
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	vandn.vv	v21, v15, v8
+	# andn a2, a4, a3
+	.word	0x40d77633
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	xor	a4, a4, t3
+	vxor.vv	v21, v27, v21
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	vandn.vv	v27, v2, v15
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	xor	s1, s1, s2
+	vxor.vv	v8, v8, v27
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	vxor.vv	v15, v15, v25
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	vxor.vv	v2, v2, v26
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	ld	t1, 40(sp)
+	ld	t1, 0(t1)
+	vxor.vx	v0, v0, t1
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vxor.vv	v25, v0, v16
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	vxor.vv	v25, v25, v7
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 3
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vxor.vv	v25, v25, v23
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vxor.vv	v25, v25, v14
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	vxor.vv	v26, v12, v3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	vxor.vv	v26, v26, v19
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vxor.vv	v26, v26, v5
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vxor.vv	v26, v26, v21
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v27, v24, v10
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vxor.vv	v27, v27, v1
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	vxor.vv	v27, v27, v17
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	vxor.vv	v27, v27, v8
+	# rori s2, a3, 20
+	.word	0x6146d913
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vxor.vv	v28, v6, v22
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	vxor.vv	v28, v28, v13
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	# rori a6, s0, 3
+	.word	0x60345813
+	vxor.vv	v28, v28, v4
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	vxor.vv	v28, v28, v15
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vxor.vv	v29, v18, v9
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	vxor.vv	v29, v29, v20
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vxor.vv	v29, v29, v11
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	vxor.vv	v29, v29, v2
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	vror.vi	v30, v26, 63
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	vxor.vv	v30, v30, v29
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	vxor.vv	v0, v0, v30
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	xor	a5, a5, t3
+	vxor.vv	v16, v16, v30
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	vxor.vv	v7, v7, v30
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	vxor.vv	v23, v23, v30
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	vxor.vv	v14, v14, v30
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	vror.vi	v30, v27, 63
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	vxor.vv	v30, v30, v25
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vxor.vv	v12, v12, v30
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	vxor.vv	v3, v3, v30
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vxor.vv	v19, v19, v30
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vxor.vv	v5, v5, v30
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	vxor.vv	v21, v21, v30
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	vror.vi	v30, v28, 63
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vxor.vv	v30, v30, v26
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	vxor.vv	v24, v24, v30
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	vxor.vv	v10, v10, v30
+	# andn a2, a4, a3
+	.word	0x40d77633
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	xor	a4, a4, t3
+	vxor.vv	v1, v1, v30
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	vxor.vv	v17, v17, v30
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	xor	s1, s1, s2
+	vxor.vv	v8, v8, v30
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	vror.vi	v30, v29, 63
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	vxor.vv	v30, v30, v27
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	vxor.vv	v6, v6, v30
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vxor.vv	v22, v22, v30
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	vxor.vv	v13, v13, v30
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 4
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vxor.vv	v4, v4, v30
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	vxor.vv	v15, v15, v30
+	xor	t0, t0, s1
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	vror.vi	v30, v25, 63
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	vxor.vv	v30, v30, v28
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	vxor.vv	v18, v18, v30
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	vxor.vv	v9, v9, v30
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	vxor.vv	v20, v20, v30
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	vxor.vv	v11, v11, v30
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	a2, a2, t1
+	vxor.vv	v2, v2, v30
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	# rori a1, s2, 21
+	.word	0x61595593
+	vror.vi	v27, v4, 43
+	# rori s2, a3, 20
+	.word	0x6146d913
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vror.vi	v4, v2, 50
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	vror.vi	v2, v1, 21
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	xor	a1, a1, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	# rori a6, s0, 3
+	.word	0x60345813
+	vror.vi	v1, v3, 20
+	# rori s0, s6, 19
+	.word	0x613b5413
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	vandn.vv	v25, v0, v4
+	# andn t3, s0, a7
+	.word	0x41147e33
+	xor	t5, t5, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	vandn.vv	v26, v1, v0
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	vandn.vv	v3, v2, v1
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	xor	a4, a4, ra
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	vxor.vv	v0, v0, v3
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	# rori a0, t6, 37
+	.word	0x625fd513
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	vandn.vv	v3, v27, v2
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	vxor.vv	v1, v1, v3
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	vandn.vv	v3, v4, v27
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	vxor.vv	v2, v2, v3
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	xor	a5, a5, t3
+	vxor.vv	v3, v27, v25
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	vxor.vv	v4, v4, v26
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	vror.vi	v27, v6, 36
+	xor	t3, t3, t1
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	vror.vi	v6, v9, 44
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	vror.vi	v9, v8, 3
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	vror.vi	v8, v5, 19
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	vror.vi	v7, v7, 61
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	vandn.vv	v25, v27, v9
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	vandn.vv	v26, v6, v27
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	vandn.vv	v5, v7, v6
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	vxor.vv	v5, v27, v5
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	# andn t5, t4, ra
+	.word	0x401eff33
+	vandn.vv	v27, v8, v7
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vxor.vv	v6, v6, v27
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	vandn.vv	v27, v9, v8
+	# rori a3, a6, 44
+	.word	0x62c85693
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	vxor.vv	v7, v7, v27
+	# andn a2, a4, a3
+	.word	0x40d77633
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	xor	a4, a4, t3
+	vxor.vv	v8, v8, v25
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	vxor.vv	v9, v9, v26
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	xor	s1, s1, s2
+	vror.vi	v27, v13, 39
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	vror.vi	v13, v11, 56
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	vror.vi	v11, v10, 58
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	vror.vi	v10, v12, 63
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	# rori a0, a0, 23
+	.word	0x61755513
+	vror.vi	v14, v14, 46
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	vandn.vv	v25, v10, v14
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Scalar rounds with vector chunk 5
+	# Round 0: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, a2
+	xor	t1, t1, a7
+	xor	t1, t1, s5
+	xor	t1, t1, s10
+	xor	t2, t4, a4
+	vandn.vv	v26, v11, v10
+	xor	t2, t2, s2
+	xor	t2, t2, s7
+	xor	t2, t2, s0
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	xor	t0, ra, a3
+	xor	t0, t0, s1
+	vandn.vv	v12, v27, v11
+	xor	t0, t0, s6
+	xor	t0, t0, s11
+	xor	ra, ra, t3
+	xor	a3, a3, t3
+	xor	s1, s1, t3
+	xor	s6, s6, t3
+	xor	s11, s11, t3
+	vxor.vv	v10, v10, v12
+	xor	t3, t5, a5
+	xor	t3, t3, s3
+	xor	t3, t3, s8
+	xor	t3, t3, a0
+	# rori t1, t1, 63
+	.word	0x63f35313
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	vandn.vv	v12, v13, v27
+	xor	t3, t3, t0
+	xor	t4, t4, t3
+	xor	a4, a4, t3
+	xor	s2, s2, t3
+	xor	s7, s7, t3
+	xor	s0, s0, t3
+	vxor.vv	v11, v11, v12
+	xor	t3, t6, a6
+	xor	t3, t3, s4
+	xor	t3, t3, s9
+	xor	t3, t3, a1
+	xor	t6, t6, t1
+	xor	a6, a6, t1
+	xor	s4, s4, t1
+	vandn.vv	v12, v14, v13
+	xor	s9, s9, t1
+	xor	a1, a1, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	xor	t0, t0, t2
+	xor	t5, t5, t0
+	vxor.vv	v12, v27, v12
+	xor	a5, a5, t0
+	xor	s3, s3, t0
+	xor	s8, s8, t0
+	xor	a0, a0, t0
+	ld	t2, 16(sp)
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	vxor.vv	v13, v13, v25
+	xor	a2, a2, t1
+	xor	a7, a7, t1
+	xor	s5, s5, t1
+	xor	s10, s10, t1
+	# Row 0
+	# rori t3, s8, 43
+	.word	0x62bc5e13
+	# rori s8, a1, 50
+	.word	0x6325dc13
+	vxor.vv	v14, v14, v26
+	# rori a1, s2, 21
+	.word	0x61595593
+	# rori s2, a3, 20
+	.word	0x6146d913
+	ld	t2, 16(sp)
+	# andn t1, t2, s8
+	.word	0x4183f333
+	# andn t0, s2, t2
+	.word	0x407972b3
+	# andn a3, a1, s2
+	.word	0x4125f6b3
+	xor	t2, t2, a3
+	# IOTA (round constant)
+	vror.vi	v27, v15, 8
+	ld	a3, 8(sp)
+	ld	a3, 0(a3)
+	xor	t2, t2, a3
+	sd	t2, 16(sp)
+	# andn t2, t3, a1
+	.word	0x40be73b3
+	xor	s2, s2, t2
+	# andn t2, s8, t3
+	.word	0x41cc73b3
+	vror.vi	v15, v18, 37
+	xor	a1, a1, t2
+	xor	a3, t3, t1
+	xor	s8, s8, t0
+	# Row 1
+	# rori t3, t5, 36
+	.word	0x624f5e13
+	# rori t5, a6, 44
+	.word	0x62c85f13
+	# rori a6, s0, 3
+	.word	0x60345813
+	# rori s0, s6, 19
+	.word	0x613b5413
+	vror.vi	v18, v17, 49
+	# rori a7, a7, 61
+	.word	0x63d8d893
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, t5, t3
+	.word	0x41cf73b3
+	# andn s6, a7, t5
+	.word	0x41e8fb33
+	xor	s6, t3, s6
+	# andn t3, s0, a7
+	.word	0x41147e33
+	vror.vi	v17, v19, 54
+	xor	t5, t5, t3
+	# andn t3, a6, s0
+	.word	0x40887e33
+	xor	a7, a7, t3
+	xor	s0, s0, t1
+	xor	a6, a6, t2
+	# Row 2
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s9, 56
+	.word	0x638cd993
+	vror.vi	v16, v16, 28
+	# rori s9, a4, 58
+	.word	0x63a75c93
+	# rori a4, ra, 63
+	.word	0x63f0d713
+	# rori s10, s10, 46
+	.word	0x62ed5d13
+	# andn t1, a4, s10
+	.word	0x41a77333
+	# andn t2, s9, a4
+	.word	0x40ecf3b3
+	# andn ra, t3, s9
+	.word	0x419e70b3
+	xor	a4, a4, ra
+	vandn.vv	v25, v15, v27
+	# andn ra, s3, t3
+	.word	0x41c9f0b3
+	xor	s9, s9, ra
+	# andn ra, s10, s3
+	.word	0x413d70b3
+	xor	ra, t3, ra
+	xor	s3, s3, t1
+	xor	s10, s10, t2
+	# Row 3
+	# rori t3, a0, 8
+	.word	0x60855e13
+	vandn.vv	v26, v16, v15
+	# rori a0, t6, 37
+	.word	0x625fd513
+	# rori t6, s7, 49
+	.word	0x631bdf93
+	# rori s7, s1, 54
+	.word	0x6364db93
+	# rori a2, a2, 28
+	.word	0x61c65613
+	# andn t1, a0, t3
+	.word	0x41c57333
+	# andn t2, a2, a0
+	.word	0x40a673b3
+	vandn.vv	v19, v17, v16
+	# andn s1, s7, a2
+	.word	0x40cbf4b3
+	xor	a0, a0, s1
+	# andn s1, t6, s7
+	.word	0x417ff4b3
+	xor	a2, a2, s1
+	# andn s1, t3, t6
+	.word	0x41fe74b3
+	xor	s7, s7, s1
+	xor	t6, t6, t1
+	vxor.vv	v15, v15, v19
+	xor	s1, t3, t2
+	# Row 4
+	# rori t3, a5, 9
+	.word	0x6097de13
+	# rori a5, s4, 25
+	.word	0x619a5793
+	# rori s4, t4, 2
+	.word	0x602eda13
+	# rori t4, s11, 62
+	.word	0x63edde93
+	# rori s5, s5, 23
+	.word	0x617ada93
+	# andn t1, s4, t4
+	.word	0x41da7333
+	vandn.vv	v19, v18, v17
+	# andn t2, t3, s4
+	.word	0x414e73b3
+	# andn s11, a5, t3
+	.word	0x41c7fdb3
+	xor	s4, s4, s11
+	# andn s11, s5, a5
+	.word	0x40fafdb3
+	xor	s11, t3, s11
+	# andn t3, t4, s5
+	.word	0x415efe33
+	xor	a5, a5, t3
+	vxor.vv	v16, v16, v19
+	xor	s5, s5, t1
+	xor	t4, t4, t2
+	# Round 1: THETA
+	ld	t1, 16(sp)
+	xor	t1, t1, s6
+	xor	t1, t1, a4
+	xor	t1, t1, a0
+	vandn.vv	v19, v27, v18
+	xor	t1, t1, s4
+	xor	t2, a1, a7
+	xor	t2, t2, ra
+	xor	t2, t2, s7
+	xor	t2, t2, a5
+	# rori t3, t2, 63
+	.word	0x63f3de13
+	xor	t3, t3, t1
+	vxor.vv	v17, v17, v19
+	xor	t0, s2, t5
+	xor	t0, t0, s9
+	xor	t0, t0, a2
+	xor	t0, t0, s11
+	xor	s2, s2, t3
+	xor	t5, t5, t3
+	xor	s9, s9, t3
+	vxor.vv	v18, v18, v25
+	xor	a2, a2, t3
+	xor	s11, s11, t3
+	xor	t3, a3, s0
+	xor	t3, t3, s3
+	xor	t3, t3, t6
+	xor	t3, t3, s5
+	# rori t1, t1, 63
+	.word	0x63f35313
+	vxor.vv	v19, v27, v26
+	xor	t1, t1, t3
+	# rori t3, t3, 63
+	.word	0x63fe5e13
+	xor	t3, t3, t0
+	xor	a1, a1, t3
+	xor	a7, a7, t3
+	xor	ra, ra, t3
+	vror.vi	v27, v22, 9
+	xor	s7, s7, t3
+	xor	a5, a5, t3
+	xor	t3, s8, a6
+	xor	t3, t3, s10
+	xor	t3, t3, s1
+	xor	t3, t3, t4
+	xor	s8, s8, t1
+	vror.vi	v22, v20, 25
+	xor	a6, a6, t1
+	xor	s10, s10, t1
+	xor	s1, s1, t1
+	xor	t4, t4, t1
+	# rori t1, t0, 63
+	.word	0x63f2d313
+	xor	t1, t1, t3
+	# rori t0, t3, 63
+	.word	0x63fe5293
+	vror.vi	v20, v24, 2
+	xor	t0, t0, t2
+	xor	a3, a3, t0
+	xor	s0, s0, t0
+	xor	s3, s3, t0
+	xor	t6, t6, t0
+	xor	s5, s5, t0
+	ld	t2, 16(sp)
+	vror.vi	v24, v21, 62
+	xor	t2, t2, t1
+	sd	t2, 16(sp)
+	xor	s6, s6, t1
+	xor	a4, a4, t1
+	xor	a0, a0, t1
+	xor	s4, s4, t1
+	# Row 0
+	vror.vi	v23, v23, 23
+	# rori t3, t6, 43
+	.word	0x62bfde13
+	# rori t6, t4, 50
+	.word	0x632edf93
+	# rori t4, ra, 21
+	.word	0x6150de93
+	# rori ra, t5, 20
+	.word	0x614f5093
+	ld	t2, 16(sp)
+	# andn t1, t2, t6
+	.word	0x41f3f333
+	# andn t0, ra, t2
+	.word	0x4070f2b3
+	vandn.vv	v25, v20, v24
+	# andn t5, t4, ra
+	.word	0x401eff33
+	xor	t2, t2, t5
+	# IOTA (round constant)
+	ld	t5, 8(sp)
+	ld	t5, 8(t5)
+	xor	t2, t2, t5
+	sd	t2, 16(sp)
+	# andn t2, t3, t4
+	.word	0x41de73b3
+	vandn.vv	v26, v27, v20
+	xor	ra, ra, t2
+	# andn t2, t6, t3
+	.word	0x41cff3b3
+	xor	t4, t4, t2
+	xor	t5, t3, t1
+	xor	t6, t6, t0
+	# Row 1
+	# rori t3, a3, 36
+	.word	0x6246de13
+	# rori a3, a6, 44
+	.word	0x62c85693
+	vandn.vv	v21, v22, v27
+	# rori a6, a5, 3
+	.word	0x6037d813
+	# rori a5, a2, 19
+	.word	0x61365793
+	# rori a4, a4, 61
+	.word	0x63d75713
+	# andn t1, t3, a6
+	.word	0x410e7333
+	# andn t2, a3, t3
+	.word	0x41c6f3b3
+	# andn a2, a4, a3
+	.word	0x40d77633
+	vxor.vv	v20, v20, v21
+	xor	a2, t3, a2
+	# andn t3, a5, a4
+	.word	0x40e7fe33
+	xor	a3, a3, t3
+	# andn t3, a6, a5
+	.word	0x40f87e33
+	xor	a4, a4, t3
+	xor	a5, a5, t1
+	xor	a6, a6, t2
+	# Row 2
+	vandn.vv	v21, v23, v22
+	# rori t3, s3, 39
+	.word	0x6279de13
+	# rori s3, s1, 56
+	.word	0x6384d993
+	# rori s1, a7, 58
+	.word	0x63a8d493
+	# rori a7, s2, 63
+	.word	0x63f95893
+	# rori s4, s4, 46
+	.word	0x62ea5a13
+	# andn t1, a7, s4
+	.word	0x4148f333
+	# andn t2, s1, a7
+	.word	0x4114f3b3
+	vxor.vv	v21, v27, v21
+	# andn s2, t3, s1
+	.word	0x409e7933
+	xor	a7, a7, s2
+	# andn s2, s3, t3
+	.word	0x41c9f933
+	xor	s1, s1, s2
+	# andn s2, s4, s3
+	.word	0x413a7933
+	xor	s2, t3, s2
+	xor	s3, s3, t1
+	vandn.vv	v27, v24, v23
+	xor	s4, s4, t2
+	# Row 3
+	# rori t3, s5, 8
+	.word	0x608ade13
+	# rori s5, s8, 37
+	.word	0x625c5a93
+	# rori s8, s7, 49
+	.word	0x631bdc13
+	# rori s7, s9, 54
+	.word	0x636cdb93
+	# rori s6, s6, 28
+	.word	0x61cb5b13
+	vxor.vv	v22, v22, v27
+	# andn t1, s5, t3
+	.word	0x41caf333
+	# andn t2, s6, s5
+	.word	0x415b73b3
+	# andn s9, s7, s6
+	.word	0x416bfcb3
+	xor	s5, s5, s9
+	# andn s9, s8, s7
+	.word	0x417c7cb3
+	xor	s6, s6, s9
+	# andn s9, t3, s8
+	.word	0x418e7cb3
+	vxor.vv	v23, v23, v25
+	xor	s7, s7, s9
+	xor	s8, s8, t1
+	xor	s9, t3, t2
+	# Row 4
+	# rori t3, s0, 9
+	.word	0x60945e13
+	# rori s0, s10, 25
+	.word	0x619d5413
+	# rori s10, a1, 2
+	.word	0x6025dd13
+	# rori a1, s11, 62
+	.word	0x63edd593
+	vxor.vv	v24, v24, v26
+	# rori a0, a0, 23
+	.word	0x61755513
+	# andn t1, s10, a1
+	.word	0x40bd7333
+	# andn t2, t3, s10
+	.word	0x41ae73b3
+	# andn s11, s0, t3
+	.word	0x41c47db3
+	xor	s10, s10, s11
+	# andn s11, a0, s0
+	.word	0x40857db3
+	xor	s11, t3, s11
+	ld	t3, 40(sp)
+	ld	t3, 8(t3)
+	vxor.vx	v0, v0, t3
+	# andn t3, a1, a0
+	.word	0x40a5fe33
+	xor	s0, s0, t3
+	xor	a0, a0, t1
+	xor	a1, a1, t2
+	ld	t3, 8(sp)
+	addi	t3, t3, 16
+	sd	t3, 8(sp)
+	# Next two vector round constants: done when zero
+	ld	t3, 40(sp)
+	addi	t3, t3, 16
+	sd	t3, 40(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_done_vbm_bm
+	# Scalar state done when its round constants run out
+	ld	t3, 8(sp)
+	ld	t2, 0(t3)
+	beqz	t2, L_sha3_hybrid_riscv64_swap_vbm_bm
+	j	L_sha3_hybrid_riscv64_loop_vbm_bm
+L_sha3_hybrid_riscv64_swap_vbm_bm:
+	ld	t1, 0(sp)
+	sd	ra, 8(t1)
+	sd	t4, 16(t1)
+	sd	t5, 24(t1)
+	sd	t6, 32(t1)
+	sd	a2, 40(t1)
+	sd	a3, 48(t1)
+	sd	a4, 56(t1)
+	sd	a5, 64(t1)
+	sd	a6, 72(t1)
+	sd	a7, 80(t1)
+	sd	s1, 88(t1)
+	sd	s2, 96(t1)
+	sd	s3, 104(t1)
+	sd	s4, 112(t1)
+	sd	s5, 120(t1)
+	sd	s6, 128(t1)
+	sd	s7, 136(t1)
+	sd	s8, 144(t1)
+	sd	s9, 152(t1)
+	sd	s10, 160(t1)
+	sd	s11, 168(t1)
+	sd	s0, 176(t1)
+	sd	a0, 184(t1)
+	sd	a1, 192(t1)
+	ld	t3, 16(sp)
+	sd	t3, 0(t1)
+	ld	t1, 0(sp)
+	addi	t1, t1, 200
+	sd	t1, 0(sp)
+	ld	t1, 0(sp)
+	ld	t3, 0(t1)
+	sd	t3, 16(sp)
+	ld	ra, 8(t1)
+	ld	t4, 16(t1)
+	ld	t5, 24(t1)
+	ld	t6, 32(t1)
+	ld	a2, 40(t1)
+	ld	a3, 48(t1)
+	ld	a4, 56(t1)
+	ld	a5, 64(t1)
+	ld	a6, 72(t1)
+	ld	a7, 80(t1)
+	ld	s1, 88(t1)
+	ld	s2, 96(t1)
+	ld	s3, 104(t1)
+	ld	s4, 112(t1)
+	ld	s5, 120(t1)
+	ld	s6, 128(t1)
+	ld	s7, 136(t1)
+	ld	s8, 144(t1)
+	ld	s9, 152(t1)
+	ld	s10, 160(t1)
+	ld	s11, 168(t1)
+	ld	s0, 176(t1)
+	ld	a0, 184(t1)
+	ld	a1, 192(t1)
+	ld	t3, 56(sp)
+	sd	t3, 8(sp)
+	j	L_sha3_hybrid_riscv64_loop_vbm_bm
+L_sha3_hybrid_riscv64_done_vbm_bm:
+#endif /* !defined(WOLFSSL_RISCV_BASE_BIT_MANIPULATION) */
+#endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
+	ld	t1, 0(sp)
+	sd	ra, 8(t1)
+	sd	t4, 16(t1)
+	sd	t5, 24(t1)
+	sd	t6, 32(t1)
+	sd	a2, 40(t1)
+	sd	a3, 48(t1)
+	sd	a4, 56(t1)
+	sd	a5, 64(t1)
+	sd	a6, 72(t1)
+	sd	a7, 80(t1)
+	sd	s1, 88(t1)
+	sd	s2, 96(t1)
+	sd	s3, 104(t1)
+	sd	s4, 112(t1)
+	sd	s5, 120(t1)
+	sd	s6, 128(t1)
+	sd	s7, 136(t1)
+	sd	s8, 144(t1)
+	sd	s9, 152(t1)
+	sd	s10, 160(t1)
+	sd	s11, 168(t1)
+	sd	s0, 176(t1)
+	sd	a0, 184(t1)
+	sd	a1, 192(t1)
+	ld	t3, 16(sp)
+	sd	t3, 0(t1)
+	ld	t1, 48(sp)
+	li	t2, 200
+	vsse64.v	v0, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v1, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v2, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v3, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v4, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v5, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v6, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v7, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v8, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v9, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v10, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v11, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v12, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v13, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v14, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v15, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v16, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v17, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v18, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v19, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v20, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v21, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v22, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v23, (t1), t2
+	addi	t1, t1, 8
+	vsse64.v	v24, (t1), t2
+	# Wipe the state lane and parity from the stack
+	sd	zero, 16(sp)
+	sd	zero, 24(sp)
+	ld	ra, 32(sp)
+	ld	s0, 64(sp)
+	ld	s1, 72(sp)
+	ld	s2, 80(sp)
+	ld	s3, 88(sp)
+	ld	s4, 96(sp)
+	ld	s5, 104(sp)
+	ld	s6, 112(sp)
+	ld	s7, 120(sp)
+	ld	s8, 128(sp)
+	ld	s9, 136(sp)
+	ld	s10, 144(sp)
+	ld	s11, 152(sp)
+	addi	sp, sp, 160
+	ret
+	.size	sha3_blocksxn_hybrid_riscv64,.-sha3_blocksxn_hybrid_riscv64
+#endif /* defined(WOLFSSL_RISCV_VECTOR) && defined(WOLFSSL_RISCV_SHA3_HYBRID_BATCH) && (defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA)) */
 #endif /* WOLFSSL_SHA3 */
 
 #if defined(__linux__) && defined(__ELF__)
