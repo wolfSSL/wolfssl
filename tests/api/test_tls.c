@@ -146,6 +146,159 @@ int test_utils_memio_move_message(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_ASYNC_IO) && \
+    !defined(NO_FILESYSTEM) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+#define TEST_TLS12_RETRY_AFTER_FAILED_SEND
+static int retry_fail_state;
+static int retry_fail_ret;
+
+/* Returns retry_fail_ret for the first send in state retry_fail_state. */
+static int retry_fail_write_cb(WOLFSSL* ssl, char* data, int sz, void* ctx)
+{
+    int state = (ssl->options.side == WOLFSSL_SERVER_END) ?
+        ssl->options.acceptState : ssl->options.connectState;
+
+    if (state == retry_fail_state) {
+        retry_fail_state = -1;
+        return retry_fail_ret;
+    }
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+
+static int retry_accept_cert_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+    (void)preverify;
+    (void)store;
+    return 1;
+}
+#endif
+
+/* Calling connect or accept again completes the handshake after WANT_WRITE, and
+ * fails with the same error after a fatal one, which freed the message. */
+int test_tls12_retry_after_failed_send(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS12_RETRY_AFTER_FAILED_SEND
+    static const struct {
+        int server;
+        int state;
+        int fatal;
+    } steps[] = {
+        { 1, CERT_STATUS_SENT, 1 },     /* ServerKeyExchange */
+        { 0, FIRST_REPLY_FIRST, 1 },    /* ClientKeyExchange */
+        { 0, FIRST_REPLY_SECOND, 1 },   /* CertificateVerify */
+        { 1, CERT_STATUS_SENT, 0 },
+        { 0, FIRST_REPLY_SECOND, 0 }
+    };
+    /* Results that ask for a retry must not be returned again. */
+    static const int retryErrs[] = {
+        0,
+        WC_NO_ERR_TRACE(WANT_READ),
+        WC_NO_ERR_TRACE(WANT_WRITE),
+        WC_NO_ERR_TRACE(MP_WOULDBLOCK),
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        WC_NO_ERR_TRACE(WC_PENDING_E),
+    #endif
+    #ifdef WOLFSSL_NONBLOCK_OCSP
+        WC_NO_ERR_TRACE(OCSP_WANT_READ),
+    #endif
+    #ifdef WOLFSSL_CHAIN_VERIFY_CB
+        WC_NO_ERR_TRACE(CHAIN_VERIFY_WANT_E),
+    #endif
+    };
+    byte key[4096];
+    word32 keySz = 0;
+    size_t i;
+    size_t j;
+
+    for (i = 0; i < XELEM_CNT(steps) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        WOLFSSL* ssl;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, retry_accept_cert_cb);
+
+        ssl = steps[i].server ? ssl_s : ssl_c;
+        /* Send each message on its own, so that the state names it. */
+        ExpectIntEQ(wolfSSL_clear_group_messages(ssl), WOLFSSL_SUCCESS);
+    #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+        defined(HAVE_MEMCACHED)
+        /* OPENSSL_COMPATIBLE_DEFAULTS repeats the send in the library. */
+        if (EXPECT_SUCCESS())
+            wolfSSL_CTX_clear_mode(ssl->ctx, WOLFSSL_MODE_AUTO_RETRY);
+    #endif
+        wolfSSL_SSLSetIOSend(ssl, retry_fail_write_cb);
+        retry_fail_state = steps[i].state;
+        retry_fail_ret = steps[i].fatal ? WOLFSSL_CBIO_ERR_GENERAL :
+            WOLFSSL_CBIO_ERR_WANT_WRITE;
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        if (!steps[i].server) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        }
+        ExpectIntEQ(retry_fail_state, -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl, -1), steps[i].fatal ?
+            (int)WC_NO_ERR_TRACE(SOCKET_ERROR_E) :
+            (int)WOLFSSL_ERROR_WANT_WRITE);
+        if (EXPECT_SUCCESS())
+            ExpectIntEQ(ssl->options.buildingMsg, 1);
+
+        if (steps[i].fatal) {
+            if (EXPECT_SUCCESS()) {
+                keySz = ssl->buffers.key->length;
+                ExpectIntLE(keySz, sizeof(key));
+            }
+            if (EXPECT_SUCCESS())
+                XMEMCPY(key, ssl->buffers.key->buffer, keySz);
+            ExpectIntEQ(steps[i].server ? wolfSSL_accept(ssl) :
+                wolfSSL_connect(ssl), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl, -1),
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+            /* A blinded key must stay blinded. */
+            if (EXPECT_SUCCESS())
+                ExpectBufEQ(key, ssl->buffers.key->buffer, keySz);
+
+            for (j = 0; j < XELEM_CNT(retryErrs) && EXPECT_SUCCESS(); j++) {
+                ssl->error = retryErrs[j];
+                ExpectIntEQ(steps[i].server ? wolfSSL_accept(ssl) :
+                    wolfSSL_connect(ssl), -1);
+                ExpectIntEQ(wolfSSL_get_error(ssl, -1),
+                    WC_NO_ERR_TRACE(BAD_STATE_E));
+            }
+
+            /* Both objects can be used again once cleared. */
+            ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+            test_memio_clear_buffer(&test_ctx, 0);
+            test_memio_clear_buffer(&test_ctx, 1);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls12_unexpected_ccs(void)
 {
     EXPECT_DECLS;

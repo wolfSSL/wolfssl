@@ -10611,6 +10611,29 @@ static int ReuseKey(WOLFSSL* ssl, int type, void* pKey)
 }
 #endif
 
+#if defined(WOLFSSL_ASYNC_IO) && !defined(WOLFSSL_NO_TLS12)
+/* Returns 0 when freeArgs still owns the arguments of the message being built,
+ * otherwise ssl->error, or BAD_STATE_E if that is not a fatal error. */
+static int CheckBuildingMsgArgs(WOLFSSL* ssl, FreeArgsCb freeArgs)
+{
+    if (ssl->async->freeArgs == freeArgs)
+        return 0;
+
+    WOLFSSL_MSG("Resume of a message after a fatal error, not allowed");
+    if (ssl->error >= 0 ||
+            ssl->error == WC_NO_ERR_TRACE(WANT_READ) ||
+            ssl->error == WC_NO_ERR_TRACE(WANT_WRITE) ||
+            ssl->error == WC_NO_ERR_TRACE(MP_WOULDBLOCK)
+    #ifdef WOLFSSL_HAVE_HS_SUSPEND
+            || IsHsSuspendErr(ssl->error)
+    #endif
+    ) {
+        return BAD_STATE_E;
+    }
+    return ssl->error;
+}
+#endif
+
 #ifdef WOLFSSL_ASYNC_IO
 void FreeAsyncCtx(WOLFSSL* ssl, byte freeAsync)
 {
@@ -41720,6 +41743,9 @@ int SendClientKeyExchange(WOLFSSL* ssl)
 #endif
     if (ssl->options.buildingMsg) {
         /* Continue building the message */
+        ret = CheckBuildingMsgArgs(ssl, FreeSckeArgs);
+        if (ret != 0)
+            goto exit_scke;
     }
     else
 #endif
@@ -42632,6 +42658,11 @@ int SendCertificateVerify(WOLFSSL* ssl)
         XMEMSET(ssl->async, 0, sizeof(struct WOLFSSL_ASYNC));
     }
     args = (ScvArgs*)ssl->async->args;
+    if (ssl->options.buildingMsg) {
+        ret = CheckBuildingMsgArgs(ssl, FreeScvArgs);
+        if (ret != 0)
+            goto exit_scv;
+    }
 #ifdef WOLFSSL_ASYNC_CRYPT
     /* wolfssl_local_BuildMessage does its own Pop */
     if (ssl->error != WC_NO_ERR_TRACE(WC_PENDING_E) ||
@@ -44324,6 +44355,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             /* We should be in the sending state. */
             if (ssl->options.asyncState != TLS_ASYNC_END) {
                 ret = BAD_STATE_E;
+                goto exit_sske;
+            }
+            ret = CheckBuildingMsgArgs(ssl, FreeSskeArgs);
+            if (ret != 0) {
+                args = NULL;
                 goto exit_sske;
             }
         }
