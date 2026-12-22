@@ -1226,6 +1226,17 @@ static int test_RSA_fork_seed(OS_Seed* os, byte* seed, word32 sz)
     return wc_GenerateSeed(os, seed, sz);
 }
 
+static pid_t test_RSA_ownPid = -1;
+
+/* Seeding the RNG an RSA operation sets up for its key, so holding that key's
+ * lock and the new RNG's: fork() once. */
+static int test_RSA_fork_own_seed(OS_Seed* os, byte* seed, word32 sz)
+{
+    if (test_RSA_ownPid == -1) {
+        test_RSA_ownPid = fork();
+    }
+    return wc_GenerateSeed(os, seed, sz);
+}
 #endif
 
 #ifdef TEST_RSA_THREADS_FORK_GATE
@@ -1692,6 +1703,60 @@ int test_wolfSSL_RSA_fork_seed_cb(void)
         wc_CryptoCb_UnRegisterDevice(RSA_SEED_DEVID);
     }
     DoExpectIntEQ(wc_FreeRng(&test_RSA_seedRng), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fork() from a seed callback run while an operation sets up an RSA key's
+ * RNG, so holding that key's lock, goes ahead, and the key works in both. */
+int test_wolfSSL_RSA_fork_seed_held(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_SEED)
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    const unsigned char* der = client_key_der_2048;
+    byte ok = 0;
+    RSA* rsa = NULL;
+    int fds[2] = { -1, -1 };
+    int signRet = 0;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    test_RSA_ownPid = -1;
+    ExpectNotNull(d2i_RSAPrivateKey(&rsa, &der, sizeof_client_key_der_2048));
+    ExpectIntEQ(pipe(fds), 0);
+    ExpectIntEQ(wc_SetSeed_Cb(test_RSA_fork_own_seed), 0);
+    if (EXPECT_SUCCESS()) {
+        /* A deadlock fails the run rather than hanging it. */
+        (void)alarm(30);
+        signRet = RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, rsa);
+        if (test_RSA_ownPid == 0) {
+            ok = (signRet == 1) && (RSA_size(rsa) == (int)sizeof(sig));
+            if (ok && (write(fds[1], &ok, 1) == 1)) {
+                for (;;)
+                    pause();
+            }
+            _exit(1);
+        }
+        (void)alarm(0);
+        ExpectIntEQ(signRet, 1);
+    }
+    DoExpectIntEQ(wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT), 0);
+    if (fds[1] >= 0) {
+        close(fds[1]);
+    }
+    ExpectIntGT(test_RSA_ownPid, 0);
+    if (test_RSA_ownPid > 0) {
+        ExpectIntEQ(read(fds[0], &ok, 1), 1);
+        ExpectIntEQ(ok, 1);
+        DoExpectIntEQ(kill(test_RSA_ownPid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(test_RSA_ownPid, NULL, 0), test_RSA_ownPid);
+    }
+    if (fds[0] >= 0) {
+        close(fds[0]);
+    }
+    RSA_free(rsa);
 #endif
     return EXPECT_RESULT();
 }
