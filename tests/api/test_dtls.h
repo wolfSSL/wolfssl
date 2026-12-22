@@ -22,6 +22,20 @@
 #ifndef TESTS_API_DTLS_H
 #define TESTS_API_DTLS_H
 
+/* An SCTP build defaults to 16 KiB even for UDP. Give tests that rely on
+ * datagram boundaries an Ethernet-sized path on both ends. */
+#define TEST_DTLS_UDP_MTU 1460
+#ifdef WOLFSSL_SCTP
+    #define TEST_DTLS_SET_UDP_MTU(client, server) do {                       \
+        ExpectIntEQ(wolfSSL_dtls_set_mtu(client, TEST_DTLS_UDP_MTU),         \
+            WOLFSSL_SUCCESS);                                                \
+        ExpectIntEQ(wolfSSL_dtls_set_mtu(server, TEST_DTLS_UDP_MTU),         \
+            WOLFSSL_SUCCESS);                                                \
+    } while (0)
+#else
+    #define TEST_DTLS_SET_UDP_MTU(client, server) do { } while (0)
+#endif
+
 int test_dtls12_wire_mangle(void);
 int test_wolfSSL_dtls_cid_arg_guards(void);
 int test_dtls12_packet_forgeries(void);
@@ -169,6 +183,7 @@ int test_dtls12_scr_epoch_wrap(void);
 int test_dtls12_scr_client_epoch_wrap(void);
 int test_dtls12_cid_record_type_swap(void);
 int test_dtls12_cid_not_negotiated(void);
+int test_dtls_sctp_reject_rc4(void);
 int test_dtls_sctp_app_data_size(void);
 int test_dtls12_missing_finished(void);
 int test_dtls12_cookie_secret_secondary(void);
@@ -316,6 +331,7 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_dtls13_ch_legacy_version),                \
         TEST_DECL_GROUP("dtls", test_dtls13_cid_oversized_tx),                 \
         TEST_DECL_GROUP("dtls", test_dtls13_cid_oversized_tx_post_hs),         \
+        TEST_DECL_GROUP("dtls", test_dtls_sctp_reject_rc4),                    \
         TEST_DECL_GROUP("dtls", test_dtls_sctp_app_data_size),                 \
         TEST_DECL_GROUP("dtls", test_dtls_version_checking),                   \
         TEST_DECL_GROUP("dtls",                                                \

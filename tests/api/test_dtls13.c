@@ -11134,6 +11134,9 @@ int test_dtls13_frag_ch2_with_ch1_rtx(void)
                     wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method),
         0);
 
+    /* The client restores a 1500-byte receive MTU for the server flight. */
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, 1500), WOLFSSL_SUCCESS);
+
     /* To force HRR */
     ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
@@ -11289,6 +11292,7 @@ int test_dtls13_min_rtx_interval(void)
     /* Setup DTLS 1.3 contexts */
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                     wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    TEST_DTLS_SET_UDP_MTU(ssl_c, ssl_s);
 
     /* CH0 */
     ExpectIntEQ(wolfSSL_connect(ssl_c), -1);

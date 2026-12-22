@@ -1841,7 +1841,8 @@ static WC_INLINE void tcp_listen(SOCKET_T* sockfd, word16* port, int useAnyAddr,
 
 #if !defined(USE_WINDOWS_API) && !defined(WOLFSSL_MDK_ARM)\
                    && !defined(WOLFSSL_KEIL_TCP_NET) && !defined(WOLFSSL_ZEPHYR)
-    {
+    /* Keep an ephemeral UDP port exclusive to this test. */
+    if (!udp || *port != 0) {
         int       res, on  = 1;
         socklen_t len = sizeof(on);
         res = setsockopt(*sockfd, SOL_SOCKET, SO_REUSEADDR, &on, len);
@@ -1855,7 +1856,7 @@ static WC_INLINE void tcp_listen(SOCKET_T* sockfd, word16* port, int useAnyAddr,
     #define SO_REUSEPORT 15
 #endif
 #ifdef SO_REUSEPORT
-    {
+    if (!udp || *port != 0) {
         int       res, on  = 1;
         socklen_t len = sizeof(on);
         res = setsockopt(*sockfd, SOL_SOCKET, SO_REUSEPORT, &on, len);
@@ -1954,7 +1955,9 @@ static WC_INLINE void udp_accept(SOCKET_T* sockfd, SOCKET_T* clientfd,
 
 #if !defined(USE_WINDOWS_API) && !defined(WOLFSSL_MDK_ARM) \
                    && !defined(WOLFSSL_KEIL_TCP_NET) && !defined(WOLFSSL_ZEPHYR)
-    {
+    /* A second test must not be assigned the same ephemeral UDP port.
+     * Explicit ports still support re-binding for session resumption. */
+    if (port != 0) {
         int       res, on  = 1;
         socklen_t len = sizeof(on);
         res = setsockopt(*sockfd, SOL_SOCKET, SO_REUSEADDR, &on, len);
@@ -1962,7 +1965,7 @@ static WC_INLINE void udp_accept(SOCKET_T* sockfd, SOCKET_T* clientfd,
             err_sys_with_errno("setsockopt SO_REUSEADDR failed\n");
     }
 #ifdef SO_REUSEPORT
-    {
+    if (port != 0) {
         int       res, on  = 1;
         socklen_t len = sizeof(on);
         res = setsockopt(*sockfd, SOL_SOCKET, SO_REUSEPORT, &on, len);

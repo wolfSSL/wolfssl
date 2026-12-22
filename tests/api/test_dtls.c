@@ -1686,6 +1686,7 @@ int test_dtls13_cid_oversized_tx(void)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    TEST_DTLS_SET_UDP_MTU(ssl_c, ssl_s);
 
     ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_c), 1);
     ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_s), 1);
@@ -2935,6 +2936,7 @@ int test_dtls_rtx_across_epoch_change(void)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                     wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method),
         0);
+    TEST_DTLS_SET_UDP_MTU(ssl_c, ssl_s);
 
 #if defined(WOLFSSL_HAVE_MLKEM)
     ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 2), WOLFSSL_SUCCESS);
@@ -3095,6 +3097,7 @@ static int test_dtls13_quick_timeout_no_backoff_ex(int atMax)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    TEST_DTLS_SET_UDP_MTU(ssl_c, ssl_s);
     ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
@@ -3697,6 +3700,7 @@ int test_dtls_memio_wolfio_stateless(void)
 
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                 params[i].client_meth, params[i].server_meth), 0);
+        TEST_DTLS_SET_UDP_MTU(ssl_c, ssl_s);
 
         test_memio_wolfio_ctx.test_ctx = &test_ctx;
         test_memio_wolfio_ctx.ssl_s = ssl_s;
@@ -7154,6 +7158,7 @@ static int test_dtls_stale_partial_head(method_provider method_c,
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             method_c, method_s), 0);
     /* Fragment the server's certificate so it has to go through the list */
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, mtu), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, mtu), WOLFSSL_SUCCESS);
 
     /* Unauthenticated partial ServerHello */
@@ -17481,6 +17486,7 @@ static int test_DTLSv1_timer_reset(int backoff)
 
     ExpectIntEQ(test_DTLSv1_timer_setup(&p, wolfDTLSv1_2_client_method,
         wolfDTLSv1_2_server_method), 0);
+    TEST_DTLS_SET_UDP_MTU(p.ssl_c, p.ssl_s);
     ExpectIntEQ(wolfSSL_dtls_set_timeout_init(p.ssl_c, 2), WOLFSSL_SUCCESS);
 
     ExpectIntEQ(wolfSSL_connect(p.ssl_c), -1);
@@ -19856,6 +19862,18 @@ static void df_pol_ch_factory(DfCtx* c, DfPkt* p)
 
 /* ------------------------------------------------------------- the harness */
 
+static int df_setup_io(WOLFSSL_CTX* ctx)
+{
+#ifdef WOLFSSL_SCTP
+    /* Keep UDP datagrams within DF_MAX_SZ, including the resumption setup. */
+    if (wolfSSL_CTX_dtls_set_mtu(ctx, TEST_DTLS_UDP_MTU) != WOLFSSL_SUCCESS)
+        return -1;
+#endif
+    wolfSSL_CTX_SetIOSend(ctx, df_send);
+    wolfSSL_CTX_SetIORecv(ctx, df_recv);
+    return 0;
+}
+
 static int df_run_ex(method_provider mc, method_provider ms,
                      DfPolicy policy, int target, int resume, int mtu,
                      int useCid)
@@ -19891,10 +19909,8 @@ static int df_run_ex(method_provider mc, method_provider ms,
             WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
         goto out;
 
-    wolfSSL_CTX_SetIOSend(ctx_c, df_send);
-    wolfSSL_CTX_SetIORecv(ctx_c, df_recv);
-    wolfSSL_CTX_SetIOSend(ctx_s, df_send);
-    wolfSSL_CTX_SetIORecv(ctx_s, df_recv);
+    if (df_setup_io(ctx_c) != 0 || df_setup_io(ctx_s) != 0)
+        goto out;
 
     ssl_c = wolfSSL_new(ctx_c);
     ssl_s = wolfSSL_new(ctx_s);
@@ -20253,10 +20269,8 @@ static int df_run_psk(method_provider mc, method_provider ms,
             WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
         goto out;
 
-    wolfSSL_CTX_SetIOSend(ctx_c, df_send);
-    wolfSSL_CTX_SetIORecv(ctx_c, df_recv);
-    wolfSSL_CTX_SetIOSend(ctx_s, df_send);
-    wolfSSL_CTX_SetIORecv(ctx_s, df_recv);
+    if (df_setup_io(ctx_c) != 0 || df_setup_io(ctx_s) != 0)
+        goto out;
 
     ssl_c = wolfSSL_new(ctx_c);
     ssl_s = wolfSSL_new(ctx_s);
@@ -20507,6 +20521,31 @@ int test_wolfSSL_dtls_cid_arg_guards(void)
     wolfSSL_CTX_free(ctx);
 
     #endif
+    return EXPECT_RESULT();
+}
+
+/* SCTP provides reliable transport, but the DTLS cipher restrictions
+ * still apply. RC4 suites cannot be used for a successful handshake. */
+int test_dtls_sctp_reject_rc4(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_SCTP) && !defined(NO_RC4) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12)
+    static const char* const suites[] = {
+        "RC4-SHA", "ECDHE-RSA-RC4-SHA", "ECDHE-ECDSA-RC4-SHA",
+        "ECDH-RSA-RC4-SHA", "ECDH-ECDSA-RC4-SHA"
+    };
+    WOLFSSL_CTX* ctx = NULL;
+    size_t i;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_dtls_set_sctp(ctx), WOLFSSL_SUCCESS);
+    for (i = 0; i < XELEM_CNT(suites); i++) {
+        ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, suites[i]),
+            WOLFSSL_FAILURE);
+    }
+    wolfSSL_CTX_free(ctx);
+#endif
     return EXPECT_RESULT();
 }
 
