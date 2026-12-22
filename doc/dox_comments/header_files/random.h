@@ -23,7 +23,8 @@
     Random block callbacks, Intel RDRAND and Silicon Labs TRNG run outside
     the instance lock. Initialization can call the seed callback before
     creating the lock. Reseeding may call it with the lock held. The seed
-    callback must not reenter the RNG API.
+    callback must not reenter the RNG API or use the compatibility API on a
+    WOLFSSL_RSA.
     Automatic locking does not cover initialization or teardown. Initialize
     a new or freed WC_RNG exclusively. See wc_FreeRng() for teardown locking.
 

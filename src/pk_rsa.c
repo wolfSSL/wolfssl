@@ -155,23 +155,30 @@ int wolfSSL_RSA_meth_set(WOLFSSL_RSA_METHOD *meth, void* p)
  * RSA object take turns using it. Returns 1 when locked, 0 on failure. */
 int wolfssl_local_rsa_lock(WOLFSSL_RSA* rsa)
 {
-#ifndef SINGLE_THREADED
-    if (wc_LockMutex(&rsa->opMutex) != 0) {
+#ifdef SINGLE_THREADED
+    (void)rsa;
+#elif defined(WC_RNG_LOCK_ATFORK)
+    if (wc_ForkLock_Enter(rsa->opLock) != 0) {
         WOLFSSL_ERROR_MSG("RSA lock failure");
         return 0;
     }
 #else
-    (void)rsa;
+    if (wc_LockMutex(&rsa->opMutex) != 0) {
+        WOLFSSL_ERROR_MSG("RSA lock failure");
+        return 0;
+    }
 #endif
     return 1;
 }
 
 void wolfssl_local_rsa_unlock(WOLFSSL_RSA* rsa)
 {
-#ifndef SINGLE_THREADED
-    (void)wc_UnLockMutex(&rsa->opMutex);
-#else
+#ifdef SINGLE_THREADED
     (void)rsa;
+#elif defined(WC_RNG_LOCK_ATFORK)
+    wc_ForkLock_Exit(rsa->opLock);
+#else
+    (void)wc_UnLockMutex(&rsa->opMutex);
 #endif
 }
 
@@ -183,6 +190,20 @@ static int wolfssl_rsa_set_internal(WOLFSSL_RSA* rsa)
 
     if (wolfssl_local_rsa_lock(rsa)) {
         ret = rsa->inSet ? 1 : SetRsaInternal(rsa);
+        wolfssl_local_rsa_unlock(rsa);
+    }
+
+    return ret;
+}
+
+/* Set the external values from the wolfCrypt RSA key if not done yet, under
+ * the lock as another thread may be using the key. Returns 1 on success. */
+WC_MAYBE_UNUSED static int wolfssl_rsa_set_external(WOLFSSL_RSA* rsa)
+{
+    int ret = 0;
+
+    if (wolfssl_local_rsa_lock(rsa)) {
+        ret = rsa->exSet ? 1 : SetRsaExternal(rsa);
         wolfssl_local_rsa_unlock(rsa);
     }
 
@@ -220,12 +241,17 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
 
         /* Dispose of allocated reference counting data. */
         wolfSSL_RefFree(&rsa->ref);
-    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
-        wc_FreeMutex(&rsa->opMutex);
-    #endif
 
     #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
         wolfSSL_CRYPTO_cleanup_ex_data(&rsa->ex_data);
+    #endif
+    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+        /* After the ex_data cleanup, which may still use the key. */
+        #ifdef WC_RNG_LOCK_ATFORK
+        wc_ForkLock_Free(&rsa->opLock);
+        #else
+        wc_FreeMutex(&rsa->opMutex);
+        #endif
     #endif
 
         if (rsa->internal != NULL) {
@@ -384,7 +410,11 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
     if (!err) {
 #endif
     #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+        #ifdef WC_RNG_LOCK_ATFORK
+        if (wc_ForkLock_New_ex(&rsa->opLock, heap, 1) != 0) {
+        #else
         if (wc_InitMutex(&rsa->opMutex) != 0) {
+        #endif
             WOLFSSL_ERROR_MSG("wolfSSL_RSA_new mutex init failure");
             err = 1;
         }
@@ -421,7 +451,11 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
         }
     #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
         if (mutexInited) {
+        #ifdef WC_RNG_LOCK_ATFORK
+            wc_ForkLock_Free(&rsa->opLock);
+        #else
             wc_FreeMutex(&rsa->opMutex);
+        #endif
         }
     #endif
         if (refInited) {
@@ -1652,8 +1686,8 @@ int wolfSSL_RSA_print_fp(XFILE fp, WOLFSSL_RSA* rsa, int indent)
     }
 
     /* Set the external data from the wolfCrypt RSA key if not done. */
-    if ((ret == 1) && (!rsa->exSet)) {
-        ret = SetRsaExternal(rsa);
+    if (ret == 1) {
+        ret = wolfssl_rsa_set_external(rsa);
     }
 
     /* Get the key size from modulus if available. */
@@ -2882,8 +2916,8 @@ int wolfSSL_RSA_padding_add_PKCS1_PSS_mgf1(WOLFSSL_RSA *rsa, unsigned char *em,
 
     /* TODO: use wolfCrypt RSA key to get emLen and bits? */
     /* Set the external data from the wolfCrypt RSA key if not done. */
-    if ((ret == 1) && (!rsa->exSet)) {
-        ret = SetRsaExternal(rsa);
+    if (ret == 1) {
+        ret = wolfssl_rsa_set_external(rsa);
     }
 
     if (ret == 1) {
@@ -2988,8 +3022,8 @@ int wolfSSL_RSA_verify_PKCS1_PSS_mgf1(WOLFSSL_RSA *rsa,
 
     /* TODO: use wolfCrypt RSA key to get emLen and bits? */
     /* Set the external data from the wolfCrypt RSA key if not done. */
-    if ((ret == 1) && (!rsa->exSet)) {
-        ret = SetRsaExternal(rsa);
+    if (ret == 1) {
+        ret = wolfssl_rsa_set_external(rsa);
     }
 
     if (ret == 1) {

@@ -542,6 +542,7 @@ struct wc_ForkLock {
     /* Set by prepare, cleared by parent and child: no other thread reads it. */
     int forkState;   /* one of the WC_FORK_LOCK_* values */
     int cancel;   /* the holder's cancel state, back on exit */
+    int outer;   /* on forkOuterList, never changed */
 };
 
 /* Real thread local storage, not the do-nothing THREAD_LS_T fallback. */
@@ -596,8 +597,40 @@ static int ForkMineHeld(const wc_ForkLock* lock)
     return 0;
 }
 
-static wc_ForkLock* forkList = NULL;   /* every live lock, under forkListSem */
+/* Does this thread hold an inner lock, one an outer holder may wait on? */
+static int ForkMineInner(void)
+{
+    int i;
+    for (i = 0; i < WC_FORK_MINE_MAX; i++) {
+        if (forkMine[i] != NULL && !forkMine[i]->outer) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Does this thread hold none? */
+static int ForkMineNone(void)
+{
+    int i;
+    for (i = 0; i < WC_FORK_MINE_MAX; i++) {
+        if (forkMine[i] != NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static wc_ForkLock* forkList = NULL;   /* the rest, under forkListSem */
 static sem_t forkListSem;
+/* Locks held while making or using an RNG. Prepare takes them all before
+ * forkListSem, so a holder never waits on a fork that waits on it. */
+static wc_ForkLock* forkOuterList = NULL;   /* under forkOuterSem */
+static sem_t forkOuterSem;
+/* Held by prepare: a thread holding no lock waits here, or retaking a busy
+ * lock in a loop could starve the fork() forever. */
+static sem_t forkGateSem;
+static wolfSSL_Atomic_Int forkPending = WOLFSSL_ATOMIC_INITIALIZER(0);
 static wolfSSL_Atomic_Int forkListDead =
     WOLFSSL_ATOMIC_INITIALIZER(0);   /* registry unusable: handlers back off */
 static pthread_once_t forkOnce = PTHREAD_ONCE_INIT;
@@ -618,17 +651,30 @@ static int ForkSemWait(sem_t* s)
     return ret;
 }
 
-/* Before fork(): the forking thread takes the registry and every lock. */
-static void ForkPrepare(void)
+/* 0 when taken, 1 when another thread holds it. */
+static int ForkSemTryWait(sem_t* s)
 {
-    wc_ForkLock* n;
-    if (WOLFSSL_ATOMIC_LOAD(forkListDead))
-        return;
-    if (ForkSemWait(&forkListSem) != 0) {
-        WOLFSSL_ATOMIC_STORE(forkListDead, 1); /* nothing held, and never again */
-        return;
+    int ret = 0;
+    while (sem_trywait(s) != 0) {
+        if (errno == EAGAIN) {
+            ret = 1;
+            break;
+        }
+        if (errno != EINTR) {
+            ret = BAD_MUTEX_E;
+            break;
+        }
     }
-    for (n = forkList; n != NULL; n = n->next) {
+    return ret;
+}
+
+/* Take every lock on the list that this thread does not already hold.
+ * Without wait, take only the free ones: the child fails closed on the rest. */
+static void ForkTakeList(wc_ForkLock* n, int wait)
+{
+    int ret;
+
+    for (; n != NULL; n = n->next) {
         if (WOLFSSL_ATOMIC_LOAD(n->broken)) {
             continue;
         }
@@ -638,38 +684,33 @@ static void ForkPrepare(void)
             n->forkState = WC_FORK_LOCK_OWNED;
             continue;
         }
-        if (ForkSemWait(&n->sem) != 0) {
-            WOLFSSL_ATOMIC_STORE(n->broken, 1);
-        }
-        else {
+        ret = wait ? ForkSemWait(&n->sem) : ForkSemTryWait(&n->sem);
+        if (ret == 0) {
             n->forkState = WC_FORK_LOCK_TAKEN;
+        }
+        else if (ret != 1) {
+            WOLFSSL_ATOMIC_STORE(n->broken, 1);
         }
     }
 }
 
-/* After fork() in the parent: give back exactly what prepare took.
+/* Give back exactly what prepare took.
  * Re-reading broken here could post a lock prepare never held. */
-static void ForkParent(void)
+static void ForkGiveBackList(wc_ForkLock* n)
 {
-    wc_ForkLock* n;
-    if (WOLFSSL_ATOMIC_LOAD(forkListDead))
-        return;
-    for (n = forkList; n != NULL; n = n->next) {
+    for (; n != NULL; n = n->next) {
         if (n->forkState == WC_FORK_LOCK_TAKEN) {
             (void)sem_post(&n->sem);
         }
         /* An owned one needs nothing: its holder still has it. */
         n->forkState = WC_FORK_LOCK_UNTAKEN;
     }
-    (void)sem_post(&forkListSem);
 }
 
-/* Child after fork(): stores and sem_post() only, all POSIX allows here.
- * An untaken lock fails closed; an owned one is freed by this thread. */
-static void ForkChild(void)
+/* In the child: an untaken lock fails closed. */
+static void ForkChildList(wc_ForkLock* n)
 {
-    wc_ForkLock* n;
-    for (n = forkList; n != NULL; n = n->next) {   /* forward links stay whole */
+    for (; n != NULL; n = n->next) {   /* forward links stay whole */
         if (n->forkState == WC_FORK_LOCK_TAKEN) {
             (void)sem_post(&n->sem);
         }
@@ -678,8 +719,66 @@ static void ForkChild(void)
         }
         n->forkState = WC_FORK_LOCK_UNTAKEN;
     }
-    if (!WOLFSSL_ATOMIC_LOAD(forkListDead))
+}
+
+static void ForkGateOpen(void)
+{
+    WOLFSSL_ATOMIC_STORE(forkPending, 0);
+    (void)sem_post(&forkGateSem);
+}
+
+/* Before fork(): the forking thread takes the registry and every lock, the
+ * outer ones first as their holders may still make or use an RNG. */
+static void ForkPrepare(void)
+{
+    if (WOLFSSL_ATOMIC_LOAD(forkListDead))
+        return;
+    if (ForkSemWait(&forkGateSem) != 0) {
+        WOLFSSL_ATOMIC_STORE(forkListDead, 1); /* none held, and never again */
+        return;
+    }
+    WOLFSSL_ATOMIC_STORE(forkPending, 1);
+    if (ForkSemWait(&forkOuterSem) != 0) {
+        ForkGateOpen();
+        WOLFSSL_ATOMIC_STORE(forkListDead, 1); /* none held, and never again */
+        return;
+    }
+    /* An outer holder may wait on an RNG this thread holds: a fork() from a
+     * seed callback. */
+    ForkTakeList(forkOuterList, !ForkMineInner());
+    if (ForkSemWait(&forkListSem) != 0) {
+        ForkGiveBackList(forkOuterList);
+        (void)sem_post(&forkOuterSem);
+        ForkGateOpen();
+        WOLFSSL_ATOMIC_STORE(forkListDead, 1); /* none held, and never again */
+        return;
+    }
+    ForkTakeList(forkList, 1);
+}
+
+/* After fork() in the parent: give back exactly what prepare took. */
+static void ForkParent(void)
+{
+    if (WOLFSSL_ATOMIC_LOAD(forkListDead))
+        return;
+    ForkGiveBackList(forkList);
+    (void)sem_post(&forkListSem);
+    ForkGiveBackList(forkOuterList);
+    (void)sem_post(&forkOuterSem);
+    ForkGateOpen();
+}
+
+/* Child after fork(): stores and sem_post() only, all POSIX allows here.
+ * An untaken lock fails closed; an owned one is freed by this thread. */
+static void ForkChild(void)
+{
+    ForkChildList(forkList);
+    ForkChildList(forkOuterList);
+    if (!WOLFSSL_ATOMIC_LOAD(forkListDead)) {
         (void)sem_post(&forkListSem);
+        (void)sem_post(&forkOuterSem);
+        ForkGateOpen();
+    }
 }
 
 static void ForkLockInitOnce(void)
@@ -687,9 +786,20 @@ static void ForkLockInitOnce(void)
     /* pin first: the handlers can never be unregistered */
     wc_PinImage((void*)(wc_ptr_t)ForkPrepare);
     forkOnceRet = (sem_init(&forkListSem, 0, 1) == 0) ? 0 : BAD_MUTEX_E;
+    if (forkOnceRet == 0 && sem_init(&forkOuterSem, 0, 1) != 0) {
+        (void)sem_destroy(&forkListSem);
+        forkOnceRet = BAD_MUTEX_E;
+    }
+    if (forkOnceRet == 0 && sem_init(&forkGateSem, 0, 1) != 0) {
+        (void)sem_destroy(&forkOuterSem);
+        (void)sem_destroy(&forkListSem);
+        forkOnceRet = BAD_MUTEX_E;
+    }
     if (forkOnceRet == 0 &&
         pthread_atfork(ForkPrepare, ForkParent, ForkChild) != 0)
     {
+        (void)sem_destroy(&forkGateSem);
+        (void)sem_destroy(&forkOuterSem);
         (void)sem_destroy(&forkListSem);
         forkOnceRet = MEMORY_E;
     }
@@ -701,9 +811,12 @@ WOLFSSL_LOCAL int wc_ForkLockInit(void)
     return forkOnceRet;
 }
 
-WOLFSSL_LOCAL int wc_ForkLock_New(wc_ForkLock** lock, void* heap)
+/* outer: the holder may make or use an RNG while it holds the lock. */
+WOLFSSL_LOCAL int wc_ForkLock_New_ex(wc_ForkLock** lock, void* heap, int outer)
 {
     wc_ForkLock* n;
+    wc_ForkLock** list = outer ? &forkOuterList : &forkList;
+    sem_t* listSem = outer ? &forkOuterSem : &forkListSem;
     int ret = wc_ForkLockInit();
     if (ret != 0)
         return ret;
@@ -716,19 +829,20 @@ WOLFSSL_LOCAL int wc_ForkLock_New(wc_ForkLock** lock, void* heap)
         return MEMORY_E;
     XMEMSET(n, 0, sizeof(*n));
     n->heap = heap;
-    if (ForkSemWait(&forkListSem) != 0) {
+    n->outer = (outer != 0);
+    if (ForkSemWait(listSem) != 0) {
         XFREE(n, heap, DYNAMIC_TYPE_RNG);
         return BAD_MUTEX_E;
     }
     ret = (sem_init(&n->sem, 0, 1) == 0) ? 0 : BAD_MUTEX_E;
     if (ret == 0) {
-        n->next = forkList;
-        n->prev = &forkList;
-        if (forkList != NULL)
-            forkList->prev = &n->next;
-        forkList = n;
+        n->next = *list;
+        n->prev = list;
+        if (*list != NULL)
+            (*list)->prev = &n->next;
+        *list = n;
     }
-    (void)sem_post(&forkListSem);
+    (void)sem_post(listSem);
     if (ret != 0) {
         XFREE(n, heap, DYNAMIC_TYPE_RNG);
         return ret;
@@ -737,14 +851,21 @@ WOLFSSL_LOCAL int wc_ForkLock_New(wc_ForkLock** lock, void* heap)
     return 0;
 }
 
+WOLFSSL_LOCAL int wc_ForkLock_New(wc_ForkLock** lock, void* heap)
+{
+    return wc_ForkLock_New_ex(lock, heap, 0);
+}
+
 /* Safe on a NULL lock that was never created. */
 WOLFSSL_LOCAL void wc_ForkLock_Free(wc_ForkLock** lock)
 {
     wc_ForkLock* n;
+    sem_t* listSem;
     if (lock == NULL || *lock == NULL)
         return;
     n = *lock;
-    if (WOLFSSL_ATOMIC_LOAD(forkListDead) || ForkSemWait(&forkListSem) != 0) {
+    listSem = n->outer ? &forkOuterSem : &forkListSem;
+    if (WOLFSSL_ATOMIC_LOAD(forkListDead) || ForkSemWait(listSem) != 0) {
         /* No registry to unlink under, so the node stays on the list and
          * is leaked; broken keeps every later handler off it. */
         WOLFSSL_ATOMIC_STORE(n->broken, 1);
@@ -755,7 +876,7 @@ WOLFSSL_LOCAL void wc_ForkLock_Free(wc_ForkLock** lock)
     *n->prev = n->next;
     if (n->next != NULL)
         n->next->prev = n->prev;
-    (void)sem_post(&forkListSem);
+    (void)sem_post(listSem);
     (void)sem_destroy(&n->sem);
     XFREE(n, n->heap, DYNAMIC_TYPE_RNG);
     *lock = NULL;
@@ -772,6 +893,11 @@ WOLFSSL_API int wc_ForkLock_Enter(wc_ForkLock* lock)
     if (WOLFSSL_ATOMIC_LOAD(lock->broken))
         return BAD_MUTEX_E;
     old = wc_CancelDisable();
+    /* Holding one, this thread may be what prepare waits for: never wait. */
+    if (WOLFSSL_ATOMIC_LOAD(forkPending) && ForkMineNone() &&
+            (ForkSemWait(&forkGateSem) == 0)) {
+        (void)sem_post(&forkGateSem);
+    }
     ret = ForkSemWait(&lock->sem);
     if (ret != 0) {
         wc_CancelRestore(old);
@@ -1006,8 +1132,20 @@ int wolfCrypt_Init(void)
         }
     #endif
 
+    /* The Agilex 5 SDM is an optional accelerator: contexts on its devId use
+     * software when it is absent, and its device key APIs report the error. */
+    #if defined(WOLFSSL_ALTERA_FCS) && defined(WOLF_CRYPTO_CB)
+        ret = wc_AlteraFcsCryptoCb_RegisterDeviceMask(
+                WOLFSSL_ALTERA_FCS_DEVID, WOLFSSL_ALTERA_FCS_AUTO_MASK);
+        if (ret != 0) {
+            WOLFSSL_MSG("Altera FCS unavailable; using software fallback");
+            ret = 0;
+        }
+    #endif
+
     #ifdef WC_RNG_LOCK_ATFORK
-        /* here, before the app has threads, so no fork can race it */
+        /* here, before the app has threads, so no fork can race it; after the
+         * Altera FCS handlers, as its callbacks run under these locks */
         ret = wc_ForkLockInit();
         if (ret != 0) {
             WOLFSSL_MSG("RNG fork handler registration failed");
@@ -1056,16 +1194,6 @@ int wolfCrypt_Init(void)
         ret = wc_SilabsCryptoCb_RegisterDevice(WOLFSSL_SILABS_DEVID);
         if (ret != 0) {
             WOLFCRYPT_INIT_RAISE_BAD_STATE();
-        }
-    #endif
-    /* The Agilex 5 SDM is an optional accelerator: contexts on its devId use
-     * software when it is absent, and its device key APIs report the error. */
-    #if defined(WOLFSSL_ALTERA_FCS) && defined(WOLF_CRYPTO_CB)
-        ret = wc_AlteraFcsCryptoCb_RegisterDeviceMask(
-                WOLFSSL_ALTERA_FCS_DEVID, WOLFSSL_ALTERA_FCS_AUTO_MASK);
-        if (ret != 0) {
-            WOLFSSL_MSG("Altera FCS unavailable; using software fallback");
-            ret = 0;
         }
     #endif
     #if defined(MAX3266X_RTC)

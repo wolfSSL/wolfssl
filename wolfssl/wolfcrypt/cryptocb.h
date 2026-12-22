@@ -1244,6 +1244,9 @@ typedef struct wc_CryptoInfo {
     (((info)->hmac.in != NULL) && ((info)->hmac.digest != NULL))
 #endif
 
+/* A WOLFSSL_RSA's lock is held while its callback runs, an RNG's while one
+ * hashes for it: neither may use, create or free any WOLFSSL_RSA, and the
+ * first may not call fork(). */
 typedef int (*CryptoDevCallbackFunc)(int devId, struct wc_CryptoInfo* info, void* ctx);
 
 /* Maximum number of crypto callback devices that can be registered. */

@@ -32,6 +32,13 @@
     must not poll or run TLS operations on the same WOLFSSL_CTX, or use
     the same WOLF_EVENT_QUEUE in any other way: that deadlocks.
 
+    With OPENSSL_EXTRA, the callback for an operation on a WOLFSSL_RSA
+    runs with that object's lock held, and one hashing for a Hash_DRBG with
+    that RNG's lock held. Neither may call the compatibility API on any
+    WOLFSSL_RSA, wolfSSL_RSA_size() for one, or create or free one, and the
+    first may not call fork(): each can deadlock against another thread
+    or a concurrent fork().
+
     SHAKE-128 and SHAKE-256 reach the callback as WC_ALGO_TYPE_HASH with
     info->hash.type WC_HASH_TYPE_SHAKE128 or WC_HASH_TYPE_SHAKE256: an
     update sets info->hash.in, a final sets info->hash.digest and
