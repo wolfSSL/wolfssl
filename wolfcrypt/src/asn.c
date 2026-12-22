@@ -31628,6 +31628,8 @@ static int EncodeName(EncodedName* name, const char* nameStr,
         (void)cname;
     #endif
         CALLOC_ASNSETDATA(dataASN, rdnASN_Length, ret, NULL);
+    }
+    if (ret == 0) {
         nameSz = (word32)XSTRLEN(nameStr);
         /* Copy the RDN encoding template. ASN.1 tag for the name string is set
          * based on type. */
