@@ -49,9 +49,11 @@
     signal handler with handlers like these anyway.  Values stay safe either
     way, with or without the handlers: the child reseeds on its pid change.
 
-    Builds without the handlers, macOS among them, leave a forked child only
-    exec(): a child that calls the RNG instead blocks for good if any thread
-    held the instance lock at fork() time.  A fork() from
+    Builds without the handlers, among them macOS, static memory and FIPS
+    before v7, leave a forked child only exec(): a child that calls the RNG
+    instead blocks for good if any thread held the instance lock at fork()
+    time, and one that uses a WOLFSSL_RSA, even through wolfSSL_RSA_size(),
+    blocks the same way if any thread held that key's lock.  A fork() from
     a single threaded process is unaffected, since no lock can be held by a
     thread the child does not have.
 
