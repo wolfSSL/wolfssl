@@ -65,6 +65,7 @@
 #endif
 
 static int wb_fail = 0;
+static int wb_wide_error = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
 
 #if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
@@ -1310,6 +1311,22 @@ static void wb_fp_comb_ct(void)
             wb_fail = 1;
         }
     }
+#if defined(WOLFSSL_SP_MATH_ALL) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* The low-level API takes an explicit order. Use a synthetic 257-bit
+     * bound with the P-256 fixture to model a field narrower than the
+     * allowed scalar. A warm table must still fall back to the ladder. */
+    wc_ecc_fp_free();
+    if (mp_2expt(&order, 256) != MP_OKAY ||
+        mp_copy(&order, &k) != MP_OKAY ||
+        mp_add_d(&order, 1, &order) != MP_OKAY ||
+        wc_ecc_mulmod_ex2(&k, G, L, &a, &prime, &order, NULL, 1, NULL) != 0 ||
+        wc_ecc_mulmod_ex2(&k, G, R, &a, &prime, &order, NULL, 1, NULL) != 0 ||
+        wc_ecc_cmp_point(R, L) != MP_EQ) {
+        WB_NOTE("wide order fallback failed");
+        wb_wide_error = 1;
+    }
+#endif
     WB_NOTE("timing-resistant fp_comb_ct compared with the ladder");
 
 out:
@@ -4188,6 +4205,77 @@ static int wb_custom_domains(void)
 }
 #endif
 
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(WOLFSSL_HAVE_SP_ECC) && defined(HAVE_ECC_CHECK_PRIVKEY_GEN) && \
+    defined(HAVE_ECC_CHECK_PUBKEY_ORDER) && defined(WOLFSSL_SP_MATH_ALL) && \
+    defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(WOLFSSL_KCAPI_ECC) && \
+    !defined(WOLFSSL_ECC_BLIND_K) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#define WB_ECC_VALIDATE_PAIR
+/* Public imports dispatch to the SP checker before the generic pair
+ * check. Use the same known pair (scalar one and the generator) for both.
+ * Only the internal caller chooses whether to check the private part. */
+static int wb_validate_pair(int id)
+{
+    ecc_key key;
+    mp_int a, prime;
+    int failed = 1;
+    const ecc_set_type* dp = wc_ecc_get_curve_params(wc_ecc_get_curve_idx(id));
+    if (dp == NULL)
+        return 0;
+    if (wc_ecc_init(&key) != 0)
+        return 1;
+    if (mp_init_multi(&a, &prime, NULL, NULL, NULL, NULL) != MP_OKAY)
+        goto done;
+    if (wc_ecc_set_curve(&key, dp->size, id) != 0 ||
+        mp_read_radix(&a, dp->Af, MP_RADIX_HEX) != MP_OKAY ||
+        mp_read_radix(&prime, dp->prime, MP_RADIX_HEX) != MP_OKAY ||
+        mp_read_radix(key.pubkey.x, dp->Gx, MP_RADIX_HEX) != MP_OKAY ||
+        mp_read_radix(key.pubkey.y, dp->Gy, MP_RADIX_HEX) != MP_OKAY ||
+        mp_set(key.pubkey.z, 1) != MP_OKAY ||
+        mp_set(ecc_get_k(&key), 1) != MP_OKAY)
+        goto free_params;
+    key.type = ECC_PUBLICKEY;
+    if (_ecc_validate_public_key(&key, 0, 1) != 0)
+        goto free_params;
+    key.type = ECC_PRIVATEKEY;
+    if (_ecc_validate_public_key(&key, 0, 0) != 0 ||
+        _ecc_validate_public_key(&key, 0, 1) != 0)
+        goto free_params;
+    if (id != ECC_SAKKE_1) {
+        if (ecc_check_privkey_gen(&key, &a, &prime) != 0 ||
+            mp_set(key.pubkey.z, 2) != MP_OKAY ||
+            ecc_check_privkey_gen(&key, &a, &prime) !=
+                WC_NO_ERR_TRACE(ECC_PRIV_KEY_E) ||
+            mp_set(key.pubkey.z, 1) != MP_OKAY)
+            goto free_params;
+    #ifdef WOLFSSL_CUSTOM_CURVES
+        /* A custom domain carrying the same parameters uses the generic
+         * path. A changed coordinate must fail the pair check. */
+        if (wc_ecc_set_custom_curve(&key, dp) != 0 ||
+            ecc_check_privkey_gen(&key, &a, &prime) != 0 ||
+            mp_set(key.pubkey.y, 0) != MP_OKAY ||
+            ecc_check_privkey_gen(&key, &a, &prime) !=
+                WC_NO_ERR_TRACE(ECC_PRIV_KEY_E) ||
+            mp_set(key.pubkey.x, 0) != MP_OKAY ||
+            ecc_check_privkey_gen(&key, &a, &prime) !=
+                WC_NO_ERR_TRACE(ECC_PRIV_KEY_E))
+            goto free_params;
+    #endif
+    }
+    failed = 0;
+free_params:
+    mp_clear(&prime);
+    mp_clear(&a);
+done:
+    wc_ecc_free(&key);
+    if (failed)
+        printf("Pair validation failed for curve %d\n", id);
+    return failed;
+}
+#endif
+
 int main(void)
 {
 #if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
@@ -4205,6 +4293,23 @@ int main(void)
 #if defined(HAVE_ECC_DHE) && defined(WOLFSSL_CUSTOM_CURVES)
     failed |= wb_custom_domains();
 #endif
+#ifdef WB_ECC_VALIDATE_PAIR
+    #ifndef WOLFSSL_SP_NO_256
+        failed |= wb_validate_pair(ECC_SECP256R1);
+    #endif
+    #ifdef HAVE_ECC_KOBLITZ
+        failed |= wb_validate_pair(ECC_SECP256K1);
+    #endif
+    #ifdef WOLFSSL_SP_384
+        failed |= wb_validate_pair(ECC_SECP384R1);
+    #endif
+    #ifdef WOLFSSL_SP_521
+        failed |= wb_validate_pair(ECC_SECP521R1);
+    #endif
+    #if defined(WOLFSSL_SP_1024) && defined(WOLFCRYPT_HAVE_SAKKE)
+        failed |= wb_validate_pair(ECC_SAKKE_1);
+    #endif
+#endif
     wb_curve_load();
     wb_import_private_key_ex();
     wb_ctx_set_salt();
@@ -4220,6 +4325,7 @@ int main(void)
     wb_projective_safe_special_cases();
     wb_fp_cache_internals();
     wb_fp_comb_ct();
+    failed |= wb_wide_error;
     wb_export_point_der();
     wb_export_x963_internal();
     wb_idx_dp_guard_export_paths();

@@ -150,6 +150,56 @@ static int wb_encode_oid(const word16* in, word32 len, byte* out, word32* sz)
 #define EncodeObjectId wb_encode_oid
 #endif
 
+#if defined(HAVE_ECC) && defined(FP_ECC) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && defined(WOLFSSL_SP_MATH_ALL) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_FP_COPIES
+#if defined(HAVE_ECC_DHE) && defined(WOLFSSL_HAVE_SP_ECC) && \
+    !defined(WOLFSSL_SP_NO_256) && !defined(WC_ECC_NONBLOCK_ONLY) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_SE050) && !defined(WOLFSSL_ECC_BLIND_K)
+#include <wolfssl/wolfcrypt/ecc.h>
+#include <wolfssl/wolfcrypt/sp.h>
+#define WB_PENDING_ECC
+static int wb_pending_secret;
+#define sp_ecc_secret_gen_256(k,p,o,s,h) (wb_pending_secret ? WC_PENDING_E : \
+    sp_ecc_secret_gen_256(k,p,o,s,h))
+#endif
+#if defined(WOLFSSL_CUSTOM_CURVES) && defined(WOLFSSL_VALIDATE_ECC_IMPORT) && \
+    defined(HAVE_COMP_KEY) && defined(HAVE_ECC_KEY_IMPORT) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(ECC_CACHE_CURVE) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100)
+#define WB_IMPORT_CUSTOM
+static int wb_prime_error;
+#undef mp_prime_is_prime
+#define mp_prime_is_prime(n,t,r) (wb_prime_error ? MP_MEM : \
+    mcdc_fm_prime_is_prime((n),(t),(r)))
+#endif
+/* Match a single operand so unrelated setup and cleanup copies still use
+ * the regular fault harness. Model a successful, omitted copy as can occur
+ * with a narrow ALT_ECC_SIZE destination, or a reported copy failure. */
+static const mp_int* wb_copy_from;
+static mp_int* wb_copy_to;
+static int wb_copy_ret;
+static int wb_copy_skip;
+static int wb_fp_copy(const mp_int* src, mp_int* dst)
+{
+    if ((wb_copy_from != NULL && src == wb_copy_from) ||
+        (wb_copy_to != NULL && dst == wb_copy_to)) {
+        if (wb_copy_skip == 0) {
+            wb_copy_from = NULL;
+            wb_copy_to = NULL;
+            return wb_copy_ret;
+        }
+        wb_copy_skip--;
+    }
+    return mcdc_fm_copy(src, dst);
+}
+#undef mp_copy
+#define mp_copy(s, d) wb_fp_copy((s), (d))
+#endif
+
 #include <wolfcrypt/src/ecc.c>
 #ifdef WB_ECC_EMPTY_OID
 #undef EncodeObjectId
@@ -885,6 +935,232 @@ static int wb_fp_scalar_guards(wb_fp_ctx* c)
     return ok;
 }
 
+#ifdef WB_FP_COPIES
+#ifdef WB_PENDING_ECC
+static int wb_pending_ecdh(wb_fp_ctx* c)
+{
+    ecc_key key;
+    byte out[32];
+    word32 len = sizeof(out);
+    int ret;
+    int failed = 1;
+    if (wc_ecc_init(&key) != 0)
+        return 1;
+    if (wc_ecc_set_curve(&key, 32, ECC_SECP256R1) != 0 ||
+            mp_set(ecc_get_k(&key), 1) != MP_OKAY)
+        goto done;
+    key.type = ECC_PRIVATEKEY;
+    wb_pending_secret = 1;
+    ret = wc_ecc_shared_secret_ex(&key, c->G, out, &len);
+    wb_pending_secret = 0;
+    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E) ||
+            key.state != ECC_STATE_SHARED_SEC_GEN)
+        goto done;
+    /* Resume the calculation and compare with the generator's coordinate. */
+    if (wc_ecc_shared_secret_ex(&key, c->G, out, &len) != 0 ||
+            key.state != ECC_STATE_NONE || len != sizeof(out) ||
+            mp_read_unsigned_bin(&c->mu, out, len) != MP_OKAY ||
+            mp_cmp(&c->mu, c->G->x) != MP_EQ)
+        goto done;
+    failed = 0;
+done:
+    wc_ecc_free(&key);
+    return failed;
+}
+#endif
+
+#ifdef WB_IMPORT_CUSTOM
+static int wb_custom_import(wb_fp_ctx* c)
+{
+    const ecc_set_type* dp = wc_ecc_get_curve_params(
+        wc_ecc_get_curve_idx(ECC_SECP256R1));
+    byte point[33];
+    ecc_set_type composite;
+    int ret, i;
+    if (dp == NULL || mp_to_unsigned_bin(c->G->x, point + 1) != MP_OKAY)
+        return 1;
+    point[0] = ECC_POINT_COMP_ODD;
+    composite = *dp;
+    composite.id = ECC_CURVE_CUSTOM;
+#ifdef WOLFSSL_ECC_CURVE_STATIC
+    XMEMCPY(composite.prime, "0F", sizeof("0F"));
+#else
+    composite.prime = "0F";
+#endif
+    for (i = 0; i < 5; i++) {
+        ecc_key key;
+        if (wc_ecc_init(&key) != 0)
+            return 1;
+        /* Leave the custom selector without its parameters in case zero.
+         * The public setter rejects that combination. */
+        key.idx = ECC_CUSTOM_IDX;
+        key.dp = i == 0 ? NULL : (i == 4 ? &composite : dp);
+        if (i == 1)
+            mcdc_fm_arm(2); /* After reading x, fail the first parameter. */
+        wb_prime_error = i == 2;
+        ret = _ecc_import_x963_ex2(point, sizeof(point), &key, dp->id, 1);
+        mcdc_fm_disarm();
+        wb_prime_error = 0;
+        wc_ecc_free(&key);
+        if ((i == 0 && ret != WC_NO_ERR_TRACE(ECC_BAD_ARG_E)) ||
+            (i == 1 && ret != WC_NO_ERR_TRACE(MP_READ_E)) ||
+            (i == 2 && ret != WC_NO_ERR_TRACE(MP_MEM)) ||
+            (i == 3 && ret != MP_OKAY) ||
+            (i == 4 && ret != WC_NO_ERR_TRACE(MP_VAL))) {
+            printf("custom import case %d returned %d\n", i, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(ECC192) && defined(HAVE_ECC_SECPR2) && !defined(NO_ECC_SECP)
+static int wb_fp_ambiguous_order(wb_fp_ctx* c)
+{
+    const ecc_set_type* dp = wc_ecc_get_curve_params(
+        wc_ecc_get_curve_idx(ECC_SECP192R1));
+    /* SECP192R1 and PRIME192V2 share a field prime and differ in order. */
+    if (dp == NULL || mp_read_radix(&c->mu, dp->prime, MP_RADIX_HEX) != MP_OKAY)
+        return 1;
+    return fp_ecc_get_order(&c->mu, &c->k1) != WC_NO_ERR_TRACE(ECC_BAD_ARG_E);
+}
+#endif
+
+static void wb_fp_parameter_copy(wb_fp_ctx* c)
+{
+    int i, ret;
+    wc_ecc_fp_free();
+    for (i = 0; i < 3; i++) {
+        wb_copy_from = i == 0 ? &c->a : &c->prime;
+        wb_copy_ret = i == 2 ? MP_MEM : MP_OKAY;
+        ret = add_entry(0, c->G, &c->a, &c->prime);
+        if (wb_copy_from != NULL || fp_cache[0].g != NULL ||
+                ret != (i == 2 ? WC_NO_ERR_TRACE(MP_MEM) :
+                                 WC_NO_ERR_TRACE(MP_VAL))) {
+            WB_NOTE("failed cache parameter copy was not rejected");
+            wb_bad = 1;
+        }
+        wb_copy_from = NULL;
+        wc_ecc_fp_free();
+    }
+}
+
+#if defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)
+static int wb_sp_domain_read(wb_fp_ctx* c)
+{
+    int i, ret;
+    int fallback = WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+    /* Both parameters must be readable before dispatch to P-256. */
+    for (i = 1; i <= 2; i++) {
+        mcdc_fm_arm(i);
+        ret = ecc_sp_mulmod(&c->k, c->G, c->R, &c->a, &c->prime, 1, NULL);
+        mcdc_fm_disarm();
+        if (ret != WC_NO_ERR_TRACE(MP_VAL))
+            return 1;
+    }
+    if (mp_sub_d(&c->prime, 2, &c->mu) != MP_OKAY ||
+        ecc_sp_mulmod(&c->k, c->G, c->R, &c->a, &c->mu, 1, NULL) != fallback ||
+        ecc_sp_mulmod(&c->k, c->G, c->R, &c->prime, &c->prime, 1, NULL) !=
+            fallback)
+        return 1;
+    /* Use the first bit beyond the storage reserved for curve parameters. */
+    if (MP_BITS_CNT(MAX_ECC_BITS_USE) < SP_INT_DIGITS &&
+            (mp_2expt(&c->mu, MP_BITS_CNT(MAX_ECC_BITS_USE) * SP_WORD_SIZE) !=
+                MP_OKAY ||
+            ecc_sp_mulmod(&c->k, c->G, c->R, &c->a, &c->mu, 1, NULL) !=
+                fallback))
+        return 1;
+    return ecc_sp_mulmod(&c->k, c->G, c->R, &c->a, &c->prime, 1, NULL) != 0;
+}
+#endif
+
+#if defined(HAVE_ECC_KEY_IMPORT) && !defined(WOLFSSL_ECC_BLIND_K)
+static int wb_order_read(wb_fp_ctx* c)
+{
+    int failed = 1;
+    int ret;
+    ecc_key key;
+    if (wc_ecc_init(&key) != 0)
+        return 1;
+    if (wc_ecc_set_curve(&key, 32, ECC_SECP256R1) != 0 ||
+            mp_set(ecc_get_k(&key), 1) != MP_OKAY ||
+            ecc_check_privkey_range(&key) != 0)
+        goto done;
+    mcdc_fm_arm(1);
+    ret = ecc_check_privkey_range(&key);
+    mcdc_fm_disarm();
+    if (ret != WC_NO_ERR_TRACE(MP_VAL) ||
+            mp_copy(&c->order, ecc_get_k(&key)) != MP_OKAY ||
+            ecc_check_privkey_range(&key) != WC_NO_ERR_TRACE(ECC_PRIV_KEY_E))
+        goto done;
+    failed = 0;
+done:
+    wc_ecc_free(&key);
+    return failed;
+}
+#endif
+
+#if defined(ECC_SHAMIR) && FP_ENTRIES >= 2
+static int wb_shamir_copy(wb_fp_ctx* c)
+{
+    mp_digit mp;
+    int i, ret;
+    int failed = 1;
+    ecc_point* twice = wc_ecc_new_point();
+    if (twice == NULL)
+        return 1;
+    wc_ecc_fp_free();
+    if (mp_set(&c->k1, 1) != MP_OKAY || mp_set(&c->k, 0) != MP_OKAY ||
+            normal_ecc_mul2add(c->G, &c->k, c->B, &c->k, c->R, &c->a,
+                &c->prime, NULL) != 0 || !wc_ecc_point_is_at_infinity(c->R))
+        goto done;
+    wb_copy_to = c->R->y;
+    wb_copy_ret = MP_MEM;
+    ret = normal_ecc_mul2add(c->G, &c->k1, c->B, &c->k, c->R, &c->a,
+        &c->prime, NULL);
+    if (ret != WC_NO_ERR_TRACE(MP_MEM) || wb_copy_to != NULL)
+        goto done;
+    /* A = 2G, B = -G. In A + 3B the double of B cancels A, so the final
+     * digit must copy B into the accumulator again, one coordinate at a time. */
+    if (mp_set(&c->k, 2) != MP_OKAY ||
+        normal_ecc_mulmod(&c->k, c->G, twice, &c->a, &c->prime, NULL, 1,
+            NULL) != MP_OKAY ||
+        mp_montgomery_setup(&c->prime, &mp) != MP_OKAY ||
+        mp_montgomery_calc_normalization(&c->mu, &c->prime) != MP_OKAY ||
+        add_entry(0, twice, &c->a, &c->prime) != MP_OKAY ||
+        add_entry(1, c->B, &c->a, &c->prime) != MP_OKAY ||
+        build_lut(0, &c->a, &c->prime, mp, &c->mu) != MP_OKAY ||
+        build_lut(1, &c->a, &c->prime, mp, &c->mu) != MP_OKAY ||
+        mp_set(&c->k, 3) != MP_OKAY)
+        goto done;
+    for (i = 0; i <= 3; i++) {
+        if (i != 0) {
+            wb_copy_from = i == 1 ? fp_cache[1].LUT[1]->x :
+                          (i == 2 ? fp_cache[1].LUT[1]->y : &fp_cache[1].mu);
+            wb_copy_skip = 1;
+        }
+        ret = accel_fp_mul2add(0, 1, &c->k1, &c->k, c->R, &c->a, &c->prime,
+            mp);
+        if (i == 0) {
+            if (ret != MP_OKAY || wc_ecc_cmp_point(c->R, c->B) != MP_EQ)
+                goto done;
+        }
+        else if (ret != WC_NO_ERR_TRACE(MP_MEM) || wb_copy_from != NULL)
+            goto done;
+    }
+    failed = 0;
+done:
+    wb_copy_to = NULL;
+    wb_copy_from = NULL;
+    wb_copy_skip = 0;
+    wc_ecc_del_point(twice);
+    wc_ecc_fp_free();
+    return failed;
+}
+#endif
+#endif
+
 static void wb_fp_cache_suite(void)
 {
     wb_fp_ctx c;
@@ -896,6 +1172,41 @@ static void wb_fp_cache_suite(void)
         return;
     }
 
+#ifdef WB_FP_COPIES
+#ifdef WB_PENDING_ECC
+    if (wb_pending_ecdh(&c)) {
+        WB_NOTE("pending ECDH test failed");
+        wb_bad = 1;
+    }
+#endif
+#ifdef WB_IMPORT_CUSTOM
+    if (wb_custom_import(&c)) {
+        WB_NOTE("custom point import failed");
+        wb_bad = 1;
+    }
+#endif
+#if defined(ECC192) && defined(HAVE_ECC_SECPR2) && !defined(NO_ECC_SECP)
+    if (wb_fp_ambiguous_order(&c)) {
+        WB_NOTE("ambiguous curve order was accepted");
+        wb_bad = 1;
+    }
+    if (mp_set(&c.k1, 1) != MP_OKAY)
+        wb_bad = 1;
+#endif
+    wb_fp_parameter_copy(&c);
+#if defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)
+    if (wb_sp_domain_read(&c)) {
+        WB_NOTE("SP domain read error");
+        wb_bad = 1;
+    }
+#endif
+#if defined(HAVE_ECC_KEY_IMPORT) && !defined(WOLFSSL_ECC_BLIND_K)
+    if (wb_order_read(&c)) {
+        WB_NOTE("order read error");
+        wb_bad = 1;
+    }
+#endif
+#endif
     wb_fp_build_lut_and_mul(&c);   /* heaviest first */
     wb_fp_lru_and_lutset(&c);
     wb_fp_add_entry_faults(&c);
@@ -907,6 +1218,12 @@ static void wb_fp_cache_suite(void)
         WB_NOTE("fixed-point curve order lookup failed");
         wb_bad = 1;
     }
+#if defined(WB_FP_COPIES) && defined(ECC_SHAMIR) && FP_ENTRIES >= 2
+    if (wb_shamir_copy(&c)) {
+        WB_NOTE("Shamir copy error");
+        wb_bad = 1;
+    }
+#endif
     if (!wb_fp_scalar_guards(&c)) {
         WB_NOTE("fixed-point scalar argument check failed");
         wb_bad = 1;

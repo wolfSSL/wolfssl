@@ -3781,6 +3781,19 @@ int test_wc_ecc_import_raw(void)
         WC_NO_ERR_TRACE(ECC_INF_E));
 #endif
 
+#if defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(WOLFSSL_HAVE_SP_ECC) && \
+    defined(WOLFSSL_SP_MATH_ALL) && !defined(NO_ECC_CHECK_PUBKEY_ORDER) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* Unlike an omitted coordinate, a nonzero off-curve pair retains the
+     * software point checker's error. */
+    ExpectIntEQ(wc_ecc_import_raw(&key, "01", "01", NULL, curveName),
+        WC_NO_ERR_TRACE(IS_POINT_E));
+#endif
     wc_ecc_free(&key);
 #endif
     return EXPECT_RESULT();
