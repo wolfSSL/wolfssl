@@ -6902,9 +6902,9 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectIntEQ(wolfssl_local_DtlsMsgListRetainedBytes(msg),
         WOLFSSL_DTLS_RX_MAX_BYTES);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, data, 1, certificate, 0, 1, NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, len + 1, certificate,
-        len, 1, NULL), DTLS_MSG_STORE_DROPPED);
+        len, 1, NULL), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectPtrEq(ssl->dtls_rx_msg_list, msg);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 1);
     ExpectIntEQ(msg->bytesReceived, len);
@@ -6990,7 +6990,7 @@ int test_wolfSSL_DTLS_rx_bytes(void)
     ExpectNotNull(msg = ssl->dtls_rx_msg_list);
     ExpectIntEQ(msg->fragBucketListCount, DTLS_FRAG_POOL_SZ);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, 4 * DTLS_FRAG_POOL_SZ,
-        certificate, 2, 1, NULL), DTLS_MSG_STORE_DROPPED);
+        certificate, 2, 1, NULL), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(msg->fragBucketListCount, DTLS_FRAG_POOL_SZ);
     ExpectIntEQ(msg->bytesReceived, DTLS_FRAG_POOL_SZ);
     /* An empty fragment there opens no gap */
@@ -7382,7 +7382,7 @@ static int dfbr_random_pass(WOLFSSL* ssl, const byte* pattern, int injectFail)
             if (failed) {
                 /* Either an allocation failed or none was needed */
                 ExpectTrue(ret == 0 || ret == WC_NO_ERR_TRACE(MEMORY_ERROR) ||
-                        ret == DTLS_MSG_STORE_DROPPED);
+                        ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
                 ExpectIntEQ(dfbr_fail,
                         ret == WC_NO_ERR_TRACE(MEMORY_ERROR) ? 0 : 1);
                 dfbr_fail = 0;
@@ -7390,7 +7390,8 @@ static int dfbr_random_pass(WOLFSSL* ssl, const byte* pattern, int injectFail)
             else
 #endif
             {
-                ExpectTrue(ret == 0 || ret == DTLS_MSG_STORE_DROPPED);
+                ExpectTrue(ret == 0 ||
+                        ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
             }
             if (ret == 0) {
                 for (i = off; i < off + fsz; i++)
@@ -7566,7 +7567,7 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
 
     /* no_shake is the "unpopulated" marker, never a valid wire type */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, 10, no_shake, 0, 5, NULL),
-            DTLS_MSG_STORE_DROPPED);
+            WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectNull(ssl->dtls_rx_msg_list);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 0);
 
@@ -7624,7 +7625,7 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
         ssl->dtls_rx_msg_list_bytes += 5;
     }
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern + 10, 30, certificate, 10, 5,
-            NULL), DTLS_MSG_STORE_DROPPED);
+            NULL), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectNull(msg->fragBucketList);
     ExpectIntEQ(msg->fragBucketListCount, 0);
     ExpectIntEQ(msg->bytesReceived, 0);
@@ -7651,10 +7652,11 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
         ExpectIntEQ(msg->bytesReceived, DTLS_FRAG_POOL_SZ);
         /* Disjoint after the last bucket */
         ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern + len - 1, len,
-                certificate, len - 1, 1, NULL), DTLS_MSG_STORE_DROPPED);
+                certificate, len - 1, 1, NULL),
+                WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
         /* Disjoint before the first bucket */
         ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, len, certificate, 0, 1,
-                NULL), DTLS_MSG_STORE_DROPPED);
+                NULL), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
         ExpectIntEQ(msg->fragBucketListCount, DTLS_FRAG_POOL_SZ);
         ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, len, certificate, 0,
                 len - 2, NULL), 0);
@@ -8044,7 +8046,8 @@ static int rxn_random_pass(WOLFSSL* ssl, int auth)
             if (auth && conflict)
                 ExpectIntEQ(ret, WC_NO_ERR_TRACE(SEQUENCE_ERROR));
             else
-                ExpectTrue(ret == 0 || ret == DTLS_MSG_STORE_DROPPED);
+                ExpectTrue(ret == 0 ||
+                        ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
             ExpectIntEQ(rxn_check(DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 1),
                 model, covered), TEST_SUCCESS);
             ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
@@ -8224,11 +8227,11 @@ int test_wolfSSL_DTLS_rx_contradiction(void)
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, a, 30, certificate, 0, 30, NULL), 0);
     ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 5));
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, b, 20, certificate, 0, 5, NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, a, 30, finished, 0, 5, NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, b, 30, certificate, 0, 5, NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, a, 30, certificate, 0, 5, NULL), 0);
     ExpectPtrEq(DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 5), msg);
     ExpectIntEQ(msg->ready, 1);
@@ -8916,9 +8919,9 @@ int test_wolfSSL_DTLS_rx_evict(void)
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, full + 1, certificate, 0, full,
         NULL), 0);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, data, 1, certificate, 0, 1, NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 0, data, full + 1, certificate, full, 1,
-        NULL), DTLS_MSG_STORE_DROPPED);
+        NULL), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 1);
     ExpectIntEQ(rxe_held(ssl, 0), 1);
     dfbr_free_list(ssl);
@@ -8948,7 +8951,7 @@ int test_wolfSSL_DTLS_rx_evict(void)
         NULL), 0);
     dfbr_set_auth(ssl, 0);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 2, data, 1, certificate, 0, 1, NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectNotNull(DtlsMsgFind(ssl->dtls_rx_msg_list, 2, 1));
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 1);
     dfbr_free_list(ssl);
@@ -8975,7 +8978,7 @@ int test_wolfSSL_DTLS_rx_evict(void)
         0);
     ExpectIntEQ(ssl->dtls_rx_msg_list_bytes, WOLFSSL_DTLS_RX_MAX_BYTES);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, data, 4 * DTLS_FRAG_POOL_SZ,
-        certificate, 2, 1, NULL), DTLS_MSG_STORE_DROPPED);
+        certificate, 2, 1, NULL), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(rxe_held(ssl, 2), 1);
     /* One that touches a bucket is taken, and evicts for its byte */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, data, 4 * DTLS_FRAG_POOL_SZ,

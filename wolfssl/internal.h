@@ -8446,13 +8446,8 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 
     WOLFSSL_TEST_VIS size_t wolfssl_local_DtlsMsgListRetainedBytes(
             const DtlsMsg* head);
-    /* A store kept nothing and the connection goes on: the fragment must
-     * not be acknowledged. Positive: an error that ends it is not. */
-    #define DTLS_MSG_STORE_DROPPED 1
-    /* A handshake receiver dropped a record that did not authenticate, or
-     * ignored one. The caller goes on as on success, but the record is not
-     * a message, so the retransmit timer keeps its backoff. */
-    #define DTLS_RECORD_DROPPED 2
+    /* Returns DTLS_MSG_STORE_DROPPED when it kept nothing and the connection
+     * goes on. The fragment must not be acknowledged then. */
     WOLFSSL_TEST_VIS int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq,
                                     const byte* data, word32 dataSz, byte type,
                                     word32 fragOffset, word32 fragSz,

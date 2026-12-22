@@ -12536,7 +12536,7 @@ static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
 /* Store a fragment of message seq in the receive list. Returns 0 when it is
  * held, and DTLS_MSG_STORE_DROPPED when it is not and the connection goes
  * on: the caller does not acknowledge the fragment, so its sender resends it.
- * A negative error ends the connection: out of memory, or a peer whose
+ * Any other error ends the connection: out of memory, or a peer whose
  * records authenticate exceeding the list's budget or contradicting itself.
  * A fragment contradicts the message held with another type, another length
  * or other bytes where they overlap. From an authenticated record that is
@@ -25246,10 +25246,12 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                          ssl->keys.dtls_peer_handshake_number,
                          input + *inOutIdx, size, type,
                          fragOffset, fragSz, ssl->heap);
-            if (ret < 0)
+            /* A dropped fragment ends nothing */
+            if (ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED))
+                ret = 0;
+            if (ret != 0)
                 return ret;
             *inOutIdx += fragSz;
-            ret = 0;
             #ifndef WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT
             /* If we receive an out of order last flight msg then retransmit */
             if (type == server_hello_done || type == finished) {
@@ -25312,10 +25314,12 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                      ssl->keys.dtls_peer_handshake_number,
                      input + *inOutIdx, size, type,
                      fragOffset, fragSz, ssl->heap);
-        if (ret < 0)
+        /* A dropped fragment ends nothing */
+        if (ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED))
+            ret = 0;
+        if (ret != 0)
             return ret;
         *inOutIdx += fragSz;
-        ret = 0;
         if (ssl->dtls_rx_msg_list != NULL)
             ret = DtlsMsgDrain(ssl);
     }
@@ -25337,7 +25341,10 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                          ssl->keys.dtls_peer_handshake_number,
                          input + idx, size, type,
                          fragOffset, fragSz, ssl->heap);
-            if (ret < 0)
+            /* A dropped fragment ends nothing */
+            if (ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED))
+                ret = 0;
+            if (ret != 0)
                 return ret;
             ret = DtlsMsgDrain(ssl);
         }
@@ -29773,7 +29780,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                             fromPeer = fromPeer || expected !=
                                 ssl->keys.dtls_expected_peer_handshake_number;
                             /* A dropped record goes on as success */
-                            if (ret == DTLS_RECORD_DROPPED)
+                            if (ret == WC_NO_ERR_TRACE(DTLS_RECORD_DROPPED))
                                 ret = 0;
                             if (ret == 0 ||
                                 ret == WC_NO_ERR_TRACE(WC_PENDING_E)
@@ -29817,7 +29824,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                             fromPeer = fromPeer || expected !=
                                 ssl->keys.dtls_expected_peer_handshake_number;
                             /* A dropped record goes on as success */
-                            if (ret == DTLS_RECORD_DROPPED)
+                            if (ret == WC_NO_ERR_TRACE(DTLS_RECORD_DROPPED))
                                 ret = 0;
                             if (stateful && fromPeer)
                                 (void)Dtls13RecordRecvd(ssl);
@@ -34848,6 +34855,12 @@ const char* wolfSSL_ERR_reason_error_string(unsigned long e)
 
     case DTLS_MSG_SEQUENCE_E:
         return "DTLS message_seq would wrap";
+
+    case DTLS_MSG_STORE_DROPPED:
+        return "DTLS handshake fragment dropped";
+
+    case DTLS_RECORD_DROPPED:
+        return "DTLS handshake record dropped";
 
     case RPK_UNTRUSTED_E:
         return "RFC 7250 Raw Public Key not trusted";

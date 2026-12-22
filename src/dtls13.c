@@ -2208,12 +2208,12 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
             ssl->keys.dtls_peer_handshake_number,
             input + DTLS_HANDSHAKE_HEADER_SZ, messageLength, handshakeType,
             fragOff, fragLength, ssl->heap);
-        if (ret < 0)
-            return ret;
         /* Only ack a fragment we really buffered: the peer does not resend an
-         * acknowledged record. */
+         * acknowledged record. A dropped fragment ends nothing. */
         if (ret == 0)
             Dtls13RtxAddAckForCurRecord(ssl);
+        else if (ret != WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED))
+            return ret;
 
         *processedSize = idx + fragLength;
         if (Dtls13NextMessageComplete(ssl))
