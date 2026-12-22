@@ -491,6 +491,35 @@ static int wb_option_inheritance(void)
 
 static int wb_suite_limits(void)
 {
+#if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
+    static WOLFSSL conn;
+    static HandShakeInfo info;
+    static const int errors[] = {
+        MIN_PARAM_ERR + 1, MIN_PARAM_ERR, MAX_PARAM_ERR, MAX_PARAM_ERR - 1
+    };
+    size_t n;
+
+    for (n = 0; n < XELEM_CNT(errors); n++) {
+        InitHandShakeInfo(&info, &conn);
+        conn.error = errors[n];
+        FinishHandShakeInfo(&info);
+        if (info.negotiationError != ((n == 1 || n == 2) ? errors[n] : 0))
+            return 1;
+    }
+#endif
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_SET_CIPHER_BYTES)
+    {
+        static WOLFSSL_CTX ctx;
+        static Suites suites;
+        static const byte unknown[] = { 0xff, 0xff };
+
+        /* Both public adapters allocate the suites before dispatch. */
+        if (SetCipherListFromBytes(&ctx, NULL, unknown, sizeof(unknown)) ||
+            SetCipherListFromBytes(&ctx, &suites, NULL, sizeof(unknown)) ||
+            SetCipherListFromBytes(&ctx, &suites, unknown, sizeof(unknown)))
+            return 1;
+    }
+#endif
 #ifdef WB_EXTERNAL_KEY
     if (wb_server_key_source())
         return 1;

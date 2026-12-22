@@ -3350,6 +3350,34 @@ int test_tls_cipher_list_versions(void)
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLS_client_method()));
     ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, NULL), fail);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list_bytes(ctx, NULL, 0), fail);
+    {
+        /* Process the PSK suite before a suite that needs an RSA signature.
+         * Otherwise the signature flag is already set when PSK is seen. */
+        static const byte ids[] = {
+#ifdef BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256
+            CIPHER_BYTE, TLS_DHE_PSK_WITH_AES_128_GCM_SHA256,
+#elif defined(BUILD_TLS_PSK_WITH_AES_128_GCM_SHA256)
+            CIPHER_BYTE, TLS_PSK_WITH_AES_128_GCM_SHA256,
+#endif
+            ECC_BYTE, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+            CHACHA_BYTE, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+#endif
+#ifdef BUILD_TLS_SM4_GCM_SM3
+            CIPHER_BYTE, TLS_SM4_GCM_SM3,
+#endif
+#ifdef BUILD_TLS_SM4_CCM_SM3
+            CIPHER_BYTE, TLS_SM4_CCM_SM3,
+#endif
+            TLS13_BYTE, TLS_AES_128_GCM_SHA256
+        };
+        ExpectIntEQ(wolfSSL_CTX_set_cipher_list_bytes(ctx, ids, sizeof(ids)),
+            WOLFSSL_SUCCESS);
+        /* A renegotiation SCSV may follow the configured bytes. */
+        ExpectIntGE(ctx->suites->suiteSz, (int)sizeof(ids));
+        ExpectBufEQ(ctx->suites->suites, ids, sizeof(ids));
+    }
     for (i = 0; i < XELEM_CNT(lists) && EXPECT_SUCCESS(); i++) {
         ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, lists[i]), WOLFSSL_SUCCESS);
         ExpectTrue(ctx->suites != NULL && ctx->suites->suiteSz > 0);

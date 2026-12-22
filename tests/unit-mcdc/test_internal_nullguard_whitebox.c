@@ -513,6 +513,11 @@ static int wb_rsa_pss_selection(WbFix* f)
     int restricted, side, tls13, list, expected;
 
     wb_reset(f);
+    /* A hash without a PSS minimum does not impose a key size here. */
+    f->ssl->options.sigAlgo = rsa_sa_algo;
+    f->ssl->buffers.keySz = 1;
+    if (!MatchSigAlgo(f->ssl, no_mac, rsa_pss_sa_algo))
+        return 1;
     for (i = 0; i < XELEM_CNT(hashes); i++) {
         for (j = 0; j < XELEM_CNT(schemes); j++) {
             f->ssl->options.sigAlgo = schemes[j];
@@ -560,6 +565,53 @@ static int wb_rsa_pss_selection(WbFix* f)
                 }
             }
         }
+    }
+    return 0;
+}
+
+static int wb_client_hash_selection(WbFix* f)
+{
+    static const byte hashes[] = {
+#ifndef NO_SHA
+        sha_mac,
+#endif
+#ifdef WOLFSSL_SHA224
+        sha224_mac,
+#endif
+        sha256_mac,
+#ifdef WOLFSSL_SHA384
+        sha384_mac,
+#endif
+#ifdef WOLFSSL_SHA512
+        sha512_mac,
+#endif
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(hashes); i++) {
+        byte peer[2];
+        int expected = 0;
+
+        wb_reset(f);
+        f->ssl->options.side = WOLFSSL_CLIENT_END;
+        f->ssl->specs.sig_algo = rsa_sa_algo;
+        peer[0] = hashes[i];
+        peer[1] = rsa_sa_algo;
+        /* TLS 1.2 has no client transcript for SHA-224. */
+        if (hashes[i] == sha224_mac)
+            expected = WC_NO_ERR_TRACE(MATCH_SUITE_ERROR);
+#ifndef WOLFSSL_ALLOW_TLS_SHA1
+        if (hashes[i] == sha_mac)
+            expected = WC_NO_ERR_TRACE(MATCH_SUITE_ERROR);
+#endif
+        if (PickHashSigAlgo(f->ssl, peer, sizeof(peer), 0) != expected ||
+                (expected == 0 && f->ssl->options.hashAlgo != hashes[i]))
+            return 1;
+#ifndef NO_OLD_TLS
+        f->ssl->version.minor = TLSv1_1_MINOR;
+        if (PickHashSigAlgo(f->ssl, peer, sizeof(peer), 0) != 0)
+            return 1;
+#endif
     }
     return 0;
 }
@@ -2371,6 +2423,10 @@ int main(void)
 #ifndef NO_CERTS
     if (wb_rsa_pss_selection(&f)) {
         puts("RSA-PSS signing key selection failed");
+        failed = 1;
+    }
+    if (wb_client_hash_selection(&f)) {
+        puts("TLS client signature hash selection failed");
         failed = 1;
     }
 #endif

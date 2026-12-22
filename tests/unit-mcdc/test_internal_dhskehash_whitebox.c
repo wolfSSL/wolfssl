@@ -460,6 +460,57 @@ static int wb_device_key_names(WbFix* f)
     XMEMSET(&der, 0, sizeof(der));
     der.buffer = name;
     der.length = sizeof(name) - 1;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        word32 sigLen = 0;
+        int ret;
+
+        /* A device number alone does not turn a DER buffer into a key
+         * identifier. No key type can be selected for an unknown scheme. */
+        wb_reset(f);
+        f->ssl->buffers.key = &der;
+        f->ssl->buffers.keyDevId = 17;
+        f->ssl->buffers.keyType = rsa_sa_algo;
+        ret = DecodePrivateKey(f->ssl, &sigLen);
+        if (ret >= 0 || sigLen != 0)
+            failures++;
+        FreeKey(f->ssl, f->ssl->hsType, &f->ssl->hsKey);
+        wb_reset(f);
+        f->ssl->buffers.key = &der;
+        f->ssl->buffers.keyDevId = 17;
+        f->ssl->buffers.keyId = 1;
+        f->ssl->buffers.keyType = (byte)invalid_sa_algo;
+        ret = DecodePrivateKey(f->ssl, &sigLen);
+        if (ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN) ||
+                f->ssl->hsKey != NULL || sigLen != 0)
+            failures++;
+        FreeKey(f->ssl, f->ssl->hsType, &f->ssl->hsKey);
+    }
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
+    {
+        size_t length = 0;
+        word32 sigLen = 0;
+
+        wb_reset(f);
+        if (wc_FileLoad("certs/ed448/client-ed448-priv.der", &der.buffer,
+                &length, NULL) != 0)
+            return 1;
+        der.length = (word32)length;
+        f->ssl->devId = 17;
+        f->ssl->buffers.key = &der;
+        f->ssl->buffers.keyType = ed448_sa_algo;
+        f->ssl->buffers.keyDevId = INVALID_DEVID;
+        if (DecodePrivateKey(f->ssl, &sigLen) != 0 ||
+                sigLen != ED448_SIG_SIZE || f->ssl->hsKey == NULL)
+            failures++;
+        FreeKey(f->ssl, f->ssl->hsType, &f->ssl->hsKey);
+        XFREE(der.buffer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        der.buffer = name;
+        der.length = sizeof(name) - 1;
+    }
+#endif
+#endif
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         for (label = 0; label <= 1; label++) {
             word32 sigLen = 0;
