@@ -318,6 +318,7 @@
 #include <tests/api/test_evp_pkey.h>
 #include <tests/api/test_certman.h>
 #include <tests/api/test_idevid.h>
+#include <tests/api/test_sniffer.h>
 #include <tests/api/test_tls13.h>
 #include <tests/api/test_tls13_bounds.h>
 #include <tests/api/test_tls13_features.h>
@@ -50712,6 +50713,7 @@ TEST_CASE testCases[] = {
     !defined(NO_FILESYSTEM) && !defined(WOLFSSL_NO_TLS12)
     TEST_DECL(test_sniffer_hello_session_id_len),
 #endif
+    TEST_SNIFFER_DECLS,
 
     /* This test needs to stay at the end to clean up any caches allocated. */
     TEST_DECL(test_wolfSSL_Cleanup)
