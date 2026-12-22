@@ -161,6 +161,12 @@ static int wb_assign_key(const byte* in, word32* idx, word32 len,
 static int wb_refill;
 static int wb_read_block(wc_Shake* shake, byte* out, word32 blocks)
 {
+    if (wb_refill == 3 && blocks == 2) {
+        /* No values accepted in either initial block. */
+        XMEMSET(out, 0xff, blocks * WC_SHA3_256_COUNT * 8);
+        wb_refill = 2;
+        return 0;
+    }
     if (wb_refill == 1 && blocks == 1) {
         XMEMSET(out, 0xff, WC_SHA3_256_COUNT * 8);
         wb_refill = 2;
@@ -959,6 +965,23 @@ static void wb_helper_errors(void)
         if (ret != WC_NO_ERR_TRACE(WC_HW_E) || wb_refill != 0)
             wb_fail = 1;
         wb_refill = 0;
+#if !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_SMALL) && \
+    defined(WC_MLDSA_HAVE_NATIVE)
+        {
+            byte seed[MLDSA_GEN_S_SEED_SZ];
+            XMEMSET(seed, 0, sizeof(seed));
+            ret = mldsa_rej_bound_poly(&shake, seed, c, MLDSA_ETA_2);
+            if (ret != 0)
+                wb_fail = 1;
+
+            /* A refill failure must propagate after two exhausted blocks. */
+            wb_refill = 3;
+            ret = mldsa_rej_bound_poly(&shake, seed, c, MLDSA_ETA_2);
+            if (ret != WC_NO_ERR_TRACE(WC_HW_E) || wb_refill != 0)
+                wb_fail = 1;
+            wb_refill = 0;
+        }
+#endif
         wc_Shake256_Free(&shake);
     }
 #endif
