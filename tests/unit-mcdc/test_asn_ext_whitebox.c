@@ -1828,6 +1828,19 @@ static void wb_decode_policy_oid(void)
     /* 2.5.29.32.0 (anyPolicy): 55 1D 20 00. */
     static const byte oidBytes[] = { 0x55, 0x1D, 0x20, 0x00 };
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        static const byte longArc[] = { 0x81, 0x80, 0x80, 0x80, 0x80, 0 };
+        WB_CHECK(DecodePolicyOID(out, sizeof(out), longArc, sizeof(longArc))
+            == WC_NO_ERR_TRACE(ASN_OBJECT_ID_E), "fifth continuation byte");
+        WB_CHECK(DecodePolicyOID(NULL, 11, oidBytes, sizeof(oidBytes)) == 11,
+            "length query ignores outSz");
+        WB_CHECK(DecodePolicyOID(out, 11, oidBytes, sizeof(oidBytes)) ==
+            WC_NO_ERR_TRACE(BUFFER_E), "no room for NUL");
+        WB_CHECK(DecodePolicyOID(out, 12, oidBytes, sizeof(oidBytes)) == 11 &&
+            out[11] == 0, "space for final NUL");
+    }
+#endif
     WB_NOTE("DecodePolicyOID(): bad-args OR [:21240]");
     WB_CHECK(DecodePolicyOID(NULL, 0, oidBytes, sizeof(oidBytes)) == 11,
             "out==NULL (length only)");
@@ -1971,8 +1984,10 @@ static void wb_decode_cert_policy(void)
     WB_NOTE("DecodeCertPolicy(): malformed PolicyInformation [:21369 1st operand]");
     XMEMSET(&cert, 0, sizeof(cert));
     ret = DecodeCertPolicy(badPolicy, sizeof(badPolicy), &cert, 0);
-    WB_CHECK(ret != 0 && cert.deviceType == NULL,
-            "INTEGER in place of the policy OID (:21369 1st operand false)");
+    WB_CHECK(ret != 0, "INTEGER in place of the policy OID");
+#ifdef WOLFSSL_SEP
+    WB_CHECK(cert.deviceType == NULL, "no device type for an invalid policy");
+#endif
 
 #if defined(WOLFSSL_CERT_EXT)
     WB_NOTE("DecodeCertPolicy(): MAX_CERTPOL_NB cap with 3 policies [:21346 3rd operand]");
@@ -3469,6 +3484,23 @@ static void wb_other_name_bounds(void)
         WB_CHECK(ret == (len == 8 ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E)),
                  "otherName must exactly fill the input range");
     }
+#if defined(IGNORE_NAME_CONSTRAINTS) && !defined(WOLFSSL_SEP) && \
+    !defined(WOLFSSL_FPKI) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        DecodedCert cert;
+        word32 idx = 1;
+        byte tag = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | ASN_OTHER_TYPE;
+        XMEMSET(&cert, 0, sizeof(cert));
+        WB_CHECK(DecodeGeneralName(other, &idx, tag, 8, &cert) == 0 &&
+            idx == 9, "skip well-formed otherName");
+        idx = 1;
+        WB_CHECK(DecodeGeneralName(other, &idx, tag, 7, &cert) ==
+            WC_NO_ERR_TRACE(ASN_PARSE_E), "truncated otherName");
+        idx = 1;
+        WB_CHECK(DecodeGeneralName(other, &idx, 0xa3, 7, &cert) == 0 &&
+            idx == 8, "skip unsupported GeneralName");
+    }
+#endif
     other[1] = ASN_OCTET_STRING;
     WB_CHECK(CheckOtherNameForm(other, 1, 8) == WC_NO_ERR_TRACE(ASN_PARSE_E),
              "otherName requires an object identifier");
@@ -3522,9 +3554,5 @@ int main(void)
     wb_set_dns_entry();
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    /* Always return 0: a nonzero exit discards this variant's coverage
-     * entirely in the test harness. Failures are surfaced via the
-     * printed [FAIL] lines instead. */
-    (void)wb_fail;
-    return 0;
+    return wb_fail;
 }

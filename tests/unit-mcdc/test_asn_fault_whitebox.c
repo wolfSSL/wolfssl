@@ -160,8 +160,10 @@ static int wb_snprintf(char* out, size_t size, const char* fmt, ...)
     int ret;
     va_list args;
 
-    if (wb_format_error)
+    if (wb_format_error == 1)
         return -1;
+    if (wb_format_error == 2)
+        return (int)size;
     va_start(args, fmt);
     ret = XVSNPRINTF(out, size, fmt, args);
     va_end(args);
@@ -3212,7 +3214,55 @@ static void wb_oid_failures(void)
                  WC_NO_ERR_TRACE(BUFFER_E), "policy OID formatting failed");
         wb_format_error = 0;
     }
+#if defined(WOLFSSL_ASN_TIME_STRING) && !defined(NO_ASN_TIME)
+    {
+        byte date[] = "240101000000Z";
+        char text[32];
+
+        WB_CHECK(GetTimeString(date, ASN_UTC_TIME, text, sizeof(text),
+            sizeof(date) - 1) == 1, "UTC time formatted");
+        wb_format_error = 1;
+        WB_CHECK(GetTimeString(date, ASN_UTC_TIME, text, sizeof(text),
+            sizeof(date) - 1) == 0, "time format error");
+        wb_format_error = 0;
+    }
 #endif
+#if defined(WOLFSSL_RID_ALT_NAME) && !defined(WC_ASN_NO_HEAP)
+    {
+        char oid[] = { 0x2a, 0x03, 0x04 };
+        DNS_entry entry;
+        int n;
+
+        for (n = 0; n < 3; n++) {
+            int ret;
+            XMEMSET(&entry, 0, sizeof(entry));
+            entry.type = ASN_RID_TYPE;
+            entry.name = oid;
+            entry.len = sizeof(oid);
+            wb_format_error = n;
+            ret = GenerateDNSEntryRIDString(&entry, NULL);
+            wb_format_error = 0;
+            WB_CHECK(ret == (n == 0 ? 0 : WC_NO_ERR_TRACE(BUFFER_E)),
+                "registered ID formatter result");
+            WB_CHECK(n != 0 || (entry.ridString != NULL &&
+                XSTRCMP(entry.ridString, "1.2.3.4") == 0), "registered ID");
+            XFREE(entry.ridString, NULL, DYNAMIC_TYPE_ALTNAME);
+        }
+    }
+#endif
+#if defined(WOLFSSL_PEM_TO_DER) && defined(WOLFSSL_ASN_TEMPLATE)
+    {
+        static const byte valid[] = { 0x81, 0x80, 0x01 };
+        static const byte padded[] = { 0x80, 0x01 };
+        WB_CHECK(TrustAuxOidIsMinimal(valid, sizeof(valid)) == 1,
+            "embedded zero in a multi-byte arc");
+        WB_CHECK(TrustAuxOidIsMinimal(valid, 0) == 0, "empty OID");
+        WB_CHECK(TrustAuxOidIsMinimal(valid, 1) == 0, "unfinished arc");
+        WB_CHECK(TrustAuxOidIsMinimal(padded, sizeof(padded)) == 0,
+            "padded first arc");
+    }
+#endif
+#endif /* WB_ASN_FORMAT */
 }
 
 int main(void)
@@ -3268,9 +3318,5 @@ int main(void)
     wb_decode_dsa_asn1_sig_alloc();
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    /* Always return 0: a nonzero exit discards this variant's coverage
-     * entirely in the test harness. Failures are surfaced via the
-     * printed [FAIL] lines instead. */
-    (void)wb_fail;
-    return 0;
+    return wb_fail;
 }

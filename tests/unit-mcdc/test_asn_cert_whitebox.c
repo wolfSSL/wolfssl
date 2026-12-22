@@ -1932,6 +1932,22 @@ static void wb_parse_cert_relative_matrix(void)
             (long)sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1);
     WB_CHECK(ret == WOLFSSL_SUCCESS, "load issuing CA into the CertManager");
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && !defined(NO_SHA256)
+    /* The helper also accepts ordinary leaf and trusted peer roles. The
+     * public parser can skip self-verification when loading a trust anchor. */
+    wc_InitDecodedCert(&dc, ca_cert_der_2048, (word32)sizeof_ca_cert_der_2048,
+        NULL);
+    ret = ParseCertRelative(&dc, CA_TYPE, NO_VERIFY, NULL, NULL);
+    WB_CHECK(ret == 0, "parse root for self-signature");
+    if (ret == 0) {
+        for (t = 0; t < 3; t++) {
+            WB_CHECK(ConfirmSelfSignature(&dc, certTypes[t], VERIFY) == 0,
+                "verify root signature for certificate role");
+        }
+    }
+    wc_FreeDecodedCert(&dc);
+#endif
+
     for (v = 0; v < sizeof(verifyModes) / sizeof(verifyModes[0]); v++) {
         for (t = 0; t < sizeof(certTypes) / sizeof(certTypes[0]); t++) {
             /* (a) leaf, issuer present in the CertManager. */
@@ -2661,6 +2677,45 @@ static WbFix wbRootADupEcc;  /* same DN as wbRootA, ECC key (size differs)  */
 static WbFix wbRolloverRsa;
 static WbFix wbOwnAkid[3];
 #ifdef HAVE_ECC
+#if defined(HAVE_ED25519) && defined(WOLFSSL_ASN_TEMPLATE)
+static WbFix wbNoSkidCA;
+
+/* A BIT STRING with just the unused-bits byte has no key bytes. Exercise
+ * both the SKID fallback and path-length checks before signature checking.
+ * Replacing the complete SPKI keeps the containing lengths consistent. */
+static void wb_empty_subject_key(WOLFSSL_CERT_MANAGER* cm)
+{
+    static const byte emptySpki[] = {
+        0x30, 0x0a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x01, 0
+    };
+    DecodedCert cert;
+    word32 co, cl, lo, lw;
+    word32 sz = (word32)wbNoSkidCA.sz;
+    byte* der = wbNoSkidCA.der;
+    int pos, ret, crit = 0;
+
+    InitDecodedCert(&cert, der, sz, NULL);
+    pos = DecodeCertInternal(&cert, NO_VERIFY, &crit, NULL, 1, 0);
+    FreeDecodedCert(&cert);
+    if (pos <= 0 ||
+            !mcdc_der_hdr(der, sz, (word32)pos, &co, &cl, &lo, &lw) ||
+            co + cl <= (word32)pos + sizeof(emptySpki) ||
+            mcdc_der_shrink(der, &sz, (word32)pos,
+                co + cl - (word32)pos - (word32)sizeof(emptySpki)) != 0) {
+        WB_CHECK(0, "locate and resize SubjectPublicKeyInfo");
+        return;
+    }
+    XMEMCPY(der + pos, emptySpki, sizeof(emptySpki));
+    InitDecodedCert(&cert, der, sz, NULL);
+    ret = ParseCertRelative(&cert, CHAIN_CERT_TYPE, VERIFY, cm, NULL);
+    /* An allocator may refuse the zero-size allocation in StoreKey. */
+    WB_CHECK(ret == WC_NO_ERR_TRACE(MEMORY_E) ||
+        (ret < 0 && cert.ca != NULL && cert.selfIssued &&
+         cert.publicKey != NULL && cert.pubKeySize == 0),
+        "empty subject key cannot authenticate a modified certificate");
+    FreeDecodedCert(&cert);
+}
+#endif
 static WbFix wbRolloverEcc;
 #endif
 #endif
@@ -2823,6 +2878,15 @@ static void wb_build_fixtures(void)
         _s.keyUsage = KEYUSE_KEY_CERT_SIGN);
 #ifdef HAVE_ECC
     if (wbEccOk) {
+#if defined(HAVE_ED25519) && defined(WOLFSSL_ASN_TEMPLATE)
+        WB_MK(wbNoSkidCA,
+            _s.cn = "MCDC Root A"; _s.subjectKey = NULL;
+            _s.issuerFix = &wbRootA;
+            _s.subjectEcc = &wbKeyEcc;
+            _s.isCA = 1;
+            _s.akid = wbRootA.skid; _s.akidSz = wbRootA.skidSz;
+            _s.keyUsage = KEYUSE_KEY_CERT_SIGN);
+#endif
         WB_MK(wbRolloverEcc,
             _s.cn = "MCDC Root A"; _s.subjectKey = NULL;
             _s.issuerFix = &wbRootA;
@@ -3195,6 +3259,10 @@ static void wb_fixture_parse_matrix(void)
             FreeDecodedCert(&cert);
         }
 
+#if defined(HAVE_ECC) && defined(HAVE_ED25519) && defined(WOLFSSL_ASN_TEMPLATE)
+        if (wbEccOk && wbNoSkidCA.sz > 0)
+            wb_empty_subject_key(cm);
+#endif
         for (i = 0; i < sizeof(wbOwnAkid) / sizeof(wbOwnAkid[0]); i++)
             wb_parse_one(&wbOwnAkid[i], CA_TYPE, NO_VERIFY, NULL, NULL);
     }
@@ -3620,9 +3688,5 @@ int main(void)
     wb_serial_and_der_helpers();
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    /* Always return 0: a nonzero exit discards this variant's coverage
-     * entirely in the test harness. Failures are surfaced via the
-     * printed [FAIL] lines instead. */
-    (void)wb_fail;
-    return 0;
+    return wb_fail;
 }

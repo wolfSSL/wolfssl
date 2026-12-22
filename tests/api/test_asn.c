@@ -3564,6 +3564,30 @@ int test_ParseCert_name_oid_extra_arc(void)
     return EXPECT_RESULT();
 }
 
+int test_wc_SetCustomExtension_arcs(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CUSTOM_OID) && defined(HAVE_OID_ENCODING) && \
+    defined(WOLFSSL_CERT_EXT) && !defined(NO_CERTS) && !defined(NO_ASN) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    Cert cert;
+    static const byte val[] = { 0x05, 0 };
+
+    ExpectIntEQ(wc_InitCert(&cert), 0);
+    /* The second arc for roots 0 and 1 is limited to 39. For root 2
+     * the unsigned arc must still leave room to add the root offset. */
+    ExpectIntEQ(wc_SetCustomExtension(&cert, 0, "1.40.1", val, sizeof(val)),
+        WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
+    ExpectIntEQ(wc_SetCustomExtension(&cert, 0, "2.-1.1", val, sizeof(val)),
+        WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
+    ExpectIntEQ(cert.customCertExtCount, 0);
+    ExpectIntEQ(wc_SetCustomExtension(&cert, 0, "2.40.1", val, sizeof(val)), 0);
+    ExpectIntEQ(cert.customCertExtCount, 1);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* The X509_CERT_AUX after a certificate under the TRUSTED CERTIFICATE label
  * is checked before it is dropped: a certificate trusted for no TLS purpose,
  * or rejected for one, is refused for a certificate or CA load. */
@@ -3656,10 +3680,48 @@ int test_wc_PemToDer_trusted_cert_aux(void)
         "-----BEGIN TRUSTED CERTIFICATE-----\n"
         "MAMCAQEwHzAKBggrBgEFBQcDAaERMA8GCWCGSAFlAwQCAQUABQA=\n"
         "-----END TRUSTED CERTIFICATE-----\n";
+    /* Trust list with a single OID. */
+    #define TRUST_AUX_PEM(body) \
+        "-----BEGIN TRUSTED CERTIFICATE-----\n" body "\n" \
+        "-----END TRUSTED CERTIFICATE-----\n"
+    const struct {
+        const char* pem;
+        int expected;
+    } purposes[] = {
+        /* TLS client authentication */
+        { TRUST_AUX_PEM("MAMCAQEwDDAKBggrBgEFBQcDAg=="),
+          0 },
+        /* Another eight-byte OID */
+        { TRUST_AUX_PEM("MAMCAQEwDDAKBggrBgEFBQcEAg=="),
+          WC_NO_ERR_TRACE(EXTKEYUSAGE_E) },
+        /* Another four-byte OID */
+        { TRUST_AUX_PEM("MAMCAQEwCDAGBgRVHSUB"),
+          WC_NO_ERR_TRACE(EXTKEYUSAGE_E) },
+        /* Empty OID */
+        { TRUST_AUX_PEM("MAMCAQEwBDACBgA="),
+          WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        /* Unfinished arc */
+        { TRUST_AUX_PEM("MAMCAQEwBjAEBgIrgQ=="),
+          WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        /* Redundant leading byte */
+        { TRUST_AUX_PEM("MAMCAQEwBjAEBgKAAQ=="),
+          WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        /* Zero between continuation bytes */
+        { TRUST_AUX_PEM("MAMCAQEwBzAFBgOBgAE="),
+          WC_NO_ERR_TRACE(EXTKEYUSAGE_E) },
+    };
+    #undef TRUST_AUX_PEM
     const byte* badOrder[7];
     word32 badOrderSz[7];
     int b;
     DerBuffer* der = NULL;
+
+    for (b = 0; b < (int)(sizeof(purposes) / sizeof(purposes[0])); b++) {
+        ExpectIntEQ(wc_PemToDer((const byte*)purposes[b].pem,
+            (long)XSTRLEN(purposes[b].pem), CA_TYPE, &der, NULL, NULL, NULL),
+            purposes[b].expected);
+        wc_FreeDer(&der);
+    }
 
     ExpectIntEQ(wc_PemToDer(trustSA, sizeof(trustSA) - 1, CA_TYPE, &der,
         NULL, NULL, NULL), 0);
