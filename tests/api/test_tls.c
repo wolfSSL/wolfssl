@@ -685,6 +685,360 @@ int test_tls_record_overflow_alert(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+/* Feed a server a bare record header for an unprotected handshake record of
+ * the given length and check the record header length check result. */
+static int test_tls_plaintext_record_limit_one(method_provider method,
+                                               word16 len, int expectReject)
+{
+    EXPECT_DECLS;
+    byte hdr[RECORD_HEADER_SZ];
+    /* Cleartext record_overflow alert the server is expected to emit. */
+    const byte overflowAlert[] = {
+        0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x16
+    };
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    hdr[0] = handshake;
+    hdr[1] = SSLv3_MAJOR;
+    hdr[2] = TLSv1_2_MINOR;
+    c16toa(len, hdr + 3);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)hdr,
+            sizeof(hdr)), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s,
+                    NULL, method), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    if (expectReject) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(LENGTH_ERROR));
+        ExpectIntEQ(test_ctx.c_len, sizeof(overflowAlert));
+        ExpectBufEQ(test_ctx.c_buff, overflowAlert, sizeof(overflowAlert));
+    }
+    else {
+        /* Header accepted: the server now waits for the record body. */
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_ctx.c_len, 0);
+    }
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* An unprotected record carries a TLSPlaintext, whose length MUST NOT exceed
+ * 2^14 (RFC 8446 section 5.1, RFC 5246 section 6.2.1). The allowance for
+ * record protection overhead must not be applied before protection is on, so
+ * a 2^14 + 1 byte plaintext record is answered with record_overflow. */
+int test_tls_plaintext_record_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntEQ(test_tls_plaintext_record_limit_one(
+            wolfTLSv1_2_server_method, MAX_RECORD_SIZE, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_plaintext_record_limit_one(
+            wolfTLSv1_2_server_method, MAX_RECORD_SIZE + 1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_plaintext_record_limit_one(
+            wolfTLSv1_2_server_method, MAX_RECORD_SIZE + MAX_MSG_EXTRA, 1),
+            TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_TLS13
+    ExpectIntEQ(test_tls_plaintext_record_limit_one(
+            wolfTLSv1_3_server_method, MAX_RECORD_SIZE, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_plaintext_record_limit_one(
+            wolfTLSv1_3_server_method, MAX_RECORD_SIZE + 1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_plaintext_record_limit_one(
+            wolfTLSv1_3_server_method, MAX_RECORD_SIZE + MAX_MSG_EXTRA, 1),
+            TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_AEAD_ONLY) && \
+    defined(HAVE_AES_CBC) && defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)
+/* Run a TLS 1.2 AES128-SHA MAC-then-encrypt connection, optionally with a
+ * negotiated max fragment length, and send the server one application data
+ * record of dataSz bytes with the most CBC padding that block-aligns it. The
+ * record is built by hand with the client's write keys, as wolfSSL never sends
+ * more padding than it needs. Then check that a record header one byte past
+ * the maximum CBC expansion is still rejected. */
+static int test_tls12_cbc_max_padding_one(byte mfl, word32 fragLimit,
+                                          word32 dataSz)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte* rec = NULL;
+    byte* readBuf = NULL;
+    word32 ivSz = 0, macSz = 0, blockSz = 0, padLen = 0;
+    word32 encSz = 0, recSz = 0, maxLen = 0;
+    word32 i;
+    byte hdr[RECORD_HEADER_SZ];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, "ECDHE-RSA-AES128-SHA"),
+            WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, "ECDHE-RSA-AES128-SHA"),
+            WOLFSSL_SUCCESS);
+#ifdef HAVE_ENCRYPT_THEN_MAC
+    /* Build a MAC-then-encrypt record. */
+    ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, 0), WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_MAX_FRAGMENT
+    if (mfl != 0)
+        ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, mfl), WOLFSSL_SUCCESS);
+#else
+    (void)mfl;
+#endif
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    test_memio_clear_buffer(&test_ctx, 0);
+
+    if (EXPECT_SUCCESS()) {
+#ifdef HAVE_MAX_FRAGMENT
+        ExpectIntEQ(ssl_s->max_fragment, fragLimit);
+#endif
+        ExpectIntEQ(ssl_c->specs.cipher_type, block);
+        ivSz = ssl_c->specs.block_size;
+        blockSz = ssl_c->specs.block_size;
+        macSz = ssl_c->specs.hash_size;
+        /* Largest padding (255 at most) that block-aligns the record. */
+        padLen = TLS_MAX_PAD_SZ;
+        while (((dataSz + macSz + padLen + 1) % blockSz) != 0)
+            padLen--;
+        encSz = ivSz + dataSz + macSz + padLen + 1;
+        recSz = RECORD_HEADER_SZ + encSz;
+        maxLen = fragLimit + ivSz + macSz + MAX_PAD_SIZE;
+        /* The record must be past the old limit to be meaningful. */
+        ExpectIntGT(encSz, fragLimit + MAX_MSG_EXTRA);
+        ExpectIntLE(encSz, maxLen);
+    }
+    ExpectNotNull(rec = (byte*)XMALLOC(recSz, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(readBuf = (byte*)XMALLOC(dataSz, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+
+    if (EXPECT_SUCCESS()) {
+        byte* p = rec + RECORD_HEADER_SZ;
+
+        rec[0] = application_data;
+        rec[1] = SSLv3_MAJOR;
+        rec[2] = TLSv1_2_MINOR;
+        c16toa((word16)encSz, rec + 3);
+        /* Explicit IV, then the fragment. */
+        XMEMSET(p, 0x5A, ivSz);
+        for (i = 0; i < dataSz; i++)
+            p[ivSz + i] = (byte)i;
+        /* MAC over the fragment; this also advances the write sequence. */
+        ExpectIntEQ(ssl_c->hmac(ssl_c, p + ivSz + dataSz, p + ivSz, dataSz,
+                -1, application_data, 0, CUR_ORDER), 0);
+        XMEMSET(p + ivSz + dataSz + macSz, (int)padLen, padLen + 1);
+        ExpectIntEQ(wc_AesCbcEncrypt(ssl_c->encrypt.aes, p, p, encSz), 0);
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+            (int)recSz), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)dataSz), (int)dataSz);
+    if (EXPECT_SUCCESS()) {
+        for (i = 0; i < dataSz; i++) {
+            if (readBuf[i] != (byte)i)
+                break;
+        }
+        ExpectIntEQ(i, dataSz);
+    }
+
+    /* One byte past the maximum CBC expansion is still record_overflow. */
+    hdr[0] = application_data;
+    hdr[1] = SSLv3_MAJOR;
+    hdr[2] = TLSv1_2_MINOR;
+    c16toa((word16)(maxLen + 1), hdr + 3);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)hdr,
+            sizeof(hdr)), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)dataSz),
+            WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(LENGTH_ERROR));
+
+    XFREE(readBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(rec, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A TLS 1.2 CBC record may carry up to 255 bytes of padding (RFC 5246
+ * section 6.2.3.2), so a full fragment with large padding is longer than the
+ * fragment limit plus MAX_MSG_EXTRA but still valid. Check this for a 2^14
+ * fragment and for a full fragment under a negotiated 512 byte limit. */
+int test_tls12_cbc_max_padding_record(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_AEAD_ONLY) && \
+    defined(HAVE_AES_CBC) && defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)
+    ExpectIntEQ(test_tls12_cbc_max_padding_one(0, MAX_RECORD_SIZE,
+            MAX_RECORD_SIZE), TEST_SUCCESS);
+#ifdef HAVE_MAX_FRAGMENT
+    ExpectIntEQ(test_tls12_cbc_max_padding_one(WOLFSSL_MFL_2_9, 512, 512),
+            TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_MAX_FRAGMENT) && \
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+/* Negotiate a 512 byte max fragment length, then have the client send one
+ * application data record carrying dataSz bytes. The record is built directly,
+ * bypassing the sender's own fragment limit. A null cipherList keeps the
+ * default suites; etm selects Encrypt-then-MAC for a CBC suite. */
+static int test_tls_max_fragment_plaintext_one(method_provider method_c,
+        method_provider method_s, const char* cipherList, int etm,
+        word32 dataSz, int expectOk)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte rec[1024];
+    byte readBuf[1024];
+    int recSz = 0;
+    word32 i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(rec, 0, sizeof(rec));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    method_c, method_s), 0);
+    if (cipherList != NULL) {
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, cipherList),
+                WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, cipherList),
+                WOLFSSL_SUCCESS);
+    }
+#ifdef HAVE_ENCRYPT_THEN_MAC
+    ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, etm), WOLFSSL_SUCCESS);
+#else
+    (void)etm;
+#endif
+    ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+            WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        /* Consume any post-handshake messages (e.g. NewSessionTicket). */
+        (void)wolfSSL_read(ssl_c, readBuf, sizeof(readBuf));
+        test_memio_clear_buffer(&test_ctx, 1);
+        test_memio_clear_buffer(&test_ctx, 0);
+        ExpectIntEQ(ssl_s->max_fragment, 512);
+#ifdef HAVE_ENCRYPT_THEN_MAC
+        ExpectIntEQ(ssl_s->options.startedETMRead, etm);
+#endif
+    }
+
+    for (i = 0; i < dataSz; i++)
+        rec[RECORD_HEADER_SZ + i] = (byte)i;
+    if (EXPECT_SUCCESS()) {
+#ifdef WOLFSSL_TLS13
+        if (ssl_c->options.tls1_3) {
+            recSz = BuildTls13Message(ssl_c, rec, (int)sizeof(rec),
+                    rec + RECORD_HEADER_SZ, (int)dataSz, application_data,
+                    0, 0, 0);
+        }
+        else
+#endif
+        {
+#ifndef WOLFSSL_NO_TLS12
+            byte data[600];
+            XMEMCPY(data, rec + RECORD_HEADER_SZ, dataSz);
+            recSz = wolfssl_local_BuildMessage(ssl_c, rec, (int)sizeof(rec),
+                    data, (int)dataSz, application_data, 0, 0, 0, CUR_ORDER);
+#endif
+        }
+        ExpectIntGT(recSz, 0);
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+            recSz), 0);
+    if (expectOk) {
+        ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)),
+                (int)dataSz);
+        if (EXPECT_SUCCESS()) {
+            for (i = 0; i < dataSz; i++) {
+                if (readBuf[i] != (byte)i)
+                    break;
+            }
+            ExpectIntEQ(i, dataSz);
+        }
+    }
+    else {
+        ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)),
+                WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(BUFFER_ERROR));
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A negotiated max fragment length (RFC 6066 Section 4) bounds the decrypted
+ * fragment, not just the record length: the allowance for record protection
+ * overhead must not let a peer send more plaintext than was negotiated. */
+int test_tls_max_fragment_plaintext_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_MAX_FRAGMENT) && \
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+    static const word32 sizes[2] = { 512, 513 };
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        int ok = (sizes[i] <= 512);
+#if !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+        ExpectIntEQ(test_tls_max_fragment_plaintext_one(
+                wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+                "ECDHE-RSA-AES128-GCM-SHA256", 0, sizes[i], ok),
+                TEST_SUCCESS);
+#endif
+#if !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_AEAD_ONLY) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)
+        ExpectIntEQ(test_tls_max_fragment_plaintext_one(
+                wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+                "ECDHE-RSA-AES128-SHA", 0, sizes[i], ok), TEST_SUCCESS);
+#ifdef HAVE_ENCRYPT_THEN_MAC
+        ExpectIntEQ(test_tls_max_fragment_plaintext_one(
+                wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+                "ECDHE-RSA-AES128-SHA", 1, sizes[i], ok), TEST_SUCCESS);
+#endif
+#endif
+#ifdef WOLFSSL_TLS13
+        ExpectIntEQ(test_tls_max_fragment_plaintext_one(
+                wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+                NULL, 0, sizes[i], ok), TEST_SUCCESS);
+#endif
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Must match the caller's guard exactly, or these functions compile unused. */
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
     !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_WOLFSSL_CLIENT) && \

@@ -15299,6 +15299,64 @@ static int GetDtlsRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
 }
 #endif /* WOLFSSL_DTLS */
 
+/* Largest plaintext fragment a received record may carry: 2^14, or the
+ * negotiated max fragment length (RFC 6066 Section 4). */
+static word32 MaxFragmentLength(const WOLFSSL* ssl)
+{
+#ifdef HAVE_MAX_FRAGMENT
+    return ssl->max_fragment;
+#else
+    (void)ssl;
+    return MAX_RECORD_SIZE;
+#endif
+}
+
+/* Largest record length accepted in a received record header.
+ *
+ * An unprotected record carries a TLSPlaintext, whose length MUST NOT exceed
+ * 2^14 (or the negotiated max fragment length): RFC 8446 Section 5.1 and
+ * RFC 5246 Section 6.2.1. Record protection adds expansion on top of the
+ * plaintext: MAC/tag, explicit IV, inner content type and padding, plus
+ * compression for TLS 1.2 and below. The allowance MAX_MSG_EXTRA covers all of
+ * that except for CBC padding, which can be up to 255 bytes plus the length
+ * byte (RFC 5246 Section 6.2.3.2). The plaintext limit is applied again once
+ * the record has been decrypted. */
+static word32 MaxRecordLength(const WOLFSSL* ssl, byte type)
+{
+    word32 maxLen = MaxFragmentLength(ssl);
+    word32 extra;
+
+    if (IsEncryptionOn(ssl, 0) <= 0) {
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA)
+        /* A TLS 1.3 server without read keys, such as after sending a
+         * HelloRetryRequest, skips the client's rejected early data records
+         * without decrypting them (RFC 8446 Section 4.2.10). They are still
+         * protected, so allow a TLSCiphertext length (RFC 8446 Section 5.2).
+         * Application data can never be accepted unprotected in TLS 1.3. */
+        if (type == application_data && ssl->options.tls1_3 &&
+                ssl->options.side == WOLFSSL_SERVER_END)
+            return maxLen + (MAX_TLS13_ENC_SZ - MAX_PLAINTEXT_SZ);
+#else
+        (void)type;
+#endif
+        return maxLen;
+    }
+
+    extra = MAX_MSG_EXTRA;
+#ifndef WOLFSSL_AEAD_ONLY
+    if (!IsAtLeastTLSv1_3(ssl->version) && ssl->specs.cipher_type == block) {
+        word32 blockExtra = (word32)ssl->specs.iv_size +
+                            (word32)ssl->specs.hash_size + MAX_PAD_SIZE;
+        if (blockExtra > extra)
+            extra = blockExtra;
+    }
+#endif
+    if (ssl->options.usingCompression)
+        extra += MAX_COMP_EXTRA;
+
+    return maxLen + extra;
+}
+
 /* do all verify and sanity checks on record header */
 static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
                            RecordLayerHeader* rh, word16 *size)
@@ -15402,21 +15460,11 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
     }
 
     /* record layer length check */
-#ifdef HAVE_MAX_FRAGMENT
-    if (*size > (ssl->max_fragment + MAX_MSG_EXTRA +
-            (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0))) {
-        WOLFSSL_MSG_EX("Record length %d exceeds max fragment size", *size);
-        WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
-        return LENGTH_ERROR;
-    }
-#else
-    if (*size > (MAX_RECORD_SIZE + MAX_MSG_EXTRA +
-            (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0))) {
+    if ((word32)*size > MaxRecordLength(ssl, rh->type)) {
         WOLFSSL_MSG_EX("Record length %d exceeds max record size", *size);
         WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
         return LENGTH_ERROR;
     }
-#endif
 
     if (*size == 0 && rh->type != application_data) {
         WOLFSSL_MSG("0 length, non-app data record.");
@@ -29681,12 +29729,16 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     >= ssl->buffers.inputBuffer.length) {
                 return BUFFER_ERROR;
             }
-            /* RFC 5246 6.2.2 lets a compressed fragment run MAX_COMP_EXTRA
-             * over the plaintext limit, same allowance GetRecordHeader()
-             * makes for the record length. */
+            /* The decrypted fragment must fit 2^14 or the negotiated max
+             * fragment length (RFC 6066 Section 4). RFC 5246 6.2.2 lets a
+             * compressed fragment run MAX_COMP_EXTRA over that, the same
+             * allowance GetRecordHeader() makes for the record length.
+             * Unprotected records were already held to the limit by
+             * GetRecordHeader(), apart from rejected TLS 1.3 early data,
+             * which is skipped without being decrypted. */
        #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
             if (IsEncryptionOn(ssl, 0) && ssl->options.startedETMRead) {
-                if ((ssl->curSize > MAX_PLAINTEXT_SZ +
+                if ((ssl->curSize > MaxFragmentLength(ssl) +
                         (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0))
 #ifdef WOLFSSL_ASYNC_CRYPT
                         && ssl->buffers.inputBuffer.length !=
@@ -29703,9 +29755,8 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
             }
             else
        #endif
-            /* TLS13 plaintext limit is checked earlier before decryption */
-            if (!IsAtLeastTLSv1_3(ssl->version)
-                    && ssl->curSize > MAX_PLAINTEXT_SZ +
+            if (IsEncryptionOn(ssl, 0)
+                    && ssl->curSize > MaxFragmentLength(ssl) +
                         (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0)
 #ifdef WOLFSSL_ASYNC_CRYPT
                     && ssl->buffers.inputBuffer.length !=
