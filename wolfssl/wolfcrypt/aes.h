@@ -419,6 +419,10 @@ struct Aes {
 #endif
 #ifdef HAVE_AESGCM
     Gcm gcm;
+#ifdef WC_AESGCM_IV_LOCK
+    byte gcmIvDet;  /* IV is SP 800-38D 8.2.1 fixed || invocation field */
+    byte gcmIvLock; /* an IV was generated under the current key */
+#endif
 #ifdef WOLFSSL_SE050
     word32 keyId;
     byte   keyIdSet;
@@ -593,6 +597,9 @@ struct Aes {
     /* tag length associated with the key, at the end so offsets do not move.
      * Always present, so the opt-out cannot change the struct size. */
     word32 tagLen;
+#endif
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    word32 fipsTainted; /* WC_FIPS_TAINT_* cause bits (types.h) */
 #endif
 };
 

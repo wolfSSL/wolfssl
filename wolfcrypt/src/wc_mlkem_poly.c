@@ -101,6 +101,10 @@
 #endif
 #endif /* WOLF_CRYPTO_CB_ONLY_MLKEM */
 
+/* Include sha3.h before undefining the assembly macros: the wc_Sha3 layout
+ * (WC_SHA3_HAVE_N) must match the rest of the library. */
+#include <wolfssl/wolfcrypt/sha3.h>
+
 #ifdef WC_MLKEM_NO_ASM
     #undef USE_INTEL_SPEEDUP
     #undef WOLFSSL_ARMASM
@@ -123,6 +127,15 @@
 #else
     #define WOLFSSL_MISC_INCLUDED
     #include <wolfcrypt/src/misc.c>
+#endif
+
+#if FIPS_VERSION3_GE(7,0,0)
+    const unsigned int wolfCrypt_FIPS_mlkem_poly_ro_sanity[2] =
+                                                     { 0x1a2b3c4d, 0x00000025 };
+    int wolfCrypt_FIPS_MLKEM_POLY_sanity(void)
+    {
+        return 0;
+    }
 #endif
 
 #if (defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) && \

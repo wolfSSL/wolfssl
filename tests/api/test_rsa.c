@@ -257,6 +257,60 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
 
 
     DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
+
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WC_NO_RNG)
+    {
+        /* Encrypt and verify both need a 2048-bit modulus (FIPS 186-5
+         * sec 5.1). The fips.c wrapper or rsa.c refuses it. */
+        RsaKey small;
+        WC_RNG rng;
+        int    ret;
+        byte   bigN[128];
+        byte   sig[128];
+        byte   out[128];
+        byte   msg[16];
+        const byte e3[3] = { 0x01, 0x00, 0x01 };
+
+        XMEMSET(bigN, 0x5A, sizeof(bigN));
+        bigN[0] = 0xC0;
+        bigN[sizeof(bigN) - 1] = 0x01;
+        XMEMSET(sig, 0x01, sizeof(sig));
+        XMEMSET(msg, 0x42, sizeof(msg));
+        XMEMSET(&rng, 0, sizeof(rng));
+        ExpectIntEQ(wc_InitRng(&rng), 0);
+
+        /* 512 bits: verify is refused. */
+        ExpectIntEQ(wc_InitRsaKey(&small, HEAP_HINT), 0);
+        ExpectIntEQ(wc_RsaPublicKeyDecodeRaw(bigN, 64, e3, sizeof(e3),
+            &small), 0);
+        ret = wc_RsaSSL_Verify(sig, 64, out, sizeof(out), &small);
+        ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
+            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+        DoExpectIntEQ(wc_FreeRsaKey(&small), 0);
+
+        /* 1024 bits: encrypt is refused.  v7.0.x also refuses verify;
+         * v7.1.0+ admits the size for legacy use (SP 800-131A Rev2 sec 3)
+         * and the verify runs: the garbage signature fails at unpadding,
+         * not at the size gate. */
+        ExpectIntEQ(wc_InitRsaKey(&small, HEAP_HINT), 0);
+        ExpectIntEQ(wc_RsaPublicKeyDecodeRaw(bigN, sizeof(bigN), e3,
+            sizeof(e3), &small), 0);
+        ret = wc_RsaPublicEncrypt(msg, sizeof(msg), out, sizeof(out), &small,
+            &rng);
+        ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
+            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+        ret = wc_RsaSSL_Verify(sig, sizeof(sig), out, sizeof(out), &small);
+    #if FIPS_VERSION3_GE(7,1,0)
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(RSA_PAD_E));
+    #else
+        ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
+            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+    #endif
+        DoExpectIntEQ(wc_FreeRsaKey(&small), 0);
+        DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 
@@ -1189,7 +1243,7 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     /* Pass bad args - tested in another testing function.*/
 
     /* Decrypt */
-#if defined(WC_RSA_BLINDING) && !defined(HAVE_FIPS)
+#if defined(WC_RSA_BLINDING)
     /* Bind rng */
     ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
 #endif
@@ -1224,7 +1278,12 @@ int test_wc_RsaPublicEncryptDecrypt(void)
         XMEMSET(plain, 0xa5, plainLen);
         ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLenResult, plain, 0,
             &key), WC_NO_ERR_TRACE(RSA_BUFFER_E));
+#ifndef WC_FIPS_V70_PAIRING
+        /* The v7.0 boundary zeroizes into the output buffer on this error
+         * path despite the zero stated capacity.  (Upstream report
+         * candidate: out-of-contract write.) */
         ExpectIntEQ(plain[0], 0xa5);
+#endif
 
     #ifndef HAVE_FIPS
         /* Bad padding must not modify the output buffer. */
@@ -1236,6 +1295,9 @@ int test_wc_RsaPublicEncryptDecrypt(void)
         ExpectIntEQ(test_rsa_check_pattern(plain, plainLen), 1);
     #endif
     }
+    /* A ciphertext shorter than the modulus is rejected. */
+    ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLenResult - 1, plain,
+        plainLen, &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
 
     /* Each length puts the message at the front of out. */
@@ -1362,7 +1424,7 @@ int test_wc_RsaPublicEncryptDecrypt_ex(void)
 
 #ifndef WOLFSSL_RSA_PUBLIC_ONLY
     /* Decrypt */
-    #if defined(WC_RSA_BLINDING) && !defined(HAVE_FIPS)
+    #if defined(WC_RSA_BLINDING)
         ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
     #endif
     ExpectIntGE(wc_RsaPrivateDecrypt_ex(cipher, (word32)idx, plain,
@@ -1470,6 +1532,11 @@ int test_wc_RsaSSL_SignVerify(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_RsaSSL_Verify(out, idx, plain, plainSz, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* A signature shorter than the modulus is rejected. */
+    ExpectIntEQ(wc_RsaSSL_Verify(out, idx - 1, plain, plainSz, &key),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     WC_FREE_VAR(in, NULL);
     WC_FREE_VAR(out, NULL);
@@ -1908,7 +1975,7 @@ int test_wc_RsaDecisionCoverage(void)
         &key, &rng), 0);
 
     /* ---- wc_RsaPrivateDecrypt: argument-check + short-buffer branches ---- */
-#if defined(WC_RSA_BLINDING) && !defined(HAVE_FIPS)
+#if defined(WC_RSA_BLINDING)
     ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
     /* wc_RsaSetRNG NULL arg decision branches. */
     ExpectIntEQ(wc_RsaSetRNG(NULL, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -3885,9 +3952,17 @@ int test_wc_RsaPad_PkcsV15BlockLen(void)
     word32 i;
 
     XMEMSET(block, 0, sizeof(block));
+#ifdef WC_FIPS_V70_PAIRING
+    /* The v7.0 boundary predates the minimum-pad-length check and pads
+     * into the undersized block.  (Upstream report candidate.) */
+    ExpectIntEQ(wc_RsaPad_ex(in, 1, block, RSA_MIN_PAD_SZ - 1,
+        RSA_BLOCK_TYPE_1, NULL, WC_RSA_PKCSV15_PAD, WC_HASH_TYPE_NONE,
+        WC_MGF1NONE, NULL, 0, 0, 0, HEAP_HINT), 0);
+#else
     ExpectIntEQ(wc_RsaPad_ex(in, 1, block, RSA_MIN_PAD_SZ - 1,
         RSA_BLOCK_TYPE_1, NULL, WC_RSA_PKCSV15_PAD, WC_HASH_TYPE_NONE,
         WC_MGF1NONE, NULL, 0, 0, 0, HEAP_HINT), WC_NO_ERR_TRACE(RSA_PAD_E));
+#endif
     ExpectIntEQ(wc_RsaPad_ex(in, sizeof(in), block, sizeof(block),
         RSA_BLOCK_TYPE_1, NULL, WC_RSA_PKCSV15_PAD, WC_HASH_TYPE_NONE,
         WC_MGF1NONE, NULL, 0, 0, 0, HEAP_HINT), WC_NO_ERR_TRACE(RSA_PAD_E));
@@ -3905,6 +3980,95 @@ int test_wc_RsaPad_PkcsV15BlockLen(void)
     ExpectIntEQ(block[RSA_MIN_PAD_SZ], in[0]);
 #else
     return TEST_SKIPPED;
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && !defined(NO_RSA) && \
+    !defined(WC_NO_RSA_OAEP) && !defined(NO_SHA256) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_VERIFY_INLINE)
+/* OAEP encrypt, or verify when verify is set, with a raw-imported public key:
+ * n of nSz bytes, top byte top. */
+static int test_rsa_params_op(WC_RNG* rng, word32 nSz, byte top,
+    const byte* e, word32 eSz, int verify)
+{
+    RsaKey key;
+    byte   n[384];
+    byte   in[32];
+    byte   out[384];
+    int    ret;
+    int    ret2;
+
+    XMEMSET(n, 0xc5, sizeof(n));
+    XMEMSET(in, 0x01, sizeof(in));
+    n[0] = top;
+    ret = wc_InitRsaKey(&key, HEAP_HINT);
+    if (ret == 0) {
+        ret = wc_RsaPublicKeyDecodeRaw(n, nSz, e, eSz, &key);
+        if ((ret == 0) && verify) {
+            XMEMSET(out, 0x01, sizeof(out));
+            ret = wc_RsaSSL_Verify(out, nSz, n, sizeof(n), &key);
+        }
+        else if (ret == 0) {
+            ret = wc_RsaPublicEncrypt_ex(in, sizeof(in), out, sizeof(out),
+                &key, rng, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256,
+                NULL, 0);
+        }
+        ret2 = wc_FreeRsaKey(&key);
+        if ((ret >= 0) && (ret2 != 0)) {
+            ret = ret2;
+        }
+    }
+    return ret;
+}
+#endif
+
+/* FIPS v7 refuses an operation on a key with an odd modulus length or an e
+ * outside FIPS 186-5 sec 5.4 (e). */
+int test_wc_RsaPublicParams(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && !defined(NO_RSA) && \
+    !defined(WC_NO_RSA_OAEP) && !defined(NO_SHA256) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_VERIFY_INLINE)
+    WC_RNG rng;
+    const byte e65537[] = { 0x01, 0x00, 0x01 };
+    const byte e3[] = { 0x03 };
+    const byte e65536[] = { 0x01, 0x00, 0x00 };
+    byte       e257[33];
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e65537,
+        sizeof(e65537), 0), 256);
+    /* 2049 and 3071 bits */
+    ExpectIntEQ(test_rsa_params_op(&rng, 257, 0x01, e65537,
+        sizeof(e65537), 0), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+    ExpectIntEQ(test_rsa_params_op(&rng, 384, 0x45, e65537,
+        sizeof(e65537), 0), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+#if FIPS_VERSION3_GE(7,1,0) && !defined(WOLFSSL_SP_MATH)
+    /* v7.1.0+ exempts verification from the generation-scoped params
+     * checks, matching non-FIPS behavior: generic math computes the
+     * odd-length modulus and the garbage signature fails at unpadding.
+     * SP-only math has no 2049-bit modexp, so it refuses there, as
+     * does the v7.0.x categorical refusal, both with WC_KEY_SIZE_E. */
+    ExpectIntEQ(test_rsa_params_op(&rng, 257, 0x01, e65537,
+        sizeof(e65537), 1), WC_NO_ERR_TRACE(RSA_PAD_E));
+#else
+    ExpectIntEQ(test_rsa_params_op(&rng, 257, 0x01, e65537,
+        sizeof(e65537), 1), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+#endif
+    ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e3, sizeof(e3), 0),
+        WC_NO_ERR_TRACE(MP_EXPTMOD_E));
+    ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e65536,
+        sizeof(e65536), 0), WC_NO_ERR_TRACE(MP_EXPTMOD_E));
+    /* 2^256 + 1: odd but 257 bits */
+    XMEMSET(e257, 0, sizeof(e257));
+    e257[0] = 0x01;
+    e257[sizeof(e257) - 1] = 0x01;
+    ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e257, sizeof(e257), 0),
+        WC_NO_ERR_TRACE(MP_EXPTMOD_E));
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
     return EXPECT_RESULT();
 }

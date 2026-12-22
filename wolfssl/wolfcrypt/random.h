@@ -215,7 +215,15 @@
 
 #ifdef WOLFSSL_DRBG_SHA512
     #define DRBG_SHA512_SEED_LEN (888/8)  /* 111 bytes per SP 800-90A Table 2 */
+
+    /* Personalization string maximum in bytes; SP 800-90A Rev. 1 sec 10.1
+     * Table 2 allows up to 2^35 bits. */
+    #define WC_DRBG_SHA512_MAX_PERSO_SZ 0x7FFFFFFFU
 #endif
+
+/* Implementation maximum in bytes for entropy, nonce, personalization and
+ * additional input; SP 800-90A Rev. 1 sec 10.1 Table 2 allows 2^35 bits. */
+#define WC_DRBG_MAX_INPUT_SZ 0x7FFFFFFFU
 
 
 #if !defined(CUSTOM_RAND_TYPE)
@@ -537,6 +545,12 @@ enum wc_RngHealthState {
                                  WC_RNG_FLAG_NO_PRIMARY_SEED)
 #define WC_RNG_FLAGS_CLEARABLE  (WC_RNG_FLAG_FAIL_FAST | \
                                  WC_RNG_FLAG_ONLY_PRIMARY_SEED)
+
+/* This random.[ch] enforces the FIPS entropy-source hold in band, at
+ * the DRBG generate path, with in-place recovery.  A FIPS boundary
+ * paired with an older random.[ch] that lacks this macro must enforce
+ * the hold at its own service wrappers instead. */
+#define WC_RNG_ENFORCES_ENTROPY_HOLD
 
 #ifndef WC_RNG_RBGC_USER_SEED_STRATUM
     #define WC_RNG_RBGC_USER_SEED_STRATUM 65536
@@ -928,6 +942,7 @@ WOLFSSL_API int wc_RNG_GetFlags(const WC_RNG* rng, word32 *flags);
     WOLFSSL_LOCAL int wc_RNG_DRBG_GetReseedCtr(const WC_RNG* rng,
                                              wc_drbg_reseed_ctr_t* reseedCtr);
     WOLFSSL_API int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
+    #define WC_RNG_HAVE_SCHEDULE_RESEED
 
 #ifndef NO_SHA256
     /* SHA-256 Hash_DRBG health test entry points. SHA-512-only builds

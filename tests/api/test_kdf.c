@@ -226,6 +226,14 @@ int test_wc_KdfDecisionCoverage(void)
         ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_ex(okm, sizeof(okm), prk,
             sizeof(prk), big, 50, big, 50, big, 50, WC_SHA256, HEAP_HINT,
             INVALID_DEVID), WC_NO_ERR_TRACE(BUFFER_E));
+        /* A length that would wrap the sum, and a NULL label with a length. */
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_ex(okm, sizeof(okm), prk,
+            sizeof(prk), big, WOLFSSL_MAX_32BIT - 3, NULL, 0, NULL, 0,
+            WC_SHA256, HEAP_HINT, INVALID_DEVID),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_ex(okm, sizeof(okm), prk,
+            sizeof(prk), big, 6, NULL, 5, NULL, 0, WC_SHA256, HEAP_HINT,
+            INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 #endif /* HAVE_HKDF && !NO_HMAC && !NO_SHA256 */
 
@@ -266,6 +274,13 @@ int test_wc_KdfDecisionCoverage(void)
         ExpectIntEQ(wc_SSH_KDF(WC_SHA, 'A', key, sizeof(key), k, sizeof(k),
             h, sizeof(h), sessionId, 0),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+        /* kSz plus the mpint pad byte must fit the uint32 length field. */
+        k[0] = 0x80;
+        ExpectIntEQ(wc_SSH_KDF(WC_SHA, 'A', key, sizeof(key), k,
+            WOLFSSL_MAX_32BIT, h, sizeof(h), sessionId, sizeof(sessionId)),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        k[0] = 0x01;
 
         /* wc_HmacSizeByType() itself rejects the hashId (ret <= 0),
          * independent of _HashInit()'s own switch below. */
@@ -850,9 +865,24 @@ int test_wc_KdfFeatureCoverage(void)
         byte label[5] = { 'l','a','b','e','l' };
         byte info[4] = {0};
 
+        static byte big[WOLFSSL_MAX_8BIT] = {0};
+
         ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
             sizeof(prk), protocol, sizeof(protocol), label, sizeof(label),
             info, sizeof(info), WC_SHA256, HEAP_HINT), 0);
+        /* RFC 8446 sec 7.1 maximums are accepted, one byte over is not. */
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
+            sizeof(prk), protocol, sizeof(protocol), big,
+            WOLFSSL_MAX_8BIT - sizeof(protocol), big, WOLFSSL_MAX_8BIT,
+            WC_SHA256, HEAP_HINT), 0);
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
+            sizeof(prk), protocol, sizeof(protocol), big,
+            WOLFSSL_MAX_8BIT - sizeof(protocol) + 1, info, sizeof(info),
+            WC_SHA256, HEAP_HINT), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
+            sizeof(prk), protocol, sizeof(protocol), NULL, sizeof(label),
+            info, sizeof(info), WC_SHA256, HEAP_HINT),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 #endif
 
@@ -1105,6 +1135,11 @@ int test_wc_SshKdfStringK(void)
     !defined(FIPS_NO_WRAPPERS)
     /* The hybrid KEX's K = HASH(K_PQ || K_CL) is not an approved combiner. */
     const int stringRet = WC_FIPS_NOT_APPROVED;
+#elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* Without the indicator the v7.0 wrapper refuses the non-approved
+     * string form outright. */
+    const int stringRet = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 #else
     const int stringRet = 0;
 #endif
@@ -1117,7 +1152,10 @@ int test_wc_SshKdfStringK(void)
             ExpectIntEQ(wc_SSH_KDF_ex(vectors[i].hashId, 'A', key, lengths[j],
                 k, sizeof(k), WC_SSH_KDF_K_STRING, h, sizeof(h), sessionId,
                 sizeof(sessionId)), stringRet);
-            ExpectBufEQ(key, vectors[i].expected, lengths[j]);
+            /* A refusal leaves the key buffer unwritten. */
+            if (stringRet >= 0) {
+                ExpectBufEQ(key, vectors[i].expected, lengths[j]);
+            }
         }
         /* The mpint form is exactly wc_SSH_KDF(). */
         ExpectIntEQ(wc_SSH_KDF_ex(vectors[i].hashId, 'A', key, sizeof(key),
@@ -1236,12 +1274,18 @@ int test_wc_Tls13_HybridSharedSecret(void)
     /* X25519MLKEM768: ML-KEM (32) then X25519 (32), exact fit */
     XMEMCPY(ss, ec, 32);
     ssSz = 32;
+#ifdef WC_X25519_HYBRID_ONLY
+    /* Only the join that computes X25519 itself takes X25519MLKEM768. */
+    ExpectIntEQ(wc_Tls13_HybridSharedSecret(WOLFSSL_X25519MLKEM768, 1, ss,
+        64, &ssSz, kem, sizeof(kem)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#else
     ExpectIntEQ(wc_Tls13_HybridSharedSecret(WOLFSSL_X25519MLKEM768, 1, ss,
         64, &ssSz, kem, sizeof(kem)), 0);
     ExpectIntEQ(ssSz, 64);
     XMEMCPY(want, kem, sizeof(kem));
     XMEMCPY(want + 32, ec, 32);
     ExpectBufEQ(ss, want, 64);
+#endif
 
     /* Bad arguments and a result that does not fit. */
     ssSz = 32;

@@ -327,6 +327,12 @@ int test_wc_Md5HmacUpdate(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_HmacUpdate(&hmac, NULL, (word32)a.inLen),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(WOLFSSL_KCAPI_HMAC) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* Over the per-call maximum; MD5 itself has no cap. */
+    ExpectIntEQ(wc_HmacUpdate(&hmac, (byte*)a.input, WC_MAX_INPUT_SZ + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     ExpectIntEQ(wc_HmacUpdate(&hmac, (byte*)a.input, 0), 0);
 
@@ -1637,7 +1643,8 @@ int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void)
     #ifdef WOLFSSL_TLS13_SHA512
         WC_SHA512,
     #endif
-    #ifdef WOLFSSL_SM3
+    /* FIPS builds refuse HMAC-SM3; that is checked after the loop. */
+    #if defined(WOLFSSL_SM3) && !defined(HAVE_FIPS)
         WC_SM3,
     #endif
     };
@@ -1683,11 +1690,16 @@ int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void)
         ExpectBufEQ(sentinel, filled, (word32)len);
         ExpectBufEQ(prkNull, prkOther, (word32)len);
 
-        /* A NULL salt stays valid whatever saltLen says. */
+        /* A NULL salt with a length is rejected. */
         ExpectIntEQ(wc_Tls13_HKDF_Extract(prkOther, NULL, 5, NULL, 0,
-            digests[i]), 0);
-        ExpectBufEQ(prkNull, prkOther, (word32)len);
+            digests[i]), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
+
+#if defined(WOLFSSL_SM3) && defined(HAVE_FIPS)
+    /* SM3 is not an approved hash, so HMAC-SM3 is refused under FIPS. */
+    ExpectIntEQ(wc_Tls13_HKDF_Extract(prkNull, NULL, 0, zeros,
+        WC_SM3_DIGEST_SIZE, WC_SM3), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     /* ASan tripwire: a revert overruns this and may abort the binary under a
      * stack protector. The sentinel above is what fails cleanly. */

@@ -821,7 +821,7 @@ static int km_ ## name ## _init(struct shash_desc *desc) {                 \
     if (ret == 0)                                                          \
         return 0;                                                          \
     else                                                                   \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno(ret, -EINVAL);                              \
 }                                                                          \
                                                                            \
 static int km_ ## name ## _update(struct shash_desc *desc, const u8 *data, \
@@ -835,7 +835,7 @@ static int km_ ## name ## _update(struct shash_desc *desc, const u8 *data, \
         return 0;                                                          \
     else {                                                                 \
         free_f(ctx);                                                       \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
     }                                                                      \
 }                                                                          \
                                                                            \
@@ -849,7 +849,7 @@ static int km_ ## name ## _final(struct shash_desc *desc, u8 *out) {       \
     if (ret == 0)                                                          \
         return 0;                                                          \
     else                                                                   \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
 }                                                                          \
                                                                            \
 static int km_ ## name ## _finup(struct shash_desc *desc, const u8 *data,  \
@@ -861,7 +861,7 @@ static int km_ ## name ## _finup(struct shash_desc *desc, const u8 *data,  \
                                                                            \
     if (ret != 0) {                                                        \
         free_f(ctx);                                                       \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
     }                                                                      \
                                                                            \
     return km_ ## name ## _final(desc, out);                               \
@@ -974,7 +974,7 @@ static int km_ ## name ## _init(struct shash_desc *desc) {                 \
         return 0;                                                          \
     }                                                                      \
     else                                                                   \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno(ret, -EINVAL);                              \
 }                                                                          \
                                                                            \
 static int km_ ## name ## _update(struct shash_desc *desc, const u8 *data, \
@@ -992,7 +992,7 @@ static int km_ ## name ## _update(struct shash_desc *desc, const u8 *data, \
         return 0;                                                          \
     else {                                                                 \
         free_f(ctx);                                                       \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
     }                                                                      \
 }                                                                          \
                                                                            \
@@ -1010,7 +1010,7 @@ static int km_ ## name ## _final(struct shash_desc *desc, u8 *out) {       \
     if (ret == 0)                                                          \
         return 0;                                                          \
     else                                                                   \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
 }                                                                          \
                                                                            \
 static int km_ ## name ## _finup(struct shash_desc *desc, const u8 *data,  \
@@ -1026,7 +1026,7 @@ static int km_ ## name ## _finup(struct shash_desc *desc, const u8 *data,  \
                                                                            \
     if (ret != 0) {                                                        \
         free_f(ctx);                                                       \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
     }                                                                      \
                                                                            \
     WC_LINUXKM_SHA2_PUSH_W(ctx);                                           \
@@ -1038,7 +1038,7 @@ static int km_ ## name ## _finup(struct shash_desc *desc, const u8 *data,  \
     if (ret == 0)                                                          \
         return 0;                                                          \
     else                                                                   \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
 }                                                                          \
                                                                            \
 static int km_ ## name ## _digest(struct shash_desc *desc, const u8 *data, \
@@ -1049,7 +1049,7 @@ static int km_ ## name ## _digest(struct shash_desc *desc, const u8 *data, \
                                                                            \
     ret = init_f(ctx);                                                     \
     if (ret != 0)                                                          \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno(ret, -EINVAL);                              \
                                                                            \
     ret = update_f(ctx, data, len);                                        \
                                                                            \
@@ -1061,7 +1061,7 @@ static int km_ ## name ## _digest(struct shash_desc *desc, const u8 *data, \
     if (ret == 0)                                                          \
         return 0;                                                          \
     else                                                                   \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno(ret, -EINVAL);                              \
 }                                                                          \
                                                                            \
                                                                            \
@@ -1145,7 +1145,7 @@ static int km_ ## name ## _init(struct shash_desc *desc) {                 \
         return 0;                                                          \
     else {                                                                 \
         km_sha3_free_tstate(desc);                                         \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno(ret, -EINVAL);                              \
     }                                                                      \
 }                                                                          \
                                                                            \
@@ -1161,7 +1161,7 @@ static int km_ ## name ## _update(struct shash_desc *desc, const u8 *data, \
         return 0;                                                          \
     else {                                                                 \
         km_sha3_free_tstate(desc);                                         \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
     }                                                                      \
 }                                                                          \
                                                                            \
@@ -1175,7 +1175,7 @@ static int km_ ## name ## _final(struct shash_desc *desc, u8 *out) {       \
     if (ret == 0)                                                          \
         return 0;                                                          \
     else                                                                   \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
 }                                                                          \
                                                                            \
 static int km_ ## name ## _finup(struct shash_desc *desc, const u8 *data,  \
@@ -1188,7 +1188,7 @@ static int km_ ## name ## _finup(struct shash_desc *desc, const u8 *data,  \
                                                                            \
     if (ret != 0) {                                                        \
         km_sha3_free_tstate(desc);                                         \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);                     \
     }                                                                      \
                                                                            \
     return km_ ## name ## _final(desc, out);                               \
@@ -1203,7 +1203,7 @@ static int km_ ## name ## _digest(struct shash_desc *desc, const u8 *data, \
     (void)desc;                                                            \
     ret = init_f(&sha3_state. name ## _state, NULL, INVALID_DEVID);        \
     if (ret != 0)                                                          \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno(ret, -EINVAL);                              \
     ret = update_f(&sha3_state. name ## _state, data, len);                \
     if (ret == 0)                                                          \
         ret = final_f(&sha3_state. name ## _state, out);                   \
@@ -1211,7 +1211,7 @@ static int km_ ## name ## _digest(struct shash_desc *desc, const u8 *data, \
     free_f(&sha3_state. name ## _state);                                   \
     ForceZero(&sha3_state, sizeof sha3_state);                             \
                                                                            \
-    return ret == 0 ? 0 : -EINVAL;                                         \
+    return ret == 0 ? 0 : lkcapi_wc_errno(ret, -EINVAL);                   \
 }                                                                          \
                                                                            \
 static int km_ ## name ## _import(struct shash_desc *desc,                 \
@@ -1235,7 +1235,7 @@ static int km_ ## name ## _import(struct shash_desc *desc,                 \
     ret = init_f(sha3, NULL, INVALID_DEVID);                               \
     if (ret != 0) {                                                        \
         km_sha3_free_tstate(desc);                                         \
-        return -EINVAL;                                                    \
+        return lkcapi_wc_errno(ret, -EINVAL);                              \
     }                                                                      \
                                                                            \
     XMEMCPY(sha3->s, blob->s, sizeof(sha3->s));                            \
@@ -1444,19 +1444,51 @@ WC_MAYBE_UNUSED static int linuxkm_hmac_setkey_common(struct crypto_shash *tfm,
     struct km_sha_hmac_pstate *p_ctx = (struct km_sha_hmac_pstate *)crypto_shash_ctx(tfm);
     int ret;
 
-#if defined(HAVE_FIPS) && (FIPS_VERSION3_LT(6, 0, 0) || \
-                           !defined(WC_LINUX_CONFIG_SELFTESTS) || \
-                           (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)))
-    ret = wc_HmacSetKey(&p_ctx->wc_hmac, type, key, length);
-#else
-    /* kernel 5.10.x crypto manager expects FIPS-undersized keys to succeed. */
-    ret = wc_HmacSetKey_ex(&p_ctx->wc_hmac, type, key, length, 1 /* allowFlag */);
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(6, 0, 0) && \
+    (LINUX_VERSION_CODE < KERNEL_VERSION(5, 18, 0))
+    /* Short-key admission needs two conditions, one per axis.
+     *
+     * The version (what the tester expects): kernels before 5.18 run
+     * the testmgr hash suites without per-vector FIPS filtering, so the
+     * non-approved short-key vectors (e.g. RFC 2202 "Jefe") arrive here
+     * in fips mode expecting 0.  From 5.18, the generic hmac enforces
+     * the 112-bit FIPS minimum and the short-key vectors carry
+     * fips_skip (both landed in that release), so testmgr derives an
+     * EXPECTED REFUSAL from the generic wherever a short key is offered
+     * at all -- admitting it there fails the driver on an unexpected
+     * success.  So on 5.18+ the module's honest refusal stands even
+     * inside the window.
+     *
+     * The window (who is calling): while CRYPTO_ALG_TESTED (in-kernel
+     * since 2.6.28) is still clear on the alg, the only possible caller
+     * is the crypto manager's own self-test -- every other lookup waits
+     * on the test larval until the flag is set -- so the admission is
+     * never visible to a runtime caller, whether the crypto manager is
+     * built in, modular, or absent.  Outside the window, every runtime
+     * caller gets the module's honest refusal, on every kernel.
+     */
+    if (! (crypto_shash_alg(tfm)->base.cra_flags & CRYPTO_ALG_TESTED)) {
+        ret = wc_HmacSetKey_ex(&p_ctx->wc_hmac, type, key, length,
+                               1 /* allowFlag */);
+        #if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+            !defined(FIPS_NO_WRAPPERS)
+            /* The v7 allowFlag path carries the short-key indicator
+             * (SP 800-131Ar2 Table 9) instead of returning 0; absorb it
+             * to complete this branch's success contract. */
+            if (ret == WC_FIPS_NOT_APPROVED)
+                ret = 0;
+        #endif
+    }
+    else
 #endif
+    {
+        ret = wc_HmacSetKey(&p_ctx->wc_hmac, type, key, length);
+    }
 
     if (ret == 0)
         return 0;
     else
-        return -EINVAL;
+        return lkcapi_wc_errno(ret, -EINVAL);
 }
 
 WC_MAYBE_UNUSED static int km_hmac_alloc_tstate(struct shash_desc *desc) {
@@ -1512,7 +1544,7 @@ WC_MAYBE_UNUSED static int km_hmac_init_tfm(struct crypto_shash *tfm)
     struct km_sha_hmac_pstate *p_ctx = (struct km_sha_hmac_pstate *)crypto_shash_ctx(tfm);
     int ret = wc_HmacInit(&p_ctx->wc_hmac, NULL /* heap */, INVALID_DEVID);
     if (ret != 0)
-        return -EINVAL;
+        return lkcapi_wc_errno_ex(ret, -EBUSY, -EINVAL);
     if (wc_InitMutex(&p_ctx->desc_list_lock) != 0) {
         wc_HmacFree(&p_ctx->wc_hmac);
         return -EINVAL;
@@ -1574,11 +1606,20 @@ WC_MAYBE_UNUSED static int km_hmac_init(struct shash_desc *desc) {
     ret = wc_HmacCopy(&p_ctx->wc_hmac, &s_ctx->node->wc_hmac);
     if (ret != 0) {
         km_hmac_free_tstate(desc);
-        return -EINVAL;
+        return lkcapi_wc_errno(ret, -EINVAL);
     }
 
     return 0;
 }
+
+/* A WC_FIPS_NOT_APPROVED from HMAC update/final proves a sub-strength key
+ * admitted inside the crypto-manager test window above -- the only path that
+ * establishes a tainted Hmac (GENESIS): a full-strength setkey clears the
+ * mark, and a short key outside the window is refused -- so the two-leg
+ * absorb predicate resolves it by its window leg (the manager's tests run
+ * in the cryptomgr kthread, so the pid leg can't see them). */
+#define KM_HMAC_ABSORB_TAINT(desc, ret) \
+    LKCAPI_ABSORB_INDICATOR_TFM(ret, &(desc)->tfm->base)
 
 WC_MAYBE_UNUSED static int km_hmac_update(struct shash_desc *desc, const u8 *data,
                           unsigned int len)
@@ -1587,11 +1628,12 @@ WC_MAYBE_UNUSED static int km_hmac_update(struct shash_desc *desc, const u8 *dat
 
     int ret = wc_HmacUpdate(&ctx->node->wc_hmac, data, len);
 
+    KM_HMAC_ABSORB_TAINT(desc, ret);
     if (ret == 0)
         return 0;
     else {
         km_hmac_free_tstate(desc);
-        return -EINVAL;
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);
     }
 }
 
@@ -1600,12 +1642,13 @@ WC_MAYBE_UNUSED static int km_hmac_final(struct shash_desc *desc, u8 *out) {
 
     int ret = wc_HmacFinal(&ctx->node->wc_hmac, out);
 
+    KM_HMAC_ABSORB_TAINT(desc, ret);
     km_hmac_free_tstate(desc);
 
     if (ret == 0)
         return 0;
     else
-        return -EINVAL;
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);
 }
 
 WC_MAYBE_UNUSED static int km_hmac_finup(struct shash_desc *desc, const u8 *data,
@@ -1615,9 +1658,10 @@ WC_MAYBE_UNUSED static int km_hmac_finup(struct shash_desc *desc, const u8 *data
 
     int ret = wc_HmacUpdate(&ctx->node->wc_hmac, data, len);
 
+    KM_HMAC_ABSORB_TAINT(desc, ret);
     if (ret != 0) {
         km_hmac_free_tstate(desc);
-        return -EINVAL;
+        return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);
     }
 
     return km_hmac_final(desc, out);
@@ -1643,11 +1687,14 @@ WC_MAYBE_UNUSED static int km_hmac_digest(struct shash_desc *desc, const u8 *dat
     if (ret != 0) {
         ForceZero(h, sizeof *h);
         free(h);
-        return -EINVAL;
+        return lkcapi_wc_errno(ret, -EINVAL);
     }
     ret = wc_HmacUpdate(h, data, len);
-    if (ret == 0)
+    KM_HMAC_ABSORB_TAINT(desc, ret);
+    if (ret == 0) {
         ret = wc_HmacFinal(h, out);
+        KM_HMAC_ABSORB_TAINT(desc, ret);
+    }
 
     wc_HmacFree(h);
 #if defined(HAVE_FIPS) && FIPS_VERSION3_LT(6,0,0)
@@ -1655,7 +1702,7 @@ WC_MAYBE_UNUSED static int km_hmac_digest(struct shash_desc *desc, const u8 *dat
 #endif
     free(h);
 
-    return ret == 0 ? 0 : -EINVAL;
+    return ret == 0 ? 0 : lkcapi_wc_errno(ret, -EINVAL);
 }
 
 /* Note that km_hmac_export() is implementing a pseudo-export -- the "out"
@@ -1687,7 +1734,7 @@ WC_MAYBE_UNUSED static int km_hmac_export(struct shash_desc *desc, void *out)
     if (ret != 0) {
         ForceZero(snapshot, sizeof(*snapshot));
         free(snapshot);
-        return -EINVAL;
+        return lkcapi_wc_errno(ret, -EINVAL);
     }
 
     if (wc_LockMutex(&p_ctx->desc_list_lock) != 0) {
@@ -4704,6 +4751,23 @@ static int wc_linuxkm_drbg_generate(struct wc_rng_bank *ctx,
                      (ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
                      (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E))))
         {
+            /* The health codes also percolate from an instance left
+             * healthy: the module's in-band entropy-hold recovery
+             * returns the probe gather's own verdict while the
+             * instance keeps its runway and its WC_DRBG_OK status.
+             * Reinitializing such an instance would spend blocking
+             * work on a good DRBG only to reseed it from the same
+             * failing source; the episode's exoneration -- any
+             * completed gather-and-test, the entropy daemon's
+             * included -- is what releases it.  Reinit is for
+             * condemned instances, so key on instance status, not
+             * on the code. */
+            if (wc_RNG_GetStatus(WC_RNG_BANK_INST_TO_RNG(drbg))
+                == WC_DRBG_OK)
+            {
+                break;
+            }
+
             if (slen > 0)
                 break;
 
@@ -4821,9 +4885,13 @@ static int wc_linuxkm_drbg_generate(struct wc_rng_bank *ctx,
          * (rng_invalidation_pre_check() turns most such callers away at
          * the door, but a latch set after the check, or an instance-level
          * reseed obligation, lands here).  The one transient that is
-         * logged as an error: BUSY_E outside the invalidation window,
-         * which means every instance was held at once -- an undersized
-         * bank, a sizing verdict rather than a "not now". */
+         * logged as an error: BUSY_E outside the invalidation window
+         * with no entropy-source hold standing, which means every
+         * instance was held at once -- an undersized bank, a sizing
+         * verdict rather than a "not now".  (Under a standing hold,
+         * BUSY_E is also the module's single-flight refusal
+         * serializing the recovery probe at the gather leaf: routine,
+         * not a sizing verdict.) */
         if (ret == WC_NO_ERR_TRACE(INTERRUPTED_E)) {
             ret = -EINTR;
         }
@@ -4835,7 +4903,20 @@ static int wc_linuxkm_drbg_generate(struct wc_rng_bank *ctx,
         }
         else {
             if (! (lock_state & WC_RNG_LOCK_ENTROPY_INVALIDATED)) {
-                if (ret == WC_NO_ERR_TRACE(BUSY_E)) {
+                if (ret == WC_NO_ERR_TRACE(BUSY_E)
+#ifdef WC_FIPS_HAVE_RNG_ESCALATION
+                    /* The boundary is consulted through its status
+                     * service only (the hold cause is AS10.07
+                     * status-visible, and under the allowlist it can
+                     * only be one of the two 90B codes); glue never
+                     * calls boundary internals. */
+                    && (wolfCrypt_GetStatus_fips() !=
+                        WC_NO_ERR_TRACE(ENTROPY_RT_E))
+                    && (wolfCrypt_GetStatus_fips() !=
+                        WC_NO_ERR_TRACE(ENTROPY_APT_E))
+#endif
+                    )
+                {
                     pr_err_ratelimited("ERROR: wc_linuxkm_drbg_generate() "
                                        "failing on wolfCrypt code %d.\n", ret);
                 }

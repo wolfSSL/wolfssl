@@ -285,6 +285,19 @@ int test_wc_ed448_sign_msg(void)
 
     ExpectIntEQ(wc_ed448_sign_msg(msg, msglen, sig, &siglen, &key, NULL, 0), 0);
     ExpectIntEQ(siglen, ED448_SIG_SIZE);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The context maximum is accepted. */
+        byte ctxMax[WC_MAX_SIG_CTX_SZ];
+        byte sigMax[ED448_SIG_SIZE];
+        word32 sigMaxLen = sizeof(sigMax);
+
+        XMEMSET(ctxMax, 0x02, sizeof(ctxMax));
+        ExpectIntEQ(wc_ed448_sign_msg(msg, msglen, sigMax, &sigMaxLen, &key,
+            ctxMax, sizeof(ctxMax)), 0);
+    }
+#endif
     /* Test bad args. */
     ExpectIntEQ(wc_ed448_sign_msg(NULL, msglen, sig, &siglen, &key, NULL, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -501,8 +514,16 @@ int test_wc_ed448_import_public(void)
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(wc_ed448_make_key(&rng, ED448_KEY_SIZE, &pubKey), 0);
 
+#ifdef WC_FIPS_V70_PAIRING
+    /* The v7.0 boundary checks a trusted public key whenever a private key is
+     * resident (wrong-pub scalar-leak hardening): the unit-test strings are
+     * refused and the resident key is untouched. */
+    ExpectIntEQ(wc_ed448_import_public_ex(in, inlen, &pubKey, 1),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_ed448_import_public_ex(in, inlen, &pubKey, 1), 0);
     ExpectIntEQ(XMEMCMP(in, pubKey.p, inlen), 0);
+#endif
     /* Test bad args. */
     ExpectIntEQ(wc_ed448_import_public(NULL, inlen, &pubKey),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -519,6 +540,9 @@ int test_wc_ed448_import_public(void)
      * also exercises the compressed-prefix (in[0] == 0x40 &&
      * inLen > PUB_KEY_SIZE) and uncompressed-prefix (in[0] == 0x04 &&
      * inLen > 2*PUB_KEY_SIZE) branches that no other test reaches. */
+#ifndef WC_FIPS_V70_PAIRING
+    /* (The whole block imports arbitrary bytes as trusted beside the
+     * resident private key, which the v7.0 boundary refuses.) */
     {
         byte compressed[ED448_PUB_KEY_SIZE + 1];
         byte uncompressed[2 * ED448_PUB_KEY_SIZE + 1];
@@ -556,6 +580,7 @@ int test_wc_ed448_import_public(void)
         ExpectIntEQ(wc_ed448_import_public_ex(uncompressed,
             ED448_PUB_KEY_SIZE, &pubKey, 1), 0);
     }
+#endif /* !WC_FIPS_V70_PAIRING */
 #endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
@@ -579,7 +604,7 @@ int test_wc_ed448_import_private_key(void)
         "Ed448PublicKeyUnitTest.................................\n";
     word32     privKeySz = sizeof(privKey);
     word32     pubKeySz = sizeof(pubKey);
-#ifdef HAVE_ED448_KEY_EXPORT
+#if defined(HAVE_ED448_KEY_EXPORT) && !defined(WC_FIPS_V70_PAIRING)
     byte       bothKeys[sizeof(privKey) + sizeof(pubKey)];
     word32     bothKeysSz = sizeof(bothKeys);
 #endif
@@ -591,6 +616,13 @@ int test_wc_ed448_import_private_key(void)
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(wc_ed448_make_key(&rng, ED448_KEY_SIZE, &key), 0);
 
+#ifdef WC_FIPS_V70_PAIRING
+    /* The v7.0 boundary checks a trusted public key whenever a private key is
+     * resident (wrong-pub scalar-leak hardening): the unit-test strings are
+     * refused and the resident key is untouched. */
+    ExpectIntEQ(wc_ed448_import_private_key_ex(privKey, privKeySz, pubKey,
+        pubKeySz, &key, 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_ed448_import_private_key_ex(privKey, privKeySz, pubKey,
         pubKeySz, &key, 1), 0);
     ExpectIntEQ(XMEMCMP(pubKey, key.p, privKeySz), 0);
@@ -605,6 +637,7 @@ int test_wc_ed448_import_private_key(void)
     ExpectIntEQ(XMEMCMP(pubKey, key.p, privKeySz), 0);
     ExpectIntEQ(XMEMCMP(privKey, key.k, pubKeySz), 0);
 #endif
+#endif /* WC_FIPS_V70_PAIRING */
 
     /* Test bad args. */
     ExpectIntEQ(wc_ed448_import_private_key(NULL, privKeySz, pubKey, pubKeySz,
@@ -1070,8 +1103,14 @@ int test_wc_Ed448PrivateKeyDecode_ex(void)
 
     /* Trusted decode skips the check. */
     idx = 0;
+#ifdef WC_FIPS_V70_PAIRING
+    /* trusted is ignored by the v7.0 boundary: refused here too. */
+    ExpectIntEQ(wc_Ed448PrivateKeyDecode_ex(der, &idx, &key2,
+        (word32)derSz, 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_Ed448PrivateKeyDecode_ex(der, &idx, &key2,
         (word32)derSz, 1), 0);
+#endif
 
     wc_ed448_free(&key);
     wc_ed448_free(&key2);
@@ -1682,6 +1721,10 @@ int test_wc_Ed448FeatureCoverage(void)
     ExpectIntEQ(wc_ed448_verify_msg_final(sig, sigLen - 1, &verify, &key),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
+#endif /* !HAVE_FIPS || FIPS_VERSION3_GE(7,0,0) */
+
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
+    /* v7.0's frozen ed448.c predates the stream latch: >= 7.1 only. */
     /* Fail-closed streaming state. Re-sign to get a known-good signature. */
     sigLen = sizeof(sig);
     ExpectIntEQ(wc_ed448_sign_msg(msg, msgLen, sig, &sigLen, &key, NULL, 0), 0);

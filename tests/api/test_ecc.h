@@ -94,6 +94,7 @@ int test_wc_ecc_mulmod_k_len(void);
 int test_wc_ecc_mulmod_zero(void);
 int test_wc_ecc_mul2add_wide_scalar(void);
 int test_wc_ecc_mulmod_negative(void);
+int test_wc_ecc_map_curves(void);
 int test_wc_ecc_mulmod_curves(void);
 int test_wc_ecc_mulmod_projective(void);
 int test_wc_ecc_is_valid_idx(void);
@@ -181,6 +182,7 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_mulmod_zero),                    \
     TEST_DECL_GROUP("ecc", test_wc_ecc_mul2add_wide_scalar),            \
     TEST_DECL_GROUP("ecc", test_wc_ecc_mulmod_negative),                \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_map_curves),                     \
     TEST_DECL_GROUP("ecc", test_wc_ecc_mulmod_curves),                  \
     TEST_DECL_GROUP("ecc", test_wc_ecc_mulmod_projective),              \
     TEST_DECL_GROUP("ecc", test_wc_ecc_is_valid_idx),                   \

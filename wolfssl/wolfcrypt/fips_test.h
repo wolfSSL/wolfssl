@@ -98,9 +98,16 @@ enum FipsCastId {
     FIPS_CAST_AES_CMAC          = 26,
     FIPS_CAST_SHAKE             = 27,
     FIPS_CAST_AES_KW            = 28,
-    FIPS_CAST_COUNT             = 29
+    /* IG 10.3.A: the deterministic-ECDSA path carries its own CAST,
+     * appended so the ids above keep their values. */
+    FIPS_CAST_ECDSA_DET         = 29,
+    FIPS_CAST_COUNT             = 30
 };
 #define WC_FIPS_ENUM_CAST_ID_DEFINED
+/* Capability: this header carries FIPS_CAST_ECDSA_DET, so a fips.c built
+ * against it gates approved deterministic-ECDSA signing on that CAST
+ * instead of the interim non-approved indicator. */
+#define WC_FIPS_HAVE_ECDSA_DET_CAST
 
 enum FipsCastStateId {
     FIPS_CAST_STATE_INIT        = 0,
@@ -113,7 +120,11 @@ enum FipsModeId {
     FIPS_MODE_INIT              = 0,
     FIPS_MODE_NORMAL            = 1,
     FIPS_MODE_DEGRADED          = 2,
-    FIPS_MODE_FAILED            = 3
+    FIPS_MODE_FAILED            = 3,
+    /* v7.0.0+ only: */
+    FIPS_MODE_DEGRADED_PENDING  = 4,
+    FIPS_MODE_UNENTERED         = 5,
+    FIPS_MODE_IN_ENTRY_SETUP    = 6
 };
 
 /* FIPS failure callback */

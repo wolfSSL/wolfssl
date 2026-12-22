@@ -15,6 +15,8 @@ openssl pkey -inform pem -in certs/statickeys/dh-ffdhe2048.pem -outform der -out
 openssl pkey -inform pem -in certs/statickeys/dh-ffdhe2048.pem -outform pem -out certs/statickeys/dh-ffdhe2048-pub.pem -pubout
 
 # X25519 (Curve25519)
+# x25519.pem is the server static ephemeral key in the sniffer pcaps
+# scripts/sniffer-tls13-x25519*.pcap. A new key needs new pcaps.
 openssl genpkey -algorithm x25519 -outform pem -out certs/statickeys/x25519.pem
 openssl pkey -inform pem -in certs/statickeys/x25519.pem -outform der -out certs/statickeys/x25519.der
 openssl pkey -inform pem -in certs/statickeys/x25519.pem -outform der -out certs/statickeys/x25519-pub.der -pubout

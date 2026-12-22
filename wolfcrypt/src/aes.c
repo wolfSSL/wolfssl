@@ -9471,6 +9471,9 @@ int wc_AesGcmSetKey(Aes* aes, const byte* key, word32 len)
     }
     XMEMSET(iv, 0, WC_AES_BLOCK_SIZE);
     WC_AES_GCM_UNKEY(aes);
+#ifdef WC_AESGCM_IV_LOCK
+    aes->gcmIvLock = 0;
+#endif
     /* Keep a nonce cached by wc_AesGcmSetIV() or wc_AesGcmSetExtIV(). */
     if (aes->nonceSz != 0) {
         XMEMCPY(nonce, aes->reg, sizeof(nonce));
@@ -12973,7 +12976,8 @@ int wc_AesGcmEncrypt(Aes* aes, byte* out, const byte* in, word32 sz,
     if (aes == NULL || iv == NULL || ivSz == 0 ||
         (sz != 0 && (in == NULL || out == NULL)) ||
         authTag == NULL ||
-        ((authInSz > 0) && (authIn == NULL)))
+        ((authInSz > 0) && (authIn == NULL)) || sz > WC_MAX_INPUT_SZ ||
+        authInSz > WC_MAX_INPUT_SZ || ivSz > WC_MAX_INPUT_SZ)
     {
         return BAD_FUNC_ARG;
     }
@@ -13916,7 +13920,9 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
     /* If the sz is non-zero, both in and out must be set. If sz is 0,
      * in and out are don't cares, as this is is the GMAC case. */
     if (aes == NULL || iv == NULL || (sz != 0 && (in == NULL || out == NULL)) ||
-        authTag == NULL || ivSz == 0)
+        authTag == NULL || ivSz == 0 ||
+        ((authInSz > 0) && (authIn == NULL)) || sz > WC_MAX_INPUT_SZ ||
+        authInSz > WC_MAX_INPUT_SZ || ivSz > WC_MAX_INPUT_SZ)
     {
         return BAD_FUNC_ARG;
     }
@@ -16188,7 +16194,7 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
     /* Check validity of parameters. */
     if ((aes == NULL) || ((len > 0) && (key == NULL)) ||
             ((ivSz == 0) && (iv != NULL)) ||
-            ((ivSz > 0) && (iv == NULL))) {
+            ((ivSz > 0) && (iv == NULL)) || (ivSz > WC_MAX_INPUT_SZ)) {
         ret = BAD_FUNC_ARG;
     }
 
@@ -16213,6 +16219,11 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
             (!aes->gcmKeySet)) {
         ret = MISSING_KEY;
     }
+#ifdef WC_AESGCM_IV_LOCK
+    if ((ret == 0) && (iv != NULL)) {
+        aes->gcmIvDet = 0;
+    }
+#endif
 
 #if defined(WOLFSSL_ARM32_AES_DISPATCH) && defined(WOLFSSL_AESGCM_STREAM)
     /* Streaming AES-GCM drives the counter through the base AES_ECB_encrypt,
@@ -16390,7 +16401,8 @@ int wc_AesGcmEncryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
 
     /* Check validity of parameters. */
     if ((aes == NULL) || ((authInSz > 0) && (authIn == NULL)) || ((sz > 0) &&
-            ((out == NULL) || (in == NULL)))) {
+            ((out == NULL) || (in == NULL))) || (sz > WC_MAX_INPUT_SZ) ||
+            (authInSz > WC_MAX_INPUT_SZ)) {
         ret = BAD_FUNC_ARG;
     }
 
@@ -16595,7 +16607,8 @@ int wc_AesGcmDecryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
 
     /* Check validity of parameters. */
     if ((aes == NULL) || ((authInSz > 0) && (authIn == NULL)) || ((sz > 0) &&
-            ((out == NULL) || (in == NULL)))) {
+            ((out == NULL) || (in == NULL))) || (sz > WC_MAX_INPUT_SZ) ||
+            (authInSz > WC_MAX_INPUT_SZ)) {
         ret = BAD_FUNC_ARG;
     }
 
@@ -16784,6 +16797,9 @@ int wc_AesGcmSetExtIV(Aes* aes, const byte* iv, word32 ivSz)
 
     if (ret == 0) {
         XMEMCPY((byte*)aes->reg, iv, ivSz);
+    #ifdef WC_AESGCM_IV_LOCK
+        aes->gcmIvDet = 0;
+    #endif
 
         /* If the IV is 96, allow for a 2^64 invocation counter.
          * For any other size for the nonce, limit the invocation
@@ -16812,6 +16828,13 @@ int wc_AesGcmSetIV(Aes* aes, word32 ivSz,
 
         ret = BAD_FUNC_ARG;
     }
+#ifdef WC_AESGCM_IV_LOCK
+    /* One generated IV per key: no second construction and no restart of the
+     * invocation count. (SP 800-38D 8.2, 8.3) */
+    else if (aes->gcmIvLock) {
+        ret = BAD_STATE_E;
+    }
+#endif
 
     if (ret == 0) {
         byte* iv = (byte*)aes->reg;
@@ -16828,6 +16851,10 @@ int wc_AesGcmSetIV(Aes* aes, word32 ivSz,
         aes->invokeCtr[0] = 0;
         aes->invokeCtr[1] = (ivSz == GCM_NONCE_MID_SZ && ivFixedSz != 0) ?
                             0 : 0xFFFFFFFF;
+    #ifdef WC_AESGCM_IV_LOCK
+        aes->gcmIvDet = (byte)(ivFixedSz != 0);
+        aes->gcmIvLock = 1;
+    #endif
         if (ivFixedSz != 0) {
             /* Count from the random invocation field so the limit is hit
              * before a carry can change the fixed field. (SP 800-38D 8.2.1) */
@@ -16873,7 +16900,8 @@ int wc_AesGcmEncrypt_ex(Aes* aes, byte* out, const byte* in, word32 sz,
 
     if (aes == NULL || (sz != 0 && (in == NULL || out == NULL)) ||
         ivOut == NULL || ivOutSz != aes->nonceSz ||
-        (authIn == NULL && authInSz != 0)) {
+        (authIn == NULL && authInSz != 0) || sz > WC_MAX_INPUT_SZ ||
+        authInSz > WC_MAX_INPUT_SZ) {
 
         ret = BAD_FUNC_ARG;
     }
@@ -17126,7 +17154,8 @@ int wc_AesCcmEncrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
      * don't allow it here either.
      */
     if (aes == NULL || out == NULL || in == NULL || nonce == NULL
-            || authTag == NULL || nonceSz < 7 || nonceSz > 13) {
+            || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ
+            || nonceSz > CCM_NONCE_MAX_SZ) {
         return BAD_FUNC_ARG;
     }
 
@@ -17180,7 +17209,8 @@ int  wc_AesCcmDecrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
 
     /* sanity check on arguments */
     if (aes == NULL || out == NULL || in == NULL || nonce == NULL
-            || authTag == NULL || nonceSz < 7 || nonceSz > 13) {
+            || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ
+            || nonceSz > CCM_NONCE_MAX_SZ) {
         return BAD_FUNC_ARG;
     }
 
@@ -17401,8 +17431,9 @@ int wc_AesCcmEncrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
 
     /* sanity check on arguments */
     if (aes == NULL || (inSz != 0 && (in == NULL || out == NULL)) ||
-        nonce == NULL || authTag == NULL || nonceSz < 7 || nonceSz > 13 ||
-            authTagSz > WC_AES_BLOCK_SIZE)
+        nonce == NULL || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ ||
+        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE ||
+        inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
         return BAD_FUNC_ARG;
 
     /* Sanity check on authIn to prevent segfault in xorbuf() where
@@ -17579,8 +17610,9 @@ int  wc_AesCcmDecrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
 
     /* sanity check on arguments */
     if (aes == NULL || (inSz != 0 && (in == NULL || out == NULL)) ||
-        nonce == NULL || authTag == NULL || nonceSz < 7 || nonceSz > 13 ||
-        authTagSz > WC_AES_BLOCK_SIZE)
+        nonce == NULL || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ ||
+        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE ||
+        inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
         return BAD_FUNC_ARG;
 
     /* Sanity check on authIn to prevent segfault in xorbuf() where
@@ -17788,7 +17820,8 @@ int wc_AesCcmEncrypt_ex(Aes* aes, byte* out, const byte* in, word32 sz,
         (in == NULL && sz != 0) ||
         ivOut == NULL ||
         (authIn == NULL && authInSz != 0) ||
-        (ivOutSz != aes->nonceSz)) {
+        (ivOutSz != aes->nonceSz) || sz > WC_MAX_INPUT_SZ ||
+        authInSz > WC_MAX_INPUT_SZ) {
 
         ret = BAD_FUNC_ARG;
     }
@@ -19474,7 +19507,7 @@ int wc_AesKeyWrap_ex(Aes *aes, const byte* in, word32 inSz, byte* out,
      * capped at INT_MAX-8 so the returned inSz+8 stays a non-negative int. */
     if (aes == NULL || in == NULL || out == NULL ||
         inSz < 2 * KEYWRAP_BLOCK_SIZE || (inSz % KEYWRAP_BLOCK_SIZE) != 0 ||
-        inSz > 0x7FFFFFFFU - KEYWRAP_BLOCK_SIZE ||
+        inSz > (word32)WC_MAX_SINT_OF(int) - KEYWRAP_BLOCK_SIZE ||
         outSz < inSz + KEYWRAP_BLOCK_SIZE)
         return BAD_FUNC_ARG;
 
@@ -19661,7 +19694,8 @@ int wc_AesKeyUnWrap_ex(Aes *aes, const byte* in, word32 inSz, byte* out,
      * at INT_MAX so the returned inSz-8 stays a non-negative int. */
     if (aes == NULL || in == NULL || out == NULL ||
         inSz < 3 * KEYWRAP_BLOCK_SIZE || (inSz % KEYWRAP_BLOCK_SIZE) != 0 ||
-        inSz > 0x7FFFFFFFU || outSz < inSz - KEYWRAP_BLOCK_SIZE)
+        inSz > (word32)WC_MAX_SINT_OF(int) ||
+        outSz < inSz - KEYWRAP_BLOCK_SIZE)
         return BAD_FUNC_ARG;
 
 #ifdef WOLF_CRYPTO_CB
@@ -19780,7 +19814,7 @@ int wc_AesKeyWrap_Pad_ex(Aes* aes, const byte* in, word32 inSz, byte* out,
     /* inSz capped at INT_MAX-(2*8-1) so rounding up to whole blocks plus the
      * AIV block can't overflow padSz+8; too-small output -> BAD_FUNC_ARG. */
     if (aes == NULL || in == NULL || inSz == 0 || out == NULL ||
-        inSz > 0x7FFFFFFFU - (2 * KEYWRAP_BLOCK_SIZE - 1))
+        inSz > (word32)WC_MAX_SINT_OF(int) - (2 * KEYWRAP_BLOCK_SIZE - 1))
         return BAD_FUNC_ARG;
 
     /* n = ceil(m/8) padded blocks; output is (n+1) blocks */
@@ -19894,7 +19928,8 @@ int wc_AesKeyUnWrap_Pad_ex(Aes* aes, const byte* in, word32 inSz, byte* out,
      * returned MLI stays a non-negative int; too-small output -> BAD_FUNC_ARG. */
     if (aes == NULL || in == NULL || out == NULL ||
         inSz < 2 * KEYWRAP_BLOCK_SIZE || (inSz % KEYWRAP_BLOCK_SIZE) != 0 ||
-        inSz > 0x7FFFFFFFU || outSz < inSz - KEYWRAP_BLOCK_SIZE)
+        inSz > (word32)WC_MAX_SINT_OF(int) ||
+        outSz < inSz - KEYWRAP_BLOCK_SIZE)
         return BAD_FUNC_ARG;
 
 #ifdef WOLF_CRYPTO_CB
@@ -20764,7 +20799,7 @@ int wc_AesXtsEncrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
 
     aes = &xaes->aes;
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
@@ -20929,7 +20964,7 @@ int wc_AesXtsEncryptInit(XtsAes* xaes, const byte* i, word32 iSz,
         return BAD_FUNC_ARG;
     }
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
@@ -21429,7 +21464,7 @@ int wc_AesXtsDecrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
     }
 #endif
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
@@ -21590,7 +21625,7 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
     aes = &xaes->aes;
 #endif
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 

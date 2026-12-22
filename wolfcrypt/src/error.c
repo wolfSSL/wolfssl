@@ -725,6 +725,9 @@ static const char* wc_GetErrorStringIdx(int error)
     case WC_SPAN2_TO_IDX(SLH_DSA_KAT_FIPS_E):
         return "SLH-DSA Known Answer Test check FIPS error";
 
+    case WC_SPAN2_TO_IDX(ECDSA_DET_KAT_FIPS_E):
+        return "Deterministic ECDSA Known Answer Test check FIPS error";
+
     case WC_SPAN2_TO_IDX(TSP_VERIFY_E):
         return "TSP token invalid or response doesn't match request error";
 
@@ -1042,6 +1045,7 @@ static WC_MAYBE_UNUSED void wc_ErrorStringsCheck(int error)
     case ML_DSA_PCT_E:
     case DRBG_SHA512_KAT_FIPS_E:
     case SLH_DSA_KAT_FIPS_E:
+    case ECDSA_DET_KAT_FIPS_E:
     case TSP_VERIFY_E:
     case SLH_DSA_PCT_E:
     case CMAC_KAT_FIPS_E:

@@ -464,6 +464,12 @@ int ecc_blind_k_rng(ecc_key* key, WC_RNG* rng)
     }
     if (ret == 0) {
         ret = mp_rand(key->kb, ECC_BLIND_K_DIGITS(key), rng);
+    #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+        /* A non-approved indication is a success for a blinding draw
+         * (see RsaFunctionPrivate()). */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+    #endif
         if (ret == 0) {
             ret = mp_grow(key->k, ECC_BLIND_K_DIGITS(key));
         }
@@ -3215,24 +3221,27 @@ int ecc_map_ex(ecc_point* P, mp_int* modulus, mp_digit mp, int ct)
         #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SP_SM2)
         if ((mp_count_bits(modulus) == 256) &&
             (!mp_is_bit_set(modulus, 224))) {
-            err = sp_ecc_map_sm2_256(P->x, P->y, P->z);
+            return sp_ecc_map_sm2_256(P->x, P->y, P->z);
         }
-        #elif !defined(WOLFSSL_SP_NO_256)
+        #endif
+        #ifndef WOLFSSL_SP_NO_256
         if (mp_count_bits(modulus) == 256) {
-            err = sp_ecc_map_256(P->x, P->y, P->z);
+            return sp_ecc_map_256(P->x, P->y, P->z);
         }
-        #elif defined(WOLFSSL_SP_384)
+        #endif
+        #ifdef WOLFSSL_SP_384
         if (mp_count_bits(modulus) == 384) {
-            err = sp_ecc_map_384(P->x, P->y, P->z);
+            return sp_ecc_map_384(P->x, P->y, P->z);
         }
-        #elif defined(WOLFSSL_SP_521)
+        #endif
+        #ifdef WOLFSSL_SP_521
         if (mp_count_bits(modulus) == 521) {
-            err = sp_ecc_map_521(P->x, P->y, P->z);
+            return sp_ecc_map_521(P->x, P->y, P->z);
         }
-        #else
-        err = ECC_BAD_ARG_E;
         #endif
 
+        /* No SP map routine for this modulus. */
+        err = ECC_BAD_ARG_E;
         WOLFSSL_LEAVE("ecc_map_ex (SP Math)", err);
     return err;
 #endif /* WOLFSSL_SP_MATH */
@@ -5172,6 +5181,18 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
        return BAD_FUNC_ARG;
    }
 
+#if FIPS_VERSION3_GE(7,0,0)
+   /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+    * DH with len(n) < 224 is disallowed.  Both curves are checked, since
+    * they must match for the agreement to be valid. */
+   if (((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) ||
+       ((public_key->dp != NULL) &&
+        (public_key->dp->size < WC_ECC_FIPS_GEN_MIN))) {
+       return ECC_CURVE_OID_E;
+   }
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
     if (private_key->devId != INVALID_DEVID)
@@ -5702,6 +5723,15 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
                                                             outlen == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#if FIPS_VERSION3_GE(7,0,0)
+    /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+     * DH with len(n) < 224 is disallowed. */
+    if ((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
+        return ECC_CURVE_OID_E;
+    }
+#endif
 
     /* type valid? */
     if (private_key->type != ECC_PRIVATEKEY &&
@@ -11067,9 +11097,8 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
                     (ECC_CURVE_FIELD_PRIME | ECC_CURVE_FIELD_AF |
                         ECC_CURVE_FIELD_BF));
 
-        #if defined(WOLFSSL_CUSTOM_CURVES) && \
-            defined(WOLFSSL_VALIDATE_ECC_IMPORT)
-            /* validate prime is prime for custom curves */
+        #ifdef WOLFSSL_CUSTOM_CURVES
+            /* SP 800-186 E.3 square root needs an odd prime modulus */
             if (err == MP_OKAY && curve_idx == ECC_CUSTOM_IDX) {
                 int isPrime = MP_NO;
                 err = mp_prime_is_prime(curve->prime, 8, &isPrime);
@@ -11837,6 +11866,12 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
 
     if (flags & WC_ECC_FLAG_COFACTOR) {
         err = ecc_check_privkey_gen_helper(key);
+        /* The helper's mismatch verdict; its operational errors (mp
+         * codes) propagate raw.  Mapped here because the sign/verify
+         * arm below can surface ECC_PRIV_KEY_E operationally, from the
+         * deterministic-k helper. */
+        if (err == WC_NO_ERR_TRACE(ECC_PRIV_KEY_E))
+            err = ECC_PCT_E;
     }
 
     if (!err && (flags & WC_ECC_FLAG_DEC_SIGN)) {
@@ -11874,7 +11909,7 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
             err = wc_ecc_verify_hash(sig, sigLen,
                     digest, WC_SHA256_DIGEST_SIZE, &res, key);
 
-        if (res == 0)
+        if ((err == 0) && (res == 0))
             err = ECC_PCT_E;
 
         if (dynRng) {
@@ -11885,9 +11920,11 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
     }
     (void)rng;
 
-    if (err != 0)
-        err = ECC_PCT_E;
-
+    /* Only the test's own verdicts map to ECC_PCT_E (the arms above): an
+     * operational failure inside the test -- an allocation, or a draw
+     * refused while the entropy source is held -- propagates raw.  It is
+     * not evidence against the key pair, and the FIPS wrapper's PCT
+     * latch keys on ECC_PCT_E. */
     return err;
 }
 #endif /* (FIPS v5 or later || WOLFSSL_VALIDATE_ECC_KEYGEN) && \
@@ -12450,9 +12487,8 @@ static int _ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
                 (ECC_CURVE_FIELD_PRIME | ECC_CURVE_FIELD_AF |
                  ECC_CURVE_FIELD_BF));
 
-    #if defined(WOLFSSL_CUSTOM_CURVES) && \
-        defined(WOLFSSL_VALIDATE_ECC_IMPORT)
-        /* validate prime is prime for custom curves */
+    #ifdef WOLFSSL_CUSTOM_CURVES
+        /* SP 800-186 E.3 square root needs an odd prime modulus */
         if (err == MP_OKAY && key->idx == ECC_CUSTOM_IDX) {
             int isPrime = MP_NO;
             err = mp_prime_is_prime(curve->prime, 8, &isPrime);
@@ -13209,6 +13245,8 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
                                       ecc_key* key, int curve_id)
 {
     int ret;
+    word32 maxSz;
+
     if (key == NULL || priv == NULL) {
         return BAD_FUNC_ARG;
     }
@@ -13242,6 +13280,22 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
         ecc_forcezero_k(key);
         key->type = 0;
         return ret;
+    }
+
+    maxSz = 0;
+    if (key->dp != NULL) {
+        maxSz = ecc_order_size(key->dp);
+    #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
+        /* A CAAM black key carries its MAC after the scalar. */
+        maxSz += WC_CAAM_MAC_SZ;
+    #endif
+    }
+    /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. On
+     * rejection wipe any old scalar and keep an imported public key. */
+    if ((privSz == 0) || (privSz > maxSz)) {
+        ecc_forcezero_k(key);
+        key->type = (pub != NULL) ? ECC_PUBLICKEY : 0;
+        return BAD_FUNC_ARG;
     }
 
 #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
@@ -18010,6 +18064,7 @@ done:
     #define SQRTMOD_MOD_EXP_TMP_CNT 3
 #endif
 #endif
+/* prime must be an odd prime: the import callers check custom moduli. */
 static int mp_sqrtmod_prime(mp_int* n, mp_int* prime, mp_int* ret)
 {
 #if defined(SQRTMOD_USE_MOD_EXP)
@@ -18263,15 +18318,6 @@ out:
       res = mp_jacobi(Z, prime, &legendre);
       if (res == MP_OKAY && legendre == -1)
         break;
-
-#if defined(WOLFSSL_CUSTOM_CURVES)
-      /* P224R1 succeeds with a value of 11. */
-      if (mp_cmp_d(Z, 22) == MP_EQ) {
-        /* This is to clamp the loop in case 'prime' is not really prime */
-        res = MP_VAL;
-        break;
-      }
-#endif
 
       /* Z = Z + 1 */
       if (res == MP_OKAY)
@@ -18639,6 +18685,9 @@ int wc_X963_KDF(enum wc_HashType type, const byte* secret, word32 secretSz,
 
     outIdx = out;
     XMEMSET(counter, 0, sizeof(counter));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("wc_X963_KDF tmp", tmp, sizeof(tmp));
+#endif
 
     while (remaining > 0) {
 
@@ -18673,6 +18722,10 @@ int wc_X963_KDF(enum wc_HashType type, const byte* secret, word32 secretSz,
         outIdx += copySz;
     }
 
+    ForceZero(tmp, sizeof(tmp));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(tmp, sizeof(tmp));
+#endif
     wc_HashFree(hash, type);
 
      WC_FREE_VAR_EX(hash, NULL, DYNAMIC_TYPE_HASHES);

@@ -3921,9 +3921,11 @@ static int test_tls_session_fixed_after_lower(int mode)
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
-    !defined(NO_SESSION_CACHE) && defined(HAVE_EXTENDED_MASTER)
+    !defined(NO_SESSION_CACHE) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(WC_FIPS_TLS12_EMS_ONLY)
 /* A session refused for its version leaves the client's extended master
- * secret setting alone. */
+ * secret setting alone.  (Unreachable under an EMS-only module: the
+ * non-EMS leg cannot handshake.) */
 static int test_tls_session_refused_keeps_ems(void)
 {
     EXPECT_DECLS;
@@ -4253,7 +4255,8 @@ int test_tls_max_proto_fixed(void)
     ExpectIntEQ(test_tls_session_fixed_after_lower(1), TEST_SUCCESS);
     ExpectIntEQ(test_tls_session_fixed_after_lower(2), TEST_SUCCESS);
 #endif
-#if !defined(NO_SESSION_CACHE) && defined(HAVE_EXTENDED_MASTER)
+#if !defined(NO_SESSION_CACHE) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(WC_FIPS_TLS12_EMS_ONLY)
     ExpectIntEQ(test_tls_session_refused_keeps_ems(), TEST_SUCCESS);
 #endif
     ExpectIntEQ(test_tls_server_no_version(0), TEST_SUCCESS);
@@ -8740,7 +8743,9 @@ int test_tls12_resume_suite_not_offered(void)
     ExpectIntEQ(test_tls12_resume_suite_declined_ex(RESUME_DECLINE_MASK),
                 TEST_SUCCESS);
 #endif
-#ifdef HAVE_EXTENDED_MASTER
+#if defined(HAVE_EXTENDED_MASTER) && !defined(WC_FIPS_TLS12_EMS_ONLY)
+    /* The declined-by-EMS case needs an EMS-less TLS 1.2 session, which
+     * the EMS-only module policy refuses to derive. */
     ExpectIntEQ(test_tls12_resume_suite_declined_ex(RESUME_DECLINE_EMS),
                 TEST_SUCCESS);
 #endif

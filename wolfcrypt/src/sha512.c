@@ -924,6 +924,9 @@ static int InitSha512(wc_Sha512* sha512)
     XMEMSET(sha512->buffer, 0, sizeof(sha512->buffer));
     sha512->loLen   = 0;
     sha512->hiLen   = 0;
+#ifdef WC_HASH_CHECK_VARIANT
+    sha512->digestSz = WC_SHA512_DIGEST_SIZE;
+#endif
 
 #if (defined(WOLFSSL_X86_64_BUILD) && defined(USE_INTEL_SPEEDUP) && \
      (defined(HAVE_INTEL_AVX1) || defined(HAVE_INTEL_AVX2))) || \
@@ -1025,6 +1028,9 @@ static int InitSha512_224(wc_Sha512* sha512)
     XMEMSET(sha512->buffer, 0, sizeof(sha512->buffer));
     sha512->loLen   = 0;
     sha512->hiLen   = 0;
+#ifdef WC_HASH_CHECK_VARIANT
+    sha512->digestSz = WC_SHA512_224_DIGEST_SIZE;
+#endif
 
 #if (defined(WOLFSSL_X86_64_BUILD) && defined(USE_INTEL_SPEEDUP) && \
      (defined(HAVE_INTEL_AVX1) || defined(HAVE_INTEL_AVX2))) || \
@@ -1100,6 +1106,9 @@ static int InitSha512_256(wc_Sha512* sha512)
     XMEMSET(sha512->buffer, 0, sizeof(sha512->buffer));
     sha512->loLen   = 0;
     sha512->hiLen   = 0;
+#ifdef WC_HASH_CHECK_VARIANT
+    sha512->digestSz = WC_SHA512_256_DIGEST_SIZE;
+#endif
 
 #if (defined(WOLFSSL_X86_64_BUILD) && defined(USE_INTEL_SPEEDUP) && \
      (defined(HAVE_INTEL_AVX1) || defined(HAVE_INTEL_AVX2))) || \
@@ -2149,11 +2158,21 @@ static WC_MAYBE_UNUSED int _Transform_Sha512(wc_Sha512* sha512)
 #endif
 
 
-static WC_INLINE void AddLength(wc_Sha512* sha512, word32 len)
+/* FIPS 180-4 Figure 1: a message is under 2^128 bits, so under 2^125 bytes and
+ * the high word of the byte count stays under 2^61. */
+#define SHA512_MSG_HI_LIMIT ((word64)1 << 61)
+
+static WC_INLINE int AddLength(wc_Sha512* sha512, word32 len)
 {
-    word64 tmp = sha512->loLen;
-    if ( (sha512->loLen += len) < tmp)
-        sha512->hiLen++;                       /* carry low to high */
+    word64 lo = sha512->loLen + len;
+    word64 hi = sha512->hiLen + ((lo < sha512->loLen) ? 1 : 0);
+
+    if ((len > WC_MAX_INPUT_SZ) || (hi >= SHA512_MSG_HI_LIMIT)) {
+        return BAD_FUNC_ARG;
+    }
+    sha512->loLen = lo;
+    sha512->hiLen = hi;
+    return 0;
 }
 
 static WC_INLINE int Sha512Update(wc_Sha512* sha512, const byte* data, word32 len)
@@ -2169,7 +2188,9 @@ static WC_INLINE int Sha512Update(wc_Sha512* sha512, const byte* data, word32 le
     if (len == 0)
         return 0;
 
-    AddLength(sha512, len);
+    ret = AddLength(sha512, len);
+    if (ret != 0)
+        return ret;
 
     if (sha512->buffLen > 0) {
         word32 add = min(len, WC_SHA512_BLOCK_SIZE - sha512->buffLen);
@@ -2662,6 +2683,11 @@ static int Sha512FinalRaw(wc_Sha512* sha512, byte* hash, word32 digestSz)
     if (sha512 == NULL || hash == NULL) {
         return BAD_FUNC_ARG;
     }
+#ifdef WC_HASH_CHECK_VARIANT
+    if (sha512->digestSz != digestSz) {
+        return BAD_STATE_E;
+    }
+#endif
 
 #if defined(WOLFSSL_WIDE_BYTE)
     BytesFromWordsBE64(hash, sha512->digest, digestSz);
@@ -2708,6 +2734,11 @@ static int Sha512_Family_Final(wc_Sha512* sha512, byte* hash, size_t digestSz,
     if (sha512 == NULL || hash == NULL) {
         return BAD_FUNC_ARG;
     }
+#ifdef WC_HASH_CHECK_VARIANT
+    if (sha512->digestSz != digestSz) {
+        return BAD_STATE_E;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
@@ -3097,6 +3128,9 @@ static int InitSha384(wc_Sha384* sha384)
     XMEMSET(sha384->buffer, 0, sizeof(sha384->buffer));
     sha384->loLen   = 0;
     sha384->hiLen   = 0;
+#ifdef WC_HASH_CHECK_VARIANT
+    sha384->digestSz = WC_SHA384_DIGEST_SIZE;
+#endif
 
 #if (defined(WOLFSSL_X86_64_BUILD) && defined(USE_INTEL_SPEEDUP) && \
      (defined(HAVE_INTEL_AVX1) || defined(HAVE_INTEL_AVX2))) || \
@@ -3201,6 +3235,11 @@ int wc_Sha384FinalRaw(wc_Sha384* sha384, byte* hash)
     if (sha384 == NULL || hash == NULL) {
         return BAD_FUNC_ARG;
     }
+#ifdef WC_HASH_CHECK_VARIANT
+    if (sha384->digestSz != WC_SHA384_DIGEST_SIZE) {
+        return BAD_STATE_E;
+    }
+#endif
 
 #if defined(WOLFSSL_WIDE_BYTE)
     BytesFromWordsBE64(hash, sha384->digest, WC_SHA384_DIGEST_SIZE);
@@ -3220,6 +3259,11 @@ int wc_Sha384Final(wc_Sha384* sha384, byte* hash)
     if (sha384 == NULL || hash == NULL) {
         return BAD_FUNC_ARG;
     }
+#ifdef WC_HASH_CHECK_VARIANT
+    if (sha384->digestSz != WC_SHA384_DIGEST_SIZE) {
+        return BAD_STATE_E;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND

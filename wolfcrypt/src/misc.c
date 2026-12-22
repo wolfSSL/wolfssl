@@ -39,6 +39,7 @@ masking and clearing memory logic.
 #define WOLF_CRYPT_MISC_C
 
 #include <wolfssl/wolfcrypt/misc.h>
+#include <wolfssl/wolfcrypt/error-crypt.h>
 
 /* inlining these functions is a huge speed increase and a small size decrease,
    because the functions are smaller than function call setup/cleanup, e.g.,
@@ -784,6 +785,50 @@ WC_MISC_STATIC WC_INLINE void xorbuf(void* buf, const void* mask, word32 count)
 #endif /* !WOLFSSL_NO_XOR_OPS */
 
 #ifndef WOLFSSL_NO_FORCE_ZERO
+
+#if 1 || defined(WOLFSSL_KERNEL_MODE) || defined(WOLFSSL_KERNEL_MODE_DEFAULTS)
+
+/* This routine fills the first len bytes of the memory area pointed by mem
+   with zeros. It ensures compiler optimization doesn't skip it. */
+WC_MISC_STATIC WC_INLINE void ForceZero(void* mem, size_t len)
+{
+    byte *zb = (byte *)mem;
+    unsigned long *zl;
+
+    /* Make the compiler put the buffer's current contents at mem, so the
+     * wipe below hits the memory that holds them and not a copy. */
+    WC_BARRIER_DATA(mem);
+
+    /* No early return here: a short unaligned buffer must still reach the
+     * trailing barrier, or its wipe can be dropped as a dead store. */
+    while ((len != 0) &&
+            ((wc_ptr_t)zb & (wc_ptr_t)(sizeof(unsigned long) - 1U))) {
+        *zb++ = 0;
+        --len;
+    }
+
+    zl = (unsigned long *)zb;
+
+    while (len >= sizeof(unsigned long)) {
+        *zl++ = 0;
+        len -= sizeof(unsigned long);
+    }
+
+    zb = (byte *)zl;
+
+    while (len) {
+        *zb++ = 0;
+        --len;
+    }
+
+    /* The caller is done with the buffer, so the compiler may drop the
+     * stores above as dead. The barrier makes the buffer look read by
+     * opaque code. No CPU fence is needed for that. */
+    WC_BARRIER_DATA(mem);
+}
+
+#else /* !WOLFSSL_KERNEL_MODE && !WOLFSSL_KERNEL_MODE_DEFAULTS */
+
 /* GCC and Clang on x86 zero up to WC_FORCE_ZERO_INLINE_MAX bytes with
  * volatile stores, which the compiler must emit. They store from general
  * registers, as SSE stores are very slow after AVX code that leaves the upper
@@ -974,8 +1019,10 @@ WC_MISC_STATIC WC_INLINE void ForceZero(void* mem, size_t len)
      * opaque code. No CPU fence is needed for that. */
     WC_BARRIER_DATA(mem);
 }
-#endif
 
+#endif /* !WOLFSSL_KERNEL_MODE && !WOLFSSL_KERNEL_MODE_DEFAULTS */
+
+#endif /* !WOLFSSL_NO_FORCE_ZERO */
 
 /* Check whether the first length bytes of a are all zero, in constant time.
  * Every byte is read whatever its value, so the scan does not leak where a
@@ -1035,6 +1082,18 @@ WC_MISC_STATIC WC_INLINE int ConstantCompare(const byte* a, const byte* b,
 #endif
 }
 #endif
+
+/* BAD_FUNC_ARG when a signature context is over WC_MAX_SIG_CTX_SZ. The word32
+ * parameter keeps the check real where a byte is wider than 8 bits, e.g. on
+ * WOLFSSL_WIDE_BYTE targets such as the TI C2000 (CHAR_BIT 16). */
+WC_MISC_STATIC WC_INLINE int CheckSigCtxLen(word32 ctxLen)
+{
+    if (ctxLen > WC_MAX_SIG_CTX_SZ) {
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+}
+
 
 /* Value barrier: returns v unchanged, but the compiler can no longer see where
  * it came from or what range it has.

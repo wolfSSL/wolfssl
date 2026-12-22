@@ -342,6 +342,9 @@ static int InitSha256(wc_Sha256* sha256)
     sha256->len  = 0;
     sha256->used = 0;
 #endif
+#ifdef WC_HASH_CHECK_VARIANT
+    sha256->digestSz = WC_SHA256_DIGEST_SIZE;
+#endif
 
 #if (defined(WOLFSSL_X86_64_BUILD) && defined(USE_INTEL_SPEEDUP) && \
      (defined(HAVE_INTEL_AVX1) || defined(HAVE_INTEL_AVX2))) || \
@@ -2111,12 +2114,21 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
 
 #ifdef XTRANSFORM
 
-    static WC_INLINE void AddLength(wc_Sha256* sha256, word32 len)
+    /* FIPS 180-4 Figure 1: a message is under 2^64 bits, so under 2^61 bytes
+     * and the high word of the byte count stays under 2^29. */
+    #define SHA256_MSG_HI_LIMIT ((word32)1 << 29)
+
+    static WC_INLINE int AddLength(wc_Sha256* sha256, word32 len)
     {
-        word32 tmp = sha256->loLen;
-        if ((sha256->loLen += len) < tmp) {
-            sha256->hiLen++;                       /* carry low to high */
+        word32 lo = sha256->loLen + len;
+        word32 hi = sha256->hiLen + ((lo < sha256->loLen) ? 1 : 0);
+
+        if ((len > WC_MAX_INPUT_SZ) || (hi >= SHA256_MSG_HI_LIMIT)) {
+            return BAD_FUNC_ARG;
         }
+        sha256->loLen = lo;
+        sha256->hiLen = hi;
+        return 0;
     }
 
     /* do block size increments/updates */
@@ -2133,7 +2145,10 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         }
 
         /* add length for final */
-        AddLength(sha256, len);
+        ret = AddLength(sha256, len);
+        if (ret != 0) {
+            return ret;
+        }
 
         local = (byte*)sha256->buffer;
 
@@ -2556,6 +2571,11 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
             return NOT_COMPILED_IN;
         }
     #endif
+    #ifdef WC_HASH_CHECK_VARIANT
+        if (sha256->digestSz != WC_SHA256_DIGEST_SIZE) {
+            return BAD_STATE_E;
+        }
+    #endif
     #if defined(WOLFSSL_CHECK_MEM_ZERO) && defined(LITTLE_ENDIAN_ORDER) && \
         !defined(WOLFSSL_WIDE_BYTE)
         wc_MemZero_Add("wc_Sha256FinalRaw digest", digest, sizeof(digest));
@@ -2589,6 +2609,11 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         if (sha256 == NULL || hash == NULL) {
             return BAD_FUNC_ARG;
         }
+    #ifdef WC_HASH_CHECK_VARIANT
+        if (sha256->digestSz != WC_SHA256_DIGEST_SIZE) {
+            return BAD_STATE_E;
+        }
+    #endif
 
     #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
         if (!sha256->useSWCrypt) {
@@ -3070,6 +3095,9 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         XMEMSET(sha224->buffer, 0, sizeof(sha224->buffer));
         sha224->loLen   = 0;
         sha224->hiLen   = 0;
+    #ifdef WC_HASH_CHECK_VARIANT
+        sha224->digestSz = WC_SHA224_DIGEST_SIZE;
+    #endif
 
     #if defined(WOLFSSL_X86_64_BUILD) && defined(USE_INTEL_SPEEDUP) && \
                           (defined(HAVE_INTEL_AVX1) || defined(HAVE_INTEL_AVX2))
@@ -3255,6 +3283,11 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
         if (sha224 == NULL || hash == NULL) {
             return BAD_FUNC_ARG;
         }
+    #ifdef WC_HASH_CHECK_VARIANT
+        if (sha224->digestSz != WC_SHA224_DIGEST_SIZE) {
+            return BAD_STATE_E;
+        }
+    #endif
     #ifdef WOLF_CRYPTO_CB
         #ifndef WOLF_CRYPTO_CB_FIND
         if (sha224->devId != INVALID_DEVID)

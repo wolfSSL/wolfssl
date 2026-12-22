@@ -473,6 +473,10 @@ int test_wolfSSL_SHA256(void)
             (unsigned long)WOLFSSL_MAX_32BIT + 1 + inLen), 0);
         ExpectIntEQ(SHA256_Final(hash, &ctx), 1);
     }
+    /* NULL data with a length is refused. */
+    ExpectIntEQ(SHA256_Init(&ctx), 1);
+    ExpectIntEQ(SHA256_Update(&ctx, NULL, 1), 0);
+    ExpectIntEQ(SHA256_Final(hash, &ctx), 1);
 #endif
     return EXPECT_RESULT();
 }

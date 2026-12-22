@@ -362,8 +362,16 @@ int test_wc_ed25519_import_public(void)
     ExpectIntEQ(wc_ed25519_make_key(&rng, ED25519_KEY_SIZE, &pubKey), 0);
 #endif
 
+#if defined(WC_FIPS_V70_PAIRING) && defined(HAVE_ED25519_MAKE_KEY)
+    /* The v7.0 boundary checks a trusted public key whenever a private key is
+     * resident (wrong-pub scalar-leak hardening): the unit-test strings are
+     * refused and the resident key is untouched. */
+    ExpectIntEQ(wc_ed25519_import_public_ex(in, inlen, &pubKey, 1),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_ed25519_import_public_ex(in, inlen, &pubKey, 1), 0);
     ExpectIntEQ(XMEMCMP(in, pubKey.p, inlen), 0);
+#endif
 
     /* Test bad args. */
     ExpectIntEQ(wc_ed25519_import_public(NULL, inlen, &pubKey),
@@ -372,6 +380,18 @@ int test_wc_ed25519_import_public(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_ed25519_import_public(in, inlen - 1, &pubKey),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The uncompressed form is exactly 0x04, x and y. */
+        byte longer[2 * ED25519_PUB_KEY_SIZE + 2];
+
+        XMEMSET(longer, 0, sizeof(longer));
+        longer[0] = 0x04;
+        ExpectIntEQ(wc_ed25519_import_public_ex(longer, sizeof(longer),
+            &pubKey, 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    }
+#endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ed25519_free(&pubKey);
@@ -392,7 +412,8 @@ int test_wc_ed25519_import_private_key(void)
     const byte  pubKey[] = "Ed25519PublicKeyUnitTest......\n";
     word32      privKeySz = sizeof(privKey);
     word32      pubKeySz = sizeof(pubKey);
-#ifdef HAVE_ED25519_KEY_EXPORT
+#if defined(HAVE_ED25519_KEY_EXPORT) && \
+    !(defined(WC_FIPS_V70_PAIRING) && defined(HAVE_ED25519_MAKE_KEY))
     byte        bothKeys[sizeof(privKey) + sizeof(pubKey)];
     word32      bothKeysSz = sizeof(bothKeys);
 #endif
@@ -406,6 +427,13 @@ int test_wc_ed25519_import_private_key(void)
     ExpectIntEQ(wc_ed25519_make_key(&rng, ED25519_KEY_SIZE, &key), 0);
 #endif
 
+#if defined(WC_FIPS_V70_PAIRING) && defined(HAVE_ED25519_MAKE_KEY)
+    /* The v7.0 boundary checks a trusted public key whenever a private key is
+     * resident (wrong-pub scalar-leak hardening): the unit-test strings are
+     * refused and the resident key is untouched. */
+    ExpectIntEQ(wc_ed25519_import_private_key_ex(privKey, privKeySz, pubKey,
+        pubKeySz, &key, 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_ed25519_import_private_key_ex(privKey, privKeySz, pubKey,
         pubKeySz, &key, 1), 0);
     ExpectIntEQ(XMEMCMP(pubKey, key.p, privKeySz), 0);
@@ -420,6 +448,7 @@ int test_wc_ed25519_import_private_key(void)
     ExpectIntEQ(XMEMCMP(pubKey, key.p, privKeySz), 0);
     ExpectIntEQ(XMEMCMP(privKey, key.k, pubKeySz), 0);
 #endif
+#endif /* WC_FIPS_V70_PAIRING && HAVE_ED25519_MAKE_KEY */
 
     /* Test bad args. */
     ExpectIntEQ(wc_ed25519_import_private_key(NULL, privKeySz, pubKey, pubKeySz,
@@ -913,8 +942,14 @@ int test_wc_Ed25519PrivateKeyDecode_ex(void)
 
     /* Trusted decode skips the check. */
     idx = 0;
+#ifdef WC_FIPS_V70_PAIRING
+    /* trusted is ignored by the v7.0 boundary: refused here too. */
+    ExpectIntEQ(wc_Ed25519PrivateKeyDecode_ex(der, &idx, &key2,
+        (word32)derSz, 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#else
     ExpectIntEQ(wc_Ed25519PrivateKeyDecode_ex(der, &idx, &key2,
         (word32)derSz, 1), 0);
+#endif
 
     wc_ed25519_free(&key);
     wc_ed25519_free(&key2);
@@ -1185,6 +1220,19 @@ int test_wc_ed25519_sign_verify_ctx_ph(void)
     sigLen = sizeof(sig);
     ExpectIntEQ(wc_ed25519ph_sign_hash(hash, sizeof(hash), sig, &sigLen,
         &key, ctx, sizeof(ctx)), 0);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The context maximum is accepted. */
+        byte ctxMax[WC_MAX_SIG_CTX_SZ];
+        byte sigMax[ED25519_SIG_SIZE];
+        word32 sigMaxLen = sizeof(sigMax);
+
+        XMEMSET(ctxMax, 0x02, sizeof(ctxMax));
+        ExpectIntEQ(wc_ed25519ph_sign_hash(hash, sizeof(hash), sigMax,
+            &sigMaxLen, &key, ctxMax, sizeof(ctxMax)), 0);
+    }
+#endif
     verify_ok = 0;
     ExpectIntEQ(wc_ed25519ph_verify_hash(sig, sigLen, hash, sizeof(hash),
         &verify_ok, &key, ctx, sizeof(ctx)), 0);
@@ -1387,7 +1435,8 @@ int test_wc_ed25519_verify_streaming(void)
         &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
     ExpectIntEQ(verify_ok, 0);
 
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
+    /* v7.0's frozen ed25519.c predates the stream latch: >= 7.1 only. */
     /* Fail-closed streaming state: update and final with no stream open
      * return BAD_STATE_E rather than touching a decoupled hash. */
     ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key),

@@ -7405,6 +7405,13 @@ void wolfSSL_EVP_init(void)
 
         ret = wc_PBKDF1_ex(key, (int)info->keySz, iv, (int)info->ivSz, data, sz,
                            salt, saltSz, count, hashType, NULL);
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+        /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2
+         * only): the key is derived, with the expected indicator. */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+#endif
         if (ret == 0)
             ret = (int)info->keySz;
 
@@ -12435,14 +12442,12 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
         if (data == NULL)
             return WOLFSSL_FAILURE;
 
-        /* The underlying update functions take a word32 length. Feed the data
-         * in chunks so the whole of sz is hashed instead of sz mod 2^32.
-         * Detect the narrowing by round-tripping rather than comparing against
-         * a constant, so this holds for any width of size_t. */
+        /* wolfCrypt takes at most WC_MAX_INPUT_SZ bytes in one call, so feed
+         * the data in chunks of that size. */
         do {
-            word32 chunk = (word32)sz;
-            if ((size_t)chunk != sz)
-                chunk = WC_MAX_UINT_OF(word32);
+            word32 chunk = WC_MAX_INPUT_SZ;
+            if (sz < WC_MAX_INPUT_SZ)
+                chunk = (word32)sz;
 
         #ifndef NO_HMAC
             if (ctx->isHMAC) {

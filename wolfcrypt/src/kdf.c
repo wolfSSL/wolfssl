@@ -456,6 +456,22 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
             NULL, INVALID_DEVID);
     }
 
+    /* RFC 8446 sec 7.1 HkdfLabel: uint16 length, label and context at most
+     * 255 bytes each. Checked one by one so the sum of lengths cannot wrap. */
+    static int Tls13HkdfLabelCheck(word32 okmLen, const byte* protocol,
+        word32 protocolLen, const byte* label, word32 labelLen,
+        const byte* info, word32 infoLen)
+    {
+        if ((protocol == NULL && protocolLen > 0) ||
+            (label == NULL && labelLen > 0) || (info == NULL && infoLen > 0) ||
+            protocolLen > WOLFSSL_MAX_8BIT ||
+            labelLen > WOLFSSL_MAX_8BIT - protocolLen ||
+            infoLen > WOLFSSL_MAX_8BIT || okmLen > WOLFSSL_MAX_16BIT) {
+            return BAD_FUNC_ARG;
+        }
+        return 0;
+    }
+
     /* Expand data using HMAC, salt and label and info.
      * TLS v1.3 defines this function. */
     int wc_Tls13_HKDF_Expand_Label_ex(byte* okm, word32 okmLen,
@@ -468,6 +484,12 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
         int    ret = 0;
         word32 idx = 0;
         WC_DECLARE_VAR(data, byte, MAX_TLS13_HKDF_LABEL_SZ, 0);
+
+        ret = Tls13HkdfLabelCheck(okmLen, protocol, protocolLen, label,
+            labelLen, info, infoLen);
+        if (ret != 0) {
+            return ret;
+        }
 
         /* okmLen (2) + protocol|label len (1) + info len(1) + protocollen +
          * labellen + infolen */
@@ -566,6 +588,11 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
         byte   *data;
 
         (void)heap;
+        ret = Tls13HkdfLabelCheck(okmLen, protocol, protocolLen, label,
+            labelLen, info, infoLen);
+        if (ret != 0) {
+            return ret;
+        }
         /* okmLen (2) + protocol|label len (1) + info len(1) + protocollen +
          * labellen + infolen */
         len = 4U + protocolLen + labelLen + infoLen;
@@ -627,17 +654,16 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
 
 #ifdef WOLFSSL_HAVE_MLKEM
 /* Puts the ML-KEM secret after the ECDH secret in ss, or before it if kemFirst.
- * FIPS builds allow only the groups, orders and sizes of
- * draft-ietf-tls-ecdhe-mlkem-03 sec 4.3. */
-int wc_Tls13_HybridSharedSecret(word16 group, int kemFirst, byte* ss,
+ * FIPS allows only the groups, orders and sizes of RFC 10024 sec 4.3. */
+static int Tls13HybridJoin(word16 group, int kemFirst, byte* ss,
     word32 ssMax, word32* ssSz, const byte* kemSs, word32 kemSsSz)
 {
 #ifdef HAVE_FIPS
     /* TLS code point, ML-KEM first, ECDH size; ML-KEM is 32 (FIPS 203). */
     static const word16 hybrid[][3] = {
-        { 4587, 0, 32 },  /* SecP256r1MLKEM768 */
-        { 4588, 1, 32 },  /* X25519MLKEM768 */
-        { 4589, 0, 48 }   /* SecP384r1MLKEM1024 */
+        { WC_SECP256R1MLKEM768,  0, 32 },
+        { WC_X25519MLKEM768,     1, 32 },
+        { WC_SECP384R1MLKEM1024, 0, 48 }
     };
     word32 i;
 #endif
@@ -676,6 +702,50 @@ int wc_Tls13_HybridSharedSecret(word16 group, int kemFirst, byte* ss,
 
     return 0;
 }
+
+int wc_Tls13_HybridSharedSecret(word16 group, int kemFirst, byte* ss,
+    word32 ssMax, word32* ssSz, const byte* kemSs, word32 kemSsSz)
+{
+#ifdef WC_X25519_HYBRID_ONLY
+    /* X25519MLKEM768 is joined only where the module computes the X25519. */
+    if (group == WC_X25519MLKEM768)
+        return BAD_FUNC_ARG;
+#endif
+    return Tls13HybridJoin(group, kemFirst, ss, ssMax, ssSz, kemSs, kemSsSz);
+}
+
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_SHARED_SECRET)
+/* Compute the X25519 secret and join it with the ML-KEM secret, so the X25519
+ * secret only leaves the module joined (IG D.S Scenario 2, item 5). */
+int wc_Tls13_HybridSharedSecretX25519(word16 group, int kemFirst,
+    curve25519_key* privKey, curve25519_key* peerKey, byte* ss, word32 ssMax,
+    word32* ssSz, const byte* kemSs, word32 kemSsSz)
+{
+    int ret;
+    word32 ecSz = CURVE25519_KEYSIZE;
+
+    if ((ss == NULL) || (ssSz == NULL) || (kemSs == NULL) ||
+            (ssMax < CURVE25519_KEYSIZE))
+        return BAD_FUNC_ARG;
+#ifdef HAVE_FIPS
+    /* X25519MLKEM768 is the only hybrid with X25519 (RFC 10024 sec 4.3). */
+    if (group != WC_X25519MLKEM768)
+        return BAD_FUNC_ARG;
+#endif
+
+    ret = wc_curve25519_shared_secret_internal(privKey, peerKey, ss, &ecSz,
+                                               EC25519_LITTLE_ENDIAN);
+    if (ret == 0) {
+        *ssSz = ecSz;
+        ret = Tls13HybridJoin(group, kemFirst, ss, ssMax, ssSz, kemSs,
+                              kemSsSz);
+    }
+    if (ret != 0) {
+        ForceZero(ss, ssMax);
+    }
+    return ret;
+}
+#endif /* HAVE_CURVE25519 && HAVE_CURVE25519_SHARED_SECRET */
 #endif /* WOLFSSL_HAVE_MLKEM */
 
 
@@ -890,6 +960,9 @@ int wc_SSH_KDF_ex(byte hashId, byte keyId, byte* key, word32 keySz,
         if (k[0] & 0x80)
             kPad = 1;
     }
+    /* The encoded length, kSz plus the pad byte, is a uint32. */
+    if (kSz > WOLFSSL_MAX_32BIT - kPad)
+        return BAD_FUNC_ARG;
     c32toa(kSz + kPad, kSzFlat);
 
     blocks = keySz / digestSz;

@@ -1114,7 +1114,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  rng_epoch_test(void);
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND) && !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  rng_lifecycle_test(void);
 #endif
 #if defined(WC_TEST_RNG_LOCKFORK) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
@@ -1433,9 +1433,67 @@ static wc_test_ret_t keyid_test(void);
  * non-approved indicator (same definition as tests/api/api.h). */
 #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
-    #define SEED_OK  WC_FIPS_NOT_APPROVED
+    #define WC_FIPS_SEEDED_BUT_OK  WC_FIPS_NOT_APPROVED
 #else
-    #define SEED_OK  0
+    #define WC_FIPS_SEEDED_BUT_OK  0
+#endif
+
+/* Success on a key whose SSP carries the taint mark (fipsTainted;
+ * provenance/exposure, wolfssl/wolfcrypt/types.h): the SSP-bearing services
+ * succeed with the indicator; verification and public-key export do not
+ * consult the mark. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_TAINT) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define WC_FIPS_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_TAINTED_BUT_OK  0
+#endif
+
+/* Success on a key-object service, symmetric included, that consults the
+ * key's taint mark: the v7.1+ taint layer attests itself
+ * (WC_HAVE_FIPS_TAINT), and the v7.0 service layer delivers the same
+ * indicator by its own accounting -- any service that returns the
+ * indicator marks the key it used (fips.c UsedKeyResult()), symmetric
+ * SSPs included, so the admitted short HMAC key indicates on every later
+ * service in both pairings.  The pairings still diverge for private-key
+ * export of a marked key, which v7.0 refuses rather than indicates
+ * (WC_FIPS_TAINTED_EXPORT_REFUSED below). */
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    (defined(WC_HAVE_FIPS_TAINT) || \
+     (defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)))
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  0
+#endif
+
+/* The v7.0 pairing: the indicator service layer without the v7.1+ taint
+ * layer. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    FIPS_VERSION3_GE(7,0,0) && !defined(WC_HAVE_FIPS_TAINT) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define WC_FIPS_V70_PAIRING
+#endif
+
+/* The v7.0 service layer refuses private-key export of a marked key with
+ * FIPS_BAD_VALUE_E, where the v7.1+ taint layer succeeds with the
+ * indication. */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_TAINTED_EXPORT_REFUSED
+#endif
+
+/* Public-side services (public-key export/import, verify) on a marked
+ * key: v7.1+ deliberately does not consult the mark
+ * (wolfssl/wolfcrypt/types.h doctrine), while the v7.0 service layer's
+ * per-wrapper accounting may deliver the indicator anyway.  Fold it in
+ * that pairing only: these sites assert functional results, and the
+ * indicator's delivery contract is pinned strictly at the SSP-bearing
+ * sites -- encapsulation against a marked pair included, which v7.1+
+ * consults (the minted shared secret chains through the pair). */
+#ifdef WC_FIPS_V70_PAIRING
+    #define WC_FIPS_V70_PUB_FOLD(x) \
+        do { if ((x) == WC_FIPS_NOT_APPROVED) (x) = 0; } while (0)
+#else
+    #define WC_FIPS_V70_PUB_FOLD(x) WC_DO_NOTHING
 #endif
 
 void wc_test_render_error_message(const char* msg, wc_test_ret_t es)
@@ -3018,7 +3076,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_PASS("NOISESRC test passed!\n");
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && !defined(HAVE_SELFTEST)
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && !defined(HAVE_SELFTEST)
     if ((ret = rng_drbg_svc_test()) != 0)
         TEST_FAIL("RNGSVC   test failed!\n", ret);
     else
@@ -3055,7 +3113,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 #endif
 #if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(HAVE_HASHDRBG) && \
     !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND) && \
-    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     if ((ret = rng_epoch_test()) != 0)
         TEST_FAIL("RNGEPOCH test failed!\n", ret);
     else
@@ -3063,7 +3121,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND) && !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     if ((ret = rng_lifecycle_test()) != 0)
         TEST_FAIL("RNGLIFE  test failed!\n", ret);
     else
@@ -3749,6 +3807,8 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 #endif
 
 #if defined(HAVE_ED25519) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || \
+     FIPS_VERSION3_GE(7,1,0)) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_ED25519) || defined(WOLFSSL_SWDEV))
     ret = ed25519_test();
     if (ret != 0)
@@ -3765,7 +3825,8 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_PASS("CURVE448 test passed!\n");
 #endif
 
-#ifdef HAVE_ED448
+#if defined(HAVE_ED448) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(7,1,0))
     ret = ed448_test();
     if (ret != 0)
         TEST_FAIL("ED448    test failed!\n", ret);
@@ -8193,7 +8254,8 @@ exit:
 #undef LARGE_HASH_TEST_INPUT_SZ
 #endif /* NO_LARGE_HASH_TEST */
 
-#ifdef WOLFSSL_HAVE_SHA256_HASH_BLOCK
+#if defined(WOLFSSL_HAVE_SHA256_HASH_BLOCK) && \
+    (!defined(WC_FIPS_V7_HIDDEN_APIS) || defined(TEST_FIPS_PRIVATE_APIS))
 static wc_test_ret_t sha256_hash_block_test(wc_Sha256* sha)
 {
     byte      hash[WC_SHA256_DIGEST_SIZE];
@@ -8477,7 +8539,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha256_test(void)
     if ((ret = sha256_large_hash_test(&sha)) != 0)
         return ret;
 #endif
-#ifdef WOLFSSL_HAVE_SHA256_HASH_BLOCK
+#if defined(WOLFSSL_HAVE_SHA256_HASH_BLOCK) && \
+    (!defined(WC_FIPS_V7_HIDDEN_APIS) || defined(TEST_FIPS_PRIVATE_APIS))
     if ((ret = sha256_hash_block_test(&sha)) != 0)
         return ret;
 #endif
@@ -10149,29 +10212,34 @@ out:
 
 static wc_test_ret_t sha3_256_test(void)
 {
-    wc_Sha3 sha;
+    WC_DECLARE_VAR(sha, wc_Sha3, 1, HEAP_HINT);
     WC_DECLARE_VAR(shaCopy, wc_Sha3, 1, HEAP_HINT);
     wc_test_ret_t ret;
 
-    WC_ALLOC_VAR(shaCopy, wc_Sha3, 1, HEAP_HINT);
-    if (!WC_VAR_OK(shaCopy))
+    WC_ALLOC_VAR(sha, wc_Sha3, 1, HEAP_HINT);
+    if (!WC_VAR_OK(sha))
         return WC_TEST_RET_ENC_EC(MEMORY_E);
+    WC_ALLOC_VAR(shaCopy, wc_Sha3, 1, HEAP_HINT);
+    if (!WC_VAR_OK(shaCopy)) {
+        WC_FREE_VAR(sha, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
     XMEMSET(shaCopy, 0, sizeof(*shaCopy));
 
-    if ((ret = sha3_256_kat_test(&sha, shaCopy)) != 0)
+    if ((ret = sha3_256_kat_test(sha, shaCopy)) != 0)
         goto out;
 #ifndef NO_LARGE_HASH_TEST
-    if ((ret = sha3_256_large_hash_test(&sha)) != 0)
+    if ((ret = sha3_256_large_hash_test(sha)) != 0)
         goto out;
 #endif
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7, 0))
-    if ((ret = sha3_256_copy_test(&sha, shaCopy)) != 0)
+    if ((ret = sha3_256_copy_test(sha, shaCopy)) != 0)
         goto out;
 #endif
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST) && \
     !defined(WOLFSSL_XILINX_CRYPT) && !defined(WOLFSSL_AFALG_XILINX_SHA3)
-    if ((ret = sha3_256_reset_test(&sha)) != 0)
+    if ((ret = sha3_256_reset_test(sha)) != 0)
         goto out;
 #endif
 #ifdef SHA3_256_NO_SWITCH_TO_C
@@ -10181,6 +10249,7 @@ static wc_test_ret_t sha3_256_test(void)
     ret = 0;
 out:
     WC_FREE_VAR(shaCopy, HEAP_HINT);
+    WC_FREE_VAR(sha, HEAP_HINT);
     return ret;
 }
 #endif /* WOLFSSL_NOSHA3_256 */
@@ -12551,7 +12620,7 @@ static WC_MAYBE_UNUSED wc_test_ret_t hmac_oneshot_test(Hmac* hmac, int type,
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_md5_test(void)
 {
     Hmac hmac;
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_DECLARE_VAR(hmac_copy, Hmac, 1, HEAP_HINT);
 #endif
     byte hash[WC_MD5_DIGEST_SIZE];
@@ -12610,7 +12679,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_md5_test(void)
     test_hmac[3] = d;
 
     XMEMSET(&hmac, 0, sizeof(hmac));
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_CALLOC_VAR_EX(hmac_copy, Hmac, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
                     return WC_TEST_RET_ENC_EC(MEMORY_E));
 #endif
@@ -12631,7 +12700,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_md5_test(void)
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacCopy(&hmac, hmac_copy);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -12659,7 +12728,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_md5_test(void)
             ERROR_OUT(ret, out);
 #endif
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
         if (ret != 0)
@@ -12678,7 +12747,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_md5_test(void)
 out:
 
     wc_HmacFree(&hmac);
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     wc_HmacFree(hmac_copy);
     WC_FREE_VAR_EX(hmac_copy, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -12699,7 +12768,7 @@ out:
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 {
     Hmac hmac;
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_DECLARE_VAR(hmac_copy, Hmac, 1, HEAP_HINT);
 #endif
     byte hash[WC_SHA_DIGEST_SIZE];
@@ -12764,7 +12833,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
     test_hmac[3] = d;
 
     XMEMSET(&hmac, 0, sizeof(hmac));
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_CALLOC_VAR_EX(hmac_copy, Hmac, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
                     return WC_TEST_RET_ENC_EC(MEMORY_E));
 #endif
@@ -12787,12 +12856,21 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
             /* Now use the ex and allow short keys with FIPS option */
             ret = wc_HmacSetKey_ex(&hmac, WC_SHA, (byte*) keys[i],
                                (word32)XSTRLEN(keys[i]), allowShortKeyWithFips);
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+            /* A sub-112-bit key admitted by allowFlag: computed, but the
+             * module must deliver the WC_FIPS_NOT_APPROVED indicator
+             * (SP 800-131Ar2 Table 9); the test fails if it is missing. */
+            if (ret != WC_FIPS_NOT_APPROVED)
+                ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+            ret = 0;
+#endif
         }
 #endif
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacCopy(&hmac, hmac_copy);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -12800,10 +12878,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 
         ret = wc_HmacUpdate(&hmac, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(&hmac, hash);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
@@ -12820,13 +12898,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
             ERROR_OUT(ret, out);
 #endif
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(hmac_copy, hash);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_KEY_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
@@ -12840,7 +12918,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 out:
 
     wc_HmacFree(&hmac);
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     wc_HmacFree(hmac_copy);
     WC_FREE_VAR_EX(hmac_copy, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -12862,7 +12940,7 @@ out:
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha224_test(void)
 {
     Hmac hmac;
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_DECLARE_VAR(hmac_copy, Hmac, 1, HEAP_HINT);
 #endif
     byte hash[WC_SHA224_DIGEST_SIZE];
@@ -12925,7 +13003,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha224_test(void)
     test_hmac[3] = d;
 
     XMEMSET(&hmac, 0, sizeof(hmac));
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_CALLOC_VAR_EX(hmac_copy, Hmac, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
                     return WC_TEST_RET_ENC_EC(MEMORY_E));
 #endif
@@ -12944,7 +13022,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha224_test(void)
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacCopy(&hmac, hmac_copy);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -12972,7 +13050,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha224_test(void)
             ERROR_OUT(ret, out);
 #endif
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
         if (ret != 0)
@@ -12991,7 +13069,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha224_test(void)
 out:
 
     wc_HmacFree(&hmac);
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     wc_HmacFree(hmac_copy);
     WC_FREE_VAR_EX(hmac_copy, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -13013,7 +13091,7 @@ out:
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha256_test(void)
 {
     Hmac hmac;
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_DECLARE_VAR(hmac_copy, Hmac, 1, HEAP_HINT);
 #endif
     byte hash[WC_SHA256_DIGEST_SIZE];
@@ -13091,7 +13169,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha256_test(void)
     test_hmac[4] = e;
 
     XMEMSET(&hmac, 0, sizeof(hmac));
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_CALLOC_VAR_EX(hmac_copy, Hmac, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
                     return WC_TEST_RET_ENC_EC(MEMORY_E));
 #endif
@@ -13114,7 +13192,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha256_test(void)
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_I(i), out);
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacCopy(&hmac, hmac_copy);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -13144,7 +13222,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha256_test(void)
             ERROR_OUT(ret, out);
 #endif
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         if (test_hmac[i].input != NULL) {
             ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                        (word32)test_hmac[i].inLen);
@@ -13165,7 +13243,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha256_test(void)
 out:
 
     wc_HmacFree(&hmac);
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     wc_HmacFree(hmac_copy);
     WC_FREE_VAR_EX(hmac_copy, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -13196,7 +13274,7 @@ out:
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha384_test(void)
 {
     Hmac hmac;
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_DECLARE_VAR(hmac_copy, Hmac, 1, HEAP_HINT);
 #endif
     byte hash[WC_SHA384_DIGEST_SIZE];
@@ -13268,7 +13346,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha384_test(void)
     test_hmac[3] = d;
 
     XMEMSET(&hmac, 0, sizeof(hmac));
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_CALLOC_VAR_EX(hmac_copy, Hmac, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
                     return WC_TEST_RET_ENC_EC(MEMORY_E));
 #endif
@@ -13287,7 +13365,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha384_test(void)
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacCopy(&hmac, hmac_copy);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -13315,7 +13393,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha384_test(void)
             ERROR_OUT(ret, out);
 #endif
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
         if (ret != 0)
@@ -13334,7 +13412,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha384_test(void)
 out:
 
     wc_HmacFree(&hmac);
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     wc_HmacFree(hmac_copy);
     WC_FREE_VAR_EX(hmac_copy, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -13356,7 +13434,7 @@ out:
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha512_test(void)
 {
     Hmac hmac;
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_DECLARE_VAR(hmac_copy, Hmac, 1, HEAP_HINT);
 #endif
     byte hash[WC_SHA512_DIGEST_SIZE];
@@ -13432,7 +13510,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha512_test(void)
     test_hmac[3] = d;
 
     XMEMSET(&hmac, 0, sizeof(hmac));
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_CALLOC_VAR_EX(hmac_copy, Hmac, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
                     return WC_TEST_RET_ENC_EC(MEMORY_E));
 #endif
@@ -13451,7 +13529,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha512_test(void)
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacCopy(&hmac, hmac_copy);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -13479,7 +13557,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha512_test(void)
             ERROR_OUT(ret, out);
 #endif
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
         if (ret != 0)
@@ -13498,7 +13576,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha512_test(void)
 out:
 
     wc_HmacFree(&hmac);
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     wc_HmacFree(hmac_copy);
     WC_FREE_VAR_EX(hmac_copy, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -13522,7 +13600,7 @@ out:
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha3_test(void)
 {
     Hmac hmac;
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_DECLARE_VAR(hmac_copy, Hmac, 1, HEAP_HINT);
 #endif
     byte hash[WC_SHA3_512_DIGEST_SIZE];
@@ -13653,7 +13731,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha3_test(void)
     WOLFSSL_ENTER("hmac_sha3_test");
 
     XMEMSET(&hmac, 0, sizeof(hmac));
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     WC_CALLOC_VAR_EX(hmac_copy, Hmac, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
                     return WC_TEST_RET_ENC_EC(MEMORY_E));
 #endif
@@ -13673,7 +13751,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha3_test(void)
             if (ret != 0)
                 ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
             ret = wc_HmacCopy(&hmac, hmac_copy);
             if (ret != 0)
                 ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -13700,7 +13778,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha3_test(void)
                 ERROR_OUT(ret, out);
 #endif
 
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
             ret = wc_HmacUpdate(hmac_copy, (byte*)input[i],
                                                      (word32)XSTRLEN(input[i]));
             if (ret != 0)
@@ -13728,7 +13806,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha3_test(void)
 out:
 
     wc_HmacFree(&hmac);
-#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     wc_HmacFree(hmac_copy);
     WC_FREE_VAR_EX(hmac_copy, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
@@ -24408,6 +24486,134 @@ static wc_test_ret_t aesgcm_setiv_test(Aes* enc, Aes* dec)
     return ret;
 }
 
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    ((FIPS_VERSION3_GE(7,1,0) && defined(WC_HAVE_FIPS_INDICATOR)) || \
+     FIPS_VERSION3_GE(8,0,0))
+    /* A generated IV below 96 bits is computed but flagged non-approved by
+     * the v7.1.0 and v8 wrappers (fips.c ivSz < GCM_NONCE_MID_SZ indicator,
+     * IG C.H / SP 800-38D sec 8.3).  The v7.0.0 module computes it with no
+     * indicator and returns 0; if its wrappers gain the indicator, widen
+     * this gate to GE(7,0,0). */
+    #define GCM_GEN_SHORT_IV_OK WC_FIPS_NOT_APPROVED
+#else
+    #define GCM_GEN_SHORT_IV_OK 0
+#endif
+
+/* SP 800-38D 8.2.1 IV: fixed field || invocation field, one per key. */
+static wc_test_ret_t aesgcm_det_iv_test(Aes* enc)
+{
+    wc_test_ret_t ret = 0;
+#if defined(WC_AESGCM_IV_LOCK) && defined(WOLFSSL_AES_128) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
+    WC_RNG rng;
+    int rngInited = 0;
+    int tries;
+    WOLFSSL_SMALL_STACK_STATIC const byte key[16] = {
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte fixed[AES_IV_FIXED_SZ] = {
+        0x77, 0x6f, 0x6c, 0x66
+    };
+    byte p[16];
+    byte c[16];
+    byte tag[16];
+    byte iv1[GCM_NONCE_MIN_SZ];
+    byte iv2[GCM_NONCE_MIN_SZ];
+    word32 ctr1;
+    word32 ctr2;
+
+    XMEMSET(p, 0, sizeof(p));
+    ret = wc_InitRng_ex(&rng, HEAP_HINT, devId);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    rngInited = 1;
+
+    /* The invocation field is random: redraw it when it starts within two of
+     * the 2^32 cap, where an encrypt is refused. */
+    for (tries = 0; tries < 3; tries++) {
+        ret = wc_AesGcmSetKey(enc, key, sizeof(key));
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        /* SetIV cannot overflow: the cap is enforced at encrypt. */
+        ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
+        if (ret != GCM_GEN_SHORT_IV_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_AesGcmEncrypt_ex(enc, c, p, sizeof(p), iv1, sizeof(iv1),
+                                  tag, sizeof(tag), NULL, 0);
+        if (ret == WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E))
+            continue;
+        if (ret != GCM_GEN_SHORT_IV_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_AesGcmEncrypt_ex(enc, c, p, sizeof(p), iv2, sizeof(iv2),
+                                  tag, sizeof(tag), NULL, 0);
+        if (ret == WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E))
+            continue;
+        if (ret != GCM_GEN_SHORT_IV_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        break;
+    }
+    /* Only an overflow that survived every redraw gets here unexpected. */
+    if (ret != GCM_GEN_SHORT_IV_OK)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+
+    /* The fixed field stays and the invocation field counts up by one. */
+    if (XMEMCMP(iv1, fixed, sizeof(fixed)) != 0 ||
+            XMEMCMP(iv2, fixed, sizeof(fixed)) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    ctr1 = ((word32)iv1[4] << 24) | ((word32)iv1[5] << 16) |
+           ((word32)iv1[6] << 8) | iv1[7];
+    ctr2 = ((word32)iv2[4] << 24) | ((word32)iv2[5] << 16) |
+           ((word32)iv2[6] << 8) | iv2[7];
+    if (ctr2 != ctr1 + 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+    /* One IV per key, either construction first: a new key allows one.
+     * (SP 800-38D 8.2, 8.3) */
+    ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_AesGcmSetIV(enc, GCM_NONCE_MID_SZ, NULL, 0, &rng);
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+    /* The v7.0.0 wrappers account one generated IV per Aes object and do
+     * not release it on rekey; the rekey-allows-one checks below assume
+     * aes.c's accounting, which does. */
+    ret = 0;
+    goto out;
+#else
+    ret = wc_AesGcmSetKey(enc, key, sizeof(key));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_AesGcmSetIV(enc, GCM_NONCE_MID_SZ, NULL, 0, &rng);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#endif
+    ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_AesGcmSetIV(enc, GCM_NONCE_MID_SZ, NULL, 0, &rng);
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_AesGcmSetKey(enc, key, sizeof(key));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
+    if (ret != GCM_GEN_SHORT_IV_OK)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = 0;
+
+  out:
+    if (rngInited)
+        wc_FreeRng(&rng);
+#else
+    (void)enc;
+#endif
+
+    return ret;
+}
+
 static wc_test_ret_t aesgcm_stream_test(Aes* enc)
 {
     wc_test_ret_t ret = 0;
@@ -24498,7 +24704,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
 #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7, 0, 0)
     ret = wc_AesGcmEncryptUpdate(enc, resultC, p, WOLFSSL_MAX_32BIT,
                                  NULL /* authIn */, 0 /* authInSz */);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else
@@ -24506,7 +24712,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
     }
     ret = wc_AesGcmEncryptUpdate(enc, resultC, (const byte *)"", 0,
                                  (const byte *)"", WOLFSSL_MAX_32BIT);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else
@@ -24533,7 +24739,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
 #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7, 0, 0)
     ret = wc_AesGcmDecryptUpdate(enc, resultP, c1, WOLFSSL_MAX_32BIT,
                                  NULL /* authIn */, 0 /* authInSz */);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else
@@ -24541,7 +24747,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
     }
     ret = wc_AesGcmDecryptUpdate(enc, resultP, (const byte *)"", 0,
                                  (const byte *)"", WOLFSSL_MAX_32BIT);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else
@@ -26295,6 +26501,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aesgcm_test(void)
 #endif
 
     ret = aesgcm_setiv_test(enc, dec);
+    if (ret != 0)
+        ERROR_OUT(ret, out);
+
+    ret = aesgcm_det_iv_test(enc);
     if (ret != 0)
         ERROR_OUT(ret, out);
 
@@ -28353,8 +28563,10 @@ static wc_test_ret_t aeskeywrap_caller_aes_test(const keywrapVector* v,
             ret = WC_TEST_RET_ENC_NC;
     }
     if (ret == 0) {
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap_ex(aes, output, (word32)wrapSz, plain,
                                      plainBufSz, NULL);
+        PRIVATE_KEY_LOCK();
         if ((plainSz < 0) || (plainSz != (int)v->dataLen) ||
             XMEMCMP(plain, v->data, v->dataLen) != 0) {
             ret = WC_TEST_RET_ENC_NC;
@@ -28542,9 +28754,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aeskeywrap_test(void)
         if (XMEMCMP(output, test_wrap[i].verify, test_wrap[i].verifyLen) != 0)
             return WC_TEST_RET_ENC_NC;
 
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap((byte*)test_wrap[i].kek, test_wrap[i].kekLen,
                                   output, (word32)wrapSz,
                                   plain, sizeof(plain), NULL);
+        PRIVATE_KEY_LOCK();
 
         if ( (plainSz < 0) || (plainSz != (int)test_wrap[i].dataLen) )
             return WC_TEST_RET_ENC_NC;
@@ -28565,9 +28779,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aeskeywrap_test(void)
         /* Corrupt one byte of the wrapped data. */
         output[0] ^= 0x01;
 
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap(test_wrap[0].kek, test_wrap[0].kekLen,
                                   output, (word32)wrapSz,
                                   plain, sizeof(plain), NULL);
+        PRIVATE_KEY_LOCK();
         if (plainSz != WC_NO_ERR_TRACE(BAD_KEYWRAP_IV_E))
             return WC_TEST_RET_ENC_EC(plainSz);
     }
@@ -28600,9 +28816,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aeskeywrap_test(void)
         if (XMEMCMP(output, test_wrap[0].verify, test_wrap[0].verifyLen) != 0)
             return WC_TEST_RET_ENC_NC;
 
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap(test_wrap[0].kek, test_wrap[0].kekLen,
                                   output, (word32)wrapSz,
                                   output, sizeof(output), NULL);
+        PRIVATE_KEY_LOCK();
         if ( (plainSz < 0) || (plainSz != (int)test_wrap[0].dataLen) )
             return WC_TEST_RET_ENC_NC;
         if (XMEMCMP(output, test_wrap[0].data, test_wrap[0].dataLen) != 0)
@@ -31910,6 +32128,18 @@ static wc_test_ret_t rng_drbg_flavor_flags_test(void)
 #define rng_drbg_flavor_flags_test() ((wc_test_ret_t)0)
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS v7+) */
 
+/* Through the v7 service wrappers, successful wc_InitRngNonce_UserSeed()
+ * and every output-producing or seed-credit-mutating service on an
+ * instance left at the user-seed stratum carry the caller-seeded
+ * non-approval indicator (CallerSeedResult() / UserStratumResult()):
+ * the operative seed provenance is the caller's. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
+    #define USER_SEED_SVC_OK WC_FIPS_NOT_APPROVED
+#else
+    #define USER_SEED_SVC_OK 0
+#endif
+
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND)
 
@@ -31941,10 +32171,17 @@ static wc_test_ret_t rng_seed_verdict_test(void)
         { WC_NO_ERR_TRACE(BUSY_E), WC_NO_ERR_TRACE(BUSY_E) },
         { WC_NO_ERR_TRACE(ENTROPY_RT_E), WC_NO_ERR_TRACE(ENTROPY_RT_E) },
         { WC_NO_ERR_TRACE(ENTROPY_APT_E), WC_NO_ERR_TRACE(ENTROPY_APT_E) },
+#if FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+        { WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+          WC_NO_ERR_TRACE(RNG_FAILURE_E) },
+        { WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
+          WC_NO_ERR_TRACE(RNG_FAILURE_E) },
+#else
         { WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
           WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E) },
         { WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
           WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E) },
+#endif
         /* Non-seed errors map to RNG_FAILURE_E. */
         { WC_NO_ERR_TRACE(BAD_FUNC_ARG), WC_NO_ERR_TRACE(RNG_FAILURE_E) }
     };
@@ -31971,16 +32208,37 @@ static wc_test_ret_t rng_seed_verdict_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
 
+    /* The two SP 800-90B verdicts above painted the module's
+     * entropy-source hold, the first writer naming the episode
+     * (ENTROPY_RT_E, from the fourth case). */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    {
+        int held_cause = wolfCrypt_GetStatus_fips();
+        if (held_cause != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(held_cause), out);
+        }
+    }
+#endif
+
+    /* Exercise the restored source with a fresh module-seeded
+     * instantiation: its completed gather-and-test clears the hold
+     * (gather sites raise only; health-test sites raise or clear),
+     * and it also proves the callback restore took.  Without this,
+     * the hold would stand until the next in-band recovery, and
+     * fail-fast instances and pool extraction downstream would
+     * refuse spuriously. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
 #ifdef WC_RNG_HAVE_RESEED_NOW
     /* Verify permanent failure on reseed condemns DRBG even with runway
      * remaining (SP800-90B 4.3 req 2).  This is the only coverage of that
      * branch, so a failed instantiation fails the test rather than
      * skipping it - the seed callback is back to the default here, and
      * every test above already needs wc_InitRng() to work. */
-    ret = wc_InitRng(&rng);
-    if (ret != 0) {
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    }
     {
         seed_cb_verdict = WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E);
         ret = wc_SetSeed_Cb(seed_cb_refuse);
@@ -32007,12 +32265,282 @@ static wc_test_ret_t rng_seed_verdict_test(void)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         }
     }
+    /* The permanent reseed verdict re-painted the hold; clear it with one
+     * more module-seeded gather-and-test, which also gives the common
+     * teardown below a live instance. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
 #endif /* WC_RNG_HAVE_RESEED_NOW */
+    ret = wc_FreeRng(&rng);
+    if (ret != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
+
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    {
+        int held_cause = wolfCrypt_GetStatus_fips();
+        if (held_cause != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(held_cause), out);
+        }
+    }
+#endif
 
 out:
     return ret;
 }
 #endif /* WC_RNG_SEED_CB && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
+
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    defined(HAVE_FORCE_FIPS_FAILURE) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+/* Operational coverage for the entropy-source hold (GenRBG.5), driven by
+ * the wolfCrypt_SetStatus_fips() induction lever.  The lever inducts
+ * only, so every clear below is a genuine module gather-and-test:
+ *   - in-band recovery: a held generate on an ordinary module-seeded
+ *     instance reseeds in place, clears the hold, and emits;
+ *   - fail-fast refusal: a held fail-fast generate refuses without
+ *     reseeding, and clears nothing;
+ *   - user-stratum obliviousness (RBGC): a user-seeded instance emits
+ *     under the hold, and its success clears nothing;
+ *   - pool refusal: pre-generated output is refused while held, and is
+ *     extractable again after an exonerating generate. */
+static wc_test_ret_t rng_entropy_hold_test(void)
+{
+    WC_RNG rng;
+    byte out[32];
+    wc_test_ret_t ret;
+    int status;
+
+#ifdef WC_RNG_SEED_CB
+    /* Do not inherit whatever source a previous test left installed. */
+    ret = wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+#endif
+
+    /* In-band recovery at generate. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    status = wolfCrypt_GetStatus_fips();
+    if (status != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    status = wolfCrypt_GetStatus_fips();
+    if (status != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_FreeRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+    /* Fail-fast refusal: no in-line reseed, no clear. */
+    ret = wc_InitRng_ex2(&rng, HEAP_HINT, devId, WC_RNG_INIT_FLAG_FAIL_FAST);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_APT_E));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+    if (ret != WC_NO_ERR_TRACE(NOT_READY_E)) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
+    status = wolfCrypt_GetStatus_fips();
+    if (status != WC_NO_ERR_TRACE(ENTROPY_APT_E)) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_FreeRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    /* Exonerate: a fresh module-seeded instantiate clears. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    status = wolfCrypt_GetStatus_fips();
+    if (status != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_FreeRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+#ifdef WC_RNG_HAVE_RBGC
+    /* User-stratum obliviousness: emits under the hold, clears nothing. */
+    {
+        byte user_seed[128];
+        word32 i;
+        for (i = 0; i < (word32)sizeof(user_seed); i++)
+            user_seed[i] = (byte)(i * 7 + 1);
+        ret = wc_InitRngNonce_UserSeed(&rng, user_seed,
+                                       (word32)sizeof(user_seed),
+                                       NULL, 0, NULL, 0,
+                                       HEAP_HINT, devId, 0);
+        if (ret != USER_SEED_SVC_OK)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+        if (ret != USER_SEED_SVC_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        status = wolfCrypt_GetStatus_fips();
+        if (status != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+        }
+        ret = wc_FreeRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        /* Exonerate. */
+        ret = wc_InitRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        status = wolfCrypt_GetStatus_fips();
+        if (status != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+        }
+        ret = wc_FreeRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+    }
+#endif /* WC_RNG_HAVE_RBGC */
+
+#ifdef WC_RNG_HAVE_POOL
+    /* Pool refusal while held; extractable again after exoneration. */
+    {
+        word32 n;
+        ret = wc_InitRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wc_RNG_Pool_Alloc(&rng, 64);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_RNG_Pool_Collect(&rng, 64);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        n = (word32)sizeof(out);
+        ret = wc_RNG_Pool_Extract(&rng, out, &n);
+        if (ret != WC_NO_ERR_TRACE(NOT_READY_E)) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        }
+        ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        status = wolfCrypt_GetStatus_fips();
+        if (status != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+        }
+        n = (word32)sizeof(out);
+        ret = wc_RNG_Pool_Extract(&rng, out, &n);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        if (n == 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+        }
+        ret = wc_FreeRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+    }
+#endif /* WC_RNG_HAVE_POOL */
+
+#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_HAVE_LOCK)
+    /* RBGC child under the hold: a chained credited reseed draws through
+     * the root's generate, so a fail-fast root refuses with the hold
+     * intact; after exoneration the same reseed succeeds.  A FIPS spawn
+     * parent must be lock-required, so the lease is held from init and
+     * the root freed with wc_FreeRng_PreLocked(); the shared exit label
+     * cannot free a held instance, so error paths clean up at site and
+     * return directly. */
+    {
+        WC_RNG child;
+        ret = wc_InitRng_ex2(&rng, HEAP_HINT, devId,
+                             WC_RNG_INIT_FLAG_FAIL_FAST |
+                             WC_RNG_INIT_FLAG_LOCK_REQUIRED |
+                             WC_RNG_INIT_FLAG_LOCK_INITIALLY);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wc_InitRngRBGC(&child, &rng, 0);
+        if (ret != 0) {
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+        if (ret != 0) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wc_RNG_DRBG_ReseedRBGC(&child, &rng, NULL, 0);
+        if (ret != WC_NO_ERR_TRACE(NOT_READY_E)) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        status = wolfCrypt_GetStatus_fips();
+        if (status != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(status);
+        }
+        /* Exonerate with a fresh module-seeded instantiate. */
+        {
+            WC_RNG rng2;
+            ret = wc_InitRng(&rng2);
+            if (ret != 0) {
+                (void)wc_FreeRng(&child);
+                (void)wc_FreeRng_PreLocked(&rng);
+                return WC_TEST_RET_ENC_EC(ret);
+            }
+            ret = wc_FreeRng(&rng2);
+            if (ret != 0) {
+                (void)wc_FreeRng(&child);
+                (void)wc_FreeRng_PreLocked(&rng);
+                return WC_TEST_RET_ENC_EC(ret);
+            }
+        }
+        status = wolfCrypt_GetStatus_fips();
+        if (status != 0) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(status);
+        }
+        ret = wc_RNG_DRBG_ReseedRBGC(&child, &rng, NULL, 0);
+        if (ret != 0) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wc_FreeRng(&child);
+        if (ret != 0) {
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wc_FreeRng_PreLocked(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+    }
+#endif /* WC_RNG_HAVE_RBGC && WC_RNG_HAVE_LOCK */
+
+    return 0;
+
+out:
+    (void)wc_FreeRng(&rng);
+    return ret;
+}
+#endif /* HAVE_FIPS v7+ && WC_FIPS_HAVE_RNG_ESCALATION &&
+        * HAVE_FORCE_FIPS_FAILURE && !WOLFSSL_FIPS_DEV_NO_POST */
 
 /* The known answers below are SHA-256 Hash_DRBG output for the seed sizes
  * derived when ENTROPY_SCALE_FACTOR and SEED_BLOCK_SZ are at their defaults
@@ -32665,7 +33193,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
     /* wc_InitRngNonce_UserSeed() strict-contract error handling.  The happy
      * path (born-sentinel marking, user reseed acceptance, generation) is
      * covered in rng_drbg_rbgc_test(). */
-#if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && !defined(HAVE_SELFTEST)
+#if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && !defined(HAVE_SELFTEST)
     {
         WC_RNG u_seed;
         wc_test_ret_t lret = 0;
@@ -32769,14 +33297,40 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
                                            (word32)WC_DRBG_SEED_BUF_SIZE,
                                            NULL, 0, NULL, 0, HEAP_HINT, devId,
                                            WC_RNG_INIT_FLAG_TEST_USER_SEED);
-            if (ret != 0) {
+            if (ret != USER_SEED_SVC_OK) {
                 lret = WC_TEST_RET_ENC_EC(ret);
                 break;
             }
             ret = wc_RNG_GenerateBlock(&u_seed, u_seed_buf,
                                        (word32)WC_DRBG_SEED_BUF_SIZE);
-            if (ret != 0)
+            if (ret != USER_SEED_SVC_OK)
                 lret = WC_TEST_RET_ENC_EC(ret);
+#if defined(HAVE_ECC) && defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
+            /* Tripwire for the RngSourceAllowed() gate class: an
+             * SSP-producing consumer refuses the user-stratum
+             * instance outright. */
+            if (lret == 0) {
+                WC_DECLARE_VAR(eck, ecc_key, 1, HEAP_HINT);
+                WC_ALLOC_VAR(eck, ecc_key, 1, HEAP_HINT);
+                if (!WC_VAR_OK(eck)) {
+                    lret = WC_TEST_RET_ENC_EC(MEMORY_E);
+                }
+                else {
+                    ret = wc_ecc_init_ex(eck, HEAP_HINT, devId);
+                    if (ret != 0) {
+                        lret = WC_TEST_RET_ENC_EC(ret);
+                    }
+                    else {
+                        ret = wc_ecc_make_key(&u_seed, 32, eck);
+                        if (ret != WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E))
+                            lret = WC_TEST_RET_ENC_I(ret);
+                        (void)wc_ecc_free(eck);
+                    }
+                }
+                WC_FREE_VAR(eck, HEAP_HINT);
+            }
+#endif
             ret = wc_FreeRng(&u_seed);
             if ((ret != 0) && (lret == 0))
                 lret = WC_TEST_RET_ENC_EC(ret);
@@ -33136,6 +33690,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
     /* Test the seed callback. */
 #if defined(WC_RNG_SEED_CB) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     if ((ret = rng_seed_verdict_test()) != 0)
+        return ret;
+#endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    defined(HAVE_FORCE_FIPS_FAILURE) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    if ((ret = rng_entropy_hold_test()) != 0)
         return ret;
 #endif
 #if defined(WC_RNG_SEED_CB) && defined(WC_TEST_RNG_SEED_KAT)
@@ -33897,6 +34457,7 @@ static THREAD_RETURN WOLFSSL_THREAD rng_thread_test_worker(void* arg)
             if (ret != 0)
                 break;
         }
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         /* Stir runs against the generates too, so a thread checker sees any
          * future unlocking of it as a race.  A credited reseed may be due
          * at this point, in which case Stir cannot consume uncredited input. */
@@ -33910,6 +34471,7 @@ static THREAD_RETURN WOLFSSL_THREAD rng_thread_test_worker(void* arg)
             if (ret != 0)
                 break;
         }
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
     }
     args->ret = ret;
     WOLFSSL_RETURN_FROM_THREAD(0);
@@ -34129,6 +34691,10 @@ enum {
 static wc_test_ret_t rng_lock_wait_test(WC_RNG* rng, int op)
 {
     WC_DECLARE_VAR(blk, byte, WC_RNG_THREAD_TEST_BLKSZ, HEAP_HINT);
+#ifndef WC_TEST_RNG_EXTRAS_SVCS
+    /* Only the generate entry point exists without the extras services. */
+    (void)op;
+#endif
     struct rng_fork_holder_args* h = NULL;
     THREAD_TYPE holder = INVALID_THREAD_VAL;
     struct timespec t0, t1;
@@ -34157,6 +34723,7 @@ static wc_test_ret_t rng_lock_wait_test(WC_RNG* rng, int op)
     if (write(gfd[1], &go, 1) != 1)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     /* Whichever entry point this round is checking, it must wait. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
     if (op == WC_RNG_LOCK_OP_STIR) {
         byte mix[16];
         XMEMSET(mix, 0x3c, sizeof(mix));
@@ -34165,7 +34732,9 @@ static wc_test_ret_t rng_lock_wait_test(WC_RNG* rng, int op)
     else if (op == WC_RNG_LOCK_OP_SCHEDULE) {
         ret = wc_RNG_DRBG_ScheduleReseed(rng);
     }
-    else {
+    else
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
+    {
         ret = wc_RNG_GenerateBlock(rng, blk, WC_RNG_THREAD_TEST_BLKSZ);
     }
     (void)clock_gettime(CLOCK_MONOTONIC, &t1);
@@ -34208,6 +34777,10 @@ static wc_test_ret_t rng_reseed_status_test(WC_RNG* rng, int useNow)
     byte held = 0;
     byte go = 1;
 
+#ifndef WC_TEST_RNG_EXTRAS_SVCS
+    /* Read only by the gated Reseed_Now leg and the RBGC expectation. */
+    (void)useNow;
+#endif
     XMEMSET(seed, 0x5c, sizeof(seed));
     a = (struct rng_fork_holder_args*)XMALLOC(sizeof(*a), HEAP_HINT,
                                               DYNAMIC_TYPE_TMP_BUFFER);
@@ -34227,9 +34800,11 @@ static wc_test_ret_t rng_reseed_status_test(WC_RNG* rng, int useNow)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
 
     /* Still healthy here, and condemned by the time the lock is free. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
     if (useNow)
         rc = wc_RNG_DRBG_Reseed_Now(rng, NULL, 0);
     else
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
         rc = wc_RNG_DRBG_Reseed(rng, seed, (word32)sizeof(seed));
 #if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
     /* The user-reseed class refusal precedes the lock wait, so the !useNow
@@ -34450,6 +35025,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_thread_test(void)
         ret = rng_lock_wait_test(rng, WC_RNG_LOCK_OP_GENERATE);
         if (ret != 0)
             goto out_free;
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         /* The DRBG management entries lock too, on their own instance so
          * the checks after this are not disturbed. */
         {
@@ -34466,11 +35042,17 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_thread_test(void)
                 wc_rng_free(mut);
             }
         }
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
         if (ret != 0)
             goto out_free;
         /* One throwaway instance per reseed entry: each ends up condemned,
-         * which is the point. */
+         * which is the point.  Without the extras services only the plain
+         * wc_RNG_DRBG_Reseed() entry exists. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         for (useNow = 0; (useNow < 2) && (ret == 0); useNow++) {
+#else
+        for (useNow = 0; (useNow < 1) && (ret == 0); useNow++) {
+#endif
             WC_RNG* doomed = NULL;
             (void)wc_rng_new_ex(&doomed, NULL, 0, HEAP_HINT, RNG_LOCK_DEVID);
             if (doomed == NULL) {
@@ -34563,8 +35145,14 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_thread_test(void)
         }
         /* Reseed_Now rather than Reseed: the user-reseed class refusal
          * in WC_RNG_RBGC_STRATUM_IMMUTABLE builds precedes the lock, and
-         * this probe is about the lock. */
+         * this probe is about the lock.  Without the extras services there
+         * is no RBGC and no class refusal, so plain Reseed probes the same
+         * lock. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         ret = wc_RNG_DRBG_Reseed_Now(rng, seed, (word32)sizeof(seed));
+#else
+        ret = wc_RNG_DRBG_Reseed(rng, seed, (word32)sizeof(seed));
+#endif
         wc_ForkLock_SetBroken(rng->autoLock, 0);
         if (ret != WC_NO_ERR_TRACE(BAD_MUTEX_E)) {
             ERROR_OUT(ret == 0 ? WC_TEST_RET_ENC_NC : WC_TEST_RET_ENC_EC(ret),
@@ -34929,7 +35517,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_bank_test(void)
 
     ret = wc_rng_bank_init(bank, WC_RNG_BANK_STATIC_SIZE,
 #if !defined(DEBUG_VECTOR_REGISTER_ACCESS_ALWAYS_ON) && defined(WC_SVR_HAVE_FLAGS) && \
-    (!defined(HAVE_FIPS) || defined(WOLFSSL_FIPS_DEV) || defined(WOLFSSL_EXPERIMENTAL_SETTINGS))
+    (!defined(HAVE_FIPS) || defined(WOLFSSL_FIPS_DEV) || defined(WOLFSSL_EXPERIMENTAL_SETTINGS)) && \
+    defined(WC_C_DYNAMIC_FALLBACK)
                            WC_RNG_BANK_FLAG_NO_VECTOR_OPS |
 #endif
                            WC_RNG_BANK_FLAG_QUIET |
@@ -35130,10 +35719,17 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_bank_test(void)
 #endif
 
     ret = wc_rng_bank_reseed(bank, NULL, 0, 10, WC_RNG_BANK_FLAG_NONE);
+    #ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    #else
+    /* Deferral is unavailable: the walk completes, nothing is marked due,
+     * and the bank says so. */
+    if (ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    #endif
 
-    #if !defined(HAVE_SELFTEST) && \
+    #if !defined(HAVE_SELFTEST) && defined(WC_RNG_HAVE_SCHEDULE_RESEED) && \
         (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     for (i = 0; i < bank->n_rngs; ++i) {
         wc_drbg_reseed_ctr_t bankReseedCtr = RESEED_CTR(&bank->rngs[i].rng);
@@ -35347,8 +35943,14 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_bank_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     ret = wc_rng_bank_reseed(NULL, NULL, 0, 10, WC_RNG_BANK_FLAG_NONE);
+#ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#else
+    /* Deferral is unavailable: the default-bank walk reports it. */
+    if (ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#endif
 
     ret = wc_rng_bank_seed(NULL, NULL, 0, NULL, 0, 10, BANK_USER_SEED_FLAGS);
     if (! BANK_USER_SEED_OK(ret))
@@ -36074,7 +36676,7 @@ out:
 #endif /* HAVE_WC_RNG_BANK */
 
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && !defined(HAVE_SELFTEST)
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && !defined(HAVE_SELFTEST)
 /* Is generate serviced by the local DRBG rather than a crypto callback? */
 static int rng_test_generate_is_local(const WC_RNG* rng)
 {
@@ -36356,7 +36958,7 @@ out:
 }
 
 #endif /* HAVE_HASHDRBG && !CUSTOM_RAND_GENERATE_BLOCK && */
-       /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0))         */
+       /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,1,0))         */
 
 #if defined(HAVE_WC_RNG_BANK) && defined(HAVE_HASHDRBG) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(5,2,4)) && \
@@ -36459,8 +37061,15 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
 
     /* invalidate while unheld: flag set, reseed scheduled. */
     api_ret = wc_rng_bank_inst_invalidate_entropy(held);
+#ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#else
+    /* The latch is set, but with no reseed-scheduling service the lock-free
+     * consumer enforcement is unavailable, and the call says so. */
+    if (api_ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#endif
     api_ret = wc_rng_bank_inst_lock_read(held, &lock_state);
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
@@ -36477,7 +37086,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
     if (RESEED_CTR(WC_RNG_BANK_INST_TO_RNG(held)) >=
         (wc_drbg_reseed_ctr_t)WC_RESEED_INTERVAL)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-  #elif !defined(HAVE_FIPS) || FIPS_VERSION3_EQ(5,2,4) || FIPS_VERSION3_GE(7,0,0)
+  #elif defined(WC_RNG_HAVE_SCHEDULE_RESEED) && \
+        (!defined(HAVE_FIPS) || FIPS_VERSION3_EQ(5,2,4) || \
+         FIPS_VERSION3_GE(7,0,0))
     {
         wc_drbg_reseed_ctr_t reseed_ctr = 0;
         reseed_ctr = RESEED_CTR(WC_RNG_BANK_INST_TO_RNG(held));
@@ -36513,7 +37124,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
      * it: NEEDS_RECOVERY_E, with counter and flag untouched by
      * construction. */
     XMEMSET(block, 0x5a, sizeof(block));
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
     api_ret = wc_RNG_DRBG_Stir(WC_RNG_BANK_INST_TO_RNG(held),
                                             block, sizeof(block));
     if (api_ret != WC_NO_ERR_TRACE(NEEDS_RECOVERY_E))
@@ -36643,8 +37254,16 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
 
     /* bank-wide invalidation, and recovery via credited bank reseed. */
     api_ret = wc_rng_bank_invalidate_entropy(bank, 0);
+#ifdef WC_RNG_HAVE_SCHEDULE_RESEED
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#else
+    /* Per-instance partial enforcement (no reseed-scheduling service)
+     * surfaces through the sweep's first-error-wins return; the latches
+     * are still set, as checked below. */
+    if (api_ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#endif
     api_ret = wc_rng_bank_inst_lock_read(held, &lock_state);
     if (api_ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
@@ -37149,6 +37768,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
     api_ret = wc_RNG_DRBG_ReseedRBGC(&leaf, &root, NULL, 7);
     if (api_ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+    /* Additional input over the DRBG input maximum. */
+    api_ret = wc_RNG_DRBG_ReseedRBGC(&leaf, &root, matter,
+                                     WC_DRBG_MAX_INPUT_SZ + 1);
+    if (api_ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
 
     /* A primary source reseed resets the RBGC stratum to zero by default; in
      * WC_RNG_RBGC_STRATUM_IMMUTABLE builds (required for FIPS) the stratum
@@ -37492,7 +38116,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
                                            NULL, 0,
                                            NULL, 0, HEAP_HINT, RNG_DRBG_DEVID,
                                            WC_RNG_INIT_FLAG_NONE);
-        if (api_ret != 0)
+        if (api_ret != USER_SEED_SVC_OK)
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
         api_ret = wc_RNG_DRBG_GetRBGCStratum(&u_seed);
         if (api_ret != WC_RNG_RBGC_USER_SEED_STRATUM) {
@@ -37500,7 +38124,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
             ERROR_OUT(WC_TEST_RET_ENC_I(api_ret), out);
         }
         api_ret = wc_RNG_DRBG_Reseed(&u_seed, matter, 16);
-        if (api_ret != 0) {
+        if (api_ret != USER_SEED_SVC_OK) {
             (void)wc_FreeRng(&u_seed);
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
         }
@@ -37510,7 +38134,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
             ERROR_OUT(WC_TEST_RET_ENC_I(api_ret), out);
         }
         api_ret = wc_RNG_GenerateBlock(&u_seed, buf, (word32)sizeof(buf));
-        if (api_ret != 0) {
+        if (api_ret != USER_SEED_SVC_OK) {
             (void)wc_FreeRng(&u_seed);
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
         }
@@ -37853,6 +38477,21 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_nextseedstest(void)
     api_ret = wc_RNG_DRBG_NextSeedNow_AddIn(root, NULL, 5);
     if (api_ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    {
+        /* Additional input over the DRBG input maximum. */
+        static const byte addIn[1] = { 0 };
+
+        api_ret = wc_RNG_DRBG_NextSeedNow_AddIn(root, addIn,
+                                                WC_DRBG_MAX_INPUT_SZ + 1);
+        if (api_ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+        api_ret = wc_RNG_DRBG_NextStirStore(root, addIn,
+                                            WC_DRBG_MAX_INPUT_SZ + 1);
+        if (api_ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+    }
+#endif
 
     if (present) {
         /* empty bank: nothing consumable */
@@ -38635,7 +39274,7 @@ out_l:
 
 #if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(HAVE_HASHDRBG) && \
     !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND) && \
-    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
 
 #if defined(WC_RNG_SEED_CB) && defined(WC_RNG_HAVE_LOCK)
 /* Gather for real, then advance the global entropy epoch: the material
@@ -39332,7 +39971,7 @@ out_l:
 
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND) && !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
 
 /* Instance lifecycle corners: a user-seeded instance barred from the primary
  * source (B7), teardown of a full-mutex instance (A12), and reinstantiation
@@ -39376,8 +40015,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                                            NULL, 0, NULL, 0, HEAP_HINT,
                                            RNG_DRBG_DEVID,
                                            WC_RNG_INIT_FLAG_NO_PRIMARY_SEED);
-        if (api_ret != 0)
+        if (api_ret != USER_SEED_SVC_OK)
             api_ret = WC_TEST_RET_ENC_EC(api_ret);
+        else
+            api_ret = 0;
         if (api_ret == 0) {
             u_inited = 1;
             if (wc_RNG_DRBG_GetRBGCStratum(&u) !=
@@ -39388,8 +40029,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
         }
         if (api_ret == 0) {
             api_ret = wc_RNG_GenerateBlock(&u, block, (word32)sizeof(block));
-            if (api_ret != 0)
+            if (api_ret != USER_SEED_SVC_OK)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
+            else
+                api_ret = 0;
         }
 #ifdef WC_RNG_HAVE_LOCK
         if (api_ret == 0) {
@@ -39408,14 +40051,22 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                 fb = NULL;
 #endif
             if (fb != NULL) {
+                /* Under WC_RNG_RBGC_STRATUM_IMMUTABLE the discharge
+                 * leaves the user label (and the indicator) in place;
+                 * otherwise the relabel to a fallback child restores
+                 * module provenance and the indicator clears with it. */
+                int exp_strat = RBGC_RESEED_STRATUM(
+                    wc_RNG_DRBG_GetRBGCStratum(fb) + 1,
+                    WC_RNG_RBGC_USER_SEED_STRATUM);
                 api_ret = wc_RNG_GenerateBlock(&u, block,
                                                (word32)sizeof(block));
-                if (api_ret != 0)
+                if (api_ret != ((exp_strat == WC_RNG_RBGC_USER_SEED_STRATUM)
+                                ? USER_SEED_SVC_OK : 0))
                     api_ret = WC_TEST_RET_ENC_EC(api_ret);
+                else
+                    api_ret = 0;
                 if ((api_ret == 0) &&
-                    (wc_RNG_DRBG_GetRBGCStratum(&u) !=
-                     RBGC_RESEED_STRATUM(wc_RNG_DRBG_GetRBGCStratum(fb) + 1,
-                                         WC_RNG_RBGC_USER_SEED_STRATUM)))
+                    (wc_RNG_DRBG_GetRBGCStratum(&u) != exp_strat))
                 {
                     api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
                 }
@@ -39442,14 +40093,18 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
         if (api_ret == 0) {
             XMEMSET(user_seed, 0xa5, WC_DRBG_SEED_SZ);
             api_ret = wc_RNG_DRBG_Reseed(&u, user_seed, WC_DRBG_SEED_SZ);
-            if (api_ret != 0)
+            if (api_ret != USER_SEED_SVC_OK)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
+            else
+                api_ret = 0;
         }
         WC_FREE_VAR(user_seed, HEAP_HINT);
         if (api_ret == 0) {
             api_ret = wc_RNG_GenerateBlock(&u, block, (word32)sizeof(block));
-            if (api_ret != 0)
+            if (api_ret != USER_SEED_SVC_OK)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
+            else
+                api_ret = 0;
         }
         if (api_ret == 0) {
             api_ret = wc_RNG_entropy_needs_recovery(&u); /* discharged */
@@ -43002,8 +43657,8 @@ static wc_test_ret_t rsa_sig_test(RsaKey* key, word32 keyLen, int modLen, WC_RNG
     if (ret != 0 && ret != WC_NO_ERR_TRACE(MISSING_RNG_E))
     #endif
     #endif
-#elif defined(HAVE_FIPS) || !defined(WC_RSA_BLINDING)
-    /* FIPS140 implementation does not do blinding */
+#elif !defined(WC_RSA_BLINDING)
+    /* Without blinding no RNG is needed. */
     if (ret != 0)
 #elif defined(WOLFSSL_RSA_PUBLIC_ONLY) || defined(WOLFSSL_RSA_VERIFY_ONLY)
     if (ret != WC_NO_ERR_TRACE(SIG_TYPE_E))
@@ -43659,7 +44314,7 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 #ifdef RSA_PSS_TEST_WRONG_PARAMS
     int              k, l;
 #endif
-#ifndef WOLFSSL_SE050
+#if !defined(WOLFSSL_SE050) && !FIPS_VERSION_EQ(7,0)
     int              len;
 #endif
     byte*            plain;
@@ -43749,6 +44404,11 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
             WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
                 wc_RsaPSS_Sign_ex(digest, digestSz, out, outSz,
                     hash[j], mgf[i], -1, key, rng));
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+            /* v7.0.0 refuses hash/MGF pairings outside its allowlist. */
+            if (ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+                continue;
+#endif
             if (ret <= 0)
                 ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa_pss);
             outSz = (word32)ret;
@@ -43843,6 +44503,12 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 
 /* SE050 generates salts internally only of hash length */
 #ifndef WOLFSSL_SE050
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+    /* The probes below pin hash[0]/mgf[0] (SHA-224 in v7 builds) and salt
+     * lengths the v7.0.0 allowlist refuses; the approved pairings were
+     * covered by the matrix above. */
+    ret = 0;
+#else /* !HAVE_FIPS || FIPS_VERSION_NE(7,0) */
     /* Test that a salt length of zero works. */
     digestSz = (word32)wc_HashGetDigestSize(hash[0]);
     outSz = RSA_TEST_BYTES;
@@ -43986,6 +44652,7 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 
     ret = 0;
 #endif /* WOLFSSL_SE050 */
+#endif /* !HAVE_FIPS || FIPS_VERSION_NE(7,0) */
 exit_rsa_pss:
     WC_FREE_VAR(sig, HEAP_HINT);
     WC_FREE_VAR(in, HEAP_HINT);
@@ -45105,6 +45772,10 @@ static wc_test_ret_t rsa_keygen_test(WC_RNG* rng)
 #if !defined(WC_TEST_SKIP_RSA_PRIVATE_EXPORT) && !defined(WOLFSSL_MICROCHIP)
     int    derSz = 0;
 #endif
+#if defined(WOLFSSL_RSA_KEY_CHECK) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_RSA_BLINDING)
+    int    i;
+#endif
 
 #if defined(WOLF_CRYPTO_CB_ONLY_RSA) && !defined(WOLFSSL_SWDEV)
     if (devId == INVALID_DEVID) {
@@ -45144,6 +45815,91 @@ static wc_test_ret_t rsa_keygen_test(WC_RNG* rng)
 
 #ifdef WOLFSSL_RSA_KEY_CHECK
     ret = wc_CheckRsaKey(genKey);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+#endif
+#if defined(WOLFSSL_RSA_KEY_CHECK) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_RSA_BLINDING)
+    /* Blinded keygen keeps d < LCM(p - 1, q - 1) (FIPS 186-5 A.1.1); a d mod
+     * (p - 1)(q - 1) passes for one key with chance at most 1/2. */
+    for (i = 0; i < 8; i++) {
+        ret = wc_FreeRsaKey(genKey);
+        if (ret == 0)
+            ret = test_RsaInit(genKey, HEAP_HINT, devId);
+        while (ret == 0) {
+            ret = wc_MakeRsaKey(genKey, keySz, WC_RSA_EXPONENT, rng);
+        #if defined(WOLFSSL_ASYNC_CRYPT)
+            ret = wc_AsyncWait(ret, &genKey->asyncDev, WC_ASYNC_FLAG_NONE);
+        #endif
+            if (ret != WC_NO_ERR_TRACE(PRIME_GEN_E))
+                break;
+            ret = 0;
+        }
+        if (ret == 0)
+            ret = wc_CheckRsaKey(genKey);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    }
+#endif
+#if defined(WOLFSSL_RSA_KEY_CHECK) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WOLFSSL_PUBLIC_MP)
+    /* d + 1 still passes the CRT pair-wise test but d * e != 1 mod
+     * LCM(p - 1, q - 1): SP 800-56B Rev2 sec 6.4.1.2.1 step 6b. */
+    ret = mp_add_d(&genKey->d, 1, &genKey->d);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    ret = wc_CheckRsaKey(genKey);
+    if (ret != WC_NO_ERR_TRACE(MP_EXPTMOD_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    ret = mp_sub_d(&genKey->d, 1, &genKey->d);
+    if (ret == 0)
+        ret = wc_CheckRsaKey(genKey);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+#ifndef WOLFSSL_NO_MALLOC
+    /* d + LCM(p - 1, q - 1) still inverts e but is not below the LCM:
+     * SP 800-56B Rev2 sec 6.4.1.2.1 step 6a. */
+    {
+        mp_int* t = (mp_int*)XMALLOC(sizeof(mp_int) * 3, HEAP_HINT,
+                                     DYNAMIC_TYPE_TMP_BUFFER);
+        if (t == NULL)
+            ERROR_OUT(WC_TEST_RET_ENC_ERRNO, exit_rsa);
+        ret = mp_init_multi(&t[0], &t[1], &t[2], NULL, NULL, NULL);
+        if (ret == 0)
+            ret = mp_sub_d(&genKey->p, 1, &t[0]);
+        if (ret == 0)
+            ret = mp_sub_d(&genKey->q, 1, &t[1]);
+        if (ret == 0)
+            ret = mp_lcm(&t[0], &t[1], &t[2]);
+        if (ret == 0)
+            ret = mp_copy(&genKey->d, &t[0]);
+        if (ret == 0)
+            ret = mp_add(&genKey->d, &t[2], &genKey->d);
+        if (ret == 0) {
+            ret = wc_CheckRsaKey(genKey);
+            ret = (ret == WC_NO_ERR_TRACE(MP_EXPTMOD_E)) ? 0 :
+                                                          WC_TEST_RET_ENC_EC(ret);
+            if (mp_copy(&t[0], &genKey->d) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+        }
+        mp_forcezero(&t[0]);
+        mp_forcezero(&t[1]);
+        mp_forcezero(&t[2]);
+        XFREE(t, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        if (ret != 0)
+            ERROR_OUT(ret, exit_rsa);
+    }
+#endif
+    /* A public exponent out of range is refused before the pair-wise test,
+     * not reported as a failed one. */
+    ret = mp_set_int(&genKey->e, 3);
+    if (ret == 0)
+        ret = wc_CheckRsaKey(genKey);
+    if (ret != WC_NO_ERR_TRACE(MP_EXPTMOD_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    ret = mp_set_int(&genKey->e, WC_RSA_EXPONENT);
+    if (ret == 0)
+        ret = wc_CheckRsaKey(genKey);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
 #endif
@@ -52415,9 +53171,19 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t pbkdf1_test(void)
     wc_test_ret_t ret;
     WOLFSSL_ENTER("pbkdf1_test");
 
+    PRIVATE_KEY_UNLOCK();
     ret = wc_PBKDF1_ex(derived, kLen, NULL, 0, (byte*)passwd,
              (int)XSTRLEN(passwd), salt, (int)sizeof(salt), iterations, WC_SHA,
              HEAP_HINT);
+    PRIVATE_KEY_LOCK();
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only); the
+     * module computes it and delivers the WC_FIPS_NOT_APPROVED indicator. */
+    if (ret != WC_FIPS_NOT_APPROVED)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = 0;
+#endif
     if (ret != 0)
         return ret;
 
@@ -52684,7 +53450,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
     byte info1[10] ={ 0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7,
                       0xf8, 0xf9 };
 #endif
-#ifndef NO_SHA
+/* SHA-1 HKDF is refused by the v7 module when the approved-mode gates are
+ * active (HkdfDigestAllowed() in fips.c) -- but only through the wrappers,
+ * so unwrapped builds (FIPS_NO_WRAPPERS, e.g. dev-no-post) still run it
+ * and still need res1. */
+#if !defined(NO_SHA) && !(defined(HAVE_FIPS) && \
+    FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS))
     byte res1[42] = { 0x0a, 0xc1, 0xaf, 0x70, 0x02, 0xb3, 0xd7, 0x61,
                       0xd1, 0xe5, 0x52, 0x98, 0xda, 0x9d, 0x05, 0x06,
                       0xb9, 0xae, 0x52, 0x05, 0x72, 0x20, 0xa3, 0x06,
@@ -52721,7 +53493,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
     XMEMSET(okm1, 0, sizeof(okm1));
     L = (int)sizeof(okm1);
 
-#ifndef NO_SHA
+#if !defined(NO_SHA) && !(defined(HAVE_FIPS) && \
+    FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS))
     PRIVATE_KEY_UNLOCK();
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7,0))
     ret = wc_HKDF_ex(WC_SHA, ikm1, (word32)sizeof(ikm1), NULL, 0, NULL, 0,
@@ -53231,6 +54005,24 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
             (const byte*)label, (word32)XSTRLEN(label), seed, seedSz,
             1, sha256_mac, NULL, devId);
     PRIVATE_KEY_LOCK();
+#if FIPS_VERSION3_GE(7,1,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* An RFC 5246 "master secret" derivation: computed, but the module
+     * must deliver the WC_FIPS_NOT_APPROVED indicator per FIPS 140-3
+     * IG D.Q (TLS 1.2 approves the extended master secret, RFC 7627,
+     * only); the test fails if the indicator is missing. */
+    if (ret != WC_FIPS_NOT_APPROVED)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = 0;
+#elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* The v7.0.0 module refuses the non-EMS derivation outright (same
+     * IG D.Q ground, refusal posture), so there is no result to compare. */
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+    return 0;
+#endif
+#if FIPS_VERSION_NE(7,0) || defined(FIPS_NO_WRAPPERS)
     if (ret != 0) {
         if (ret == WC_NO_ERR_TRACE(FIPS_PRIVATE_KEY_LOCKED_E)) {
             printf("    wc_PRF_TLSv12: Private key locked.\n");
@@ -53241,6 +54033,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
     if (XMEMCMP(result, ms, msSz) != 0)
         return WC_TEST_RET_ENC_NC;
     return 0;
+#endif /* FIPS_VERSION_NE(7,0) || defined(FIPS_NO_WRAPPERS) */
 }
 #endif /* WOLFSSL_HAVE_PRF && HAVE_HKDF && !NO_HMAC && */
        /* WOLFSSL_BASE16 && !WOLFSSL_NO_TLS12 */
@@ -54053,8 +54846,19 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t x963kdf_test(void)
     WOLFSSL_ENTER("x963kdf_test");
 
 #ifndef NO_SHA
+    PRIVATE_KEY_UNLOCK();
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA, Z, sizeof(Z), NULL, 0,
                       kek, sizeof(verify));
+    PRIVATE_KEY_LOCK();
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* The module cannot verify the X9.63 KDF's use context, so it computes
+     * the result and delivers the WC_FIPS_NOT_APPROVED indicator per
+     * FIPS 140-3 IG 2.4.C; the test fails if the indicator is missing. */
+    if (ret != WC_FIPS_NOT_APPROVED)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = 0;
+#endif
     if (ret != 0)
         return WC_TEST_RET_ENC_EC(ret);
 
@@ -54063,8 +54867,16 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t x963kdf_test(void)
 #endif
 
 #ifndef NO_SHA256
+    PRIVATE_KEY_UNLOCK();
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA256, Z2, sizeof(Z2), NULL, 0,
                       kek, sizeof(verify2));
+    PRIVATE_KEY_LOCK();
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    if (ret != WC_FIPS_NOT_APPROVED)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = 0;
+#endif
     if (ret != 0)
         return WC_TEST_RET_ENC_EC(ret);
 
@@ -54073,16 +54885,32 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t x963kdf_test(void)
 #endif
 
 #ifdef WOLFSSL_SHA512
+    PRIVATE_KEY_UNLOCK();
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA512, Z3, sizeof(Z3), NULL, 0,
                       kek, sizeof(verify3));
+    PRIVATE_KEY_LOCK();
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    if (ret != WC_FIPS_NOT_APPROVED)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = 0;
+#endif
     if (ret != 0)
         return WC_TEST_RET_ENC_EC(ret);
 
     if (XMEMCMP(verify3, kek, sizeof(verify3)) != 0)
         return WC_TEST_RET_ENC_NC;
 
+    PRIVATE_KEY_UNLOCK();
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA512, Z4, sizeof(Z4), info4,
                       sizeof(info4), kek, sizeof(verify4));
+    PRIVATE_KEY_LOCK();
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    if (ret != WC_FIPS_NOT_APPROVED)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = 0;
+#endif
     if (ret != 0)
         return WC_TEST_RET_ENC_EC(ret);
 
@@ -56244,6 +57072,19 @@ static wc_test_ret_t ecc_test_vector(int keySize)
     (defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
      defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
+
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+    /* Without FIPS_CAST_ECDSA_DET the module runs a deterministic
+     * signature as a non-approved use and says so (fips.c
+     * EcdsaDetResult(), FIPS 140-3 IG 10.3.A).  With it, the signing is
+     * approved, gated on the CAST, and returns 0. */
+    #define DET_ECDSA_SIGN_OK WC_FIPS_NOT_APPROVED
+#else
+    #define DET_ECDSA_SIGN_OK 0
+#endif
+
 #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
 
 static wc_test_ret_t ecdsa_test_deterministic_k_sig(ecc_key *key,
@@ -56272,8 +57113,9 @@ static wc_test_ret_t ecdsa_test_deterministic_k_sig(ecc_key *key,
             ret = wc_ecc_sign_hash(hash, wc_HashGetDigestSize(hashType),
                 sig, &sigSz, rng, key);
     } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
-    if (ret != 0)
+    if (ret != DET_ECDSA_SIGN_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    ret = 0;
     TEST_SLEEP();
 
     /* Compare test vector */
@@ -56386,7 +57228,7 @@ static wc_test_ret_t ecc_test_deterministic_k(WC_RNG* rng)
     ret = ecdsa_test_deterministic_k_sig(key, WC_HASH_TYPE_SHA256, msg, rng,
         expSig256, sizeof(expSig256));
     if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        ERROR_OUT(ret, done);
 #endif /* !NO_SHA256 */
 
 #if defined(WOLFSSL_SHA384) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(6,0))
@@ -56394,7 +57236,7 @@ static wc_test_ret_t ecc_test_deterministic_k(WC_RNG* rng)
     ret = ecdsa_test_deterministic_k_sig(key, WC_HASH_TYPE_SHA384, msg, rng,
         expSig384, sizeof(expSig384));
     if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        ERROR_OUT(ret, done);
 #endif /* WOLFSSL_SHA384 */
 
 #if defined(WOLFSSL_SHA512) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(6,0))
@@ -56402,7 +57244,7 @@ static wc_test_ret_t ecc_test_deterministic_k(WC_RNG* rng)
     ret = ecdsa_test_deterministic_k_sig(key, WC_HASH_TYPE_SHA512, msg, rng,
         expSig512, sizeof(expSig512));
     if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        ERROR_OUT(ret, done);
 #endif /* WOLFSSL_SHA512 */
 
 done:
@@ -56436,7 +57278,7 @@ static WC_MAYBE_UNUSED wc_test_ret_t ecdsa_test_deterministic_k_rs(ecc_key *key,
 #if defined(WOLFSSL_ASYNC_CRYPT)
     ret = wc_AsyncWait(ret, &key->asyncDev, WC_ASYNC_FLAG_NONE);
 #endif
-    if (ret != 0)
+    if (ret != DET_ECDSA_SIGN_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
     TEST_SLEEP();
 
@@ -56842,11 +57684,14 @@ static wc_test_ret_t ecc_test_sign_vectors(WC_RNG* rng)
         if (ret == 0)
             ret = wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigSz, rng, key);
     } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
-    /* The staged k was consumed by the first signature, so this second
-     * signature uses a fresh random k and must succeed without the
-     * WC_FIPS_NOT_APPROVED indicator. */
-    if (ret != 0)
+    /* The staged k was consumed by the first signature, but staging a
+     * caller-chosen k marked the key (WC_FIPS_TAINT_EXPOSURE), so this
+     * second signature with a fresh random k is still reported
+     * non-approved (under the v7.0 pairing too, by the service layer's
+     * own accounting). */
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    ret = 0;
     TEST_SLEEP();
 
 done:
@@ -57640,10 +58485,11 @@ static wc_test_ret_t ecc_test_curve_size(WC_RNG* rng, int keySize, int testVerif
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
 #endif
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+#if FIPS_VERSION3_GE(7,1,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(FIPS_NO_WRAPPERS)
-    /* v7 refuses ECDH outside P-256, P-384 and P-521: expect the refusal and
-     * skip only the shared secret steps for this curve. */
+    /* v7.1.0 refuses ECDH outside P-256, P-384 and P-521: expect the refusal
+     * and skip only the shared secret steps for this curve.  The v7.0.0
+     * module computes these curves, so there it takes the normal path. */
     if (userA->dp != NULL &&
         userA->dp->id != ECC_SECP256R1 &&
         userA->dp->id != ECC_SECP384R1 &&
@@ -64245,7 +65091,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t ecc_test_buffers(void)
 #else
 #define X25519_TEST_CNT    1
 #endif
-static wc_test_ret_t curve25519_overflow_test(WC_RNG* rng)
+static WC_MAYBE_UNUSED wc_test_ret_t curve25519_overflow_test(WC_RNG* rng)
 {
     /* secret key for party a */
     byte sa[X25519_TEST_CNT][32] = {
@@ -64611,7 +65457,7 @@ static wc_test_ret_t curve25519_check_public_test(void)
  *
  * returns 0 on success and -ve on failure.
  */
-static wc_test_ret_t curve25519_noncanonical_test(WC_RNG* rng)
+static WC_MAYBE_UNUSED wc_test_ret_t curve25519_noncanonical_test(WC_RNG* rng)
 {
     wc_test_ret_t ret;
     WOLFSSL_SMALL_STACK_STATIC const byte priv[CURVE25519_KEYSIZE] = {
@@ -64734,16 +65580,16 @@ static wc_test_ret_t curve255519_der_test(void)
     /* certs/statickeys/x25519.der */
     const byte kCurve25519PrivDer[] = {
         0x30, 0x2E, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x6E,
-        0x04, 0x22, 0x04, 0x20, 0x78, 0x8E, 0x31, 0x5C, 0x33, 0xA9, 0x19, 0xC0,
-        0x5E, 0x36, 0x70, 0x1B, 0xA4, 0xE8, 0xEF, 0xC1, 0x89, 0x8C, 0xB3, 0x15,
-        0xC6, 0x79, 0xD3, 0xAC, 0x22, 0x00, 0xAE, 0xFA, 0xB3, 0xB7, 0x0F, 0x78
+        0x04, 0x22, 0x04, 0x20, 0x78, 0x0F, 0xB7, 0xB3, 0xFA, 0xAE, 0x00, 0x22,
+        0xAC, 0xD3, 0x79, 0xC6, 0x15, 0xB3, 0x8C, 0x89, 0xC1, 0xEF, 0xE8, 0xA4,
+        0x1B, 0x70, 0x36, 0x5E, 0xC0, 0x19, 0xA9, 0x33, 0x5C, 0x31, 0x8E, 0x78
     };
     /* certs/statickeys/x25519-pub.der */
     const byte kCurve25519PubDer[] = {
         0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x6E, 0x03, 0x21, 0x00,
-        0x09, 0xBC, 0x8C, 0xC7, 0x45, 0x0D, 0xC1, 0xC2, 0x02, 0x57, 0x9A, 0x68,
-        0x3A, 0xFD, 0x7A, 0xA8, 0xA5, 0x2F, 0xF0, 0x99, 0x39, 0x98, 0xEA, 0x26,
-        0xA2, 0x5B, 0x38, 0xFD, 0x96, 0xDB, 0x2A, 0x26
+        0xAF, 0xA4, 0x5E, 0xBE, 0x61, 0xC1, 0xAC, 0x6C, 0xA0, 0x6C, 0x46, 0xB6,
+        0x1D, 0x74, 0xCA, 0xF8, 0xC7, 0x29, 0xFA, 0x90, 0x57, 0x05, 0xCD, 0x44,
+        0xE7, 0x10, 0x2B, 0xFF, 0x8C, 0x3D, 0xE1, 0x05
     };
     curve25519_key key;
 #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
@@ -65093,7 +65939,7 @@ static int x25519_nonblock_test(WC_RNG* rng)
 
 #endif /* WC_X25519_NONBLOCK */
 
-static wc_test_ret_t curve25519_keyagree_test(WC_RNG* rng,
+static WC_MAYBE_UNUSED wc_test_ret_t curve25519_keyagree_test(WC_RNG* rng,
         curve25519_key* userA, curve25519_key* userB, curve25519_key* pubKey)
 {
     wc_test_ret_t ret;
@@ -65205,7 +66051,7 @@ static wc_test_ret_t curve25519_keyagree_test(WC_RNG* rng,
 
 #if defined(HAVE_CURVE25519_SHARED_SECRET) && \
                                              defined(HAVE_CURVE25519_KEY_IMPORT)
-static wc_test_ret_t curve25519_kat_test(WC_RNG* rng,
+static WC_MAYBE_UNUSED wc_test_ret_t curve25519_kat_test(WC_RNG* rng,
         curve25519_key* userA, curve25519_key* userB)
 {
     wc_test_ret_t ret;
@@ -65346,6 +66192,51 @@ static wc_test_ret_t curve25519_kat_test(WC_RNG* rng,
 }
 #endif /* HAVE_CURVE25519_SHARED_SECRET && HAVE_CURVE25519_KEY_IMPORT */
 
+#ifdef WC_X25519_HYBRID_ONLY
+/* X25519 is refused alone and computed only by the ML-KEM hybrid join. */
+static wc_test_ret_t curve25519_hybrid_only_test(WC_RNG* rng,
+        curve25519_key* userA, curve25519_key* userB)
+{
+    wc_test_ret_t ret;
+    byte   out[CURVE25519_KEYSIZE];
+    word32 outSz = sizeof(out);
+#ifdef WOLFSSL_HAVE_TLS13_HYBRID_X25519
+    byte   kemSs[32];
+    byte   ssA[sizeof(kemSs) + CURVE25519_KEYSIZE];
+    byte   ssB[sizeof(kemSs) + CURVE25519_KEYSIZE];
+    word32 ssASz = sizeof(ssA);
+    word32 ssBSz = sizeof(ssB);
+#endif
+
+    ret = wc_curve25519_make_key(rng, CURVE25519_KEYSIZE, userA);
+    if (ret == 0)
+        ret = wc_curve25519_make_key(rng, CURVE25519_KEYSIZE, userB);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_curve25519_shared_secret(userA, userB, out, &outSz);
+    if (ret != WC_NO_ERR_TRACE(FIPS_WRONG_API_E))
+        return WC_TEST_RET_ENC_EC(ret);
+#ifdef WOLFSSL_HAVE_TLS13_HYBRID_X25519
+    /* X25519MLKEM768 puts the ML-KEM secret first (RFC 10024 sec 4.3). */
+    XMEMSET(kemSs, 0x5a, sizeof(kemSs));
+    PRIVATE_KEY_UNLOCK();
+    ret = wc_Tls13_HybridSharedSecretX25519(WC_X25519MLKEM768, 1, userA,
+              userB, ssA, sizeof(ssA), &ssASz, kemSs, sizeof(kemSs));
+    if (ret == 0)
+        ret = wc_Tls13_HybridSharedSecretX25519(WC_X25519MLKEM768, 1, userB,
+                  userA, ssB, sizeof(ssB), &ssBSz, kemSs, sizeof(kemSs));
+    PRIVATE_KEY_LOCK();
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    if ((ssASz != sizeof(ssA)) || (ssBSz != ssASz) ||
+            (XMEMCMP(ssA, ssB, ssASz) != 0) ||
+            (XMEMCMP(ssA, kemSs, sizeof(kemSs)) != 0))
+        return WC_TEST_RET_ENC_NC;
+#endif
+    return 0;
+}
+#endif /* WC_X25519_HYBRID_ONLY */
+
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t curve25519_test(void)
 {
     WC_RNG  rng;
@@ -65388,6 +66279,17 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t curve25519_test(void)
     wc_curve25519_set_rng(userB, &rng);
 #endif
 
+#ifdef WC_X25519_HYBRID_ONLY
+    ret = curve25519_hybrid_only_test(&rng, userA, userB);
+    if (ret != 0)
+        goto cleanup;
+#if defined(HAVE_CURVE25519_SHARED_SECRET) && \
+                                             defined(HAVE_CURVE25519_KEY_IMPORT)
+    ret = curve25519_check_public_test();
+    if (ret != 0)
+        goto cleanup;
+#endif
+#else
     ret = curve25519_keyagree_test(&rng, userA, userB, pubKey);
     if (ret != 0)
         goto cleanup;
@@ -65410,6 +66312,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t curve25519_test(void)
         goto cleanup;
 #endif
 #endif /* HAVE_CURVE25519_SHARED_SECRET && HAVE_CURVE25519_KEY_IMPORT */
+#endif /* WC_X25519_HYBRID_ONLY */
 
 #if !defined(NO_ASN) && defined(HAVE_CURVE25519_KEY_EXPORT) && \
     defined(HAVE_CURVE25519_KEY_IMPORT)
@@ -70177,8 +71080,9 @@ static wc_test_ret_t mlkem512_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber512enc_rand,
         sizeof(kyber512enc_rand));
-    if (ret != 0)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = 0;
 
     if (XMEMCMP(ct, kyber512_ct, sizeof(kyber512_ct)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -70245,7 +71149,7 @@ static wc_test_ret_t mlkem512_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber512enc_rand,
         sizeof(kyber512enc_rand));
-    if (ret != 0)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     if (XMEMCMP(ct, ml_kem_512_ct, sizeof(ml_kem_512_ct)) != 0)
@@ -71651,8 +72555,9 @@ static wc_test_ret_t mlkem768_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber768enc_rand,
         sizeof(kyber768enc_rand));
-    if (ret != 0)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = 0;
 
     if (XMEMCMP(ct, kyber768_ct, sizeof(kyber768_ct)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -71719,7 +72624,7 @@ static wc_test_ret_t mlkem768_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber768enc_rand,
         sizeof(kyber768enc_rand));
-    if (ret != 0)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     if (XMEMCMP(ct, ml_kem_768_ct, sizeof(ml_kem_768_ct)) != 0)
@@ -73528,8 +74433,9 @@ static wc_test_ret_t mlkem1024_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber1024enc_rand,
         sizeof(kyber1024enc_rand));
-    if (ret != 0)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = 0;
 
     if (XMEMCMP(ct, kyber1024_ct, sizeof(kyber1024_ct)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -73596,7 +74502,7 @@ static wc_test_ret_t mlkem1024_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber1024enc_rand,
         sizeof(kyber1024enc_rand));
-    if (ret != 0)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     if (XMEMCMP(ct, ml_kem_1024_ct, sizeof(ml_kem_1024_ct)) != 0)
@@ -73745,9 +74651,14 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
     byte* der = NULL;
     byte* expanded = NULL;
     byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
+#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
     byte oid[] = { 0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x04,0x00 };
+#endif
     word32 expandedSz = 0;
-    int i, j;
+    int i;
+#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
+    int j;
+#endif
     static const int levels[] = {
 #if defined(WOLFSSL_WC_ML_KEM_512) && !defined(WOLFSSL_NO_ML_KEM)
         WC_ML_KEM_512,
@@ -73778,7 +74689,7 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
             goto out_seed;
         }
         ret = wc_MlKemKey_MakeKeyWithRandom(key, seed, (int)sizeof(seed));
-        if (ret == SEED_OK) {
+        if (ret == WC_FIPS_SEEDED_BUT_OK) {
             ret = wc_MlKemKey_PrivateKeySize(key, &expandedSz);
             if (ret != 0)
                 ret = WC_TEST_RET_ENC_EC(ret);
@@ -73800,11 +74711,31 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
         ret = wc_MlKemKey_EncodePrivateKey(key, expanded, expandedSz);
         PRIVATE_KEY_LOCK();
         wc_MlKemKey_Free(key);
+#ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
+        /* The v7.0 service layer refuses private export of the
+         * caller-seeded key outright, leaving the decode matrix below
+         * nothing to decode: pin the refusal and move to the next
+         * parameter set. */
+        if (ret != WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)) {
+            ret = WC_TEST_RET_ENC_EC(ret);
+            goto out_seed;
+        }
+        ret = 0;
+        XFREE(expanded, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        expanded = NULL;
+        continue;
+#else
+        /* the key was established from the caller's seed, so its private
+         * export carries the taint indication */
+        if (ret == WC_FIPS_TAINTED_BUT_OK)
+            ret = 0;
         if (ret != 0) {
             ret = WC_TEST_RET_ENC_EC(ret);
             goto out_seed;
         }
+#endif /* WC_FIPS_TAINTED_EXPORT_REFUSED */
 
+#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
         oid[sizeof(oid) - 1] = (byte)(levels[i] == WC_ML_KEM_512 ? 1 :
                                      (levels[i] == WC_ML_KEM_768 ? 2 : 3));
 
@@ -73921,6 +74852,7 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
 
         XFREE(expanded, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
         expanded = NULL;
+#endif /* !WC_FIPS_TAINTED_EXPORT_REFUSED */
     }
 
 out_seed:
@@ -74669,10 +75601,10 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     /* Same key twice; a's public key hash is not computed yet. */
     ret = wc_MlKemKey_MakeKeyWithRandom(a, rnd, sizeof(rnd));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_MakeKeyWithRandom(b, rnd, sizeof(rnd));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_PublicKeySize(b, &pubSz);
     if (ret != 0)
@@ -74681,18 +75613,26 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_EncodePublicKey(b, pub, pubSz);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_Encapsulate(b, ct, ss, &rng);
-    if (ret != 0)
+    /* b is a marked pair, and the minted shared secret chains through it:
+     * the v7.1+ taint layer consults on encapsulation (fips.c
+     * wc_MlKemKey_Encapsulate_fips()); the v7.0 accounting may or may
+     * not, so the fold keeps that pairing agnostic. */
+    WC_FIPS_V70_PUB_FOLD(ret);
+    if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(a, ssA, ct, ctSz);
     PRIVATE_KEY_LOCK();
-    if (ret != 0)
+    /* a's SSP was established from caller randomness: taint-indicated */
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (XMEMCMP(ss, ssA, sizeof(ss)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -74707,6 +75647,7 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
@@ -75015,6 +75956,24 @@ out:
         else if ((ret == 0) && (yields < 1))                               \
             ret = WC_TEST_RET_ENC_NC;                                      \
     } while (0)
+/* Variants of the above for caller-seeded calls, which return
+ * WC_FIPS_SEEDED_BUT_OK. */
+#define NB_STEP_SEEDED(call)                                               \
+    do {                                                                   \
+        if (ret == 0) {                                                    \
+            rc = (call);                                                   \
+            if (rc != WC_FIPS_SEEDED_BUT_OK)                               \
+                ret = WC_TEST_RET_ENC_EC(rc);                              \
+        }                                                                  \
+    } while (0)
+#define NB_RUN_SEEDED(call)                                                \
+    do {                                                                   \
+        NB_DRIVE(call);                                                    \
+        if ((ret == 0) && (rc != WC_FIPS_SEEDED_BUT_OK))                   \
+            ret = WC_TEST_RET_ENC_EC(rc);                                  \
+        else if ((ret == 0) && (yields < 1))                               \
+            ret = WC_TEST_RET_ENC_NC;                                      \
+    } while (0)
 /* Start an operation and leave it in flight: the call must yield. */
 #define NB_START(call)                                                     \
     do {                                                                   \
@@ -75129,14 +76088,14 @@ static wc_test_ret_t mlkem_nonblock_test_type(int type, WC_RNG* rng)
     NB_EXPECT(XMEMCMP(ss, ssDec, sizeof(ss)) == 0);
 
     /* The same seeds give the same key, ciphertext and secret as blocking. */
-    NB_STEP(wc_MlKemKey_MakeKeyWithRandom(&ref, seed, (int)sizeof(seed)));
+    NB_STEP_SEEDED(wc_MlKemKey_MakeKeyWithRandom(&ref, seed, (int)sizeof(seed)));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&ref, pubRef, pubSz));
-    NB_RUN(wc_MlKemKey_MakeKeyWithRandom(&key, seed, (int)sizeof(seed)));
+    NB_RUN_SEEDED(wc_MlKemKey_MakeKeyWithRandom(&key, seed, (int)sizeof(seed)));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&key, pub, pubSz));
     NB_EXPECT(XMEMCMP(pub, pubRef, pubSz) == 0);
-    NB_STEP(wc_MlKemKey_EncapsulateWithRandom(&ref, ct2, ssDec, m,
+    NB_STEP_SEEDED(wc_MlKemKey_EncapsulateWithRandom(&ref, ct2, ssDec, m,
         (int)sizeof(m)));
-    NB_RUN(wc_MlKemKey_EncapsulateWithRandom(&key, ct, ss, m, (int)sizeof(m)));
+    NB_RUN_SEEDED(wc_MlKemKey_EncapsulateWithRandom(&key, ct, ss, m, (int)sizeof(m)));
     NB_EXPECT(XMEMCMP(ct, ct2, ctSz) == 0);
     NB_EXPECT(XMEMCMP(ss, ssDec, sizeof(ss)) == 0);
     NB_STEP(wc_MlKemKey_Decapsulate(&ref, ssDec, ct, ctSz));
@@ -75160,26 +76119,26 @@ static wc_test_ret_t mlkem_nonblock_test_type(int type, WC_RNG* rng)
     /* Without re-attaching: a decapsulation or encapsulation left in flight
      * must not leak its state into a key generation, nor one key generation
      * into the next. */
-    NB_STEP(wc_MlKemKey_MakeKeyWithRandom(&ref, seed2, (int)sizeof(seed2)));
+    NB_STEP_SEEDED(wc_MlKemKey_MakeKeyWithRandom(&ref, seed2, (int)sizeof(seed2)));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&ref, pubRef, pubSz));
     NB_START(wc_MlKemKey_Decapsulate(&key, ssDec, ct, ctSz));
-    NB_RUN(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
+    NB_RUN_SEEDED(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&key, pub, pubSz));
     NB_EXPECT(XMEMCMP(pub, pubRef, pubSz) == 0);
     NB_START(wc_MlKemKey_EncapsulateWithRandom(&key, ct2, ssDec, m,
         (int)sizeof(m)));
-    NB_RUN(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
+    NB_RUN_SEEDED(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&key, pub, pubSz));
     NB_EXPECT(XMEMCMP(pub, pubRef, pubSz) == 0);
     NB_START(wc_MlKemKey_MakeKeyWithRandom(&key, seed, (int)sizeof(seed)));
-    NB_RUN(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
+    NB_RUN_SEEDED(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&key, pub, pubSz));
     NB_EXPECT(XMEMCMP(pub, pubRef, pubSz) == 0);
 
     /* An encapsulation of a caller's m left in flight, then one from the RNG
      * into the same buffer: it must not resume on that m. Likewise a key
      * generation from a caller's seeds, then one from the RNG. */
-    NB_STEP(wc_MlKemKey_EncapsulateWithRandom(&ref, ct2, ssDec, m,
+    NB_STEP_SEEDED(wc_MlKemKey_EncapsulateWithRandom(&ref, ct2, ssDec, m,
         (int)sizeof(m)));
     NB_START(wc_MlKemKey_EncapsulateWithRandom(&key, ct, ss, m,
         (int)sizeof(m)));
@@ -75191,10 +76150,10 @@ static wc_test_ret_t mlkem_nonblock_test_type(int type, WC_RNG* rng)
     NB_RUN(wc_MlKemKey_MakeKey(&key, rng));
     NB_STEP(wc_MlKemKey_EncodePublicKey(&key, pub, pubSz));
     NB_EXPECT(XMEMCMP(pub, pubRef, pubSz) != 0);
-    NB_RUN(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
+    NB_RUN_SEEDED(wc_MlKemKey_MakeKeyWithRandom(&key, seed2, (int)sizeof(seed2)));
 
     /* A decapsulation left in flight, then one of a ciphertext elsewhere. */
-    NB_STEP(wc_MlKemKey_EncapsulateWithRandom(&ref, ct, ss, m,
+    NB_STEP_SEEDED(wc_MlKemKey_EncapsulateWithRandom(&ref, ct, ss, m,
         (int)sizeof(m)));
     if (ret == 0) {
         XMEMCPY(ct2, ct, ctSz);
@@ -75536,6 +76495,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t mlkem_test(void)
     #else
         ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, encap_rand,
                                                 sizeof(encap_rand));
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
+            ret = 0;
     #endif
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_I(i), out);
@@ -80674,11 +81635,12 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlDsaKey_MakeKeyFromSeed(freshKey, mldsa_kat_key_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #ifdef WOLFSSL_MLDSA_CHECK_KEY
+    /* seed-established key: SSP-bearing services carry the taint mark */
     ret = wc_MlDsaKey_CheckKey(freshKey);
-    if (ret != 0)
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #endif
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
@@ -80689,6 +81651,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
             ERROR_OUT(WC_TEST_RET_ENC_EC(MEMORY_E), out);
         pubLen = MLDSA_MAX_PUB_KEY_SIZE;
         ret = wc_MlDsaKey_ExportPubRaw(freshKey, pub, &pubLen);
+        WC_FIPS_V70_PUB_FOLD(ret);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
@@ -80711,7 +81674,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     ret = wc_MlDsaKey_SignCtxWithSeed(freshKey, NULL, 0, freshSig,
         &freshSigLen, mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg),
         mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (expDigest != NULL) {
         ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
@@ -80738,16 +81701,17 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 
     /* Fill the caches from another key before regenerating. */
     ret = wc_MlDsaKey_MakeKeyFromSeed(key, mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     sigLen = (word32)sigSz;
     ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #ifndef WOLFSSL_MLDSA_NO_VERIFY
     ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, mldsa_kat_msg,
         (word32)sizeof(mldsa_kat_msg), &res);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
@@ -80757,6 +81721,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     /* Keep the other key pair's public key and signature. */
     otherPubLen = MLDSA_MAX_PUB_KEY_SIZE;
     ret = wc_MlDsaKey_ExportPubRaw(key, otherPub, &otherPubLen);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     XMEMCPY(otherSig, sig, sigLen);
@@ -80764,12 +81729,12 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 #endif
 
     ret = wc_MlDsaKey_MakeKeyFromSeed(key, mldsa_kat_key_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     sigLen = (word32)sigSz;
     ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if ((sigLen != freshSigLen) || (XMEMCMP(sig, freshSig, sigLen) != 0))
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -80777,6 +81742,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     res = 0;
     ret = wc_MlDsaKey_VerifyCtx(key, freshSig, freshSigLen, NULL, 0,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
@@ -80787,19 +81753,21 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     /* With the other public key imported, signing still uses the private key
      * and verifying the public key. Twice, so each follows the other. */
     ret = wc_MlDsaKey_ImportPubRaw(key, otherPub, otherPubLen);
+    WC_FIPS_V70_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     for (i = 0; i < 2; i++) {
         sigLen = (word32)sigSz;
         ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen,
             mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), mldsa_kat_sig_seed);
-        if (ret != SEED_OK)
+        if (ret != WC_FIPS_SEEDED_BUT_OK)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         if ((sigLen != freshSigLen) || (XMEMCMP(sig, freshSig, sigLen) != 0))
             ERROR_OUT(WC_TEST_RET_ENC_I(i), out);
         res = 0;
         ret = wc_MlDsaKey_VerifyCtx(key, otherSig, otherSigLen, NULL, 0,
             mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);
+        WC_FIPS_V70_PUB_FOLD(ret);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         if (res != 1)
@@ -80811,7 +81779,15 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlDsaKey_ExportPrivRaw(freshKey, ownPriv, &ownPrivLen);
     PRIVATE_KEY_LOCK();
-    if (ret != 0)
+#ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
+    /* The v7.0 service layer refuses private export of the seed-established
+     * key outright, leaving the one-call import below nothing to import:
+     * pin the refusal. */
+    if (ret != WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#else
+    /* seed-established key: private export carries the taint indication */
+    if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlDsaKey_ImportKey(key, ownPriv, ownPrivLen, otherPub,
         otherPubLen);
@@ -80824,6 +81800,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#endif /* WC_FIPS_TAINTED_EXPORT_REFUSED */
 #endif
 
     ret = 0;
@@ -82022,8 +82999,8 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
     NB_EXPECT((rc == 0) && (res == 0));
 
     /* The same seeds give the same key and signature as blocking. */
-    NB_STEP(wc_MlDsaKey_MakeKeyFromSeed(&ref, seed));
-    NB_RUN(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
+    NB_STEP_SEEDED(wc_MlDsaKey_MakeKeyFromSeed(&ref, seed));
+    NB_RUN_SEEDED(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
     len = (word32)pubSz;
     NB_STEP(wc_MlDsaKey_ExportPubRaw(&ref, pubRef, &len));
@@ -82032,18 +83009,18 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
     NB_EXPECT(XMEMCMP(pub, pubRef, (size_t)pubSz) == 0);
 #endif
     sigLen2 = (word32)sigSz;
-    NB_STEP(wc_MlDsaKey_SignCtxWithSeed(&ref, ctx, (byte)sizeof(ctx), sig2,
+    NB_STEP_SEEDED(wc_MlDsaKey_SignCtxWithSeed(&ref, ctx, (byte)sizeof(ctx), sig2,
         &sigLen2, msg, (word32)sizeof(msg), rnd));
     sigLen = (word32)sigSz;
-    NB_RUN(wc_MlDsaKey_SignCtxWithSeed(&key, ctx, (byte)sizeof(ctx), sig,
+    NB_RUN_SEEDED(wc_MlDsaKey_SignCtxWithSeed(&key, ctx, (byte)sizeof(ctx), sig,
         &sigLen, msg, (word32)sizeof(msg), rnd));
     NB_EXPECT((sigLen == sigLen2) && (XMEMCMP(sig, sig2, sigLen) == 0));
 #ifdef WOLFSSL_SHA512
     sigLen2 = (word32)sigSz;
-    NB_STEP(wc_MlDsaKey_SignCtxHashWithSeed(&ref, ctx, (byte)sizeof(ctx), sig2,
+    NB_STEP_SEEDED(wc_MlDsaKey_SignCtxHashWithSeed(&ref, ctx, (byte)sizeof(ctx), sig2,
         &sigLen2, hash, (word32)sizeof(hash), WC_HASH_TYPE_SHA512, rnd));
     sigLen = (word32)sigSz;
-    NB_RUN(wc_MlDsaKey_SignCtxHashWithSeed(&key, ctx, (byte)sizeof(ctx), sig,
+    NB_RUN_SEEDED(wc_MlDsaKey_SignCtxHashWithSeed(&key, ctx, (byte)sizeof(ctx), sig,
         &sigLen, hash, (word32)sizeof(hash), WC_HASH_TYPE_SHA512, rnd));
     NB_EXPECT((sigLen == sigLen2) && (XMEMCMP(sig, sig2, sigLen) == 0));
     /* A hedged pre-hash signature with a context verifies both ways. */
@@ -82164,7 +83141,7 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
      * Likewise a key generation from a caller's seed, then one from the
      * RNG. */
     sigLen = (word32)sigSz;
-    NB_STEP(wc_MlDsaKey_SignCtxWithSeed(&ref, NULL, 0, sig, &sigLen, msg,
+    NB_STEP_SEEDED(wc_MlDsaKey_SignCtxWithSeed(&ref, NULL, 0, sig, &sigLen, msg,
         (word32)sizeof(msg), rnd));
     sigLen2 = (word32)sigSz;
     NB_START(wc_MlDsaKey_SignCtxWithSeed(&key, NULL, 0, sig2, &sigLen2, msg,
@@ -82182,7 +83159,7 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
     len = (word32)pubSz;
     NB_STEP(wc_MlDsaKey_ExportPubRaw(&key, pub, &len));
     NB_EXPECT(XMEMCMP(pub, pubRef, (size_t)pubSz) != 0);
-    NB_RUN(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
+    NB_RUN_SEEDED(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
 #endif
     /* A resumed call that fails before it picks up the working allocation
      * still releases it. */
@@ -82198,7 +83175,7 @@ static wc_test_ret_t mldsa_nonblock_test_level(int level, WC_RNG* rng)
     NB_EXPECT((rc == WC_NO_ERR_TRACE(BUFFER_E)) && (nb.work == NULL));
     /* A key generation left in flight, then one from another seed. */
     NB_START(wc_MlDsaKey_MakeKeyFromSeed(&key, seed2));
-    NB_RUN(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
+    NB_RUN_SEEDED(wc_MlDsaKey_MakeKeyFromSeed(&key, seed));
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
     len = (word32)pubSz;
     NB_STEP(wc_MlDsaKey_ExportPubRaw(&key, pub, &len));
@@ -82327,8 +83304,8 @@ static wc_test_ret_t mldsa_nonblock_match_test_level(int level)
     nbInited = (ret == 0);
     NB_STEP(wc_MlDsaKey_SetParams(nbKey, (byte)level));
     NB_STEP(wc_MlDsaKey_set_nonblock(nbKey, &nb));
-    NB_STEP(wc_MlDsaKey_MakeKeyFromSeed(key, seed));
-    NB_RUN(wc_MlDsaKey_MakeKeyFromSeed(nbKey, seed));
+    NB_STEP_SEEDED(wc_MlDsaKey_MakeKeyFromSeed(key, seed));
+    NB_RUN_SEEDED(wc_MlDsaKey_MakeKeyFromSeed(nbKey, seed));
     NB_STEP(wc_MlDsaKey_GetSigLen(key, &sigSz));
     if (ret == 0) {
         sig = (byte*)XMALLOC((size_t)sigSz, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
@@ -82341,11 +83318,11 @@ static wc_test_ret_t mldsa_nonblock_match_test_level(int level)
         msg[0] = (byte)i;
         sigLen = (word32)sigSz;
         nbSigLen = (word32)sigSz;
-        NB_STEP(wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen, msg,
+        NB_STEP_SEEDED(wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen, msg,
             (word32)sizeof(msg), seed));
         NB_DRIVE(wc_MlDsaKey_SignCtxWithSeed(nbKey, NULL, 0, nbSig, &nbSigLen,
             msg, (word32)sizeof(msg), seed));
-        if ((ret == 0) && (rc != 0))
+        if ((ret == 0) && (rc != WC_FIPS_SEEDED_BUT_OK))
             ret = WC_TEST_RET_ENC_EC(rc);
         if (ret == 0) {
             if ((minYields < 0) || (yields < minYields))
@@ -83293,6 +84270,14 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
         XMEMCPY(old_sig, sig, sigSz);
 
         ret = wc_XmssKey_Verify(&verifyKey, sig, sigSz, (byte *) msg, msgSz);
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+        /* XMSS verification is a non-approved service (FIPS 140-3 IG C.N
+         * Additional Comment 5): a valid signature must arrive with the
+         * WC_FIPS_NOT_APPROVED indicator. */
+        if (ret != WC_FIPS_NOT_APPROVED) { ERROR_OUT(WC_TEST_RET_ENC_I(i), out); }
+        ret = 0;
+#endif
         if (ret != 0) { ERROR_OUT(WC_TEST_RET_ENC_I(i), out); }
 
 #ifndef WOLFSSL_NO_MALLOC
@@ -83332,6 +84317,13 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     ret = wc_XmssKey_Verify(&verifyKey, sig, sigSz, NULL, 0);
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* Non-approved-service indicator; see above. */
+    if (ret != WC_FIPS_NOT_APPROVED)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = 0;
+#endif
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
@@ -83391,6 +84383,14 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
                 if (ret != 0) { ERROR_OUT(WC_TEST_RET_ENC_I(j), out); }
                 ret = wc_XmssKey_Verify(&verifyKey, sig, sigSz, (byte *) msg,
                                         msgSz);
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+                /* Non-approved-service indicator; see above. */
+                if (ret != WC_FIPS_NOT_APPROVED) {
+                    ERROR_OUT(WC_TEST_RET_ENC_I(j), out);
+                }
+                ret = 0;
+#endif
                 if (ret != 0) { ERROR_OUT(WC_TEST_RET_ENC_I(j), out); }
             }
         }
@@ -83942,6 +84942,18 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
 
     ret = wc_XmssKey_Verify(&verifyKey, xmss_sig, sizeof(xmss_sig),
                             (byte *) xmss_msg, sizeof(xmss_msg));
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* XMSS verification is a non-approved service (FIPS 140-3 IG C.N
+     * Additional Comment 5): a valid signature must arrive with the
+     * WC_FIPS_NOT_APPROVED indicator. */
+    if (ret != WC_FIPS_NOT_APPROVED) {
+        printf("error: wc_XmssKey_Verify returned %d, expected %d\n", ret,
+               WC_FIPS_NOT_APPROVED);
+        return WC_TEST_RET_ENC_EC(ret);
+    }
+    ret = 0;
+#endif
     if (ret != 0) {
         printf("error: wc_XmssKey_Verify returned %d, expected 0\n", ret);
         return WC_TEST_RET_ENC_EC(ret);
@@ -83981,6 +84993,18 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
     xmss_msg[sizeof(xmss_msg) / 2] ^= 1;
     ret = wc_XmssKey_Verify(&verifyKey, xmss_sig, sizeof(xmss_sig),
                             (byte *) xmss_msg, sizeof(xmss_msg));
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* XMSS verification is a non-approved service (FIPS 140-3 IG C.N
+     * Additional Comment 5): a valid signature must arrive with the
+     * WC_FIPS_NOT_APPROVED indicator. */
+    if (ret != WC_FIPS_NOT_APPROVED) {
+        printf("error: wc_XmssKey_Verify returned %d, expected %d\n", ret,
+               WC_FIPS_NOT_APPROVED);
+        return WC_TEST_RET_ENC_EC(ret);
+    }
+    ret = 0;
+#endif
     if (ret != 0) {
         printf("error: wc_XmssKey_Verify returned %d, expected 0\n", ret);
         return WC_TEST_RET_ENC_EC(ret);
@@ -86071,9 +87095,10 @@ static wc_test_ret_t slhdsa_keygen_kat(enum SlhDsaParam param,
 
     ret = wc_SlhDsaKey_MakeKeyWithRandom(key,
         sk_seed, sk_seed_sz, sk_prf, sk_prf_sz, pk_seed, pk_seed_sz);
-    if (ret != 0) {
+    if (ret != WC_FIPS_SEEDED_BUT_OK) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
+    ret = 0;
 
     outLen = WC_SLHDSA_MAX_PRIV_LEN;
     PRIVATE_KEY_UNLOCK();
@@ -87972,9 +88997,10 @@ wc_test_ret_t slhdsa_test(void)
         sk_seed_shake128s, (word32)sizeof(sk_seed_shake128s),
         sk_prf_shake128s, (word32)sizeof(sk_prf_shake128s),
         pk_seed_shake128s, (word32)sizeof(pk_seed_shake128s));
-    if (ret != 0) {
+    if (ret != WC_FIPS_SEEDED_BUT_OK) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
+    ret = 0;
 
     outLen = WC_SLHDSA_MAX_PRIV_LEN;
     PRIVATE_KEY_UNLOCK();
@@ -88028,9 +89054,10 @@ wc_test_ret_t slhdsa_test(void)
     ret = wc_SlhDsaKey_SignWithRandom(key, ctx, 0, msg, (word32)sizeof(msg),
         sig, &outLen, pk_seed_shake128s);
     PRIVATE_KEY_LOCK();
-    if (ret != 0) {
+    if (ret != WC_FIPS_SEEDED_BUT_OK) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
+    ret = 0;
     if (outLen != (word32)sizeof(sig_shake128s)) {
         ERROR_OUT(WC_TEST_RET_ENC_I(outLen), out);
     }
@@ -96002,8 +97029,10 @@ static int myCEKwrapFunc(wc_PKCS7* pkcs7, byte* cek, word32 cekSz, byte* keyId,
 
     switch (keyWrapAlgo) {
         case AES256_WRAP:
+            PRIVATE_KEY_UNLOCK();
             ret = wc_AesKeyUnWrap(p7DefKey, sizeof(p7DefKey), cek, cekSz,
                                       out, outSz, NULL);
+            PRIVATE_KEY_LOCK();
             if (ret <= 0)
                 return (int)ret;
             break;
@@ -110612,6 +111641,9 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     word32 n = info->pk.pqc_sig_kg.seedSz / 3;
                     ret = wc_SlhDsaKey_MakeKeyWithRandom(sk, seed, n,
                         seed + n, n, seed + 2 * n, n);
+                    /* The callback contract has no indicator ride. */
+                    if (ret == WC_FIPS_SEEDED_BUT_OK)
+                        ret = 0;
                 }
                 else {
                     ret = wc_SlhDsaKey_MakeKey(sk, info->pk.pqc_sig_kg.rng);
@@ -110639,6 +111671,8 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                             info->pk.pqc_sign.out,
                             info->pk.pqc_sign.outlen,
                             addRnd);
+                        if (ret == WC_FIPS_SEEDED_BUT_OK)
+                            ret = 0;
                     }
                     else {
                         ret = wc_SlhDsaKey_Sign(sk,
@@ -110662,6 +111696,8 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                             info->pk.pqc_sign.out,
                             info->pk.pqc_sign.outlen,
                             addRnd);
+                        if (ret == WC_FIPS_SEEDED_BUT_OK)
+                            ret = 0;
                     }
                     else {
                         ret = wc_SlhDsaKey_SignHash(sk,
@@ -110691,6 +111727,8 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     info->pk.pqc_sign.out,
                     info->pk.pqc_sign.outlen,
                     info->pk.pqc_sign.addRnd);
+                if (ret == WC_FIPS_SEEDED_BUT_OK)
+                    ret = 0;
                 sk->devId = devIdArg;
                 myCtx->exampleVar++;
             }
@@ -114521,9 +115559,13 @@ static wc_test_ret_t cryptocb_pqc_mlkem_encap(MlKemKey* sw, MlKemKey* hw,
     XMEMSET(rand, 0x6b, sizeof(rand));
     ret = wc_MlKemKey_EncapsulateWithRandom(sw, ctSw, ssSw, rand,
         (int)sizeof(rand));
+    if (ret == WC_FIPS_SEEDED_BUT_OK)
+        ret = 0;
     if (ret == 0) {
         ret = wc_MlKemKey_EncapsulateWithRandom(hw, ctHw, ssHw, rand,
             (int)sizeof(rand));
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
+            ret = 0;
     }
     if (ret != 0)
         return WC_TEST_RET_ENC_EC(ret);
@@ -114747,15 +115789,23 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev, int swDevId,
             ret = wc_MlDsaKey_SetParams(hw, (byte)level);
         if (ret == 0)
             ret = wc_MlDsaKey_MakeKeyFromSeed(sw, seed);
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
+            ret = 0;
         if (ret == 0)
             ret = wc_MlDsaKey_MakeKeyFromSeed(hw, seed);
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
+            ret = 0;
         if (ret == 0) {
             ret = wc_MlDsaKey_SignCtxWithSeed(sw, NULL, 0, sigSw, &sigSzSw,
                 msg, sizeof(msg), rnd);
+            if (ret == WC_FIPS_SEEDED_BUT_OK)
+                ret = 0;
         }
         if (ret == 0) {
             ret = wc_MlDsaKey_SignCtxWithSeed(hw, NULL, 0, sigHw, &sigSzHw,
                 msg, sizeof(msg), rnd);
+            if (ret == WC_FIPS_SEEDED_BUT_OK)
+                ret = 0;
         }
         if (ret == 0) {
             ret = wc_MlDsaKey_VerifyCtx(hw, sigSw, sigSzSw, NULL, 0, msg,
@@ -117092,6 +118142,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 #endif
 #endif
 #if defined(HAVE_ED25519) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || \
+     FIPS_VERSION3_GE(7,1,0)) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_ED25519) || defined(WOLFSSL_SWDEV))
     if (ret == 0)
         ret = ed25519_test();

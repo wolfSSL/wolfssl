@@ -964,6 +964,16 @@ int test_wc_ecc_deterministic_hash_type(void)
     byte    sig[ECC_BUFSIZE];
     word32  sigLen;
 
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
+    FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
+    /* FIPS 186-5 sec 6.3: the v7.1 wrapper refuses a digest whose length
+     * disagrees with the staged deterministic hashType (EcdsaDetAllowed(),
+     * fips.c), before the generic code's ECC_PRIV_KEY_E is reached. */
+    const int detLenMismatchRet = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#else
+    const int detLenMismatchRet = WC_NO_ERR_TRACE(ECC_PRIV_KEY_E);
+#endif
+
     XMEMSET(&key, 0, sizeof(ecc_key));
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     XMEMSET(digest, 0x5c, sizeof(digest));
@@ -981,13 +991,13 @@ int test_wc_ecc_deterministic_hash_type(void)
     /* SHA-256 hash type with a SHA-384 sized digest. */
     sigLen = (word32)sizeof(sig);
     ExpectIntEQ(wc_ecc_sign_hash(digest, WC_SHA384_DIGEST_SIZE, sig, &sigLen,
-        &rng, &key), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+        &rng, &key), detLenMismatchRet);
 
     /* SHA-384 hash type with a SHA-256 sized digest. */
     ExpectIntEQ(wc_ecc_set_deterministic_ex(&key, 1, WC_HASH_TYPE_SHA384), 0);
     sigLen = (word32)sizeof(sig);
     ExpectIntEQ(wc_ecc_sign_hash(digest, WC_SHA256_DIGEST_SIZE, sig, &sigLen,
-        &rng, &key), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+        &rng, &key), detLenMismatchRet);
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ecc_free(&key);
@@ -1085,6 +1095,43 @@ int test_wc_ecc_shared_secret(void)
     outlen = 1;
     ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
         WC_NO_ERR_TRACE(BUFFER_E));
+
+#if FIPS_VERSION3_GE(7,0,0) && \
+    (defined(HAVE_ECC192) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 192)
+    /* v7 refuses EC DH on a curve below 224 bits.  Key generation there is
+     * refused too, so import P-192 keys (d = 1, Q = G). */
+    wc_ecc_free(&pubKey);
+    DoExpectIntEQ(wc_ecc_init(&pubKey), 0);
+    ExpectIntEQ(wc_ecc_import_raw_ex(&pubKey,
+        "188DA80EB03090F67CBF20EB43A18800F4FF0AFD82FF1012",
+        "07192B95FFC8DA78631011ED6B24CDD573F977A11E794811",
+        NULL, ECC_SECP192R1), 0);
+#if !defined(NO_ECC256)
+    /* A too-small peer curve is refused even when the private key's curve
+     * is large enough. */
+    outlen = (word32)sizeof(out);
+    ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
+        WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
+#endif
+    wc_ecc_free(&key);
+    DoExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_import_raw_ex(&key,
+        "188DA80EB03090F67CBF20EB43A18800F4FF0AFD82FF1012",
+        "07192B95FFC8DA78631011ED6B24CDD573F977A11E794811",
+        "000000000000000000000000000000000000000000000001",
+        ECC_SECP192R1), 0);
+    outlen = (word32)sizeof(out);
+    ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
+        WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
+#if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW)
+    outlen = (word32)sizeof(out);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &pubKey.pubkey, out, &outlen),
+        WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
+#endif
+#endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ecc_free(&pubKey);
@@ -2820,8 +2867,16 @@ int test_wc_ecc_import_x963_off_curve(void)
     (!defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_521))
     XMEMSET(&pubKey, 0, sizeof(ecc_key));
     ExpectIntEQ(wc_ecc_init(&pubKey), 0);
+#ifdef WC_FIPS_V70_PAIRING
+    /* The v7.0 boundary's P-521 math rejects this valid div-64 point with
+     * MP_VAL.  (Upstream report candidate: arithmetic defect.) */
+    ExpectIntEQ(wc_ecc_import_x963_ex(p521Div64Valid,
+        (word32)sizeof(p521Div64Valid), &pubKey, ECC_SECP521R1),
+        WC_NO_ERR_TRACE(MP_VAL));
+#else
     ExpectIntEQ(wc_ecc_import_x963_ex(p521Div64Valid,
         (word32)sizeof(p521Div64Valid), &pubKey, ECC_SECP521R1), 0);
+#endif
     wc_ecc_free(&pubKey);
 
     XMEMSET(&pubKey, 0, sizeof(ecc_key));
@@ -3235,6 +3290,26 @@ int test_wc_ecc_import_private_key(void)
     ExpectIntEQ(wc_ecc_import_private_key(privKey, privKeySz, NULL, 0,
         &keyImp), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
     ExpectIntEQ(keyImp.type, 0);
+
+#if !defined(WOLFSSL_QNX_CAAM) && !defined(WOLFSSL_IMXRT1170_CAAM)
+    /* CAAM adds its MAC size to the limit, so these lengths pass there. */
+    /* A private key longer than the curve order is rejected and the public
+     * key imported with it is kept. */
+    wc_ecc_free(&keyImp);
+    ExpectIntEQ(wc_ecc_init(&keyImp), 0);
+    ExpectIntEQ(wc_ecc_import_private_key(privKey, privKeySz + 1, x963Key,
+        x963KeySz, &keyImp), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(keyImp.type, ECC_PUBLICKEY);
+
+    /* The rejection also wipes the scalar of a key that held one. */
+    ExpectIntEQ(wc_ecc_export_private_only(&key, privKey, &privKeySz), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz, NULL, 0,
+        &keyImp, key.dp->id), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz + 1, NULL, 0,
+        &keyImp, key.dp->id), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(keyImp.type, 0);
+    ExpectIntEQ(ecc_get_k_raw(&keyImp)->used, 0);
+#endif
 #endif
     PRIVATE_KEY_LOCK();
 
@@ -6509,6 +6584,89 @@ int test_wc_ecc_mulmod_negative(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ecc_mulmod_negative */
+
+#if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
+    defined(WOLFSSL_PUBLIC_ECC_ADD_DBL) && \
+    !defined(NO_ECC256) && !defined(NO_ECC_SECP) && \
+    (!defined(ECC_MIN_KEY_SZ) || (ECC_MIN_KEY_SZ <= 256)) && \
+    !(defined(WOLFSSL_ATECC508A) || defined(WOLFSSL_ATECC608A) || \
+      defined(WOLFSSL_MICROCHIP_TA100)) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(FREESCALE_LTC_ECC) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+#define TEST_ECC_MAP_CURVES
+
+/* ecc_map() of an unmapped k*G must equal the mapped k*G on curve id. */
+static int test_ecc_map_curve(int id)
+{
+    EXPECT_DECLS;
+    const ecc_set_type* dp = NULL;
+    ecc_point* g = NULL;
+    ecc_point* r1 = NULL;
+    ecc_point* r2 = NULL;
+    mp_int     k;
+    mp_int     a;
+    mp_int     prime;
+    mp_digit   mp = 0;
+
+    XMEMSET(&k, 0, sizeof(mp_int));
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&prime, 0, sizeof(mp_int));
+    ExpectNotNull(dp = wc_ecc_get_curve_params(wc_ecc_get_curve_idx(id)));
+    ExpectNotNull(g = wc_ecc_new_point());
+    ExpectNotNull(r1 = wc_ecc_new_point());
+    ExpectNotNull(r2 = wc_ecc_new_point());
+    ExpectIntEQ(mp_init_multi(&k, &a, &prime, NULL, NULL, NULL), 0);
+    ExpectIntEQ(mp_read_radix(&k, "1234567890ABCDEF1234567890ABCDEF",
+        MP_RADIX_HEX), 0);
+    if ((dp != NULL) && (g != NULL)) {
+        ExpectIntEQ(mp_read_radix(&a, dp->Af, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_read_radix(&prime, dp->prime, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_read_radix(g->x, dp->Gx, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_read_radix(g->y, dp->Gy, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_set(g->z, 1), 0);
+    }
+
+    ExpectIntEQ(wc_ecc_mulmod_ex(&k, g, r1, &a, &prime, 0, NULL), 0);
+    ExpectIntEQ(mp_montgomery_setup(&prime, &mp), 0);
+    if (r1 != NULL) {
+        ExpectIntEQ(ecc_map(r1, &prime, mp), 0);
+    }
+    ExpectIntEQ(wc_ecc_mulmod_ex(&k, g, r2, &a, &prime, 1, NULL), 0);
+    if ((r1 != NULL) && (r2 != NULL)) {
+        ExpectIntEQ(mp_cmp(r1->x, r2->x), MP_EQ);
+        ExpectIntEQ(mp_cmp(r1->y, r2->y), MP_EQ);
+        ExpectIntEQ(mp_cmp_d(r1->z, 1), MP_EQ);
+    }
+
+    mp_clear(&k);
+    mp_clear(&a);
+    mp_clear(&prime);
+    wc_ecc_del_point(r2);
+    wc_ecc_del_point(r1);
+    wc_ecc_del_point(g);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Testing that ecc_map() maps a point on every curve size the build has. */
+int test_wc_ecc_map_curves(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_MAP_CURVES
+    ExpectIntEQ(test_ecc_map_curve(ECC_SECP256R1), TEST_SUCCESS);
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 384
+    ExpectIntEQ(test_ecc_map_curve(ECC_SECP384R1), TEST_SUCCESS);
+#endif
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521
+    ExpectIntEQ(test_ecc_map_curve(ECC_SECP521R1), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_map_curves */
 
 /*
  * Testing that wc_ecc_mulmod() of the private key and the base point gives

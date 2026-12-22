@@ -222,6 +222,10 @@
     }
 #endif
 
+/* Include sha3.h before undefining the assembly macros: the wc_Sha3 layout
+ * (WC_SHA3_HAVE_N) must match the rest of the library. */
+#include <wolfssl/wolfcrypt/sha3.h>
+
 #if defined(WC_MLDSA_NO_ASM) || defined(WC_SHA3_NO_ASM)
     #undef USE_INTEL_SPEEDUP
     #undef WOLFSSL_ARMASM
@@ -1564,8 +1568,11 @@ static int mldsa_hash256_ctx_msg(wc_Shake* shake256, const byte* tr,
     prefix[0] = preHash;
     prefix[1] = ctxLen;
 
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
+    ret = CheckSigCtxLen(ctxLen);
+    if (ret == 0) {
+        /* Initialize SHAKE-256 operation. */
+        ret = wc_Shake256_Reset(shake256);
+    }
     if (ret == 0) {
         /* Update with public key hash. */
         ret = wc_Shake256_Update(shake256, tr, trLen);
@@ -1891,6 +1898,12 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
 #else
     ret = mldsa_squeeze256_api(shake256, in, inLen, out, outBlocks);
 #endif
+#if defined(WC_HASH_CHECK_VARIANT) && \
+    (defined(USE_INTEL_SPEEDUP) || defined(MLDSA_SHAKE_DIRECT))
+    /* State above is absorbed at the SHAKE256 rate, so a refill may squeeze. */
+    shake256->count = WC_SHA3_256_COUNT;
+    shake256->absorbed = 1;
+#endif
 
     return ret;
 }
@@ -2077,8 +2090,8 @@ static int mldsa_vec_encode_eta_bits(const sword32* s, byte d, byte eta,
     return ret;
 }
 
-WOLFSSL_TEST_VIS int wc_mldsa_vec_encode_eta(const sword32* s, byte d,
-    byte eta, byte* p)
+WC_FIPS_V7_LOCAL_TEST_VIS int wc_mldsa_vec_encode_eta(const sword32* s,
+    byte d, byte eta, byte* p)
 {
     return mldsa_vec_encode_eta_bits(s, d, eta, p);
 }
@@ -2553,8 +2566,8 @@ static int mldsa_vec_encode_t0_t1(const sword32* t, byte d, byte* t0,
     return ret;
 }
 
-WOLFSSL_TEST_VIS int wc_mldsa_vec_encode_t0_t1(const sword32* t, byte d,
-    byte* t0, byte* t1)
+WC_FIPS_V7_LOCAL_TEST_VIS int wc_mldsa_vec_encode_t0_t1(const sword32* t,
+    byte d, byte* t0, byte* t1)
 {
     return mldsa_vec_encode_t0_t1(t, d, t0, t1);
 }
@@ -3628,7 +3641,8 @@ static int mldsa_encode_w1_88(const sword32* w1, byte* w1e)
     return ret;
 }
 
-WOLFSSL_TEST_VIS int wc_mldsa_encode_w1_88(const sword32* w1, byte* w1e)
+WC_FIPS_V7_LOCAL_TEST_VIS int wc_mldsa_encode_w1_88(const sword32* w1,
+    byte* w1e)
 {
     return mldsa_encode_w1_88(w1, w1e);
 }
@@ -3725,7 +3739,8 @@ static int mldsa_encode_w1_32(const sword32* w1, byte* w1e)
     return ret;
 }
 
-WOLFSSL_TEST_VIS int wc_mldsa_encode_w1_32(const sword32* w1, byte* w1e)
+WC_FIPS_V7_LOCAL_TEST_VIS int wc_mldsa_encode_w1_32(const sword32* w1,
+    byte* w1e)
 {
     return mldsa_encode_w1_32(w1, w1e);
 }
@@ -12029,6 +12044,9 @@ static void mldsa_shake_wipe(wc_Shake* shake)
 #ifndef PSOC6_HASH_SHA3
     ForceZero(shake->s, sizeof(shake->s));
     ForceZero(shake->t, sizeof(shake->t));
+#ifdef WC_SHA3_HAVE_N
+    ForceZero(shake->n, sizeof(shake->n));
+#endif
     shake->i = 0;
     #ifdef WOLF_CRYPTO_CB
     /* A device holding the stream has to drop it too. */

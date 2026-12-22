@@ -377,8 +377,10 @@ enum wolfCrypt_ErrorCodes {
     ENTROPY_APT_PERMANENT_E = -1044, /* Permanent Adaptive Proportion Test
                                       * failure (SP800-90B 4.3 req 2) */
 
-    WC_SPAN2_LAST_E     = -1044, /* Update to indicate last used error code */
-    WC_LAST_E           = -1044, /* the last code used either here or in
+    ECDSA_DET_KAT_FIPS_E = -1045, /* Deterministic ECDSA KAT failure */
+
+    WC_SPAN2_LAST_E     = -1045, /* Update to indicate last used error code */
+    WC_LAST_E           = -1045, /* the last code used either here or in
                                   * error-ssl.h */
 
     WC_SPAN2_MIN_CODE_E = -1999, /* Last usable code in span 2 */

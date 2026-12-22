@@ -854,6 +854,9 @@ struct SlhDsaKey {
     /* SHA-256 output, cleared after private operations and Free. */
     byte sha2Digest[WC_SHA256_DIGEST_SIZE];
 #endif
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    word32 fipsTainted; /* WC_FIPS_TAINT_* cause bits (types.h) */
+#endif
 };
 
 #ifndef WC_SLHDSAKEY_TYPE_DEFINED
