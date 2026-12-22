@@ -234,6 +234,19 @@ static int wb_verify_callback(WOLFSSL* ssl, const byte* sig, word32 sigSz,
     return row->status;
 }
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && !defined(NO_CERTS)
+#ifndef NO_RSA
+static int wb_rsa_device_error(WOLFSSL* ssl, byte* sig, word32 sigSz,
+    byte** out, const byte* key, word32 keySz, void* ctx)
+{
+    if (ssl == NULL || sig == NULL || sigSz != 1 || out == NULL ||
+            key != ctx || keySz != 3)
+        return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    return WC_NO_ERR_TRACE(WC_HW_E);
+}
+#endif
+#endif
+
 static int wb_signature_callbacks(WbFix* f)
 {
     WbVerifyResult row;
@@ -243,9 +256,42 @@ static int wb_signature_callbacks(WbFix* f)
     wb_reset(f);
     keyInfo.buffer = keyDer;
     keyInfo.length = sizeof(keyDer);
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && !defined(NO_CERTS)
+#ifndef NO_RSA
+    {
+        byte* out = NULL;
+        if (SigPkCbRsaVerify(&sig, 1, &out, keyDer, sizeof(keyDer), NULL) !=
+                WC_NO_ERR_TRACE(NOT_COMPILED_IN) ||
+            SigPkCbRsaVerify(&sig, 1, &out, keyDer, sizeof(keyDer), f->ssl) !=
+                WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+            failed = 1;
+        wolfSSL_CTX_SetRsaVerifyCb(f->ctx, wb_rsa_device_error);
+        wolfSSL_SetRsaVerifyCtx(f->ssl, keyDer);
+        if (SigPkCbRsaVerify(&sig, 1, &out, keyDer, sizeof(keyDer), f->ssl) !=
+                WC_NO_ERR_TRACE(WC_HW_E) || out != NULL)
+            failed = 1;
+    }
+#endif
+#ifdef HAVE_ECC
+    if (SigPkCbEccVerify(&sig, 1, msg, sizeof(msg), keyDer, sizeof(keyDer),
+            &valid, NULL) != WC_NO_ERR_TRACE(NOT_COMPILED_IN) ||
+        SigPkCbEccVerify(&sig, 1, msg, sizeof(msg), keyDer, sizeof(keyDer),
+            &valid, f->ssl) != WC_NO_ERR_TRACE(NOT_COMPILED_IN))
+        failed = 1;
+#endif
+#endif
 #ifdef HAVE_ECC
     wolfSSL_CTX_SetEccVerifyCb(f->ctx, wb_verify_callback);
     wolfSSL_SetEccVerifyCtx(f->ssl, &row);
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && !defined(NO_CERTS)
+    XMEMSET(&row, 0, sizeof(row));
+    row.key = keyDer;
+    row.keySz = sizeof(keyDer);
+    row.status = WC_NO_ERR_TRACE(WC_HW_E);
+    if (SigPkCbEccVerify(&sig, 1, msg, sizeof(msg), keyDer, sizeof(keyDer),
+            &valid, f->ssl) != WC_NO_ERR_TRACE(WC_HW_E) || row.calls != 1)
+        failed = 1;
+#endif
 #endif
 #ifdef HAVE_ED25519_VERIFY
     wolfSSL_CTX_SetEd25519VerifyCb(f->ctx, wb_verify_callback);

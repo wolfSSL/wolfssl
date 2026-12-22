@@ -46,6 +46,7 @@
 
 #include <src/internal.c>
 
+#include "mcdc_fault_alloc.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -141,6 +142,79 @@ static int wb_domain_policy(void)
         failed = 1;
     return failed;
 }
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS) || \
+    defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
+    defined(WOLFSSL_ACERT)
+#define WB_NAME_FILTER
+static int wb_name_filter(void)
+{
+    char host[] = "www.example.com";
+    static const int filters[] = {-1, ASN_DNS_TYPE, ASN_URI_TYPE};
+    DNS_entry name;
+    size_t i;
+    XMEMSET(&name, 0, sizeof(name));
+    name.name = host;
+    name.len = sizeof(host) - 1;
+    name.type = ASN_DNS_TYPE;
+    for (i = 0; i < XELEM_CNT(filters); i++) {
+        DNS_entry* copy = NULL;
+        int ret = CopyAltNames(&copy, &name, filters[i], NULL);
+        int failed = ret != 0 || (filters[i] == ASN_URI_TYPE ?
+            copy != NULL : copy == NULL || copy->next != NULL ||
+            copy->name == name.name || copy->len != name.len ||
+            XMEMCMP(copy->name, host, sizeof(host) - 1) != 0);
+        FreeAltNames(copy, NULL);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_DYNAMIC_PEER_CERT) && !defined(NO_ASN) && \
+    !defined(MCDC_FA_UNAVAILABLE) && !defined(NO_WOLFSSL_CLIENT)
+#define WB_DER_STORAGE
+/* Force the first allocation to fail before the decoded fallback needs
+ * a populated certificate. Only a nonempty encoding can use lazy storage. */
+static int wb_der_storage(void)
+{
+    byte data[] = {0x30, 0};
+    DecodedCert cert;
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    WOLFSSL* ssl;
+    int i, ret, failed = 0;
+    if (ctx == NULL)
+        return 1;
+    ssl = wolfSSL_new(ctx);
+    wolfSSL_CTX_free(ctx);
+    if (ssl == NULL)
+        return 1;
+    XMEMSET(&cert, 0, sizeof(cert));
+    mcdc_fa_install();
+    for (i = 0; i < 3; i++) {
+        cert.source = i == 0 ? NULL : data;
+        cert.maxIdx = i == 1 ? 0 : sizeof(data);
+        mcdc_fa_arm_only(1);
+        ret = SetPeerCertDer(ssl, &cert);
+        mcdc_fa_disarm();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) || ssl->peerCert != NULL ||
+                ssl->peerCertDer != NULL)
+            failed = 1;
+    }
+    mcdc_fa_restore();
+    if (SetPeerCertDer(ssl, &cert) != 0 || ssl->peerCert != NULL ||
+            ssl->peerCertDer == NULL ||
+            ssl->peerCertDer->length != sizeof(data) ||
+            ssl->peerCertDer->buffer == data ||
+            XMEMCMP(ssl->peerCertDer->buffer, data, sizeof(data)) != 0)
+        failed = 1;
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+#endif
 
 static int wb_alt_names(void)
 {
@@ -433,6 +507,12 @@ int main(void)
     }
 
     failed = wb_domain_policy() || wb_alt_names();
+#ifdef WB_NAME_FILTER
+    failed |= wb_name_filter();
+#endif
+#ifdef WB_DER_STORAGE
+    failed |= wb_der_storage();
+#endif
     if (failed)
         puts("internal domain white-box: unexpected domain policy result");
 

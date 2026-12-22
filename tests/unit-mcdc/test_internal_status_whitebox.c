@@ -60,6 +60,7 @@
     #undef CheckOcspRequest
 #endif
 
+#include "mcdc_fault_alloc.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -130,6 +131,52 @@ static void wb_csr_status_verify(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 #endif
 
 /* ------------------------------------------------- DoCertificateStatus */
+
+#if defined(WB_HAVE_CSR_VERIFY_CB) && defined(WOLFSSL_SMALL_STACK) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(MCDC_FA_UNAVAILABLE) && !defined(NO_WOLFSSL_CLIENT)
+#define WB_STATUS_STORAGE
+/* Both response formats allocate a status, an entry and a response.
+ * A short body lets us distinguish allocation failure from parser failure. */
+static int wb_status_storage(WOLFSSL_CTX* ctx)
+{
+    byte input[] = {WOLFSSL_CSR2_OCSP_MULTI, 0, 0, 1, 0};
+    int multi, nth, failed = 0;
+
+    mcdc_fa_install();
+    for (multi = 0; multi <= 1 && !failed; multi++) {
+        for (nth = 0; nth <= 3; nth++) {
+            word32 idx = 0;
+            int ret;
+            WOLFSSL* ssl = wolfSSL_new(ctx);
+            if (ssl == NULL) {
+                failed = 1;
+                break;
+            }
+            ssl->CBIOSend = wb_send_sink;
+            ssl->version = MakeTLSv1_2();
+            ssl->options.tls1_3 = 0;
+            ssl->status_request_v2 = multi ?
+                WOLFSSL_CSR2_OCSP_MULTI : WOLFSSL_CSR2_OCSP;
+            if (nth != 0)
+                mcdc_fa_arm_only(nth);
+            ret = multi ? DoCertificateStatus(ssl, input, &idx, sizeof(input)) :
+                ProcessCSR_ex(ssl, input + 4, &idx, 1, 0);
+            mcdc_fa_disarm();
+            if (ret != (nth ? WC_NO_ERR_TRACE(MEMORY_ERROR) :
+                    WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR))) {
+                printf("response storage %d allocation %d returned %d\n",
+                    multi, nth, ret);
+                failed = 1;
+            }
+            wolfSSL_free(ssl);
+        }
+    }
+    mcdc_fa_restore();
+    return failed;
+}
+#endif
 
 static void wb_do_certificate_status(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
@@ -421,6 +468,9 @@ int main(void)
     wb_do_certificate_status(ssl, ctx);
     wb_send_data(ssl, ctx);
     failed = 0;
+#ifdef WB_STATUS_STORAGE
+    failed |= wb_status_storage(ctx);
+#endif
 #ifdef WB_OCSP_REQUEST
     failed |= wb_send_status();
     failed |= wb_request_copy();

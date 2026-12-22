@@ -1243,6 +1243,17 @@ static int wb_dtls_prev_sequence_limit(WbFix* f)
 #if !defined(NO_DH) && defined(HAVE_FFDHE_2048) && \
     (!defined(NO_CERTS) || !defined(NO_PSK)) && !defined(WOLFSSL_ASYNC_CRYPT) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#ifdef HAVE_PK_CALLBACKS
+static int wb_dh_device_error(DhKey* key, WC_RNG* rng, byte* priv,
+    word32* privSz, byte* pub, word32* pubSz)
+{
+    if (key == NULL || rng == NULL || priv == NULL || privSz == NULL ||
+            pub == NULL || pubSz == NULL)
+        return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    return WC_NO_ERR_TRACE(WC_HW_E);
+}
+#endif
+
 static int wb_dh_key_exchange(WbFix* f)
 {
     DhKey key;
@@ -1273,6 +1284,20 @@ static int wb_dh_key_exchange(WbFix* f)
     if (DhGenKeyPair(f->ssl, NULL, priv, &privSz, pub,
         &pubSz) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
+#ifdef HAVE_PK_CALLBACKS
+    /* A missing context falls through to the software argument checks.
+     * An explicit device failure must propagate without a retry. */
+    f->ssl->ctx = NULL;
+    if (DhGenKeyPair(f->ssl, &key, NULL, &privSz, pub, &pubSz) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        failed = 1;
+    f->ssl->ctx = f->ctx;
+    wolfSSL_CTX_SetDhGenerateKeyPair(f->ctx, wb_dh_device_error);
+    if (DhGenKeyPair(f->ssl, &key, priv, &privSz, pub, &pubSz) !=
+            WC_NO_ERR_TRACE(WC_HW_E))
+        failed = 1;
+    wolfSSL_CTX_SetDhGenerateKeyPair(f->ctx, NULL);
+#endif
     if (DhGenKeyPair(f->ssl, &key, priv, &privSz, pub, &pubSz) != 0) {
         failed = 1;
         goto done;
