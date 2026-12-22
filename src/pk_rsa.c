@@ -307,8 +307,8 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
  */
 /* Get the RNG that blinds private key operations, creating it on first use.
  * Not done in wolfSSL_RSA_new_ex() as seeding a DRBG is costly and public key
- * operations never need it. No lock: a wolfCrypt RSA key can't be used by two
- * threads at once (key->state), so neither can this.
+ * operations never need it. Called with the key's lock held, or on a key no
+ * other thread has yet, as when generating it.
  *
  * @param [in, out] rsa  RSA key.
  * @return  The RNG set on the wolfCrypt key on success.
@@ -2905,15 +2905,6 @@ int wolfSSL_RSA_padding_add_PKCS1_PSS_mgf1(WOLFSSL_RSA *rsa, unsigned char *em,
     if (mgf1Hash == NULL)
         mgf1Hash = hashAlg;
 
-    if (ret == 1) {
-        /* Get/create an RNG. */
-        rng = WOLFSSL_RSA_GetRNG(rsa, (WC_RNG**)&tmpRng, &initTmpRng);
-        if (rng == NULL) {
-            WOLFSSL_ERROR_MSG("WOLFSSL_RSA_GetRNG error");
-            ret = 0;
-        }
-    }
-
     /* TODO: use wolfCrypt RSA key to get emLen and bits? */
     /* Set the external data from the wolfCrypt RSA key if not done. */
     if (ret == 1) {
@@ -2958,14 +2949,25 @@ int wolfSSL_RSA_padding_add_PKCS1_PSS_mgf1(WOLFSSL_RSA *rsa, unsigned char *em,
         saltLen = rsa_pss_calc_salt(saltLen, hashLen, emLen);
     }
 
-    if (ret == 1) {
+    /* The key's RNG may be set up here, and other operations on it use it. */
+    if ((ret == 1) && !wolfssl_local_rsa_lock(rsa)) {
+        ret = 0;
+    }
+    else if (ret == 1) {
+        /* Get/create an RNG. */
+        rng = WOLFSSL_RSA_GetRNG(rsa, (WC_RNG**)&tmpRng, &initTmpRng);
+        if (rng == NULL) {
+            WOLFSSL_ERROR_MSG("WOLFSSL_RSA_GetRNG error");
+            ret = 0;
+        }
         /* Generate RSA PKCS#1 PSS padding for hash using wolfCrypt. */
-        if (wc_RsaPad_ex(mHash, (word32)hashLen, em, (word32)emLen,
+        else if (wc_RsaPad_ex(mHash, (word32)hashLen, em, (word32)emLen,
                 RSA_BLOCK_TYPE_1, rng, WC_RSA_PSS_PAD, hashType, mgf, NULL, 0,
                 saltLen, wolfSSL_BN_num_bits(rsa->n), NULL) != MP_OKAY) {
             WOLFSSL_ERROR_MSG("wc_RsaPad_ex error");
             ret = 0;
         }
+        wolfssl_local_rsa_unlock(rsa);
     }
 
     /* Finalize RNG if initialized in WOLFSSL_RSA_GetRNG(). */
