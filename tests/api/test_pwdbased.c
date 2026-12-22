@@ -103,7 +103,8 @@ int test_wc_PBKDF1DecisionCoverage(void)
     /* The v7 indicator module admits MD5 inside PBKDF1: the service is
      * already non-approved as a whole (see PBKDF1_DERIVE_OK above). */
     const int md5Ret = PBKDF1_DERIVE_OK;
-#elif !defined(NO_MD5) && defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS)
+#elif !defined(NO_MD5) && defined(HAVE_FIPS) && \
+    FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
     const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 #elif !defined(NO_MD5)
     const int md5Ret = 0;

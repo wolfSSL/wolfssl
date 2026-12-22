@@ -643,9 +643,9 @@
 /*------------------------------------------------------------*/
 #if (defined(WOLFSSL_FIPS_READY) || defined(WOLFSSL_FIPS_DEV)) && \
     !defined(HAVE_FIPS_VERSION)
-    #define HAVE_FIPS_VERSION_MAJOR 7
+    #define HAVE_FIPS_VERSION_MAJOR 8
     #define HAVE_FIPS_VERSION HAVE_FIPS_VERSION_MAJOR
-    #define HAVE_FIPS_VERSION_MINOR 1
+    #define HAVE_FIPS_VERSION_MINOR 0
     #define HAVE_FIPS_VERSION_PATCH 0
 #endif
 
@@ -746,6 +746,7 @@
  * WC_FIPS_HAVE_TAINT_TRACKING (else #error), so WC_FIPS_NO_TAINT_TRACKING never
  * reaches a module build. */
 #if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
+    FIPS_VERSION3_LT(8,0,0) && \
     !defined(WC_FIPS_HAVE_TAINT_TRACKING) && !defined(WC_FIPS_NO_TAINT_TRACKING)
     #define WC_FIPS_HAVE_TAINT_TRACKING
 #endif

@@ -1403,9 +1403,12 @@ static int wolfssl_init(void)
         svr_disallowed_snapshot = wc_svr_disallowed_count_current();
     #endif
 
-#if FIPS_VERSION3_GE(7,1,0)
+#ifdef WC_HAVE_FIPS_INTEGRITY_RETEST
         ret = wolfCrypt_IntegrityRetest_fips();
 #else
+        /* Without the live runtime retest (fips.h attestation), the
+         * on-demand pre-operational self-test is the one integrity
+         * service the module offers. */
         ret = wolfCrypt_IntegrityTest_fips();
 #endif
 
@@ -2882,7 +2885,13 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
             ret = wolfCrypt_IntegrityTest_fips();
             break;
         case FIPS_MODE_NORMAL:
+#ifdef WC_HAVE_FIPS_INTEGRITY_RETEST
             ret = wolfCrypt_IntegrityRetest_fips();
+#else
+            /* No live retest in this module: the pre-operational
+             * self-test re-run is the available service. */
+            ret = wolfCrypt_IntegrityTest_fips();
+#endif
             break;
         case FIPS_MODE_FAILED:
             pr_crit("ERROR: fipsMode is _FAILED -- restart required.\n");
