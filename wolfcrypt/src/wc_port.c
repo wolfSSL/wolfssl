@@ -633,6 +633,9 @@ static sem_t forkOuterSem;
 static sem_t forkGateSem;
 static wolfSSL_Atomic_Int forkPending = WOLFSSL_ATOMIC_INITIALIZER(0);
 #define WC_FORK_GATE_POLLS 100   /* 1 ms apart */
+/* Prepare's tries at taking every lock; then it takes the free ones only,
+ * and the child fails closed on the rest. */
+#define WC_FORK_PREPARE_TRIES 1000   /* 1 ms apart */
 static wolfSSL_Atomic_Int forkListDead =
     WOLFSSL_ATOMIC_INITIALIZER(0);   /* registry unusable: handlers back off */
 static pthread_once_t forkOnce = PTHREAD_ONCE_INIT;
@@ -753,13 +756,16 @@ static int ForkTryList(wc_ForkLock* list)
     return ret;
 }
 
+/* nanosleep() is a cancellation point; a cancel here would strand the gate. */
 static void ForkNap(void)
 {
     struct timespec ts;
+    int old = wc_CancelDisable();
 
     ts.tv_sec = 0;
     ts.tv_nsec = 1000000;   /* 1 ms */
     (void)nanosleep(&ts, NULL);
+    wc_CancelRestore(old);
 }
 
 /* Bounded: this thread may hold a mutex that the holder of a lock prepare
@@ -781,14 +787,15 @@ static void ForkGateOpen(void)
 }
 
 /* With forkOuterSem held, take every lock or none: 0 when all are held, with
- * forkListSem, 1 when one was busy and all were given back. */
-static int ForkTakeAll(int inner)
+ * forkListSem, 1 when one was busy and all were given back. On the last try,
+ * take the free ones only. */
+static int ForkTakeAll(int inner, int last)
 {
     int ret = 0;
 
     /* An outer holder may wait on an RNG this thread holds, a fork() from a
      * seed callback: take the free outer locks only, then wait for the RNGs. */
-    if (inner) {
+    if (inner || last) {
         ForkTakeList(forkOuterList, 0);
     }
     else {
@@ -799,8 +806,8 @@ static int ForkTakeAll(int inner)
         if (ret != 0) {
             ForkGiveBackList(forkOuterList);
         }
-        else if (inner) {
-            ForkTakeList(forkList, 1);
+        else if (inner || last) {
+            ForkTakeList(forkList, inner);
         }
         else if (ForkTryList(forkList) != 0) {
             (void)sem_post(&forkListSem);
@@ -817,6 +824,7 @@ static int ForkTakeAll(int inner)
 static void ForkPrepare(void)
 {
     int inner;
+    int tries = 0;
     int ret = 1;
 
     if (WOLFSSL_ATOMIC_LOAD(forkListDead))
@@ -830,7 +838,8 @@ static void ForkPrepare(void)
     while (ret == 1) {
         ret = ForkSemWait(&forkOuterSem);
         if (ret == 0) {
-            ret = ForkTakeAll(inner);
+            tries++;
+            ret = ForkTakeAll(inner, tries >= WC_FORK_PREPARE_TRIES);
             if (ret != 0) {
                 (void)sem_post(&forkOuterSem);
             }
