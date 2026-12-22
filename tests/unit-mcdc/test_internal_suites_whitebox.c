@@ -48,14 +48,28 @@
  * Rules, same as the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
+ *   - Report failures in the boundary checks separately from skipped sweeps.
  *   - Bail paths print, so "covered nothing" is distinguishable from
  *     "had nothing to say".
  */
 
 #include <wolfssl/options.h>
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS)
+#include <wolfssl/internal.h>
+/* Inject the two option inheritance failures in this translation unit.
+ * Outside the selected call, use the actual option and suite functions. */
+static int wb_option_error;
+#define wolfSSL_set_options(s, m) \
+    (wb_option_error == 1 ? 0L : wolfSSL_set_options((s), (m)))
+#define ResetSuitesForVersion(s) \
+    (wb_option_error == 2 ? MEMORY_E : ResetSuitesForVersion(s))
+#endif
+
 #include <src/internal.c>
+#undef wolfSSL_set_options
+#undef ResetSuitesForVersion
 
 #include <stdio.h>
 #include <string.h>
@@ -349,16 +363,283 @@ out:
 }
 #endif
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#if defined(HAVE_SNI) && !defined(NO_WOLFSSL_SERVER)
+static int wb_sni_warning(WOLFSSL* ssl, int* ad, void* arg)
+{
+    (void)ssl;
+    *ad = arg == NULL ? close_notify : unrecognized_name;
+    return warning_return;
+}
+
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12)
+static int wb_sni_sent;
+static int wb_sni_send(WOLFSSL* ssl, char* data, int length, void* context)
+{
+    (void)ssl;
+    (void)data;
+    (void)context;
+    wb_sni_sent++;
+    return length;
+}
+#endif
+#endif
+
+#if !defined(NO_CERTS) && !defined(WOLFSSL_SESSION_EXPORT) && \
+    defined(WOLF_PRIVATE_KEY_ID) && defined(HAVE_PK_CALLBACKS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_SERVER)
+#define WB_EXTERNAL_KEY
+static int wb_external_key(WOLFSSL* ssl, const byte* in, unsigned int inSz,
+    byte* out, word32* outSz, const byte* key, unsigned int keySz, void* ctx)
+{
+    (void)ssl;
+    (void)in;
+    (void)inSz;
+    (void)out;
+    (void)outSz;
+    (void)key;
+    (void)keySz;
+    (void)ctx;
+    return NOT_COMPILED_IN;
+}
+
+/* InitSSL_Suites only checks for the presence of the certificate and
+ * signing mechanism. No handshake or signing operation is performed. */
+static int wb_server_key_source(void)
+{
+    static WOLFSSL ssl;
+    static WOLFSSL_CTX ctx;
+    static DerBuffer cert;
+    static byte data;
+    ssl.ctx = &ctx;
+    ssl.options.side = WOLFSSL_SERVER_END;
+    ssl.devId = INVALID_DEVID;
+    cert.buffer = &data;
+    ssl.buffers.certificate = &cert;
+    if (InitSSL_Suites(&ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
+        return 1;
+    ssl.devId = 1;
+    if (InitSSL_Suites(&ssl) != WOLFSSL_SUCCESS)
+        return 1;
+    ssl.devId = INVALID_DEVID;
+    ctx.RsaSignCb = wb_external_key;
+    return InitSSL_Suites(&ssl) != WOLFSSL_SUCCESS;
+}
+#endif
+
+#ifndef NO_WOLFSSL_CLIENT
+static int wb_option_inheritance(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    int failed = 0, i;
+    static const int expected[] = {
+        WOLFSSL_SUCCESS, WC_NO_ERR_TRACE(BAD_FUNC_ARG), WC_NO_ERR_TRACE(MEMORY_E)
+    };
+    if (ssl == NULL) {
+        wolfSSL_CTX_free(ctx);
+        return 1;
+    }
+#if defined(HAVE_SNI) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_NO_TLS12)
+    {
+        ProtocolVersion version = ssl->version;
+        ctx->sniRecvCb = wb_sni_warning;
+        ctx->sniRecvCbArg = &wb_sni_sent;
+        ssl->CBIOSend = wb_sni_send;
+#ifdef WOLFSSL_TLS13
+        ssl->version = MakeTLSv1_3();
+        if (SNI_Callback(ssl) != 0 || wb_sni_sent != 0)
+            failed = 1;
+#endif
+        ssl->version = MakeTLSv1_2();
+        if (SNI_Callback(ssl) != 0 || wb_sni_sent == 0)
+            failed = 1;
+        ssl->version = version;
+        ctx->sniRecvCb = NULL;
+        ctx->sniRecvCbArg = NULL;
+    }
+#endif
+    ctx->mask = WOLFSSL_OP_NO_COMPRESSION;
+    for (i = 0; i < (int)XELEM_CNT(expected); i++) {
+        int ret;
+        wb_option_error = i;
+        ret = SetSSL_CTX(ssl, ctx, 0);
+        wb_option_error = 0;
+        if (ret != expected[i])
+            failed = 1;
+    }
+#if !defined(NO_CERTS) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
+     (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
+     (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
+    /* The cache flag follows the credential type when changing contexts. */
+    ctx->privateKeyType = sm2_sa_algo;
+    if (SetSSL_CTX(ssl, ctx, 0) != WOLFSSL_SUCCESS ||
+            !ssl->options.cacheMessages)
+        failed = 1;
+    ctx->privateKeyType = 0;
+    if (SetSSL_CTX(ssl, ctx, 0) != WOLFSSL_SUCCESS ||
+            ssl->options.cacheMessages)
+        failed = 1;
+#endif
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+static int wb_suite_limits(void)
+{
+#ifdef WB_EXTERNAL_KEY
+    if (wb_server_key_source())
+        return 1;
+#endif
+#ifndef NO_WOLFSSL_CLIENT
+    if (wb_option_inheritance())
+        return 1;
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    {
+        static Suites list;
+
+        if (FindSuite(NULL, 0, 1) != WC_NO_ERR_TRACE(SUITES_ERROR) ||
+            FindSuite(&list, 0, 1) != WC_NO_ERR_TRACE(SUITES_ERROR))
+            return 1;
+        list.suiteSz = SUITE_LEN;
+        list.suites[1] = 1;
+        if (FindSuite(&list, 0, 1) != 0)
+            return 1;
+    }
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_DH) && \
+    (!defined(NO_PSK) || !defined(NO_RSA) || defined(HAVE_ANON))
+    {
+        static Buffers b;
+        byte data[] = {7};
+        byte out[9];
+        static const byte encoded[] = {0, 1, 7, 0, 1, 7, 0, 1, 7};
+        buffer* fields[] = {&b.serverDH_P, &b.serverDH_G, &b.serverDH_Pub};
+        size_t i;
+
+        for (i = 0; i < XELEM_CNT(fields); i++) {
+            fields[i]->buffer = data;
+            fields[i]->length = 1;
+        }
+        if (SKE_AddDhPub(&b, out, 0) != (int)sizeof(out) ||
+                XMEMCMP(out, encoded, sizeof(encoded)) != 0)
+            return 1;
+        for (i = 0; i < XELEM_CNT(fields); i++) {
+            fields[i]->length = (word32)WOLFSSL_MAX_16BIT + 1;
+            if (SKE_AddDhPub(&b, out, 0) != WC_NO_ERR_TRACE(BUFFER_ERROR))
+                return 1;
+            fields[i]->length = 1;
+        }
+    }
+#endif
+#ifdef HAVE_SNI
+    {
+        static WOLFSSL_CTX ctx;
+        static WOLFSSL ssl;
+        if (SNI_Callback(NULL) != 0 || SNI_Callback(&ssl) != 0)
+            return 1;
+        ssl.ctx = &ctx;
+        if (SNI_Callback(&ssl) != 0)
+            return 1;
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && !defined(NO_CERTS)
+        {
+            static DerBuffer alt;
+            ssl.buffers.altKey = &alt;
+            if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(&ssl) !=
+                    WC_NO_ERR_TRACE(BAD_STATE_E))
+                return 1;
+            ssl.buffers.altKey = NULL;
+            if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(&ssl) != 0)
+                return 1;
+        }
+#endif
+        ctx.sniRecvCb = wb_sni_warning;
+        ssl.version.major = SSLv3_MAJOR;
+        ssl.version.minor = TLSv1_2_MINOR;
+        if (SNI_Callback(&ssl) != 0)
+            return 1;
+    }
+#endif
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    {
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+        WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+        int failed = 0;
+
+        wolfSSL_CTX_free(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->options.downgrade = 0;
+        ssl->options.methodMinor = TLSv1_3_MINOR;
+        ssl->options.versionSet = 1;
+        ssl->options.maxVersionMinor = TLSv1_3_MINOR;
+        if (!TLSv1_3_Capable(ssl))
+            failed = 1;
+        ssl->options.maxVersionMinor = TLSv1_2_MINOR;
+        if (TLSv1_3_Capable(ssl) || SslMaxMinor(ssl) != TLSv1_2_MINOR)
+            failed = 1;
+        ssl->options.versionSet = 0;
+        if (!TLSv1_3_Capable(ssl))
+            failed = 1;
+#ifdef WOLFSSL_DTLS13
+        {
+            static const byte msg[] = {DTLS_MAJOR, DTLSv1_2_MINOR, 0};
+            int i;
+            /* A client offering only DTLS 1.3 must reject a 1.2 cookie.
+             * Also check the version floor when downgrade is enabled. */
+            ssl->options.versionSet = 1;
+            ssl->version.major = DTLS_MAJOR;
+            ssl->version.minor = DTLSv1_3_MINOR;
+            if (SslMaxMinor(ssl) != TLSv1_3_MINOR)
+                failed = 1;
+            for (i = 0; i < 4; i++) {
+                word32 pos = 0;
+                int expected = (i == 1 || i == 2) ?
+                    WC_NO_ERR_TRACE(VERSION_ERROR) : 0;
+                ssl->options.dtls = (byte)(i != 0);
+                ssl->options.downgrade = (byte)(i > 1);
+                ssl->options.minDowngrade = (i == 2) ?
+                    DTLSv1_3_MINOR : DTLSv1_2_MINOR;
+                if (DoHelloVerifyRequest(ssl, msg, &pos, sizeof(msg)) !=
+                        expected || pos != sizeof(msg))
+                    failed = 1;
+            }
+            ssl->options.dtls = 0;
+        }
+#endif
+        wolfSSL_free(ssl);
+        if (failed)
+            return 1;
+    }
+#endif
+    return 0;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
 {
     ProtocolVersion pv;
+    int failed = 0;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal suites white-box: wolfSSL_Init failed\n");
         goto done;
     }
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_suite_limits()) {
+        printf("suite boundary checks failed\\n");
+        failed = 1;
+    }
+#endif
 
     /* tls is false, so the leading operand of every `tls && ...` row is
      * exercised false with the rest true. */
@@ -407,7 +688,7 @@ int main(void)
 
 done:
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else /* WOLFCRYPT_ONLY || NO_TLS */

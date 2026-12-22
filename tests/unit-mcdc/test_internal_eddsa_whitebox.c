@@ -252,6 +252,50 @@ done:
 #endif /* !WOLFSSL_NO_CLIENT_AUTH && (SM2 || ED25519 || ED448) */
 #endif /* !NO_TLS */
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && !defined(NO_CERTS) && \
+    ((defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT)) || \
+     (defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT)))
+#define WB_ED_PUBKEY
+/* A missing certificate buffer is reported only when a signing key
+ * exists and still needs its public component. */
+static int wb_eddsa_public_key(void)
+{
+    static WOLFSSL ssl;
+    static DerBuffer cert;
+    ssl.buffers.certificate = &cert;
+
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT)
+    {
+        static ed25519_key key;
+        if (Ed25519CheckPubKey(&ssl) != 0)
+            return 1;
+        ssl.hsKey = &key;
+        if (Ed25519CheckPubKey(&ssl) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            return 1;
+        key.pubKeySet = 1;
+        if (Ed25519CheckPubKey(&ssl) != 0)
+            return 1;
+        ssl.hsKey = NULL;
+    }
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT)
+    {
+        static ed448_key key;
+        if (Ed448CheckPubKey(&ssl) != 0)
+            return 1;
+        ssl.hsKey = &key;
+        if (Ed448CheckPubKey(&ssl) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            return 1;
+        key.pubKeySet = 1;
+        if (Ed448CheckPubKey(&ssl) != 0)
+            return 1;
+        ssl.hsKey = NULL;
+    }
+#endif
+    return 0;
+}
+#endif
+
 /* ---------------------------------------------------------------------- main */
 
 int main(void)
@@ -261,6 +305,13 @@ int main(void)
         printf("internal EdDSA white-box: wolfSSL_Init failed\n");
         return 0;
     }
+
+#ifdef WB_ED_PUBKEY
+    if (wb_eddsa_public_key()) {
+        puts("internal EdDSA white-box: public key lookup failed");
+        failed = 1;
+    }
+#endif
 
 #ifndef NO_TLS
 #if !defined(WOLFSSL_NO_CLIENT_AUTH) && \

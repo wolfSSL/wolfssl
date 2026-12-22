@@ -235,6 +235,34 @@ static int wb_ticket_age(WOLFSSL* ssl)
 }
 #endif
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* Compare an uninitialized ticket pointer with a reusable allocation.
+ * Replacing the ticket with an empty one releases the dynamic storage. */
+static int wb_ticket_storage(void)
+{
+    static WOLFSSL_SESSION session;
+    static byte data[sizeof(session.staticTicket) + 1];
+    byte* first;
+    int failed = 0;
+    word16 len = (word16)sizeof(data);
+
+    if (sizeof(data) > WOLFSSL_MAX_16BIT)
+        return 0;
+    if (SetSessionTicket(&session, data, len) != 0)
+        return 1;
+    first = session.ticket;
+    data[0] = 1;
+    if (first == NULL || first == session.staticTicket ||
+            SetSessionTicket(&session, data, len) != 0 ||
+            session.ticket != first || session.ticket[0] != 1)
+        failed = 1;
+    if (SetSessionTicket(&session, NULL, 0) != 0 ||
+            session.ticket != session.staticTicket)
+        failed = 1;
+    return failed;
+}
+#endif
+
 static int wb_session_tickets(void)
 {
     static byte wire[SESSION_TICKET_LEN + 1];
@@ -256,6 +284,10 @@ static int wb_session_tickets(void)
     byte secret[SECRET_LEN], name[WOLFSSL_TICKET_NAME_SZ];
     byte iv[WOLFSSL_TICKET_IV_SZ], mac[WOLFSSL_TICKET_MAC_SZ];
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (wb_ticket_storage())
+        goto done;
+#endif
     ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
     if (ctx == NULL)
         goto done;
@@ -290,6 +322,23 @@ static int wb_session_tickets(void)
         if (v == 0)
             expected = WOLFSSL_TICKET_RET_CREATE;
 #endif
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        ctx->ticketEncCb = NULL;
+        if (CreateTicket(issuer) != WC_NO_ERR_TRACE(BAD_TICKET_ENCRYPT))
+            goto done;
+        ctx->ticketEncCb = wb_ticket_callback;
+#if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+    defined(WOLFSSL_WPAS_SMALL)
+        /* NO_TICKET blocks TLS 1.2. Keep the bit set during the TLS 1.3
+         * round trip, where the normal callback must still be used. */
+        issuer->options.mask |= WOLFSSL_OP_NO_TICKET;
+        if (v == 0) {
+            if (CreateTicket(issuer) != WC_NO_ERR_TRACE(BAD_TICKET_ENCRYPT))
+                goto done;
+            issuer->options.mask &= ~WOLFSSL_OP_NO_TICKET;
+        }
+#endif
+#endif
         for (i = 0; i < sizeof(createErrors) / sizeof(createErrors[0]); i++) {
             wbTicketReply = (enum wbTicketReply)(WB_TICKET_SHORT + i);
             if (CreateTicket(issuer) != createErrors[i] ||
@@ -304,6 +353,22 @@ static int wb_session_tickets(void)
                 len > sizeof(wire))
             goto done;
         XMEMCPY(wire, issuer->session->ticket, len);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        ctx->ticketEncCb = NULL;
+        if (DoDecryptTicket(peer, wire, len, &it) != WOLFSSL_TICKET_RET_REJECT)
+            goto done;
+        ctx->ticketEncCb = wb_ticket_callback;
+#if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+    defined(WOLFSSL_WPAS_SMALL)
+        peer->options.mask |= WOLFSSL_OP_NO_TICKET;
+        if (v == 0) {
+            if (DoDecryptTicket(peer, wire, len, &it) !=
+                    WOLFSSL_TICKET_RET_REJECT)
+                goto done;
+            peer->options.mask &= ~WOLFSSL_OP_NO_TICKET;
+        }
+#endif
+#endif
         if (DoDecryptTicket(peer, wire, (word32)sizeof(wire), &it) !=
                 WOLFSSL_TICKET_RET_REJECT ||
             DoDecryptTicket(peer, wire, 1, &it) != WOLFSSL_TICKET_RET_REJECT)

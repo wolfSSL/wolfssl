@@ -2399,6 +2399,26 @@ int test_wolfSSL_api_null_operands(void)
     {
         byte c0 = 0, c1 = 0;
 
+    #if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+        defined(WOLFSSL_TLS13) && defined(HAVE_AESGCM) && \
+        !defined(NO_SHA256) && defined(WOLFSSL_AES_128)
+        int flags = 0;
+        /* Both spellings require the complete name before the separator. */
+        ExpectIntEQ(wolfSSL_get_cipher_suite_from_name("TLS13-AES128-GCM",
+            &c0, &c1, &flags), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfSSL_get_cipher_suite_from_name(
+            "TLS13-AES128-GCM-SHA256", &c0, &c1, &flags), 0);
+        ExpectIntEQ(c0, 0x13);
+        ExpectIntEQ(c1, 0x01);
+    #ifndef NO_ERROR_STRINGS
+        ExpectIntEQ(wolfSSL_get_cipher_suite_from_name("TLS_AES_128_GCM:",
+            &c0, &c1, &flags), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfSSL_get_cipher_suite_from_name(
+            "TLS_AES_128_GCM_SHA256:", &c0, &c1, &flags), 0);
+        ExpectIntEQ(c0, 0x13);
+        ExpectIntEQ(c1, 0x01);
+    #endif
+    #endif
         (void)wolfSSL_get_cipher_suite_from_name(NULL, &c0, &c1, NULL);
         (void)wolfSSL_get_cipher_suite_from_name("TLS13-AES128-GCM-SHA256",
                 NULL, &c1, NULL);
