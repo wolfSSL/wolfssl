@@ -13754,7 +13754,8 @@ enum {
     TEST_TICKET_CB_EMPTY,  /* report no ticket */
     TEST_TICKET_CB_OVER,   /* report one byte past the room */
     TEST_TICKET_CB_SMALL,  /* report less than a state */
-    TEST_TICKET_CB_CREATE  /* accept the ticket and ask for a new one */
+    TEST_TICKET_CB_CREATE, /* accept the ticket and ask for a new one */
+    TEST_TICKET_CB_PENDING /* return WC_PENDING_E */
 };
 
 typedef struct TestTicketCb {
@@ -13790,6 +13791,8 @@ static int test_ticket_cb(WOLFSSL* ssl, int enc, const unsigned char* in,
         t->room = room;
         if (t->encMode == TEST_TICKET_CB_FAIL)
             return WOLFSSL_TICKET_RET_FATAL;
+        if (t->encMode == TEST_TICKET_CB_PENDING)
+            return WC_PENDING_E;
         if (inSz > (int)sizeof(t->state) ||
                 TEST_TICKET_CB_HDR_SZ + inSz > room)
             return WOLFSSL_TICKET_RET_FATAL;
@@ -13815,6 +13818,8 @@ static int test_ticket_cb(WOLFSSL* ssl, int enc, const unsigned char* in,
     }
 
     t->decCalls++;
+    if (t->decMode == TEST_TICKET_CB_PENDING)
+        return WC_PENDING_E;
     if (t->decMode == TEST_TICKET_CB_FAIL || inSz < TEST_TICKET_CB_HDR_SZ ||
             XMEMCMP(in, testTicketCbHdr, TEST_TICKET_CB_HDR_SZ) != 0)
         return WOLFSSL_TICKET_RET_REJECT;
@@ -13987,7 +13992,11 @@ int test_tls_ticket_cb_errors(void)
     defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_WOLFSSL_CLIENT)
     static const int encModes[] = {
-        TEST_TICKET_CB_FAIL, TEST_TICKET_CB_EMPTY, TEST_TICKET_CB_OVER
+        TEST_TICKET_CB_FAIL, TEST_TICKET_CB_EMPTY, TEST_TICKET_CB_OVER,
+        TEST_TICKET_CB_PENDING
+    };
+    static const int rejects[] = {
+        TEST_TICKET_CB_FAIL, TEST_TICKET_CB_PENDING
     };
     static const int badStates[] = {
         TEST_TICKET_CB_SMALL, TEST_TICKET_CB_OVER
@@ -14001,14 +14010,17 @@ int test_tls_ticket_cb_errors(void)
             t.encMode = encModes[j];
             ExpectIntEQ(test_ticket_cb_resume(testTicketCbMethods[i].client,
                 testTicketCbMethods[i].server, &t), -1);
+            ExpectIntEQ(t.encCalls, 1);
         }
 
         /* A rejected ticket gives a full handshake */
-        XMEMSET(&t, 0, sizeof(t));
-        t.decMode = TEST_TICKET_CB_FAIL;
-        ExpectIntEQ(test_ticket_cb_resume(testTicketCbMethods[i].client,
-            testTicketCbMethods[i].server, &t), 0);
-        ExpectIntGE(t.decCalls, 1);
+        for (j = 0; j < XELEM_CNT(rejects); j++) {
+            XMEMSET(&t, 0, sizeof(t));
+            t.decMode = rejects[j];
+            ExpectIntEQ(test_ticket_cb_resume(testTicketCbMethods[i].client,
+                testTicketCbMethods[i].server, &t), 0);
+            ExpectIntGE(t.decCalls, 1);
+        }
 
         /* An accepted ticket with a new one */
         XMEMSET(&t, 0, sizeof(t));
@@ -14085,5 +14097,52 @@ int test_tls_ticket_cb_set(void)
         ctx_s = NULL;
     }
 #endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && HAVE_SESSION_TICKET */
+    return EXPECT_RESULT();
+}
+
+/* A stateful TLS 1.3 ticket sends the CTX's hint, not the callback's. */
+int test_tls_ticket_cb_stateful_hint(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    TestTicketCb t;
+    char buf[64];
+
+    XMEMSET(&t, 0, sizeof(t));
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    t.lifetime = 1234;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_TicketCb(ctx_s, test_ticket_cb),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_TicketEncCtx(ctx_s, &t), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_TicketHint(ctx_s, TEST_TICKET_CB_CTX_HINT),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    (void)wolfSSL_read(ssl_c, buf, sizeof(buf));
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->session->timeout, 1234);
+    }
+
+    if (ssl_s != NULL) {
+        ssl_s->options.mask |= WOLFSSL_OP_NO_TICKET;
+    }
+    ExpectIntEQ(wolfSSL_send_SessionTicket(ssl_s), WOLFSSL_SUCCESS);
+    (void)wolfSSL_read(ssl_c, buf, sizeof(buf));
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->session->timeout, TEST_TICKET_CB_CTX_HINT);
+    }
+    ExpectIntEQ(t.encCalls, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && WOLFSSL_TLS13 */
     return EXPECT_RESULT();
 }

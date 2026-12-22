@@ -15742,7 +15742,8 @@ int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx,
     a ticket of 32 bytes is looked up in the session cache instead of being
     passed to the callback. A wolfSSL client uses the last 32 bytes of a TLS
     1.3 ticket as the session ID for its cache, so they should differ for
-    every ticket.
+    every ticket. WC_PENDING_E is not supported: the callback must finish
+    before it returns.
 
     _Example_
     \code
