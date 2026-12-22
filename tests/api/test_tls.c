@@ -721,6 +721,225 @@ int test_tls_retry_after_failed_step(void)
     return EXPECT_RESULT();
 }
 
+#ifdef TEST_RETRY_STEP_TLS13
+static WOLFSSL* retry_derive_ssl;
+static int retry_derive_left;
+
+/* Fails one key derivation or key setup call made to send
+ * EncryptedExtensions or Finished. */
+static int retry_derive_fail(void)
+{
+    if (retry_derive_ssl->options.side == WOLFSSL_CLIENT_END) {
+        if (retry_derive_ssl->options.connectState != FIRST_REPLY_FOURTH)
+            return 0;
+    }
+    else if (retry_derive_ssl->options.acceptState !=
+                TLS13_ACCEPT_THIRD_REPLY_DONE &&
+            retry_derive_ssl->options.acceptState != TLS13_CERT_VERIFY_SENT) {
+        return 0;
+    }
+    return retry_derive_left > 0 && --retry_derive_left == 0;
+}
+
+static int retry_derive_extract_cb(byte* prk, const byte* salt, word32 saltLen,
+    byte* ikm, word32 ikmLen, int digest, void* ctx)
+{
+    (void)ctx;
+    if (retry_derive_fail())
+        return WC_NO_ERR_TRACE(WC_HW_E);
+    return wc_Tls13_HKDF_Extract(prk, salt, saltLen, ikm, ikmLen, digest);
+}
+
+static int retry_derive_expand_cb(byte* okm, word32 okmLen, const byte* prk,
+    word32 prkLen, const byte* protocol, word32 protocolLen, const byte* label,
+    word32 labelLen, const byte* info, word32 infoLen, int digest, int side)
+{
+    (void)side;
+    if (retry_derive_fail())
+        return WC_NO_ERR_TRACE(WC_HW_E);
+    return wc_Tls13_HKDF_Expand_Label(okm, okmLen, prk, prkLen, protocol,
+        protocolLen, label, labelLen, info, infoLen, digest);
+}
+
+static int retry_derive_keys_cb(WOLFSSL* ssl, void* ctx)
+{
+    (void)ssl;
+    (void)ctx;
+    if (retry_derive_fail())
+        return WC_NO_ERR_TRACE(WC_HW_E);
+    return WC_NO_ERR_TRACE(PROTOCOLCB_UNAVAILABLE);
+}
+#endif
+
+/* The handshake completes and data arrives after any one key derivation for
+ * EncryptedExtensions or Finished failed once. */
+int test_tls13_retry_after_failed_derive(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RETRY_STEP_TLS13
+    static const struct {
+        method_provider client;
+        method_provider server;
+        int isServer;
+    } cases[] = {
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0 },
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 1 },
+    #ifdef WOLFSSL_DTLS13
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0 },
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 1 },
+    #endif
+    };
+    size_t i;
+    int j;
+    int n;
+    int failed;
+    int failing;
+    int left;
+    int err;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        failed = 1;
+        for (n = 1; failed && EXPECT_SUCCESS(); n++) {
+            struct test_memio_ctx test_ctx;
+            WOLFSSL_CTX* ctx_c = NULL;
+            WOLFSSL_CTX* ctx_s = NULL;
+            WOLFSSL_CTX* ctx;
+            WOLFSSL* ssl_c = NULL;
+            WOLFSSL* ssl_s = NULL;
+            char msg[] = "retry";
+            char buf[sizeof(msg)];
+            int ret_c = -1;
+            int ret_s = -1;
+
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, cases[i].client, cases[i].server), 0);
+            ExpectIntEQ(wolfSSL_set_group_messages(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_set_group_messages(ssl_s), WOLFSSL_SUCCESS);
+            ctx = cases[i].isServer ? ctx_s : ctx_c;
+            if (EXPECT_SUCCESS()) {
+                wolfSSL_CTX_SetHKDFExtractCb(ctx, retry_derive_extract_cb);
+                wolfSSL_CTX_SetHKDFExpandLabelCb(ctx, retry_derive_expand_cb);
+                wolfSSL_CTX_SetEncryptKeysCb(ctx, retry_derive_keys_cb);
+            }
+            retry_derive_ssl = cases[i].isServer ? ssl_s : ssl_c;
+            retry_derive_left = n;
+
+            for (j = 0; j < 20 && (ret_c != WOLFSSL_SUCCESS ||
+                    ret_s != WOLFSSL_SUCCESS) && EXPECT_SUCCESS(); j++) {
+                left = retry_derive_left;
+                if (ret_c != WOLFSSL_SUCCESS)
+                    ret_c = wolfSSL_connect(ssl_c);
+                if (ret_s != WOLFSSL_SUCCESS)
+                    ret_s = wolfSSL_accept(ssl_s);
+                failing = (left > 0 && retry_derive_left == 0);
+                err = failing ? (int)WC_NO_ERR_TRACE(WC_HW_E) :
+                    WOLFSSL_ERROR_WANT_READ;
+                if (ret_c != WOLFSSL_SUCCESS) {
+                    ExpectIntEQ(wolfSSL_get_error(ssl_c, ret_c),
+                        cases[i].isServer ? WOLFSSL_ERROR_WANT_READ : err);
+                }
+                if (ret_s != WOLFSSL_SUCCESS) {
+                    ExpectIntEQ(wolfSSL_get_error(ssl_s, ret_s),
+                        cases[i].isServer ? err : WOLFSSL_ERROR_WANT_READ);
+                }
+                if (failing)
+                    ExpectIntNE(cases[i].isServer ? ret_s : ret_c,
+                        WOLFSSL_SUCCESS);
+            }
+            ExpectIntEQ(ret_c, WOLFSSL_SUCCESS);
+            ExpectIntEQ(ret_s, WOLFSSL_SUCCESS);
+            failed = (retry_derive_left == 0);
+            /* At least one call has to fail. */
+            ExpectTrue(failed || n > 1);
+
+            ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+            ExpectBufEQ(buf, msg, sizeof(msg));
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+            ExpectBufEQ(buf, msg, sizeof(msg));
+
+            wolfSSL_free(ssl_c);
+            wolfSSL_free(ssl_s);
+            wolfSSL_CTX_free(ctx_c);
+            wolfSSL_CTX_free(ctx_s);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
+    !defined(NO_ECC256) && !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256
+#define TEST_BLOCK_EXTENSIONS
+
+/* Blocks when the server sends EncryptedExtensions. */
+static int block_extensions_write_cb(WOLFSSL* ssl, char* data, int sz,
+    void* ctx)
+{
+    if (ssl->options.acceptState == TLS13_ACCEPT_THIRD_REPLY_DONE)
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+#endif
+
+/* A server cleared while EncryptedExtensions is blocked completes a handshake
+ * with another client. */
+int test_tls13_clear_after_blocked_extensions(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_BLOCK_EXTENSIONS
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, WOLFSSL_ECC_SECP256R1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+#if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+    defined(HAVE_MEMCACHED)
+    if (EXPECT_SUCCESS())
+        wolfSSL_CTX_clear_mode(ctx_s, WOLFSSL_MODE_AUTO_RETRY);
+#endif
+    wolfSSL_SSLSetIOSend(ssl_s, block_extensions_write_cb);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    if (EXPECT_SUCCESS())
+        ExpectIntGT(ssl_s->kdfDeriveStep, 0);
+
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    wolfSSL_SSLSetIOSend(ssl_s, test_memio_write_cb);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, WOLFSSL_ECC_SECP256R1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 #ifdef HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES
 static int retry_block_sends;
 
@@ -742,17 +961,22 @@ int test_tls_retry_after_blocked_send(void)
     static const struct {
         method_provider client;
         method_provider server;
+        word16 mtu;
     } methods[] = {
     #ifndef WOLFSSL_NO_TLS12
-        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method },
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method, 0 },
     #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_ASYNC_IO)
-        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method },
+        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method, 0 },
     #endif
     #endif
     #ifdef WOLFSSL_TLS13
-        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method },
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0 },
     #ifdef WOLFSSL_DTLS13
-        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method },
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0 },
+    #ifdef WOLFSSL_DTLS_MTU
+        /* EncryptedExtensions doesn't fit behind an ML-KEM ServerHello. */
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 1280 },
+    #endif
     #endif
     #endif
     };
@@ -775,6 +999,12 @@ int test_tls_retry_after_blocked_send(void)
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             methods[i / 2].client, methods[i / 2].server), 0);
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+        if (methods[i / 2].mtu != 0) {
+            ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, methods[i / 2].mtu),
+                WOLFSSL_SUCCESS);
+        }
+    #endif
     #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
         defined(HAVE_MEMCACHED)
         if (EXPECT_SUCCESS()) {

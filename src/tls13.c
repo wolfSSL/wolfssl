@@ -1544,7 +1544,7 @@ int DeriveHandshakeSecret(WOLFSSL* ssl)
                 mac2hash(ssl->specs.mac_algorithm));
         PRIVATE_KEY_LOCK();
     }
-    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
+    if (ret == 0) {
         /* Last use of the early secret and of the PSK it was extracted from -
          * zeroize both. */
         ForceZero(ssl->arrays->secret, SECRET_LEN);
@@ -9386,20 +9386,14 @@ static int SendTls13EncryptedExtensions(WOLFSSL* ssl)
      */
     if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_NONE) {
         ret = DeriveHandshakeSecret(ssl);
-        if (ret != 0) {
-            if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+        if (ret != 0)
             return ret;
-        }
         ssl->kdfDeriveStep = TLS13_SEND_KDF_EE_HS_SECRET;
     }
     if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_EE_HS_SECRET) {
         ret = DeriveTls13Keys(ssl, handshake_key, ENCRYPT_AND_DECRYPT_SIDE, 1);
-        if (ret != 0) {
-            if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+        if (ret != 0)
             return ret;
-        }
         ssl->kdfDeriveStep = TLS13_SEND_KDF_EE_HS_KEYS;
     }
 
@@ -9407,32 +9401,23 @@ static int SendTls13EncryptedExtensions(WOLFSSL* ssl)
 #ifdef WOLFSSL_EARLY_DATA
     if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_EE_HS_KEYS) {
         ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
-        if (ret != 0) {
-            if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+        if (ret != 0)
             return ret;
-        }
         ssl->kdfDeriveStep = TLS13_SEND_KDF_EE_ENC_KEYS_SET;
     }
     if (ssl->earlyData != process_early_data) {
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_EE_ENC_KEYS_SET) {
             ret = SetKeysSide(ssl, DECRYPT_SIDE_ONLY);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_EE_KEYS_SET;
         }
     }
 #else
     if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_EE_ENC_KEYS_SET) {
         ret = SetKeysSide(ssl, ENCRYPT_AND_DECRYPT_SIDE);
-        if (ret != 0) {
-            if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+        if (ret != 0)
             return ret;
-        }
         ssl->kdfDeriveStep = TLS13_SEND_KDF_EE_KEYS_SET;
     }
 #endif
@@ -9452,16 +9437,12 @@ static int SendTls13EncryptedExtensions(WOLFSSL* ssl)
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_EE_KEYS_SET) {
             ret = Dtls13SetEpochKeys(ssl, epochHandshake,
                                      ENCRYPT_AND_DECRYPT_SIDE);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_EE_DTLS_EPOCH;
         }
     }
 #endif /* WOLFSSL_DTLS13 */
-    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
 
 #ifdef WOLFSSL_ASYNC_CRYPT
 tls13_send_ee_build:
@@ -14306,7 +14287,7 @@ static int SendTls13Finished(WOLFSSL* ssl)
 
     /* Post-send key-schedule resume: the Finished record is already
      * queued, so skip the build phase (re-running would queue it twice). */
-    if (ssl->kdfDeriveStep > 0)
+    if (ssl->kdfDeriveStep >= TLS13_SEND_KDF_FIN_ENTERED)
         goto tls13_send_finished_derives;
 
     ssl->options.buildingMsg = 1;
