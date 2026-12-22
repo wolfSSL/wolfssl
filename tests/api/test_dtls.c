@@ -21279,6 +21279,79 @@ int test_dtls_sctp_app_data_size(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_DTLS_MTU) && \
+    !defined(NO_CERTS) && !defined(NO_RSA)
+    #define TEST_DTLS_GROUP_MTU
+#endif
+
+#ifdef TEST_DTLS_GROUP_MTU
+/* The server groups its flight, which is larger than MAX_MTU. Over UDP no
+ * datagram is larger than MAX_MTU. Over SCTP the flight goes out as one. */
+static int test_dtls_group_messages_mtu_ex(int sctp)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int maxFlight = 0;
+    int maxDgram = 0;
+    int i, j;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.sctp = (byte)sctp;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+#ifdef WOLFSSL_SCTP
+    if (sctp) {
+        ExpectIntEQ(wolfSSL_dtls_set_sctp(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_set_sctp(ssl_s), WOLFSSL_SUCCESS);
+    }
+#endif
+    ExpectIntEQ(wolfSSL_set_group_messages(ssl_s), WOLFSSL_SUCCESS);
+
+    /* The second round answers the cookie, when there is one */
+    for (i = 0; EXPECT_SUCCESS() && i < 2; i++) {
+        (void)wolfSSL_connect(ssl_c);
+        (void)wolfSSL_accept(ssl_s);
+        if (test_ctx.c_len > maxFlight)
+            maxFlight = test_ctx.c_len;
+        for (j = 0; j < test_ctx.c_msg_count; j++) {
+            if (test_ctx.c_msg_sizes[j] > maxDgram)
+                maxDgram = test_ctx.c_msg_sizes[j];
+        }
+    }
+    ExpectIntGT(maxFlight, MAX_MTU);
+    if (sctp)
+        ExpectIntGT(maxDgram, MAX_MTU);
+    else
+        ExpectIntLE(maxDgram, MAX_MTU);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif /* TEST_DTLS_GROUP_MTU */
+
+/* A build with SCTP support still keeps a connection over UDP within the
+ * datagram MTU when it groups messages. The peer reads no more than that, so
+ * a larger datagram is cut short and both sides resend without end. */
+int test_dtls_group_messages_mtu(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS_GROUP_MTU
+    ExpectIntEQ(test_dtls_group_messages_mtu_ex(0), TEST_SUCCESS);
+#ifdef WOLFSSL_SCTP
+    ExpectIntEQ(test_dtls_group_messages_mtu_ex(1), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Context cookie secret tests. Servers here leave the peer unset: memio has
  * no address, so every server sees the same empty one. */
 #if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \

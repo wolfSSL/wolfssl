@@ -14696,6 +14696,13 @@ int CheckAvailableSize(WOLFSSL *ssl, int size)
 #else
         word32 mtu = MAX_MTU;
 #endif
+#if defined(WOLFSSL_SCTP) && !defined(WOLFSSL_DTLS_MTU)
+        /* The default MTU of this build is the SCTP record size. A connection
+         * over UDP keeps the datagram bound, as its peer reads no more than
+         * that and loses the rest. */
+        if (IsDtlsNotSctpMode(ssl))
+            mtu = min(mtu, MAX_MTU);
+#endif
         if ((word32)size + ssl->buffers.outputBuffer.length > mtu) {
             int ret;
             WOLFSSL_MSG("CheckAvailableSize() flushing buffer "
