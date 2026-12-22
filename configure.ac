@@ -9416,12 +9416,6 @@ then
     test "$enable_shake256" = "" && enable_shake256=yes
 fi
 
-AC_ARG_ENABLE([tls-mlkem-standalone],
-    [AS_HELP_STRING([--enable-tls-mlkem-standalone],[Enable ML-KEM as standalone TLS key exchange (non-hybrid) (default: disabled)])],
-    [ ENABLED_MLKEM_STANDALONE=$enableval ],
-    [ ENABLED_MLKEM_STANDALONE=no ]
-    )
-
 AS_IF([ test "$ENABLED_MLKEM_STANDALONE" = "yes" && test "$ENABLED_ML_KEM" = "no" ],[AC_MSG_ERROR([ML-KEM as standalone TLS key exchange (non-hybrid) requires ML-KEM.])])
 if test "$ENABLED_MLKEM_STANDALONE" != "yes"
 then
@@ -9440,12 +9434,6 @@ then
         AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_TLS_NO_MLKEM_STANDALONE"
     fi
 fi
-
-AC_ARG_ENABLE([pqc-hybrids],
-    [AS_HELP_STRING([--enable-pqc-hybrids],[Enable PQ/T hybrid combinations (default: enabled)])],
-    [ ENABLED_PQC_HYBRIDS=$enableval ],
-    [ ENABLED_PQC_HYBRIDS=yes ]
-    )
 
 if test "$ENABLED_PQC_HYBRIDS" = "yes"
 then
@@ -9469,12 +9457,6 @@ then
 fi
 
 # Extra PQ/T Hybrid combinations
-AC_ARG_ENABLE([extra-pqc-hybrids],
-    [AS_HELP_STRING([--enable-extra-pqc-hybrids],[Enable extra PQ/T hybrid combinations (requires --enable-experimental) (default: disabled)])],
-    [ ENABLED_EXTRA_PQC_HYBRIDS=$enableval ],
-    [ ENABLED_EXTRA_PQC_HYBRIDS=no ]
-    )
-
 if test "$ENABLED_EXTRA_PQC_HYBRIDS" = "yes"
 then
     AS_IF([ test "$ENABLED_EXPERIMENTAL" != "yes" ],[ AC_MSG_ERROR([extra-pqc-hybrids requires --enable-experimental.]) ])
