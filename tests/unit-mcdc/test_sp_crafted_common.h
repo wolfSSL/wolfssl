@@ -227,6 +227,11 @@ static const byte wb_spc_zdigest[32] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_spc_failed;
+#define WB_SPC_FAILED wb_spc_failed
+#endif
+
 /* ======================================================================= *
  * ECC: one driver per compiled-in curve, generated from the curve size.
  * ======================================================================= */
@@ -234,11 +239,6 @@ static const byte wb_spc_zdigest[32] = {
 
 #if defined(HAVE_ECC_CHECK_KEY) || !defined(NO_ECC_CHECK_PUBKEY_ORDER)
     #define WB_SPC_HAVE_CHECK_KEY
-#endif
-
-#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
-static int wb_spc_failed;
-#define WB_SPC_FAILED wb_spc_failed
 #endif
 
 #ifdef WB_SP_POINT_COPY
@@ -774,6 +774,68 @@ do {                                                                       \
 } while (0)
 
 #if defined(WOLFSSL_HAVE_SP_RSA) && !defined(NO_RSA)
+#if !defined(SP_RSA_PRIVATE_EXP_D) && !defined(RSA_LOW_MEM) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* Supply a full-width odd modulus and two odd operands. Shorten only
+ * one factor at a time so the CRT width check rejects the arguments
+ * before the operation starts. */
+static void wb_spc_rsa_factor_size(int bits,
+    int (*op)(const byte*, word32, const mp_int*, const mp_int*,
+              const mp_int*, const mp_int*, const mp_int*, const mp_int*,
+              const mp_int*, byte*, word32*))
+{
+    byte in = 1;
+    byte out[WB_SPC_MAXBYTES];
+    word32 len;
+    mp_int m, half, small;
+    int i;
+
+    if (mp_init_multi(&m, &half, &small, NULL, NULL, NULL) != MP_OKAY) {
+        wb_spc_failed = 1;
+        return;
+    }
+    if (wb_spc_make_modulus(&m, bits) != MP_OKAY ||
+        wb_spc_make_modulus(&half, bits / 2) != MP_OKAY ||
+        mp_set(&small, 3) != MP_OKAY) {
+        wb_spc_failed = 1;
+    }
+    else {
+        for (i = 0; i < 2; i++) {
+            const mp_int* p = i ? &half : &small;
+            const mp_int* q = i ? &small : &half;
+            len = (word32)(bits / 8);
+            if (op(&in, 1, &small, p, q, &small, &small, &small, &m,
+                   out, &len) != WC_NO_ERR_TRACE(MP_READ_E)) {
+                WB_SPC_NOTE("unexpected RSA factor width result");
+                wb_spc_failed = 1;
+            }
+        }
+#if defined(WOLFSSL_SP_ARM_CORTEX_M_ASM) && defined(WOLFSSL_SP_SMALL_STACK) && \
+    !defined(MCDC_FA_UNAVAILABLE)
+        /* On Cortex-M the RSA known-answer test runs in another image.
+         * Supply both expected widths here, then refuse the first scratch
+         * allocation immediately after validation. */
+        len = (word32)(bits / 8);
+        mcdc_fa_arm(1);
+        i = op(&in, 1, &small, &half, &half, &small, &small, &small, &m,
+               out, &len);
+        mcdc_fa_disarm();
+        if (i != WC_NO_ERR_TRACE(MEMORY_E)) {
+            WB_SPC_NOTE("RSA scratch allocation failure expected");
+            wb_spc_failed = 1;
+        }
+#endif
+    }
+    mp_clear(&small);
+    mp_clear(&half);
+    mp_clear(&m);
+}
+#define WB_SPC_RSA_SIZE(bits) wb_spc_rsa_factor_size(bits, sp_RsaPrivate_##bits)
+#else
+#define WB_SPC_RSA_SIZE(bits) ((void)0)
+#endif
+
 /* sp_RsaPublic_<n> / sp_RsaPrivate_<n> argument-range guards. Each call
  * makes exactly one operand of the range chain true, with the earlier
  * ones false, which is what the chain's MC/DC pairs need. The output
@@ -858,12 +920,15 @@ static void wb_spc_bigint_all(void)
 
 #if defined(WOLFSSL_HAVE_SP_RSA) && !defined(NO_RSA)
     #ifndef WOLFSSL_SP_NO_2048
+    WB_SPC_RSA_SIZE(2048);
     WB_SPC_RSA_ARGS(2048, 256);
     #endif
     #ifndef WOLFSSL_SP_NO_3072
+    WB_SPC_RSA_SIZE(3072);
     WB_SPC_RSA_ARGS(3072, 384);
     #endif
     #ifdef WOLFSSL_SP_4096
+    WB_SPC_RSA_SIZE(4096);
     WB_SPC_RSA_ARGS(4096, 512);
     #endif
 #endif

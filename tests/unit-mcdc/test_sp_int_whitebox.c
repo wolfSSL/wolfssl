@@ -193,6 +193,59 @@ static void wb_set_d(sp_int* a, sp_int_digit v)
     a->used = (sp_size_t)((v != 0) ? 1 : 0);
 }
 
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(HAVE_ECC) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* The public operations size the field elements together. Exercise the
+ * local multiplier's argument checks independently of that allocation. */
+static int wb_mont_mul_args(void)
+{
+    sp_int a, b, m, r;
+    sp_int_digit mp;
+    int bad = WC_NO_ERR_TRACE(MP_VAL);
+
+    wb_set_d(&a, 0);
+    wb_set_d(&b, 1);
+    wb_set_d(&m, 17);
+    wb_set_d(&r, 1);
+    if (sp_mont_setup(&m, &mp) != MP_OKAY ||
+        sp_mont_mul_ct(&a, &b, &m, mp, &r) != MP_OKAY || !sp_iszero(&r))
+        return 1;
+    if (sp_mont_mul_ct(NULL, &b, &m, mp, &r) != bad ||
+        sp_mont_mul_ct(&a, NULL, &m, mp, &r) != bad ||
+        sp_mont_mul_ct(&a, &b, NULL, mp, &r) != bad ||
+        sp_mont_mul_ct(&a, &b, &m, mp, NULL) != bad)
+        return 1;
+    wb_set_d(&m, 0);
+    if (sp_mont_mul_ct(&a, &a, &m, mp, &r) != bad)
+        return 1;
+    wb_fill(&m, (SP_INT_DIGITS + 1U) / 2U, 1);
+    if (sp_mont_mul_ct(&a, &b, &m, mp, &r) != bad)
+        return 1;
+    wb_set_d(&m, 17);
+    wb_fill(&a, 2, 1);
+    if (sp_mont_mul_ct(&a, &b, &m, mp, &r) != bad ||
+        sp_mont_mul_ct(&b, &a, &m, mp, &r) != bad)
+        return 1;
+    wb_set_d(&a, 1);
+    wb_fill(&m, 2, 1);
+    _sp_init_size(&r, 1);
+    if (sp_mont_mul_ct(&a, &b, &m, mp, &r) != bad)
+        return 1;
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    wb_set_d(&m, 17);
+    a.sign = MP_NEG;
+    if (sp_mont_mul_ct(&a, &b, &m, mp, &r) != bad ||
+        sp_mont_mul_ct(&b, &a, &m, mp, &r) != bad)
+        return 1;
+    a.sign = MP_ZPOS;
+    m.sign = MP_NEG;
+    if (sp_mont_mul_ct(&a, &b, &m, mp, &r) != bad)
+        return 1;
+#endif
+    return 0;
+}
+#endif
+
 /* a = 2^bits, written straight into the digit array.
  *
  * sp_mul_2d() would be the natural way to build these operands, but it is not
@@ -1871,6 +1924,13 @@ int main(void)
         " nothing to exercise\n");
     return 0;
 #else
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(HAVE_ECC) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (wb_mont_mul_args()) {
+        puts("sp_mont_mul_ct argument checks with failures");
+        return 1;
+    }
+#endif
     wb_count_bits_leading_zero();
     wb_cnt_lsb_all_zero_digits();
     wb_alloc_ceiling_macros();

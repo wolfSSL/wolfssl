@@ -1434,6 +1434,7 @@ int main(void)
     wb_run_check_key_priv_all();
     wb_run_mod_inv();
     wb_spc_all();
+    wb_bad |= WB_SPC_FAILED;
 
     printf("done (%s)\n", wb_bad ? "with failures" :
         (wb_fail ? "with skips" : "ok"));
