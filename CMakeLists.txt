@@ -1383,7 +1383,7 @@ add_option(WOLFSSL_EXPERIMENTAL
     "no" "yes;no")
 
 add_option(WOLFSSL_EXTRA_PQC_HYBRIDS
-    "Enable extra PQ/T hybrid combinations (default: disabled)"
+    "Enable extra PQ/T hybrid combinations (requires WOLFSSL_EXPERIMENTAL) (default: disabled)"
     "no" "yes;no")
 
 # FrodoKEM reference implementation (experimental)
@@ -1730,6 +1730,9 @@ else()
     endif()
     if (WOLFSSL_HQC)
         message(FATAL_ERROR "Error: WOLFSSL_HQC requires WOLFSSL_EXPERIMENTAL at this time.")
+    endif()
+    if (WOLFSSL_EXTRA_PQC_HYBRIDS)
+        message(FATAL_ERROR "Error: WOLFSSL_EXTRA_PQC_HYBRIDS requires WOLFSSL_EXPERIMENTAL at this time.")
     endif()
 endif()
 
