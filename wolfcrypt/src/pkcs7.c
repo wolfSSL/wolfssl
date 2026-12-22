@@ -2094,6 +2094,7 @@ typedef struct ESD {
            issuerSKIDSeqSz, signerDigAlgoIdSz, digEncAlgoIdSz, signerDigestSz;
     word32 encContentDigestSz, signedAttribsSz, signedAttribsCount,
            signedAttribSetSz, signedAttribsCap;
+    word32 streamContentSz; /* octet strings written in stream mode */
 } ESD;
 
 
@@ -2201,13 +2202,27 @@ static void FreeAttribArray(wc_PKCS7* pkcs7, FlatAttrib** arr, int rows)
 }
 
 
-/* Sort FlatAttrib array in ascending order */
+/* returns 1 when a sorts before b in a DER SET OF: by content, and a prefix
+ * before the longer encoding */
+static int FlatAttribIsLess(const FlatAttrib* a, const FlatAttrib* b)
+{
+    word32 i;
+    word32 sz = min(a->dataSz, b->dataSz);
+
+    /* not every port's XMEMCMP() tells which one is lower */
+    for (i = 0; i < sz; i++) {
+        if (a->data[i] != b->data[i]) {
+            return a->data[i] < b->data[i];
+        }
+    }
+    return a->dataSz < b->dataSz;
+}
+
+/* Sort FlatAttrib array in ascending order of the DER encodings */
 static int SortAttribArray(FlatAttrib** arr, int rows)
 {
     int i, j;
-    word32 minSz, minIdx;
-    FlatAttrib* a   = NULL;
-    FlatAttrib* b   = NULL;
+    int minIdx;
     FlatAttrib* tmp = NULL;
 
     if (arr == NULL) {
@@ -2215,17 +2230,13 @@ static int SortAttribArray(FlatAttrib** arr, int rows)
     }
 
     for (i = 0; i < rows; i++) {
-        a = arr[i];
-        minSz = a->dataSz;
-        minIdx = (word32)i;
+        minIdx = i;
         for (j = i+1; j < rows; j++) {
-            b = arr[j];
-            if (b->dataSz < minSz) {
-                minSz = b->dataSz;
-                minIdx = (word32)j;
+            if (FlatAttribIsLess(arr[j], arr[minIdx])) {
+                minIdx = j;
             }
         }
-        if (minSz < a->dataSz) {
+        if (minIdx != i) {
             /* swap array positions */
             tmp = arr[i];
             arr[i] = arr[minIdx];
@@ -3791,12 +3802,19 @@ static int wc_PKCS7_EncodeContentStreamHelper(wc_PKCS7* pkcs7, int cipherType,
         }
     #endif
 
+    /* detached content is only hashed */
+    if (cipherType == WC_CIPHER_NONE && pkcs7->detached) {
+        return ret;
+    }
+
     if (ret == 0) {
         encContentOutOctSz = SetOctetString((word32)contentDataSz, encContentOutOct);
-        wc_PKCS7_WriteOut(pkcs7, (out)? out + *outIdx: NULL,
+        ret = wc_PKCS7_WriteOut(pkcs7, (out)? out + *outIdx: NULL,
                           encContentOutOct, encContentOutOctSz);
         *outIdx += encContentOutOctSz;
-        wc_PKCS7_WriteOut(pkcs7, (out)? out + *outIdx : NULL,
+    }
+    if (ret == 0) {
+        ret = wc_PKCS7_WriteOut(pkcs7, (out)? out + *outIdx : NULL,
                                             encContentOut, (word32)contentDataSz);
         *outIdx += (word32)contentDataSz;
     }
@@ -3831,23 +3849,22 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
     if (pkcs7->encodeStream) {
         int    sz;
         word32 totalSz = 0;
-        const byte* buf;
+        const byte* buf = NULL;
         byte*  encContentOut;
         byte*  contentData;
         word32 idx = 0, outIdx = 0;
         word32 padSz = 0;
+    #ifdef ASN_BER_TO_DER
+        /* padding and a caller's output buffer are sized from contentSz, a
+         * signed bundle that puts no content in a buffer is not */
+        int    exactSz = (pkcs7->getContentCb != NULL) &&
+            (cipherType != WC_CIPHER_NONE ||
+             (pkcs7->streamOutCb == NULL && !pkcs7->detached));
+    #endif
 
         if (cipherType != WC_CIPHER_NONE) {
             padSz = (word32)wc_PKCS7_GetPadSize(pkcs7->contentSz,
                    (word32)wc_PKCS7_GetOIDBlockSize(pkcs7->encryptOID));
-        }
-
-        if (cipherType == WC_CIPHER_NONE && esd && esd->contentDigestSet != 1) {
-            /* calculate hash for content */
-            ret = wc_HashInit(&esd->hash, esd->hashType);
-            if (ret != 0) {
-                return ret;
-            }
         }
 
         encContentOut = (byte *)XMALLOC(BER_OCTET_LENGTH + MAX_OCTET_STR_SZ,
@@ -3862,6 +3879,16 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
             return MEMORY_E;
         }
 
+        if (cipherType == WC_CIPHER_NONE && esd && esd->contentDigestSet != 1) {
+            /* calculate hash for content */
+            ret = wc_HashInit(&esd->hash, esd->hashType);
+            if (ret != 0) {
+                XFREE(encContentOut, heap, DYNAMIC_TYPE_PKCS7);
+                XFREE(contentData, heap, DYNAMIC_TYPE_PKCS7);
+                return ret;
+            }
+        }
+
         /* keep pulling from content until empty */
         do {
             int contentDataRead = 0;
@@ -3872,12 +3899,22 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
                     pkcs7->getContentCb(pkcs7, (byte **)(wc_ptr_t)&buf,
                                         pkcs7->streamCtx);
 
-                if (buf == NULL) {
+                if (contentDataRead < 0) {
+                    WOLFSSL_MSG("Return value error from get content callback");
+                    ret = BUFFER_E;
+                    break;
+                }
+                if (contentDataRead > 0 && buf == NULL) {
                     WOLFSSL_MSG("Get content callback returned null "
                         "buffer pointer");
-                    XFREE(encContentOut, heap, DYNAMIC_TYPE_PKCS7);
-                    XFREE(contentData, heap, DYNAMIC_TYPE_PKCS7);
-                    return BAD_FUNC_ARG;
+                    ret = BAD_FUNC_ARG;
+                    break;
+                }
+                if (exactSz && (word32)contentDataRead >
+                        pkcs7->contentSz - totalSz) {
+                    WOLFSSL_MSG("Get content callback returned too much data");
+                    ret = BUFFER_E;
+                    break;
                 }
             }
             else
@@ -3886,9 +3923,8 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
                 int szLeft = BER_OCTET_LENGTH;
 
                 if (in == NULL) {
-                    XFREE(encContentOut, heap, DYNAMIC_TYPE_PKCS7);
-                    XFREE(contentData, heap, DYNAMIC_TYPE_PKCS7);
-                    return BAD_FUNC_ARG;
+                    ret = BAD_FUNC_ARG;
+                    break;
                 }
 
                 if ((word32)szLeft + totalSz > (word32)inSz)
@@ -3922,13 +3958,15 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
                         aes, encContentOut, contentData, BER_OCTET_LENGTH, out,
                         &outIdx, esd);
                     if (ret != 0) {
-                        XFREE(encContentOut, heap, DYNAMIC_TYPE_PKCS7);
-                        XFREE(contentData, heap, DYNAMIC_TYPE_PKCS7);
-                        return ret;
+                        break;
                     }
                     idx = 0; /* cleared out previously stored data */
                     amtWritten += sz;
                     sz  = contentDataRead;
+                }
+
+                if (ret != 0) {
+                    break;
                 }
 
                 /* copy over any remaining data */
@@ -3943,20 +3981,27 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
             }
         } while (totalSz < pkcs7->contentSz);
 
+    #ifdef ASN_BER_TO_DER
+        if (ret == 0 && exactSz && totalSz < pkcs7->contentSz) {
+            WOLFSSL_MSG("Get content callback returned too little data");
+            ret = BUFFER_E;
+        }
+    #endif
+
         /* add in padding to the end */
-        if ((cipherType != WC_CIPHER_NONE) && (totalSz == pkcs7->contentSz)) {
+        if (ret == 0 && cipherType != WC_CIPHER_NONE &&
+                totalSz == pkcs7->contentSz) {
             word32 i;
 
             if (BER_OCTET_LENGTH < idx) {
-                XFREE(encContentOut, heap, DYNAMIC_TYPE_PKCS7);
-                XFREE(contentData, heap, DYNAMIC_TYPE_PKCS7);
-                return BAD_FUNC_ARG;
+                ret = BAD_FUNC_ARG;
             }
-
-            for (i = 0; i < padSz; i++) {
-                contentData[idx + i] = (byte)padSz;
+            else {
+                for (i = 0; i < padSz; i++) {
+                    contentData[idx + i] = (byte)padSz;
+                }
+                idx += (word32)padSz;
             }
-            idx += (word32)padSz;
         }
 
         /* The pad can push the tail past a full chunk. StreamOctetString(),
@@ -3976,29 +4021,35 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
         if (ret == 0)
             ret = wc_PKCS7_EncodeContentStreamHelper(pkcs7, cipherType, aes,
                     encContentOut, contentData, (int)idx, out, &outIdx, esd);
-        if (ret == 0) {
-            if (cipherType == WC_CIPHER_NONE && esd &&
-                    esd->contentDigestSet != 1) {
+        if (esd != NULL) {
+            esd->streamContentSz = outIdx;
+        }
+        if (cipherType == WC_CIPHER_NONE && esd &&
+                esd->contentDigestSet != 1) {
+            if (ret == 0) {
                 ret = wc_HashFinal(&esd->hash, esd->hashType,
                     esd->contentDigest + 2);
-                wc_HashFree(&esd->hash, esd->hashType);
             }
+            wc_HashFree(&esd->hash, esd->hashType);
         }
 
+        if (cipherType != WC_CIPHER_NONE) {
+            ForceZero(contentData, BER_OCTET_LENGTH + padSz);
+        }
         XFREE(encContentOut, heap, DYNAMIC_TYPE_PKCS7);
         XFREE(contentData, heap, DYNAMIC_TYPE_PKCS7);
     }
     else {
-        if (in == NULL || out == NULL) {
+        if (in == NULL || (out == NULL && cipherType != WC_CIPHER_NONE)) {
             return BAD_FUNC_ARG;
         }
 
         switch (cipherType) {
             case WC_CIPHER_NONE:
                 if (!pkcs7->detached) {
-                    XMEMCPY(out, in, (word32)inSz);
+                    ret = wc_PKCS7_WriteOut(pkcs7, out, in, (word32)inSz);
                 }
-                if (esd && esd->contentDigestSet != 1) {
+                if (ret == 0 && esd && esd->contentDigestSet != 1) {
                     ret = wc_HashInit(&esd->hash, esd->hashType);
                     if (ret == 0)
                         ret = wc_HashUpdate(&esd->hash, esd->hashType, in,
@@ -4034,6 +4085,19 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
     (void)heap;
 
     return ret;
+}
+
+
+/* Write out part of a bundle at output + idx and step idx over it. Does nothing
+ * once ret holds an error. */
+static void wc_PKCS7_WriteOutNext(wc_PKCS7* pkcs7, byte* output, int* idx,
+    const byte* input, word32 inputSz, int* ret)
+{
+    if (*ret == 0) {
+        *ret = wc_PKCS7_WriteOut(pkcs7, (output)? (output + *idx) : NULL,
+            input, inputSz);
+        *idx += (int)inputSz;
+    }
 }
 
 
@@ -4169,6 +4233,27 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
                 return ret;
             }
         }
+    }
+#endif
+
+#if defined(WC_PKCS7_HAVE_MLDSA) || defined(WC_PKCS7_HAVE_SLHDSA)
+    /* without signed attributes these sign the content itself, which a
+     * callback has already handed out by then */
+    if (pkcs7->content == NULL && pkcs7->contentSz > 0 &&
+            pkcs7->signedAttribsSz == 0 &&
+            wc_PKCS7_GetDefaultSignedAttribCount(pkcs7) == 0 &&
+            (0
+        #ifdef WC_PKCS7_HAVE_MLDSA
+             || pkcs7->publicKeyOID == ML_DSA_44k
+             || pkcs7->publicKeyOID == ML_DSA_65k
+             || pkcs7->publicKeyOID == ML_DSA_87k
+        #endif
+        #ifdef WC_PKCS7_HAVE_SLHDSA
+             || wc_IsSlhDsaOid((int)pkcs7->publicKeyOID)
+        #endif
+            )) {
+        WOLFSSL_MSG("Content is needed up front without signed attributes");
+        return BAD_FUNC_ARG;
     }
 #endif
 
@@ -4422,8 +4507,13 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
 
             flatSignedAttribsSz = esd->signedAttribsSz;
 
-            FlattenAttributes(pkcs7, flatSignedAttribs, esd->signedAttribs,
-                                                  (int)esd->signedAttribsCount);
+            ret = FlattenAttributes(pkcs7, flatSignedAttribs,
+                                    esd->signedAttribs,
+                                    (int)esd->signedAttribsCount);
+            if (ret != 0) {
+                idx = ret;
+                goto out;
+            }
             esd->signedAttribSetSz = SetImplicit(ASN_SET, 0, esd->signedAttribsSz,
                                                               esd->signedAttribSet, 0);
         } else {
@@ -4528,20 +4618,18 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         word32 tmpIdx = 0;
         totalSz += (3 * ASN_INDEF_END_SZ) ; /* 00's for BER with inner content */
 
-        StreamOctetString(pkcs7->content, pkcs7->contentSz, NULL, &streamSz,
-            &tmpIdx);
+        if (!pkcs7->detached) {
+            StreamOctetString(pkcs7->content, pkcs7->contentSz, NULL, &streamSz,
+                &tmpIdx);
+        }
         totalSz += streamSz + (3 * ASN_INDEF_END_SZ);
     }
     else
 #endif
-    {
+    if (!pkcs7->detached) {
         totalSz += pkcs7->contentSz;
     }
     total2Sz = esd->certsSetSz + certSetSz + signerInfoSz;
-
-    if (pkcs7->detached) {
-        totalSz -= pkcs7->contentSz;
-    }
 
     esd->innerSeqSz = SetSequenceEx(totalSz + total2Sz, esd->innerSeq,
         pkcs7->encodeStream);
@@ -4615,39 +4703,29 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
     }
 
     idx = 0;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->outerSeq, esd->outerSeqSz);
-    idx += (int)esd->outerSeqSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            signedDataOid, signedDataOidSz);
-    idx += (int)signedDataOidSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->outerContent, esd->outerContentSz);
-    idx += (int)esd->outerContentSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->innerSeq, esd->innerSeqSz);
-    idx += (int)esd->innerSeqSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->version, esd->versionSz);
-    idx += (int)esd->versionSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->digAlgoIdSet, esd->digAlgoIdSetSz);
-    idx += (int)esd->digAlgoIdSetSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->singleDigAlgoId, esd->singleDigAlgoIdSz);
-    idx += (int)esd->singleDigAlgoIdSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->contentInfoSeq, esd->contentInfoSeqSz);
-    idx += (int)esd->contentInfoSeqSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            pkcs7->contentType, pkcs7->contentTypeSz);
-    idx += (int)pkcs7->contentTypeSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->innerContSeq, esd->innerContSeqSz);
-    idx += (int)esd->innerContSeqSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            esd->innerOctets, esd->innerOctetsSz);
-    idx += (int)esd->innerOctetsSz;
+    ret = 0;
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->outerSeq, esd->outerSeqSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            signedDataOid, signedDataOidSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->outerContent, esd->outerContentSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->innerSeq, esd->innerSeqSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->version, esd->versionSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->digAlgoIdSet, esd->digAlgoIdSetSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->singleDigAlgoId, esd->singleDigAlgoIdSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->contentInfoSeq, esd->contentInfoSeqSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            pkcs7->contentType, pkcs7->contentTypeSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->innerContSeq, esd->innerContSeqSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            esd->innerOctets, esd->innerOctetsSz, &ret);
 
     /* support returning header and footer without content */
     if (output2 && output2Sz) {
@@ -4661,17 +4739,24 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         #else
             pkcs7->content != NULL
         #endif
-             && pkcs7->contentSz > 0) {
-            wc_PKCS7_EncodeContentStream(pkcs7, esd, NULL, pkcs7->content,
-                (int)pkcs7->contentSz, (output)? output + idx : NULL,
-                WC_CIPHER_NONE);
-            if (!pkcs7->detached) {
+             || pkcs7->contentSz == 0) {
+            if (ret == 0 && pkcs7->contentSz > 0) {
+                ret = wc_PKCS7_EncodeContentStream(pkcs7, esd, NULL,
+                    pkcs7->content, (int)pkcs7->contentSz,
+                    (output)? output + idx : NULL, WC_CIPHER_NONE);
+            }
+            if (!pkcs7->detached && pkcs7->sidType != DEGENERATE_SID) {
             #ifdef ASN_BER_TO_DER
                 if (pkcs7->encodeStream) {
-                    byte indefEnd[ASN_INDEF_END_SZ * 3];
+                    byte indefEnd[ASN_INDEF_END_SZ * 4];
                     word32 localIdx = 0;
 
-                    idx += (int)streamSz;
+                    idx += (int)esd->streamContentSz;
+
+                    /* a verify expects at least one octet string */
+                    if (pkcs7->contentSz == 0) {
+                        localIdx += SetOctetString(0, indefEnd);
+                    }
 
                     /* end of content octet string */
                     localIdx += SetIndefEnd(indefEnd + localIdx);
@@ -4682,9 +4767,8 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
                     /* end of inner content info seq */
                     localIdx += SetIndefEnd(indefEnd + localIdx);
 
-                    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-                        indefEnd, localIdx);
-                    idx += (int)localIdx;
+                    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+                        indefEnd, localIdx, &ret);
                 }
                 else
             #endif
@@ -4697,71 +4781,63 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
     }
 
     /* certificates */
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-        esd->certsSet, esd->certsSetSz);
-    idx += (int)esd->certsSetSz;
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+        esd->certsSet, esd->certsSetSz, &ret);
 
     if (pkcs7->noCerts != 1) {
         certPtr = pkcs7->certList;
         while (certPtr != NULL) {
-            wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                certPtr->der, certPtr->derSz);
-            idx += (int)certPtr->derSz;
+            wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                certPtr->der, certPtr->derSz, &ret);
             certPtr = certPtr->next;
         }
     }
 
     wc_PKCS7_FreeCertSet(pkcs7);
 
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->signerInfoSet, esd->signerInfoSetSz);
-    idx += (int)esd->signerInfoSetSz;
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->signerInfoSeq, esd->signerInfoSeqSz);
-    idx += (int)esd->signerInfoSeqSz;
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->signerVersion, esd->signerVersionSz);
-    idx += (int)esd->signerVersionSz;
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->signerInfoSet, esd->signerInfoSetSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->signerInfoSeq, esd->signerInfoSeqSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->signerVersion, esd->signerVersionSz, &ret);
     /* SignerIdentifier */
     if (pkcs7->sidType == CMS_ISSUER_AND_SERIAL_NUMBER) {
         /* IssuerAndSerialNumber */
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->issuerSnSeq, esd->issuerSnSeqSz);
-        idx += (int)esd->issuerSnSeqSz;
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->issuerName, esd->issuerNameSz);
-        idx += (int)esd->issuerNameSz;
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                pkcs7->issuer, pkcs7->issuerSz);
-        idx += (int)pkcs7->issuerSz;
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->issuerSn, esd->issuerSnSz);
-        idx += (int)esd->issuerSnSz;
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->issuerSnSeq, esd->issuerSnSeqSz, &ret);
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->issuerName, esd->issuerNameSz, &ret);
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                pkcs7->issuer, pkcs7->issuerSz, &ret);
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->issuerSn, esd->issuerSnSz, &ret);
     } else if (pkcs7->sidType == CMS_SKID) {
         /* SubjectKeyIdentifier, the implicit [0] header directly precedes the
          * raw key identifier value (no inner OCTET STRING header). */
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->issuerSKIDSeq, esd->issuerSKIDSeqSz);
-        idx += (int)esd->issuerSKIDSeqSz;
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->issuerSKIDSeq, esd->issuerSKIDSeqSz, &ret);
 
         if (pkcs7->customSKID) {
-            wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                pkcs7->customSKID, (word32)keyIdSize);
+            wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                pkcs7->customSKID, (word32)keyIdSize, &ret);
         }
         else {
-            wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                pkcs7->issuerSubjKeyId, (word32)keyIdSize);
+            wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                pkcs7->issuerSubjKeyId, (word32)keyIdSize, &ret);
         }
-        idx += keyIdSize;
     } else if (pkcs7->sidType == DEGENERATE_SID) {
         /* no signer infos in degenerate case */
     } else {
         idx = SKID_E;
         goto out;
     }
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->signerDigAlgoId, esd->signerDigAlgoIdSz);
-    idx += (int)esd->signerDigAlgoIdSz;
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->signerDigAlgoId, esd->signerDigAlgoIdSz, &ret);
+    if (ret != 0) {
+        idx = ret;
+        goto out;
+    }
 
     /* SignerInfo:Attributes */
     if (flatSignedAttribsSz > 0) {
@@ -4791,20 +4867,27 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
                 }
 
                 flatSignedAttribsSz = esd->signedAttribsSz;
-                FlattenAttributes(pkcs7, flatSignedAttribs,
-                                  esd->signedAttribs,
-                                  (int)esd->signedAttribsCount);
+                ret = FlattenAttributes(pkcs7, flatSignedAttribs,
+                                        esd->signedAttribs,
+                                        (int)esd->signedAttribsCount);
+                if (ret != 0) {
+                    idx = ret;
+                    goto out;
+                }
             } else {
                 esd->signedAttribSetSz = 0;
             }
         }
 
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->signedAttribSet, esd->signedAttribSetSz);
-        idx += (int)esd->signedAttribSetSz;
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                flatSignedAttribs, flatSignedAttribsSz);
-        idx += (int)flatSignedAttribsSz;
+        ret = 0;
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->signedAttribSet, esd->signedAttribSetSz, &ret);
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                flatSignedAttribs, flatSignedAttribsSz, &ret);
+        if (ret != 0) {
+            idx = ret;
+            goto out;
+        }
     }
 
     if (hashBuf == NULL && pkcs7->sidType != DEGENERATE_SID) {
@@ -4832,18 +4915,16 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
             idx = BUFFER_E;
             goto out;
         }
+        ret = 0;
     }
 
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->digEncAlgoId, esd->digEncAlgoIdSz);
-    idx += (int)esd->digEncAlgoIdSz;
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->signerDigest, esd->signerDigestSz);
-    idx += (int)esd->signerDigestSz;
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->digEncAlgoId, esd->digEncAlgoIdSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->signerDigest, esd->signerDigestSz, &ret);
 
-    wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                esd->encContentDigest, esd->encContentDigestSz);
-    idx += (int)esd->encContentDigestSz;
+    wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                esd->encContentDigest, esd->encContentDigestSz, &ret);
 
 #ifdef ASN_BER_TO_DER
     if (pkcs7->encodeStream) {
@@ -4859,11 +4940,15 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         /* end of outer content info seq */
         localIdx += SetIndefEnd(indefEnd + localIdx);
 
-        wc_PKCS7_WriteOut(pkcs7, (output2)? (output2 + idx) : NULL,
-                    indefEnd, localIdx);
-        idx += (int)localIdx;
+        wc_PKCS7_WriteOutNext(pkcs7, output2, &idx,
+                    indefEnd, localIdx, &ret);
     }
 #endif
+
+    if (ret != 0) {
+        idx = ret;
+        goto out;
+    }
 
     if (output2Sz) {
         *output2Sz = (word32)idx;
@@ -4940,32 +5025,25 @@ int wc_PKCS7_EncodeSignedData_ex(wc_PKCS7* pkcs7, const byte* hashBuf,
  * Returns 0 on success, negative upon error. */
 int wc_PKCS7_SetCustomSKID(wc_PKCS7* pkcs7, const byte* in, word16 inSz)
 {
-    int ret = 0;
+    byte* skid = NULL;
 
     if (pkcs7 == NULL || (in == NULL && inSz > 0)) {
         return BAD_FUNC_ARG;
     }
 
-    if (in == NULL) {
-        if (pkcs7->customSKID != NULL) {
-            XFREE(pkcs7->customSKID, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+    if (inSz > 0) {
+        skid = (byte*)XMALLOC(inSz, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+        if (skid == NULL) {
+            return MEMORY_E;
         }
-        pkcs7->customSKIDSz = 0;
-        pkcs7->customSKID   = NULL;
-    }
-    else {
-        pkcs7->customSKID = (byte*)XMALLOC(inSz, pkcs7->heap,
-            DYNAMIC_TYPE_PKCS7);
-        if (pkcs7->customSKID == NULL) {
-            ret = MEMORY_E;
-        }
-        else {
-            XMEMCPY(pkcs7->customSKID, in, inSz);
-            pkcs7->customSKIDSz = inSz;
-        }
+        XMEMCPY(skid, in, inSz);
     }
 
-    return ret;
+    XFREE(pkcs7->customSKID, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+    pkcs7->customSKID   = skid;
+    pkcs7->customSKIDSz = inSz;
+
+    return 0;
 }
 
 
@@ -5084,6 +5162,14 @@ int wc_PKCS7_EncodeSignedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
         enum wc_HashType hashType;
         byte hashBuf[WC_MAX_DIGEST_SIZE];
         WC_DECLARE_VAR(hash, wc_HashAlg, 1, pkcs7->heap);
+
+        /* the callback can hand out the content only once, and here it is
+         * needed twice */
+        if (pkcs7->content == NULL && pkcs7->contentSz > 0) {
+            WOLFSSL_MSG("Content is needed up front for this key type, use "
+                        "wc_PKCS7_EncodeSignedData_ex() with its hash");
+            return BAD_FUNC_ARG;
+        }
 
         WC_ALLOC_VAR_EX(hash, wc_HashAlg, 1, pkcs7->heap, DYNAMIC_TYPE_HASHES,
                         return MEMORY_E);
@@ -7647,13 +7733,10 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                         msg + *idx, pkcs7->stream->expected);
                     if (ret != 0)
                         break;
-                    ret = pkcs7->streamOutCb(pkcs7, msg + *idx,
-                        pkcs7->stream->expected, pkcs7->streamCtx);
-                    if (ret < 0) {
-                        ret = BUFFER_E;
+                    ret = wc_PKCS7_WriteOut(pkcs7, NULL, msg + *idx,
+                        pkcs7->stream->expected);
+                    if (ret != 0)
                         break;
-                    }
-                    ret = 0;
                 }
                 else
             #endif /* ASN_BER_TO_DER */
@@ -11064,6 +11147,9 @@ int wc_PKCS7_WriteOut(wc_PKCS7* pkcs7, byte* output, const byte* input,
             WOLFSSL_MSG("Return value error from stream out callback");
             ret = BUFFER_E;
         }
+        else {
+            ret = 0; /* can be a byte count */
+        }
     }
     else
 #endif
@@ -13070,61 +13156,51 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
         return BUFFER_E;
     }
 
+    ret = 0;
     /* begin writing out PKCS7 bundle */
     if (pkcs7->contentOID != FIRMWARE_PKG_DATA) {
-        wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            contentInfoSeq, (word32)contentInfoSeqSz);
-        idx += contentInfoSeqSz;
-        wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            outerContentType, (word32)outerContentTypeSz);
-        idx += outerContentTypeSz;
-        wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            outerContent, (word32)outerContentSz);
-        idx += outerContentSz;
+        wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            contentInfoSeq, (word32)contentInfoSeqSz, &ret);
+        wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            outerContentType, (word32)outerContentTypeSz, &ret);
+        wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            outerContent, (word32)outerContentSz, &ret);
     }
 
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            envDataSeq, (word32)envDataSeqSz);
-    idx += envDataSeqSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            ver, (word32)verSz);
-    idx += verSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            recipSet, (word32)recipSetSz);
-    idx += recipSetSz;
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            envDataSeq, (word32)envDataSeqSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            ver, (word32)verSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            recipSet, (word32)recipSetSz, &ret);
     /* copy in recipients from list */
     tmpRecip = pkcs7->recipList;
     while (tmpRecip != NULL) {
-        wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            tmpRecip->recip, tmpRecip->recipSz);
-        idx += (int)tmpRecip->recipSz;
+        wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            tmpRecip->recip, tmpRecip->recipSz, &ret);
         tmpRecip = tmpRecip->next;
     }
     wc_PKCS7_FreeEncodedRecipientSet(pkcs7);
 
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            encContentSeq, (word32)encContentSeqSz);
-    idx += encContentSeqSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            contentType, (word32)contentTypeSz);
-    idx += contentTypeSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            contentEncAlgo, (word32)contentEncAlgoSz);
-    idx += contentEncAlgoSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            ivOctetString, (word32)ivOctetStringSz);
-    idx += ivOctetStringSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            tmpIv, (word32)blockSz);
-    idx += blockSz;
-    wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            encContentOctet, (word32)encContentOctetSz);
-    idx += encContentOctetSz;
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            encContentSeq, (word32)encContentSeqSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            contentType, (word32)contentTypeSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            contentEncAlgo, (word32)contentEncAlgoSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            ivOctetString, (word32)ivOctetStringSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            tmpIv, (word32)blockSz, &ret);
+    wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            encContentOctet, (word32)encContentOctetSz, &ret);
 
     /* encrypt content */
-    ret = wc_PKCS7_EncryptContent(pkcs7, pkcs7->encryptOID, pkcs7->cek,
+    if (ret == 0) {
+        ret = wc_PKCS7_EncryptContent(pkcs7, pkcs7->encryptOID, pkcs7->cek,
             (int)pkcs7->cekSz, tmpIv, blockSz, NULL, 0, NULL, 0, plain,
             encryptedOutSz, encryptedContent);
+    }
     if (ret != 0) {
         XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
 
@@ -13144,10 +13220,12 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
 
         /* advance index past encrypted content */
         if (!pkcs7->streamOutCb) {
-            wc_PKCS7_WriteOut(pkcs7, (output)? output + idx : NULL,
-                encryptedContent, streamSz);
+            wc_PKCS7_WriteOutNext(pkcs7, output, &idx, encryptedContent,
+                streamSz, &ret);
         }
-        idx += (int)streamSz;
+        else {
+            idx += (int)streamSz;
+        }
 
         /* end of encrypted content */
         localIdx += SetIndefEnd(indefEnd + localIdx);
@@ -13164,16 +13242,14 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
         /* end of outer content info seq */
         localIdx += SetIndefEnd(indefEnd + localIdx);
 
-        wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            indefEnd, localIdx);
-        idx += (int)localIdx;
+        wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            indefEnd, localIdx, &ret);
     }
     else
 #endif
     {
-        wc_PKCS7_WriteOut(pkcs7, (output)? (output + idx) : NULL,
-            encryptedContent, (word32)encryptedOutSz);
-        idx += encryptedOutSz;
+        wc_PKCS7_WriteOutNext(pkcs7, output, &idx,
+            encryptedContent, (word32)encryptedOutSz, &ret);
     }
 
     if (plain != NULL)
@@ -13182,7 +13258,7 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
 
     XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
 
-    return idx;
+    return (ret == 0) ? idx : ret;
 }
 
 #ifndef NO_RSA
@@ -16336,15 +16412,11 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                     #ifdef ASN_BER_TO_DER
                         if (pkcs7->streamOutCb &&
                                 pkcs7->cachedEncryptedContentSz > 0) {
-                            ret = pkcs7->streamOutCb(pkcs7,
+                            ret = wc_PKCS7_WriteOut(pkcs7, NULL,
                                 pkcs7->cachedEncryptedContent,
-                                pkcs7->cachedEncryptedContentSz,
-                                pkcs7->streamCtx);
+                                pkcs7->cachedEncryptedContentSz);
                             pkcs7->cachedEncryptedContentSz = 0;
                             if (ret != 0) {
-                                WOLFSSL_MSG("Stream out callback returned "
-                                            "failure");
-                                ret = BUFFER_E;
                                 break;
                             }
                         }
@@ -16423,12 +16495,9 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
 
         #ifdef ASN_BER_TO_DER
             if (pkcs7->streamOutCb) {
-                ret = pkcs7->streamOutCb(pkcs7, encryptedContent,
-                                (word32)encryptedContentSz - padLen,
-                                pkcs7->streamCtx);
+                ret = wc_PKCS7_WriteOut(pkcs7, NULL, encryptedContent,
+                                (word32)encryptedContentSz - padLen);
                 if (ret != 0) {
-                    WOLFSSL_MSG("Stream out callback returned failure");
-                    ret = BUFFER_E;
                     break;
                 }
             }
@@ -16968,8 +17037,15 @@ int wc_PKCS7_EncodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* output,
                 return MEMORY_E;
             }
 
-            FlattenAttributes(pkcs7, flatUnauthAttribs, unauthAttribs,
-                              (int)unauthAttribsCount);
+            ret = FlattenAttributes(pkcs7, flatUnauthAttribs, unauthAttribs,
+                                    (int)unauthAttribsCount);
+            if (ret != 0) {
+                wc_PKCS7_FreeEncodedRecipientSet(pkcs7);
+                XFREE(aadBuffer, pkcs7->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                XFREE(flatUnauthAttribs, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+                XFREE(flatAuthAttribs, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+                return ret;
+            }
         }
 
         unauthAttribsSetSz = SetImplicit(ASN_SET, 2, unauthAttribsSz,

@@ -167,7 +167,7 @@ int  wc_PKCS7_EncodeData(wc_PKCS7* pkcs7, byte* output,
     \return RSA_BUFFER_E Returned if buffer error, output too small or input
     too large
     \return BUFFER_E Returned if the given buffer is not large enough to hold
-    the encoded certificate
+    the encoded certificate, or if a stream mode callback fails
     \return MP_INIT_E may be returned if there is an error generating
     the signature
     \return MP_READ_E may be returned if there is an error generating
@@ -236,7 +236,8 @@ int  wc_PKCS7_EncodeSignedData(wc_PKCS7* pkcs7,
     signed data packet. This does not include the content.
     A hash must be computed and provided for the data
 
-    \return 0=Success
+    \return 0 on success with a header and footer buffer, or the size of the
+    bundle when outputFoot and outputFootSz are NULL
     \return BAD_FUNC_ARG Returned if the PKCS7 structure is missing one or
     more required elements to generate a signed data packet, or if the
     signer identifier type is DEGENERATE_SID and content is set
@@ -245,7 +246,7 @@ int  wc_PKCS7_EncodeSignedData(wc_PKCS7* pkcs7,
     \return RSA_BUFFER_E Returned if buffer error, output too small or input
     too large
     \return BUFFER_E Returned if the given buffer is not large enough to hold
-    the encoded certificate
+    the encoded certificate, or if a stream mode callback fails
     \return MP_INIT_E may be returned if there is an error generating
     the signature
     \return MP_READ_E may be returned if there is an error generating
@@ -278,7 +279,9 @@ int  wc_PKCS7_EncodeSignedData(wc_PKCS7* pkcs7,
     \param outputFoot pointer to the buffer in which to store the
     encoded certificate footer
     \param outputFootSz pointer populated with size of output footer buffer
-    and returns actual size
+    and returns actual size. When content comes from the callback set with
+    wc_PKCS7_SetStreamMode(), pass NULL for outputFoot and outputFootSz: the
+    whole bundle is then written and its size returned instead of 0.
 
     _Example_
     \code
@@ -571,7 +574,7 @@ int wc_PKCS7_SetAESKeyWrapUnwrapCb(wc_PKCS7* pkcs7,
     \return ALGO_ID_E Returned if the PKCS7 structure is using an unsupported
     algorithm type. Currently, only DESb and DES3b are supported
     \return BUFFER_E Returned if the given output buffer is too small to store
-    the output data
+    the output data, or if a stream mode callback fails
     \return MEMORY_E Returned if there is an error allocating memory
     \return RNG_FAILURE_E Returned if there is an error initializing the random
     number generator for encryption
@@ -1504,8 +1507,8 @@ int wc_PKCS7_PadData(byte* in, word32 inSz, byte* out, word32 outSz,
     \return negative on error
 
     \param pkcs7 PKCS7 structure
-    \param in SKID data
-    \param inSz SKID size
+    \param in SKID data, copied in place of any earlier one
+    \param inSz SKID size, 0 to remove an earlier one
 
     _Example_
     \code
@@ -2165,15 +2168,29 @@ int wc_PKCS7_SetDecodeEncryptedCtx(wc_PKCS7* pkcs7, void* ctx);
     \ingroup PKCS7
     \brief Sets stream mode for PKCS7.
 
+    Of the encodes only SignedData and EnvelopedData support the callbacks.
+
     \return 0 on success
     \return negative on error
 
     \param pkcs7 PKCS7 structure
     \param flag Stream mode flag
-    \param getContentCb Get content callback
-    \param streamOutCb Stream output callback. A verify fails with BUFFER_E
-    when it returns a negative value and continues on zero or a byte count;
-    a decode fails with BUFFER_E on any non-zero return.
+    \param getContentCb Get content callback, used by an encode in stream mode.
+    It returns the number of bytes it has set content to, zero when there is no
+    more, or a negative value to fail the encode with BUFFER_E. It is not called
+    again once it has returned contentSz bytes. Returning less in total, or more
+    than is left, fails the encode with BUFFER_E. A SignedData that is detached
+    or written with streamOutCb takes the bytes returned instead.
+    wc_PKCS7_EncodeSignedData() returns BAD_FUNC_ARG when an ECDSA or RSA-PSS
+    signer has only this callback for the content; call
+    wc_PKCS7_EncodeSignedData_ex() with the content hash instead. The hash must
+    cover exactly the bytes the callback returns: this is not checked, and a
+    mismatch only fails the verify. An ML-DSA or SLH-DSA signer without signed
+    attributes needs pkcs7->content, and gets BAD_FUNC_ARG with only this
+    callback.
+    \param streamOutCb Stream output callback. An encode, verify or decode fails
+    with BUFFER_E when it returns a negative value and continues on zero or a
+    byte count. A SignedData encode also uses it when flag is 0.
     \param ctx Context pointer
 
     _Example_
