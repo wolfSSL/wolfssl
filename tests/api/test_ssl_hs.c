@@ -3483,3 +3483,33 @@ int test_wolfSSL_VerifyMacCb_padding(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#ifdef TEST_HAVE_OOM
+static int ctx_new_oom_op(int failAt)
+{
+    WOLFSSL_CTX* ctx;
+    WOLFSSL_METHOD* method = NULL;
+
+#if !defined(NO_TLS) && !defined(NO_WOLFSSL_SERVER)
+    method = wolfSSLv23_server_method();
+#elif !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT)
+    method = wolfSSLv23_client_method();
+#endif
+    test_oom_arm(failAt);
+    ctx = wolfSSL_CTX_new(method);
+    test_oom_arm(0);
+    wolfSSL_CTX_free(ctx);
+    return ctx != NULL;
+}
+#endif
+
+/* A failed WOLFSSL_CTX allocation returns NULL. The method is freed, except
+ * with NO_TLS where it is a static object. */
+int test_wolfSSL_CTX_new_oom(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_HAVE_OOM
+    ExpectIntEQ(test_oom_sweep(ctx_new_oom_op, 1), 1);
+#endif
+    return EXPECT_RESULT();
+}

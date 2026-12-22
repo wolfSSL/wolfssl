@@ -173,4 +173,13 @@ void DEBUG_WRITE_DER(const byte* der, int derSz, const char* fileName);
 #define DEBUG_WRITE_DER(der, derSz, fileName) WC_DO_NOTHING
 #endif
 
+#if defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_KERNEL_MODE) && \
+    !defined(HAVE_IO_POOL) && !defined(WOLFSSL_TELIT_M2MB)
+#define TEST_HAVE_OOM
+void test_oom_arm(int failAt);
+int test_oom_failed(void);
+int test_oom_sweep(int (*op)(int failAt), int max);
+#endif
+
 #endif /* TESTS_UTILS_H */

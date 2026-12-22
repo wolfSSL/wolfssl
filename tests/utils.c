@@ -1018,3 +1018,156 @@ void DEBUG_WRITE_DER(const byte* der, int derSz, const char* fileName)
     }
 }
 #endif
+
+#ifdef TEST_HAVE_OOM
+static int oom_fail_at = 0;
+static int oom_count = 0;
+static int oom_failed = 0;
+static int oom_live = 0;
+
+/* Returns 1 when the current allocation has to fail. */
+static int oom_fail_now(void)
+{
+    if (oom_fail_at != 0 && ++oom_count == oom_fail_at) {
+        oom_failed = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* Blocks allocated while armed are filled with a pattern, so that use of
+ * uninitialized memory on an error path shows. */
+#ifdef WOLFSSL_DEBUG_MEMORY
+static void* oom_malloc_cb(size_t size, const char* func, unsigned int line)
+#else
+static void* oom_malloc_cb(size_t size)
+#endif
+{
+    void* p;
+
+#ifdef WOLFSSL_DEBUG_MEMORY
+    (void)func;
+    (void)line;
+#endif
+    if (oom_fail_now())
+        return NULL;
+
+    p = malloc(size);
+    if (p != NULL) {
+        oom_live++;
+        if (oom_fail_at != 0)
+            XMEMSET(p, 0xA5, size);
+    }
+    return p;
+}
+
+#ifdef WOLFSSL_DEBUG_MEMORY
+static void oom_free_cb(void* ptr, const char* func, unsigned int line)
+#else
+static void oom_free_cb(void* ptr)
+#endif
+{
+#ifdef WOLFSSL_DEBUG_MEMORY
+    (void)func;
+    (void)line;
+#endif
+    if (ptr != NULL)
+        oom_live--;
+    free(ptr);
+}
+
+#ifdef WOLFSSL_DEBUG_MEMORY
+static void* oom_realloc_cb(void* ptr, size_t size, const char* func,
+    unsigned int line)
+#else
+static void* oom_realloc_cb(void* ptr, size_t size)
+#endif
+{
+    void* p;
+    int isNew = (ptr == NULL);
+
+#ifdef WOLFSSL_DEBUG_MEMORY
+    (void)func;
+    (void)line;
+#endif
+    if (oom_fail_now())
+        return NULL;
+
+    p = realloc(ptr, size);
+    if (isNew && p != NULL) {
+        oom_live++;
+        if (oom_fail_at != 0)
+            XMEMSET(p, 0xA5, size);
+    }
+    return p;
+}
+
+/* Global caches must not hold blocks across a change of allocators. */
+static void oom_free_caches(void)
+{
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+#if defined(HAVE_ECC) && defined(ECC_CACHE_CURVE)
+    /* Freeing the cache may free its mutex too. */
+    wc_ecc_curve_cache_free();
+    (void)wc_ecc_curve_cache_init();
+#endif
+#ifdef OPENSSL_EXTRA
+    wolfSSL_ERR_clear_error();
+#endif
+}
+
+/* Fail the failAt-th allocation from here on. 0 disarms. */
+void test_oom_arm(int failAt)
+{
+    oom_count = 0;
+    oom_fail_at = failAt;
+}
+
+/* Returns 1 when the armed allocation was reached and failed. */
+int test_oom_failed(void)
+{
+    return oom_failed;
+}
+
+/* Fail each of op's first max allocations in turn. op returns 1 on success.
+ * Returns the number of failures, or -1 on a bad result, leak or bad setup. */
+int test_oom_sweep(int (*op)(int failAt), int max)
+{
+    wolfSSL_Malloc_cb  prev_mc = NULL;
+    wolfSSL_Free_cb    prev_fc = NULL;
+    wolfSSL_Realloc_cb prev_rc = NULL;
+    int fired = 0;
+    int ok;
+    int i;
+
+    oom_free_caches();
+    if (wolfSSL_GetAllocators(&prev_mc, &prev_fc, &prev_rc) != 0)
+        return -1;
+    if (wolfSSL_SetAllocators(oom_malloc_cb, oom_free_cb, oom_realloc_cb) != 0)
+        return -1;
+
+    for (i = 1; i <= max && fired >= 0; i++) {
+        oom_failed = 0;
+        oom_live = 0;
+        ok = op(i);
+        test_oom_arm(0);
+        oom_free_caches();
+        if (ok == oom_failed || oom_live != 0) {
+            fprintf(stderr, "allocation %d: failed %d, result %d, leaked %d\n",
+                i, oom_failed, ok, oom_live);
+            fired = -1;
+        }
+        else if (oom_failed) {
+            fired++;
+        }
+        else {
+            break;
+        }
+    }
+
+    (void)wolfSSL_SetAllocators(prev_mc, prev_fc, prev_rc);
+    return fired;
+}
+#endif /* TEST_HAVE_OOM */
