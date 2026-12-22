@@ -1517,6 +1517,29 @@ unsigned char* wolfSSL_SHA512(const unsigned char* data, size_t len,
  */
 int wolfSSL_HmacCopy(Hmac* dst, Hmac* src)
 {
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0)) && \
+    !defined(WOLFSSL_KCAPI_HMAC) && !defined(WOLFSSL_DEVCRYPTO_HMAC)
+    int ret = 1;
+
+    /* Keeps the crypto callback device and key state of the source. */
+    if (wc_HmacCopy(src, dst) != 0) {
+        ret = 0;
+    }
+#ifdef WOLF_CRYPTO_CB
+    /* Device state still shared with the source is no copy. Detached first,
+     * so that freeing the destination leaves the source's operation alone. */
+    else if (dst->devCtx != NULL) {
+        if (dst->devCtx == src->devCtx) {
+            dst->devCtx = NULL;
+            wc_HmacFree(dst);
+            ret = 0;
+        }
+    }
+#endif
+
+    return ret;
+#else
     void* heap;
     int ret = 1;
 
@@ -1527,7 +1550,7 @@ int wolfSSL_HmacCopy(Hmac* dst, Hmac* src)
 #endif
 
     /* Initialize the destination object to reset state. */
-    if (wc_HmacInit(dst, heap, 0) != 0) {
+    if (wc_HmacInit(dst, heap, INVALID_DEVID) != 0) {
         ret = 0;
     }
 
@@ -1730,6 +1753,7 @@ int wolfSSL_HmacCopy(Hmac* dst, Hmac* src)
     }
 
     return ret;
+#endif
 }
 
 
