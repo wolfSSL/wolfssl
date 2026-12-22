@@ -57280,7 +57280,6 @@ static WC_MAYBE_UNUSED wc_test_ret_t ecdsa_test_deterministic_k_rs(ecc_key *key,
 #endif
     if (ret != DET_ECDSA_SIGN_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
-    ret = 0;
     TEST_SLEEP();
 
     if (mp_cmp(r, expR) != MP_EQ || mp_cmp(s, expS) != MP_EQ) {
