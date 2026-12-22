@@ -1363,6 +1363,36 @@ static void wb_bds_hardening(void)
         }
     }
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* A serialized tree hash can still report a node after the shared
+     * stack has become empty. The offset must prevent a pop in that case.
+     * With one real node of the same height the update consumes it. */
+    params.bds_k = 2;
+    for (i = 0; i <= 1; i++) {
+        TreeHash tree;
+
+        XMEMSET(sk, 0, sizeof(sk));
+        XMEMSET(&addr, 0, sizeof(addr));
+        state.ret = 0;
+        if (wc_xmss_bds_state_load(&state, sk, bds, NULL) != 0) {
+            wb_fail = 1;
+            break;
+        }
+        XMEMSET(&tree, 0, sizeof(tree));
+        tree.used = 1;
+        tree.nextIdx = 1;
+        wc_xmss_bds_state_treehash_set(bds, 1, &tree);
+        bds->offset = (word8)i;
+        wc_xmss_bds_treehash_update(&state, bds, 1, sk_seed, pk_seed, addr);
+        wc_xmss_bds_state_treehash_get(bds, 1, &tree);
+        if (state.ret != 0 || tree.completed != i ||
+                bds->offset != 1 - i || tree.used != (i == 0 ? 2 : 0)) {
+            WB_NOTE("FAIL: unexpected BDS tree hash stack transition");
+            wb_fail = 1;
+        }
+    }
+#endif
+
     wb_state_free(&state);
 }
 
