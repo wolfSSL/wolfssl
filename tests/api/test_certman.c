@@ -7469,6 +7469,8 @@ int test_wolfSSL_sys_ca_same_name(void)
 #if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SKID) && \
     !defined(IGNORE_NAME_CONSTRAINTS) && defined(WOLFSSL_PEM_TO_DER) && \
+    (!defined(WOLFSSL_X509_TINY) || \
+     defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS)) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH) || \
      defined(OPENSSL_EXTRA)) && \
     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
@@ -7536,6 +7538,8 @@ int test_wolfSSL_sys_ca_nc_barred_root(void)
 #if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SKID) && \
     !defined(IGNORE_NAME_CONSTRAINTS) && defined(WOLFSSL_PEM_TO_DER) && \
+    (!defined(WOLFSSL_X509_TINY) || \
+     defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS)) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH) || \
      defined(OPENSSL_EXTRA)) && \
     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
