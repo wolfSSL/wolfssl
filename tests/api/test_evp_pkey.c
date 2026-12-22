@@ -30,6 +30,7 @@
 
 #include <wolfssl/openssl/evp.h>
 #include <wolfssl/openssl/kdf.h>
+#include <wolfssl/openssl/pem.h>
 #ifdef WOLFSSL_HAVE_MLDSA
     #include <wolfssl/wolfcrypt/wc_mldsa.h>
 #endif
@@ -5553,6 +5554,138 @@ int test_wolfSSL_CTX_use_PrivateKey_pkcs8_repopulate(void)
     XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     wolfSSL_CTX_free(ctx);
     wolfSSL_EVP_PKEY_free(pkey);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * EVP_PKEY_set1_EC_KEY() with an EC_KEY with no group is rejected, leaving the
+ * new pkey with no key. Readers of the pkey must then fail, not dereference
+ * NULL.
+ */
+int test_wolfSSL_EVP_PKEY_set1_EC_KEY_no_group(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_ALL) && defined(HAVE_ECC) && !defined(NO_BIO) && \
+    !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
+    WOLFSSL_EC_KEY*   ec = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+    WOLFSSL_BIO*      bio = NULL;
+
+    ExpectNotNull(ec = wolfSSL_EC_KEY_new());
+    /* Remove the empty group EC_KEY_new() makes. */
+    if (ec != NULL) {
+        wolfSSL_EC_GROUP_free(ec->group);
+        ec->group = NULL;
+    }
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    /* Rejected: there is no key. */
+    ExpectIntEQ(wolfSSL_EVP_PKEY_set1_EC_KEY(pkey, ec),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_s_mem()));
+    /* Refused, not a crash. */
+    ExpectIntEQ(wolfSSL_PEM_write_bio_PKCS8PrivateKey(bio, pkey, NULL, NULL, 0,
+        NULL, NULL), 0);
+    ExpectIntEQ(wolfSSL_PEM_write_bio_PrivateKey(bio, pkey, NULL, NULL, 0,
+        NULL, NULL), 0);
+    /* And the encoding cannot be handed out either. */
+    ExpectIntLE(wolfSSL_i2d_PrivateKey(pkey, NULL), 0);
+
+    wolfSSL_BIO_free(bio);
+    wolfSSL_EVP_PKEY_free(pkey);
+    wolfSSL_EC_KEY_free(ec);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * EVP_PKEY_set1_EC_KEY() rejects an EC_KEY with a group but no key yet, and
+ * leaves the pkey holding the key it had. Setting a generated key afterwards
+ * replaces it.
+ */
+int test_wolfSSL_EVP_PKEY_set1_EC_KEY_empty_use(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_ECC) && !defined(NO_ECC256) && \
+    !defined(NO_SHA256) && !defined(NO_BIO)
+    WOLFSSL_EC_KEY*     ec = NULL;
+    WOLFSSL_EC_KEY*     got = NULL;
+    WOLFSSL_EC_KEY*     old = NULL;
+    WOLFSSL_EVP_PKEY*   pkey = NULL;
+    WOLFSSL_EVP_MD_CTX* md = NULL;
+    const byte          msg[] = "message";
+    byte                sig[128];
+    size_t              sigSz;
+    unsigned char*      der = NULL;
+    unsigned char*      der2 = NULL;
+    int                 derSz = 0;
+    int                 derSz2 = 0;
+
+    /* Start with a pkey that holds a real key. */
+    ExpectNotNull(old = wolfSSL_EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+    ExpectIntEQ(wolfSSL_EC_KEY_generate_key(old), 1);
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    ExpectIntEQ(wolfSSL_EVP_PKEY_set1_EC_KEY(pkey, old), WOLFSSL_SUCCESS);
+    ExpectIntGT(derSz = wolfSSL_i2d_PrivateKey(pkey, &der), 0);
+
+    /* Setting an empty key is rejected. */
+    ExpectNotNull(ec = wolfSSL_EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+    ExpectIntEQ(wolfSSL_EVP_PKEY_set1_EC_KEY(pkey, ec),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    /* The pkey still holds the old key and its encoding. */
+    ExpectPtrEq(got = wolfSSL_EVP_PKEY_get1_EC_KEY(pkey), old);
+    wolfSSL_EC_KEY_free(got);
+    got = NULL;
+    ExpectIntEQ(wolfSSL_EVP_PKEY_id(pkey), EVP_PKEY_EC);
+    ExpectIntEQ(derSz2 = wolfSSL_i2d_PrivateKey(pkey, &der2), derSz);
+    if ((der != NULL) && (der2 != NULL) && (derSz2 == derSz)) {
+        ExpectBufEQ(der2, der, derSz);
+    }
+    XFREE(der2, NULL, DYNAMIC_TYPE_OPENSSL);
+    der2 = NULL;
+
+    /* And it still signs with the old key. */
+    ExpectNotNull(md = wolfSSL_EVP_MD_CTX_new());
+    ExpectIntEQ(wolfSSL_EVP_DigestSignInit(md, NULL, wolfSSL_EVP_sha256(),
+        NULL, pkey), WOLFSSL_SUCCESS);
+    sigSz = sizeof(sig);
+    ExpectIntEQ(wolfSSL_EVP_DigestSign(md, sig, &sigSz, msg, sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    wolfSSL_EVP_MD_CTX_free(md);
+    md = NULL;
+
+    /* Setting the key the pkey already holds keeps it usable. */
+    ExpectIntEQ(wolfSSL_EVP_PKEY_set1_EC_KEY(pkey, old), WOLFSSL_SUCCESS);
+    wolfSSL_EC_KEY_free(old);
+    old = NULL;
+    ExpectIntEQ(derSz2 = wolfSSL_i2d_PrivateKey(pkey, &der2), derSz);
+    if ((der != NULL) && (der2 != NULL) && (derSz2 == derSz)) {
+        ExpectBufEQ(der2, der, derSz);
+    }
+    XFREE(der2, NULL, DYNAMIC_TYPE_OPENSSL);
+    der2 = NULL;
+
+    /* With a key generated and set, the new key replaces the old one. */
+    ExpectIntEQ(wolfSSL_EC_KEY_generate_key(ec), 1);
+    ExpectIntEQ(wolfSSL_EVP_PKEY_set1_EC_KEY(pkey, ec), WOLFSSL_SUCCESS);
+    ExpectPtrEq(got = wolfSSL_EVP_PKEY_get1_EC_KEY(pkey), ec);
+    wolfSSL_EC_KEY_free(got);
+    got = NULL;
+    ExpectIntGT(wolfSSL_i2d_PUBKEY(pkey, NULL), 0);
+    ExpectNotNull(md = wolfSSL_EVP_MD_CTX_new());
+    ExpectIntEQ(wolfSSL_EVP_DigestSignInit(md, NULL, wolfSSL_EVP_sha256(),
+        NULL, pkey), WOLFSSL_SUCCESS);
+    sigSz = sizeof(sig);
+    ExpectIntEQ(wolfSSL_EVP_DigestSign(md, sig, &sigSz, msg, sizeof(msg)),
+        WOLFSSL_SUCCESS);
+
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
+    wolfSSL_EVP_MD_CTX_free(md);
+    wolfSSL_EVP_PKEY_free(pkey);
+    wolfSSL_EC_KEY_free(old);
+    wolfSSL_EC_KEY_free(ec);
 #endif
     return EXPECT_RESULT();
 }

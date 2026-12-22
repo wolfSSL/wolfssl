@@ -41,6 +41,12 @@
 
 WOLFSSL_API int Base64_Decode(const byte* in, word32 inLen, byte* out,
                                word32* outLen);
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+/* Base64_Decode() for streams: a trailing partial group is not an error,
+ * inConsumed says how much input was used, and no NUL terminator is written. */
+WOLFSSL_LOCAL int Base64_Decode_ex(const byte* in, word32 inLen, byte* out,
+                               word32* outLen, word32* inConsumed);
+#endif
 
 WOLFSSL_API int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out,
                                word32* outLen);
