@@ -4339,7 +4339,8 @@
 #endif
 
 #if defined(HAVE_FIPS) && \
-    (FIPS_VERSION3_LT(7,1,0) || !defined(WC_FIPS_HAVE_TAINT_TRACKING)) && \
+    (FIPS_VERSION3_LT(7,1,0) || \
+     (FIPS_VERSION3_LT(8,0,0) && !defined(WC_FIPS_HAVE_TAINT_TRACKING))) && \
     defined(HAVE_AESGCM) && defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED) && \
     !defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
     /* Below v7.0 the module does not implement wc_AesGcmEncrypt() as a
