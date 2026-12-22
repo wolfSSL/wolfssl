@@ -7609,7 +7609,7 @@ static int test_win_cert_set_use(PCCERT_CONTEXT cert, int use)
 
 /* Make a certificate store in memory that holds the certificates asked for. */
 static int test_win_store_new(HCERTSTORE* store, int certs, const byte* rsa,
-    size_t rsaSz, const byte* ecc, size_t eccSz, int rsaUse)
+    size_t rsaSz, const byte* ecc, size_t eccSz, int rsaUse, int eccUse)
 {
     EXPECT_DECLS;
     PCCERT_CONTEXT cert = NULL;
@@ -7625,8 +7625,13 @@ static int test_win_store_new(HCERTSTORE* store, int certs, const byte* rsa,
         }
     }
     if ((certs & TEST_WIN_ECC) != 0) {
+        cert = NULL;
         ExpectTrue(CertAddEncodedCertificateToStore(*store, X509_ASN_ENCODING,
-            ecc, (DWORD)eccSz, CERT_STORE_ADD_ALWAYS, NULL));
+            ecc, (DWORD)eccSz, CERT_STORE_ADD_ALWAYS, &cert));
+        ExpectIntEQ(test_win_cert_set_use(cert, eccUse), 1);
+        if (cert != NULL) {
+            (void)CertFreeCertificateContext(cert);
+        }
     }
 
     return EXPECT_RESULT();
@@ -7677,9 +7682,7 @@ int test_wolfSSL_win_store_certs(void)
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_SERVER, 0 },
         { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_CLIENT, 0 },
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_BOTH, 0 },
-        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY_EKU, 0 },
     #ifndef NO_WOLFSSL_SERVER
-        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY_EKU, 1 },
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_CLIENT, 1 },
         { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_SERVER, 1 },
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY, 1 },
@@ -7729,10 +7732,11 @@ int test_wolfSSL_win_store_certs(void)
             ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
         }
         ExpectIntEQ(test_win_store_new(&roots, cases[i].roots, rsa, rsaSz,
-            ecc, eccSz, cases[i].rsaUse), TEST_SUCCESS);
+            ecc, eccSz, cases[i].rsaUse, TEST_WIN_USE_ANY), TEST_SUCCESS);
         if (cases[i].disallowed != TEST_WIN_NONE) {
             ExpectIntEQ(test_win_store_new(&disallowed, cases[i].disallowed,
-                rsa, rsaSz, ecc, eccSz, TEST_WIN_USE_ANY), TEST_SUCCESS);
+                rsa, rsaSz, ecc, eccSz, TEST_WIN_USE_ANY, TEST_WIN_USE_ANY),
+                TEST_SUCCESS);
         }
 
         loaded = 0;
@@ -7786,10 +7790,41 @@ int test_wolfSSL_win_store_certs(void)
         ctx = NULL;
     }
 
+    /* Any use allows both sides. The ECC root has no EKU extension: with one,
+     * Windows would allow only the uses both it and the property list. */
+    for (i = 0; EXPECT_SUCCESS() && (i < 2); i++) {
+    #ifndef NO_WOLFSSL_SERVER
+        if (i == 1) {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+        }
+        else
+    #endif
+        {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        }
+        ExpectIntEQ(test_win_store_new(&roots, TEST_WIN_ECC, rsa, rsaSz, ecc,
+            eccSz, TEST_WIN_USE_ANY, TEST_WIN_USE_ANY_EKU), TEST_SUCCESS);
+        loaded = 0;
+        ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, roots, NULL,
+            &loaded), 1);
+        ExpectIntEQ(loaded, 1);
+        ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+        ExpectIntEQ(test_cm_ca_count(cm, 0), 1);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-ecc.der",
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        if (roots != NULL) {
+            closed = CertCloseStore(roots, 0);
+            roots = NULL;
+            ExpectTrue(closed);
+        }
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+
     /* Nothing is loaded without a context, a store or a result. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     ExpectIntEQ(test_win_store_new(&roots, TEST_WIN_RSA, rsa, rsaSz, ecc,
-        eccSz, TEST_WIN_USE_ANY), TEST_SUCCESS);
+        eccSz, TEST_WIN_USE_ANY, TEST_WIN_USE_ANY), TEST_SUCCESS);
     loaded = 0;
     ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(NULL, roots, NULL, &loaded),
         0);
