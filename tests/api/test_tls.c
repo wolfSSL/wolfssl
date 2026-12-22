@@ -357,6 +357,33 @@ static int cke_keylog_size_cb(WOLFSSL* ssl, void* secret, int* secretSz,
 #endif
 #endif
 
+#if defined(TEST_TLS12_CKE_ERROR) && defined(OPENSSL_EXTRA)
+static int cke_info_calls;
+static int cke_msg_calls;
+
+static void cke_info_cb(const WOLFSSL* ssl, int type, int val)
+{
+    (void)val;
+    if (type == WOLFSSL_CB_CONNECT_LOOP &&
+            ssl->options.clientState == CLIENT_KEYEXCHANGE_COMPLETE) {
+        cke_info_calls++;
+    }
+}
+
+static void cke_msg_cb(int write_p, int version, int content_type,
+    const void* buf, size_t len, WOLFSSL* ssl, void* arg)
+{
+    (void)version;
+    (void)arg;
+    /* The record header is included. */
+    if (write_p && content_type == handshake && len > RECORD_HEADER_SZ &&
+            ((const byte*)buf)[RECORD_HEADER_SZ] == client_key_exchange &&
+            ssl->options.clientState == CLIENT_KEYEXCHANGE_COMPLETE) {
+        cke_msg_calls++;
+    }
+}
+#endif
+
 /* An error in ClientKeyExchange is returned, also when connect is called again.
  * WANT_WRITE from the send is not one, and the handshake completes. */
 int test_tls12_client_key_exchange_error(void)
@@ -444,6 +471,13 @@ int test_tls12_client_key_exchange_error(void)
         if (EXPECT_SUCCESS() && cases[i].keylog == KEYLOG_SIZE)
             ssl_c->keyLogCb = cke_keylog_size_cb;
     #endif
+    #ifdef OPENSSL_EXTRA
+        cke_info_calls = 0;
+        cke_msg_calls = 0;
+        wolfSSL_set_info_callback(ssl_c, cke_info_cb);
+        ExpectIntEQ(wolfSSL_set_msg_callback(ssl_c, cke_msg_cb),
+            WOLFSSL_SUCCESS);
+    #endif
         wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
         wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
         ExpectIntEQ(cases[i].group ? wolfSSL_set_group_messages(ssl_c) :
@@ -461,14 +495,22 @@ int test_tls12_client_key_exchange_error(void)
         ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
         ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), cases[i].err);
 
+    #ifdef OPENSSL_EXTRA
+        ExpectIntEQ(cke_info_calls, 1);
+        ExpectIntEQ(cke_msg_calls, 1);
+    #endif
+
         if (cases[i].err == WOLFSSL_ERROR_WANT_WRITE) {
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
         }
         else {
             ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
             ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), cases[i].err);
-            if (EXPECT_SUCCESS())
+            if (EXPECT_SUCCESS()) {
                 ExpectIntEQ(ssl_c->options.connectState, FIRST_REPLY_FIRST);
+                ExpectIntLT(ssl_c->options.clientState,
+                    CLIENT_KEYEXCHANGE_COMPLETE);
+            }
         }
     #ifdef TEST_TLS12_CKE_KEYLOG
         ExpectIntEQ(cke_keylog_lines, cases[i].lines);

@@ -41704,6 +41704,7 @@ static int EcMakeKey(WOLFSSL* ssl)
 int SendClientKeyExchange(WOLFSSL* ssl)
 {
     int ret = 0;
+    byte clientState = ssl->options.clientState;
 #ifdef WOLFSSL_ASYNC_IO
     SckeArgs* args = NULL;
     WOLFSSL_ASSERT_SIZEOF_GE(ssl->async->args, *args);
@@ -41715,6 +41716,7 @@ int SendClientKeyExchange(WOLFSSL* ssl)
     WOLFSSL_ENTER("SendClientKeyExchange");
 
 #ifdef OPENSSL_EXTRA
+    /* Callbacks can ask for the name of the message being sent. */
     ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
     ssl->cbmode = WOLFSSL_CB_MODE_WRITE;
     if (ssl->CBIS != NULL)
@@ -42542,7 +42544,6 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                         tmpRet = SESSION_SECRET_CB_E;
                 }
             #endif /* OPENSSL_EXTRA && HAVE_SECRET_CALLBACK */
-                ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
                 if (tmpRet == WC_NO_ERR_TRACE(WANT_WRITE) ||
                         tmpRet == WC_NO_ERR_TRACE(WANT_READ) ||
                         tmpRet == WC_NO_ERR_TRACE(MP_WOULDBLOCK) ||
@@ -42555,6 +42556,7 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                     ret = tmpRet;   /* save WANT_WRITE unless more serious */
                 }
                 else {
+                    clientState = CLIENT_KEYEXCHANGE_COMPLETE;
                     ssl->options.buildingMsg = 0;
                 }
             }
@@ -42565,6 +42567,8 @@ int SendClientKeyExchange(WOLFSSL* ssl)
     } /* switch(ssl->options.asyncState) */
 
 exit_scke:
+
+    ssl->options.clientState = clientState;
 
     WOLFSSL_LEAVE("SendClientKeyExchange", ret);
     WOLFSSL_END(WC_FUNC_CLIENT_KEY_EXCHANGE_SEND);
