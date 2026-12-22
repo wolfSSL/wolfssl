@@ -14830,6 +14830,7 @@ int wolfSSL_i2d_X509_NAME(WOLFSSL_X509_NAME* name, unsigned char** out)
         *out = local = (unsigned char*)XMALLOC(totalBytes + idx, name->heap,
                 DYNAMIC_TYPE_OPENSSL);
         if (*out == NULL) {
+            WC_FREE_VAR_EX(names, NULL, DYNAMIC_TYPE_TMP_BUFFER);
             return MEMORY_E;
         }
     }

@@ -1593,20 +1593,23 @@ int test_wolfSSL_X509_NAME_printable_attrs(void)
 static int i2d_x509_name_oom_op(int failAt)
 {
     X509_NAME* name = X509_NAME_new();
+    unsigned char* der = NULL;
     int ret = 0;
 
     if (name != NULL && X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_UTF8,
             (const unsigned char*)"wolfSSL", 7, -1, 0) == 1) {
         test_oom_arm(failAt);
-        ret = i2d_X509_NAME(name, NULL);
+        ret = i2d_X509_NAME(name, &der);
         test_oom_arm(0);
     }
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
     X509_NAME_free(name);
     return ret > 0;
 }
 #endif
 
-/* Every failed allocation while encoding a name is reported. */
+/* Every failed allocation while encoding a name is reported and leaks
+ * nothing. */
 int test_i2d_X509_NAME_oom(void)
 {
     EXPECT_DECLS;
