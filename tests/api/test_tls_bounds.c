@@ -1742,6 +1742,12 @@ static unsigned int test_TLSX_PopulateExtensions_psk_tls13_cb(WOLFSSL* ssl,
     XSTRNCPY(identity, "id", id_max_len);
     key[0] = 0x01;
     *ciphersuite = "TLS13-AES128-GCM-SHA256";
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    if (wolfSSL_get_psk_callback_ctx(ssl) != NULL) {
+        int mode = *(int*)wolfSSL_get_psk_callback_ctx(ssl);
+        *ciphersuite = mode == 0 ? NULL : "unknown TLS 1.3 suite";
+    }
+#endif
     return 4;
 }
 #endif
@@ -1770,6 +1776,14 @@ int test_TLSX_PopulateExtensions_bounds(void)
         ssl->options.userCurves = 0;
         ExpectIntEQ(TLSX_PopulateExtensions(ssl, 0), 0);
         ExpectNull(TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* A context list may already exist even when both user flags are
+         * clear. Default group population must leave that list in charge. */
+        ctx->userCurves = 0;
+        ExpectNotNull(TLSX_Find(ctx->extensions, TLSX_SUPPORTED_GROUPS));
+        ExpectIntEQ(TLSX_PopulateExtensions(ssl, 0), 0);
+        ExpectNull(TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS));
+#endif
     }
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -1861,12 +1875,8 @@ int test_TLSX_PopulateExtensions_bounds(void)
     ctx = NULL;
 #endif /* HAVE_SESSION_TICKET */
 
-    /* Operand 1 of "client_psk_cb != NULL || client_psk_tls13_cb != NULL":
-     * operand 0 fixed false (no client_psk_cb), operand 1 flipped true by
-     * registering a tls13 callback that reports "no key available" (a
-     * 0-length key), which OPENSSL_EXTRA would treat specially but this
-     * build (no OPENSSL_EXTRA) routes through the same
-     * "> MAX_PSK_KEY_LEN" guard as any other size, taking its false side. */
+    /* The callback may supply a valid suite, leave the selection to
+     * wolfSSL, or supply an unknown name that must be rejected. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL) {
@@ -1876,6 +1886,22 @@ int test_TLSX_PopulateExtensions_bounds(void)
     }
     wolfSSL_free(ssl);
     ssl = NULL;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    for (mode = 0; mode <= 1; mode++) {
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        if (ssl != NULL) {
+            wolfSSL_set_psk_client_tls13_callback(ssl,
+                test_TLSX_PopulateExtensions_psk_tls13_cb);
+            wolfSSL_set_psk_callback_ctx(ssl, &mode);
+            ExpectIntEQ(TLSX_PopulateExtensions(ssl, 0),
+                mode ? WC_NO_ERR_TRACE(PSK_KEY_ERROR) : 0);
+            ExpectIntEQ(TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY)
+                != NULL, !mode);
+        }
+        wolfSSL_free(ssl);
+        ssl = NULL;
+    }
+#endif
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 
@@ -1883,18 +1909,22 @@ int test_TLSX_PopulateExtensions_bounds(void)
      * reached through the plain client_psk_cb path. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
 
-#ifndef OPENSSL_EXTRA
-    /* An over-long key is rejected with PSK_KEY_ERROR. Under OPENSSL_EXTRA the
-     * assignment is compiled out and the handshake carries on with a key size
-     * larger than the buffer holding it, so this case is not driven there. */
+#if !defined(OPENSSL_EXTRA) || (!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST))
+    /* Stop after building the extension list. With OpenSSL compatibility
+     * an oversized callback result must leave the PSK offer absent. */
     mode = 0;
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL) {
         wolfSSL_set_psk_client_callback(ssl,
                 test_TLSX_PopulateExtensions_psk_cb);
         wolfSSL_set_psk_callback_ctx(ssl, &mode);
+#ifdef OPENSSL_EXTRA
+        ExpectIntEQ(TLSX_PopulateExtensions(ssl, 0), 0);
+        ExpectNull(TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY));
+#else
         ExpectIntEQ(TLSX_PopulateExtensions(ssl, 0),
                     WC_NO_ERR_TRACE(PSK_KEY_ERROR));
+#endif
     }
     wolfSSL_free(ssl);
     ssl = NULL;
