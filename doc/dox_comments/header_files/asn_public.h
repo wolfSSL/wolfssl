@@ -4058,6 +4058,12 @@ void wc_InitDecodedCert(struct DecodedCert* cert,
     validity of the certificate.
     \param cm An optional pointer to a CertificateManager. Can be NULL.
 
+    \note Thread safety: Safe to call from multiple threads with distinct
+    DecodedCert objects. Not safe for ECDSA with WOLFSSL_STM32_PKA. With FP_ECC,
+    concurrent first use requires thread-local storage, a static mutex
+    initializer, or atomic operations. No guarantee for LTC verification
+    (FREESCALE_LTC_ECC or FREESCALE_LTC_TFM).
+
     _Example_
     \code
     int ret;

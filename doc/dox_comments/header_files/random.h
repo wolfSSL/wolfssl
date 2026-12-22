@@ -5,28 +5,27 @@
     (deterministic random bit generator) allocated (should be deallocated
     with wc_FreeRng).  This is a blocking operation.
 
-    One WC_RNG may be shared between threads for generating and reseeding:
-    wc_RNG_GenerateBlock(), wc_RNG_DRBG_Reseed(), wc_RNG_DRBG_Reseed_AddIn()
-    and wc_RNG_DRBG_Reseed_Now() each hold the instance lock.  So do the DRBG
-    management calls: wc_RNG_DRBG_Stir(), wc_RNG_DRBG_Stir_AddIn() and
-    wc_RNG_DRBG_ScheduleReseed(), and in --enable-rng-extras builds
-    wc_RNG_DRBG_NextStirNow(), wc_RNG_DRBG_NextSeedNow() and
-    wc_RNG_DRBG_NextSeedNow_AddIn().  The generate path calls their internal
-    cores, which already run under the lock.
+    With automatic locking, the generation and DRBG management calls
+    marked as thread safe can share a WC_RNG.
+    Automatic locking is unavailable with `--disable-rng-autolock`,
+    `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK, `--enable-selftest` or
+    FIPS before v7. Automatic locking requires WC_RNG_WANT_AUTO_LOCK in kernel
+    modules, on CMSIS-RTOS v1 and in builds using `--enable-kernel-settings`
+    (alias `--enable-linuxkm-defaults`). With `--disable-rng-autolock-default`,
+    use wc_InitRng_ex2() or wc_InitRngNonce_ex2() with
+    WC_RNG_INIT_FLAG_USE_AUTO_LOCK. wc_InitRng() cannot opt in.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
-    wc_RNG_DRBG_ReseedRBGC() and wc_RNG_DRBG_StirRBGC() are the exception:
-    they draw from a second instance, so locking both would put two instance
-    locks in play at once, and two threads reseeding each other from the
-    other could then wait on each other for good.  A caller that needs them
-    on a shared instance stops the other threads first.
+    wc_RNG_DRBG_ReseedRBGC() and wc_RNG_DRBG_StirRBGC() require exclusive
+    access to both instances.
 
-    WC_RNG_NO_AUTO_LOCK (configure --disable-rng-autolock) leaves the lock out;
-    CMSIS-RTOS v1 builds have none, its mutex pool holds ten.  Every backend
-    but a crypto callback runs with the lock held; a callback answers first,
-    so it may fall back to the same instance.
-    A seed callback runs with the lock held and must not use the RNG API.
-    wc_InitRng*() and wc_FreeRng() do not lock; initialize only a new or
-    freed WC_RNG, with no other thread using it.
+    Random block callbacks, Intel RDRAND and Silicon Labs TRNG run outside
+    the instance lock. Initialization can call the seed callback before
+    creating the lock. Reseeding may call it with the lock held. The seed
+    callback must not reenter the RNG API.
+    Automatic locking does not cover initialization or teardown. Initialize
+    a new or freed WC_RNG exclusively. See wc_FreeRng() for teardown locking.
 
     POSIX lets a forked child of a threaded process only exec.  Where the
     build has pthread_atfork(), unnamed POSIX semaphores and the dladdr()
@@ -143,6 +142,21 @@ int  wc_InitRng(WC_RNG* rng);
     \param output buffer to which the block is copied
     \param sz size of output in bytes
 
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. For bank
+    references, sharing the underlying bank requires atomic operations and
+    a build without WC_RNG_DEBUG_STATS. With WC_RNG_DEBUG_STATS, serialize
+    calls that may reseed from the same RBGC parent or global fallback RNG,
+    even for distinct child instances. Shared RNG backends and callbacks
+    must be thread safe.
+
     _Example_
     \code
     RNG  rng;
@@ -184,6 +198,21 @@ int  wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz);
     \param rng: random number generator initialized with wc_InitRng
     \param b one byte buffer to which the block is copied
 
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking. For bank
+    references, sharing the underlying bank requires atomic operations and
+    a build without WC_RNG_DEBUG_STATS. With WC_RNG_DEBUG_STATS, serialize
+    calls that may reseed from the same RBGC parent or global fallback RNG,
+    even for distinct child instances. Shared RNG backends and callbacks
+    must be thread safe.
+
     _Example_
     \code
     RNG  rng;
@@ -215,28 +244,33 @@ int  wc_RNG_GenerateByte(WC_RNG* rng, byte* b);
     \brief Tears down an RNG instance: zeroizes and releases its DRBG state.
     The WC_RNG must have come from wc_InitRng*() or be zeroed.
 
-    \details wc_FreeRng() is a lock-protocol participant, not a lock-protocol
-    client: it acquires the instance lock internally with destruction-specific
-    semantics, and callers must not hold the lock across the call (never
-    bracket wc_FreeRng() with wc_RNG_lock_get()/wc_RNG_lock_put() -- a caller
-    already holding the lock uses wc_FreeRng_PreLocked() instead).  BUSY_E
-    reports a live lease -- or, with WC_RNG_HAVE_POOL, a pool collector
-    holding the ring's claim (wc_RNG_Pool_Collect2() mid-generate, or
-    wc_RNG_Pool_Alloc() mid-attach): nothing was changed, and the call can
-    be retried once the instance quiesces; the collector's hold is bounded
-    (one generate, no in-line reseed).  STILL_REFERENCED_E reports that spawned
-    RBGC children still reference the instance as their reseed parent: all
-    cryptographically sensitive state has already been zeroized and the
-    instance's status returns to the uninitialized state, but the object's
-    memory must remain valid until the last child is freed, after which
-    retrying wc_FreeRng() completes the teardown.  Reinitializing an instance
+    \details For a bank reference, wc_FreeRng() calls wc_BankRef_Release()
+    without acquiring a lease. For other instances with WC_RNG_HAVE_LOCK,
+    wc_FreeRng() acquires the lease internally. Callers that already hold
+    the lease use wc_FreeRng_PreLocked() instead.
+
+    With WC_RNG_INIT_FLAG_USE_FULL_MUTEX, wc_FreeRng() first waits for the
+    outer mutex. It returns BAD_MUTEX_E if it cannot acquire the mutex.
+
+    BUSY_E can indicate a held lease or, with WC_RNG_HAVE_POOL, a pool
+    claim held by wc_RNG_Pool_Collect2() or wc_RNG_Pool_Alloc(). With
+    WC_RNG_HAVE_NEXT_SEED, teardown can also return BUSY_E while another
+    operation produces, consumes or purges the next seed. In that case,
+    teardown may empty a live pool. Retry once the operation finishes.
+
+    STILL_REFERENCED_E reports that spawned RBGC children still reference
+    the instance as their reseed parent. All cryptographically sensitive
+    state has already been zeroized and the instance's status returns to
+    the uninitialized state, but the object's memory must remain valid
+    until the last child is freed, after which retrying wc_FreeRng()
+    completes the teardown. Reinitializing an instance
     after a nonzero return, other than through the documented preserve-flagged
     in-place reinit under a held lock, is forbidden.
 
     \return 0 on success
     \return BAD_FUNC_ARG rng is NULL
-    \return BUSY_E the instance lock is held, or a pool collector holds the
-    ring (WC_RNG_HAVE_POOL); nothing was done
+    \return BAD_MUTEX_E failed to acquire the outer mutex
+    \return BUSY_E the lease, pool or next-seed buffer is busy
     \return STILL_REFERENCED_E sensitive state was zeroized, but spawned
     children still reference the instance; retry after they are freed
     \return RNG_FAILURE_E state teardown failed
@@ -276,10 +310,9 @@ int  wc_FreeRng(WC_RNG* rng);
     the caller's contract), no lock acquisition or release is performed, and the
     lock remains held on return, ready for an in-place reinitialization with
     the WC_RNG_INIT_FLAG_PRESERVE_LOCK semantics or for release by the
-    caller.  BUSY_E is returned only for a pool collector holding the ring's
-    claim (WC_RNG_HAVE_POOL; see wc_FreeRng()): it is a try-once refusal,
-    never a wait, so it is safe from atomic context, and nothing was torn
-    down -- the instance is intact for a retry.  STILL_REFERENCED_E has the
+    caller. If the pool or next-seed buffer is busy, this function returns
+    BUSY_E without waiting. As with wc_FreeRng(), contention for the
+    next-seed buffer may empty a live pool. STILL_REFERENCED_E has the
     same semantics as for wc_FreeRng(), and a retry while still holding the
     lock converges without a re-acquisition race.
 
@@ -287,7 +320,7 @@ int  wc_FreeRng(WC_RNG* rng);
     \return BAD_FUNC_ARG rng is NULL
     \return OBJECT_NOT_LOCKED_E the instance requires locking and the caller
     does not hold the lock
-    \return BUSY_E a pool collector holds the ring; nothing was done
+    \return BUSY_E the pool or next-seed buffer is busy
     \return STILL_REFERENCED_E sensitive state was zeroized, but spawned
     children still reference the instance; retry after they are freed
     \return RNG_FAILURE_E state teardown failed
@@ -597,6 +630,16 @@ int wc_SetSeed_Cb(wc_RngSeed_Cb cb);
     \param seed Seed buffer
     \param seedSz Seed size
 
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
+
     _Example_
     \code
     WC_RNG rng;
@@ -800,6 +843,9 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed, const byte* nonce, word32 nonceSz,
     \return NOT_COMPILED_IN WOLFSSL_DRBG_SHA512 is not defined, so there is
     no other flavor to leave enabled.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     wc_Sha256Drbg_Disable();
@@ -827,6 +873,9 @@ int wc_Sha256Drbg_Disable(void);
 
     \return 0 On success
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     wc_Sha256Drbg_Disable();
@@ -851,6 +900,9 @@ int wc_Sha256Drbg_Enable(void);
 
     \return 1 SHA-256 DRBG is disabled
     \return 0 SHA-256 DRBG is enabled (not disabled)
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -881,6 +933,9 @@ int wc_Sha256Drbg_IsDisabled(void);
     \return NOT_COMPILED_IN NO_SHA256 is defined, so there is no other
     flavor to leave enabled.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     wc_Sha512Drbg_Disable();
@@ -905,6 +960,9 @@ int wc_Sha512Drbg_Disable(void);
     WOLFSSL_DRBG_SHA512 is defined.  Requires HAVE_HASHDRBG.
 
     \return 0 On success
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -931,6 +989,9 @@ int wc_Sha512Drbg_Enable(void);
     \return 1 SHA-512 DRBG is disabled
     \return 0 SHA-512 DRBG is enabled (not disabled)
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     if (wc_Sha512Drbg_IsDisabled()) {
@@ -956,24 +1017,21 @@ int wc_Sha512Drbg_IsDisabled(void);
     outermost around the lock latch, for user-mode sharing of one instance
     among threads (requires WC_RNG_HAVE_LOCK_FULL_MUTEX).
 
-    WC_RNG_INIT_FLAG_USE_AUTO_LOCK and WC_RNG_INIT_FLAG_NO_AUTO_LOCK decide,
-    for this instance alone, whether the automatic per-call lock is created,
-    whatever --enable-rng-autolock settled for the build.  Use the first when
-    the instance will be shared between threads: a build without that lock
-    refuses with NOT_COMPILED_IN rather than returning an instance the caller
-    would wrongly believe is serialized.  Use the second to drop the per-call
-    cost on an instance one thread owns; such an instance behaves as it does
-    with the lock left out of the build, so sharing it between threads is a
-    data race and, where the fork handlers exist, it is not fork covered.
-    Setting both, or the first alongside WC_RNG_INIT_FLAG_USE_FULL_MUTEX,
-    is BAD_FUNC_ARG in every build.
+    WC_RNG_INIT_FLAG_USE_AUTO_LOCK requests automatic per-call locking.
+    If the build lacks this support, initialization returns NOT_COMPILED_IN.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX each disable automatic locking.
+    Combining any of them with WC_RNG_INIT_FLAG_USE_AUTO_LOCK returns
+    BAD_FUNC_ARG. WC_RNG_INIT_FLAG_NO_AUTO_LOCK also opts the instance out
+    of the automatic fork handlers.
 
-    Naming neither leaves it to the build: on by default, or off where
-    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF) built the
-    lock in without switching it on.  In such a build only the two flag
-    forms, wc_InitRng_ex2() and wc_InitRngNonce_ex2(), can ask for the lock;
-    wc_InitRng(), wc_InitRng_ex(), wc_rng_new() and wc_rng_new_ex() take no
-    flags, so their instances go unlocked and cannot opt in.
+    With none of these flags, automatic locking follows the build default.
+    It is enabled where supported unless `--disable-rng-autolock-default`
+    (WC_RNG_AUTO_LOCK_DEFAULT_OFF) is set. To opt in, pass
+    WC_RNG_INIT_FLAG_USE_AUTO_LOCK to a constructor that accepts flags,
+    such as wc_InitRng_ex2() or wc_InitRngNonce_ex2(). Where available,
+    wc_InitRngNonce_UserSeed() and the RBGC constructors also accept this
+    flag.
 
     By default nothing in the supplied WC_RNG is assumed valid: the
     arbitration words -- the lock word and, with RBGC, the spawned-child
@@ -1138,6 +1196,9 @@ int wc_InitRngNonce_ex2(WC_RNG* rng, const byte* nonce, word32 nonceSz,
     \param devId Device id, or INVALID_DEVID.
     \param flags Bitwise-or of WC_RNG_INIT_FLAG_* attributes.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_RNG_global_fallback_init_user_seed
     \sa wc_RNG_global_fallback_get
     \sa wc_RNG_global_fallback_free
@@ -1176,6 +1237,9 @@ int wc_RNG_global_fallback_init(const byte* nonce, word32 nonceSz,
     \param devId Device id, or INVALID_DEVID.
     \param flags Bitwise-or of WC_RNG_INIT_FLAG_* attributes.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_RNG_global_fallback_init
     \sa wc_InitRngNonce_UserSeed
 */
@@ -1210,8 +1274,8 @@ int wc_RNG_global_fallback_get(WC_RNG **rng);
 /*!
     \ingroup Random
 
-    \brief Tear down the global fallback RNG: wc_FreeRng() on the instance,
-    with that function's contract -- BUSY_E leaves it intact for a retry,
+    \brief Tear down the global fallback RNG with wc_FreeRng().
+    On BUSY_E, retry after the conflicting operation finishes.
     STILL_REFERENCED_E means chain members still name it as a reseed root
     and its state has been zeroized.  After a successful return it can be
     instantiated again.
@@ -1414,6 +1478,16 @@ int wc_RNG_DRBG_Present(const WC_RNG* rng);
 
     \param rng The RNG object to schedule.
 
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
+
     \sa wc_RNG_DRBG_Reseed_Now
     \sa wc_RNG_DRBG_Present
 */
@@ -1464,6 +1538,18 @@ int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
     \param rng The RNG object to reseed.
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
+
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
+    With WC_RNG_DEBUG_STATS, serialize calls that may reseed from the same
+    RBGC parent or global fallback RNG, even for distinct child instances.
 
     \sa wc_RNG_DRBG_ScheduleReseed
     \sa wc_RNG_DRBG_Reseed_AddIn
@@ -1585,6 +1671,17 @@ int wc_RNG_DRBG_Reseed_Now_Primary(WC_RNG* rng, const byte* addIn,
     \param seedSz Length of seed in bytes.
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
+
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
+
     \sa wc_RNG_DRBG_Present
 
     \sa wc_RNG_DRBG_Reseed
@@ -1626,6 +1723,16 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
     \param seed Material to mix in.
     \param seedSz Length of seed in bytes.
 
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
+
     \sa wc_RNG_DRBG_Reseed
     \sa wc_RNG_DRBG_Stir_AddIn
     \sa wc_RNG_entropy_needs_recovery
@@ -1651,6 +1758,16 @@ int wc_RNG_DRBG_Stir(WC_RNG* rng, const byte* seed, word32 seedSz);
     \param seedSz Length of seed in bytes.
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
+
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_Stir
     \sa wc_RNG_DRBG_Reseed_AddIn
@@ -1902,10 +2019,8 @@ int wc_RNG_DRBG_GetNextSeedRBGCStratum(const WC_RNG* rng);
     \ingroup Random
 
     \brief Bank up to n more bytes of next-seed material, health-testing
-    and publishing the bank when it completes.  The fill is incremental and
-    in-boundary; a scheduling daemon may call this without owning the
-    instance -- the single-writer fill and the atomic aperture hand-off
-    make it safe alongside a concurrent consumer.
+    and publishing the bank when it completes. The fill is incremental
+    and stays within the module boundary.
 
     \details The next-seed bank is an intermediate staging buffer in the
     seed pipeline -- the ordinary decoupling of entropy gather from seed
@@ -1914,9 +2029,8 @@ int wc_RNG_DRBG_GetNextSeedRBGCStratum(const WC_RNG* rng);
     state only in the consuming thread's reseed transition
     (wc_RNG_DRBG_NextSeedNow(), or an opportunistic generate-path
     consumption), is zeroized on consumption, and is purged unpublished
-    if its source crossed an invalidation event mid-fill.  The aperture
-    protocol (WC_RNG.nextSeedLen) guarantees single production and
-    single consumption.
+    if its source crossed an invalidation event mid-fill. Producers and
+    consumers use WC_RNG.nextSeedLen to claim the bank.
 
     For an SP 800-90C chain member (RBGC stratum > 0, in builds
     with instance locking), the material is drawn by the same fallback
@@ -1947,6 +2061,13 @@ int wc_RNG_DRBG_GetNextSeedRBGCStratum(const WC_RNG* rng);
     \param rng The RNG object whose bank to fill.
     \param n Maximum bytes to bank this call (clamped to space remaining).
 
+    \note Thread safety: Multiple producers and one consumer can share a
+    WC_RNG only when atomic operations are enabled and neither
+    WC_RNG_HAVE_RBGC nor WC_RNG_DEBUG_STATS is defined.
+    Competing producers may receive BUSY_E. With WC_RNG_DEBUG_STATS,
+    serialize calls that may draw from the same RBGC parent or global
+    fallback RNG, even for distinct child instances.
+
     _Example_
     \code
     // scheduling daemon: fill incrementally until published
@@ -1973,9 +2094,8 @@ int wc_RNG_DRBG_NextSeedGenerate(WC_RNG* rng, word32 n);
     redemption of the primary-provenance bank is a promotion: the live seed
     becomes primary-sourced, and the stratum label follows unless built
     with WC_RNG_RBGC_STRATUM_IMMUTABLE (required for FIPS), whereby the
-    birth label is kept while the live seed's provenance is primary.  Like
-    the ladder form, the fill is incremental and in-boundary, safe for a
-    scheduling daemon alongside a concurrent consumer.
+    birth label is kept while the live seed's provenance is primary.
+    The fill is incremental and stays within the module boundary.
 
     \return 0 Bytes were banked (bank may or may not yet be complete).
     \return ALREADY_E The bank is ready or being consumed.
@@ -1993,6 +2113,11 @@ int wc_RNG_DRBG_NextSeedGenerate(WC_RNG* rng, word32 n);
 
     \param rng The RNG object whose bank to fill.
     \param n Maximum bytes to bank this call (clamped to space remaining).
+
+    \note Thread safety: Multiple producers and one consumer can share a
+    WC_RNG only when atomic operations are enabled and neither
+    WC_RNG_HAVE_RBGC nor WC_RNG_DEBUG_STATS is defined.
+    Competing producers may receive BUSY_E.
 
     \sa wc_RNG_DRBG_NextSeedGenerate
     \sa wc_RNG_DRBG_NextSeedGenerate_RBGC
@@ -2067,8 +2192,9 @@ int wc_RNG_DRBG_NextSeedCurrent(const WC_RNG* rng, WC_ATOMIC_INT_ARG* n);
     \ingroup Random
 
     \brief Claim a ready next-seed bank and perform a source-free credited
-    reseed with it -- safe in atomic context.  The bank empties (use-once)
-    and the reseed counter resets.  The caller must own the instance.
+    reseed with it. The bank empties and the reseed counter resets.
+    Without automatic locking, the caller must own the instance.
+    Automatic locking may block and is unsuitable for atomic context.
 
     \return 0 Success
     \return NOT_READY_E No bank is ready.
@@ -2090,6 +2216,16 @@ int wc_RNG_DRBG_NextSeedCurrent(const WC_RNG* rng, WC_ATOMIC_INT_ARG* n);
     ENTROPY_RT_E / ENTROPY_APT_E do not arise here.)
 
     \param rng The RNG object to reseed.
+
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     _Example_
     \code
@@ -2126,6 +2262,16 @@ int wc_RNG_DRBG_NextSeedNow(WC_RNG* rng);
     \param addIn Additional input.
     \param addInSz Length of addIn in bytes.
 
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
+
     \sa wc_RNG_DRBG_NextSeedNow
 */
 int wc_RNG_DRBG_NextSeedNow_AddIn(WC_RNG* rng, const byte* addIn,
@@ -2161,8 +2307,9 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn,
     \ingroup Random
 
     \brief Stir the banked uncredited accumulator into the DRBG as an
-    uncredited, source-free mix-in -- safe in atomic context; the reseed
-    counter is not reset.  The caller must own the instance.
+    uncredited, source-free mix-in without resetting the reseed counter.
+    Without automatic locking, the caller must own the instance.
+    Automatic locking may block and is unsuitable for atomic context.
 
     \return 0 Success -- or no-op: an instance with no DRBG (RDRAND et al.)
     consumes and drops the accumulator; wc_RNG_DRBG_Present()
@@ -2186,6 +2333,16 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn,
     either way (use-once).
 
     \param rng The RNG object to stir.
+
+    \note Thread safety: Safe with separate WC_RNG instances or a shared
+    instance with automatic locking. Automatic locking is unavailable with
+    `--disable-rng-autolock`, `--disable-hashdrbg`, CUSTOM_RAND_GENERATE_BLOCK,
+    `--enable-selftest` or FIPS before v7. Automatic locking requires
+    WC_RNG_WANT_AUTO_LOCK in kernel modules, on CMSIS-RTOS v1 and in builds
+    using `--enable-kernel-settings` (alias `--enable-linuxkm-defaults`).
+    `--disable-rng-autolock-default` requires WC_RNG_INIT_FLAG_USE_AUTO_LOCK.
+    WC_RNG_INIT_FLAG_NO_AUTO_LOCK, WC_RNG_INIT_FLAG_LOCK_REQUIRED and
+    WC_RNG_INIT_FLAG_USE_FULL_MUTEX disable automatic locking.
 
     \sa wc_RNG_DRBG_NextStirStore
     \sa wc_RNG_DRBG_Present
@@ -2578,6 +2735,10 @@ int wc_RNG_GetFlags(const WC_RNG* rng, word32 *flags);
     \param rng The RNG object to equip.
     \param size Pool capacity in bytes.
 
+    \note Thread safety: Safe with separate WC_RNG instances. With atomic
+    operations, concurrent allocations on one instance are safe, including
+    during wc_RNG_Pool_Collect2() or wc_FreeRng().
+
     _Example_
     \code
     wc_RNG_Pool_Alloc(rng, 256);
@@ -2805,6 +2966,9 @@ int wc_rng_debug_stats_sum(struct wc_rng_debug_stats_snapshot *s,
 
     \return The new (post-increment) global entropy epoch.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe with a
+    wc_RNG_entropy_epoch_extra_inv_init() handler that is not thread safe.
+
     \sa wc_RNG_entropy_needs_recovery
     \sa wc_RNG_invalidate_entropy
     \sa wc_RNG_entropy_epoch_extra_inv_init
@@ -2829,6 +2993,10 @@ wc_RNG_entropy_epoch_t wc_RNG_global_invalidate_entropy(void);
     callers that want to notice an event without touching any instance.
 
     \return The current global epoch.
+
+    \note Thread safety: Safe to call from multiple threads. Not safe with a
+    wc_RNG_extra_entropy_epoch_init() getter or a
+    wc_RNG_entropy_epoch_extra_inv_init() handler that is not thread safe.
 
     \sa wc_RNG_global_invalidate_entropy
     \sa wc_RNG_extra_entropy_epoch_init

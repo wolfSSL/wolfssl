@@ -791,8 +791,8 @@ int wc_ecc_free(ecc_key* key);
 
     \brief This function frees the fixed-point cache, which can be used
     with ecc to speed up computation times. To use this functionality,
-    FP_ECC (fixed-point ecc), should be defined. Threaded applications should
-    call this function before exiting the thread.
+    define FP_ECC. Each thread frees its thread-local cache before exiting.
+    Free a shared cache only after all users have finished.
 
     \return none No returns.
 
@@ -1036,6 +1036,12 @@ int wc_ecc_point_is_at_infinity(ecc_point *p);
     \param modulus The modulus for the curve.
     \param map If non-zero maps the point back to affine coordinates,
     otherwise it's left in jacobian-montgomery form.
+
+    \note Thread safety: Safe to call from multiple threads with distinct point
+    and result objects. Not safe with FREESCALE_LTC_ECC or with
+    WOLFSSL_STM32_PKA without WC_STM32_PKA_VERIFY_ONLY. With FP_ECC
+    (`--enable-fpecc`), concurrent first use requires thread-local storage, a
+    static mutex initializer, or atomic operations.
 
     _Example_
     \code
@@ -2756,6 +2762,10 @@ int wc_ecc_set_flags(ecc_key* key, word32 flags);
 
     \return none No returns
 
+    \note Thread safety: Safe to call from multiple threads with atomic
+    operations. This guarantee excludes FIPS and self-test builds using a
+    different version of ecc.c.
+
     _Example_
     \code
     wc_ecc_fp_init();
@@ -3402,6 +3412,10 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
     \param oidSum OID sum
     \param oid OID buffer pointer
     \param oidSz OID size pointer
+
+    \note Thread safety: Safe to call from multiple threads with atomic
+    operations. This guarantee excludes FIPS and self-test builds using a
+    different version of ecc.c.
 
     _Example_
     \code
