@@ -299,6 +299,190 @@ int test_tls12_retry_after_failed_send(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SECRET_CALLBACK)
+#define TEST_TLS12_CKE_KEYLOG
+#endif
+#if defined(HAVE_PK_CALLBACKS) && defined(HAVE_EXTENDED_MASTER)
+#define TEST_TLS12_CKE_SECRET
+#endif
+#if defined(TEST_TLS12_RETRY_AFTER_FAILED_SEND) && \
+    (defined(TEST_TLS12_CKE_KEYLOG) || defined(TEST_TLS12_CKE_SECRET))
+#define TEST_TLS12_CKE_ERROR
+#endif
+
+#ifdef TEST_TLS12_CKE_ERROR
+#ifdef TEST_TLS12_CKE_SECRET
+static int cke_secret_ret;
+
+static int cke_master_secret_cb(WOLFSSL* ssl, byte* hash, word32 hashSz,
+    void* ctx)
+{
+    (void)ssl;
+    (void)hash;
+    (void)hashSz;
+    (void)ctx;
+    return cke_secret_ret;
+}
+#endif
+
+#ifdef TEST_TLS12_CKE_KEYLOG
+static int cke_keylog_lines;
+
+static void cke_keylog_cb(const WOLFSSL* ssl, const char* line)
+{
+    (void)ssl;
+    if (XSTRNCMP(line, "CLIENT_RANDOM ", 14) == 0)
+        cke_keylog_lines++;
+}
+
+static int cke_keylog_fail_cb(WOLFSSL* ssl, void* secret, int* secretSz,
+    void* ctx)
+{
+    (void)ssl;
+    (void)secret;
+    (void)secretSz;
+    (void)ctx;
+    return WC_NO_ERR_TRACE(MEMORY_E);
+}
+
+static int cke_keylog_size_cb(WOLFSSL* ssl, void* secret, int* secretSz,
+    void* ctx)
+{
+    (void)ssl;
+    (void)secret;
+    (void)ctx;
+    *secretSz = 0;
+    return 0;
+}
+#endif
+#endif
+
+/* An error in ClientKeyExchange is returned, also when connect is called again.
+ * WANT_WRITE from the send is not one, and the handshake completes. */
+int test_tls12_client_key_exchange_error(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS12_CKE_ERROR
+    enum { KEYLOG_NONE, KEYLOG_OK, KEYLOG_FAIL, KEYLOG_SIZE };
+    static const struct {
+        int sendRet;
+        int secretRet;
+        int keylog;
+        int group;
+        int err;
+        int lines;
+    } cases[] = {
+    #ifdef TEST_TLS12_CKE_KEYLOG
+        /* Send blocks. */
+        { WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE), 0, KEYLOG_OK, 0,
+          WOLFSSL_ERROR_WANT_WRITE, 1 },
+        /* Send fails. */
+        { WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL), 0, KEYLOG_OK, 0,
+          WC_NO_ERR_TRACE(SOCKET_ERROR_E), 0 },
+        /* Send blocks and the key log callback fails. */
+        { WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE), 0, KEYLOG_FAIL, 0,
+          WC_NO_ERR_TRACE(SESSION_SECRET_CB_E), 0 },
+        /* Key log callback changes the secret size. */
+        { 0, 0, KEYLOG_SIZE, 0, WC_NO_ERR_TRACE(SESSION_SECRET_CB_E), 0 },
+    #endif
+    #if defined(TEST_TLS12_CKE_KEYLOG) && defined(TEST_TLS12_CKE_SECRET)
+        /* Master secret fails with a key log callback set. */
+        { 0, WC_NO_ERR_TRACE(WC_HW_E), KEYLOG_OK, 0, WC_NO_ERR_TRACE(WC_HW_E),
+          0 },
+    #endif
+    #ifdef TEST_TLS12_CKE_SECRET
+        /* Send blocks and the master secret fails. */
+        { WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE),
+          WC_NO_ERR_TRACE(WC_HW_E), KEYLOG_NONE, 0, WC_NO_ERR_TRACE(WC_HW_E),
+          0 },
+        /* Master secret fails with grouped messages. */
+        { 0, WC_NO_ERR_TRACE(WC_HW_E), KEYLOG_NONE, 1,
+          WC_NO_ERR_TRACE(WC_HW_E), 0 },
+        /* Master secret fails with an error that asks for a retry. */
+        { 0, WC_NO_ERR_TRACE(WC_PENDING_E), KEYLOG_NONE, 0,
+          WC_NO_ERR_TRACE(BAD_STATE_E), 0 },
+        { 0, WC_NO_ERR_TRACE(WANT_WRITE), KEYLOG_NONE, 0,
+          WC_NO_ERR_TRACE(BAD_STATE_E), 0 },
+        { 0, WC_NO_ERR_TRACE(WANT_READ), KEYLOG_NONE, 0,
+          WC_NO_ERR_TRACE(BAD_STATE_E), 0 },
+        { 0, WC_NO_ERR_TRACE(MP_WOULDBLOCK), KEYLOG_NONE, 0,
+          WC_NO_ERR_TRACE(BAD_STATE_E), 0 },
+    #endif
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    #ifdef TEST_TLS12_CKE_SECRET
+        cke_secret_ret = cases[i].secretRet;
+        if (EXPECT_SUCCESS() && cases[i].secretRet != 0)
+            wolfSSL_CTX_SetGenExtMasterSecretCb(ctx_c, cke_master_secret_cb);
+    #endif
+    #ifdef TEST_TLS12_CKE_KEYLOG
+        cke_keylog_lines = 0;
+        if (EXPECT_SUCCESS() && cases[i].keylog == KEYLOG_OK)
+            wolfSSL_CTX_set_keylog_callback(ctx_c, cke_keylog_cb);
+    #endif
+    #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+        defined(HAVE_MEMCACHED)
+        if (EXPECT_SUCCESS())
+            wolfSSL_CTX_clear_mode(ctx_c, WOLFSSL_MODE_AUTO_RETRY);
+    #endif
+        ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    #ifdef TEST_TLS12_CKE_KEYLOG
+        if (EXPECT_SUCCESS() && cases[i].keylog == KEYLOG_FAIL)
+            ssl_c->keyLogCb = cke_keylog_fail_cb;
+        if (EXPECT_SUCCESS() && cases[i].keylog == KEYLOG_SIZE)
+            ssl_c->keyLogCb = cke_keylog_size_cb;
+    #endif
+        wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+        wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+        ExpectIntEQ(cases[i].group ? wolfSSL_set_group_messages(ssl_c) :
+            wolfSSL_clear_group_messages(ssl_c), WOLFSSL_SUCCESS);
+        if (cases[i].sendRet != 0) {
+            wolfSSL_SSLSetIOSend(ssl_c, retry_fail_write_cb);
+            retry_fail_state = FIRST_REPLY_FIRST;
+            retry_fail_ret = cases[i].sendRet;
+        }
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), cases[i].err);
+
+        if (cases[i].err == WOLFSSL_ERROR_WANT_WRITE) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), cases[i].err);
+            if (EXPECT_SUCCESS())
+                ExpectIntEQ(ssl_c->options.connectState, FIRST_REPLY_FIRST);
+        }
+    #ifdef TEST_TLS12_CKE_KEYLOG
+        ExpectIntEQ(cke_keylog_lines, cases[i].lines);
+    #endif
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls12_unexpected_ccs(void)
 {
     EXPECT_DECLS;
