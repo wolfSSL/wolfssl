@@ -14387,6 +14387,11 @@ tls13_send_finished_encrypt:
             1);
         if (dtlsRet != 0 && dtlsRet != WC_NO_ERR_TRACE(WANT_WRITE))
             return dtlsRet;
+        /* The remaining fragments need the current keys, so derive later. */
+        if (ssl->dtls13SendingFragments) {
+            ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_ENTERED;
+            return dtlsRet;
+        }
         /* The state must not advance when deriving a key fails below. */
         ssl->options.sendBlocked = 0;
 
@@ -17229,8 +17234,10 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
                 return WOLFSSL_FATAL_ERROR;
         }
 
-        /* we sent all the fragments. Advance state. */
-        ssl->options.connectState++;
+        /* we sent all the fragments. Advance state, unless the keys of a
+         * Finished are still to be derived. */
+        if (ssl->kdfDeriveStep < TLS13_SEND_KDF_FIN_ENTERED)
+            ssl->options.connectState++;
     }
 #endif /* WOLFSSL_DTLS13 */
 
@@ -18612,8 +18619,10 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
                 return WOLFSSL_FATAL_ERROR;
         }
 
-        /* we sent all the fragments. Advance state. */
-        Tls13AdvanceAcceptState(ssl);
+        /* we sent all the fragments. Advance state, unless the keys of a
+         * Finished are still to be derived. */
+        if (ssl->kdfDeriveStep < TLS13_SEND_KDF_FIN_ENTERED)
+            Tls13AdvanceAcceptState(ssl);
     }
 #endif /* WOLFSSL_DTLS13 */
 

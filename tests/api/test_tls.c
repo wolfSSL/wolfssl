@@ -724,6 +724,32 @@ int test_tls_retry_after_failed_step(void)
 #ifdef TEST_RETRY_STEP_TLS13
 static WOLFSSL* retry_derive_ssl;
 static int retry_derive_left;
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+static int retry_derive_fragment;
+
+/* Makes the Finished too large for one record. */
+static void retry_derive_small_mtu(void)
+{
+    const Options* opts = &retry_derive_ssl->options;
+
+    if (retry_derive_fragment && (opts->side == WOLFSSL_CLIENT_END ?
+            opts->serverState == SERVER_FINISHED_COMPLETE :
+            opts->acceptState == TLS13_CERT_VERIFY_SENT))
+        (void)wolfSSL_dtls_set_mtu(retry_derive_ssl, 60);
+}
+
+/* Blocks the first fragment of the Finished. */
+static int retry_derive_write_cb(WOLFSSL* ssl, char* data, int sz, void* ctx)
+{
+    if (retry_derive_fragment && ssl->dtls13SendingFragments &&
+            ssl->dtls13FragHandshakeType == finished) {
+        retry_derive_fragment = 0;
+        (void)wolfSSL_dtls_set_mtu(ssl, MAX_MTU);
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    }
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+#endif
 
 /* Fails one key derivation or key setup call for EncryptedExtensions or
  * either Finished. A DTLS receive failure is fatal, so it is left out. */
@@ -758,6 +784,9 @@ static int retry_derive_expand_cb(byte* okm, word32 okmLen, const byte* prk,
     word32 labelLen, const byte* info, word32 infoLen, int digest, int side)
 {
     (void)side;
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+    retry_derive_small_mtu();
+#endif
     if (retry_derive_fail())
         return WC_NO_ERR_TRACE(WC_HW_E);
     return wc_Tls13_HKDF_Expand_Label(okm, okmLen, prk, prkLen, protocol,
@@ -784,12 +813,18 @@ int test_tls13_retry_after_failed_derive(void)
         method_provider client;
         method_provider server;
         int isServer;
+        int fragment;
     } cases[] = {
-        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0 },
-        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 1 },
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0, 0 },
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 1, 0 },
     #ifdef WOLFSSL_DTLS13
-        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0 },
-        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 1 },
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0, 0 },
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 1, 0 },
+    #ifdef WOLFSSL_DTLS_MTU
+        /* The first of several Finished fragments also blocks. */
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0, 1 },
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 1, 1 },
+    #endif
     #endif
     };
     size_t i;
@@ -798,6 +833,7 @@ int test_tls13_retry_after_failed_derive(void)
     int failed;
     int failing;
     int left;
+    int blocked;
     int err;
 
     for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
@@ -831,16 +867,39 @@ int test_tls13_retry_after_failed_derive(void)
             }
             retry_derive_ssl = cases[i].isServer ? ssl_s : ssl_c;
             retry_derive_left = n;
+        #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+            retry_derive_fragment = cases[i].fragment;
+            if (cases[i].fragment) {
+                /* Keeps the messages before Finished out of its records. */
+                ExpectIntEQ(wolfSSL_clear_group_messages(retry_derive_ssl),
+                    WOLFSSL_SUCCESS);
+                wolfSSL_SSLSetIOSend(retry_derive_ssl, retry_derive_write_cb);
+            #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+                defined(HAVE_MEMCACHED)
+                if (EXPECT_SUCCESS())
+                    wolfSSL_CTX_clear_mode(ctx, WOLFSSL_MODE_AUTO_RETRY);
+            #endif
+            }
+        #endif
 
             for (j = 0; j < 20 && (ret_c != WOLFSSL_SUCCESS ||
                     ret_s != WOLFSSL_SUCCESS) && EXPECT_SUCCESS(); j++) {
                 left = retry_derive_left;
+            #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+                blocked = retry_derive_fragment;
+            #else
+                blocked = 0;
+            #endif
                 if (ret_c != WOLFSSL_SUCCESS)
                     ret_c = wolfSSL_connect(ssl_c);
                 if (ret_s != WOLFSSL_SUCCESS)
                     ret_s = wolfSSL_accept(ssl_s);
                 failing = (left > 0 && retry_derive_left == 0);
+            #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+                blocked = blocked && !retry_derive_fragment;
+            #endif
                 err = failing ? (int)WC_NO_ERR_TRACE(WC_HW_E) :
+                    blocked ? WOLFSSL_ERROR_WANT_WRITE :
                     WOLFSSL_ERROR_WANT_READ;
                 if (ret_c != WOLFSSL_SUCCESS) {
                     ExpectIntEQ(wolfSSL_get_error(ssl_c, ret_c),
@@ -856,6 +915,9 @@ int test_tls13_retry_after_failed_derive(void)
             }
             ExpectIntEQ(ret_c, WOLFSSL_SUCCESS);
             ExpectIntEQ(ret_s, WOLFSSL_SUCCESS);
+        #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+            ExpectIntEQ(retry_derive_fragment, 0);
+        #endif
             failed = (retry_derive_left == 0);
             /* At least one call has to fail. */
             ExpectTrue(failed || n > 1);
