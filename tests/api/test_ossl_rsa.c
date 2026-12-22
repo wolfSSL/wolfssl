@@ -1126,7 +1126,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_fork_thread(void* arg)
 /* In a child forked while other threads were signing: report on fd whether
  * the key can be used, then wait to be killed, as exiting would have valgrind
  * report the parent's allocations as leaks. */
-static void test_RSA_fork_child(const RsaThreadData* data, int fd)
+static WC_NORETURN void test_RSA_fork_child(const RsaThreadData* data, int fd)
 {
     unsigned char sig[2048 / 8];
     unsigned int sigLen = sizeof(sig);
@@ -1184,7 +1184,7 @@ static int test_RSA_seed_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
 
 /* In the child: the key the other thread held fails closed, an idle one still
  * signs. Report on the pipe, then wait to be killed. */
-static void test_RSA_seed_child(void)
+static WC_NORETURN void test_RSA_seed_child(void)
 {
     unsigned char hash[SHA256_DIGEST_LENGTH];
     unsigned char sig[2048 / 8];
