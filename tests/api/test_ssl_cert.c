@@ -5668,6 +5668,14 @@ static int test_ca_date_count_expired_cb(int preverify,
     return preverify;
 }
 
+static int test_ca_date_leaf(byte* out, int outMax, RsaKey* leafKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng)
+{
+    return test_eku_gen_leaf(out, outMax, leafKey, issuerDer, issuerDerSz,
+        issuerKey, rng, "digitalSignature,keyEncipherment",
+        "serverAuth,clientAuth");
+}
+
 /* Build a CA:TRUE certificate for subjKey. A NULL issuerDer makes it
  * self-signed, otherwise it is signed by issuerKey in the name of issuerDer.
  * When akid is set the Authority Key Identifier names the signing key,
@@ -5675,7 +5683,7 @@ static int test_ca_date_count_expired_cb(int preverify,
  * failure. */
 static int test_ca_date_gen_ca(byte* out, int outMax, RsaKey* subjKey,
     const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
-    const char* cn, int akid)
+    const char* cn, int akid, RsaKey* skidKey)
 {
     Cert cert;
     int  ret = 0;
@@ -5688,7 +5696,7 @@ static int test_ca_date_gen_ca(byte* out, int outMax, RsaKey* subjKey,
     XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
     XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
     XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
-    if (wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, skidKey, NULL) != 0)
         ret = -1;
     if (ret == 0 && akid &&
             wc_SetAuthKeyIdFromPublicKey(&cert, signKey, NULL) != 0)
@@ -6197,7 +6205,7 @@ int test_wolfSSL_chain_ca_cached_dates(void)
         &intKey, rootDer, rootSz, &caKey, &rng, NULL, "CA Date Inter", 0,
         NULL)), 0);
     /* chainDer holds the leaf followed by the old CA. */
-    ExpectIntGT((leafSz = test_eku_gen_leaf(chainDer, TEST_EKU_CERT_BUF_SZ,
+    ExpectIntGT((leafSz = test_ca_date_leaf(chainDer, TEST_EKU_CERT_BUF_SZ,
         &leafKey, oldCaDer, oldCaSz, &intKey, &rng)), 0);
     if (EXPECT_SUCCESS())
         XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
@@ -6205,27 +6213,27 @@ int test_wolfSSL_chain_ca_cached_dates(void)
     if (EXPECT_SUCCESS()) {
         test_ca_date_now = later + 10 * TEST_CA_DATE_DAY;
         ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
-        ExpectIntGT((earlySz = test_eku_gen_leaf(earlyDer,
+        ExpectIntGT((earlySz = test_ca_date_leaf(earlyDer,
             TEST_EKU_CERT_BUF_SZ, &leafKey, oldCaDer, oldCaSz, &intKey, &rng)),
             0);
         (void)wc_SetTimeCb(NULL);
     }
     /* A self-signed certificate with the name and key of the old CA. */
     ExpectIntGT((selfSz = test_ca_date_gen_ca(selfDer, TEST_EKU_CERT_BUF_SZ,
-        &intKey, NULL, 0, NULL, &rng, "CA Date Inter", 1)), 0);
+        &intKey, NULL, 0, NULL, &rng, "CA Date Inter", 1, &intKey)), 0);
     /* The old CA renewed with no Authority Key Identifier. */
     ExpectIntGT((noAkidSz = test_ca_date_gen_ca(noAkidDer,
         TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
-        "CA Date Inter", 0)), 0);
+        "CA Date Inter", 0, &intKey)), 0);
     /* A CA below the old CA that the application loads, and its leaf. */
     ExpectIntGT((subSz = test_eku_gen_ca(subDer, TEST_EKU_CERT_BUF_SZ,
         &leafKey, oldCaDer, oldCaSz, &intKey, &rng, NULL, "CA Date Sub", 0,
         NULL)), 0);
-    ExpectIntGT((subLeafSz = test_eku_gen_leaf(subLeafDer,
+    ExpectIntGT((subLeafSz = test_ca_date_leaf(subLeafDer,
         TEST_EKU_CERT_BUF_SZ, &caKey, subDer, subSz, &leafKey, &rng)), 0);
     /* A second root, and the old CA's key cross-signed by that root. */
     ExpectIntGT((rootBSz = test_ca_date_gen_ca(rootBDer, TEST_EKU_CERT_BUF_SZ,
-        &leafKey, NULL, 0, NULL, &rng, "CA Date Root B", 0)), 0);
+        &leafKey, NULL, 0, NULL, &rng, "CA Date Root B", 0, &leafKey)), 0);
     ExpectIntGT((crossSz = test_eku_gen_ca(crossDer, TEST_EKU_CERT_BUF_SZ,
         &intKey, rootBDer, rootBSz, &leafKey, &rng, NULL, "CA Date Inter", 0,
         NULL)), 0);
@@ -6395,7 +6403,7 @@ int test_wolfSSL_chain_ca_cached_dates(void)
         ExpectIntGT((childCaSz = test_eku_gen_ca(childCa, TEST_EKU_CERT_BUF_SZ,
             &childKey, oldCaDer, oldCaSz, &intKey, &rng, NULL,
             "CA Date Child", 0, NULL)), 0);
-        ExpectIntGT((childLeafSz = test_eku_gen_leaf(childLeaf,
+        ExpectIntGT((childLeafSz = test_ca_date_leaf(childLeaf,
             TEST_EKU_CERT_BUF_SZ, &leafKey, childCa, childCaSz, &childKey,
             &rng)), 0);
         if (EXPECT_SUCCESS()) {
@@ -6547,7 +6555,7 @@ int test_wolfSSL_chain_ca_cached_dates(void)
                 &rng, NULL, "CA Date Lower", 0, NULL)), 0);
             (void)wc_SetTimeCb(NULL);
         }
-        ExpectIntGT((twoLeafSz = test_eku_gen_leaf(twoLeafDer,
+        ExpectIntGT((twoLeafSz = test_ca_date_leaf(twoLeafDer,
             TEST_EKU_CERT_BUF_SZ, &leafKey, lowerDer, lowerSz, &midKey, &rng)),
             0);
         if (EXPECT_SUCCESS()) {
@@ -6588,7 +6596,7 @@ int test_wolfSSL_chain_ca_cached_dates(void)
         ExpectIntGT((noKuNewSz = test_ca_date_gen_ca_ex(noKuNew,
             TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
             "CA Date No KU", 1, 1, 0, NULL, 0)), 0);
-        ExpectIntGT((twoLeafSz = test_eku_gen_leaf(twoLeafDer,
+        ExpectIntGT((twoLeafSz = test_ca_date_leaf(twoLeafDer,
             TEST_EKU_CERT_BUF_SZ, &leafKey, noKuOld, noKuOldSz, &intKey,
             &rng)), 0);
         if (EXPECT_SUCCESS()) {
@@ -6701,7 +6709,7 @@ int test_wolfSSL_chain_ca_cached_dates(void)
             ExpectIntGT((renewedUpperSz = test_ca_date_gen_ca_ex(renewedUpper,
                 TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
                 "CA Date Upper", 1, 1, 1, dnsNc, dnsNcSz)), 0);
-            ExpectIntGT((twoLeafSz = test_eku_gen_leaf(twoLeafDer,
+            ExpectIntGT((twoLeafSz = test_ca_date_leaf(twoLeafDer,
                 TEST_EKU_CERT_BUF_SZ, &leafKey, lowerDer, lowerSz, &midKey,
                 &rng)), 0);
             if (EXPECT_SUCCESS()) {
@@ -6755,7 +6763,7 @@ int test_wolfSSL_chain_ca_cached_dates(void)
                 &rng, NULL, "CA Date Inter", 0, NULL)), 0);
             (void)wc_SetTimeCb(NULL);
         }
-        ExpectIntGT((leafSz = test_eku_gen_leaf(chainDer, TEST_EKU_CERT_BUF_SZ,
+        ExpectIntGT((leafSz = test_ca_date_leaf(chainDer, TEST_EKU_CERT_BUF_SZ,
             &leafKey, oldCaDer, oldCaSz, &intKey, &rng)), 0);
         if (EXPECT_SUCCESS())
             XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
@@ -6830,6 +6838,17 @@ int test_wolfSSL_chain_ca_cached_dates(void)
         XFREE(noKuNew, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         XFREE(crossSame, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     }
+
+#ifndef NO_SKID
+    /* Cache a different key under the anchor's subject and SKID. Loading
+     * the anchor must add its own key so its leaf verifies. */
+    ExpectIntGT((oldCaSz = test_ca_date_gen_ca(oldCaDer, TEST_EKU_CERT_BUF_SZ,
+        &leafKey, rootDer, rootSz, &caKey, &rng, "CA Date Inter", 1,
+        &intKey)), 0);
+    ExpectIntEQ(test_ca_date_cm_verify(rootDer, rootSz, oldCaDer, oldCaSz,
+        WOLFSSL_CHAIN_CA, newCaDer, newCaSz, WOLFSSL_USER_CA, chainDer,
+        leafSz, now, NULL), WOLFSSL_SUCCESS);
+#endif
 
     if (rngInit)  wc_FreeRng(&rng);
     if (caInit)   wc_FreeRsaKey(&caKey);
