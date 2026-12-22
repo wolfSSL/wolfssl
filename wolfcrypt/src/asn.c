@@ -27896,7 +27896,6 @@ int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
         }
         signer->maxPathLen     = cert->maxPathLen;
         signer->selfSigned     = cert->selfSigned;
-        signer->extExtKeyUsageSet = cert->extExtKeyUsageSet;
         signer->akidNamesSelf  = cert->akidNamesSelf;
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->permittedNames = cert->permittedNames;

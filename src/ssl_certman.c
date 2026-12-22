@@ -1521,7 +1521,6 @@ static int cm_cache_put(byte* out, int idx, const void* data, word32 len)
 #define CM_CACHE_SIGNER_NC_CRIT         0x02
 #define CM_CACHE_SIGNER_NC_UNSUPPORTED  0x04
 #define CM_CACHE_SIGNER_AKID_SET        0x08
-#define CM_CACHE_SIGNER_EKU_SET         0x10
 #define CM_CACHE_SIGNER_AKID_SELF       0x20
 
 /* Get the build options that select the fields stored for a signer.
@@ -1613,9 +1612,6 @@ static int cm_store_signer(Signer* signer, byte* out)
 
     if (signer->selfSigned) {
         flags |= CM_CACHE_SIGNER_SELF_SIGNED;
-    }
-    if (signer->extExtKeyUsageSet) {
-        flags |= CM_CACHE_SIGNER_EKU_SET;
     }
     if (signer->akidNamesSelf) {
         flags |= CM_CACHE_SIGNER_AKID_SELF;
@@ -2157,8 +2153,6 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte** current,
     }
     if (ret == 0) {
         signer->selfSigned = (flags & CM_CACHE_SIGNER_SELF_SIGNED) != 0;
-        signer->extExtKeyUsageSet =
-            (flags & CM_CACHE_SIGNER_EKU_SET) != 0;
         signer->akidNamesSelf = (flags & CM_CACHE_SIGNER_AKID_SELF) != 0;
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->extNameConstraintCrit =

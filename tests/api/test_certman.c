@@ -7055,26 +7055,6 @@ static int test_cert_cache_load(WOLFSSL_CTX* ctx, const char* const* files,
     return EXPECT_RESULT();
 }
 
-/* Count restored signers that still record an Extended Key Usage. */
-static int test_cache_eku_set_count(WOLFSSL_CERT_MANAGER* cm)
-{
-    int row;
-    int n = 0;
-
-    if (cm == NULL)
-        return 0;
-    for (row = 0; row < CA_TABLE_SIZE; row++) {
-        Signer* s = cm->caTable[row];
-
-        while (s != NULL) {
-            if (s->extExtKeyUsageSet)
-                n++;
-            s = s->next;
-        }
-    }
-    return n;
-}
-
 /* Restore the cache of ctx into a new context that already holds pre, then
  * save again. The saved bytes match. */
 static int test_cert_cache_roundtrip(WOLFSSL_CTX* ctx, const char* const* pre,
@@ -7110,17 +7090,6 @@ static int test_cert_cache_roundtrip(WOLFSSL_CTX* ctx, const char* const* pre,
         WOLFSSL_SUCCESS);
     ExpectIntEQ(used2, used);
     ExpectBufEQ(again, saved, used);
-    if (preCnt == 0 && EXPECT_SUCCESS()) {
-        WOLFSSL_CERT_MANAGER* src = wolfSSL_CTX_GetCertManager(ctx);
-        WOLFSSL_CERT_MANAGER* dst = wolfSSL_CTX_GetCertManager(ctx2);
-        int ekuSet = test_cache_eku_set_count(src);
-
-        /* Store the Extended Key Usage bit for the issuer check in
-         * #11873. This pull request does not read the bit. The count
-         * must still match after restore. */
-        ExpectIntGT(ekuSet, 0);
-        ExpectIntEQ(test_cache_eku_set_count(dst), ekuSet);
-    }
 
     wolfSSL_CTX_free(ctx2);
     XFREE(again, NULL, DYNAMIC_TYPE_TMP_BUFFER);
