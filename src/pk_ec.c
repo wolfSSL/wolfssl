@@ -3122,6 +3122,17 @@ WOLFSSL_EC_KEY *wolfSSL_EC_KEY_new_ex(void* heap, int devId)
     if (!err) {
         /* Reset all fields to 0. */
         XMEMSET(key, 0, sizeof(WOLFSSL_EC_KEY));
+#ifndef SINGLE_THREADED
+        /* Nothing else to dispose of yet, and freeing a key frees its lock. */
+        if (wc_InitMutex(&key->lock) != 0) {
+            WOLFSSL_MSG("wolfSSL_EC_KEY_new init lock failure");
+            XFREE(key, heap, DYNAMIC_TYPE_ECC);
+            key = NULL;
+            err = 1;
+        }
+    }
+    if (key != NULL) {
+#endif
         /* Cache heap hint. */
         key->heap = heap;
         /* Initialize fields to defaults. */
@@ -3130,8 +3141,16 @@ WOLFSSL_EC_KEY *wolfSSL_EC_KEY_new_ex(void* heap, int devId)
         /* Initialize reference count. */
         wolfSSL_RefInit(&key->ref, &err);
 #ifdef WOLFSSL_REFCNT_ERROR_RETURN
+        /* With no count to drop, wolfSSL_EC_KEY_free() cannot dispose of it. */
+        if (err) {
+        #ifndef SINGLE_THREADED
+            (void)wc_FreeMutex(&key->lock);
+        #endif
+            XFREE(key, heap, DYNAMIC_TYPE_ECC);
+            key = NULL;
+        }
     }
-    if (!err) {
+    if (key != NULL) {
 #endif
         /* Allocate memory for internal EC key representation. */
         key->internal = (ecc_key*)XMALLOC(sizeof(ecc_key), heap,
@@ -3251,6 +3270,9 @@ void wolfSSL_EC_KEY_free(WOLFSSL_EC_KEY *key)
         if (doFree) {
             /* Dispose of allocated reference counting data. */
             wolfSSL_RefFree(&key->ref);
+#ifndef SINGLE_THREADED
+            (void)wc_FreeMutex(&key->lock);
+#endif
 
             /* Dispose of private key. */
             wolfSSL_BN_clear_free(key->priv_key);
@@ -4512,6 +4534,10 @@ int SetECKeyExternal(WOLFSSL_EC_KEY* eckey)
         WOLFSSL_MSG("ec key NULL error");
         ret = WOLFSSL_FATAL_ERROR;
     }
+    else if (((ecc_key*)eckey->internal)->dp == NULL) {
+        WOLFSSL_MSG("ec key has no curve");
+        ret = WOLFSSL_FATAL_ERROR;
+    }
     else {
         ecc_key* key = (ecc_key*)eckey->internal;
 
@@ -5769,6 +5795,9 @@ int wolfSSL_ECDH_compute_key(void *out, size_t outLen,
     int initTmpRng = 0;
     int setKeyRng = 0;
 #endif
+#ifndef SINGLE_THREADED
+    int locked = 0;
+#endif
 
     /* TODO: support using the KDF. */
     (void)kdf;
@@ -5781,6 +5810,19 @@ int wolfSSL_ECDH_compute_key(void *out, size_t outLen,
         WOLFSSL_MSG("Bad function arguments");
         err = 1;
     }
+
+#ifndef SINGLE_THREADED
+    /* The internal key holds this call's RNG and state: one call at a time. */
+    if (!err) {
+        if (wc_LockMutex(&privKey->lock) != 0) {
+            WOLFSSL_MSG("Lock of EC key failed");
+            err = 1;
+        }
+        else {
+            locked = 1;
+        }
+    }
+#endif
 
     /* Ensure internal EC key is set from external. */
     if ((!err) && (privKey->inSet == 0)) {
@@ -5841,6 +5883,11 @@ int wolfSSL_ECDH_compute_key(void *out, size_t outLen,
     if (initTmpRng) {
         wc_FreeRng(rng);
         WC_FREE_VAR_EX(rng, NULL, DYNAMIC_TYPE_RNG);
+    }
+#endif
+#ifndef SINGLE_THREADED
+    if (locked) {
+        (void)wc_UnLockMutex(&privKey->lock);
     }
 #endif
 

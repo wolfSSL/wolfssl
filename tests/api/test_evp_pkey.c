@@ -28,6 +28,7 @@
     #include <wolfcrypt/src/misc.c>
 #endif
 
+#include <wolfssl/openssl/ecdh.h>
 #include <wolfssl/openssl/evp.h>
 #include <wolfssl/openssl/kdf.h>
 #ifdef WOLFSSL_HAVE_MLDSA
@@ -4179,12 +4180,210 @@ int test_wolfSSL_EVP_PKEY_encrypt_outLen(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_KOBLITZ) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 256 && FIPS_VERSION3_LT(6,0,0) && \
+    !defined(NO_ECC_SECP) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(SINGLE_THREADED)
+#define TEST_EVP_DERIVE_SHARED_KEY
+#define TEST_EVP_DERIVE_THREADS       4
+#define TEST_EVP_DERIVE_THREAD_ROUNDS 100
+#define TEST_EVP_DERIVE_SECRET_SZ     32
+
+typedef struct test_evp_derive_thread_data {
+    EVP_PKEY_CTX* ctx;
+    const byte* exp;
+    int bad;
+} test_evp_derive_thread_data;
+
+static THREAD_RETURN WOLFSSL_THREAD test_evp_derive_shared_key_thread(void* arg)
+{
+    test_evp_derive_thread_data* data = (test_evp_derive_thread_data*)arg;
+    byte secret[TEST_EVP_DERIVE_SECRET_SZ];
+    size_t len;
+    int bad = 0;
+    int i;
+
+    /* FIPS builds allow private key reads per thread. */
+    PRIVATE_KEY_UNLOCK();
+    for (i = 0; i < TEST_EVP_DERIVE_THREAD_ROUNDS; i++) {
+        XMEMSET(secret, 0, sizeof(secret));
+        len = sizeof(secret);
+        if (EVP_PKEY_derive(data->ctx, secret, &len) != 1) {
+            bad++;
+        }
+        else if (len != sizeof(secret)) {
+            bad++;
+        }
+        else if (XMEMCMP(secret, data->exp, sizeof(secret)) != 0) {
+            bad++;
+        }
+    }
+    PRIVATE_KEY_LOCK();
+    data->bad = bad;
+#if defined(HAVE_ECC) && defined(FP_ECC) && defined(HAVE_THREAD_LS)
+    wc_ecc_fp_free();
+#endif
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+/* Make a key on a curve whose arithmetic draws on the RNG. */
+static int test_evp_derive_new_key(EVP_PKEY** pkey)
+{
+    EXPECT_DECLS;
+    EC_KEY* ec = NULL;
+
+    ExpectNotNull(ec = EC_KEY_new_by_curve_name(NID_secp256k1));
+    ExpectIntEQ(EC_KEY_generate_key(ec), 1);
+    ExpectNotNull(*pkey = EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_EC_KEY(*pkey, ec), 1);
+    EC_KEY_free(ec);
+    return EXPECT_RESULT();
+}
+
+/* Make a peer key from a public point alone: its external form is not set. */
+static int test_evp_derive_new_peer(EVP_PKEY** pkey, const EC_POINT* pub)
+{
+    EXPECT_DECLS;
+    EC_KEY* ec = NULL;
+
+    ExpectNotNull(ec = EC_KEY_new_by_curve_name(NID_secp256k1));
+    ExpectIntEQ(EC_KEY_set_public_key(ec, pub), 1);
+    ExpectNotNull(*pkey = EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_EC_KEY(*pkey, ec), 1);
+    EC_KEY_free(ec);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Threads that derive with one private key each get the right secret. */
+int test_wolfSSL_EVP_PKEY_derive_threads(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EVP_DERIVE_SHARED_KEY
+    EVP_PKEY* pkey = NULL;
+    EVP_PKEY* peer = NULL;
+    byte exp[TEST_EVP_DERIVE_SECRET_SZ];
+    size_t len = sizeof(exp);
+    test_evp_derive_thread_data data[TEST_EVP_DERIVE_THREADS];
+    THREAD_TYPE threads[TEST_EVP_DERIVE_THREADS];
+    int started = 0;
+    int joinRet;
+    int i;
+
+    XMEMSET(data, 0, sizeof(data));
+    XMEMSET(exp, 0, sizeof(exp));
+
+    ExpectIntEQ(test_evp_derive_new_key(&pkey), TEST_SUCCESS);
+    ExpectIntEQ(test_evp_derive_new_key(&peer), TEST_SUCCESS);
+    /* Each thread has a context of its own: only the key is shared. */
+    for (i = 0; i < TEST_EVP_DERIVE_THREADS; i++) {
+        ExpectNotNull(data[i].ctx = EVP_PKEY_CTX_new(pkey, NULL));
+        ExpectIntEQ(EVP_PKEY_derive_init(data[i].ctx), 1);
+        ExpectIntEQ(EVP_PKEY_derive_set_peer(data[i].ctx, peer), 1);
+        data[i].exp = exp;
+    }
+    ExpectIntEQ(EVP_PKEY_derive(data[0].ctx, exp, &len), 1);
+    ExpectIntEQ(len, sizeof(exp));
+
+    while ((started < TEST_EVP_DERIVE_THREADS) && EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_NewThread(&threads[started],
+            test_evp_derive_shared_key_thread, &data[started]), 0);
+        if (EXPECT_SUCCESS()) {
+            started++;
+        }
+    }
+    /* Join outside the check: a failed Expect skips its arguments. */
+    for (i = 0; i < started; i++) {
+        joinRet = wolfSSL_JoinThread(threads[i]);
+        ExpectIntEQ(joinRet, 0);
+    }
+    for (i = 0; i < started; i++) {
+        ExpectIntEQ(data[i].bad, 0);
+    }
+
+    for (i = 0; i < TEST_EVP_DERIVE_THREADS; i++) {
+        EVP_PKEY_CTX_free(data[i].ctx);
+    }
+    EVP_PKEY_free(peer);
+    EVP_PKEY_free(pkey);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Threads with a private key each, sharing a peer key that is filled in on
+ * its first use, each get the right secret. */
+int test_wolfSSL_EVP_PKEY_derive_peer_threads(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EVP_DERIVE_SHARED_KEY
+    EVP_PKEY* src = NULL;
+    EVP_PKEY* peer = NULL;
+    EVP_PKEY* pkey[TEST_EVP_DERIVE_THREADS];
+    const EC_POINT* pub = NULL;
+    byte exp[TEST_EVP_DERIVE_THREADS][TEST_EVP_DERIVE_SECRET_SZ];
+    test_evp_derive_thread_data data[TEST_EVP_DERIVE_THREADS];
+    THREAD_TYPE threads[TEST_EVP_DERIVE_THREADS];
+    int started = 0;
+    int joinRet;
+    int i;
+
+    XMEMSET(data, 0, sizeof(data));
+    XMEMSET(pkey, 0, sizeof(pkey));
+    XMEMSET(exp, 0, sizeof(exp));
+
+    ExpectIntEQ(test_evp_derive_new_key(&src), TEST_SUCCESS);
+    ExpectNotNull(pub = EC_KEY_get0_public_key(EVP_PKEY_get0_EC_KEY(src)));
+    ExpectIntEQ(test_evp_derive_new_peer(&peer, pub), TEST_SUCCESS);
+    for (i = 0; i < TEST_EVP_DERIVE_THREADS; i++) {
+        ExpectIntEQ(test_evp_derive_new_key(&pkey[i]), TEST_SUCCESS);
+        /* From the point, so that the threads are first to use the peer key. */
+        ExpectIntEQ(ECDH_compute_key(exp[i], sizeof(exp[i]), pub,
+            EVP_PKEY_get0_EC_KEY(pkey[i]), NULL), (int)sizeof(exp[i]));
+        ExpectNotNull(data[i].ctx = EVP_PKEY_CTX_new(pkey[i], NULL));
+        ExpectIntEQ(EVP_PKEY_derive_init(data[i].ctx), 1);
+        ExpectIntEQ(EVP_PKEY_derive_set_peer(data[i].ctx, peer), 1);
+        data[i].exp = exp[i];
+    }
+    ExpectIntEQ(EVP_PKEY_get0_EC_KEY(peer)->exSet, 0);
+
+    while ((started < TEST_EVP_DERIVE_THREADS) && EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_NewThread(&threads[started],
+            test_evp_derive_shared_key_thread, &data[started]), 0);
+        if (EXPECT_SUCCESS()) {
+            started++;
+        }
+    }
+    /* Join outside the check: a failed Expect skips its arguments. */
+    for (i = 0; i < started; i++) {
+        joinRet = wolfSSL_JoinThread(threads[i]);
+        ExpectIntEQ(joinRet, 0);
+    }
+    for (i = 0; i < started; i++) {
+        ExpectIntEQ(data[i].bad, 0);
+    }
+    ExpectIntEQ(EVP_PKEY_get0_EC_KEY(peer)->exSet, 1);
+
+    for (i = 0; i < TEST_EVP_DERIVE_THREADS; i++) {
+        EVP_PKEY_CTX_free(data[i].ctx);
+        EVP_PKEY_free(pkey[i]);
+    }
+    EVP_PKEY_free(peer);
+    EVP_PKEY_free(src);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_EVP_PKEY_derive(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) || defined(WOLFSSL_QT) || defined(WOLFSSL_OPENSSH)
 #if (!defined(NO_DH) && defined(WOLFSSL_DH_EXTRA)) || defined(HAVE_ECC)
     EVP_PKEY_CTX *ctx = NULL;
+#ifdef HAVE_ECC
+    EVP_PKEY_CTX *paramCtx = NULL;
+#endif
     unsigned char *skey = NULL;
     size_t skeylen;
     EVP_PKEY *pkey = NULL;
@@ -4239,6 +4438,29 @@ int test_wolfSSL_EVP_PKEY_derive(void)
     ExpectIntEQ(EVP_PKEY_derive_set_peer(ctx, peerkey), 1);
     ExpectIntEQ(EVP_PKEY_derive(ctx, skey, &skeylen), 1);
     ExpectIntEQ(EVP_PKEY_derive_init(ctx), 1);
+
+    /* There is nothing to derive with a key that only has its curve, whether
+     * it is the peer's or both. */
+    EVP_PKEY_free(peerkey);
+    peerkey = NULL;
+    ExpectNotNull(paramCtx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, NULL));
+    ExpectIntEQ(EVP_PKEY_paramgen_init(paramCtx), 1);
+    ExpectIntEQ(EVP_PKEY_CTX_set_ec_paramgen_curve_nid(paramCtx,
+        NID_X9_62_prime256v1), 1);
+    ExpectIntEQ(EVP_PKEY_paramgen(paramCtx, &peerkey), 1);
+    EVP_PKEY_CTX_free(paramCtx);
+    ExpectIntEQ(EVP_PKEY_derive_set_peer(ctx, peerkey), 1);
+    ExpectIntEQ(EVP_PKEY_derive(ctx, skey, &skeylen), 0);
+    EVP_PKEY_CTX_free(ctx);
+    ctx = NULL;
+    ExpectNotNull(ctx = EVP_PKEY_CTX_new(peerkey, NULL));
+    ExpectIntEQ(EVP_PKEY_derive_init(ctx), 1);
+    ExpectIntEQ(EVP_PKEY_derive_set_peer(ctx, peerkey), 1);
+    ExpectIntEQ(EVP_PKEY_derive(ctx, NULL, &skeylen), 1);
+    if (peerkey != NULL) {
+        ExpectIntEQ(peerkey->ecc->exSet, 1);
+    }
+    ExpectIntEQ(EVP_PKEY_derive(ctx, skey, &skeylen), 0);
 
     EVP_PKEY_CTX_free(ctx);
     EVP_PKEY_free(peerkey);
