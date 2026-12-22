@@ -194,6 +194,115 @@ static int wb_connect_flush(WOLFSSL* ssl)
     return 0;
 }
 
+static int wb_handshake_limits(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    int failed = 0;
+    int fatal = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+
+    wolfSSL_CTX_free(ctx);
+    if (ssl == NULL)
+        return 1;
+#if defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || \
+    defined(WOLFSSL_HAPROXY) || defined(OPENSSL_EXTRA) || defined(HAVE_LIGHTY)
+    ssl->options.side = WOLFSSL_SERVER_END;
+    ssl->options.acceptState = ACCEPT_BEGIN;
+    if (wolfSSL_SSL_in_connect_init(ssl) != 0)
+        failed = 1;
+    ssl->options.acceptState = ACCEPT_BEGIN + 1;
+    if (wolfSSL_SSL_in_connect_init(ssl) != 1)
+        failed = 1;
+    ssl->options.acceptState = ACCEPT_THIRD_REPLY_DONE;
+    if (wolfSSL_SSL_in_connect_init(ssl) != 0)
+        failed = 1;
+    ssl->options.acceptState = ACCEPT_BEGIN;
+#endif
+
+#if !defined(NO_DH) && (defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL))
+    {
+        byte borrowed = 1;
+        ssl->buffers.weOwnDH = 0;
+        ssl->buffers.serverDH_P.buffer = &borrowed;
+        ssl->buffers.serverDH_G.buffer = &borrowed;
+        wolfSSL_set_connect_state(ssl);
+        if (ssl->buffers.serverDH_P.buffer != NULL ||
+                ssl->buffers.serverDH_G.buffer != NULL)
+            failed = 1;
+        ssl->buffers.weOwnDH = 1;
+        ssl->buffers.serverDH_P.buffer =
+            (byte*)XMALLOC(1, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        ssl->buffers.serverDH_G.buffer =
+            (byte*)XMALLOC(1, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        if (ssl->buffers.serverDH_P.buffer == NULL ||
+                ssl->buffers.serverDH_G.buffer == NULL)
+            failed = 1;
+        wolfSSL_set_connect_state(ssl);
+        if (ssl->buffers.serverDH_P.buffer != NULL ||
+                ssl->buffers.serverDH_G.buffer != NULL)
+            failed = 1;
+    }
+#endif
+    ssl->options.side = WOLFSSL_NEITHER_END;
+    if (wolfSSL_negotiate(NULL) != fatal || wolfSSL_negotiate(ssl) != fatal)
+        failed = 1;
+    /* A fixed version masked by the caller fails before any transport I/O. */
+    ssl->options.side = WOLFSSL_CLIENT_END;
+    ssl->options.downgrade = 0;
+    ssl->version = MakeTLSv1_2();
+    ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_2;
+    if (wolfSSL_negotiate(ssl) != fatal ||
+            ssl->error != WC_NO_ERR_TRACE(VERSION_ERROR))
+        failed = 1;
+#ifndef NO_CERTS
+    /* Check successful version reconciliation with the server side
+     * stopping before any transport I/O. */
+    ssl->options.mask &= ~WOLFSSL_OP_NO_TLSv1_2;
+    ssl->options.side = WOLFSSL_SERVER_END;
+#ifdef WOLFSSL_TLS13
+    ssl->options.tls1_3 = 0;
+#endif
+    ssl->error = 0;
+#ifndef NO_PSK
+    ssl->options.havePSK = 0;
+#endif
+#ifdef HAVE_ANON
+    ssl->options.useAnon = 0;
+#endif
+#ifdef WOLFSSL_MULTICAST
+    ssl->options.haveMcast = 0;
+#endif
+#ifdef HAVE_SECURE_RENEGOTIATION
+    {
+        SecureRenegotiation scr;
+        XMEMSET(&scr, 0, sizeof(scr));
+        scr.enabled = 1;
+        ssl->secure_renegotiation = &scr;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        if (_Rehandshake(ssl) != WC_NO_ERR_TRACE(SECURE_RENEGOTIATION_E))
+            failed = 1;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        if (_Rehandshake(ssl) != WC_NO_ERR_TRACE(SECURE_RENEGOTIATION_E))
+            failed = 1;
+        /* A ClientHello already processed by the server skips preparation. */
+        ssl->options.acceptState = ACCEPT_FIRST_REPLY_DONE;
+        if (_Rehandshake(ssl) != fatal ||
+                ssl->error != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
+            failed = 1;
+        ssl->secure_renegotiation = NULL;
+    }
+#else
+    /* A prior fatal alert stops accept immediately after reconciliation. */
+    ssl->options.fatalAlert = 1;
+    if (wolfSSL_negotiate(ssl) != fatal ||
+            ssl->error != WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E))
+        failed = 1;
+#endif
+#endif
+    wolfSSL_free(ssl);
+    return failed;
+}
+
 int main(void)
 {
     WOLFSSL* ssl;
@@ -211,7 +320,8 @@ int main(void)
     ssl->CBIOSend = wb_flush_send;
     ssl->IOCB_WriteCtx = &sent;
 
-    failed = wb_accept_flush(ssl);
+    failed = wb_handshake_limits();
+    failed |= wb_accept_flush(ssl);
     failed |= wb_connect_flush(ssl);
     if (sent == 0)
         failed = 1;

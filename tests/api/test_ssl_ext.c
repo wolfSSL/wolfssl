@@ -1025,6 +1025,25 @@ int test_wolfSSL_UseALPN_inval_ext(void)
     ExpectIntEQ(wolfSSL_UseALPN(ssl, proto, (word32)XSTRLEN(proto), 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    {
+        /* One token past the limit stops collection at the count bound.
+         * A short list stops when the tokenizer runs out of input. */
+        char names[2 * (WOLFSSL_MAX_ALPN_NUMBER + 1)];
+        size_t j;
+
+        for (j = 0; j < sizeof(names); j += 2) {
+            names[j] = 'a';
+            names[j + 1] = ',';
+        }
+        names[sizeof(names) - 1] = '\0';
+        ExpectIntEQ(wolfSSL_UseALPN(ssl, names, (word32)sizeof(names) - 1,
+            WOLFSSL_ALPN_CONTINUE_ON_MISMATCH), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseALPN(ssl, proto, (word32)XSTRLEN(proto),
+            WOLFSSL_ALPN_CONTINUE_ON_MISMATCH), WOLFSSL_SUCCESS);
+    }
+#endif
+
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 #endif
@@ -1617,6 +1636,12 @@ int test_wolfSSL_ALPN_GetPeerProtocol_badlen_ext(void)
             peer[2] = '2';
             peer[3] = 0;
             ssl->alpn_peer_requested = peer;
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+            ssl->alpn_peer_requested_length = 0;
+            ExpectIntEQ(wolfSSL_ALPN_GetPeerProtocol(ssl, &list, &listSz),
+                WC_NO_ERR_TRACE(BUFFER_ERROR));
+            ExpectNull(list);
+#endif
             ssl->alpn_peer_requested_length = 4;
 
             ExpectIntEQ(wolfSSL_ALPN_GetPeerProtocol(ssl, &list, &listSz),
