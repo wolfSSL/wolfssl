@@ -71,34 +71,17 @@
  *     longer a residual -- tests/unit-mcdc/test_random_fault_whitebox.c
  *     now drives both operands of both chains with mcdc_fault_hash.h.
  *
- * Structurally unreachable leaves (argued, do not re-open):
+ * Remaining invariants:
  *
- *   - wc_RNG_DRBG_GetReseedCtr() "drbgType==SHA256 && drbg != NULL" (1354,
- *     cond 1) and the SHA-512 twin (1360, both conds), and the same pair in
- *     Hash_DRBG_StirGenerate() (2522 cond 1, 2528 cond 1): every path into
- *     these checks goes through wc_RNG_DRBG_Present(), which already
- *     requires the matching drbg pointer to be non-NULL, and the SHA-256
- *     block in GetReseedCtr returns before the SHA-512 check. At 1360 the
- *     only reachable row is (true, true); at 2528 the (true, false) row
- *     needs drbgType==SHA512 with drbg512==NULL, which Present() rejects.
+ *   - wc_RNG_DRBG_GetReseedCtr rejects missing generators before it
+ *     checks the type. The separate StirGenerate dispatch is exercised
+ *     by the pointer tests in test_random_fault_whitebox.c.
  *   - Hash_DRBG_Generate()/Hash512_DRBG_Generate()'s
  *     "(thisV != drbg->V) && (thisV != NULL)" (1790/2390, cond 1): thisV is
  *     initialised NULL, the additional-input path either assigns a live
  *     shadow/scratch pointer or returns before the loop, and the
  *     no-additional path assigns drbg->V. At the ForceZero site thisV is
  *     always non-NULL; the second operand is a defensive check.
- *   - _InitRng()'s "ret==0 && (flags & USE_FULL_MUTEX)" guard (3366, the
- *     flag operand): without WC_RNG_HAVE_LOCK_FULL_MUTEX the flag is
- *     refused at the entry with NOT_COMPILED_IN before the guard, so the
- *     flag-true rows are a build-config residual in this variant (the
- *     ret==0 operand is paired by the seed-failure vectors in
- *     test_random_fault_whitebox.c).
- *   - _InitRng()'s auto-lock compound (3443-3445, the OR operand): the
- *     build configuration does not define WC_RNG_AUTO_LOCK_DEFAULT_OFF, so
- *     WC_RNG_AUTO_LOCK_DEFAULT is the constant 1 and the OR never takes its
- *     false side. The USE_AUTO_LOCK operand row IS driven (flags vector in
- *     test_random_fault_whitebox.c); the constant disjunct is a
- *     build-config residual.
  *
  * This white-box #includes random.c directly to reach these file-static
  * helpers and drives both sides of each leaf in the same binary (a single
@@ -914,8 +897,9 @@ static int wb_reseed_floor(void)
         unsigned int shortSeed, exhausted, invalidated;
         int expected;
     } rows[] = {
-        { 1, 0, 0, 0 }, { 1, 1, 0, BAD_LENGTH_E },
-        { 1, 0, 1, BAD_LENGTH_E }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }
+        { 1, 0, 0, 0 }, { 1, 1, 0, WC_NO_ERR_TRACE(BAD_LENGTH_E) },
+        { 1, 0, 1, WC_NO_ERR_TRACE(BAD_LENGTH_E) }, { 0, 1, 0, 0 }, { 0, 0, 1,
+            0 }
     };
     WC_RNG rng;
     byte seed[WC_DRBG_SEED_SZ];
@@ -972,20 +956,32 @@ static int wb_generate_verdicts(void)
         int input, withRunway, exhausted;
         int liveWithRunway, liveExhausted;
     } rows[] = {
-        { BUSY_E, BUSY_E, BUSY_E, 1, 1 },
-        { MEMORY_E, MEMORY_E, MEMORY_E, 1, 1 },
-        { ENTROPY_RT_E, ENTROPY_RT_E, ENTROPY_RT_E, 1, 0 },
-        { ENTROPY_APT_E, ENTROPY_APT_E, ENTROPY_APT_E, 1, 0 },
-        { ENTROPY_RT_PERMANENT_E, ENTROPY_RT_PERMANENT_E,
-            ENTROPY_RT_PERMANENT_E, 0, 0 },
-        { ENTROPY_APT_PERMANENT_E, ENTROPY_APT_PERMANENT_E,
-            ENTROPY_APT_PERMANENT_E, 0, 0 },
-        { BAD_STATE_E, BAD_STATE_E, RNG_FAILURE_E, 1, 0 },
-        { DRBG_NEED_RESEED, NEEDS_RECOVERY_E, RNG_FAILURE_E, 1, 0 }
+        { WC_NO_ERR_TRACE(BUSY_E), WC_NO_ERR_TRACE(BUSY_E),
+            WC_NO_ERR_TRACE(BUSY_E), 1, 1 },
+        { WC_NO_ERR_TRACE(MEMORY_E), WC_NO_ERR_TRACE(MEMORY_E),
+            WC_NO_ERR_TRACE(MEMORY_E), 1, 1 },
+        { WC_NO_ERR_TRACE(ENTROPY_RT_E), WC_NO_ERR_TRACE(ENTROPY_RT_E),
+            WC_NO_ERR_TRACE(ENTROPY_RT_E), 1, 0 },
+        { WC_NO_ERR_TRACE(ENTROPY_APT_E), WC_NO_ERR_TRACE(ENTROPY_APT_E),
+            WC_NO_ERR_TRACE(ENTROPY_APT_E), 1, 0 },
+        { WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+            WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+            WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E), 0, 0 },
+        { WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
+            WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
+            WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E), 0, 0 },
+        { WC_NO_ERR_TRACE(BAD_STATE_E), WC_NO_ERR_TRACE(BAD_STATE_E),
+            WC_NO_ERR_TRACE(RNG_FAILURE_E), 1, 0 },
+        { WC_NO_ERR_TRACE(DRBG_NEED_RESEED),
+            WC_NO_ERR_TRACE(NEEDS_RECOVERY_E),
+            WC_NO_ERR_TRACE(RNG_FAILURE_E), 1, 0 }
     };
     static const int preserved[] = {
-        BUSY_E, NOT_READY_E, NEEDS_RECOVERY_E, RAN_BLOCK_E, ENTROPY_RT_E,
-        ENTROPY_APT_E, ENTROPY_RT_PERMANENT_E, ENTROPY_APT_PERMANENT_E
+        WC_NO_ERR_TRACE(BUSY_E), WC_NO_ERR_TRACE(NOT_READY_E),
+        WC_NO_ERR_TRACE(NEEDS_RECOVERY_E), WC_NO_ERR_TRACE(RAN_BLOCK_E),
+        WC_NO_ERR_TRACE(ENTROPY_RT_E), WC_NO_ERR_TRACE(ENTROPY_APT_E),
+        WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+        WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)
     };
     WC_RNG rng;
     int failed = 0;
@@ -1034,8 +1030,10 @@ static int wb_seed_purge(void)
         { WC_DRBG_NEXT_SEED_READY, WC_DRBG_NEXT_SEED_EMPTY, 0 },
         { WC_DRBG_NEXT_SEED_PRODUCING, WC_DRBG_NEXT_SEED_PURGED, 0 },
         { WC_DRBG_NEXT_SEED_CONSUMING, WC_DRBG_NEXT_SEED_PURGED, 0 },
-        { WC_DRBG_NEXT_SEED_PURGED, WC_DRBG_NEXT_SEED_PURGED, ALREADY_E },
-        { WC_DRBG_NEXT_SEED_TORNDOWN, WC_DRBG_NEXT_SEED_TORNDOWN, ALREADY_E }
+        { WC_DRBG_NEXT_SEED_PURGED, WC_DRBG_NEXT_SEED_PURGED,
+            WC_NO_ERR_TRACE(ALREADY_E) },
+        { WC_DRBG_NEXT_SEED_TORNDOWN, WC_DRBG_NEXT_SEED_TORNDOWN,
+            WC_NO_ERR_TRACE(ALREADY_E) }
     };
     WC_RNG rng;
     byte seed[WC_DRBG_SEED_BUF_SIZE];
@@ -1201,11 +1199,11 @@ static int wb_seed_claims(void)
     static const struct {
         int state, generate, busyOnFree;
     } rows[] = {
-        { WC_DRBG_NEXT_SEED_PRODUCING, BUSY_E, 1 },
-        { WC_DRBG_NEXT_SEED_CONSUMING, ALREADY_E, 1 },
-        { WC_DRBG_NEXT_SEED_PURGED, BUSY_E, 1 },
-        { WC_DRBG_NEXT_SEED_TORNDOWN, BUSY_E, 0 },
-        { WC_DRBG_NEXT_SEED_READY, ALREADY_E, 0 }
+        { WC_DRBG_NEXT_SEED_PRODUCING, WC_NO_ERR_TRACE(BUSY_E), 1 },
+        { WC_DRBG_NEXT_SEED_CONSUMING, WC_NO_ERR_TRACE(ALREADY_E), 1 },
+        { WC_DRBG_NEXT_SEED_PURGED, WC_NO_ERR_TRACE(BUSY_E), 1 },
+        { WC_DRBG_NEXT_SEED_TORNDOWN, WC_NO_ERR_TRACE(BUSY_E), 0 },
+        { WC_DRBG_NEXT_SEED_READY, WC_NO_ERR_TRACE(ALREADY_E), 0 }
     };
     WC_RNG rng;
     size_t i;
@@ -1256,14 +1254,14 @@ static int wb_stale_lease(void)
         { WC_RNG_LOCK_HELD, WC_RNG_LOCK_HELD | WC_RNG_LOCK_ORPHANED |
           WC_RNG_LOCK_ENTROPY_INVALIDATED, WC_RNG_LOCK_HELD |
           WC_RNG_LOCK_ORPHANED | WC_RNG_LOCK_ENTROPY_INVALIDATED,
-          OBJECT_ORPHANED_E },
+          WC_NO_ERR_TRACE(OBJECT_ORPHANED_E) },
         { WC_RNG_LOCK_HELD, WC_RNG_LOCK_HELD,
           WC_RNG_LOCK_HELD | WC_RNG_LOCK_ORPHANED |
-          WC_RNG_LOCK_ENTROPY_INVALIDATED, OBJECT_ORPHANED_E },
+          WC_RNG_LOCK_ENTROPY_INVALIDATED, WC_NO_ERR_TRACE(OBJECT_ORPHANED_E) },
         { WC_RNG_LOCK_HELD | WC_RNG_LOCK_ENTROPY_INVALIDATED,
           WC_RNG_LOCK_HELD | WC_RNG_LOCK_ENTROPY_INVALIDATED,
           WC_RNG_LOCK_HELD | WC_RNG_LOCK_ORPHANED |
-          WC_RNG_LOCK_ENTROPY_INVALIDATED, OBJECT_ORPHANED_E }
+          WC_RNG_LOCK_ENTROPY_INVALIDATED, WC_NO_ERR_TRACE(OBJECT_ORPHANED_E) }
     };
     WC_RNG rng;
     size_t i;
@@ -1367,6 +1365,62 @@ static int wb_pool_extract(void)
 }
 #endif
 
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
+    !defined(WC_NO_RNG) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#if defined(WC_RNG_HAVE_NEXT_SEED) && defined(WC_RNG_HAVE_RBGC)
+#define WB_BANK_TEST
+/* Retry adjudication of a full, uncredited deposit without drawing
+ * more data. Both health test failures have to reopen the bank. */
+static int wb_bank_test(void)
+{
+    WC_RNG rng;
+    int mode, failed = 0;
+    word32 i;
+    byte stir = 1;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    if (!wc_RNG_DRBG_Present(&rng))
+        return wc_FreeRng(&rng) != 0;
+
+    /* Inject the positive length at capacity instead of the usual READY
+     * sentinel. The boundary check must still fold into the first byte. */
+    XMEMSET(rng.nextStir, 0, sizeof(rng.nextStir));
+    WOLFSSL_ATOMIC_STORE(rng.nextStirLen, (int)sizeof(rng.nextStir));
+    if (wc_RNG_DRBG_NextStirStore(&rng, &stir, 1) != 0 ||
+            rng.nextStir[0] != stir)
+        failed = 1;
+    WOLFSSL_ATOMIC_STORE(rng.nextStirLen, WC_DRBG_NEXT_SEED_EMPTY);
+
+    for (mode = 0; mode < 3; mode++) {
+        int expected, ret;
+        for (i = 0; i < WC_DRBG_SEED_BUF_SIZE; i++) {
+            if (mode == 0)
+                rng.nextSeed[i] = (byte)i;
+            else if (mode == 1)
+                rng.nextSeed[i] = 0;
+            else
+                rng.nextSeed[i] = (i % 16 == 15) ? 1 : 0;
+        }
+        expected = wc_RNG_TestSeed(rng.nextSeed, WC_DRBG_SEED_BUF_SIZE);
+        WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, (int)WC_DRBG_SEED_BUF_SIZE);
+        rng.nextSeedRBGCStratum = 0;
+        ret = wc_RNG_DRBG_NextSeedGenerate(&rng, 1);
+        if (ret != expected ||
+            (ret == 0 && WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) !=
+                          WC_DRBG_NEXT_SEED_READY) ||
+            ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E) ||
+              ret == WC_NO_ERR_TRACE(ENTROPY_APT_E)) &&
+             WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) != WC_DRBG_NEXT_SEED_EMPTY)) {
+            printf("banked seed test %d returned %d\n", mode, ret);
+            failed = 1;
+        }
+    }
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1375,6 +1429,10 @@ int main(void)
     printf("  WC_NO_RNG defined; nothing to exercise\n");
     return 0;
 #else
+#ifdef WB_BANK_TEST
+    if (wb_bank_test())
+        return 1;
+#endif
 #if defined(WC_RNG_HAVE_NEXT_SEED) && defined(HAVE_HASHDRBG)
     if (wb_seed_purge()) {
         printf("done (with failures)\n");

@@ -152,40 +152,127 @@
 
 #include <wolfssl/wolfcrypt/random.h>
 
-#if defined(WC_RNG_HAVE_POOL) && defined(WC_RNG_HAVE_NEXT_SEED) && \
-    defined(WC_RNG_HAVE_LOCK) && defined(WOLFSSL_ATOMIC_OPS) && \
+#if (defined(WC_RNG_HAVE_LOCK) || defined(WC_RNG_HAVE_POOL) || \
+    defined(WC_RNG_HAVE_NEXT_SEED)) && defined(WOLFSSL_ATOMIC_OPS) && \
+    defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
     !defined(SINGLE_THREADED) && !defined(WOLFSSL_USER_DEFINED_ATOMICS)
 /* Model a port which abandons a contended CAS rather than spinning. Before
  * the real compare-exchange, replace the caller's snapshot with a stale one
  * on the selected word. The real primitive refreshes it and reports failure.
  * Other words and all unarmed operations use the native implementation. */
-static wolfSSL_Atomic_Uint* wb_pool_word;
-static wolfSSL_Atomic_Int* wb_seed_word;
-static wolfSSL_Atomic_Uint* wb_lock_word;
 static int wb_retry_error;
+#ifdef WC_RNG_HAVE_NEXT_SEED
+static wolfSSL_Atomic_Int* wb_seed_word;
+#endif
+#ifdef WC_RNG_HAVE_LOCK
+static wolfSSL_Atomic_Uint* wb_release_word;
+static WC_ATOMIC_UINT_ARG wb_release_bit;
+static int wb_cancel;
+#ifdef WC_RNG_HAVE_NEXT_SEED
+static wolfSSL_Atomic_Int* wb_purge_target;
+static int wb_already_purged;
+#endif
+#endif
+#if defined(WC_RNG_HAVE_LOCK) || defined(WC_RNG_HAVE_POOL)
+/* A port may return its own error when abandoning a retry. */
+static int wb_port_error;
+static wolfSSL_Atomic_Uint* wb_pool_word;
+static wolfSSL_Atomic_Uint* wb_lock_word;
+#ifdef WC_RNG_HAVE_POOL
+static WC_RNG* wb_purge_ring;
+static void wb_interleave_purge(wolfSSL_Atomic_Uint* word,
+                                WC_ATOMIC_UINT_ARG desired);
+#endif
 static int wb_cas_uint(wolfSSL_Atomic_Uint* word, WC_ATOMIC_UINT_ARG* expected,
                        WC_ATOMIC_UINT_ARG desired)
 {
+#ifdef WC_RNG_HAVE_POOL
+    wb_interleave_purge(word, desired);
+#endif
     wb_retry_error = 0;
+#ifdef WC_RNG_HAVE_LOCK
+    /* Arm only the commit or unlock, leaving acquisition undisturbed. */
+    if (word == wb_release_word && (*expected & wb_release_bit) &&
+        !(desired & wb_release_bit)) {
+        wb_release_word = NULL;
+        if (wb_cancel) {
+            WOLFSSL_ATOMIC_STORE(*word, (*expected &
+                ~WC_RNG_LOCK_ENTROPY_RECOVERING) |
+                WC_RNG_LOCK_ENTROPY_INVALIDATED);
+#ifdef WC_RNG_HAVE_NEXT_SEED
+            if (wb_purge_target != NULL) {
+                if (wb_already_purged)
+                    WOLFSSL_ATOMIC_STORE(*wb_purge_target,
+                                         WC_DRBG_NEXT_SEED_PURGED);
+                else
+                    wb_seed_word = wb_purge_target;
+            }
+#endif
+        }
+        else {
+            wb_retry_error = WC_NO_ERR_TRACE(BAD_STATE_E);
+            *expected = WOLFSSL_ATOMIC_LOAD(*word) ^ 1U;
+        }
+    }
+#endif
     if (word == wb_pool_word || word == wb_lock_word) {
-        wb_retry_error = (word == wb_pool_word) ? BUSY_E : BAD_STATE_E;
+        wb_retry_error = wb_port_error ? wb_port_error :
+            (word == wb_pool_word ? WC_NO_ERR_TRACE(BUSY_E) :
+                                    WC_NO_ERR_TRACE(BAD_STATE_E));
         *expected = WOLFSSL_ATOMIC_LOAD(*word) ^ 1U;
     }
     return wolfSSL_Atomic_Uint_CompareExchange(word, expected, desired);
 }
 
+#define wolfSSL_Atomic_Uint_CompareExchange wb_cas_uint
+#endif
+#ifdef WC_RNG_HAVE_NEXT_SEED
+#if defined(WC_RNG_HAVE_POOL) && !defined(WC_RNG_HAVE_LOCK)
+#define WB_CANCEL_CONSUME
+static WC_RNG* wb_consumer;
+static int wb_reseed_failure;
+static int wb_purge_failure;
+static int wb_delivery_status;
+static void wb_cancel_consume(wolfSSL_Atomic_Int* word,
+                              WC_ATOMIC_INT_ARG desired);
+#endif
 static int wb_cas_int(wolfSSL_Atomic_Int* word, WC_ATOMIC_INT_ARG* expected,
                       WC_ATOMIC_INT_ARG desired)
 {
+#ifdef WB_CANCEL_CONSUME
+    wb_cancel_consume(word, desired);
+#endif
     wb_retry_error = 0;
     if (word == wb_seed_word) {
-        wb_retry_error = NOT_READY_E;
+        wb_retry_error = WC_NO_ERR_TRACE(NOT_READY_E);
         *expected = WOLFSSL_ATOMIC_LOAD(*word) ^ 1;
     }
     return wolfSSL_Atomic_Int_CompareExchange(word, expected, desired);
 }
-#define wolfSSL_Atomic_Uint_CompareExchange wb_cas_uint
 #define wolfSSL_Atomic_Int_CompareExchange wb_cas_int
+#endif
+#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_HAVE_LOCK) && \
+    !defined(wolfSSL_Atomic_Ptr_CompareExchange)
+/* Let a concurrent detach win the exchange. Its reference is dropped
+ * once. The observed losing exchange must leave the count alone. */
+#define WB_PARENT_DETACH
+static WC_RNG* wb_detach_child;
+static int wb_cas_parent(void* volatile* ptr, void** expected, void* value)
+{
+    if (wb_detach_child != NULL &&
+        ptr == (void* volatile*)&wb_detach_child->RBGC_parent &&
+        *expected != NULL && value == NULL) {
+        void* parent = *expected;
+        if (wolfSSL_Atomic_Ptr_CompareExchange(ptr, &parent, NULL)) {
+            wolfSSL_Atomic_Uint_FetchSub(&((WC_RNG*)parent)->RBGC_refcount, 1U);
+            wb_detach_child = NULL;
+        }
+    }
+    return wolfSSL_Atomic_Ptr_CompareExchange(ptr, expected, value);
+}
+#define wolfSSL_Atomic_Ptr_CompareExchange wb_cas_parent
+#endif
 #undef WC_CAS_WITH_RETRY_FOREVER_CLAUSE
 #define WC_CAS_WITH_RETRY_FOREVER_CLAUSE wb_retry_error
 #define WB_RNG_CAS_FAULT
@@ -230,7 +317,8 @@ static int wb_reset_status(int ret)
 #endif
 #endif
 
-#if defined(WB_RNG_CAS_FAULT) && defined(WC_RNG_HAVE_LOCK_FULL_MUTEX) && \
+#if defined(WB_RNG_CAS_FAULT) && defined(WC_RNG_HAVE_LOCK) && \
+    defined(WC_RNG_HAVE_LOCK_FULL_MUTEX) && \
     defined(WC_RNG_HAVE_AUTO_LOCK) && defined(WOLFSSL_PTHREADS) && \
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && !defined(wc_UnLockMutex)
 #define WB_UNLOCK_ERROR
@@ -252,8 +340,28 @@ static int wb_unlock_mutex(wolfSSL_Mutex* mutex)
 #define wc_UnLockMutex wb_unlock_mutex
 #endif
 
+#if defined(WB_RNG_CAS_FAULT) && defined(WC_RNG_HAVE_LOCK_FULL_MUTEX) && \
+    defined(WOLFSSL_PTHREADS) && !defined(wc_InitMutex)
+#define WB_INIT_MUTEX_ERROR
+static wolfSSL_Mutex* wb_refuse_init;
+static size_t wb_cleanup_size;
+static void mcdc_fz_arm(size_t len);
+
+static int wb_init_mutex(wolfSSL_Mutex* mutex)
+{
+    if (mutex == wb_refuse_init) {
+        wb_refuse_init = NULL;
+        mcdc_fz_arm(wb_cleanup_size);
+        return BAD_MUTEX_E;
+    }
+    return wc_InitMutex(mutex);
+}
+#define wc_InitMutex wb_init_mutex
+#endif
+
 /* random.c is #included AFTER the interposers are installed. */
 #include <wolfcrypt/src/random.c>
+#include "mcdc_fault_alloc.h"
 
 #include <stdio.h>
 
@@ -262,12 +370,11 @@ static int wb_fail = 0;
 
 /* --------------------------------------------------------------------------
  * Faultable ForceZero (the WOLFSSL_NO_FORCE_ZERO above keeps misc.c's copy
- * out of this TU). When armed for a specific size the wipe is skipped, so
- * the zero-check in Hash_DRBG_Uninstantiate() / Hash512_DRBG_Uninstantiate()
- * deterministically reports DRBG_FAILURE. The size match keeps every other
- * wipe in this TU (digests, V/C, output buffers) intact. Same body as
- * misc.c's, gate first.
+ * out of this TU). Always erase the original bytes. For a selected DRBG
+ * size or scratch address, leave a synthetic marker for the subsequent
+ * zero check to detect, even if the buffer started empty.
  * ----------------------------------------------------------------------- */
+static void* wb_scratch;
 static size_t mcdc_fz_arm_len = 0;
 
 MCDC_FH_MAYBE_UNUSED static void mcdc_fz_arm(size_t len)
@@ -285,8 +392,7 @@ void ForceZero(void *mem, size_t len)
     byte *zb = (byte *)mem;
     unsigned long *zl;
 
-    if (mcdc_fz_arm_len != 0 && len == mcdc_fz_arm_len)
-        return;
+    int mark = len != 0 && (len == mcdc_fz_arm_len || mem == wb_scratch);
 
     WC_BARRIER_DATA(mem);
     while ((len != 0) &&
@@ -304,6 +410,8 @@ void ForceZero(void *mem, size_t len)
         *zb++ = 0;
         --len;
     }
+    if (mark)
+        ((byte*)mem)[0] = 1;
     WC_BARRIER_DATA(mem);
 }
 
@@ -1388,7 +1496,7 @@ static void wb_init_flags(void) { WB_NOTE("WC_NO_RNG; flag vectors skipped"); }
  *      :6765  (Hash512_DRBG_Uninstantiate(drbg) != 0) && (ret == 0)
  *
  * The Uninstantiate return is the zero-check of ForceZero(); the faultable
- * ForceZero above skips exactly the DRBG-struct wipe when armed, so
+ * ForceZero above marks the DRBG struct after the wipe when armed, so
  * Uninstantiate reports DRBG_FAILURE deterministically. Rows:
  *   (F, T)  baseline: everything succeeds, uninstantiate clean
  *   (T, T)  valid test, wipe faulted: ret==0, Uninstantiate fails
@@ -1429,6 +1537,17 @@ static void wb_healthtest_uninstantiate_fault(void)
         wb_fail = 1;
     }
 
+#if defined(WOLFSSL_SMALL_STACK_CACHE) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* Invalid output size after scratch allocation takes precedence over
+     * the uninstantiate failure. */
+    mcdc_fz_arm(sizeof(DRBG_internal));
+    ret = wc_RNG_HealthTest(0, seedA, sizeof(seedA), NULL, 0,
+                            out, sizeof(out) - 1);
+    mcdc_fz_disarm();
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        wb_fail = 1;
+#endif
     /* (T, F): Instantiate fails on its first Hash_df, wipe faulted too. */
     mcdc_fh_arm(1);
     mcdc_fz_arm(sizeof(DRBG_internal));
@@ -1508,8 +1627,8 @@ static void wb_healthtest512_uninstantiate_fault(void)
  * The public boundary always succeeds on the non-DRBG steps of a free, so
  * ret == 0 there; the only way uninst_ret goes nonzero is a failed
  * Uninstantiate, whose single cause is the ForceZero() zero-check. The
- * faultable ForceZero armed for the DRBG-struct size skips exactly that
- * wipe, so Uninstantiate reports DRBG_FAILURE deterministically. The false
+ * faultable ForceZero marks the DRBG struct after wiping it, so
+ * Uninstantiate reports DRBG_FAILURE deterministically. The false
  * side (uninst_ret == 0) is driven by every clean free elsewhere in this
  * whitebox; this drives the true side.
  * ----------------------------------------------------------------------- */
@@ -1598,78 +1717,76 @@ static void wb_recovery_reseed_fault(void)
 { WB_NOTE("recovery reseed fault: not compiled in this variant; skipped"); }
 #endif
 
-/* --------------------------------------------------------------------------
- * 10. wc_RNG_DRBG_GetReseedCtr() DRBG-type rows:
- *      :1354  (rng->drbgType == WC_DRBG_SHA256) && (rng->drbg != NULL)
- *      :1360  (rng->drbgType == WC_DRBG_SHA512) && (rng->drbg512 != NULL)
- *
- * GetReseedCtr is the first gate on the Stir path, so both operands of both
- * checks are independently flippable here: the StirGenerate copies at
- * :2522/:2528 only run after GetReseedCtr has already proven the pointer
- * non-NULL, so their pointer operand is a constant-true residual there.
- * ------------------------------------------------------------------------- */
-#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_SHA512) && \
-    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(WC_NO_RNG)
+/* GetReseedCtr rejects a missing DRBG in wc_RNG_DRBG_Present before
+ * checking its type. StirGenerate checks each pointer at dispatch. */
+#if defined(HAVE_HASHDRBG) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
+    !defined(WC_NO_RNG)
+static int wb_drbg_dispatch(word32 flags)
+{
+    WC_RNG rng;
+    wc_drbg_reseed_ctr_t ctr;
+    byte add = 1;
+    void* saved = NULL;
+    int failed = 0;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_RNG_entropy_needs_recovery(&rng) != 0)
+        return 1;
+    if (wc_InitRng_ex2(&rng, NULL, INVALID_DEVID, flags) != 0)
+        return 1;
+    if (!wc_RNG_DRBG_Present(&rng))
+        return wc_FreeRng(&rng) != 0;
+    if (wc_RNG_DRBG_GetReseedCtr(&rng, &ctr) != 0 ||
+        ctr != rng.reseedCtr || Hash_DRBG_StirGenerate(&rng, &add, 1) != 0)
+        failed = 1;
+    rng.status = DRBG_FAILED;
+    if (wc_RNG_entropy_needs_recovery(&rng) != WC_NO_ERR_TRACE(RNG_FAILURE_E))
+        failed = 1;
+    rng.status = DRBG_OK;
+#ifndef NO_SHA256
+    if (flags == WC_RNG_INIT_FLAG_DRBG_SHA256) {
+        saved = rng.drbg;
+        rng.drbg = NULL;
+    }
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    if (flags == WC_RNG_INIT_FLAG_DRBG_SHA512) {
+        saved = rng.drbg512;
+        rng.drbg512 = NULL;
+    }
+#endif
+    if (wc_RNG_DRBG_GetReseedCtr(&rng, &ctr) !=
+            WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E))
+        failed = 1;
+#if !defined(HAVE_INTEL_RDSEED) && !defined(HAVE_INTEL_RDRAND)
+    if (Hash_DRBG_StirGenerate(&rng, &add, 1) != WC_NO_ERR_TRACE(RNG_FAILURE_E))
+        failed = 1;
+#endif
+#ifndef NO_SHA256
+    if (flags == WC_RNG_INIT_FLAG_DRBG_SHA256)
+        rng.drbg = saved;
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    if (flags == WC_RNG_INIT_FLAG_DRBG_SHA512)
+        rng.drbg512 = saved;
+#endif
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
 static void wb_drbg_reseedctr_type_rows(void)
 {
-    WC_RNG               rng;
-    wc_drbg_reseed_ctr_t ctr;
-
-    /* The base defaults to SHA-512 (WOLFSSL_DRBG_SHA512), so a plain
-     * wc_InitRng builds a SHA-512 DRBG; disable SHA-512 for the SHA-256
-     * section. Each section drives the non-NULL row (operand T) and the
-     * NULL row (operand F).
-     *
-     * COVERED (operand T rows): 1354 c0 T+F, 1354 c1-T, 1360 c0-T, 1360
-     * c1-T.
-     * RESIDUAL (coverage runtime): the NULL-pointer rows' branch
-     * evaluations are not recorded by the coverage runtime (a NULL call
-     * increments no branch count - verified: 1354 c0 stays T=1 across
-     * two SHA-256 calls), so 1354 c1-F, 1360 c0-F and 1360 c1-F cannot
-     * be shown by any white-box row. */
-
-    /* SHA-512, drbg512 != NULL: 1354 c0-F, 1360 c0-T + c1-T. */
-    XMEMSET(&rng, 0, sizeof(rng));
-    if (wc_InitRng(&rng) != 0) {
-        WB_NOTE("wc_InitRng (SHA-512) failed (GetReseedCtr rows skipped)");
-        wb_fail = 1;
-        return;
-    }
-    (void)wc_RNG_DRBG_GetReseedCtr(&rng, &ctr);
-
-    /* SHA-512, drbg512 == NULL: 1360 c1-F (residual row, see above). */
-    {
-        void* savedDrbg = rng.drbg512;
-        rng.drbg512 = NULL;
-        (void)wc_RNG_DRBG_GetReseedCtr(&rng, &ctr);
-        rng.drbg512 = savedDrbg;
-    }
-    (void)wc_FreeRng(&rng);
-
+#if defined(HAVE_HASHDRBG) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
+    !defined(WC_NO_RNG)
 #ifndef NO_SHA256
-    /* SHA-256, drbg != NULL: 1354 c0-T + c1-T. */
-    (void)wc_Sha512Drbg_Disable();
-    XMEMSET(&rng, 0, sizeof(rng));
-    if (wc_InitRng(&rng) == 0) {
-        (void)wc_RNG_DRBG_GetReseedCtr(&rng, &ctr);
-        /* SHA-256, drbg == NULL: 1354 c1-F, 1360 c0-F (residual rows). */
-        {
-            void* savedDrbg = rng.drbg;
-            rng.drbg = NULL;
-            (void)wc_RNG_DRBG_GetReseedCtr(&rng, &ctr);
-            rng.drbg = savedDrbg;
-        }
-        (void)wc_FreeRng(&rng);
-    }
-    (void)wc_Sha512Drbg_Enable();
+    wb_fail |= wb_drbg_dispatch(WC_RNG_INIT_FLAG_DRBG_SHA256);
 #endif
-
-    WB_NOTE("GetReseedCtr DRBG-type rows driven");
+#ifdef WOLFSSL_DRBG_SHA512
+    wb_fail |= wb_drbg_dispatch(WC_RNG_INIT_FLAG_DRBG_SHA512);
+#endif
+#endif
 }
-#else
-static void wb_drbg_reseedctr_type_rows(void)
-{ WB_NOTE("Hash DRBG reseed-counter rows unavailable; skipped"); }
-#endif
 
 /* --------------------------------------------------------------------------
  * 11. wc_RNG_DRBG_Stir_AddIn() argument guard:
@@ -1766,9 +1883,690 @@ static int wb_extended_health_faults(void)
     return 0;
 }
 
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
+    !defined(WC_NO_RNG) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#if !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(HAVE_INTEL_RDRAND) && !defined(HAVE_INTEL_RDSEED)
+#define WB_INIT_ALLOC
+/* A failed first allocation leaves both DRBG objects uninstantiated. */
+static int wb_init_alloc(word32 flags)
+{
+    WC_RNG rng;
+    int ret;
+    XMEMSET(&rng, 0, sizeof(rng));
+    mcdc_fa_install();
+    mcdc_fa_arm(1);
+    ret = wc_InitRng_ex2(&rng, NULL, INVALID_DEVID, flags);
+    mcdc_fa_disarm();
+    if (ret == 0)
+        (void)wc_FreeRng(&rng);
+    mcdc_fa_restore();
+    if (ret != WC_NO_ERR_TRACE(MEMORY_E) || wc_RNG_DRBG_Present(&rng)) {
+        printf("first DRBG allocation returned %d\n", ret);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
+#endif
+
+#ifdef WB_INIT_MUTEX_ERROR
+/* Mutex creation follows DRBG instantiation. The original port error must
+ * survive a good cleanup, while a failed wipe takes precedence. */
+static int wb_init_cleanup(word32 flags, size_t size)
+{
+    WC_RNG rng;
+    int i, ret;
+    for (i = 0; i < 2; i++) {
+        XMEMSET(&rng, 0, sizeof(rng));
+        wb_refuse_init = &rng.mutex;
+        wb_cleanup_size = i ? size : 0;
+        ret = wc_InitRng_ex2(&rng, NULL, INVALID_DEVID,
+                             flags | WC_RNG_INIT_FLAG_USE_FULL_MUTEX);
+        mcdc_fz_disarm();
+        if (wb_refuse_init != NULL || ret != (i ?
+                WC_NO_ERR_TRACE(RNG_FAILURE_E) :
+                WC_NO_ERR_TRACE(BAD_MUTEX_E))) {
+            wb_refuse_init = NULL;
+            printf("mutex init cleanup %d returned %d\n", i, ret);
+            if (ret == 0)
+                (void)wc_FreeRng(&rng);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_SMALL_STACK_CACHE) && defined(HAVE_HASHDRBG) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(WC_NO_RNG)
+#define WB_SCRATCH_CLEANUP
+static int wb_scratch_cleanup(word32 flags)
+{
+    WC_RNG rng;
+    int ret;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng_ex2(&rng, NULL, INVALID_DEVID, flags) != 0)
+        return 1;
+#ifndef NO_SHA256
+    if (flags == WC_RNG_INIT_FLAG_DRBG_SHA256)
+        wb_scratch = rng.drbg_scratch;
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    if (flags == WC_RNG_INIT_FLAG_DRBG_SHA512)
+        wb_scratch = rng.drbg512_scratch;
+#endif
+    ret = wc_FreeRng(&rng);
+    wb_scratch = NULL;
+    return ret != WC_NO_ERR_TRACE(RNG_FAILURE_E);
+}
+#endif
+
+#if defined(WC_RNG_HAVE_FREE_HOOK) && defined(WC_RNG_HAVE_RBGC) && \
+    defined(WC_RNG_HAVE_LOCK) && defined(HAVE_HASHDRBG) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#define WB_FREE_HOOK
+static int wb_free_error(const WC_RNG* rng, void* arg)
+{
+    if (rng == NULL || arg == NULL)
+        return BAD_FUNC_ARG;
+    (*(int*)arg)++;
+    return BAD_STATE_E;
+}
+
+/* Teardown keeps the first error, even if the wipe and the parent's
+ * final reference check would each report an additional failure. */
+static int wb_free_priority(word32 flags, size_t size)
+{
+    WC_RNG parent, child;
+    int mode, calls, ret, failed = 0;
+    for (mode = 0; mode < 3; mode++) {
+        XMEMSET(&parent, 0, sizeof(parent));
+        XMEMSET(&child, 0, sizeof(child));
+        calls = 0;
+        if (wc_InitRng_ex2(&parent, NULL, INVALID_DEVID,
+                flags | WC_RNG_INIT_FLAG_LOCK_REQUIRED) != 0)
+            return 1;
+        if (!wc_RNG_DRBG_Present(&parent))
+            return wc_FreeRng(&parent) != 0;
+        if (wc_RNG_lock_get(&parent, 0) != 0 ||
+            wc_InitRngRBGC(&child, &parent, 0) != 0)
+            failed = 1;
+        if (wc_RNG_lock_put(&parent, 0) != 0)
+            failed = 1;
+        if (mode && wc_RNG_register_free_hook(&parent, wb_free_error,
+                                               &calls) != 0)
+            failed = 1;
+        if (mode == 2)
+            mcdc_fz_arm(size);
+        ret = wc_FreeRng(&parent);
+        mcdc_fz_disarm();
+        if (ret != (mode ? WC_NO_ERR_TRACE(BAD_STATE_E) :
+                          WC_NO_ERR_TRACE(STILL_REFERENCED_E)) ||
+            calls != (mode != 0) || WC_RNG_RBGC_REFCOUNT(&parent) != 1)
+            failed = 1;
+        if (wc_FreeRng(&child) != 0 || WC_RNG_RBGC_REFCOUNT(&parent) != 0)
+            failed = 1;
+    }
+    return failed;
+}
+#endif
+
 #ifdef WB_RNG_CAS_FAULT
-#if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(WC_RNG_HAVE_RBGC) && \
+#ifdef WB_CANCEL_CONSUME
+/* Model an invalidation between consuming a ready seed and publishing
+ * completion. A failed pool purge also condemns the lockless instance. */
+static void wb_cancel_consume(wolfSSL_Atomic_Int* word,
+                              WC_ATOMIC_INT_ARG desired)
+{
+    if (wb_consumer != NULL && word == &wb_consumer->nextSeedLen) {
+        if (desired == WC_DRBG_NEXT_SEED_CONSUMING && wb_reseed_failure)
+            mcdc_fh_arm(1);
+        if (desired == WC_DRBG_NEXT_SEED_EMPTY) {
+            WC_RNG* rng = wb_consumer;
+            wb_consumer = NULL;
+            if (wb_purge_failure)
+                wb_pool_word = &rng->poolHead;
+            wb_delivery_status = wc_RNG_invalidate_entropy(rng);
+            wb_pool_word = NULL;
+        }
+    }
+}
+
+static int wb_cancelled_bank(void)
+{
+    WC_RNG rng;
+    int mode, ret, failed = 0;
+    for (mode = 0; mode < 3; mode++) {
+        XMEMSET(&rng, 0, sizeof(rng));
+        if (wc_InitRng(&rng) != 0)
+            return 1;
+        if (!wc_RNG_DRBG_Present(&rng))
+            return wc_FreeRng(&rng) != 0;
+        if (wc_RNG_Pool_Alloc(&rng, 8) != 0 ||
+            wc_RNG_DRBG_NextSeedGenerate_Primary(&rng,
+                                                WC_DRBG_SEED_BUF_SIZE) != 0) {
+            (void)wc_FreeRng(&rng);
+            return 1;
+        }
+        wb_reseed_failure = mode == 2;
+        wb_consumer = &rng;
+        wb_purge_failure = mode != 0;
+        ret = wc_RNG_DRBG_NextSeedNow(&rng);
+        mcdc_fh_disarm();
+        wb_pool_word = NULL;
+        wb_retry_error = 0;
+        if (wb_consumer != NULL ||
+            wb_delivery_status != (mode ? WC_NO_ERR_TRACE(RNG_FAILURE_E) : 0) ||
+            ret != (mode ? WC_NO_ERR_TRACE(RNG_FAILURE_E) :
+                          WC_NO_ERR_TRACE(NEEDS_RECOVERY_E)) ||
+            WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) != WC_DRBG_NEXT_SEED_EMPTY) {
+            printf("cancelled bank %d returned %d, delivery %d\n",
+                   mode, ret, wb_delivery_status);
+            failed = 1;
+        }
+        wb_consumer = NULL;
+        if (wc_FreeRng(&rng) != 0)
+            failed = 1;
+    }
+    return failed;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_NEXT_SEED) && defined(WC_RNG_HAVE_RBGC) && \
+    !defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
+#define WB_BANK_REDEMPTION
+/* A recovery already in progress prevents a second recovery from
+ * committing. A cancelled consume must not leave the bank ready. */
+static int wb_bank_redemption(void)
+{
+    WC_RNG rng;
+    int mode, ret, failed = 0;
+    byte out = 0;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng_ex2(&rng, NULL, INVALID_DEVID,
+                       WC_RNG_INIT_FLAG_UPGRADE_FROM_NEXT_SEED) != 0)
+        return 1;
+    if (!wc_RNG_DRBG_Present(&rng))
+        return wc_FreeRng(&rng) != 0;
+
+    /* Poll a child without a retained parent. A health test failure
+     * has to be reported before a new source is selected. */
+    rng.RBGCStratum = 1;
+    if (wc_RNG_DRBG_NextSeedGenerate(&rng, 1) != 0 ||
+        wc_RNG_DRBG_Reseed_Now(&rng, NULL, 0) != 0)
+        failed = 1;
+    {
+        WC_RNG source;
+        XMEMSET(&source, 0, sizeof(source));
+        if (wc_InitRng(&source) != 0)
+            failed = 1;
+        else {
+            if (wc_RNG_DRBG_ReseedRBGC(&rng, &source, NULL, 0) != 0 ||
+                wc_RNG_DRBG_StirRBGC(&rng, &source, NULL, 0) != 0)
+                failed = 1;
+            source.flags |= WC_RNG_FLAG_FAIL_FAST;
+            source.reseedCtr = WC_RESEED_INTERVAL;
+            if (wc_RNG_DRBG_ReseedRBGC(&rng, &source, NULL, 0) !=
+                    WC_NO_ERR_TRACE(NOT_READY_E))
+                failed = 1;
+            if (wc_FreeRng(&source) != 0)
+                failed = 1;
+        }
+    }
+    rng.RBGCStratum = 1;
+    rng.flags |= WC_RNG_FLAG_NO_PRIMARY_SEED;
+#ifndef WC_RNG_HAVE_LOCK
+    if (wc_RNG_DRBG_NextSeedGenerate(&rng, 1) !=
+            WC_NO_ERR_TRACE(NEEDS_RECOVERY_E) ||
+        PollAndReSeed(&rng, NULL, 0) != WC_NO_ERR_TRACE(DRBG_NEED_RESEED))
+        failed = 1;
+#endif
+    mcdc_fh_arm(1);
+    ret = PollAndReSeed(&rng, NULL, 0);
+    mcdc_fh_disarm();
+    if (ret == 0)
+        failed = 1;
+    rng.flags &= ~WC_RNG_FLAG_NO_PRIMARY_SEED;
+    rng.RBGCStratum = 0;
+#ifdef WC_RNG_HAVE_LOCK
+    for (mode = 0; mode < 6 && !failed; mode++) {
+#else
+    for (mode = 0; mode < 1 && !failed; mode++) {
+#endif
+        if (wc_RNG_DRBG_NextSeedGenerate_Primary(&rng,
+                                                WC_DRBG_SEED_BUF_SIZE) != 0)
+            failed = 1;
+        if (mode == 0) {
+            /* A primary generator with a ready bank has no upgrade. */
+            if (wc_RNG_GenerateBlock(&rng, &out, 1) != 0 ||
+                WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) !=
+                    WC_DRBG_NEXT_SEED_READY)
+                failed = 1;
+            ret = wc_RNG_DRBG_NextSeedNow(&rng);
+        }
+        else if (mode == 1) {
+            rng.RBGCStratum = 1;
+            ret = wc_RNG_GenerateBlock(&rng, &out, 1);
+        }
+        else {
+#ifdef WC_RNG_HAVE_LOCK
+            WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_ENTROPY_INVALIDATED |
+                (mode == 3 ? WC_RNG_LOCK_ENTROPY_RECOVERING : 0));
+            if (mode == 2)
+                ret = wc_RNG_GenerateBlock(&rng, &out, 1);
+            else {
+                if (mode >= 4)
+                    wb_lock_word = &rng.lock;
+                if (mode == 5)
+                    wb_port_error = WC_NO_ERR_TRACE(MEMORY_E);
+                ret = wc_RNG_DRBG_NextSeedNow(&rng);
+                wb_lock_word = NULL;
+                wb_port_error = wb_retry_error = 0;
+            }
+            WOLFSSL_ATOMIC_STORE(rng.lock, 0);
+#else
+            ret = wc_RNG_DRBG_NextSeedNow(&rng);
+#endif
+        }
+#ifdef WC_RNG_HAVE_LOCK
+        if (mode == 3)
+            ret = ret != WC_NO_ERR_TRACE(BUSY_E);
+        if (mode == 4)
+            ret = ret != WC_NO_ERR_TRACE(NOT_READY_E);
+        if (mode == 5)
+            ret = ret != WC_NO_ERR_TRACE(MEMORY_E);
+#endif
+        if (ret != 0 || WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) !=
+                        WC_DRBG_NEXT_SEED_EMPTY) {
+            printf("bank consumption %d returned %d\n", mode, ret);
+            failed = 1;
+        }
+    }
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+#ifdef WC_RNG_HAVE_POOL
+static void wb_interleave_purge(wolfSSL_Atomic_Uint* word,
+                                WC_ATOMIC_UINT_ARG desired)
+{
+    if (wb_purge_ring != NULL && word == &wb_purge_ring->poolHead &&
+        WC_RNG_POOL_STATE(desired) == WC_RNG_POOL_STATE_LIVE) {
+        WC_RNG* target = wb_purge_ring;
+        wb_purge_ring = NULL;
+        if (PoolPurge(target) != 0)
+            wb_fail = 1;
+    }
+}
+#endif
+
+#ifdef WC_RNG_HAVE_POOL
+/* A purge while the producer holds its claim moves the epoch. Its bytes
+ * must not be published after the claim is released. */
+static int wb_pool_publish(void)
+{
+    WC_RNG rng;
+    byte out = 0x5a;
+    word32 n = 1;
+    int failed = 0;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    if (wc_RNG_Pool_Alloc(&rng, 16) != 0) {
+        (void)wc_FreeRng(&rng);
+        return 1;
+    }
+    if (wc_RNG_DRBG_Present(&rng)) {
+        wb_purge_ring = &rng;
+        if (wc_RNG_Pool_Collect(&rng, 3) != WC_NO_ERR_TRACE(BUSY_E) ||
+            wb_purge_ring != NULL || wc_RNG_Pool_Current(&rng, &n) != 0 ||
+            n != 0)
+            failed = 1;
+        wb_purge_ring = NULL;
+        /* Extraction acknowledges the purge before another deposit. */
+        n = 1;
+        if (wc_RNG_Pool_Extract(&rng, &out, &n) !=
+            WC_NO_ERR_TRACE(NOT_READY_E) || out != 0x5a)
+            failed = 1;
+        if (wc_RNG_Pool_Collect(&rng, 3) != 0)
+            failed = 1;
+        n = 1;
+        /* A source with no Hash_DRBG can also own a pool. */
+        {
+            byte type = rng.drbgType;
+            rng.drbgType = (byte)(WC_DRBG_SHA512 + 1);
+            if (wc_RNG_Pool_Extract(&rng, &out, &n) != 0 || n != 1)
+                failed = 1;
+            rng.drbgType = type;
+            out = 0x5a;
+        }
+        rng.status = DRBG_FAILED;
+        if (wc_RNG_Pool_Extract(&rng, &out, &n) !=
+            WC_NO_ERR_TRACE(RNG_FAILURE_E) || out != 0x5a)
+            failed = 1;
+        rng.status = DRBG_OK;
+    }
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+#if !defined(WC_RNG_HAVE_LOCK) && (defined(WC_RNG_HAVE_POOL) || \
+    defined(WC_RNG_HAVE_NEXT_SEED))
+#define WB_UNLOCKED_PURGE
+/* Without an invalidation latch the instance must fail closed on a
+ * refused purge. An earlier failed status retains its own verdict. */
+static int wb_unlocked_purge(void)
+{
+    WC_RNG rng;
+    int i, ret, failed = 0;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+#ifdef WC_RNG_HAVE_POOL
+    if (wc_RNG_Pool_Alloc(&rng, 8) != 0) {
+        (void)wc_FreeRng(&rng);
+        return 1;
+    }
+#endif
+    if (wc_RNG_DRBG_Present(&rng)) {
+        for (i = 0; i < 3; i++) {
+            rng.status = i == 2 ? DRBG_CONT_FAILED : DRBG_OK;
+#ifdef WC_RNG_HAVE_POOL
+            wb_pool_word = i ? &rng.poolHead : NULL;
+#else
+            WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, 1);
+            wb_seed_word = i ? &rng.nextSeedLen : NULL;
+#endif
+            ret = wc_RNG_invalidate_entropy(&rng);
+#ifdef WC_RNG_HAVE_POOL
+            wb_pool_word = NULL;
+#else
+            wb_seed_word = NULL;
+#endif
+            wb_retry_error = 0;
+            if (ret != (i == 0 ? 0 : i == 1 ? WC_NO_ERR_TRACE(RNG_FAILURE_E) :
+                          WC_NO_ERR_TRACE(DRBG_CONT_FIPS_E)) ||
+                rng.status != (i == 0 ? DRBG_OK : i == 1 ? DRBG_FAILED :
+                               DRBG_CONT_FAILED)) {
+                printf("unlocked purge %d returned %d\n", i, ret);
+                failed = 1;
+            }
+        }
+        rng.status = DRBG_OK;
+    }
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_NEXT_SEED) && defined(WC_RNG_HAVE_LOCK)
+#define WB_PURGE_RESEED
+static int wb_purge_reseed(void)
+{
+    WC_RNG rng;
+    byte seed[WC_DRBG_SEED_SZ];
+    int i, ret, failed = 0;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    if (!wc_RNG_DRBG_Present(&rng))
+        return wc_FreeRng(&rng) != 0;
+#ifdef WC_RNG_HAVE_POOL
+    if (wc_RNG_Pool_Alloc(&rng, 8) != 0)
+        failed = 1;
+#endif
+    if (wc_RNG_GenerateBlock(&rng, seed, sizeof(seed)) != 0)
+        failed = 1;
+#if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(WC_RNG_HAVE_POOL)
+    /* Stale epoch alone is sufficient to purge, with no lock bit set. */
+    if (!failed) {
+        wc_RNG_entropy_epoch_t epoch = current_entropy_epoch();
+        rng.entropy_epoch = epoch ^ 1U;
+        if (Hash_DRBG_Reseed(&rng, seed, sizeof(seed), NULL, 0, 0,
+                            epoch, WC_RNG_GETPID()) != 0 ||
+            rng.entropy_epoch != epoch)
+            failed = 1;
+    }
+#endif
+    for (i = 0; i < 5 && !failed; i++) {
+        int expected = 0;
+#ifndef WC_RNG_HAVE_POOL
+        if (i >= 3)
+            break;
+#endif
+        WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_ENTROPY_INVALIDATED);
+        WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, i == 1 ?
+                              WC_DRBG_NEXT_SEED_PURGED : 1);
+        if (i == 1) {
+            if (wc_RNG_invalidate_entropy(&rng) != 0)
+                failed = 1;
+        }
+        if (i == 2) {
+            wb_seed_word = &rng.nextSeedLen;
+            expected = WC_NO_ERR_TRACE(NOT_READY_E);
+        }
+#ifdef WC_RNG_HAVE_POOL
+        if (i >= 3) {
+            /* The retry handler can also report that the operation was
+             * already handled. Reseeding should then continue. */
+            wb_pool_word = &rng.poolHead;
+            if (i == 3)
+                expected = WC_NO_ERR_TRACE(BUSY_E);
+            else
+                wb_port_error = WC_NO_ERR_TRACE(ALREADY_E);
+        }
+#endif
+        ret = Hash_DRBG_Reseed(&rng, seed, sizeof(seed), NULL, 0, 0,
+#ifdef WC_RNG_HAVE_ENTROPY_EPOCH
+                               current_entropy_epoch(),
+#endif
+                               WC_RNG_GETPID());
+        wb_seed_word = NULL;
+#ifdef WC_RNG_HAVE_POOL
+        wb_pool_word = NULL;
+#endif
+        wb_port_error = wb_retry_error = 0;
+        if (ret != expected) {
+            printf("reseed purge %d returned %d\n", i, ret);
+            failed = 1;
+        }
+    }
+    WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, WC_DRBG_NEXT_SEED_EMPTY);
+    WOLFSSL_ATOMIC_STORE(rng.lock, 0);
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+#ifdef WC_RNG_HAVE_LOCK
+/* Exercise both ways for recovery to lose its final compare-exchange.
+ * A fresh invalidation cancels recovery. A port error condemns the RNG. */
+static int wb_recovery_commit(void)
+{
+    WC_RNG rng;
+    byte seed[WC_DRBG_SEED_SZ];
+    int i, ret, failed = 0;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    if (!wc_RNG_DRBG_Present(&rng))
+        return wc_FreeRng(&rng) != 0;
+    if (wc_RNG_GenerateBlock(&rng, seed, sizeof(seed)) != 0)
+        failed = 1;
+#if defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID)
+    for (i = 0; i < 2; i++) {
+        WC_RNG_lock_arg_t state = WC_RNG_LOCK_HELD;
+        rng.pid = getpid() ^ 1;
+        WOLFSSL_ATOMIC_STORE(rng.lock, state);
+        wb_lock_word = i ? &rng.lock : NULL;
+        ret = RngLockOrphanCheck(&rng, &state);
+        wb_lock_word = NULL;
+        wb_retry_error = 0;
+        if (ret != WC_NO_ERR_TRACE(OBJECT_ORPHANED_E) ||
+            !!(WOLFSSL_ATOMIC_LOAD(rng.lock) & WC_RNG_LOCK_ORPHANED) == i)
+            failed = 1;
+    }
+    rng.pid = getpid();
+#endif
+    for (i = 0; i < 4 && !failed; i++) {
+        int expected = 0;
+        WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_ENTROPY_INVALIDATED);
+        if (i == 1) {
+            mcdc_fh_arm(1);
+        }
+        else if (i >= 2) {
+            wb_release_word = &rng.lock;
+            wb_release_bit = WC_RNG_LOCK_ENTROPY_RECOVERING;
+            wb_cancel = i == 2;
+            expected = i == 2 ? WC_NO_ERR_TRACE(NEEDS_RECOVERY_E) :
+                                WC_NO_ERR_TRACE(BAD_STATE_E);
+        }
+        ret = Hash_DRBG_Reseed(&rng, seed, sizeof(seed), NULL, 0, 0,
+#ifdef WC_RNG_HAVE_ENTROPY_EPOCH
+                               current_entropy_epoch(),
+#endif
+                               WC_RNG_GETPID());
+        mcdc_fh_disarm();
+        if (wb_release_word != NULL || (i == 1 ? ret == 0 : ret != expected) ||
+            (i == 3 && rng.status != DRBG_FAILED) ||
+            (!!(WOLFSSL_ATOMIC_LOAD(rng.lock) &
+                 WC_RNG_LOCK_ENTROPY_INVALIDATED) != (i != 0))) {
+            printf("recovery commit %d returned %d\n", i, ret);
+            failed = 1;
+        }
+        wb_release_word = NULL;
+        wb_cancel = wb_retry_error = 0;
+        rng.status = DRBG_OK;
+    }
+    WOLFSSL_ATOMIC_STORE(rng.lock, 0);
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_GLOBAL_FALLBACK_RNG) && \
+    defined(WC_RNG_HAVE_NEXT_SEED) && defined(WC_RNG_HAVE_RBGC) && \
+    defined(WC_RNG_HAVE_LOCK)
+#define WB_RNG_FALLBACK
+/* While the parent is busy the fallback supplies the child. In both paths,
+ * interleave a source invalidation at unlock, after data was obtained.
+ * The bank must be purged or the purge failure reported. */
+static int wb_source_release(int fallback, int bank, int mode)
+{
+    WC_RNG parent, child;
+    WC_RNG* source = fallback ? &global_fallback_rng : &parent;
+    int ret, expected = 0, failed = 0;
+    XMEMSET(&parent, 0, sizeof(parent));
+    XMEMSET(&child, 0, sizeof(child));
+    if (wc_InitRng_ex2(&parent, NULL, INVALID_DEVID,
+                       WC_RNG_INIT_FLAG_LOCK_REQUIRED) != 0)
+        return 1;
+    if (!wc_RNG_DRBG_Present(&parent))
+        return wc_FreeRng(&parent) != 0;
+    if (wc_RNG_lock_get(&parent, 0) != 0 ||
+        wc_InitRngRBGC(&child, &parent, WC_RNG_INIT_FLAG_NO_PRIMARY_SEED) != 0)
+        failed = 1;
+    if (fallback && !failed) {
+        if (wc_RNG_global_fallback_init(NULL, 0, NULL, 0, NULL, INVALID_DEVID,
+                                        0) != 0)
+            failed = 1;
+        if (mode == 0 && !failed) {
+            /* Neither source can be acquired. */
+            if (wc_RNG_lock_get(source, 0) != 0 ||
+                wc_RNG_DRBG_NextSeedGenerate(&child, 1) !=
+                    WC_NO_ERR_TRACE(NEEDS_RECOVERY_E) ||
+                wc_RNG_DRBG_Reseed_Now(&child, NULL, 0) !=
+                    WC_NO_ERR_TRACE(NEEDS_RECOVERY_E))
+                failed = 1;
+            if (wc_RNG_lock_put(source, 0) != 0)
+                failed = 1;
+        }
+    }
+    if (!fallback && wc_RNG_lock_put(&parent, 0) != 0)
+        failed = 1;
+    if (!failed) {
+        if (mode != 0) {
+            wb_release_word = &source->lock;
+            wb_release_bit = WC_RNG_LOCK_HELD;
+            wb_cancel = mode >= 2;
+            wb_purge_target = mode >= 3 ? &child.nextSeedLen : NULL;
+            wb_already_purged = mode == 3;
+            expected = mode == 1 ? WC_NO_ERR_TRACE(BAD_STATE_E) :
+                       mode == 4 ? WC_NO_ERR_TRACE(NOT_READY_E) :
+                                   WC_NO_ERR_TRACE(NEEDS_RECOVERY_E);
+        }
+        ret = bank ? wc_RNG_DRBG_NextSeedGenerate(&child, 1) :
+                     wc_RNG_DRBG_Reseed_Now(&child, NULL, 0);
+        if (wb_release_word != NULL || ret != expected ||
+            (bank && mode == 2 && WOLFSSL_ATOMIC_LOAD(child.nextSeedLen) !=
+                                  WC_DRBG_NEXT_SEED_EMPTY)) {
+            printf("source %d bank %d mode %d returned %d, expected %d\n",
+                   fallback, bank, mode, ret, expected);
+            failed = 1;
+        }
+        wb_release_word = NULL;
+        wb_purge_target = wb_seed_word = NULL;
+        wb_retry_error = wb_cancel = 0;
+        if (mode == 1 && wc_RNG_lock_put(source, 0) != 0)
+            failed = 1;
+        if (mode >= 2)
+            WOLFSSL_ATOMIC_STORE(source->lock, WC_RNG_LOCK_REQUIRED);
+        if (mode == 3)
+            WOLFSSL_ATOMIC_STORE(child.nextSeedLen, WC_DRBG_NEXT_SEED_EMPTY);
+    }
+    if (fallback && wc_RNG_lock_put(&parent, 0) != 0)
+        failed = 1;
+#ifdef WB_PARENT_DETACH
+    if (mode == 0)
+        wb_detach_child = &child;
+#endif
+    if (wc_FreeRng(&child) != 0 || WC_RNG_RBGC_REFCOUNT(&parent) != 0)
+        failed = 1;
+#ifdef WB_PARENT_DETACH
+    if (wb_detach_child != NULL)
+        failed = 1;
+    wb_detach_child = NULL;
+#endif
+    if (wc_FreeRng(&parent) != 0)
+        failed = 1;
+    if (fallback && wc_RNG_global_fallback_free() != 0)
+        failed = 1;
+    return failed;
+}
+
+static int wb_fallback(void)
+{
+    int ret, mode, source;
+    int failed = 0;
+    for (source = 0; source < 2; source++) {
+        for (mode = 0; mode < 5; mode++) {
+            if (mode < 3)
+                failed |= wb_source_release(source, 0, mode);
+            failed |= wb_source_release(source, 1, mode);
+        }
+    }
+    for (mode = 0; mode < 2; mode++) {
+        wb_release_word = &global_fallback_rng.lock;
+        wb_release_bit = WC_RNG_LOCK_HELD;
+        ret = wc_RNG_global_fallback_init(NULL, mode, NULL, 0, NULL,
+                                          INVALID_DEVID, 0);
+        if (ret != (mode ? WC_NO_ERR_TRACE(BAD_FUNC_ARG) :
+                           WC_NO_ERR_TRACE(BAD_STATE_E)))
+            failed = 1;
+        wb_release_word = NULL;
+        wb_retry_error = 0;
+        if (wc_RNG_lock_put(&global_fallback_rng, 0) != 0 ||
+            wc_RNG_global_fallback_free() != 0)
+            failed = 1;
+    }
+    return failed;
+}
+#endif
+#if defined(WC_RNG_HAVE_LOCK) && defined(WC_RNG_HAVE_NEXT_SEED) && \
+    defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(WC_RNG_HAVE_RBGC) && \
     !defined(WC_RNG_RBGC_STRATUM_IMMUTABLE) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+#define WB_EVENT_DELIVERY
 static int wb_event_delivery(void)
 {
     enum { USER_RESEED, PRIMARY_RESEED, PARENT_RESEED, NEXT_SEED };
@@ -1837,6 +2635,9 @@ static int wb_event_delivery(void)
 }
 #endif
 
+#if defined(WC_RNG_HAVE_LOCK) && defined(WC_RNG_HAVE_POOL) && \
+    defined(WC_RNG_HAVE_NEXT_SEED)
+#define WB_INVALIDATION_FAULTS
 /* A failed purge must preserve the earliest error, continue invalidating
  * independent stores, and condemn the instance if the final latch is lost. */
 static int wb_invalidation_faults(void)
@@ -1887,6 +2688,7 @@ static int wb_invalidation_faults(void)
     return wc_FreeRng(&rng) != 0 || failed;
 }
 #endif
+#endif /* WB_RNG_CAS_FAULT */
 
 #ifdef WB_UNLOCK_ERROR
 /* Simulate the latch held by a different caller without creating a second
@@ -1944,12 +2746,14 @@ static int wb_lock_errors(int mode)
             wb_unlocks != (mode != 0))
         failed = 1;
     WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_FREE);
+#ifdef WC_RNG_HAVE_NEXT_SEED
     WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, WC_DRBG_NEXT_SEED_PRODUCING);
     wb_unlocks = 0;
     if (wc_FreeRng(&rng) != WC_NO_ERR_TRACE(BUSY_E) ||
             wb_unlocks != (mode != 0) || WOLFSSL_ATOMIC_LOAD(rng.lock) != 0)
         failed = 1;
     WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, WC_DRBG_NEXT_SEED_EMPTY);
+#endif
     wb_report_error = 0;
     if (wc_RNG_lock_get(&rng, 0) != 0 || wc_RNG_lock_put(&rng, 0) != 0 ||
         wc_RNG_lock_get_conditional(&rng, 0, 0) != 0 ||
@@ -1969,9 +2773,37 @@ int main(void)
 #ifdef WC_NO_RNG
     printf("  WC_NO_RNG defined; nothing to exercise\n");
 #else
-#ifdef WB_RNG_CAS_FAULT
-#if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(WC_RNG_HAVE_RBGC) && \
-    !defined(WC_RNG_RBGC_STRATUM_IMMUTABLE) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+#if defined(WB_RNG_CAS_FAULT) && defined(WC_RNG_HAVE_LOCK)
+    if (wb_recovery_commit()) {
+        puts("RNG recovery commit with failures");
+        return 1;
+    }
+#endif
+#if defined(WB_RNG_CAS_FAULT) && defined(WC_RNG_HAVE_POOL)
+    if (wb_pool_publish()) {
+        puts("RNG pool publish with failures");
+        return 1;
+    }
+#endif
+#ifdef WB_UNLOCKED_PURGE
+    if (wb_unlocked_purge()) {
+        puts("RNG unlocked purge with failures");
+        return 1;
+    }
+#endif
+#ifdef WB_PURGE_RESEED
+    if (wb_purge_reseed()) {
+        puts("RNG reseed purge with failures");
+        return 1;
+    }
+#endif
+#ifdef WB_RNG_FALLBACK
+    if (wb_fallback()) {
+        puts("RNG fallback with failures");
+        return 1;
+    }
+#endif
+#ifdef WB_EVENT_DELIVERY
     if (wb_event_delivery()) {
         printf("event delivery: done (with failures)\n");
         return 0;
@@ -1983,10 +2815,61 @@ int main(void)
         return 1;
     }
 #endif
+#ifdef WB_INVALIDATION_FAULTS
     if (wb_invalidation_faults()) {
         printf("invalidation faults: done (with failures)\n");
         return 0;
     }
+#endif
+#ifdef WB_FREE_HOOK
+#ifndef NO_SHA256
+    wb_fail |= wb_free_priority(WC_RNG_INIT_FLAG_DRBG_SHA256,
+                                sizeof(DRBG_internal));
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    wb_fail |= wb_free_priority(WC_RNG_INIT_FLAG_DRBG_SHA512,
+                                sizeof(DRBG_SHA512_internal));
+#endif
+#endif
+#ifdef WB_INIT_ALLOC
+#ifndef NO_SHA256
+    if (wb_init_alloc(WC_RNG_INIT_FLAG_DRBG_SHA256))
+        return 1;
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    if (wb_init_alloc(WC_RNG_INIT_FLAG_DRBG_SHA512))
+        return 1;
+#endif
+#endif
+#ifdef WB_CANCEL_CONSUME
+    if (wb_cancelled_bank()) {
+        puts("cancelled bank with failures");
+        return 1;
+    }
+#endif
+#ifdef WB_BANK_REDEMPTION
+    if (wb_bank_redemption()) {
+        puts("bank redemption with failures");
+        return 1;
+    }
+#endif
+#ifdef WB_INIT_MUTEX_ERROR
+#ifndef NO_SHA256
+    wb_fail |= wb_init_cleanup(WC_RNG_INIT_FLAG_DRBG_SHA256,
+                               sizeof(DRBG_internal));
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    wb_fail |= wb_init_cleanup(WC_RNG_INIT_FLAG_DRBG_SHA512,
+                               sizeof(DRBG_SHA512_internal));
+#endif
+#endif
+#ifdef WB_SCRATCH_CLEANUP
+#ifndef NO_SHA256
+    wb_fail |= wb_scratch_cleanup(WC_RNG_INIT_FLAG_DRBG_SHA256);
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    wb_fail |= wb_scratch_cleanup(WC_RNG_INIT_FLAG_DRBG_SHA512);
+#endif
 #endif
     if (wb_extended_health_faults()) {
         printf("extended health test: done (with failures)\n");

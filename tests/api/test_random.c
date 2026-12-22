@@ -560,6 +560,21 @@ int test_wc_RNG_TestSeed(void)
     for (i = 0; i < (byte)sizeof(seed); i++)
         seed[i] = i;
     ExpectIntEQ(wc_RNG_TestSeed(seed, sizeof(seed)), 0);
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    defined(WC_RNG_SEED_APT_CUTOFF) && WC_RNG_SEED_APT_CUTOFF == 256 && \
+    !defined(WC_RNG_SEED_APT_WINDOW) && !defined(WC_RNG_SEED_RCT_CUTOFF)
+    /* The all-values majority check applies only above half the window.
+     * With a fixed cutoff, cross that boundary by extending the window. */
+    {
+        byte window[512];
+        word32 j;
+        for (j = 0; j < sizeof(window); j++)
+            window[j] = (byte)j;
+        ExpectIntEQ(wc_RNG_TestSeed(window, 511), 0);
+        ExpectIntEQ(wc_RNG_TestSeed(window, 512), 0);
+    }
+#endif
 #endif
 
 #if defined(HAVE_HASHDRBG) && \
@@ -2296,6 +2311,10 @@ int test_wc_RngExtrasStateMachines(void)
     XMEMSET(&rng, 0, sizeof(rng));
     XMEMSET(out, 0, sizeof(out));
 
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+    ExpectIntEQ(wc_RNG_entropy_needs_recovery(&rng), 0);
+#endif
+
 #ifdef WC_RNG_HAVE_LOCK
     /* wc_RNG_lock_get / wc_RNG_lock_put / wc_RNG_lock_read: the basic
      * acquire-release cycle on a LOCK_REQUIRED instance, plus the
@@ -2331,6 +2350,55 @@ int test_wc_RngExtrasStateMachines(void)
         ExpectIntEQ(wc_RNG_lock_put(&locked, 0), 0);
         ExpectIntEQ(wc_FreeRng(&locked), 0);
     }
+
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+    /* A caller has to acknowledge a pending invalidation to acquire the
+     * recovery lease. Releasing it alone does not clear the obligation. */
+    {
+        WC_RNG locked;
+        const int recovery = WC_NO_ERR_TRACE(NEEDS_RECOVERY_E);
+        const word32 flags = WC_RNG_INIT_FLAG_LOCK_REQUIRED;
+
+        XMEMSET(&locked, 0, sizeof(locked));
+        ExpectIntEQ(wc_InitRng_ex2(&locked, HEAP_HINT, INVALID_DEVID,
+                                   flags), 0);
+        ExpectIntEQ(wc_RNG_invalidate_entropy(&locked), 0);
+        ExpectIntEQ(wc_RNG_lock_get_conditional(&locked, 0, 0), recovery);
+        ExpectIntEQ(wc_RNG_lock_get_conditional(&locked,
+            WC_RNG_LOCK_ENTROPY_INVALIDATED, 0), 0);
+        ExpectIntEQ(wc_RNG_lock_put(&locked, 0), recovery);
+        ExpectIntEQ(wc_RNG_lock_get_conditional(&locked,
+            WC_RNG_LOCK_ENTROPY_INVALIDATED, 0), 0);
+        ExpectIntEQ(wc_RNG_DRBG_Reseed_Now(&locked, NULL, 0), 0);
+        ExpectIntEQ(wc_RNG_lock_put(&locked, 0), 0);
+        ExpectIntEQ(wc_FreeRng(&locked), 0);
+    }
+
+    /* Preserve an optional lock across teardown. A reinitialization may
+     * neither add nor drop a lock requirement under the existing holder. */
+    {
+        WC_RNG locked;
+        word32 flags = WC_RNG_INIT_FLAG_NO_AUTO_LOCK;
+        int required;
+
+        for (required = 0; required <= 1; required++) {
+            word32 keep = flags | WC_RNG_INIT_FLAG_PRESERVE_LOCK;
+            XMEMSET(&locked, 0, sizeof(locked));
+            ExpectIntEQ(wc_InitRng_ex2(&locked, HEAP_HINT, INVALID_DEVID,
+                flags), 0);
+            ExpectIntEQ(wc_RNG_lock_get(&locked, 0), 0);
+            ExpectIntEQ(wc_FreeRng_PreLocked(&locked), 0);
+            ExpectIntEQ(wc_InitRng_ex2(&locked, HEAP_HINT, INVALID_DEVID,
+                keep ^ WC_RNG_INIT_FLAG_LOCK_REQUIRED),
+                WC_NO_ERR_TRACE(UNEXPECTED_STATE_E));
+            ExpectIntEQ(wc_InitRng_ex2(&locked, HEAP_HINT, INVALID_DEVID,
+                keep), 0);
+            ExpectIntEQ(wc_RNG_lock_put(&locked, 0), 0);
+            ExpectIntEQ(wc_FreeRng(&locked), 0);
+            flags |= WC_RNG_INIT_FLAG_LOCK_REQUIRED;
+        }
+    }
+#endif
 
     /* rng_lock_required_check's OBJECT_NOT_LOCKED_E arm: a LOCK_REQUIRED
      * instance that is not held rejects a locked-only public call. */
@@ -2443,6 +2511,17 @@ int test_wc_RngExtrasStateMachines(void)
                         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #ifdef WC_RNG_HAVE_LOCK
             ExpectIntEQ(wc_RNG_lock_get(child, 0), 0);
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+            /* The heap child cannot be retained as a parent because
+             * wc_rng_free cannot report STILL_REFERENCED_E. */
+            {
+                WC_RNG grandchild;
+                XMEMSET(&grandchild, 0, sizeof(grandchild));
+                ExpectIntEQ(wc_InitRngRBGC(&grandchild, child, 0), 0);
+                ExpectIntEQ(WC_RNG_RBGC_REFCOUNT(child), 0);
+                ExpectIntEQ(wc_FreeRng(&grandchild), 0);
+            }
+#endif
 #endif
             /* A credited child reseed drives the credit/stratum clauses. */
             (void)wc_RNG_DRBG_ReseedRBGC(child, &root, out, sizeof(out));
@@ -2471,6 +2550,54 @@ int test_wc_RngExtrasStateMachines(void)
 #endif
 #ifdef WC_RNG_HAVE_LOCK
         ExpectIntEQ(wc_RNG_lock_put(&root, 0), 0);
+#endif
+#if defined(WC_RNG_HAVE_NEXT_SEED) && defined(WC_RNG_HAVE_RESEED_NOW) && \
+    defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+        if (wc_RNG_DRBG_Present(&root)) {
+            WC_RNG leaf;
+            word32 flags = WC_RNG_INIT_FLAG_UPGRADE_FROM_NEXT_SEED;
+            int i;
+
+            /* With no lock support a child has to poll the primary
+             * source itself. With locks it can borrow its parent. */
+            for (i = 0; i < 2; i++) {
+                int expected = 0;
+                XMEMSET(&leaf, 0, sizeof(leaf));
+#ifdef WC_RNG_HAVE_LOCK
+                ExpectIntEQ(wc_RNG_lock_get(&root, 0), 0);
+#else
+                if (i != 0)
+                    expected = WC_NO_ERR_TRACE(NEEDS_RECOVERY_E);
+#endif
+                ExpectIntEQ(wc_InitRngRBGC(&leaf, &root, flags), 0);
+#ifdef WC_RNG_HAVE_LOCK
+                ExpectIntEQ(wc_RNG_lock_put(&root, 0), 0);
+#endif
+                ExpectIntEQ(wc_RNG_DRBG_Reseed_Now(&leaf, NULL, 0), expected);
+                ExpectIntEQ(wc_RNG_DRBG_NextSeedGenerate(&leaf, 1), expected);
+#ifdef WC_RNG_HAVE_LOCK
+                if (i == 0) {
+                    /* A banked seed from the same parent does not upgrade
+                     * the child. A primary seed can upgrade it. */
+                    ExpectIntEQ(wc_RNG_DRBG_NextSeedGenerate(&leaf,
+                                WC_DRBG_SEED_BUF_SIZE), 0);
+                    ExpectIntEQ(wc_RNG_DRBG_GetNextSeedRBGCStratum(&leaf), 1);
+                    ExpectIntEQ(wc_RNG_GenerateBlock(&leaf, out, sizeof(out)),
+                                0);
+                    ExpectIntEQ(wc_RNG_DRBG_NextSeedNow(&leaf), 0);
+                    ExpectIntEQ(wc_RNG_DRBG_NextSeedGenerate_Primary(&leaf,
+                                WC_DRBG_SEED_BUF_SIZE), 0);
+                    ExpectIntEQ(wc_RNG_DRBG_GetNextSeedRBGCStratum(&leaf), 0);
+                    ExpectIntEQ(wc_RNG_GenerateBlock(&leaf, out, sizeof(out)),
+                                0);
+                    ExpectIntEQ(wc_RNG_DRBG_GetNextSeedRBGCStratum(&leaf),
+                                WC_NO_ERR_TRACE(NOT_READY_E));
+                }
+#endif
+                ExpectIntEQ(wc_FreeRng(&leaf), 0);
+                flags |= WC_RNG_INIT_FLAG_NO_PRIMARY_SEED;
+            }
+        }
 #endif
         ExpectIntEQ(wc_FreeRng(&root), 0);
     }
