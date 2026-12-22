@@ -2382,3 +2382,42 @@ int test_mp_exptmod_nct_even_wide_base(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_exptmod_nct_even_wide_base */
+
+/*
+ * Testing mp_div_d() on the worst-case boundary for WOLFSSL_SP_DIV_WORD_HALF
+ * where divh == 1 and the un-clamped low-half trial quotient r2 exceeded
+ * SP_HALF_MAX, causing up to 2^(SP_WORD_SIZE/2) decrement iterations.
+ */
+int test_mp_div_d_word_half_boundary(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int a;
+    mp_int q;
+    mp_digit d;
+    mp_digit rem = 0;
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&q, 0, sizeof(q));
+    ExpectIntEQ(mp_init_multi(&a, &q, NULL, NULL, NULL, NULL), MP_OKAY);
+
+    /* d = (1 << (SP_WORD_SIZE / 2)) | SP_HALF_MAX, a = (d - 1)*B + (B - 1). */
+    d = ((mp_digit)1 << (SP_WORD_SIZE / 2)) |
+        (((mp_digit)1 << (SP_WORD_SIZE / 2)) - 1);
+    ExpectIntEQ(mp_set(&a, d - 1), MP_OKAY);
+    a.dp[1] = a.dp[0];
+    a.used = 2;
+    a.dp[0] = (mp_digit)-1;
+
+    ExpectIntEQ(mp_div_d(&a, d, &q, &rem), MP_OKAY);
+    ExpectIntEQ(q.used, 1);
+    ExpectTrue(q.dp[0] == (mp_digit)-1);
+    ExpectTrue(rem == (d - 1));
+
+    mp_clear(&q);
+    mp_clear(&a);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_div_d_word_half_boundary */
