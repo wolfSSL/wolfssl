@@ -21045,6 +21045,38 @@ static int DoChainVerifyCb(WOLFSSL* ssl, ProcPeerCertArgs* args)
 }
 #endif /* WOLFSSL_CHAIN_VERIFY_CB */
 
+/* Report err, one problem found with the peer's leaf certificate, to the verify
+ * callback as soon as it is found, like OpenSSL does. ret is the verdict so
+ * far. Returns the new verdict: ret when it already holds an error, err when
+ * the callback rejects it, or 0 when it is waived.
+ * Every check on the leaf reports its own error, so a callback that waives one
+ * error never also waives another it was not told about, and the checks after
+ * a waived error still run. */
+static int ProcessPeerCertLeafErr(WOLFSSL* ssl, ProcPeerCertArgs* args,
+                                  int ret, int err)
+{
+    if (ret != 0 || err == 0)
+        return ret;
+    /* A fatal error is not for the callback to override, and the chain verify
+     * callback already gave its verdict. */
+    if (args->fatal || UsingChainVerifyCb(ssl))
+        return err;
+#ifdef OPENSSL_ALL
+    /* The cert verify callback replaces verification of the whole
+     * certificate, so it is not asked once per error: TLS_ASYNC_FINALIZE asks
+     * it once, about the first error. */
+    if (ssl->ctx->verifyCertCb != NULL)
+        return CrlErrWaived(ssl, err) ? 0 : err;
+#endif
+
+    ret = DoVerifyCallback(SSL_CM(ssl), ssl, err, args);
+    if (CrlErrWaived(ssl, ret))
+        ret = 0;
+    /* TLS_ASYNC_FINALIZE does not report it again. */
+    args->leafVerifyErr = ret;
+    return ret;
+}
+
 int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                      word32 totalSz)
 {
@@ -22395,12 +22427,23 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         case TLS_ASYNC_VERIFY:
         {
             if (args->count > 0) {
+            #ifdef OPENSSL_EXTRA
+                /* Name and IP mismatches already reported to the callback. */
+                int nameReported = 0;
+                int ipReported = 0;
+            #endif
+
+                /* An error TLS_ASYNC_DO left for the callback (an untrusted
+                 * RPK) is reported before the checks below run. */
+                ret = ProcessPeerCertLeafErr(ssl, args, 0, ret);
+
             #if defined(HAVE_OCSP) || defined(HAVE_CRL)
                 /* only attempt to check OCSP or CRL if not previous error such
                  * as ASN_BEFORE_DATE_E or ASN_AFTER_DATE_E */
                 if (args->fatal == 0 && ret == 0 && !UsingChainVerifyCb(ssl)) {
                     if (ProcessPeerCertLeafRevocation(ssl, args, &ret))
                         goto exit_ppc;
+                    ret = ProcessPeerCertLeafErr(ssl, args, 0, ret);
                 }
             #endif /* HAVE_OCSP || HAVE_CRL */
 
@@ -22452,8 +22495,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if ((ssl->specs.kea == rsa_kea) &&
                         (ssl->options.side == WOLFSSL_CLIENT_END) &&
                         (args->dCert->extKeyUsage & KEYUSE_KEY_ENCIPHER) == 0) {
-                        ret = KEYUSE_ENCIPHER_E;
-                        WOLFSSL_ERROR_VERBOSE(ret);
+                        WOLFSSL_ERROR_VERBOSE(KEYUSE_ENCIPHER_E);
+                        ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                KEYUSE_ENCIPHER_E);
                     }
                     /* TLS 1.3 decouples sig algorithm from cipher suite, so
                      * specs.sig_algo is any_sa_algo. RFC 8446 4.4.2.4 still
@@ -22466,8 +22510,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                      !ssl->specs.static_ecdh))) &&
                         (args->dCert->extKeyUsage & KEYUSE_DIGITAL_SIG) == 0) {
                         WOLFSSL_MSG("KeyUse Digital Sig not set");
-                        ret = KEYUSE_SIGNATURE_E;
-                        WOLFSSL_ERROR_VERBOSE(ret);
+                        WOLFSSL_ERROR_VERBOSE(KEYUSE_SIGNATURE_E);
+                        ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                KEYUSE_SIGNATURE_E);
                     }
                 }
 
@@ -22487,16 +22532,18 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         if ((args->dCert->extExtKeyUsage &
                                 (EXTKEYUSE_ANY | EXTKEYUSE_SERVER_AUTH)) == 0) {
                             WOLFSSL_MSG("ExtKeyUse Server Auth not set");
-                            ret = EXTKEYUSE_AUTH_E;
-                            WOLFSSL_ERROR_VERBOSE(ret);
+                            WOLFSSL_ERROR_VERBOSE(EXTKEYUSE_AUTH_E);
+                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                    EXTKEYUSE_AUTH_E);
                         }
                     }
                     else {
                         if ((args->dCert->extExtKeyUsage &
                                 (EXTKEYUSE_ANY | EXTKEYUSE_CLIENT_AUTH)) == 0) {
                             WOLFSSL_MSG("ExtKeyUse Client Auth not set");
-                            ret = EXTKEYUSE_AUTH_E;
-                            WOLFSSL_ERROR_VERBOSE(ret);
+                            WOLFSSL_ERROR_VERBOSE(EXTKEYUSE_AUTH_E);
+                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                    EXTKEYUSE_AUTH_E);
                         }
                     }
                 }
@@ -22564,6 +22611,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #else
                     unsigned int hostFlags = 0;
                 #endif
+                    int nameMismatch = 0;
                 #ifndef WOLFSSL_ALLOW_NO_CN_IN_SAN
                     /* Per RFC 5280 section 4.2.1.6, "Whenever such identities
                      * are to be bound into a certificate, the subject
@@ -22576,8 +22624,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 NULL, hostFlags, 0) != 1) {
                             WOLFSSL_MSG("DomainName match on alt names failed");
                             /* try to get peer key still */
-                            ret = DOMAIN_NAME_MISMATCH;
-                            WOLFSSL_ERROR_VERBOSE(ret);
+                            nameMismatch = 1;
                         }
                     }
                     else {
@@ -22591,8 +22638,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     #endif
                         {
                             WOLFSSL_MSG("DomainName match failed");
-                            ret = DOMAIN_NAME_MISMATCH;
-                            WOLFSSL_ERROR_VERBOSE(ret);
+                            nameMismatch = 1;
                         }
                     }
                 #else /* WOLFSSL_ALL_NO_CN_IN_SAN */
@@ -22613,11 +22659,18 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 NULL, hostFlags, 0) != 1) {
                             WOLFSSL_MSG("DomainName match failed");
                             /* try to get peer key still */
-                            ret = DOMAIN_NAME_MISMATCH;
-                            WOLFSSL_ERROR_VERBOSE(ret);
+                            nameMismatch = 1;
                         }
                     }
                 #endif /* WOLFSSL_ALL_NO_CN_IN_SAN */
+                    if (nameMismatch) {
+                        WOLFSSL_ERROR_VERBOSE(DOMAIN_NAME_MISMATCH);
+                        ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                DOMAIN_NAME_MISMATCH);
+                    #ifdef OPENSSL_EXTRA
+                        nameReported = 1;
+                    #endif
+                    }
                 }
 
             #ifdef OPENSSL_EXTRA
@@ -22631,8 +22684,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (CheckPeerHostName(args->dCert,
                             ssl->param->hostName, ssl->param->hostFlags) != 0) {
                         WOLFSSL_MSG("DomainName match on verify param failed");
-                        ret = DOMAIN_NAME_MISMATCH;
-                        WOLFSSL_ERROR_VERBOSE(ret);
+                        WOLFSSL_ERROR_VERBOSE(DOMAIN_NAME_MISMATCH);
                         /* Record it: a verify callback may clear ret, and
                          * get_verify_result() must not then report success on
                          * a certificate issued to another name. */
@@ -22640,6 +22692,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 (ssl->peerVerifyRet == WOLFSSL_X509_V_OK)) {
                             ssl->peerVerifyRet = (unsigned long)
                                 WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH;
+                        }
+                        /* The callback is told about a name mismatch once,
+                         * however many names were set. */
+                        if (!nameReported) {
+                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                    DOMAIN_NAME_MISMATCH);
                         }
                     }
                 }
@@ -22651,8 +22709,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             (const char*)ssl->buffers.ipasc.buffer,
                             (size_t)ssl->buffers.ipasc.length) != 0) {
                         WOLFSSL_MSG("IPAddr match on alt names failed");
-                        ret = IPADDR_MISMATCH;
-                        WOLFSSL_ERROR_VERBOSE(ret);
+                        WOLFSSL_ERROR_VERBOSE(IPADDR_MISMATCH);
+                        ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                IPADDR_MISMATCH);
+                    #ifdef OPENSSL_EXTRA
+                        ipReported = 1;
+                    #endif
                     }
                 }
             #ifdef OPENSSL_EXTRA
@@ -22663,20 +22725,35 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (CheckIPAddr(args->dCert, ssl->param->ipasc,
                             XSTRLEN(ssl->param->ipasc)) != 0) {
                         WOLFSSL_MSG("IPAddr match on verify param failed");
-                        ret = IPADDR_MISMATCH;
-                        WOLFSSL_ERROR_VERBOSE(ret);
+                        WOLFSSL_ERROR_VERBOSE(IPADDR_MISMATCH);
                         if ((ssl->peerVerifyRet == 0) ||
                                 (ssl->peerVerifyRet == WOLFSSL_X509_V_OK)) {
                             ssl->peerVerifyRet = (unsigned long)
                                 WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH;
+                        }
+                        /* wolfSSL_check_ip_address() sets both addresses, so
+                         * the same mismatch may have been reported above. */
+                        if (!ipReported) {
+                            ret = ProcessPeerCertLeafErr(ssl, args, ret,
+                                    IPADDR_MISMATCH);
                         }
                     }
                 }
             #endif
 
                 /* decode peer key */
-                if (ProcessPeerCertDecodeKey(ssl, args, &ret))
-                    goto exit_ppc;
+                {
+                    int keyErr = 0;
+
+                    if (ProcessPeerCertDecodeKey(ssl, args, &keyErr)) {
+                        if (keyErr != 0)
+                            ret = keyErr;
+                        goto exit_ppc;
+                    }
+                    /* The key size checks run even after the callback waived
+                     * an earlier error, and their error is reported too. */
+                    ret = ProcessPeerCertLeafErr(ssl, args, ret, keyErr);
+                }
 
                 /* args->dCert free'd in function cleanup after callback */
             } /* if (count > 0) */
@@ -22707,8 +22784,15 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             if (args->untrustedDepth > (ssl->options.verifyDepth + 1)) {
                 if (ssl->peerVerifyRet == 0) /* Return first cert error here */
                     ssl->peerVerifyRet = WOLFSSL_X509_V_ERR_CERT_CHAIN_TOO_LONG;
-                ret = MAX_CHAIN_ERROR;
-                WOLFSSL_ERROR_VERBOSE(ret);
+                /* Never replace an error: one the callback rejected stays, and
+                 * one it was not told about yet is reported first, so that
+                 * waiving the chain length cannot waive it too. */
+                if (ret != 0 && ret != args->leafVerifyErr)
+                    ret = ProcessPeerCertLeafErr(ssl, args, 0, ret);
+                if (ret == 0) {
+                    ret = MAX_CHAIN_ERROR;
+                    WOLFSSL_ERROR_VERBOSE(ret);
+                }
             }
         #endif
 
