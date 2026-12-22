@@ -537,6 +537,279 @@ static int wb_device_key_names(WbFix* f)
 #endif
 #endif
 
+#if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && defined(HAVE_CURVE25519) \
+    && !defined(NO_RSA) && defined(WC_RSA_PSS) && !defined(NO_SHA256) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#define WB_VERIFY_MESSAGES
+
+/* Drive both TLS 1.2 signature consumers with public key callbacks. The
+ * callbacks model only the provider result. The message parser, transcript
+ * hash selection, result checks and peer authentication flags are real. */
+enum wb_provider_result {
+    WB_VERIFIED, WB_NO_CERT, WB_INVALID, WB_SHORT, WB_NO_OUTPUT,
+    WB_WRONG_TYPE, WB_NOT_PRESENT, WB_TRUNCATED, WB_TOO_LONG, WB_KEX_CB
+};
+
+static enum wb_provider_result wb_result;
+static int wb_verify_calls;
+
+static int wb_send_alert(WOLFSSL* ssl, char* data, int size, void* ctx)
+{
+    (void)ssl;
+    (void)data;
+    (void)ctx;
+    return size;
+}
+
+static int wb_reject_kex(WOLFSSL* ssl, byte algo, const byte* sig,
+    word32 sigSz, const byte* random, word32 randomSz, const byte* params,
+    word32 paramsSz)
+{
+    (void)ssl;
+    (void)sig;
+    (void)random;
+    (void)params;
+    if (algo != ecc_dsa_sa_algo || sigSz != 1 || randomSz != SEED_LEN ||
+            paramsSz != 36)
+        return BAD_FUNC_ARG;
+    wb_verify_calls++;
+    return VERIFY_SIGN_ERROR;
+}
+
+static int wb_verify_cb(WOLFSSL* ssl, const byte* sig, unsigned int sigSz,
+    const byte* msg, unsigned int msgSz, const byte* key, unsigned int keySz,
+    int* result, void* ctx)
+{
+    (void)ssl;
+    (void)sig;
+    (void)sigSz;
+    (void)msg;
+    (void)msgSz;
+    (void)key;
+    (void)keySz;
+    (void)ctx;
+    wb_verify_calls++;
+    *result = wb_result != WB_INVALID;
+    return 0;
+}
+
+static int wb_verify_rsa_cb(WOLFSSL* ssl, byte* sig, unsigned int sigSz,
+    byte** out, const byte* key, unsigned int keySz, void* ctx)
+{
+    static byte recovered[MAX_ENCODED_CLASSIC_SIG_SZ];
+    int len;
+
+    (void)sig;
+    (void)sigSz;
+    (void)key;
+    (void)keySz;
+    (void)ctx;
+    wb_verify_calls++;
+    if (IsAtLeastTLSv1_2(ssl)) {
+        len = (int)wc_EncodeSignature(recovered, ssl->buffers.digest.buffer,
+            ssl->buffers.digest.length, TypeHash(sha256_mac));
+    }
+    else {
+        const void* hash = ssl->options.side == WOLFSSL_SERVER_END ?
+            (const void*)&ssl->hsHashes->certHashes :
+            (const void*)ssl->buffers.digest.buffer;
+        len = FINISHED_SZ;
+        XMEMCPY(recovered, hash, FINISHED_SZ);
+    }
+    if (wb_result == WB_INVALID)
+        recovered[0] ^= 1;
+    *out = wb_result == WB_NO_OUTPUT ? NULL : recovered;
+    return wb_result == WB_SHORT ? len - 1 : len;
+}
+
+static int wb_verify_message(WOLFSSL_CTX* ctx, int client, byte algo,
+    enum wb_provider_result result, int legacy, int expected)
+{
+    /* ServerKeyExchange adds a named X25519 group and public value.
+     * CertificateVerify starts at the signature scheme. */
+    byte frame[36 + 2 + 2 + 1] = {
+        named_curve, 0, WOLFSSL_ECC_X25519, 32, 9
+    };
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    Suites suites;
+    Suites* saved;
+    word32 len = client ? 36 : 0;
+    word32 idx = 0;
+    int ret;
+    int failed = 1;
+
+    if (ssl == NULL)
+        return 1;
+    saved = ssl->suites;
+    XMEMSET(&suites, 0, sizeof(suites));
+    ssl->suites = &suites;
+    ssl->options.side = client ? WOLFSSL_CLIENT_END : WOLFSSL_SERVER_END;
+    ssl->options.cipherSuite0 = ECC_BYTE;
+    ssl->specs.kea = ecc_diffie_hellman_kea;
+    ssl->specs.sig_algo = rsa_sa_algo;
+    ssl->options.havePeerCert = result != WB_NO_CERT;
+    if (ssl->hsHashes == NULL || ssl->arrays == NULL ||
+        AllocKey(ssl, DYNAMIC_TYPE_RSA, (void**)&ssl->peerRsaKey) != 0)
+        goto done;
+    ssl->peerRsaKeyPresent = result != WB_NOT_PRESENT;
+    if (algo != rsa_sa_algo && algo != rsa_pss_sa_algo &&
+            algo != rsa_pss_pss_algo && result != WB_WRONG_TYPE) {
+        ssl->peerRsaKeyPresent = 0;
+        ssl->specs.sig_algo = ecc_dsa_sa_algo;
+        if (algo == ecc_dsa_sa_algo)
+            ssl->peerEccDsaKeyPresent = 1;
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_VERIFY) && \
+    !defined(NO_ED25519_CLIENT_AUTH) && defined(WOLFSSL_SHA512)
+        if (algo == ed25519_sa_algo)
+            ssl->peerEd25519KeyPresent = 1;
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_VERIFY) && \
+    !defined(NO_ED448_CLIENT_AUTH) && defined(WOLFSSL_SHA512)
+        if (algo == ed448_sa_algo)
+            ssl->peerEd448KeyPresent = 1;
+#endif
+    }
+    if (client && result == WB_WRONG_TYPE &&
+            (algo == rsa_pss_sa_algo || algo == rsa_pss_pss_algo)) {
+        ssl->peerRsaKeyPresent = 0;
+        ssl->specs.sig_algo = ecc_dsa_sa_algo;
+    }
+    if (legacy)
+        ssl->version.minor = TLSv1_1_MINOR;
+    else {
+        EncodeSigAlg(sha256_mac, algo, frame + len);
+        XMEMCPY(suites.hashSigAlgo, frame + len, 2);
+        EncodeSigAlg(sha256_mac, rsa_sa_algo, suites.hashSigAlgo + 2);
+        EncodeSigAlg(sha256_mac, ecc_dsa_sa_algo, suites.hashSigAlgo + 4);
+        suites.hashSigAlgoSz = 6;
+        len += 2;
+    }
+    c16toa(1, frame + len);
+    len += 2;
+    frame[len++] = 1;
+    wb_result = result;
+    wb_verify_calls = 0;
+    if (client)
+        ret = DoServerKeyExchange(ssl, frame, &idx, len);
+    else if (result == WB_TOO_LONG || result == WB_TRUNCATED) {
+        byte* large = (byte*)XMALLOC(4 + ENCRYPT_LEN + 1, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER);
+        if (large == NULL)
+            goto done;
+        XMEMCPY(large, frame, 2);
+        c16toa(ENCRYPT_LEN + 1, large + 2);
+        XMEMSET(large + 4, 0, ENCRYPT_LEN + 1);
+        ret = DoCertificateVerify(ssl, large, &idx,
+            result == WB_TOO_LONG ? 4 + ENCRYPT_LEN + 1 : 4);
+        XFREE(large, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    else
+        ret = DoCertificateVerify(ssl, frame, &idx, len);
+    g_calls++;
+    failed = ret != expected ||
+        ssl->options.peerAuthGood != (expected == 0 && result != WB_NO_CERT) ||
+        wb_verify_calls != (result <= WB_NO_OUTPUT || result == WB_KEX_CB);
+    if (failed)
+        printf("signature client=%d legacy=%d algo=%d case=%d ret=%d "
+               "expected=%d auth=%d calls=%d\n", client, legacy, algo, result,
+               ret, expected, ssl->options.peerAuthGood, wb_verify_calls);
+done:
+    ssl->suites = saved;
+    wolfSSL_free(ssl);
+    return failed;
+}
+
+static int wb_verify_messages(void)
+{
+    static const byte algos[] = {
+        ecc_dsa_sa_algo,
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_VERIFY) && \
+    !defined(NO_ED25519_CLIENT_AUTH) && defined(WOLFSSL_SHA512)
+        ed25519_sa_algo,
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_VERIFY) && \
+    !defined(NO_ED448_CLIENT_AUTH) && defined(WOLFSSL_SHA512)
+        ed448_sa_algo,
+#endif
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    int client;
+    int failed = 0;
+    unsigned i;
+
+    if (ctx == NULL)
+        return 1;
+    wolfSSL_CTX_SetIOSend(ctx, wb_send_alert);
+    wolfSSL_CTX_SetRsaVerifyCb(ctx, wb_verify_rsa_cb);
+    wolfSSL_CTX_SetEccVerifyCb(ctx, wb_verify_cb);
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_VERIFY)
+    wolfSSL_CTX_SetEd25519VerifyCb(ctx, wb_verify_cb);
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_VERIFY)
+    wolfSSL_CTX_SetEd448VerifyCb(ctx, wb_verify_cb);
+#endif
+    for (client = 0; client <= 1; client++) {
+        int legacy;
+        for (i = 0; i < sizeof(algos); i++) {
+            byte algo = algos[i];
+            failed += wb_verify_message(ctx, client, algo, WB_VERIFIED, 0, 0);
+            failed += wb_verify_message(ctx, client, algo, WB_NO_CERT, 0, 0);
+            failed += wb_verify_message(ctx, client, algo, WB_INVALID, 0,
+                client ? WC_NO_ERR_TRACE(VERIFY_SIGN_ERROR) :
+                         WC_NO_ERR_TRACE(SIG_VERIFY_E));
+            failed += wb_verify_message(ctx, client, algo, WB_WRONG_TYPE, 0,
+                client ? WC_NO_ERR_TRACE(ALGO_ID_E) :
+                         WC_NO_ERR_TRACE(INVALID_PARAMETER));
+        }
+        for (legacy = 0; legacy <= 1; legacy++) {
+            int error = client ? WC_NO_ERR_TRACE(VERIFY_SIGN_ERROR) :
+                                 WC_NO_ERR_TRACE(VERIFY_CERT_ERROR);
+#if defined(NO_OLD_TLS) || defined(NO_SHA) || defined(NO_MD5)
+            if (legacy)
+                break;
+#endif
+            failed += wb_verify_message(ctx, client, rsa_sa_algo,
+                WB_VERIFIED, legacy, 0);
+            failed += wb_verify_message(ctx, client, rsa_sa_algo,
+                WB_NO_CERT, legacy, 0);
+            failed += wb_verify_message(ctx, client, rsa_sa_algo,
+                WB_SHORT, legacy, error);
+            failed += wb_verify_message(ctx, client, rsa_sa_algo,
+                WB_NO_OUTPUT, legacy, error);
+            failed += wb_verify_message(ctx, client, rsa_sa_algo,
+                WB_INVALID, legacy, error);
+        }
+    }
+    /* Stop before RSA-PSS processing. Exercise the scheme checks against
+     * both the suite family and the certificate key type. */
+    for (i = 0; i < 2; i++) {
+        byte algo = i ? rsa_pss_pss_algo : rsa_pss_sa_algo;
+        failed += wb_verify_message(ctx, 1, algo, WB_WRONG_TYPE, 0,
+            WC_NO_ERR_TRACE(ALGO_ID_E));
+        failed += wb_verify_message(ctx, 1, algo, WB_NOT_PRESENT, 0,
+            WC_NO_ERR_TRACE(NO_PEER_KEY));
+        failed += wb_verify_message(ctx, 0, algo, WB_TRUNCATED, 0,
+            i ? WC_NO_ERR_TRACE(INVALID_PARAMETER) :
+                WC_NO_ERR_TRACE(BUFFER_ERROR));
+    }
+    wolfSSL_CTX_SetProcessServerSigKexCb(ctx, wb_reject_kex);
+    failed += wb_verify_message(ctx, 1, ecc_dsa_sa_algo, WB_KEX_CB, 0,
+        WC_NO_ERR_TRACE(VERIFY_SIGN_ERROR));
+    wolfSSL_CTX_SetProcessServerSigKexCb(ctx, NULL);
+    failed += wb_verify_message(ctx, 1, rsa_sa_algo, WB_NOT_PRESENT, 0,
+        WC_NO_ERR_TRACE(NO_PEER_KEY));
+    failed += wb_verify_message(ctx, 0, rsa_sa_algo, WB_TOO_LONG, 0,
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    failed += wb_verify_message(ctx, 0, rsa_sa_algo, WB_TRUNCATED, 0,
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------------------- main */
 
 int main(void)
@@ -583,6 +856,9 @@ int main(void)
 #ifndef NO_CHECK_PRIVATE_KEY
     failures += wb_device_key_names(&f);
 #endif
+#endif
+#ifdef WB_VERIFY_MESSAGES
+    failures += wb_verify_messages();
 #endif
     if (failures != 0)
         printf("internal key-exchange and private-key failures: %d\n", failures);
