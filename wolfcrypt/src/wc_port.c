@@ -723,18 +723,54 @@ static void ForkChildList(wc_ForkLock* n)
     }
 }
 
+/* Take every lock on the list that this thread does not already hold, or
+ * none: on a busy one, give back what was taken and return 1. */
+static int ForkTryList(wc_ForkLock* list)
+{
+    wc_ForkLock* n;
+    int ret = 0;
+
+    for (n = list; (n != NULL) && (ret == 0); n = n->next) {
+        if (WOLFSSL_ATOMIC_LOAD(n->broken)) {
+            continue;
+        }
+        if (ForkMineHeld(n)) {
+            n->forkState = WC_FORK_LOCK_OWNED;
+            continue;
+        }
+        ret = ForkSemTryWait(&n->sem);
+        if (ret == 0) {
+            n->forkState = WC_FORK_LOCK_TAKEN;
+        }
+        else if (ret != 1) {
+            WOLFSSL_ATOMIC_STORE(n->broken, 1);
+            ret = 0;
+        }
+    }
+    if (ret != 0) {
+        ForkGiveBackList(list);
+    }
+    return ret;
+}
+
+static void ForkNap(void)
+{
+    struct timespec ts;
+
+    ts.tv_sec = 0;
+    ts.tv_nsec = 1000000;   /* 1 ms */
+    (void)nanosleep(&ts, NULL);
+}
+
 /* Bounded: this thread may hold a mutex that the holder of a lock prepare
  * waits on needs, such as one a crypto callback takes. */
 static void ForkGateWait(void)
 {
     int i;
-    struct timespec ts;
 
-    ts.tv_sec = 0;
-    ts.tv_nsec = 1000000;
     for (i = 0; (i < WC_FORK_GATE_POLLS) && WOLFSSL_ATOMIC_LOAD(forkPending);
             i++) {
-        (void)nanosleep(&ts, NULL);
+        ForkNap();
     }
 }
 
@@ -744,10 +780,45 @@ static void ForkGateOpen(void)
     (void)sem_post(&forkGateSem);
 }
 
-/* Before fork(): the forking thread takes the registry and every lock, the
- * outer ones first as their holders may still make or use an RNG. */
+/* With forkOuterSem held, take every lock or none: 0 when all are held, with
+ * forkListSem, 1 when one was busy and all were given back. */
+static int ForkTakeAll(int inner)
+{
+    int ret = 0;
+
+    /* An outer holder may wait on an RNG this thread holds, a fork() from a
+     * seed callback: take the free outer locks only, then wait for the RNGs. */
+    if (inner) {
+        ForkTakeList(forkOuterList, 0);
+    }
+    else {
+        ret = ForkTryList(forkOuterList);
+    }
+    if (ret == 0) {
+        ret = ForkSemWait(&forkListSem);
+        if (ret != 0) {
+            ForkGiveBackList(forkOuterList);
+        }
+        else if (inner) {
+            ForkTakeList(forkList, 1);
+        }
+        else if (ForkTryList(forkList) != 0) {
+            (void)sem_post(&forkListSem);
+            ForkGiveBackList(forkOuterList);
+            ret = 1;
+        }
+    }
+    return ret;
+}
+
+/* Before fork(): the forking thread takes the registry and every lock at once,
+ * never holding one while it waits for another, as that holder may in turn
+ * wait on a thread blocked on the first. */
 static void ForkPrepare(void)
 {
+    int inner;
+    int ret = 1;
+
     if (WOLFSSL_ATOMIC_LOAD(forkListDead))
         return;
     if (ForkSemWait(&forkGateSem) != 0) {
@@ -755,22 +826,23 @@ static void ForkPrepare(void)
         return;
     }
     WOLFSSL_ATOMIC_STORE(forkPending, 1);
-    if (ForkSemWait(&forkOuterSem) != 0) {
+    inner = ForkMineInner();
+    while (ret == 1) {
+        ret = ForkSemWait(&forkOuterSem);
+        if (ret == 0) {
+            ret = ForkTakeAll(inner);
+            if (ret != 0) {
+                (void)sem_post(&forkOuterSem);
+            }
+        }
+        if (ret == 1) {
+            ForkNap();
+        }
+    }
+    if (ret != 0) {
         ForkGateOpen();
         WOLFSSL_ATOMIC_STORE(forkListDead, 1); /* none held, and never again */
-        return;
     }
-    /* An outer holder may wait on an RNG this thread holds: a fork() from a
-     * seed callback. */
-    ForkTakeList(forkOuterList, !ForkMineInner());
-    if (ForkSemWait(&forkListSem) != 0) {
-        ForkGiveBackList(forkOuterList);
-        (void)sem_post(&forkOuterSem);
-        ForkGateOpen();
-        WOLFSSL_ATOMIC_STORE(forkListDead, 1); /* none held, and never again */
-        return;
-    }
-    ForkTakeList(forkList, 1);
 }
 
 /* After fork() in the parent: give back exactly what prepare took. */
