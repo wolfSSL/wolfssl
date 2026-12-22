@@ -2096,7 +2096,9 @@ int test_wolfSSL_BIO_get_new_index(void)
     return EXPECT_RESULT();
 }
 
-#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+/* BIO_get_new_index() is thread-safe only with atomics or a static mutex. */
+#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED) && \
+    (defined(WOLFSSL_ATOMIC_OPS) || defined(WOLFSSL_MUTEX_INITIALIZER))
 
 #define TEST_BIO_NEW_INDEX_THREADS     4
 #define TEST_BIO_NEW_INDEX_PER_THREAD 16
@@ -2118,7 +2120,8 @@ static THREAD_RETURN WOLFSSL_THREAD test_BIO_get_new_index_worker(void* args)
 int test_wolfSSL_BIO_get_new_index_threaded(void)
 {
     EXPECT_DECLS;
-#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED) && \
+    (defined(WOLFSSL_ATOMIC_OPS) || defined(WOLFSSL_MUTEX_INITIALIZER))
     THREAD_TYPE threads[TEST_BIO_NEW_INDEX_THREADS];
     func_args   args[TEST_BIO_NEW_INDEX_THREADS];
     int total = TEST_BIO_NEW_INDEX_THREADS * TEST_BIO_NEW_INDEX_PER_THREAD;

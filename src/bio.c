@@ -2113,8 +2113,8 @@ long wolfSSL_BIO_set_nbio(WOLFSSL_BIO* bio, long on)
 
 /* Return a new type index for a custom BIO, starting at
  * WOLFSSL_BIO_TYPE_START like OpenSSL's BIO_get_new_index().
- * Thread-safe when atomic operations are available; otherwise falls
- * back to a plain counter.
+ * Thread-safe when atomic operations or a statically initialized mutex are
+ * available; otherwise falls back to a plain counter.
  *
  * Both branches stop at INT_MAX and return WOLFSSL_FATAL_ERROR rather than
  * incrementing past it: signed overflow is undefined and would hand out
@@ -2137,9 +2137,23 @@ int wolfSSL_BIO_get_new_index(void)
     return (int)cur;
 #else
     static int bio_idx = WOLFSSL_BIO_TYPE_START;
-    if (bio_idx == INT_MAX)
+#if !defined(SINGLE_THREADED) && defined(WOLFSSL_MUTEX_INITIALIZER)
+    static wolfSSL_Mutex bio_idx_mutex
+        WOLFSSL_MUTEX_INITIALIZER_CLAUSE(bio_idx_mutex);
+#endif
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+
+#if !defined(SINGLE_THREADED) && defined(WOLFSSL_MUTEX_INITIALIZER)
+    if (wc_LockMutex(&bio_idx_mutex) != 0)
         return WOLFSSL_FATAL_ERROR;
-    return bio_idx++;
+#endif
+    if (bio_idx < INT_MAX)
+        ret = bio_idx++;
+#if !defined(SINGLE_THREADED) && defined(WOLFSSL_MUTEX_INITIALIZER)
+    wc_UnLockMutex(&bio_idx_mutex);
+#endif
+
+    return ret;
 #endif
 }
 

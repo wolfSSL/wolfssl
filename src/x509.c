@@ -7314,17 +7314,45 @@ static WOLFSSL_EVP_PKEY* X509DecodePubKey(WOLFSSL_X509* x509)
 }
 
 #ifndef SINGLE_THREADED
+#if !defined(WOLFSSL_ATOMIC_OPS) && defined(WOLFSSL_MUTEX_INITIALIZER)
+    #define X509_CACHE_USE_MUTEX
+static wolfSSL_Mutex x509_cache_mutex
+    WOLFSSL_MUTEX_INITIALIZER_CLAUSE(x509_cache_mutex);
+#endif
+
+/* wolfSSL_Atomic_Ptr_CompareExchange() that holds a mutex when there are no
+ * atomic operations. Thread-safe only when atomic operations or a statically
+ * initialized mutex are available.
+ * Returns 0 with current unchanged when locking fails. */
+static int X509CacheCompareExchange(void* volatile* ptr, void** current,
+    void* value)
+{
+    int ret;
+
+#ifdef X509_CACHE_USE_MUTEX
+    if (wc_LockMutex(&x509_cache_mutex) != 0)
+        return 0;
+#endif
+    ret = wolfSSL_Atomic_Ptr_CompareExchange(ptr, current, value);
+#ifdef X509_CACHE_USE_MUTEX
+    wc_UnLockMutex(&x509_cache_mutex);
+#endif
+
+    return ret;
+}
+
 /* Reads a pointer that another thread may store with
- * wolfSSL_Atomic_Ptr_CompareExchange(). */
+ * X509CacheCompareExchange(). */
 static void* X509CacheLoad(void* volatile* ptr)
 {
-#if defined(__GNUC__) && defined(__ATOMIC_SEQ_CST)
+#if !defined(X509_CACHE_USE_MUTEX) && defined(__GNUC__) && \
+    defined(__ATOMIC_SEQ_CST)
     return __atomic_load_n(ptr, __ATOMIC_ACQUIRE);
 #else
     void* current = NULL;
 
     /* Only replaces NULL with NULL, so nothing is changed. */
-    (void)wolfSSL_Atomic_Ptr_CompareExchange(ptr, &current, NULL);
+    (void)X509CacheCompareExchange(ptr, &current, NULL);
     return current;
 #endif
 }
@@ -7351,7 +7379,7 @@ static WOLFSSL_EVP_PKEY* X509CachedPubKey(WOLFSSL_X509* x509)
             /* Threads may decode the key of a shared X509 at the same time.
              * Only the first key is cached, so a key handed out is never
              * replaced. */
-            if (!wolfSSL_Atomic_Ptr_CompareExchange(
+            if (!X509CacheCompareExchange(
                     (void* volatile*)&x509->key.pkey, &current, key)) {
                 wolfSSL_EVP_PKEY_free(key);
                 key = (WOLFSSL_EVP_PKEY*)current;
@@ -12768,10 +12796,13 @@ int wolfSSL_X509_PUBKEY_get0_param(WOLFSSL_ASN1_OBJECT **ppkalg,
     #ifndef SINGLE_THREADED
         /* Threads may build the algorithm of a shared X509 at the same
          * time. Only the first is stored. */
-        if (!wolfSSL_Atomic_Ptr_CompareExchange(
+        if (!X509CacheCompareExchange(
                 (void* volatile*)&pub->algor, &current, algor)) {
             wolfSSL_X509_ALGOR_free(algor);
             algor = (WOLFSSL_X509_ALGOR*)current;
+            if (algor == NULL) {
+                return WOLFSSL_FAILURE;
+            }
         }
     #else
         pub->algor = algor;
