@@ -857,6 +857,9 @@ static void mlkemkey_hash_wipe(wc_Sha3* h, int isPrf)
 #ifndef PSOC6_HASH_SHA3
     ForceZero(h->s, sizeof(h->s));
     ForceZero(h->t, sizeof(h->t));
+#ifdef WC_SHA3_HAVE_N
+    ForceZero(h->n, sizeof(h->n));
+#endif
     h->i = 0;
     #ifdef WOLF_CRYPTO_CB
     /* A device holding the operation has to drop it too. */
