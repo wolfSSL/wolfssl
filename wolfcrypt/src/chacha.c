@@ -565,7 +565,10 @@ static int Chacha_ProcessInternal(ChaCha* ctx, byte* output,
     }
     #endif
     #ifdef HAVE_INTEL_AVX2
-    if (IS_INTEL_AVX2(cpuidFlags)) {
+    /* The AVX2 kernel works in 512-byte chunks and hands any remainder to
+     * AVX1, so below 512 bytes it does no work of its own: go to AVX1
+     * directly. */
+    if (IS_INTEL_AVX2(cpuidFlags) && msglen >= 8 * CHACHA_CHUNK_BYTES) {
         SAVE_VECTOR_REGISTERS(return _svr_ret;);
         chacha_encrypt_avx2(ctx, input, output, msglen);
         RESTORE_VECTOR_REGISTERS();

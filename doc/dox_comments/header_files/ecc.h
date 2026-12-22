@@ -2137,8 +2137,13 @@ int wc_ecc_ctx_set_info(ecEncCtx* ctx, const byte* info, int sz);
     \return MEMORY_E Returned if there is an error allocating memory
     for the shared secret key
 
-    \param privKey pointer to the ecc_key object containing the
-    private key to use for encryption
+    \param privKey pointer to the ecc_key object holding the sender's
+    ephemeral private key. Generate a new key for every message; its public
+    key is written to the start of the output (except with WOLFSSL_ECIES_OLD).
+    Unless WOLFSSL_ECIES_GEN_IV is defined, reusing it with the same pubKey,
+    KDF salt and KDF info (for example a NULL ctx) reuses the encryption key
+    and IV: with CBC identical plaintexts give identical ciphertext, with CTR
+    or GCM the XOR of the plaintexts is revealed and GCM tags can be forged.
     \param pubKey pointer to the ecc_key object containing the public
     key of the peer with whom one wishes to communicate
     \param msg pointer to the buffer holding the message to encrypt
@@ -2159,11 +2164,13 @@ int wc_ecc_ctx_set_info(ecEncCtx* ctx, const byte* info, int sz);
     _Example_
     \code
     byte msg[] = { initialize with msg to encrypt. Ensure padded to block size };
-    byte out[sizeof(msg)];
+    // room for the public key, IV, ciphertext and MAC or tag
+    byte out[(1 + 2 * MAX_ECC_BYTES) + WC_AES_BLOCK_SIZE + sizeof(msg) +
+             WC_SHA256_DIGEST_SIZE];
     word32 outSz = sizeof(out);
     int ret;
     ecc_key cli, serv;
-    // initialize cli with private key
+    // make cli a new ephemeral key with wc_ecc_make_key_ex() for each message
     // initialize serv with received public key
 
     ecEncCtx* cliCtx, servCtx;
@@ -2174,6 +2181,11 @@ int wc_ecc_ctx_set_info(ecEncCtx* ctx, const byte* info, int sz);
     	// error encrypting message
     }
     \endcode
+
+    \note With a NULL ctx no KDF salt or info is used, and in the default IV
+    mode (neither WOLFSSL_ECIES_GEN_IV nor WOLFSSL_ECIES_OLD) the IV is fixed
+    at zero, as in SEC 1 ECIES. This is safe only because privKey is fresh
+    for each message.
 
     \note The device this runs on comes from the context
     (wc_ecc_ctx_set_dev_id), not from privKey->devId. A NULL context, or one
@@ -2212,8 +2224,13 @@ int wc_ecc_encrypt(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
     (ecAES_128_GCM or ecAES_256_GCM) is requested in the default IV mode
     without the WOLFSSL_ECIES_STATIC_GCM_NONCE build macro defined
 
-    \param privKey pointer to the ecc_key object containing the
-    private key to use for encryption
+    \param privKey pointer to the ecc_key object holding the sender's
+    ephemeral private key. Generate a new key for every message; its public
+    key is written to the start of the output (except with WOLFSSL_ECIES_OLD).
+    Unless WOLFSSL_ECIES_GEN_IV is defined, reusing it with the same pubKey,
+    KDF salt and KDF info (for example a NULL ctx) reuses the encryption key
+    and IV: with CBC identical plaintexts give identical ciphertext, with CTR
+    or GCM the XOR of the plaintexts is revealed and GCM tags can be forged.
     \param pubKey pointer to the ecc_key object containing the public
     key of the peer with whom one wishes to communicate
     \param msg pointer to the buffer holding the message to encrypt
@@ -2240,11 +2257,13 @@ int wc_ecc_encrypt(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
     _Example_
     \code
     byte msg[] = { initialize with msg to encrypt. Ensure padded to block size };
-    byte out[sizeof(msg)];
+    // room for the public key, IV, ciphertext and MAC or tag
+    byte out[(1 + 2 * MAX_ECC_BYTES) + WC_AES_BLOCK_SIZE + sizeof(msg) +
+             WC_SHA256_DIGEST_SIZE];
     word32 outSz = sizeof(out);
     int ret;
     ecc_key cli, serv;
-    // initialize cli with private key
+    // make cli a new ephemeral key with wc_ecc_make_key_ex() for each message
     // initialize serv with received public key
 
     ecEncCtx* cliCtx, servCtx;
@@ -2256,6 +2275,11 @@ int wc_ecc_encrypt(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
     	// error encrypting message
     }
     \endcode
+
+    \note With a NULL ctx no KDF salt or info is used, and in the default IV
+    mode (neither WOLFSSL_ECIES_GEN_IV nor WOLFSSL_ECIES_OLD) the IV is fixed
+    at zero, as in SEC 1 ECIES. This is safe only because privKey is fresh
+    for each message.
 
     \note The device this runs on comes from the context
     (wc_ecc_ctx_set_dev_id), not from privKey->devId. A NULL context, or one

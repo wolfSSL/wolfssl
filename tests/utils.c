@@ -894,6 +894,45 @@ int test_memio_setup(struct test_memio_ctx *ctx,
                                method_s, NULL, 0, NULL, 0, NULL, 0);
 }
 
+#ifdef WOLFSSL_ASYNC_CRYPT
+/* Retry wolfSSL_write() after each WC_PENDING_E, polling in between, and
+ * return the last result. */
+int test_async_write_retry(WOLFSSL* ssl, const char* buf, int sz)
+{
+    int ret;
+    int rounds = 0;
+
+    do {
+        ret = wolfSSL_write(ssl, buf, sz);
+        if (ret > 0 || wolfSSL_get_error(ssl, ret) !=
+                WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            break;
+        }
+        (void)wolfSSL_AsyncPoll(ssl, WOLF_POLL_FLAG_CHECK_HW);
+    } while (++rounds < 20);
+
+    return ret;
+}
+
+/* As test_async_write_retry(), for wolfSSL_read(). */
+int test_async_read_retry(WOLFSSL* ssl, char* buf, int sz)
+{
+    int ret;
+    int rounds = 0;
+
+    do {
+        ret = wolfSSL_read(ssl, buf, sz);
+        if (ret > 0 || wolfSSL_get_error(ssl, ret) !=
+                WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            break;
+        }
+        (void)wolfSSL_AsyncPoll(ssl, WOLF_POLL_FLAG_CHECK_HW);
+    } while (++rounds < 20);
+
+    return ret;
+}
+#endif /* WOLFSSL_ASYNC_CRYPT */
+
 #ifdef WOLFSSL_SESSION_EXPORT
 /* Relabel a session export as version 6 and drop fatalAlert, the options byte
  * ahead of the two connection version bytes that version 6 does not have. */
@@ -924,6 +963,21 @@ void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
 #endif /* WOLFSSL_SESSION_EXPORT */
 
 #endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES_BUILD */
+
+/* Returns 1 when every byte of the buffer is zero. */
+int test_buf_is_zero(const void* buf, size_t len)
+{
+    const byte* p = (const byte*)buf;
+    size_t i;
+
+    for (i = 0; i < len; i++) {
+        if (p[i] != 0) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
 /* Copy a memory BIO into buf as a string. Returns length, or -1. */

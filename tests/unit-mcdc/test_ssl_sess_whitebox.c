@@ -809,27 +809,9 @@ static int wb_resume_version(WOLFSSL_CTX* ctx)
     if (CheckSessionMatch(ssl, sess))
         goto done;
 
-#if !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC)
-    {
-        Suites* saved = ssl->suites;
-        int ret;
-
-        /* An allocation failure while raising the offered version must
-         * restore the previous version and clear the resume flag. */
-        ssl->suites = NULL;
-        mcdc_fa_install();
-        mcdc_fa_arm_only(1);
-        ret = wolfSSL_SetSession(ssl, sess);
-        mcdc_fa_restore();
-        XFREE(ssl->suites, ssl->heap, DYNAMIC_TYPE_SUITES);
-        ssl->suites = saved;
-        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
-                ssl->version.minor != TLSv1_2_MINOR || ssl->options.resuming)
-            goto done;
-    }
-#endif
+    /* The version is chosen at connect, not here. */
     if (wolfSSL_SetSession(ssl, sess) != WOLFSSL_SUCCESS ||
-            ssl->version.minor != TLSv1_3_MINOR || !ssl->options.resuming)
+            ssl->version.minor != TLSv1_2_MINOR || !ssl->options.resuming)
         goto done;
     failed = 0;
 done:

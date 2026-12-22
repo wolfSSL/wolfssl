@@ -7,7 +7,7 @@
 #
 AC_COPYRIGHT([Copyright (C) 2006-2026 wolfSSL Inc.])
 AC_PREREQ([2.69])
-AC_INIT([wolfssl],[5.9.4],[https://github.com/wolfssl/wolfssl/issues],[wolfssl],[https://www.wolfssl.com])
+AC_INIT([wolfssl],[5.9.6],[https://github.com/wolfssl/wolfssl/issues],[wolfssl],[https://www.wolfssl.com])
 AC_CONFIG_AUX_DIR([build-aux])
 
 # Inhibit unwanted regeneration of autotools artifacts by Makefile.
@@ -60,7 +60,7 @@ AC_SUBST([CONFIGURE_OPTIONS])
 # The three numbers in the libwolfssl.so.*.*.* file name. Unfortunately
 
 # increment if interfaces have been removed or changed
-WOLFSSL_LIBRARY_VERSION_FIRST=46
+WOLFSSL_LIBRARY_VERSION_FIRST=47
 
 # increment if interfaces have been added
 # set to zero if WOLFSSL_LIBRARY_VERSION_FIRST is incremented
@@ -313,6 +313,7 @@ OPTIMIZE_HUGE_CFLAGS="-funroll-loops -DTFM_SMALL_SET -DTFM_HUGE_SET"
 DEBUG_CFLAGS="-g -DDEBUG -DDEBUG_WOLFSSL"
 LIB_ADD=
 LIB_STATIC_ADD=
+LIB_LDFLAGS=
 PC_LIBS_PRIVATE=""
 
 OPTIMIZE_CFLAGS="$OPTIMIZE_CFLAGS $EXTRA_OPTS_CFLAGS"
@@ -646,6 +647,8 @@ AS_CASE([$ENABLED_FIPS],
         ENABLED_FIPS="yes"
         DEF_SP_MATH_ALL="yes"
         DEF_FAST_MATH="no"
+        AM_CFLAGS="$AM_CFLAGS -DRSA_MIN_SIZE=2048"
+        with_eccminsz=224
     ],
     [v5-RC12],[
         FIPS_VERSION="v5-RC12"
@@ -2547,6 +2550,128 @@ else
     fi
 fi
 
+# HQC (experimental: no NIST standard document yet)
+AC_ARG_ENABLE([hqc],
+    [AS_HELP_STRING([--enable-hqc],[Enable HQC KEM, optionally with a comma-separated list of sub-options e.g. 1,3,no-make-key,small-mem,small,no-large-code,cache-h,no-cache-hek,lazy-hek,no-cache-y. Naming parameter sets (1, 3, 5) builds only those; otherwise all are built (requires --enable-experimental) (default: disabled)])],
+    [ ENABLED_HQC=$enableval ],
+    [ ENABLED_HQC=no ]
+    )
+
+AS_IF([ test "$ENABLED_HQC" != "no" && test "$ENABLED_EXPERIMENTAL" != "yes" ],[ AC_MSG_ERROR([hqc requires --enable-experimental.]) ])
+
+# Parameter sets: unset until named; see defaulting after the options.
+ENABLED_HQC_1=
+ENABLED_HQC_3=
+ENABLED_HQC_5=
+ENABLED_HQC_MAKE_KEY=yes
+ENABLED_HQC_ENCAPSULATE=yes
+ENABLED_HQC_DECAPSULATE=yes
+ENABLED_HQC_SMALL_MEM=no
+ENABLED_HQC_SMALL=no
+ENABLED_HQC_NO_LARGE_CODE=no
+ENABLED_HQC_CACHE_H=no
+ENABLED_HQC_CACHE_HEK=yes
+ENABLED_HQC_LAZY_HEK=no
+ENABLED_HQC_CACHE_Y=yes
+# Sub-options given as a comma-separated list to --enable-hqc, e.g.
+# --enable-hqc=1,3,no-make-key. "no-<option>" disables. Naming one or more
+# parameter sets (1, 3, 5) builds only those.
+case "$ENABLED_HQC" in
+yes|no)
+    ;;
+*)
+    hqc_opts="$ENABLED_HQC"
+    ENABLED_HQC=yes
+    for hqc_opt in $(echo "$hqc_opts" | tr ',' ' ')
+    do
+        case "$hqc_opt" in
+        yes)            ;;
+        1)              ENABLED_HQC_1=yes ;;
+        no-1)           ENABLED_HQC_1=no ;;
+        3)              ENABLED_HQC_3=yes ;;
+        no-3)           ENABLED_HQC_3=no ;;
+        5)              ENABLED_HQC_5=yes ;;
+        no-5)           ENABLED_HQC_5=no ;;
+        make-key)       ENABLED_HQC_MAKE_KEY=yes ;;
+        no-make-key)    ENABLED_HQC_MAKE_KEY=no ;;
+        encapsulate)    ENABLED_HQC_ENCAPSULATE=yes ;;
+        no-encapsulate) ENABLED_HQC_ENCAPSULATE=no ;;
+        decapsulate)    ENABLED_HQC_DECAPSULATE=yes ;;
+        no-decapsulate) ENABLED_HQC_DECAPSULATE=no ;;
+        small-mem)      ENABLED_HQC_SMALL_MEM=yes ;;
+        no-small-mem)   ENABLED_HQC_SMALL_MEM=no ;;
+        small)          ENABLED_HQC_SMALL=yes ;;
+        no-small)       ENABLED_HQC_SMALL=no ;;
+        no-large-code)  ENABLED_HQC_NO_LARGE_CODE=yes ;;
+        large-code)     ENABLED_HQC_NO_LARGE_CODE=no ;;
+        cache-h)        ENABLED_HQC_CACHE_H=yes ;;
+        no-cache-h)     ENABLED_HQC_CACHE_H=no ;;
+        cache-hek)      ENABLED_HQC_CACHE_HEK=yes ;;
+        no-cache-hek)   ENABLED_HQC_CACHE_HEK=no ;;
+        lazy-hek)       ENABLED_HQC_LAZY_HEK=yes ;;
+        no-lazy-hek)    ENABLED_HQC_LAZY_HEK=no ;;
+        cache-y)        ENABLED_HQC_CACHE_Y=yes ;;
+        no-cache-y)     ENABLED_HQC_CACHE_Y=no ;;
+        *) AC_MSG_ERROR([Unknown --enable-hqc option: $hqc_opt]) ;;
+        esac
+    done
+    ;;
+esac
+
+if test "$ENABLED_HQC" != "no"
+then
+    # When parameter sets are named, only those are built. Otherwise all are
+    # built except those removed with no-<set>.
+    if test "$ENABLED_HQC_1" = "yes" || test "$ENABLED_HQC_3" = "yes" || \
+       test "$ENABLED_HQC_5" = "yes"
+    then
+        hqc_set_default=no
+    else
+        hqc_set_default=yes
+    fi
+    test "$ENABLED_HQC_1" = "" && ENABLED_HQC_1=$hqc_set_default
+    test "$ENABLED_HQC_3" = "" && ENABLED_HQC_3=$hqc_set_default
+    test "$ENABLED_HQC_5" = "" && ENABLED_HQC_5=$hqc_set_default
+    # At least one parameter set must be enabled.
+    if test "$ENABLED_HQC_1" = "no" && \
+       test "$ENABLED_HQC_3" = "no" && \
+       test "$ENABLED_HQC_5" = "no"
+    then
+        AC_MSG_ERROR([hqc requires at least one of the 1, 3 or 5 parameter sets.])
+    fi
+    # At least one operation must be enabled.
+    if test "$ENABLED_HQC_MAKE_KEY" = "no" && \
+       test "$ENABLED_HQC_ENCAPSULATE" = "no" && \
+       test "$ENABLED_HQC_DECAPSULATE" = "no"
+    then
+        AC_MSG_ERROR([hqc requires at least one of make-key, encapsulate or decapsulate.])
+    fi
+    # h is only kept for encapsulation and decapsulation that are not small
+    # memory: otherwise cache-h has no effect (see wc_hqc.h).
+    if test "$ENABLED_HQC_CACHE_H" = "yes"
+    then
+        if test "$ENABLED_HQC_SMALL_MEM" = "yes" || \
+           (test "$ENABLED_HQC_ENCAPSULATE" = "no" && \
+            test "$ENABLED_HQC_DECAPSULATE" = "no")
+        then
+            AC_MSG_WARN([hqc cache-h has no effect with small-mem or without encapsulate and decapsulate: disabled.])
+            ENABLED_HQC_CACHE_H=no
+        fi
+    fi
+    # H(ek) is only calculated on first use when it is kept in the key.
+    if test "$ENABLED_HQC_LAZY_HEK" = "yes" && \
+       test "$ENABLED_HQC_CACHE_HEK" = "no"
+    then
+        AC_MSG_WARN([hqc lazy-hek has no effect with no-cache-hek: disabled.])
+        ENABLED_HQC_LAZY_HEK=no
+    fi
+else
+    # No parameter sets when HQC is not built (shown in the summary).
+    ENABLED_HQC_1=no
+    ENABLED_HQC_3=no
+    ENABLED_HQC_5=no
+fi
+
 # Dilithium
 #  - SHA3, Shake128 and Shake256
 AC_ARG_ENABLE([mldsa],
@@ -2618,8 +2743,16 @@ do
     ENABLED_MLDSA_NO_CTX=yes
     AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_MLDSA_NO_CTX"
     ;;
+  nonblock)
+    # Resumable operations on the small-memory paths. asynccrypt and
+    # asynccrypt-sw are auto-enabled earlier in this file so the TLS layer
+    # drives them a chunk per wolfSSL_AsyncPoll().
+    AM_CFLAGS="$AM_CFLAGS -DWC_MLDSA_NONBLOCK -DWOLFSSL_MLDSA_SIGN_SMALL_MEM"
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_MLDSA_VERIFY_SMALL_MEM"
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM"
+    ;;
   *)
-    AC_MSG_ERROR([Invalid choice for ML-DSA [all,make,sign,verify,verify-only,small,44,65,87,no-ctx]: $ENABLED_MLDSA.])
+    AC_MSG_ERROR([Invalid choice for ML-DSA [all,make,sign,verify,verify-only,small,nonblock,44,65,87,no-ctx]: $ENABLED_MLDSA.])
     break;;
   esac
 done
@@ -4407,6 +4540,41 @@ then
 elif test "x$els_pkc_opt_given" = "xyes"
 then
     AC_MSG_WARN([--with-mcux-sdk and --with-els-pkc-platform do nothing without --with-els-pkc=PATH; the EdgeLock port is not being built])
+fi
+
+# CRACEN modes: host-test exercises software fallback; emulate tests the
+# callbacks with software implementations of the hardware interface.
+# target uses the register driver for cross builds, without a vendor SDK.
+# Example: "./configure --enable-cracen --enable-aesctr --enable-aesecb --enable-cmac"
+ENABLED_CRACEN="no"
+AC_ARG_ENABLE([cracen],
+    [AS_HELP_STRING([--enable-cracen@<:@=host-test|emulate|target@:>@],
+        [Enable Nordic nRF54L CRACEN crypto-callback port. Default host-test, which builds the port against a shim and needs no hardware.])],
+    [ ENABLED_CRACEN=$enableval ],
+    [ ENABLED_CRACEN=no ])
+
+if test "x$ENABLED_CRACEN" = "xyes"
+then
+    ENABLED_CRACEN="host-test"
+fi
+
+if test "x$ENABLED_CRACEN" != "xno"
+then
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NRF54L_CRACEN"
+
+    case "$ENABLED_CRACEN" in
+        host-test)
+            AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_CRACEN_HOST_TEST"
+            ;;
+        emulate)
+            AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_CRACEN_HOST_TEST -DWOLFSSL_CRACEN_HOST_EMULATE"
+            ;;
+        target)
+            ;;
+        *)
+            AC_MSG_ERROR([unknown --enable-cracen value '$ENABLED_CRACEN'; use host-test, emulate or target])
+            ;;
+    esac
 fi
 
 
@@ -6649,6 +6817,15 @@ then
     test -z "$enable_asynccrypt" && enable_asynccrypt=yes
     test -z "$enable_asynccrypt_sw" && enable_asynccrypt_sw=yes
 fi
+
+# Handle ML-DSA/ML-KEM nonblock the same way: --enable-mldsa=yes,nonblock and
+# --enable-mlkem=yes,nonblock run the operations a chunk per poll.
+case ",$ENABLED_MLDSA,$ENABLED_MLKEM," in
+  *,nonblock,*)
+    test -z "$enable_asynccrypt" && enable_asynccrypt=yes
+    test -z "$enable_asynccrypt_sw" && enable_asynccrypt_sw=yes
+    ;;
+esac
 
 if test "$ENABLED_CURVE25519" = "no" && test "$ENABLED_QUIC" = "yes" && test "$ENABLED_FIPS" = "no"
 then
@@ -8903,6 +9080,13 @@ do
   noasm)
     AM_CFLAGS="$AM_CFLAGS -DWC_MLKEM_NO_ASM"
     ;;
+  nonblock)
+    # Resumable operations on the small-memory paths. asynccrypt and
+    # asynccrypt-sw are auto-enabled earlier in this file so the TLS layer
+    # drives them a chunk per wolfSSL_AsyncPoll().
+    AM_CFLAGS="$AM_CFLAGS -DWC_MLKEM_NONBLOCK -DWOLFSSL_MLKEM_MAKEKEY_SMALL_MEM"
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM"
+    ;;
   *)
     AC_MSG_ERROR([Invalid choice for MLKEM []: $ENABLED_MLKEM.])
     break;;
@@ -8925,6 +9109,25 @@ then
     ENABLED_MLKEM_MAKE_KEY=yes
     ENABLED_MLKEM_ENCAPSULATE=yes
     ENABLED_MLKEM_DECAPSULATE=yes
+fi
+
+# FIPS v7 runs a pairwise consistency test on key generation, which the
+# nonblock key generation does not support. The FIPS block resets the option
+# strings, so check what was asked for.
+if test "$ENABLED_FIPS" != "no" && test "${HAVE_FIPS_VERSION_MAJOR:-0}" -ge 7
+then
+    case ",$enable_mldsa,$enable_dilithium," in
+      *,nonblock,*)
+        AS_IF([test "$ENABLED_MLDSA_MAKE_KEY" = "yes"],
+            [AC_MSG_ERROR([ML-DSA nonblock with key generation is not available in FIPS v7 builds.])])
+        ;;
+    esac
+    case ",$enable_mlkem,$enable_kyber," in
+      *,nonblock,*)
+        AS_IF([test "$ENABLED_MLKEM_MAKE_KEY" = "yes"],
+            [AC_MSG_ERROR([ML-KEM nonblock with key generation is not available in FIPS v7 builds.])])
+        ;;
+    esac
 fi
 
 # Selftest uses its own random.c which doesn't support SHA-512 DRBG
@@ -9055,6 +9258,11 @@ if test "$ENABLED_FRODOKEM" != "no"
 then
     ENABLED_SHA3=yes
     ENABLED_SHAKE128=yes
+    ENABLED_SHAKE256=yes
+fi
+if test "$ENABLED_HQC" != "no"
+then
+    ENABLED_SHA3=yes
     ENABLED_SHAKE256=yes
 fi
 # The noise source conditions with SHA3-256, which wolfRand does not build.
@@ -12664,7 +12872,7 @@ then
     fi
 fi
 
-if test "x$ENABLED_PKCS11" = "xyes" || test "x$ENABLED_WOLFTPM" = "xyes" || test "$ENABLED_CAAM" != "no" || test "$ENABLED_SEC_QORIQ" != "no" || test "x$ENABLED_RTL8735B" != "xno" || test "x$ENABLED_SILABS_CRYPTOCB" != "xno" || test "x$ENABLED_VAULTIC" = "xyes" || test "x$ENABLED_ALTERA_FCS" = "xyes" || test "x$ENABLED_ELE" != "xno" || test "x$ENABLED_MPFS_ATHENA" = "xyes" || test "x$ENABLED_ELS_PKC" = "xyes"
+if test "x$ENABLED_PKCS11" = "xyes" || test "x$ENABLED_WOLFTPM" = "xyes" || test "$ENABLED_CAAM" != "no" || test "$ENABLED_SEC_QORIQ" != "no" || test "x$ENABLED_RTL8735B" != "xno" || test "x$ENABLED_SILABS_CRYPTOCB" != "xno" || test "x$ENABLED_VAULTIC" = "xyes" || test "x$ENABLED_ALTERA_FCS" = "xyes" || test "x$ENABLED_ELE" != "xno" || test "x$ENABLED_MPFS_ATHENA" = "xyes" || test "x$ENABLED_ELS_PKC" = "xyes" || test "x$ENABLED_CRACEN" != "xno"
 then
     ENABLED_CRYPTOCB=yes
 fi
@@ -12846,6 +13054,14 @@ then
         AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_ASYNC_CRYPT_SW"
         ENABLED_ASYNCCRYPT_SW=yes
     fi
+fi
+
+# WC_ASYNC_DEV holds one backend, so the software simulator (also enabled by
+# the nonblock options) cannot be combined with Intel QAT or Cavium.
+if test "x$ENABLED_ASYNCCRYPT_SW" = "xyes" &&
+   { test "x$ENABLED_INTEL_QA" = "xyes" || test "x$ENABLED_CAVIUM" = "xyes"; }
+then
+    AC_MSG_ERROR([asynccrypt-sw (or a nonblock option) cannot be combined with Intel QAT or Cavium])
 fi
 
 # Crypto callbacks with async crypt cannot complete TLS 1.2 record ciphers
@@ -13913,6 +14129,44 @@ AS_IF([test "x$ENABLED_FRODOKEM" = "xyes" && \
        test "x$ENABLED_FRODOKEM_DECAPSULATE" = "xno"],
       [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_FRODOKEM_NO_DECAPSULATE"])
 
+AS_IF([test "x$ENABLED_HQC" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HAVE_HQC"])
+# HQC parameter sets and operations excluded from the build.
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_1" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_1"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_3" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_3"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_5" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_5"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_MAKE_KEY" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_MAKE_KEY"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_ENCAPSULATE" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_ENCAPSULATE"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_DECAPSULATE" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_DECAPSULATE"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_SMALL_MEM" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_MAKEKEY_SMALL_MEM -DWOLFSSL_HQC_ENCAPSULATE_SMALL_MEM"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_SMALL" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_SMALL"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_NO_LARGE_CODE" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_LARGE_CODE"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_CACHE_H" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_CACHE_H"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_CACHE_HEK" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_CACHE_HEK"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_LAZY_HEK" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_LAZY_HEK"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_CACHE_Y" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_CACHE_Y"])
+
 AS_IF([test "x$ENABLED_RPK" = "xyes"],
       [AM_CFLAGS="$AM_CFLAGS -DHAVE_RPK"])
 
@@ -14665,6 +14919,17 @@ case $host_os in
                 PC_LIBS_PRIVATE="$PC_LIBS_PRIVATE -framework CoreFoundation -framework Security"
             fi
         fi ;;
+    solaris*)
+        # Programs here are not position independent, so a program calling
+        # a library function gives it a stub address inside the program.
+        # The FIPS v6 and later in core check then finds its own self test
+        # outside the module and fails. Binding the library to its own
+        # functions keeps them inside it. The linker refuses this
+        # for programs, so library only.
+        if test "$HAVE_FIPS_VERSION" -ge 6
+        then
+            LIB_LDFLAGS="$LIB_LDFLAGS -Wl,-Bsymbolic"
+        fi ;;
 esac
 
 if test "$enable_shared" = "no"; then
@@ -14907,6 +15172,7 @@ AM_CONDITIONAL([BUILD_WC_XMSS],[test "x$ENABLED_XMSS" != "xno" || test "x$ENABLE
 AM_CONDITIONAL([BUILD_WC_SLHDSA],[test "x$ENABLED_SLHDSA" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_WC_MLKEM],[test "x$ENABLED_MLKEM" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_WC_FRODOKEM],[test "x$ENABLED_FRODOKEM" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
+AM_CONDITIONAL([BUILD_WC_HQC],[test "x$ENABLED_HQC" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_MLDSA],[test "x$ENABLED_MLDSA" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_FALCON],[test "x$ENABLED_FALCON" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_FALCON_ASM],[test "x$ENABLED_FALCON_ASM" = "xyes"])
@@ -15045,6 +15311,7 @@ AM_CONDITIONAL([BUILD_STSAFE],[test "x$ENABLED_STSAFE" != "xno"])
 AM_CONDITIONAL([BUILD_RTL8735B],[test "x$ENABLED_RTL8735B" != "xno"])
 AM_CONDITIONAL([BUILD_MPFS_ATHENA],[test "x$ENABLED_MPFS_ATHENA" = "xyes"])
 AM_CONDITIONAL([BUILD_SILABS_CRYPTOCB],[test "x$ENABLED_SILABS_CRYPTOCB" != "xno"])
+AM_CONDITIONAL([BUILD_CRACEN],[test "x$ENABLED_CRACEN" != "xno"])
 AM_CONDITIONAL([BUILD_TROPIC01],[test "x$ENABLED_TROPIC01" = "xyes"])
 AM_CONDITIONAL([BUILD_KDF],[test "x$ENABLED_KDF" = "xyes"])
 AM_CONDITIONAL([BUILD_HMAC],[test "x$ENABLED_HMAC" = "xyes"])
@@ -15183,6 +15450,7 @@ AC_SUBST([AM_CFLAGS])
 AC_SUBST([AM_LDFLAGS])
 AC_SUBST([AM_CCASFLAGS])
 AC_SUBST([LIB_ADD])
+AC_SUBST([LIB_LDFLAGS])
 AC_SUBST([LIB_STATIC_ADD])
 AC_SUBST([LIBM])
 AC_SUBST([PC_LIBS_PRIVATE])
@@ -15785,6 +16053,15 @@ echo "   * FrodoKEM-1344:              $ENABLED_FRODOKEM_1344"
 echo "   * FrodoKEM make key:          $ENABLED_FRODOKEM_MAKE_KEY"
 echo "   * FrodoKEM encapsulate:       $ENABLED_FRODOKEM_ENCAPSULATE"
 echo "   * FrodoKEM decapsulate:       $ENABLED_FRODOKEM_DECAPSULATE"
+echo "   * HQC (experimental):         $ENABLED_HQC"
+echo "   * HQC-1 / HQC-3 / HQC-5:      $ENABLED_HQC_1 / $ENABLED_HQC_3 / $ENABLED_HQC_5"
+echo "   * HQC small memory:           $ENABLED_HQC_SMALL_MEM"
+echo "   * HQC small code:             $ENABLED_HQC_SMALL"
+echo "   * HQC no large code:          $ENABLED_HQC_NO_LARGE_CODE"
+echo "   * HQC cache h in key:         $ENABLED_HQC_CACHE_H"
+echo "   * HQC cache H(ek) in key:     $ENABLED_HQC_CACHE_HEK"
+echo "   * HQC H(ek) on first use:     $ENABLED_HQC_LAZY_HEK"
+echo "   * HQC cache y in key:         $ENABLED_HQC_CACHE_Y"
 echo "   * ERR Queues per Thread:      $ENABLED_ERRORQUEUEPERTHREAD"
 echo "   * rwlock:                     $ENABLED_RWLOCK"
 echo "   * keylog export:              $ENABLED_KEYLOG_EXPORT"

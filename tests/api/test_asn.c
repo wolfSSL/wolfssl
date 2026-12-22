@@ -23,7 +23,9 @@
 
 #include <tests/api/api.h>
 #include <tests/api/test_asn.h>
+#include <tests/utils.h>
 
+#include <wolfssl/internal.h>
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/asn_public.h>
 #include <wolfssl/wolfcrypt/random.h>
@@ -7963,6 +7965,106 @@ int test_ParseCert_multi_valued_rdn(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_RSA) && !defined(NO_SHA256) && !defined(NO_ASN) && \
+    !defined(NO_CERTS)
+/* Self-signed RSA 2048-bit certificate with a 69-bit public exponent. */
+static const byte self_signed_big_e_cert[] = {
+        0x30, 0x82, 0x02, 0x99, 0x30, 0x82, 0x01, 0x81, 0xa0, 0x03, 0x02, 0x01,
+        0x02, 0x02, 0x01, 0x05, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
+        0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00, 0x30, 0x0d, 0x31, 0x0b, 0x30,
+        0x09, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x02, 0x6d, 0x65, 0x30, 0x1e,
+        0x17, 0x0d, 0x32, 0x35, 0x30, 0x31, 0x30, 0x31, 0x30, 0x30, 0x30, 0x30,
+        0x30, 0x30, 0x5a, 0x17, 0x0d, 0x34, 0x35, 0x30, 0x31, 0x30, 0x31, 0x30,
+        0x30, 0x30, 0x30, 0x30, 0x30, 0x5a, 0x30, 0x0d, 0x31, 0x0b, 0x30, 0x09,
+        0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x02, 0x6d, 0x65, 0x30, 0x82, 0x01,
+        0x28, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01,
+        0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x15, 0x00, 0x30, 0x82, 0x01,
+        0x10, 0x02, 0x82, 0x01, 0x01, 0x00, 0xc6, 0xe3, 0xac, 0x1a, 0x30, 0x06,
+        0x7a, 0x4f, 0x39, 0x0f, 0xac, 0xc0, 0xeb, 0x2c, 0xc0, 0x23, 0x54, 0xd1,
+        0xf0, 0xa6, 0x26, 0xab, 0x09, 0xd6, 0x6f, 0x9b, 0x1f, 0xfa, 0x9b, 0x29,
+        0xb1, 0x14, 0xe8, 0xe3, 0xfc, 0xb5, 0xa6, 0x23, 0x51, 0xad, 0xdb, 0x24,
+        0x7b, 0x33, 0x1e, 0x06, 0x9d, 0xa9, 0x2c, 0x63, 0xb1, 0xc3, 0xc5, 0xb3,
+        0xe2, 0x08, 0x6e, 0x1a, 0xd1, 0x49, 0x3d, 0x72, 0xf6, 0x79, 0x48, 0x32,
+        0x47, 0x49, 0x70, 0xc2, 0xbb, 0x86, 0x58, 0xa9, 0x6d, 0x8f, 0xc2, 0xc0,
+        0xf4, 0xfa, 0x7f, 0xaa, 0xc7, 0xa4, 0x80, 0x4c, 0x8e, 0x0b, 0x82, 0x2b,
+        0xa1, 0x15, 0x05, 0x78, 0x70, 0x42, 0x12, 0x78, 0x79, 0xbf, 0xf0, 0xae,
+        0x52, 0x30, 0x98, 0xc8, 0x62, 0x00, 0x23, 0xc6, 0x27, 0xcb, 0x14, 0x19,
+        0xee, 0x8a, 0x5d, 0x2a, 0x43, 0xd0, 0x55, 0x76, 0x66, 0x91, 0xb2, 0x88,
+        0x94, 0xb4, 0x97, 0xfe, 0x99, 0xd4, 0xcf, 0xc5, 0xbf, 0x6a, 0xfd, 0x86,
+        0xbd, 0x15, 0xad, 0x0f, 0xc8, 0xeb, 0xdd, 0x07, 0xf3, 0x2b, 0x0d, 0x9c,
+        0x43, 0x24, 0x31, 0x43, 0xa3, 0xc0, 0x87, 0x77, 0x39, 0x4d, 0xe8, 0x75,
+        0x97, 0x51, 0x78, 0x9b, 0x4d, 0x1c, 0xd6, 0x6f, 0xfd, 0xa9, 0xd2, 0xf2,
+        0x4a, 0x15, 0xfa, 0x2f, 0x6b, 0xb4, 0x5f, 0x0a, 0xb9, 0xb4, 0x08, 0x3c,
+        0xed, 0xf7, 0x2b, 0xcb, 0x66, 0x5f, 0x45, 0xdf, 0x57, 0xe6, 0xcc, 0x13,
+        0xbd, 0xa6, 0xbf, 0x54, 0xcc, 0xbb, 0x99, 0x2a, 0xbb, 0xed, 0x39, 0xb8,
+        0x0f, 0x17, 0x05, 0xf7, 0x88, 0xd3, 0x3d, 0x84, 0x0a, 0x3e, 0x4b, 0xcb,
+        0xe9, 0x77, 0xbb, 0x2b, 0x44, 0x2e, 0x81, 0x99, 0x35, 0x2c, 0xa9, 0xe0,
+        0xa3, 0x65, 0x1d, 0xf7, 0x76, 0x7b, 0x60, 0x88, 0x39, 0x5f, 0xb6, 0x22,
+        0xd4, 0xb6, 0x47, 0xb3, 0x3a, 0x89, 0xbe, 0xae, 0x7f, 0x25, 0x02, 0x09,
+        0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x30, 0x0d, 0x06,
+        0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00,
+        0x03, 0x82, 0x01, 0x01, 0x00, 0x8e, 0xc3, 0x70, 0xa2, 0xf9, 0xea, 0x01,
+        0xca, 0x80, 0xdd, 0xf7, 0xa4, 0xc8, 0xf7, 0x50, 0x27, 0x96, 0x9f, 0xb7,
+        0xc8, 0x37, 0x36, 0xa2, 0x89, 0xe9, 0x79, 0xa3, 0xdf, 0xff, 0x32, 0x19,
+        0xaa, 0x8c, 0x0e, 0x86, 0xb7, 0x2f, 0x12, 0x9a, 0xcc, 0x2e, 0x26, 0x7e,
+        0xa7, 0xc6, 0xb7, 0x2c, 0x3b, 0x34, 0x21, 0xda, 0x3d, 0x16, 0x9a, 0x1f,
+        0xe5, 0x74, 0x5f, 0x9e, 0x5f, 0xfe, 0x50, 0xaf, 0xce, 0x0c, 0x48, 0x53,
+        0x74, 0xff, 0x7b, 0x53, 0x99, 0x86, 0x94, 0xb2, 0xc9, 0xaa, 0xd6, 0xd0,
+        0x0f, 0x4e, 0x49, 0x67, 0x47, 0x0b, 0xa8, 0x6c, 0xeb, 0xe2, 0x59, 0x36,
+        0x41, 0xee, 0x96, 0x24, 0x85, 0x51, 0x21, 0x3d, 0x83, 0x6f, 0x0b, 0x78,
+        0x84, 0x2d, 0x36, 0x35, 0x86, 0x23, 0x21, 0x0f, 0x79, 0x6a, 0x96, 0xd0,
+        0x13, 0x62, 0x79, 0x8e, 0x9e, 0x51, 0xb8, 0xc5, 0x6e, 0xab, 0xd4, 0xdd,
+        0xaf, 0x89, 0x22, 0x23, 0x93, 0x26, 0xe7, 0xad, 0xa0, 0x40, 0x5f, 0x84,
+        0x21, 0x49, 0xec, 0x85, 0x72, 0x5c, 0x86, 0xf2, 0x15, 0xdc, 0xe6, 0x9b,
+        0xc0, 0x6e, 0xae, 0xa2, 0xd9, 0xc9, 0xaf, 0xee, 0x37, 0x3e, 0x07, 0x5e,
+        0xb3, 0x33, 0x83, 0x99, 0xeb, 0x4e, 0xcd, 0xa2, 0xf5, 0x9e, 0xff, 0xf5,
+        0xdf, 0xe4, 0xe7, 0x7d, 0xc9, 0xef, 0xf2, 0x90, 0x9a, 0xbd, 0x61, 0x38,
+        0xbc, 0xdc, 0x20, 0x65, 0xfc, 0x0b, 0x6d, 0x66, 0xff, 0xb8, 0x8a, 0xb0,
+        0x6a, 0x1b, 0x32, 0x05, 0x02, 0xc1, 0x47, 0xf5, 0x00, 0x9b, 0x1e, 0x3d,
+        0xee, 0x80, 0x56, 0xe4, 0xb2, 0xa2, 0xe4, 0x26, 0x75, 0xc2, 0x85, 0x83,
+        0xd5, 0xe9, 0x10, 0x83, 0xaa, 0x70, 0x41, 0x85, 0xd7, 0x2d, 0xed, 0xf9,
+        0x18, 0x96, 0x44, 0x62, 0x04, 0x3a, 0x47, 0xdc, 0xd3, 0x76, 0x1c, 0xd9,
+        0x47, 0xff, 0x0c, 0x05, 0x67, 0x70, 0x15, 0x05, 0x67
+};
+#endif
+
+/* A sender's RSA exponent is bounded before its self signature is verified. */
+int test_ParseCert_selfSigned_bigExponent(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_RSA) && !defined(NO_SHA256) && !defined(NO_ASN) && \
+    !defined(NO_CERTS)
+    DecodedCert cert;
+
+    wc_InitDecodedCert(&cert, self_signed_big_e_cert,
+        (word32)sizeof(self_signed_big_e_cert), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(cert.selfIssued, 1);
+    ExpectIntEQ(cert.selfSigned, 0);
+    wc_FreeDecodedCert(&cert);
+
+#ifndef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+    /* as PKCS7 parses the certificates of a message */
+    wc_InitDecodedCert(&cert, self_signed_big_e_cert,
+        (word32)sizeof(self_signed_big_e_cert), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CA_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(cert.selfSigned, 0);
+    wc_FreeDecodedCert(&cert);
+#endif
+
+#if !defined(WOLFSSL_HAVE_SP_RSA) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_RSA)
+    /* Loaded as trusted, so not bounded. SP RSA has the bound itself. */
+    wc_InitDecodedCert(&cert, self_signed_big_e_cert,
+        (word32)sizeof(self_signed_big_e_cert), NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CA_TYPE, VERIFY_SKIP_DATE, NULL), 0);
+    ExpectIntEQ(cert.selfSigned, 1);
+    wc_FreeDecodedCert(&cert);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Name constraints are valid in a CA certificate regardless of where the
  * Basic Constraints extension sits in the DER. RFC 5280 4.2.1.10 restricts
@@ -8101,6 +8203,7 @@ int test_wc_AsnDecisionCoverage(void)
         DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     }
 
+#ifdef HAVE_PKCS8
     /* ---- wc_GetPkcs8TraditionalOffset: argument-check branches ---- */
     {
         byte buf[8] = { 0x30, 0x82, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00 };
@@ -8139,6 +8242,7 @@ int test_wc_AsnDecisionCoverage(void)
     #endif
         byte pkcs8[2048];
         word32 pkcs8Sz;
+        word32 needSz;
 
         /* Size-query: out == NULL should return LENGTH_ONLY_E and set
          * outSz. */
@@ -8147,11 +8251,27 @@ int test_wc_AsnDecisionCoverage(void)
             rsaDerSz, RSAk, NULL, 0),
             WC_NO_ERR_TRACE(LENGTH_ONLY_E));
         ExpectIntGT(pkcs8Sz, 0);
+        ExpectIntLE(pkcs8Sz, sizeof(pkcs8));
+        needSz = pkcs8Sz;
 
         /* Null outSz branch. */
         ExpectIntEQ(wc_CreatePKCS8Key(pkcs8, NULL, (byte*)rsaDer, rsaDerSz,
             RSAk, NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+        /* Buffer one byte short of the queried size: BUFFER_E, and the
+         * byte past outSz is not written. */
+        XMEMSET(pkcs8, 0xA5, sizeof(pkcs8));
+        pkcs8Sz = needSz - 1;
+        ExpectIntEQ(wc_CreatePKCS8Key(pkcs8, &pkcs8Sz, (byte*)rsaDer,
+            rsaDerSz, RSAk, NULL, 0), WC_NO_ERR_TRACE(BUFFER_E));
+        ExpectIntEQ(pkcs8[needSz - 1], 0xA5);
+
+        /* Buffer of exactly the queried size encodes. */
+        pkcs8Sz = needSz;
+        ExpectIntGT(wc_CreatePKCS8Key(pkcs8, &pkcs8Sz, (byte*)rsaDer,
+            rsaDerSz, RSAk, NULL, 0), 0);
     }
+#endif /* HAVE_PKCS8 */
 #endif /* !NO_ASN && !NO_RSA && cert-buffers && !HAVE_FIPS */
 
     return EXPECT_RESULT();
@@ -8230,6 +8350,7 @@ int test_wc_AsnFeatureCoverage(void)
         ExpectIntGT(spkiSz, 0);
     }
 
+#ifdef HAVE_PKCS8
     /* ---- PKCS#8: round trip wrap then offset extract ---- */
     {
         byte pkcs8[2048];
@@ -8255,6 +8376,7 @@ int test_wc_AsnFeatureCoverage(void)
             ExpectIntGT(idx, 0);
         }
     }
+#endif /* HAVE_PKCS8 */
 
     /* ---- CA cert parse: exercises CA-specific decision branches ---- */
     {
@@ -8814,6 +8936,571 @@ int test_wc_SignCert_hash_devId(void)
     if (rngInit)
         wc_FreeRng(&rng);
     wc_CryptoCb_UnRegisterDevice(TEST_SIGNCERT_HASH_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(HAVE_ECC) && !defined(NO_CERTS) && !defined(NO_ASN_TIME) && \
+    !defined(NO_SHA256)
+#define TEST_CA_SELF_SIGNED
+
+#define TEST_CA_AKID_NONE    0
+#define TEST_CA_AKID_KEYID   1
+#define TEST_CA_AKID_ISSUER  2
+
+/* Build a CA named "SelfIssuedCA" signed by signKey, with the subject key
+ * subjKey, Key Usage ku and the AKID form akid. Returns the DER size. */
+static int test_asn_make_self_issued_ca(WC_RNG* rng, ecc_key* signKey,
+    ecc_key* subjKey, word16 ku, int akid, byte* der, word32 derSz)
+{
+#ifdef WOLFSSL_AKID_NAME
+    /* AuthorityKeyIdentifier with only authorityCertIssuer (a dNSName) and
+     * authorityCertSerialNumber 1. */
+    static const byte akidIssuerSerial[] = {
+        0x30, 0x0b, 0xa1, 0x06, 0x82, 0x04, 'r', 'o', 'o', 't',
+        0x82, 0x01, 0x01
+    };
+#endif
+    static const byte keyId[] = { 0x01, 0x02, 0x03, 0x04 };
+    Cert cert;
+    int ret;
+
+    ret = wc_InitCert(&cert);
+    if (ret == 0) {
+        (void)XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE);
+        (void)XSTRNCPY(cert.subject.commonName, "SelfIssuedCA",
+            CTC_NAME_SIZE);
+        XMEMCPY(&cert.issuer, &cert.subject, sizeof(cert.issuer));
+        cert.selfSigned = 0;
+        cert.isCA = 1;
+        cert.sigType = CTC_SHA256wECDSA;
+        cert.keyUsage = ku;
+        if (akid == TEST_CA_AKID_KEYID) {
+            XMEMCPY(cert.akid, keyId, sizeof(keyId));
+            cert.akidSz = (int)sizeof(keyId);
+        }
+    #ifdef WOLFSSL_AKID_NAME
+        else if (akid == TEST_CA_AKID_ISSUER) {
+            XMEMCPY(cert.akid, akidIssuerSerial, sizeof(akidIssuerSerial));
+            cert.akidSz = (int)sizeof(akidIssuerSerial);
+            cert.rawAkid = 1;
+        }
+    #endif
+        ret = wc_MakeCert(&cert, der, derSz, NULL, subjKey, rng);
+    }
+    if (ret >= 0) {
+        ret = wc_SignCert(cert.bodySz, cert.sigType, der, derSz, NULL,
+            signKey, rng);
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+
+    return ret;
+}
+
+/* Parse der as a trusted CA and return its selfSigned flag, or -1. */
+static int test_asn_ca_self_signed(const byte* der, int derSz)
+{
+    DecodedCert dc;
+    int ret;
+
+    wc_InitDecodedCert(&dc, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(&dc, CA_TYPE, NO_VERIFY, NULL);
+    if (ret == 0) {
+        ret = dc.selfSigned ? 1 : 0;
+    }
+    else {
+        ret = -1;
+    }
+    wc_FreeDecodedCert(&dc);
+
+    return ret;
+}
+#endif /* TEST_CA_SELF_SIGNED */
+
+/* selfSigned of a self-issued CA parsed as trusted. A key-rollover CA (signed
+ * by another key) is self signed only when WOLFSSL_CA_NO_SELF_SIG_VERIFY is
+ * defined, it has no AKID extension at all, and Key Usage allows
+ * keyCertSign. */
+int test_wc_ParseCert_CaSelfSigned(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CA_SELF_SIGNED
+    const word16 caKu = KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN;
+    WC_RNG rng;
+    ecc_key rKey;
+    ecc_key kKey;
+    byte der[1024];
+    int derSz = 0;
+#ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+    const int noAkidRollover = 1;
+#else
+    const int noAkidRollover = 0;
+#endif
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&rKey, 0, sizeof(rKey));
+    XMEMSET(&kKey, 0, sizeof(kKey));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&rKey), 0);
+    ExpectIntEQ(wc_ecc_init(&kKey), 0);
+    ExpectIntEQ(wc_ecc_make_key(&rng, 32, &rKey), 0);
+    ExpectIntEQ(wc_ecc_make_key(&rng, 32, &kKey), 0);
+
+    /* Signed by its own key: self signed either way. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &kKey, &kKey,
+        caKu, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 1);
+
+    /* Key rollover, no AKID. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), noAkidRollover);
+
+    /* Key rollover, no AKID, Key Usage without keyCertSign. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        KEYUSE_DIGITAL_SIG, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+
+    /* Key rollover, AKID with a keyIdentifier. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_KEYID, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+
+#ifdef WOLFSSL_AKID_NAME
+    /* Key rollover, AKID with only issuer and serial number. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_ISSUER, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+#endif
+
+    wc_ecc_free(&kKey);
+    wc_ecc_free(&rKey);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && !defined(NO_FILESYSTEM)
+#define TEST_ASN_DUAL_ALG
+
+/* A dual-alg root and two server certificates it issues, one whose alternative
+ * signature verifies (good) and one whose does not (bad). */
+static int dual_alg_make_certs(byte** root, int* rootSz, byte** good,
+    int* goodSz, byte** bad, int* badSz)
+{
+    EXPECT_DECLS;
+    char keyFile[] = "./certs/ca-key.der";
+    char sapkiFile[] = "./certs/ecc-keyPub.der";
+    char altPrivFile[] = "./certs/ecc-key.der";
+    char wrongPrivFile[] = "./certs/ecc-client-key.der";
+
+    ExpectIntGT(*rootSz = do_dual_alg_root_certgen(root, keyFile, sapkiFile,
+        altPrivFile), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(*goodSz = do_dual_alg_server_certgen(good, keyFile,
+            sapkiFile, altPrivFile, keyFile, *root, *rootSz), 0);
+    }
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(*badSz = do_dual_alg_server_certgen(bad, keyFile,
+            sapkiFile, wrongPrivFile, keyFile, *root, *rootSz), 0);
+    }
+    return EXPECT_RESULT();
+}
+
+static int dual_alg_parse(byte* der, int derSz, int verify,
+                          WOLFSSL_CERT_MANAGER* cm)
+{
+    DecodedCert cert;
+    int ret;
+
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(&cert, CERT_TYPE, verify, cm);
+    wc_FreeDecodedCert(&cert);
+    return ret;
+}
+
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
+/* 2051, after the generated certificates expire. */
+static time_t dual_alg_expired_time_cb(time_t* t)
+{
+    time_t now = (time_t)W64LIT(2556144000);
+
+    if (t != NULL)
+        *t = now;
+    return now;
+}
+#endif
+
+#endif /* WOLFSSL_DUAL_ALG_CERTS && !NO_FILESYSTEM */
+
+/* VERIFY_NAME means the native signature was checked by the caller; the
+ * alternative signature must still be checked. */
+int test_dual_alg_verify_name(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ASN_DUAL_ALG
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY, cm), 0);
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm), 0);
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
+    /* After the certificates expire. */
+    if (sizeof(time_t) >= 8) {
+        ExpectIntEQ(wc_SetTimeCb(dual_alg_expired_time_cb), 0);
+        ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm),
+            WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+        ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+            WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+        wc_SetTimeCb(NULL);
+    }
+#endif
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_ASN_DUAL_ALG) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_ECC)
+#define TEST_ASN_DUAL_ALG_PK_CB
+static int dual_alg_pk_ecc_verify_cb(const unsigned char* sig,
+    unsigned int sigSz, const unsigned char* hash, unsigned int hashSz,
+    const unsigned char* keyDer, unsigned int keySz, int* result, void* ctx)
+{
+    (void)sig;
+    (void)sigSz;
+    (void)hash;
+    (void)hashSz;
+    (void)keyDer;
+    (void)keySz;
+    (void)result;
+    (*(int*)ctx)++;
+    return WC_PENDING_E;
+}
+
+static int dual_alg_parse_pk_cb(byte* der, int derSz,
+    WOLFSSL_CERT_MANAGER* cm, int* calls)
+{
+    DecodedCert cert;
+    int ret;
+
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    cert.sigCtx.pkCbEcc = dual_alg_pk_ecc_verify_cb;
+    cert.sigCtx.pkCtxEcc = calls;
+    ret = wc_ParseCert(&cert, CERT_TYPE, VERIFY_NAME, cm);
+    wc_FreeDecodedCert(&cert);
+    return ret;
+}
+#endif
+
+/* Under VERIFY_NAME the alternative signature does not use PK callbacks. */
+int test_dual_alg_verify_name_pk_cb(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ASN_DUAL_ALG_PK_CB
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+    int calls = 0;
+
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(dual_alg_parse_pk_cb(good, goodSz, cm, &calls), 0);
+    ExpectIntEQ(dual_alg_parse_pk_cb(bad, badSz, cm, &calls),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(calls, 0);
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_ASN_DUAL_ALG) && defined(WOLF_CRYPTO_CB) && \
+    defined(WOLFSSL_ASYNC_REINVOKE) && defined(HAVE_ECC)
+#define TEST_DUAL_ALG_PEND_DEVID 0x44414c47
+
+typedef struct DualAlgPendCtx {
+    byte resume;
+    byte stuck;
+    int pended;
+} DualAlgPendCtx;
+
+/* Pends every ECDSA verify once, then leaves it to software. When stuck,
+ * never completes. */
+static int dual_alg_pend_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    DualAlgPendCtx* c = (DualAlgPendCtx*)ctx;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK ||
+            info->pk.type != WC_PK_TYPE_ECDSA_VERIFY) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (c->stuck) {
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    if (!c->resume) {
+        c->resume = 1;
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    c->resume = 0;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The alternative signature of a peer certificate completes asynchronously. */
+int test_dual_alg_alt_sig_pending(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    DualAlgPendCtx pend;
+    byte *serverKey = NULL;
+    size_t serverKeySz = 0;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(load_file("./certs/ca-key.der", &serverKey, &serverKeySz), 0);
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
+        dual_alg_pend_cb, &pend), 0);
+
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, (word32)rootSz, good,
+        (word32)goodSz, serverKey, (word32)serverKeySz, 0, NULL, 0,
+        TEST_DUAL_ALG_PEND_DEVID), TEST_SUCCESS);
+#ifdef WOLFSSL_SMALL_CERT_VERIFY
+    /* The split certificate check does not offload its signatures. */
+    ExpectIntEQ(pend.pended, 0);
+#else
+    ExpectIntEQ(pend.pended, 1);
+#endif
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, (word32)rootSz, bad,
+        (word32)badSz, serverKey, (word32)serverKeySz,
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), NULL, 0,
+        TEST_DUAL_ALG_PEND_DEVID), TEST_SUCCESS);
+#ifdef WOLFSSL_SMALL_CERT_VERIFY
+    ExpectIntEQ(pend.pended, 0);
+#else
+    ExpectIntEQ(pend.pended, 1);
+#endif
+
+    wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(serverKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(WOLF_CRYPTO_CB_FIND)
+#define TEST_DUAL_ALG_PEND_FIND
+#ifdef WOLFSSL_SWDEV
+    #include <tests/swdev/swdev_loader.h>
+#endif
+static int dual_alg_pend_find_cb(int devId, int algoType)
+{
+    (void)algoType;
+    return (devId == INVALID_DEVID) ? TEST_DUAL_ALG_PEND_DEVID : devId;
+}
+#endif
+
+/* Under VERIFY_NAME a device found for the alternative signature may pend,
+ * and the check completes. */
+int test_dual_alg_verify_name_find_pending(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DUAL_ALG_PEND_FIND
+    DualAlgPendCtx pend;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    ExpectIntEQ(dual_alg_make_certs(&root, &rootSz, &good, &goodSz, &bad,
+        &badSz), TEST_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
+        dual_alg_pend_cb, &pend), 0);
+    wc_CryptoCb_SetDeviceFindCb(dual_alg_pend_find_cb);
+
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm), 0);
+    ExpectIntEQ(pend.pended, 1);
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(pend.pended, 2);
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    pend.stuck = 1;
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(pend.pended, WC_ALT_SIG_PENDING_MAX);
+
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
+    wc_CryptoCb_SetDeviceFindCb(NULL);
+#endif
+    wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DUAL_ALG_PEND_DEVID) && defined(OPENSSL_EXTRA) && \
+    defined(XSNPRINTF) && defined(WOLFSSL_HAVE_MLDSA) && \
+    !defined(WOLFSSL_MLDSA_NO_ASN1) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && defined(WC_ENABLE_ASYM_KEY_IMPORT) && \
+    !defined(NO_BIO)
+#define TEST_DUAL_ALG_PEND_MLDSA
+typedef struct DualAlgPendMsgCtx {
+    const byte* msg;
+    word32 msgSz;
+    byte* copy;
+    int pended;
+    int same;
+} DualAlgPendMsgCtx;
+
+/* Pends an ML-DSA verify once and, like a device, reads the message it was
+ * given when the operation completes. */
+static int dual_alg_pend_msg_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    DualAlgPendMsgCtx* c = (DualAlgPendMsgCtx*)ctx;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK ||
+            info->pk.type != WC_PK_TYPE_PQC_SIG_VERIFY) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (c->msg == NULL) {
+        c->copy = (byte*)XMALLOC(info->pk.pqc_verify.msglen, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER);
+        if (c->copy == NULL)
+            return MEMORY_E;
+        XMEMCPY(c->copy, info->pk.pqc_verify.msg, info->pk.pqc_verify.msglen);
+        c->msg = info->pk.pqc_verify.msg;
+        c->msgSz = info->pk.pqc_verify.msglen;
+        c->pended++;
+        return WC_PENDING_E;
+    }
+    c->same = (XMEMCMP(c->msg, c->copy, c->msgSz) == 0);
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The message of a pending alternative signature check stays valid until the
+ * check completes. */
+int test_dual_alg_alt_sig_pending_msg(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DUAL_ALG_PEND_MLDSA
+    char keyFile[] = "./certs/ecc-key.der";
+    char sapkiFile[] = "./certs/mldsa/mldsa44_pub-spki.der";
+    char altPrivFile[] = "./certs/mldsa/mldsa44_priv-only.der";
+    DualAlgPendMsgCtx pend;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    DecodedCert cert;
+    byte* root = NULL;
+    int rootSz = 0;
+
+    XMEMSET(&pend, 0, sizeof(pend));
+    rootSz = do_dual_alg_root_certgen_mldsa(&root, keyFile, sapkiFile,
+        altPrivFile, WC_ML_DSA_44, 0);
+    ExpectIntGT(rootSz, 0);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DUAL_ALG_PEND_DEVID,
+        dual_alg_pend_msg_cb, &pend), 0);
+
+    if (EXPECT_SUCCESS()) {
+        wc_InitDecodedCert(&cert, root, (word32)rootSz, NULL);
+        cert.sigCtx.devId = TEST_DUAL_ALG_PEND_DEVID;
+        ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, VERIFY, cm),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(pend.pended, 1);
+        ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, VERIFY, cm), 0);
+        ExpectIntEQ(pend.same, 1);
+        wc_FreeDecodedCert(&cert);
+    }
+
+    wc_CryptoCb_UnRegisterDevice(TEST_DUAL_ALG_PEND_DEVID);
+    wolfSSL_CertManagerFree(cm);
+    XFREE(pend.copy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Encrypted PKCS#8 PEM in a build without PKCS#8: NOT_COMPILED_IN. */
+int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(HAVE_PKCS8) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    byte der[FOURK_BUF];
+
+    ExpectIntEQ(load_file("./certs/server-keyPkcs8Enc.pem", &pem, &pemSz), 0);
+    ExpectIntEQ(wc_KeyPemToDer(pem, (int)pemSz, der, (int)sizeof(der),
+        "yassl123"), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }

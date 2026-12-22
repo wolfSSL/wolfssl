@@ -562,6 +562,10 @@
     #endif
 #endif
 
+#if defined(WOLFSSL_NRF54L_CRACEN)
+    #include <wolfssl/wolfcrypt/port/nordic/cracen_settings.h>
+#endif
+
 /* Forward propagation of the legacy parent gate to the canonical name
  * (HAVE_DILITHIUM -> WOLFSSL_HAVE_MLDSA). Always active: required so that
  * a user_settings.h or build flag using only the legacy spelling still
@@ -3606,6 +3610,9 @@
     #define NO_WRITEV
     #define NO_MAIN_DRIVER
     #define SINGLE_THREADED
+    #ifndef WOLFSSL_NO_GETPID
+        #define WOLFSSL_NO_GETPID
+    #endif
     /* The only wall clock a trusted application can reach belongs to the
      * normal world, so certificate dates are off by default. A project that
      * accepts that clock defines WOLFSSL_OPTEE_ASN_TIME, which turns on XTIME
@@ -4884,6 +4891,30 @@
     #define WOLFSSL_HAVE_MAX
 #endif /* WOLFSSL_BSDKM */
 
+/* configure and CMake detect getpid(), a user_settings.h build has no such
+ * step. Without it the RNG can't tell it is in a forked child. Set here so the
+ * library and the application agree on the size of WC_RNG.  Azure Sphere is
+ * left out: its toolchain compiles with strict POSIX feature macros
+ * (-D_POSIX_C_SOURCE) and the SDK sysroot's unistd.h does not declare
+ * getpid() under them. */
+#if defined(WOLFSSL_USER_SETTINGS) && !defined(HAVE_GETPID) && \
+    !defined(WOLFSSL_NO_GETPID) && \
+    (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || \
+     defined(__NetBSD__) || defined(__OpenBSD__) || \
+     defined(__DragonFly__) || defined(__sun) || defined(_AIX) || \
+     defined(__QNX__) || defined(__CYGWIN__)) && \
+    (!defined(__STDC_HOSTED__) || (__STDC_HOSTED__ != 0)) && \
+    !defined(WOLFSSL_SGX) && !defined(WOLFSSL_ZEPHYR) && \
+    !defined(WOLFSSL_AZSPHERE)
+    #ifdef __has_include
+        #if __has_include(<unistd.h>)
+            #define HAVE_GETPID
+        #endif
+    #else
+        #define HAVE_GETPID
+    #endif
+#endif
+
 /* Common setup for kernel mode builds, also compatible with user library via
  * WOLFSSL_KERNEL_MODE_DEFAULTS.
  */
@@ -5385,29 +5416,11 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #undef WOLFSSL_DYNAMIC_PEER_CERT
 #endif
 
-/* Each SSL object keeps the certificate(s) of its SSL CTX as they were when it
- * was created, even if the CTX replaces or frees them later, as OpenSSL does.
- * The SSL holds a reference to the CTX's buffer, or a copy of it where DER
- * buffers cannot be reference counted (see WOLFSSL_DER_REFCOUNT). If this is
- * not defined then each SSL object shares a pointer to the original
- * certificate buffer owned by the SSL CTX, which must then not be replaced
- * while SSL objects made from it exist. */
-#if defined(OPENSSL_ALL) && !defined(WOLFSSL_NO_COPY_CERT)
-    #undef WOLFSSL_COPY_CERT
-    #define WOLFSSL_COPY_CERT
-#endif
-
-/* As WOLFSSL_COPY_CERT, for the private key. With WOLFSSL_BLIND_PRIVATE_KEY
- * each SSL object always gets its own copy of the key, blinded with its own
- * mask. */
-#if defined(OPENSSL_ALL) && !defined(WOLFSSL_NO_COPY_KEY)
-    #undef WOLFSSL_COPY_KEY
-    #define WOLFSSL_COPY_KEY
-#endif
-
 /* X509_STORE_get0_objects() can only enumerate a store's certificates when the
- * CA table keeps their DER. Costs one DER copy per loaded CA, so it stays
- * optional; define WOLFSSL_NO_SIGNER_DER_CERT to opt back out. */
+ * CA table keeps their DER. The get_crl callback of a store is also only asked
+ * about a trusted CA above the peer's chain when it has the DER of that CA.
+ * Costs one DER copy per loaded CA, so it stays optional; define
+ * WOLFSSL_NO_SIGNER_DER_CERT to opt back out. */
 #if defined(OPENSSL_ALL) && !defined(WOLFSSL_NO_SIGNER_DER_CERT)
     #undef  WOLFSSL_SIGNER_DER_CERT
     #define WOLFSSL_SIGNER_DER_CERT

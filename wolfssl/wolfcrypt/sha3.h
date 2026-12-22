@@ -431,6 +431,8 @@ WOLFSSL_LOCAL void BlockSha3(word64 *s);
     #define SHA3_USE_AVX2(f) \
         (IS_INTEL_AVX2(f) && IS_CPU_INTEL(f) && !IS_CPU_SLOW_AVX2_SHA3(f))
 #endif
+    /* sha3_block_bmi2()/sha3_block_n_bmi2() also use BMI1 (ANDN). */
+    #define SHA3_USE_BMI2(f) (IS_INTEL_BMI1(f) && IS_INTEL_BMI2(f))
 
     WOLFSSL_LOCAL void sha3_block_n_bmi2(word64* s, const byte* data, word32 n,
         word64 c);
@@ -583,6 +585,28 @@ WOLFSSL_LOCAL void BlockSha3(word64 *s);
     WOLFSSL_LOCAL void sha3_256_blocksx3_seed_neon(word64* s, byte* seed);
     WOLFSSL_LOCAL void sha3_256_blocksx3_seed_64_neon(word64* s, byte* seed);
 #endif
+#endif
+
+/* AArch32 without NEON, ARMv6 and later: a bit-interleaved Keccak with lazy
+ * rotations. The state is 50 word32 - the even then the odd bits of each
+ * lane. wc_Sha3/wc_Shake objects hold it in their s[] (sha3.c), so nothing
+ * outside sha3.c may read or write s[] as standard lanes. WC_SHA3_NO_IL keeps
+ * the standard layout and BlockSha3 throughout. */
+#if defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
+    !defined(WOLFSSL_ARMASM_THUMB2) && \
+    defined(WOLFSSL_ARMASM_SHA3_NO_NEON) && !defined(WC_SHA3_NO_ASM) && \
+    defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6) && \
+    defined(LITTLE_ENDIAN_ORDER) && !defined(HAVE_FIPS) && \
+    !defined(WC_SHA3_NO_IL)
+    #define WC_SHA3_IL
+
+    WOLFSSL_LOCAL void sha3_il_block_arm32(word32* s);
+    /* s ^= the first n lanes of in (standard layout, 4-byte aligned). */
+    WOLFSSL_LOCAL void sha3_il_xor_arm32(word32* s, const word32* in,
+        unsigned int n);
+    /* out = the first n lanes of s, standard layout (4-byte aligned). */
+    WOLFSSL_LOCAL void sha3_il_get_arm32(word32* out, const word32* s,
+        unsigned int n);
 #endif
 
 

@@ -140,6 +140,7 @@ int test_dtls13_frag_ch2_with_ch1_rtx(void);
 int test_dtls_srtp(void);
 int test_dtls13_min_rtx_interval(void);
 int test_dtls13_no_session_id_echo(void);
+int test_dtls13_resume_empty_session_id(void);
 int test_dtls13_5_9_0_compat(void);
 int test_dtls13_5_9_0_compat_bad_echo(void);
 int test_dtls13_5_9_0_compat_empty_echo(void);
@@ -157,6 +158,10 @@ int test_dtls13_update_keys_want_write(void);
 int test_dtls13_hrr_bad_major(void);
 int test_dtls13_hrr_bogus_minor(void);
 int test_dtls13_hrr_future_minor(void);
+int test_dtls13_ch_legacy_dtls_above_12(void);
+int test_dtls13_ch_legacy_below_ssl3(void);
+int test_dtls13_ch_legacy_non_dtls_major(void);
+int test_dtls13_allow_ch_frag_arg_checks(void);
 
 #define TEST_DTLS13_DECLS                                                      \
     TEST_DECL_GROUP("dtls13", test_dtls13_bad_epoch_ch),                       \
@@ -269,6 +274,7 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls_srtp),                                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_min_rtx_interval),                   \
     TEST_DECL_GROUP("dtls13", test_dtls13_no_session_id_echo),                 \
+    TEST_DECL_GROUP("dtls13", test_dtls13_resume_empty_session_id),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_5_9_0_compat),                       \
     TEST_DECL_GROUP("dtls13", test_dtls13_5_9_0_compat_bad_echo),              \
     TEST_DECL_GROUP("dtls13", test_dtls13_5_9_0_compat_empty_echo),            \
@@ -283,6 +289,10 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_update_keys_want_write),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_hrr_bad_major),                     \
     TEST_DECL_GROUP("dtls13", test_dtls13_hrr_bogus_minor),                   \
-    TEST_DECL_GROUP("dtls13", test_dtls13_hrr_future_minor)
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_legacy_dtls_above_12),           \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_legacy_below_ssl3),              \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_legacy_non_dtls_major),          \
+    TEST_DECL_GROUP("dtls13", test_dtls13_hrr_future_minor),                  \
+    TEST_DECL_GROUP("dtls13", test_dtls13_allow_ch_frag_arg_checks)
 
 #endif /* TESTS_API_DTLS13_H */

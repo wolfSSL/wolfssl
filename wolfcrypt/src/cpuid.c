@@ -55,8 +55,10 @@
             new_cpuid_flags |= CPUID_MOVBE;
             new_cpuid_flags |= CPUID_BMI1;
             new_cpuid_flags |= CPUID_SSSE3;
+            new_cpuid_flags |= CPUID_PCLMULQDQ;
         #ifdef WOLFSSL_SGX_CPUID_AVX512_VAES
             new_cpuid_flags |= CPUID_VAES;
+            new_cpuid_flags |= CPUID_VPCLMULQDQ;
             new_cpuid_flags |= CPUID_AVX512 | CPUID_AVX512_BW;
             new_cpuid_flags |= CPUID_AVX512_VL;
             new_cpuid_flags |= CPUID_AVX512_IFMA;
@@ -237,6 +239,14 @@
             if (os_avx && cpuid_flag(7, 0, ECX, 9)) {
                 new_cpuid_flags |= CPUID_VAES;
             }
+            if (cpuid_flag(1, 0, ECX, 1)) {
+                new_cpuid_flags |= CPUID_PCLMULQDQ;
+            }
+            /* VPCLMULQDQ is VEX/EVEX encoded, so it needs the AVX state too. */
+            if (os_avx && cpuid_flag(7, 0, ECX, 10)) {
+                new_cpuid_flags |= CPUID_VPCLMULQDQ;
+            }
+            if (cpuid_flag(7, 0, ECX, 8)) { new_cpuid_flags |= CPUID_GFNI; }
             if (os_avx512) {
                 if (cpuid_flag(7, 0, EBX, 16)) { new_cpuid_flags |= CPUID_AVX512; }
                 if (cpuid_flag(7, 0, ECX,  1)) {
@@ -1124,7 +1134,11 @@
 
     void cpuid_set_flag(cpuid_flags_t flag)
     {
-        cpuid_flags_t current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
+        cpuid_flags_t current_flags;
+
+        /* Read the CPU first, or the change is made to the not-read value. */
+        cpuid_set_flags();
+        current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
         while (! wolfSSL_Atomic_Uint_CompareExchange
                (&cpuid_flags, &current_flags, current_flags | flag))
             WC_RELAX_LONG_LOOP();
@@ -1132,7 +1146,11 @@
 
     void cpuid_clear_flag(cpuid_flags_t flag)
     {
-        cpuid_flags_t current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
+        cpuid_flags_t current_flags;
+
+        /* Read the CPU first, or the change is made to the not-read value. */
+        cpuid_set_flags();
+        current_flags = WOLFSSL_ATOMIC_LOAD(cpuid_flags);
         while (! wolfSSL_Atomic_Uint_CompareExchange
                (&cpuid_flags, &current_flags, current_flags & ~flag))
             WC_RELAX_LONG_LOOP();

@@ -812,7 +812,8 @@ static int test_wc_AesCbcEncryptDecrypt_WithKey(Aes* aes, byte* key,
             ExpectIntEQ(cipher[i], 0x00);
     }
 #endif
-#if !defined(WOLFSSL_AES_CBC_LENGTH_CHECKS) && defined(WOLFSSL_AESNI) && \
+#if !defined(WOLFSSL_AES_CBC_LENGTH_CHECKS) && \
+    (defined(WOLFSSL_AESNI) || defined(FREESCALE_LTC)) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     /* Without length checks only whole blocks are encrypted; the partial
      * trailing block must not be rounded up and written. */
@@ -825,6 +826,14 @@ static int test_wc_AesCbcEncryptDecrypt_WithKey(Aes* aes, byte* key,
                 i++)
             ExpectIntEQ(cipher[i], 0x00);
     }
+    /* Less than a block changes neither the output nor the IV, and the IV
+     * chains from the last whole block. */
+    ExpectIntEQ(wc_AesCbcEncrypt(aes, cipher + vector_len - WC_AES_BLOCK_SIZE,
+        vector, WC_AES_BLOCK_SIZE - 1), 0);
+    ExpectIntEQ(cipher[vector_len - WC_AES_BLOCK_SIZE], 0x00);
+    ExpectIntEQ(wc_AesCbcEncrypt(aes, cipher + vector_len - WC_AES_BLOCK_SIZE,
+        vector + vector_len - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE), 0);
+    ExpectBufEQ(cipher, vector_enc, vector_len);
     ExpectIntEQ(wc_AesSetIV(aes, iv), 0);
 #endif
     ExpectIntEQ(wc_AesCbcEncrypt(aes, cipher, vector, vector_len),
@@ -4257,6 +4266,45 @@ int test_wc_AesGcmEncryptDecrypt_NonStdIv(void)
     return EXPECT_RESULT();
 } /* END test_wc_AesGcmEncryptDecrypt_NonStdIv */
 
+/* AF_ALG gcm(aes) only takes a 12-byte IV. Other sizes must be rejected. */
+int test_wc_AesGcmEncryptDecrypt_AfalgIvSz(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && \
+    defined(WOLFSSL_AFALG) && !defined(WOLFSSL_AFALG_XILINX_AES)
+    static const word32 badIvSzs[] = { 8, 13, 16 };
+    Aes aes;
+    byte key[AES_128_KEY_SIZE];
+    byte iv[16];
+    byte in[16];
+    byte out[sizeof(in)];
+    byte tag[WC_AES_BLOCK_SIZE];
+    word32 i;
+
+    XMEMSET(key, 0x11, sizeof(key));
+    XMEMSET(iv, 0x22, sizeof(iv));
+    XMEMSET(in, 0x33, sizeof(in));
+    XMEMSET(tag, 0, sizeof(tag));
+
+    ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
+    for (i = 0; i < XELEM_CNT(badIvSzs); i++) {
+        ExpectIntEQ(wc_AesGcmEncrypt(&aes, out, in, sizeof(in), iv,
+            badIvSzs[i], tag, sizeof(tag), NULL, 0),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #if defined(HAVE_AES_DECRYPT) || defined(HAVE_AESGCM_DECRYPT)
+        ExpectIntEQ(wc_AesGcmDecrypt(&aes, out, in, sizeof(in), iv,
+            badIvSzs[i], tag, sizeof(tag), NULL, 0),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #endif
+    }
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, out, in, sizeof(in), iv,
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0), 0);
+    wc_AesFree(&aes);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_AesGcmEncryptDecrypt_AfalgIvSz */
+
 /*******************************************************************************
  * AES-GCM non-standard nonce lengths
  ******************************************************************************/
@@ -7082,7 +7130,9 @@ int test_wc_AesXtsStream(void)
     byte expEnc[sizeof(vector)];          /* expected ciphertext (non-aligned) */
     byte expEnc3[WC_AES_BLOCK_SIZE * 3];  /* expected ciphertext (3 blocks) */
     byte enc[WC_AES_BLOCK_SIZE * 3];
+#ifdef HAVE_AES_DECRYPT
     byte dec[WC_AES_BLOCK_SIZE * 3];
+#endif
 
     XMEMSET(&aes, 0, sizeof(aes));
     XMEMSET(plain3, 0xa5, sizeof(plain3));
@@ -7756,7 +7806,9 @@ int test_wc_AesXtsEncryptDecryptSector(void)
     XtsAes aes;
     byte plain[TOTAL_SZ];
     byte enc[TOTAL_SZ];
+#ifdef HAVE_AES_DECRYPT
     byte dec[TOTAL_SZ];
+#endif
     byte encRef[TOTAL_SZ];   /* sector-by-sector reference */
     byte zeroTweak[WC_AES_BLOCK_SIZE];
     byte encZeroTweak[SECTOR_SZ];
@@ -7857,7 +7909,9 @@ int test_wc_AesXtsEncryptDecryptSector(void)
         #define REMAINDER_SZ  (TOTAL_SZ + WC_AES_BLOCK_SIZE)
         byte plainR[REMAINDER_SZ];
         byte encR[REMAINDER_SZ];
+#ifdef HAVE_AES_DECRYPT
         byte decR[REMAINDER_SZ];
+#endif
         byte encRref[REMAINDER_SZ];
 
         for (i = 0; i < (int)sizeof(plainR); i++)
@@ -10863,6 +10917,7 @@ int test_wc_AesGcmArgMcdc(void)
         byte longIv[AES_IV_FIXED_SZ + 1] = { 0 };
 
         XMEMSET(&aes, 0, sizeof(aes));
+        XMEMSET(&rng, 0, sizeof(rng));
         ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
         ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_InitRng(&rng), 0);
@@ -10923,6 +10978,7 @@ int test_wc_AesGcmArgMcdc(void)
         byte encOut[8];
 
         XMEMSET(&aes, 0, sizeof(aes));
+        XMEMSET(&rng, 0, sizeof(rng));
         ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
         ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_InitRng(&rng), 0);
@@ -10994,6 +11050,7 @@ int test_wc_AesGmacArgMcdc(void)
         byte aad[5] = { 1, 2, 3, 4, 5 };
         byte authTag[WC_AES_BLOCK_SIZE];
 
+        XMEMSET(&rng, 0, sizeof(rng));
         ExpectIntEQ(wc_InitRng(&rng), 0);
 
         /* ---- wc_Gmac(): full OR-chain ---- */
@@ -14719,6 +14776,15 @@ static int test_Tls13Zero_CryptoCb(int devId, wc_CryptoInfo* info, void* ctx)
         if (key == NULL || keySz == 0 || keySz > AES_256_KEY_SIZE)
             return BAD_FUNC_ARG;
 
+        {
+            word32 i;
+            byte nonzero = 0;
+            for (i = 0; i < keySz; i++)
+                nonzero |= key[i];
+            if (nonzero == 0)
+                return WC_NO_ERR_TRACE(BAD_STATE_E);
+        }
+
         slot = tls13Zero_AllocSlot();
         if (slot == NULL)
             return MEMORY_E;
@@ -14827,6 +14893,74 @@ static int isBufferAllZero(const byte* buf, word32 sz)
     }
     return 1;
 }
+
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+static int test_tls13_rejected_early_data_offload(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* session = NULL;
+    struct test_memio_ctx io;
+    byte ticketKeys[WOLFSSL_TICKET_KEYS_SZ];
+    char msg[] = "early";
+    char buf[64];
+    int written = 0;
+    int earlyRead = 0;
+
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+        "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"), WOLFSSL_SUCCESS);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, sizeof(buf)), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+    ExpectIntEQ(wolfSSL_CTX_get_tlsext_ticket_keys(ctx_s, ticketKeys,
+        sizeof(ticketKeys)), WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    ssl_c = ssl_s = NULL;
+    ctx_s = NULL;
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_tlsext_ticket_keys(ctx_s, ticketKeys,
+        sizeof(ticketKeys)), WOLFSSL_SUCCESS);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_TLS13_ZERO_DEVID), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+        "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        /* Make the ticket predate the server context. */
+        ctx_s->ticketStartTime += 5000;
+        ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, sizeof(msg),
+            &written), (int)sizeof(msg));
+        ExpectIntEQ(written, (int)sizeof(msg));
+        (void)wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &earlyRead);
+        ExpectIntEQ(earlyRead, 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+        ExpectTrue(ssl_c->encrypt.aes != NULL &&
+            ssl_c->encrypt.aes->devCtx != NULL);
+    }
+
+    wolfSSL_SESSION_free(session);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ForceZero(ticketKeys, sizeof(ticketKeys));
+    return EXPECT_RESULT();
+}
+#endif
 
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_AES_SETKEY && !NO_AES && HAVE_AESGCM
         * && WOLFSSL_TLS13 && HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES
@@ -14985,6 +15119,13 @@ int test_wc_CryptoCb_Tls13_Key_Zero_After_Offload(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    ForceZero(tls13ZeroSlots, sizeof(tls13ZeroSlots));
+    tls13ZeroSlotCount = 0;
+    ExpectIntEQ(test_tls13_rejected_early_data_offload(), TEST_SUCCESS);
+#endif
     wc_CryptoCb_UnRegisterDevice(TEST_TLS13_ZERO_DEVID);
 #endif
     return EXPECT_RESULT();
@@ -15919,10 +16060,10 @@ int test_wc_AesReworkDecisionCoverage(void)
     ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_AesGcmSetKey(&aes, key16, sizeof(key16)), 0);
     ExpectIntEQ(wc_AesGcmEncrypt(&aes, out, in, sizeof(in), iv,
-        sizeof(iv), tag, sizeof(tag), NULL, 0), 0);
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0), 0);
     tag[0] ^= 0x01;
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, out, out, sizeof(in), iv,
-        sizeof(iv), tag, sizeof(tag), NULL, 0),
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0),
         WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
     wc_AesFree(&aes);
 #endif
@@ -16553,6 +16694,71 @@ int test_wc_CryptoCb_AesSetKeyDirect_DevKey(void)
 #else
 
 int test_wc_CryptoCb_AesSetKeyDirect_DevKey(void)
+{
+    return TEST_SKIPPED;
+}
+
+#endif
+
+/*----------------------------------------------------------------------------*
+ | CryptoCB: wc_AesFree wipes the key when the device handles the free
+ *----------------------------------------------------------------------------*/
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FREE) && \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(TEST_AES_SW_KEY) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+
+#include <wolfssl/wolfcrypt/cryptocb.h>
+
+#define TEST_CRYPTOCB_AES_FREE_DEVID 0x41465245 /* "AFRE" */
+
+/* Device that handles the free and needs the key while doing so. */
+static int test_CryptoCb_AesFree_Cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+
+    if (info->algo_type == WC_ALGO_TYPE_FREE &&
+            info->free.algo == WC_ALGO_TYPE_CIPHER &&
+            info->free.type == WC_CIPHER_AES) {
+        XMEMCPY(ctx, ((Aes*)info->free.obj)->devKey, AES_128_KEY_SIZE);
+        return 0;
+    }
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+
+int test_wc_CryptoCb_AesFree(void)
+{
+    EXPECT_DECLS;
+    static const byte key[AES_128_KEY_SIZE] = {
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10
+    };
+    byte seen[AES_128_KEY_SIZE];
+    Aes aes;
+    byte left = 0;
+    word32 i;
+
+    XMEMSET(seen, 0, sizeof(seen));
+    XMEMSET(&aes, 0, sizeof(aes));
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_CRYPTOCB_AES_FREE_DEVID,
+        test_CryptoCb_AesFree_Cb, seen), 0);
+    ExpectIntEQ(wc_AesInit(&aes, NULL, TEST_CRYPTOCB_AES_FREE_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&aes, key, sizeof(key), NULL, AES_ENCRYPTION), 0);
+    wc_AesFree(&aes);
+    ExpectBufEQ(seen, key, sizeof(key));
+    for (i = 0; i < (word32)sizeof(aes); i++)
+        left |= ((const byte*)&aes)[i];
+    ExpectIntEQ(left, 0);
+
+    wc_CryptoCb_UnRegisterDevice(TEST_CRYPTOCB_AES_FREE_DEVID);
+
+    return EXPECT_RESULT();
+}
+
+#else
+
+int test_wc_CryptoCb_AesFree(void)
 {
     return TEST_SKIPPED;
 }

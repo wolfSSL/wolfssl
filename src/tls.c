@@ -2445,6 +2445,50 @@ byte TLSX_SNI_Status(TLSX* extensions, byte type)
     return 0;
 }
 
+#if !defined(NO_WOLFSSL_SERVER) || defined(WOLFSSL_TLS13)
+/** Checks a ServerNameList holds exactly one non-empty host_name.
+ *
+ * input    The extension data.
+ * length   The length of the extension data in bytes.
+ * nameOff  On success, the offset of the name in input.
+ * nameSz   On success, the length of the name in bytes.
+ * returns 0 on success, BUFFER_ERROR when the list is malformed.
+ */
+static int TLSX_SNI_ParseList(const byte* input, word16 length,
+                              word16* nameOff, word16* nameSz)
+{
+    word16 size = 0;
+    word16 offset = 0;
+
+    if (OPAQUE16_LEN > length)
+        return BUFFER_ERROR;
+
+    ato16(input, &size);
+    offset += OPAQUE16_LEN;
+
+    /* validating sni list length */
+    if (length != OPAQUE16_LEN + size || size == 0)
+        return BUFFER_ERROR;
+
+    /* SNI was badly specified and only one type is now recognized and allowed.
+     * Only one SNI value per type (RFC6066), so, no loop. */
+    if (input[offset++] != WOLFSSL_SNI_HOST_NAME)
+        return BUFFER_ERROR;
+
+    if (offset + OPAQUE16_LEN > length)
+        return BUFFER_ERROR;
+    ato16(input + offset, &size);
+    offset += OPAQUE16_LEN;
+
+    if (offset + size != length || size == 0)
+        return BUFFER_ERROR;
+
+    *nameOff = offset;
+    *nameSz = size;
+    return 0;
+}
+#endif
+
 /** Parses a buffer of SNI extensions. */
 static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                           byte isRequest)
@@ -2534,29 +2578,9 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
         }
     }
 
-    if (OPAQUE16_LEN > length)
+    if (TLSX_SNI_ParseList(input, length, &offset, &size) != 0)
         return BUFFER_ERROR;
-
-    ato16(input, &size);
-    offset += OPAQUE16_LEN;
-
-    /* validating sni list length */
-    if (length != OPAQUE16_LEN + size || size == 0)
-        return BUFFER_ERROR;
-
-    /* SNI was badly specified and only one type is now recognized and allowed.
-     * Only one SNI value per type (RFC6066), so, no loop. */
-    type = input[offset++];
-    if (type != WOLFSSL_SNI_HOST_NAME)
-        return BUFFER_ERROR;
-
-    if (offset + OPAQUE16_LEN > length)
-        return BUFFER_ERROR;
-    ato16(input + offset, &size);
-    offset += OPAQUE16_LEN;
-
-    if (offset + size != length || size == 0)
-        return BUFFER_ERROR;
+    type = WOLFSSL_SNI_HOST_NAME;
 
     if (!cacheOnly && !checkPublic &&
             !(sni = TLSX_SNI_Find((SNI*)extension->data, type)))
@@ -2658,11 +2682,12 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
     return 0;
 }
 
-static int TLSX_SNI_VerifyParse(WOLFSSL* ssl,  byte isRequest)
+/* Enforce WOLFSSL_SNI_ABORT_ON_ABSENCE; only a ClientHello is checked. */
+static int TLSX_SNI_VerifyParse(WOLFSSL* ssl, byte isClientHello)
 {
     (void)ssl;
 
-    if (isRequest) {
+    if (isClientHello) {
     #ifndef NO_WOLFSSL_SERVER
         TLSX* ctx_ext = TLSX_Find(ssl->ctx->extensions, TLSX_SERVER_NAME);
         TLSX* ssl_ext = TLSX_Find(ssl->extensions,      TLSX_SERVER_NAME);
@@ -3548,32 +3573,51 @@ static int TLSX_CSR_LeafFallback(WOLFSSL* ssl, OcspRequest* request)
 
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
 
-static void TLSX_CSR_Free(CertificateStatusRequest* csr, void* heap)
+#ifdef WOLFSSL_TLS13
+/* Frees our stapled responses, or the peer's when isPeer is set. */
+void TLSX_CSR_FreeResponses(CertificateStatusRequest* csr, byte isPeer,
+    void* heap)
+{
+    buffer* responses = isPeer ? csr->peerResponses : csr->responses;
+    int i;
+
+    for (i = 0; i < MAX_CERT_EXTENSIONS; i++) {
+        XFREE(responses[i].buffer, heap, DYNAMIC_TYPE_TMP_BUFFER);
+        responses[i].buffer = NULL;
+        responses[i].length = 0;
+    }
+    (void)heap;
+}
+#endif
+
+/* Drops our requests for the peer's certs, and the peer's staples.
+ * FreeOcspRequest() keeps the ClientHello nonce in request.ocsp[0]. */
+void TLSX_CSR_ResetPeer(CertificateStatusRequest* csr, void* heap)
 {
     int i;
 
     switch (csr->status_type) {
         case WOLFSSL_CSR_OCSP:
             /* Requests are stored at the certificate's position in the chain,
-             * not packed: ProcessChainOCSPRequest() writes
-             * csr->request.ocsp[i] with i counting from 1 for the first
-             * intermediate, while csr->requests is a count. Bounding the free
-             * by that count leaves the tail entries allocated and unreachable
-             * whenever it is lower than the highest index written. Walk the
-             * whole array instead; FreeOcspRequest() is a no-op on a request
-             * that was never populated. */
+             * while csr->requests is a count, so free them all.
+             * FreeOcspRequest() is a no-op on one never populated. */
             for (i = 0; i < MAX_CERT_EXTENSIONS; i++) {
                 FreeOcspRequest(&csr->request.ocsp[i]);
             }
         break;
     }
+    csr->requests = 0;
 #ifdef WOLFSSL_TLS13
-    for (i = 0; i < MAX_CERT_EXTENSIONS; i++) {
-        if (csr->responses[i].buffer != NULL) {
-            XFREE(csr->responses[i].buffer, heap,
-                DYNAMIC_TYPE_TMP_BUFFER);
-        }
-    }
+    TLSX_CSR_FreeResponses(csr, 1, heap);
+#endif
+    (void)heap;
+}
+
+static void TLSX_CSR_Free(CertificateStatusRequest* csr, void* heap)
+{
+    TLSX_CSR_ResetPeer(csr, heap);
+#ifdef WOLFSSL_TLS13
+    TLSX_CSR_FreeResponses(csr, 0, heap);
 #endif
     XFREE(csr, heap, DYNAMIC_TYPE_TLSX);
     (void)heap;
@@ -3776,8 +3820,6 @@ static int TLSX_CSR_Write(CertificateStatusRequest* csr, byte* output,
  */
 int ProcessChainOCSPRequest(WOLFSSL* ssl)
 {
-    DecodedCert* cert;
-    OcspRequest* request;
     TLSX* extension;
     CertificateStatusRequest* csr;
     DerBuffer* chain;
@@ -3785,6 +3827,8 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
     buffer der;
     int i = 1;
     int ret = 0;
+    WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+    WC_DECLARE_VAR(request, OcspRequest, 1, 0);
 
     /* use certChain if available, otherwise use peer certificate */
     chain = ssl->buffers.certChain;
@@ -3798,11 +3842,15 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
     if (csr == NULL)
         return MEMORY_ERROR;
 
-    cert = (DecodedCert*)XMALLOC(sizeof(DecodedCert), ssl->heap,
-                                         DYNAMIC_TYPE_DCERT);
-    if (cert == NULL) {
+    WC_ALLOC_VAR_EX(cert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+    /* The CSR's requests are for the peer's certs; this one is for ours. */
+    WC_ALLOC_VAR_EX(request, OcspRequest, 1, ssl->heap,
+        DYNAMIC_TYPE_OCSP_REQUEST,
+    {
+        WC_FREE_VAR_EX(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
         return MEMORY_E;
-    }
+    });
 
     if (chain && chain->buffer) {
         while (ret == 0 && pos + OPAQUE24_LEN < chain->length) {
@@ -3821,15 +3869,13 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
 
             if (pos > chain->length)
                 break;
-            request = &csr->request.ocsp[i];
-            if (ret == 0) {
-                ret = CreateOcspRequest(ssl, request, cert,
-                        der.buffer, der.length);
-            }
+            ret = CreateOcspRequest(ssl, request, cert, der.buffer,
+                    der.length);
 
             if (ret == 0) {
                 ret = CheckOcspRequest(SSL_CM(ssl)->ocsp_stapling,
                                        request, &csr->responses[i], ssl);
+                FreeOcspRequest(request);
                 /* Suppressing soft-fail responder errors. OCSP_CERT_REVOKED
                  * is an explicit positive assertion of revocation and must
                  * not be ignored. OCSP_NO_URL just means there is no
@@ -3846,11 +3892,11 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
                     ret = 0;
                 }
                 i++;
-                csr->requests++;
             }
         }
     }
-    XFREE(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
+    WC_FREE_VAR_EX(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
+    WC_FREE_VAR_EX(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
 
     return ret;
 }
@@ -3950,21 +3996,26 @@ static int TLSX_CSR_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                 WOLFSSL_ERROR_VERBOSE(ret);
             }
             if (ret == 0) {
-                if (ssl->response_idx < (1 + MAX_CHAIN_DEPTH))
-                    csr->responses[ssl->response_idx].buffer =
-                    (byte*)XMALLOC(resp_length, ssl->heap,
-                        DYNAMIC_TYPE_TMP_BUFFER);
+                if (ssl->response_idx < XELEM_CNT(csr->peerResponses)) {
+                    XFREE(csr->peerResponses[ssl->response_idx].buffer,
+                        ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    /* Set to resp_length below, once the copy is made. */
+                    csr->peerResponses[ssl->response_idx].length = 0;
+                    csr->peerResponses[ssl->response_idx].buffer =
+                        (byte*)XMALLOC(resp_length, ssl->heap,
+                            DYNAMIC_TYPE_TMP_BUFFER);
+                }
                 else
                     ret = BAD_FUNC_ARG;
 
                 if (ret == 0 &&
-                        csr->responses[ssl->response_idx].buffer == NULL)
+                        csr->peerResponses[ssl->response_idx].buffer == NULL)
                     ret = MEMORY_ERROR;
             }
             if (ret == 0) {
-                XMEMCPY(csr->responses[ssl->response_idx].buffer,
+                XMEMCPY(csr->peerResponses[ssl->response_idx].buffer,
                                             input + offset, resp_length);
-                csr->responses[ssl->response_idx].length = resp_length;
+                csr->peerResponses[ssl->response_idx].length = resp_length;
             }
 
             return ret;
@@ -4053,11 +4104,15 @@ int TLSX_CSR_InitRequest_ex(TLSX* extensions, DecodedCert* cert,
         switch (csr->status_type) {
             case WOLFSSL_CSR_OCSP: {
                 byte nonce[MAX_OCSP_NONCE_SZ];
-                int  req_cnt = idx == -1 ? csr->requests : idx;
                 int  nonceSz = csr->request.ocsp[0].nonceSz;
                 OcspRequest* request;
 
-                request = &csr->request.ocsp[req_cnt];
+                /* The cast also rejects a negative idx. */
+                if ((word32)idx >= MAX_CERT_EXTENSIONS) {
+                    WOLFSSL_ERROR_VERBOSE(MAX_CERT_EXTENSIONS_ERR);
+                    return MAX_CERT_EXTENSIONS_ERR;
+                }
+                request = &csr->request.ocsp[idx];
                 if (request->serial != NULL) {
                     /* clear request contents before reuse */
                     FreeOcspRequest(request);
@@ -4067,30 +4122,19 @@ int TLSX_CSR_InitRequest_ex(TLSX* extensions, DecodedCert* cert,
                 /* preserve nonce */
                 XMEMCPY(nonce, csr->request.ocsp->nonce, (size_t)nonceSz);
 
-                if (req_cnt < MAX_CERT_EXTENSIONS) {
-                    if ((ret = InitOcspRequest(request, cert, 0, heap)) != 0)
-                        return ret;
+                if ((ret = InitOcspRequest(request, cert, 0, heap)) != 0)
+                    return ret;
 
-                    /* restore nonce */
-                    XMEMCPY(request->nonce, nonce, (size_t)nonceSz);
-                    request->nonceSz = nonceSz;
-                    csr->requests++;
-                }
-                else {
-                    WOLFSSL_ERROR_VERBOSE(MAX_CERT_EXTENSIONS_ERR);
-                    return MAX_CERT_EXTENSIONS_ERR;
-                }
+                /* restore nonce */
+                XMEMCPY(request->nonce, nonce, (size_t)nonceSz);
+                request->nonceSz = nonceSz;
+                csr->requests++;
             }
             break;
         }
     }
 
     return ret;
-}
-
-int TLSX_CSR_InitRequest(TLSX* extensions, DecodedCert* cert, void* heap)
-{
-    return TLSX_CSR_InitRequest_ex(extensions, cert, heap, -1);
 }
 
 void* TLSX_CSR_GetRequest_ex(TLSX* extensions, int idx)
@@ -9128,10 +9172,7 @@ static int TLSX_KeyShare_GenDhKey(WOLFSSL *ssl, KeyShareEntry* kse)
     if (dhKey != NULL) {
     #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_DH)
-        if (dhKey->nb != NULL) {
-            XFREE(dhKey->nb, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            dhKey->nb = NULL;
-        }
+        WOLFSSL_FREE_NB_CTX(dhKey->nb, ssl->heap);
     #endif
         wc_FreeDhKey(dhKey);
     }
@@ -9273,9 +9314,7 @@ static int TLSX_KeyShare_GenX25519Key(WOLFSSL *ssl, KeyShareEntry* kse)
         kse->pubKey = NULL;
         if (key != NULL) {
         #if defined(WC_X25519_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW)
-            if (key->nb_ctx != NULL) {
-                XFREE(key->nb_ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            }
+            WOLFSSL_FREE_NB_CTX(key->nb_ctx, ssl->heap);
         #endif
             wc_curve25519_free(key);
         }
@@ -9567,9 +9606,7 @@ static int TLSX_KeyShare_GenEccKey(WOLFSSL *ssl, KeyShareEntry* kse)
         if (eccKey != NULL) {
     #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_ECC)
-            if (eccKey->nb_ctx != NULL) {
-                XFREE(eccKey->nb_ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            }
+            WOLFSSL_FREE_NB_CTX(eccKey->nb_ctx, ssl->heap);
     #endif
             wc_ecc_free(eccKey);
         }
@@ -9588,8 +9625,16 @@ static int TLSX_KeyShare_GenEccKey(WOLFSSL *ssl, KeyShareEntry* kse)
 }
 
 #ifdef WOLFSSL_HAVE_MLKEM
+#if defined(WC_MLKEM_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_MLKEM) && \
+    !defined(WOLFSSL_TLSX_PQC_MLKEM_STORE_PRIV_KEY)
+    /* Chunked ML-KEM needs the key object kept, not its encoding: storing the
+     * private key bytes leaves the TLS operations blocking. */
+    #define WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+#endif
 #if (defined(WOLFSSL_MLKEM_CACHE_A) || \
-    (defined(HAVE_PKCS11) && !defined(NO_PKCS11_MLKEM))) && \
+    (defined(HAVE_PKCS11) && !defined(NO_PKCS11_MLKEM)) || \
+    defined(WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK)) && \
     !defined(WOLFSSL_TLSX_PQC_MLKEM_STORE_PRIV_KEY)
     /* Store MlKemKey object rather than private key bytes in key share entry.
      * Improves performance at cost of more dynamic memory being used. */
@@ -9599,6 +9644,50 @@ static int TLSX_KeyShare_GenEccKey(WOLFSSL *ssl, KeyShareEntry* kse)
     defined(WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ)
     #error "Choose WOLFSSL_TLSX_PQC_MLKEM_STORE_PRIV_KEY or "
            "WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ"
+#endif
+
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+#if !defined(WOLFSSL_MLKEM_NO_DECAPSULATE) || \
+    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE)
+/* Attach a non-blocking context for one operation when an async device is
+ * active; it comes off when the operation completes or the key is freed. */
+static int TLSX_MlKemNbAttach(WOLFSSL* ssl, MlKemKey* kem)
+{
+    int ret = 0;
+
+    if (ssl->devId != INVALID_DEVID && kem->nb == NULL &&
+            kem->asyncDev.marker == WOLFSSL_ASYNC_MARKER_MLKEM) {
+        wc_MlKemNonBlock* nb = (wc_MlKemNonBlock*)XMALLOC(
+            sizeof(wc_MlKemNonBlock), ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        if (nb == NULL) {
+            ret = MEMORY_E;
+        }
+        else {
+            ret = wc_MlKemKey_set_nonblock(kem, nb);
+            if (ret != 0) {
+                XFREE(nb, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            }
+        }
+    }
+    return ret;
+}
+#endif
+
+static void TLSX_MlKemNbDetach(void* heap, MlKemKey* kem)
+{
+    if (kem != NULL && kem->nb != NULL) {
+        wc_MlKemNonBlock* nb = kem->nb;
+        (void)wc_MlKemKey_set_nonblock(kem, NULL);
+        XFREE(nb, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+}
+/* Still attached on entry: the operation pended and TLS re-entered after the
+ * poll finished it, so its output is already in place. */
+#define TLSX_MlKemNbDone(kem) ((kem) != NULL && (kem)->nb != NULL)
+#else
+    #define TLSX_MlKemNbAttach(ssl, kem) 0
+    #define TLSX_MlKemNbDetach(heap, kem) WC_DO_NOTHING
+    #define TLSX_MlKemNbDone(kem) 0
 #endif
 
 #if (!defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
@@ -9697,6 +9786,7 @@ static int TLSX_KeyShare_GenPqcKeyClient(WOLFSSL *ssl, KeyShareEntry* kse)
 {
     int ret = 0;
     int type = 0;
+    int done = 0;
 #ifndef WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ
         WC_DECLARE_VAR(kem, MlKemKey, 1, 0);
     byte* privKey = NULL;
@@ -9754,7 +9844,12 @@ static int TLSX_KeyShare_GenPqcKeyClient(WOLFSSL *ssl, KeyShareEntry* kse)
         }
     }
 #else
-    if (ret == 0) {
+    if (ret == 0 && kse->key != NULL) {
+        /* Key generation pended on this object. */
+        kem = (MlKemKey*)kse->key;
+        done = TLSX_MlKemNbDone(kem);
+    }
+    else if (ret == 0) {
         /* Allocate an ML-KEM key to hold private key. */
         kem = (MlKemKey*)XMALLOC(sizeof(MlKemKey), ssl->heap,
                                  DYNAMIC_TYPE_PRIVATE_KEY);
@@ -9762,11 +9857,14 @@ static int TLSX_KeyShare_GenPqcKeyClient(WOLFSSL *ssl, KeyShareEntry* kse)
             WOLFSSL_MSG("KEM memory allocation failure");
             ret = MEMORY_ERROR;
         }
-    }
-    if (ret == 0) {
-        ret = wc_MlKemKey_Init(kem, type, ssl->heap, ssl->devId);
-        if (ret != 0) {
-            WOLFSSL_MSG("Failed to initialize ML-KEM Key.");
+        if (ret == 0) {
+            ret = wc_MlKemKey_Init(kem, type, ssl->heap, ssl->devId);
+            if (ret != 0) {
+                WOLFSSL_MSG("Failed to initialize ML-KEM Key.");
+            }
+        }
+        if (ret == 0) {
+            ret = TLSX_MlKemNbAttach(ssl, kem);
         }
     }
     if (ret == 0) {
@@ -9774,19 +9872,32 @@ static int TLSX_KeyShare_GenPqcKeyClient(WOLFSSL *ssl, KeyShareEntry* kse)
     }
 #endif
 
+    if (ret == 0 && !done) {
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+        ret = wolfSSL_AsyncInit(ssl, &kem->asyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
+    }
+    if (ret == 0 && !done) {
+#endif
+        ret = wc_MlKemKey_MakeKey(kem, ssl->rng);
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            /* The retry re-enters with the same entry. */
+            kse->key = kem;
+            return wolfSSL_AsyncPush(ssl, &kem->asyncDev);
+        }
+#endif
+        if (ret != 0) {
+            WOLFSSL_MSG("ML-KEM keygen failure");
+        }
+    }
+    TLSX_MlKemNbDetach(ssl->heap, kem);
+
     if (ret == 0) {
         kse->pubKey = (byte*)XMALLOC(kse->pubKeyLen, ssl->heap,
                                      DYNAMIC_TYPE_PUBLIC_KEY);
         if (kse->pubKey == NULL) {
             WOLFSSL_MSG("pubkey memory allocation failure");
             ret = MEMORY_ERROR;
-        }
-    }
-
-    if (ret == 0) {
-        ret = wc_MlKemKey_MakeKey(kem, ssl->rng);
-        if (ret != 0) {
-            WOLFSSL_MSG("ML-KEM keygen failure");
         }
     }
     if (ret == 0) {
@@ -9809,6 +9920,7 @@ static int TLSX_KeyShare_GenPqcKeyClient(WOLFSSL *ssl, KeyShareEntry* kse)
 
     if (ret != 0) {
         /* Data owned by key share entry otherwise. */
+        TLSX_MlKemNbDetach(ssl->heap, kem);
         wc_MlKemKey_Free(kem);
         XFREE(kse->pubKey, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
         kse->pubKey = NULL;
@@ -9943,8 +10055,30 @@ static int TLSX_KeyShare_GenPqcHybridKeyClient(WOLFSSL *ssl, KeyShareEntry* kse)
     /* Generate PQC key share part */
     if (ret == 0) {
         pqc_kse->group = pqc_group;
+    #if defined(WOLFSSL_ASYNC_CRYPT) && \
+        defined(WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ)
+        /* A pended key generation left its object in privKey. */
+        if (kse->privKey != NULL &&
+            kse->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            pqc_kse->key = kse->privKey;
+            kse->privKey = NULL;
+        }
+    #endif
         ret = TLSX_KeyShare_GenPqcKeyClient(ssl, pqc_kse);
         /* No error message, TLSX_KeyShare_GenPqcKeyClient will do it. */
+    #if defined(WOLFSSL_ASYNC_CRYPT) && \
+        defined(WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ)
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            /* Park the finished ECC key and the pended KEM object. */
+            kse->privKey = (byte*)pqc_kse->key;
+            kse->privKeyLen = 0;
+            pqc_kse->key = NULL;
+            kse->key = ecc_kse->key;
+            kse->keyLen = ecc_kse->keyLen;
+            kse->pubKeyLen = ecc_kse->pubKeyLen;
+            ecc_kse->key = NULL;
+        }
+    #endif
     }
 
     /* Allocate memory for combined public key */
@@ -10053,11 +10187,8 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
 #ifndef NO_DH
         #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
             defined(WC_ASYNC_ENABLE_DH)
-            if (current->key != NULL &&
-                    ((DhKey*)current->key)->nb != NULL) {
-                XFREE(((DhKey*)current->key)->nb, heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
-                ((DhKey*)current->key)->nb = NULL;
+            if (current->key != NULL) {
+                WOLFSSL_FREE_NB_CTX(((DhKey*)current->key)->nb, heap);
             }
         #endif
             wc_FreeDhKey((DhKey*)current->key);
@@ -10069,10 +10200,9 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
         else if (current->group == WOLFSSL_ECC_X25519) {
 #ifdef HAVE_CURVE25519
         #if defined(WC_X25519_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW)
-            if (current->key != NULL &&
-                    ((curve25519_key*)current->key)->nb_ctx != NULL) {
-                XFREE(((curve25519_key*)current->key)->nb_ctx, heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
+            if (current->key != NULL) {
+                WOLFSSL_FREE_NB_CTX(((curve25519_key*)current->key)->nb_ctx,
+                    heap);
             }
         #endif
             wc_curve25519_free((curve25519_key*)current->key);
@@ -10085,6 +10215,7 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
         }
         else if (WOLFSSL_NAMED_GROUP_IS_PQC(current->group)) {
 #ifdef WOLFSSL_HAVE_MLKEM
+            TLSX_MlKemNbDetach(heap, (MlKemKey*)current->key);
             wc_MlKemKey_Free((MlKemKey*)current->key);
         #ifndef WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ
             if (current->privKey != NULL) {
@@ -10100,6 +10231,7 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
 
             /* Free PQC private key */
         #ifdef WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ
+            TLSX_MlKemNbDetach(heap, (MlKemKey*)current->privKey);
             wc_MlKemKey_Free((MlKemKey*)current->privKey);
         #else
             if (current->privKey != NULL) {
@@ -10112,10 +10244,9 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
             #ifdef HAVE_CURVE25519
                 #if defined(WC_X25519_NONBLOCK) && \
                     defined(WOLFSSL_ASYNC_CRYPT_SW)
-                if (current->key != NULL &&
-                        ((curve25519_key*)current->key)->nb_ctx != NULL) {
-                    XFREE(((curve25519_key*)current->key)->nb_ctx, heap,
-                        DYNAMIC_TYPE_TMP_BUFFER);
+                if (current->key != NULL) {
+                    WOLFSSL_FREE_NB_CTX(((curve25519_key*)current->key)->nb_ctx,
+                        heap);
                 }
                 #endif
                 wc_curve25519_free((curve25519_key*)current->key);
@@ -10131,10 +10262,8 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
                 #if defined(WC_ECC_NONBLOCK) && \
                     defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                     defined(WC_ASYNC_ENABLE_ECC)
-                if (current->key != NULL &&
-                        ((ecc_key*)current->key)->nb_ctx != NULL) {
-                    XFREE(((ecc_key*)current->key)->nb_ctx, heap,
-                        DYNAMIC_TYPE_TMP_BUFFER);
+                if (current->key != NULL) {
+                    WOLFSSL_FREE_NB_CTX(((ecc_key*)current->key)->nb_ctx, heap);
                 }
                 #endif
                 wc_ecc_free((ecc_key*)current->key);
@@ -10146,10 +10275,8 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
 #ifdef HAVE_ECC
         #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
             defined(WC_ASYNC_ENABLE_ECC)
-            if (current->key != NULL &&
-                    ((ecc_key*)current->key)->nb_ctx != NULL) {
-                XFREE(((ecc_key*)current->key)->nb_ctx, heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
+            if (current->key != NULL) {
+                WOLFSSL_FREE_NB_CTX(((ecc_key*)current->key)->nb_ctx, heap);
             }
         #endif
             wc_ecc_free((ecc_key*)current->key);
@@ -10406,10 +10533,7 @@ static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
     if (dhKey) {
     #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_DH)
-        if (dhKey->nb != NULL) {
-            XFREE(dhKey->nb, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            dhKey->nb = NULL;
-        }
+        WOLFSSL_FREE_NB_CTX(dhKey->nb, ssl->heap);
     #endif
         wc_FreeDhKey(dhKey);
     }
@@ -10568,10 +10692,8 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
     }
     if (keyShareEntry->key != NULL) {
     #if defined(WC_X25519_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW)
-        if (((curve25519_key*)keyShareEntry->key)->nb_ctx != NULL) {
-            XFREE(((curve25519_key*)keyShareEntry->key)->nb_ctx, ssl->heap,
-                DYNAMIC_TYPE_TMP_BUFFER);
-        }
+        WOLFSSL_FREE_NB_CTX(((curve25519_key*)keyShareEntry->key)->nb_ctx,
+            ssl->heap);
     #endif
         wc_curve25519_free((curve25519_key*)keyShareEntry->key);
         XFREE(keyShareEntry->key, ssl->heap, DYNAMIC_TYPE_PRIVATE_KEY);
@@ -10873,9 +10995,7 @@ static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
     if (eccKey != NULL) {
     #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_ECC)
-        if (eccKey->nb_ctx != NULL) {
-            XFREE(eccKey->nb_ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        }
+        WOLFSSL_FREE_NB_CTX(eccKey->nb_ctx, ssl->heap);
     #endif
         wc_ecc_free(eccKey);
         XFREE(keyShareEntry->key, ssl->heap, DYNAMIC_TYPE_ECC);
@@ -10913,6 +11033,8 @@ static int TLSX_KeyShare_ProcessEcc(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
  *
  * ssl            The SSL/TLS object.
  * keyShareEntry  The key share entry object to use to calculate shared secret.
+ * ct             The ciphertext received from the server.
+ * ctLen          The length of the ciphertext.
  * ssOutput       The destination buffer for the shared secret.
  * ssOutSz        The size of the generated shared secret.
  *
@@ -10920,11 +11042,13 @@ static int TLSX_KeyShare_ProcessEcc(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
  */
 static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
                                              KeyShareEntry* keyShareEntry,
+                                             const byte* ct, word32 ctLen,
                                              unsigned char* ssOutput,
                                              word32* ssOutSz)
 {
     int       ret = 0;
     MlKemKey* kem = (MlKemKey*)keyShareEntry->key;
+    int       done = TLSX_MlKemNbDone(kem);
 #ifndef WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ
     word32    privSz = 0;
 #endif
@@ -10937,7 +11061,7 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
         return 0;
     }
 
-    if (keyShareEntry->ke == NULL) {
+    if (ct == NULL) {
         WOLFSSL_MSG("Invalid PQC algorithm specified.");
         return BAD_FUNC_ARG;
     }
@@ -11002,21 +11126,35 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
         PRIVATE_KEY_LOCK();
     }
 #endif
+    if (ret == 0) {
+        ret = TLSX_MlKemNbAttach(ssl, kem);
+    }
     if (ret != 0) {
         SendAlert(ssl, alert_fatal, internal_error);
     }
 
     /* FIPS 203 7.3 ciphertext type check. */
-    if (ret == 0 && keyShareEntry->keLen != ctSz) {
+    if (ret == 0 && ctLen != ctSz) {
         WOLFSSL_MSG("PQC key share data is not the ciphertext size.");
         WOLFSSL_ERROR_VERBOSE(BAD_KEY_SHARE_DATA);
         ret = BAD_KEY_SHARE_DATA;
     }
-    if (ret == 0) {
+    if (ret == 0 && !done) {
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+        ret = wolfSSL_AsyncInit(ssl, &kem->asyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
+    }
+    if (ret == 0 && !done) {
+#endif
         PRIVATE_KEY_UNLOCK();
-        ret = wc_MlKemKey_Decapsulate(kem, ssOutput,
-                                      keyShareEntry->ke, ctSz);
+        ret = wc_MlKemKey_Decapsulate(kem, ssOutput, ct, ctSz);
         PRIVATE_KEY_LOCK();
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            /* The object and the ciphertext stay on the entry for the retry. */
+            keyShareEntry->key = kem;
+            return wolfSSL_AsyncPush(ssl, &kem->asyncDev);
+        }
+#endif
         if (ret != 0) {
             WOLFSSL_MSG("wc_MlKemKey decapsulation failure.");
             SendAlert(ssl, alert_fatal, internal_error);
@@ -11027,6 +11165,7 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
         *ssOutSz = ssSz;
     }
 
+    TLSX_MlKemNbDetach(ssl->heap, kem);
     wc_MlKemKey_Free(kem);
 
     XFREE(kem, ssl->heap, DYNAMIC_TYPE_PRIVATE_KEY);
@@ -11049,6 +11188,8 @@ static int TLSX_KeyShare_ProcessPqcClient(WOLFSSL* ssl,
                                           KeyShareEntry* keyShareEntry)
 {
     return TLSX_KeyShare_ProcessPqcClient_ex(ssl, keyShareEntry,
+                                             keyShareEntry->ke,
+                                             keyShareEntry->keLen,
                                              ssl->arrays->preMasterSecret,
                                              &ssl->arrays->preMasterSz);
 }
@@ -11069,8 +11210,10 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
     KeyShareEntry* pqc_kse = NULL;
     KeyShareEntry *ecc_kse = NULL;
     word32   ctSz = 0;
+    word32   ctOffset = 0;
     word32   ssSzPqc = 0;
     byte     ssPqc[WC_ML_KEM_SS_SZ];
+    int      eccDone = 0;
 
     if (ssl->options.side == WOLFSSL_SERVER_END) {
         /* I am the server, the shared secret has already been generated and
@@ -11082,6 +11225,13 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
         WOLFSSL_MSG("Invalid PQC algorithm specified.");
         return BAD_FUNC_ARG;
     }
+
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+    /* Re-entry after a pended decapsulation: the ECDH secret is already in
+     * preMasterSecret and the KEM object is in privKey. */
+    eccDone = (keyShareEntry->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E) &&
+               keyShareEntry->key == NULL);
+#endif
 
     /* I am the client, both the PQC ciphertext and the ECHD public key are in
      * keyShareEntry->ke */
@@ -11175,28 +11325,15 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
             ret = BAD_KEY_SHARE_DATA;
         }
         if (ret == 0) {
-            pqc_kse->keLen = ctSz;
-            pqc_kse->ke = (byte*)XMALLOC(pqc_kse->keLen, ssl->heap,
-                                         DYNAMIC_TYPE_PUBLIC_KEY);
-            if (pqc_kse->ke == NULL) {
-                WOLFSSL_MSG("pqc_kse memory allocation failure");
-                SendAlert(ssl, alert_fatal, internal_error);
-                ret = MEMORY_ERROR;
-            }
-            /* Copy the PQC KEM ciphertext. Depending on the pqc_first flag,
-             * the KEM ciphertext comes before or after the ECDH public key. */
-            if (ret == 0) {
-                int offset = keyShareEntry->keLen - ctSz;
-
-                if (pqc_first)
-                    offset = 0;
-
-                XMEMCPY(pqc_kse->ke, keyShareEntry->ke + offset, ctSz);
-            }
+            /* The KEM ciphertext is used in place, before or after the ECDH
+             * key. */
+            ctOffset = keyShareEntry->keLen - ctSz;
+            if (pqc_first)
+                ctOffset = 0;
         }
     }
 
-    if (ret == 0) {
+    if (ret == 0 && !eccDone) {
         ecc_kse->group = ecc_group;
         ecc_kse->keLen = keyShareEntry->keLen - ctSz;
         ecc_kse->key = keyShareEntry->key;
@@ -11224,7 +11361,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
 
     /* Process ECDH key share part into ssl->arrays->preMasterSecret: at the
      * start, or after the KEM part if pqc_first and the module cannot join. */
-    if (ret == 0) {
+    if (ret == 0 && !eccDone) {
         int offset = 0;
 
     #ifndef WOLFSSL_HAVE_TLS13_HYBRID_SECRET
@@ -11290,18 +11427,25 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
     }
 
     /* Process PQC KEM key share part. The module joins its shared secret, or
-     * without WOLFSSL_HAVE_TLS13_HYBRID_SECRET pqc_first places it. */
+     * without WOLFSSL_HAVE_TLS13_HYBRID_SECRET pqc_first places it. The KEM
+     * secret is staged after the ECDH one to survive a pend. */
     if (ret == 0) {
-    #ifdef WOLFSSL_HAVE_TLS13_HYBRID_SECRET
-        ret = TLSX_KeyShare_ProcessPqcClient_ex(ssl, pqc_kse, ssPqc, &ssSzPqc);
-    #else
         int offset = ssl->arrays->preMasterSz;
 
+    #ifndef WOLFSSL_HAVE_TLS13_HYBRID_SECRET
         if (pqc_first)
             offset = 0;
+    #endif
 
         ret = TLSX_KeyShare_ProcessPqcClient_ex(ssl, pqc_kse,
+                keyShareEntry->ke + ctOffset, ctSz,
                 ssl->arrays->preMasterSecret + offset, &ssSzPqc);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            keyShareEntry->lastRet = WC_PENDING_E;
+            /* The KEM object stays in privKey for the retry. */
+            pqc_kse->key = NULL;
+        }
     #endif
     }
 
@@ -11310,7 +11454,12 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
 
     #ifdef WOLFSSL_HAVE_TLS13_HYBRID_SECRET
         /* The module joins the secrets; FIPS builds enforce the group's
-         * order and sizes. */
+         * order and sizes. The join is in place, so the staged KEM secret is
+         * moved out first. */
+        XMEMCPY(ssPqc, ssl->arrays->preMasterSecret + ssl->arrays->preMasterSz,
+                ssSzPqc);
+        ForceZero(ssl->arrays->preMasterSecret + ssl->arrays->preMasterSz,
+                  ssSzPqc);
         ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
                 ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
                 &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
@@ -11355,7 +11504,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
 }
 #endif /* WOLFSSL_HAVE_MLKEM && !WOLFSSL_MLKEM_NO_DECAPSULATE */
 
-/* Process the key share extension on the client side.
+/* Process the key share extension to calculate the shared secret.
  *
  * ssl            The SSL/TLS object.
  * keyShareEntry  The key share entry object to use to calculate shared secret.
@@ -11380,6 +11529,13 @@ static int TLSX_KeyShare_Process(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
         ret = TLSX_KeyShare_ProcessX25519(ssl, keyShareEntry);
     else if (keyShareEntry->group == WOLFSSL_ECC_X448)
         ret = TLSX_KeyShare_ProcessX448(ssl, keyShareEntry);
+#ifdef WOLFSSL_HAVE_MLKEM
+    /* The server derived its shared secret when it encapsulated. */
+    else if ((ssl->options.side == WOLFSSL_SERVER_END) &&
+             (WOLFSSL_NAMED_GROUP_IS_PQC(keyShareEntry->group) ||
+              WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(keyShareEntry->group)))
+        ret = 0;
+#endif
 #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
     else if (WOLFSSL_NAMED_GROUP_IS_PQC(keyShareEntry->group))
         ret = TLSX_KeyShare_ProcessPqcClient(ssl, keyShareEntry);
@@ -11732,20 +11888,23 @@ static int TLSX_KeyShare_New(KeyShareEntry** list, int group, void *heap,
  * keyShareEntry  The key share entry object to be sent to the client.
  * data           The key share data received from the client.
  * len            The length of the key share data from the client.
+ * ct             The destination buffer for the ciphertext, or NULL to build
+ *                it in keyShareEntry->pubKey as the server's share.
  * ssOutput       The destination buffer for the shared secret.
  * ssOutSz        The size of the generated shared secret.
+ * resume         1 when a pended encapsulation re-enters with the client key
+ *                already decoded.
  *
  * returns 0 on success and other values indicate failure.
  */
 static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
     KeyShareEntry* keyShareEntry, byte* clientData, word16 clientLen,
-    unsigned char* ssOutput, word32* ssOutSz)
+    byte* ct, unsigned char* ssOutput, word32* ssOutSz, int resume)
 {
     /* We are on the server side. The key share contains a PQC KEM public key
      * that we are using for an encapsulate operation. The resulting ciphertext
      * is stored in the server key share. */
     MlKemKey* kemKey = (MlKemKey*)keyShareEntry->key;
-    byte* ciphertext = NULL;
     int ret = 0;
     word32 pubSz = 0;
     word32 ctSz = 0;
@@ -11783,6 +11942,9 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
             }
         }
     }
+    if (ret == 0 && !resume) {
+        ret = TLSX_MlKemNbAttach(ssl, kemKey);
+    }
 
     if (ret == 0) {
         ret = wc_MlKemKey_PublicKeySize(kemKey, &pubSz);
@@ -11804,17 +11966,21 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
         ret = BAD_KEY_SHARE_DATA;
     }
 
-    if (ret == 0) {
-        ciphertext = (byte*)XMALLOC(ctSz, ssl->heap, DYNAMIC_TYPE_TLSX);
-
-        if (ciphertext == NULL) {
-            WOLFSSL_MSG("Ciphertext memory allocation failure.");
-            SendAlert(ssl, alert_fatal, internal_error);
-            ret = MEMORY_E;
+    if (ret == 0 && ct == NULL) {
+        if (keyShareEntry->pubKey == NULL) {
+            keyShareEntry->pubKey = (byte*)XMALLOC(ctSz, ssl->heap,
+                                                   DYNAMIC_TYPE_PUBLIC_KEY);
+            if (keyShareEntry->pubKey == NULL) {
+                WOLFSSL_MSG("Ciphertext memory allocation failure.");
+                SendAlert(ssl, alert_fatal, internal_error);
+                ret = MEMORY_E;
+            }
+            keyShareEntry->pubKeyLen = 0;
         }
+        ct = keyShareEntry->pubKey;
     }
 
-    if (ret == 0) {
+    if (ret == 0 && !resume) {
         ret = wc_MlKemKey_DecodePublicKey(kemKey, clientData, pubSz);
         /* FIPS 203 7.2 modulus check failed; the peer sent a bad key. */
         if (ret == WC_NO_ERR_TRACE(PUBLIC_KEY_E)) {
@@ -11825,9 +11991,22 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
             SendAlert(ssl, alert_fatal, internal_error);
         }
     }
-    if (ret == 0) {
-        ret = wc_MlKemKey_Encapsulate(kemKey, ciphertext,
-                                      ssOutput, ssl->rng);
+    if (ret == 0 && !resume) {
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+        ret = wolfSSL_AsyncInit(ssl, &kemKey->asyncDev,
+            WC_ASYNC_FLAG_CALL_AGAIN);
+    }
+    if (ret == 0 && !resume) {
+#endif
+        ret = wc_MlKemKey_Encapsulate(kemKey, ct, ssOutput, ssl->rng);
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            /* TLSX_KeyShare_Setup() re-enters with the client share in ke. */
+            keyShareEntry->key = kemKey;
+            keyShareEntry->lastRet = WC_PENDING_E;
+            return wolfSSL_AsyncPush(ssl, &kemKey->asyncDev);
+        }
+#endif
         if (ret != 0) {
             WOLFSSL_MSG("wc_MlKemKey encapsulation failure.");
             SendAlert(ssl, alert_fatal, internal_error);
@@ -11840,19 +12019,24 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
         *ssOutSz = ssSz;
         keyShareEntry->ke = NULL;
         keyShareEntry->keLen = 0;
-
-        XFREE(keyShareEntry->pubKey, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-        keyShareEntry->pubKey = ciphertext;
-        keyShareEntry->pubKeyLen = ctSz;
-        ciphertext = NULL;
+        if (ct == keyShareEntry->pubKey) {
+            keyShareEntry->pubKeyLen = ctSz;
+        }
+#ifdef WOLFSSL_ASYNC_CRYPT
+        keyShareEntry->lastRet = 0;
+#endif
 
         /* Set namedGroup so wolfSSL_get_curve_name() can function properly on
          * the server side. */
         ssl->namedGroup = keyShareEntry->group;
     }
+    else if (ct == keyShareEntry->pubKey) {
+        XFREE(keyShareEntry->pubKey, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        keyShareEntry->pubKey = NULL;
+        keyShareEntry->pubKeyLen = 0;
+    }
 
-    XFREE(ciphertext, ssl->heap, DYNAMIC_TYPE_TLSX);
-
+    TLSX_MlKemNbDetach(ssl->heap, kemKey);
     wc_MlKemKey_Free(kemKey);
     XFREE(kemKey, ssl->heap, DYNAMIC_TYPE_PRIVATE_KEY);
     keyShareEntry->key = NULL;
@@ -11874,6 +12058,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
     int    pqc_group = 0;
     int    ecc_group = 0;
     int    pqc_first = 0;
+    int    kemResume = 0;
     KeyShareEntry *ecc_kse = NULL;
     KeyShareEntry *pqc_kse = NULL;
     word32 pubSz = 0;
@@ -11923,6 +12108,16 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
     /* The ciphertext and shared secret sizes of a KEM are fixed. Hence, we
      * decode these sizes to properly concatenate the KEM ciphertext with the
      * ECDH public key. */
+#ifdef WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK
+    if (ret == 0 && keyShareEntry->privKey != NULL) {
+        /* Re-entry after a pended encapsulation: the ECDH half is done, the
+         * combined share is parked in pubKey and the KEM object in privKey. */
+        kemResume = 1;
+        pqc_kse->key = keyShareEntry->privKey;
+        keyShareEntry->privKey = NULL;
+    }
+    else
+#endif
     if (ret == 0) {
         /* Allocate an ML-KEM key to hold private key. */
         pqc_kse->key = (MlKemKey*) XMALLOC(sizeof(MlKemKey), ssl->heap,
@@ -11948,21 +12143,28 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                 WOLFSSL_MSG("Error creating ML-KEM key");
             }
         }
+        if (ret != 0) {
+            SendAlert(ssl, alert_fatal, internal_error);
+        }
+    }
+    if (ret == 0) {
+        ret = wc_MlKemKey_SharedSecretSize((MlKemKey*)pqc_kse->key, &ssSzPqc);
         if (ret == 0) {
-            ret = wc_MlKemKey_SharedSecretSize((MlKemKey*)pqc_kse->key,
-                                               &ssSzPqc);
+            ret = wc_MlKemKey_CipherTextSize((MlKemKey*)pqc_kse->key, &ctSz);
         }
         if (ret == 0) {
-            ret = wc_MlKemKey_CipherTextSize((MlKemKey*)pqc_kse->key,
-                                             &ctSz);
-        }
-        if (ret == 0) {
-            ret = wc_MlKemKey_PublicKeySize((MlKemKey*)pqc_kse->key,
-                                            &pubSz);
+            ret = wc_MlKemKey_PublicKeySize((MlKemKey*)pqc_kse->key, &pubSz);
         }
         if (ret != 0) {
             SendAlert(ssl, alert_fatal, internal_error);
         }
+    }
+    if (ret == 0 && kemResume) {
+        /* Take back the combined share; the ECDH public key sits in it. */
+        ciphertext = keyShareEntry->pubKey;
+        keyShareEntry->pubKey = NULL;
+        ecc_kse->pubKeyLen = keyShareEntry->pubKeyLen - ctSz;
+        keyShareEntry->pubKeyLen = 0;
     }
 
 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -11983,7 +12185,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 #endif
 
     /* Generate the ECDH key share part to be sent to the client */
-    if (ret == 0 && ecc_group != 0 && ecc_kse->pubKey == NULL) {
+    if (ret == 0 && ecc_group != 0 && ecc_kse->pubKey == NULL && !kemResume) {
     #ifdef HAVE_CURVE25519
         if (ecc_group == WOLFSSL_ECC_X25519) {
             ret = TLSX_KeyShare_GenX25519Key(ssl, ecc_kse);
@@ -12025,9 +12227,9 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
     /* Allocate buffer for the concatenated client key share data
      * (PQC KEM ciphertext + ECDH public key) */
-    if (ret == 0) {
+    if (ret == 0 && ciphertext == NULL) {
         ciphertext = (byte*)XMALLOC(ecc_kse->pubKeyLen + ctSz, ssl->heap,
-            DYNAMIC_TYPE_TLSX);
+            DYNAMIC_TYPE_PUBLIC_KEY);
 
         if (ciphertext == NULL) {
             WOLFSSL_MSG("Ciphertext memory allocation failure.");
@@ -12038,7 +12240,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
     /* Process ECDH key share part into ssl->arrays->preMasterSecret: at the
      * start, or after the KEM part if pqc_first and the module cannot join. */
-    if (ret == 0) {
+    if (ret == 0 && !kemResume) {
         ecc_kse->keLen = len - pubSz;
         ecc_kse->ke = (byte*)XMALLOC(ecc_kse->keLen, ssl->heap,
                                      DYNAMIC_TYPE_PUBLIC_KEY);
@@ -12109,30 +12311,52 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
     }
 
     /* Process PQC KEM key share part. The module joins its shared secret, or
-     * without WOLFSSL_HAVE_TLS13_HYBRID_SECRET pqc_first places it. */
+     * without WOLFSSL_HAVE_TLS13_HYBRID_SECRET pqc_first places it. The KEM
+     * secret is staged after the ECDH one to survive a pend; the ciphertext
+     * goes into the combined share in place. */
     if (ret == 0) {
-        int input_offset = ecc_kse->keLen;
-    #ifdef WOLFSSL_HAVE_TLS13_HYBRID_SECRET
-        byte* output = ssPqc;
-    #else
+        int input_offset = len - pubSz;
+        word32 ctOffset = ecc_kse->pubKeyLen;
         byte* output = ssl->arrays->preMasterSecret + ssl->arrays->preMasterSz;
-    #endif
 
         if (pqc_first) {
             input_offset = 0;
+            ctOffset = 0;
         #ifndef WOLFSSL_HAVE_TLS13_HYBRID_SECRET
             output = ssl->arrays->preMasterSecret;
         #endif
         }
+        if (!kemResume) {
+            XMEMCPY(ciphertext + (pqc_first ? ctSz : 0), ecc_kse->pubKey,
+                    ecc_kse->pubKeyLen);
+        }
 
         ret = TLSX_KeyShare_HandlePqcKeyServer(ssl, pqc_kse,
-                data + input_offset, pubSz, output, &ssSzPqc);
+                data + input_offset, pubSz, ciphertext + ctOffset, output,
+                &ssSzPqc, kemResume);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            /* Park the KEM object and the combined share on the entry. */
+            keyShareEntry->privKey = (byte*)pqc_kse->key;
+            keyShareEntry->privKeyLen = 0;
+            pqc_kse->key = NULL;
+            keyShareEntry->pubKey = ciphertext;
+            keyShareEntry->pubKeyLen = ecc_kse->pubKeyLen + ctSz;
+            ciphertext = NULL;
+            keyShareEntry->lastRet = WC_PENDING_E;
+        }
+    #endif
     }
 
 #ifdef WOLFSSL_HAVE_TLS13_HYBRID_SECRET
     /* The module joins the secrets; FIPS builds enforce the group's order and
-     * sizes. */
+     * sizes. The join is in place, so the staged KEM secret is moved out
+     * first. */
     if (ret == 0) {
+        XMEMCPY(ssPqc, ssl->arrays->preMasterSecret + ssl->arrays->preMasterSz,
+                ssSzPqc);
+        ForceZero(ssl->arrays->preMasterSecret + ssl->arrays->preMasterSz,
+                  ssSzPqc);
         ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
                 ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
                 &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
@@ -12158,18 +12382,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
         keyShareEntry->lastRet = 0;
     #endif
 
-        /* Concatenate the ECDH public key and the PQC KEM ciphertext. Based on
-         * the pqc_first flag, the ECDH public key goes before or after the KEM
-         * ciphertext. */
-        if (pqc_first) {
-            XMEMCPY(ciphertext, pqc_kse->pubKey, ctSz);
-            XMEMCPY(ciphertext + ctSz, ecc_kse->pubKey, ecc_kse->pubKeyLen);
-        }
-        else {
-            XMEMCPY(ciphertext, ecc_kse->pubKey, ecc_kse->pubKeyLen);
-            XMEMCPY(ciphertext + ecc_kse->pubKeyLen, pqc_kse->pubKey, ctSz);
-        }
-
+        /* The combined share is complete, in pqc_first order. */
         XFREE(keyShareEntry->pubKey, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
         keyShareEntry->pubKey = ciphertext;
         keyShareEntry->pubKeyLen = ecc_kse->pubKeyLen + ctSz;
@@ -12193,7 +12406,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
     TLSX_KeyShare_FreeAll(ecc_kse, ssl->heap);
     TLSX_KeyShare_FreeAll(pqc_kse, ssl->heap);
-    XFREE(ciphertext, ssl->heap, DYNAMIC_TYPE_TLSX);
+    XFREE(ciphertext, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     return ret;
 }
 #endif /* WOLFSSL_HAVE_MLKEM && !WOLFSSL_MLKEM_NO_ENCAPSULATE */
@@ -12542,11 +12755,43 @@ int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions)
     return ret;
 }
 
-int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
-                                 TLSX** extensions)
+/* Agrees the first value of list that the peer's CKS list holds. */
+static int TLSX_CKS_Select(WOLFSSL* ssl, byte* list, word16 listSz)
 {
     int ret;
     int i, j;
+
+    /* A server with no preference set uses theirs... */
+    if (list == NULL) {
+        ssl->sigSpec = ssl->peerSigSpec;
+        ssl->sigSpecSz = 1;
+        ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
+        TLSX_SetResponse(ssl, TLSX_CKS);
+        return ret;
+    }
+
+    /* ...otherwise, prioritize our preference. */
+    for (i = 0; i < listSz; i++) {
+        for (j = 0; j < ssl->peerSigSpecSz; j++) {
+            if (list[i] == ssl->peerSigSpec[j]) {
+                /* Got the match, set to this one. */
+                ssl->sigSpec = &list[i];
+                ssl->sigSpecSz = 1;
+                ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
+                TLSX_SetResponse(ssl, TLSX_CKS);
+                return ret;
+            }
+        }
+    }
+
+    /* No match found. Cannot continue. */
+    return MATCH_SUITE_ERROR;
+}
+
+int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
+                                 TLSX** extensions)
+{
+    int i;
 
     (void) extensions;
 
@@ -12591,14 +12836,6 @@ int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
         return 0;
     }
 
-    /* Extension data is valid, but if we are the server and we don't have an
-     * alt private key, do not respond with CKS extension. */
-    if (wolfSSL_is_server(ssl) && ssl->buffers.altKey == NULL) {
-        ssl->sigSpec = NULL;
-        ssl->sigSpecSz = 0;
-        return 0;
-    }
-
     /* sigSpec may point at the previous copy. */
     if (ssl->sigSpec == ssl->peerSigSpec) {
         ssl->sigSpec = NULL;
@@ -12614,47 +12851,45 @@ int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
     XMEMCPY(ssl->peerSigSpec, input, length);
     ssl->peerSigSpecSz = length;
 
-    /* A server with no preference set uses theirs... */
-    if (ssl->sigSpec == NULL) {
-        ssl->sigSpec = ssl->peerSigSpec;
-        ssl->sigSpecSz = 1;
-        ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
-        TLSX_SetResponse(ssl, TLSX_CKS);
-        return ret;
-    }
-
-    /* ...otherwise, prioritize our preference. */
-    for (i = 0; i < ssl->sigSpecSz; i++) {
-        for (j = 0; j < length; j++) {
-            if (ssl->sigSpec[i] == input[j]) {
-                /* Got the match, set to this one. */
-                ssl->sigSpec = &ssl->sigSpec[i];
-                ssl->sigSpecSz = 1;
-                ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
-                TLSX_SetResponse(ssl, TLSX_CKS);
-                return ret;
-            }
-        }
-    }
-
-    /* No match found. Cannot continue. */
-    return MATCH_SUITE_ERROR;
+    /* The SNI and certificate setup callbacks may still switch context. */
+    if (wolfSSL_is_server(ssl))
+        return 0;
+    return TLSX_CKS_Select(ssl, ssl->sigSpec, ssl->sigSpecSz);
 }
 
-/* Fails a client whose peer sent no CKS when its CKS list leaves out NATIVE. */
+/* Agrees a CKS value with the client's list once the context is settled. */
+int TLSX_CKS_Choose(WOLFSSL* ssl)
+{
+    if (ssl->peerSigSpec == NULL)
+        return 0;
+
+    /* Without an alt private key, do not respond with CKS extension. */
+    if (ssl->buffers.altKey == NULL) {
+        XFREE(ssl->peerSigSpec, ssl->heap, DYNAMIC_TYPE_TLSX);
+        ssl->peerSigSpec = NULL;
+        ssl->peerSigSpecSz = 0;
+        ssl->sigSpec = NULL;
+        ssl->sigSpecSz = 0;
+        /* Drop a reply queued for an earlier ClientHello. */
+        TLSX_Remove(&ssl->extensions, TLSX_CKS, ssl->heap);
+        return 0;
+    }
+    return TLSX_CKS_Select(ssl, ssl->sigSpecCfg, ssl->sigSpecCfgSz);
+}
+
+/* Fails when no CKS value was agreed and our CKS list leaves out NATIVE. */
 int TLSX_CKS_CheckNative(const WOLFSSL* ssl)
 {
     word16 i;
 
-    if (ssl->options.side != WOLFSSL_CLIENT_END || ssl->peerSigSpec != NULL ||
-            ssl->sigSpecCfg == NULL) {
+    if (ssl->peerSigSpec != NULL || ssl->sigSpecCfg == NULL) {
         return 0;
     }
     for (i = 0; i < ssl->sigSpecCfgSz; i++) {
         if (ssl->sigSpecCfg[i] == WOLFSSL_CKS_SIGSPEC_NATIVE)
             return 0;
     }
-    WOLFSSL_MSG("No CKS from the server and NATIVE not in our CKS list");
+    WOLFSSL_MSG("No CKS agreed with the peer and NATIVE not in our CKS list");
     WOLFSSL_ERROR_VERBOSE(MATCH_SUITE_ERROR);
     return MATCH_SUITE_ERROR;
 }
@@ -12693,7 +12928,20 @@ int TLSX_KeyShare_Choose(const WOLFSSL *ssl, TLSX* extensions,
          * that no usable share was found. */
         KeyShareEntry* serverKSE = (KeyShareEntry*)extension->data;
         if (serverKSE && serverKSE->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-            ret = TLSX_KeyShare_GenKey((WOLFSSL*)ssl, serverKSE);
+        #if defined(WOLFSSL_HAVE_MLKEM) && \
+            !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE)
+            /* A pended server encapsulation is finished by
+             * TLSX_KeyShare_Setup(); GenKey would run a client generator. */
+            if (serverKSE->ke != NULL &&
+                    (WOLFSSL_NAMED_GROUP_IS_PQC(serverKSE->group) ||
+                     WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(serverKSE->group))) {
+                ret = 0;
+            }
+            else
+        #endif
+            {
+                ret = TLSX_KeyShare_GenKey((WOLFSSL*)ssl, serverKSE);
+            }
         }
         else
     #endif
@@ -12785,6 +13033,15 @@ int TLSX_KeyShare_Setup(WOLFSSL *ssl, KeyShareEntry* clientKSE)
                     return TLSX_KeyShare_HandlePqcHybridKeyServer((WOLFSSL*)ssl,
                             serverKSE, serverKSE->ke, serverKSE->keLen);
                 }
+                /* Likewise a pended standalone encapsulation, marked by the
+                 * object on the entry. */
+                if (serverKSE->ke != NULL && serverKSE->key != NULL &&
+                        WOLFSSL_NAMED_GROUP_IS_PQC(serverKSE->group)) {
+                    return TLSX_KeyShare_HandlePqcKeyServer(ssl, serverKSE,
+                            serverKSE->ke, serverKSE->keLen, NULL,
+                            ssl->arrays->preMasterSecret,
+                            &ssl->arrays->preMasterSz, 1);
+                }
 #endif
                 /* in async case make sure key generation is finalized */
                 if (serverKSE->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E))
@@ -12809,8 +13066,9 @@ int TLSX_KeyShare_Setup(WOLFSSL *ssl, KeyShareEntry* clientKSE)
 #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE)
         if (WOLFSSL_NAMED_GROUP_IS_PQC(clientKSE->group)) {
             ret = TLSX_KeyShare_HandlePqcKeyServer(ssl, serverKSE,
-                    clientKSE->ke, clientKSE->keLen,
-                    ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz);
+                    clientKSE->ke, clientKSE->keLen, NULL,
+                    ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz,
+                    0);
         }
         else if (WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(clientKSE->group)) {
             ret = TLSX_KeyShare_HandlePqcHybridKeyServer(ssl, serverKSE,
@@ -12874,6 +13132,11 @@ int TLSX_KeyShare_Establish(WOLFSSL *ssl, int* doHelloRetry)
 
     ret = TLSX_KeyShare_Choose(ssl, ssl->extensions, ssl->cipher.cipherSuite0,
         ssl->cipher.cipherSuite, &clientKSE, &searched);
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* Chosen on an earlier pass: finish it as MatchSuite does. */
+    if (ret == 0 && !searched)
+        return TLSX_KeyShare_Setup(ssl, NULL);
+#endif
     if (ret != 0 || !searched)
         return ret;
 
@@ -19208,6 +19471,13 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
 
 #ifdef WOLFSSL_TLS13
                 if (IsAtLeastTLSv1_3(ssl->version)) {
+                    /* Allowed in CR (RFC 9846 Table 1): validated, unused. */
+                    if (msgType == certificate_request) {
+                        word16 nameOff, nameSz;
+                        ret = TLSX_SNI_ParseList(input + offset, size,
+                                                 &nameOff, &nameSz);
+                        break;
+                    }
                     if (msgType != client_hello &&
                         msgType != encrypted_extensions)
                         return EXT_NOT_ALLOWED;
@@ -20039,8 +20309,9 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
     }
 #endif
 
+    /* A CertificateRequest also sets isRequest. */
     if (ret == 0)
-        ret = SNI_VERIFY_PARSE(ssl, isRequest);
+        ret = SNI_VERIFY_PARSE(ssl, msgType == client_hello);
     if (ret == 0)
         ret = TCA_VERIFY_PARSE(ssl, isRequest);
 

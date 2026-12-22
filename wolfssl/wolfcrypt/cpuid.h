@@ -119,6 +119,10 @@ typedef word32 cpuid_flags_t;
      *                         not pick it. */
     #define CPUID_SLOW_VAES      0x200000
     #define CPUID_SLOW_AVX2_SHA3 0x400000
+    #define CPUID_PCLMULQDQ 0x800000   /* Carry-less multiply (xmm) */
+    /* Carry-less multiply on ymm (VEX) and zmm (EVEX) registers */
+    #define CPUID_VPCLMULQDQ 0x1000000
+    #define CPUID_GFNI   0x2000000     /* Galois field (GF(2^8)) instructions */
 
     #define IS_INTEL_AVX1(f)    (WOLFSSL_ATOMIC_COERCE_UINT(f) & CPUID_AVX1)
     #define IS_INTEL_AVX2(f)    (WOLFSSL_ATOMIC_COERCE_UINT(f) & CPUID_AVX2)
@@ -163,6 +167,11 @@ typedef word32 cpuid_flags_t;
         (WOLFSSL_ATOMIC_COERCE_UINT(f) & CPUID_SLOW_VAES)
     #define IS_CPU_SLOW_AVX2_SHA3(f) \
         (WOLFSSL_ATOMIC_COERCE_UINT(f) & CPUID_SLOW_AVX2_SHA3)
+    #define IS_INTEL_PCLMULQDQ(f) \
+        (WOLFSSL_ATOMIC_COERCE_UINT(f) & CPUID_PCLMULQDQ)
+    #define IS_INTEL_VPCLMULQDQ(f) \
+        (WOLFSSL_ATOMIC_COERCE_UINT(f) & CPUID_VPCLMULQDQ)
+    #define IS_INTEL_GFNI(f)    (WOLFSSL_ATOMIC_COERCE_UINT(f) & CPUID_GFNI)
 
 #elif defined(HAVE_CPUID_AARCH64)
 

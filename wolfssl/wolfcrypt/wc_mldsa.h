@@ -111,6 +111,9 @@
 #ifndef WOLFSSL_MLDSA_VERIFY_ONLY
     #include <wolfssl/wolfcrypt/random.h>
 #endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    #include <wolfssl/wolfcrypt/async.h>
+#endif
 
 #if defined(WC_MLDSA_CACHE_PRIV_VECTORS) && \
         !defined(WC_MLDSA_CACHE_MATRIX_A)
@@ -670,7 +673,12 @@ typedef struct wc_MlDsaParams MlDsaParams;
  * BAD_STATE_E, as does wc_MlDsaKey_SetParams() while an operation is in
  * flight. A key generation from an RNG has no arguments to tell it from the
  * one in flight, so it resumes that one: re-attach the context to start
- * another. */
+ * another.
+ *
+ * With the software async device (WOLFSSL_ASYNC_CRYPT_SW) and a key opened on
+ * it, the operation instead returns WC_PENDING_E once and the poll runs it to
+ * completion: finish it with wc_AsyncWait(..., WC_ASYNC_FLAG_NONE) and do not
+ * call it again, as for X25519. */
 typedef struct wc_MlDsaNonBlock {
     void*  work;    /* working allocation kept alive across yields */
     const void* in; /* message the operation was started with */
@@ -742,6 +750,9 @@ struct wc_MlDsaKey {
     wc_Shake shake;
 #ifdef WC_MLDSA_NONBLOCK
     wc_MlDsaNonBlock* nb;  /* non-NULL selects resumable operation */
+#endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    WC_ASYNC_DEV asyncDev;
 #endif
 #ifdef WOLFSSL_MLDSA_VERIFY_PRECOMP_A
     /* Caller-supplied matrix A, expanded off-target and typically flash
@@ -1281,6 +1292,47 @@ WOLFSSL_LOCAL int mldsa_make_hint_neon(const sword32* s, const sword32* w1,
 /* Rejection sample 23-bit values below q. Returns the number written. */
 WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_neon(sword32* p, unsigned int len,
     const byte* r, unsigned int rLen);
+#endif
+
+/* AArch32 without NEON (Cortex-R, ARMv6 and older): general-purpose
+ * registers only. Same contracts as the NEON functions of the same name, and
+ * bit-for-bit the C reference results. */
+#if defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
+    !defined(WOLFSSL_ARMASM_THUMB2) && defined(WOLFSSL_ARMASM_NO_NEON)
+WOLFSSL_LOCAL void mldsa_mul_arm32(sword32* r, sword32* a, sword32* b);
+/* Transforms in place, leaving coefficients in natural order. */
+WOLFSSL_LOCAL void mldsa_ntt_arm32(sword32* r);
+WOLFSSL_LOCAL void mldsa_invntt_arm32(sword32* r);
+WOLFSSL_LOCAL void mldsa_poly_add_arm32(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_sub_arm32(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_make_pos_arm32(sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_red_arm32(sword32* a);
+WOLFSSL_LOCAL int mldsa_vec_check_low_arm32(const sword32* a, byte l,
+    sword32 hi);
+WOLFSSL_LOCAL void mldsa_mul_vec_4_arm32(sword32* r, const sword32* m,
+    const sword32* v);
+WOLFSSL_LOCAL void mldsa_mul_vec_5_arm32(sword32* r, const sword32* m,
+    const sword32* v);
+WOLFSSL_LOCAL void mldsa_mul_vec_7_arm32(sword32* r, const sword32* m,
+    const sword32* v);
+/* Rejection sample 23-bit values below q. r is 4-byte aligned and rLen a
+ * multiple of 24. Returns the number written, at most len. */
+WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_arm32(sword32* p,
+    unsigned int len, const byte* r, unsigned int rLen);
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6)
+/* Signing's c*s1 and c*s2 modulo 769 with ARMv6 DSP multiplies: exact,
+ * since no coefficient of the product exceeds tau * eta < 769 / 2.
+ * Polynomials in this transform's domain are 256 sword16. */
+/* r = NTT(a), a's coefficients at most 4 in size. r may alias a. */
+WOLFSSL_LOCAL void mldsa_small_ntt_arm32(sword16* r, const sword32* a);
+/* cp = c with each pair's odd coefficient premultiplied by its root. */
+WOLFSSL_LOCAL void mldsa_small_prep_arm32(sword16* cp, const sword16* c);
+WOLFSSL_LOCAL void mldsa_small_basemul_arm32(sword16* r, const sword16* a,
+    const sword16* c, const sword16* cp);
+/* r = the product as 256 sword32, from a, the base multiplication's 256
+ * sword16, which is used as workspace. */
+WOLFSSL_LOCAL void mldsa_small_invntt_arm32(sword32* r, sword16* a);
+#endif
 #endif
 
 #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)

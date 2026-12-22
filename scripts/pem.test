@@ -69,6 +69,11 @@ if ! grep -q -E '^#define NO_DH$' wolfssl/options.h; then
     HAVE_DH=1
 fi
 
+if ! grep -q -E '^#define NO_PKCS8$' wolfssl/options.h || \
+   ! grep -q -E '^#define NO_PKCS12$' wolfssl/options.h; then
+    HAVE_PKCS8=1
+fi
+
 if ! grep -q -E '^#define NO_DSA$' wolfssl/options.h; then
     HAVE_DSA=1
 fi
@@ -531,7 +536,7 @@ if [ "$HAVE_FIPS" != 1 ] && [ "$HAVE_DES3" = 1 ]; then
         TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
     fi
 
-    if [ "$HAVE_MD5" = 1 ] && [ "$HAVE_RSA" = 1 ]; then
+    if [ "$HAVE_MD5" = 1 ] && [ "$HAVE_RSA" = 1 ] && [ "$HAVE_PKCS8" = 1 ]; then
         USAGE_STRING=$ENC_STRING
         test_setup "Encrypted Key - PKCS#8"
         convert_to_der -in "${SRC_DIR}/certs/server-keyPkcs8Enc.pem" -p yassl123
@@ -540,27 +545,27 @@ if [ "$HAVE_FIPS" != 1 ] && [ "$HAVE_DES3" = 1 ]; then
         test_setup "Encrypted Key - PKCS#8 (PKCS#12 PBE)"
         convert_to_der -in "${SRC_DIR}/certs/server-keyPkcs8Enc12.pem" -p yassl123
     else
-        echo -e '\nSkipping DES && MD5 && RSA tests'
+        echo -e '\nSkipping DES && MD5 && RSA && PKCS#8 tests'
         TEST_CNT=$((TEST_CNT+2))
         TEST_SKIP_CNT=$((TEST_SKIP_CNT+2))
     fi
 
-    if [ "$HAVE_MD5" = 1 ]; then
+    if [ "$HAVE_MD5" = 1 ] && [ "$HAVE_PKCS8" = 1 ]; then
         USAGE_STRING="PBES1_MD5_DES"
         test_setup "Encrypted Key - PKCS#8 (PKCS#5 PBES1-MD5-DES)"
         convert_to_der -in "${SRC_DIR}/certs/ecc-keyPkcs8Enc.pem" -p yassl123
     else
-        echo -e '\nSkipping DES && MD5 test'
+        echo -e '\nSkipping DES && MD5 && PKCS#8 test'
         TEST_CNT=$((TEST_CNT+1))
         TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
     fi
 
-    if [ "$HAVE_SHA" = 1 ]; then
+    if [ "$HAVE_SHA" = 1 ] && [ "$HAVE_PKCS8" = 1 ]; then
         USAGE_STRING=" DES3"
         test_setup "Encrypted Key - PKCS#8 (PKCS#5v2 PBE-SHA1-DES3)"
         convert_to_der -in "${SRC_DIR}/certs/server-keyPkcs8Enc2.pem" -p yassl123
     else
-        echo -e '\nSkipping DES && SHA-1 test'
+        echo -e '\nSkipping DES && SHA-1 && PKCS#8 test'
         TEST_CNT=$((TEST_CNT+1))
         TEST_SKIP_CNT=$((TEST_SKIP_CNT+1))
     fi

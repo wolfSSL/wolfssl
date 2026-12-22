@@ -356,6 +356,8 @@ int wc_PKCS7_EncodeSignedData_ex(wc_PKCS7* pkcs7, const byte* hashBuf,
     A verify that fails with an error other than PKCS7_SIGNEEDS_CHECK leaves
     pkcs7->content as the caller set it, or NULL if it pointed into that
     memory.
+    Empty content is a NULL pkcs7->content with a contentSz of 0; a non-NULL
+    content with a contentSz of 0 is rejected with BAD_FUNC_ARG.
 
     \return 0 Returned on successfully extracting the information
     from the message

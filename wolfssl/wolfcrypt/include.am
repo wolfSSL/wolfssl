@@ -86,6 +86,7 @@ nobase_include_HEADERS+= \
                          wolfssl/wolfcrypt/wc_mlkem.h \
                          wolfssl/wolfcrypt/wc_frodokem.h \
                          wolfssl/wolfcrypt/wc_frodokem_mat.h \
+                         wolfssl/wolfcrypt/wc_hqc.h \
                          wolfssl/wolfcrypt/sm2.h \
                          wolfssl/wolfcrypt/sm3.h \
                          wolfssl/wolfcrypt/sm4.h \
@@ -172,6 +173,10 @@ nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_random.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_settings.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_cryptocb.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/silabs/silabs_shim.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_settings.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_regs.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_hw.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h
 
 if BUILD_SHA3
 if BUILD_V5_NONFIPS_SHAKE

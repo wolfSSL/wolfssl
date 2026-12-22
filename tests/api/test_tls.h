@@ -100,6 +100,10 @@ int test_tls12_clear_keeps_resumable_session(void);
 int test_tls13_clear_external_psk_session(void);
 int test_tls12_clear_pending_key(void);
 int test_tls12_resume_ticket_decline_fallback(void);
+int test_tls12_resume_suite_not_offered(void);
+int test_tls_session_fixed_version(void);
+int test_tls12_resume_ticket_declined(void);
+int test_tls12_resume_suite_after_clear_options(void);
 int test_tls12_ticket_dropped_on_bad_finished(void);
 int test_tls12_ticket_cached_after_finished(void);
 int test_tls12_empty_ticket_keeps_cached(void);
@@ -150,6 +154,8 @@ int test_tls12_aesgcm_record_nonce_unique(void);
 int test_tls_param_flags_crl_check(void);
 int test_tls_hmac_inner_cid_decision_coverage(void);
 int test_tls_unset_fd_no_stdin_io(void);
+int test_tls_async_read_pending_write(void);
+int test_tls_async_write_pending_read(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -234,6 +240,10 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls13_clear_external_psk_session),         \
         TEST_DECL_GROUP("tls", test_tls12_clear_pending_key),                  \
         TEST_DECL_GROUP("tls", test_tls12_resume_ticket_decline_fallback),     \
+        TEST_DECL_GROUP("tls", test_tls12_resume_suite_not_offered),           \
+        TEST_DECL_GROUP("tls", test_tls_session_fixed_version),                \
+        TEST_DECL_GROUP("tls", test_tls12_resume_ticket_declined),             \
+        TEST_DECL_GROUP("tls", test_tls12_resume_suite_after_clear_options),   \
         TEST_DECL_GROUP("tls", test_tls12_ticket_dropped_on_bad_finished),     \
         TEST_DECL_GROUP("tls", test_tls12_ticket_cached_after_finished),       \
         TEST_DECL_GROUP("tls", test_tls12_empty_ticket_keeps_cached),          \
@@ -286,6 +296,8 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_internal_CheckVersion_DecisionCoverage), \
         TEST_DECL_GROUP("tls", test_internal_BuildMessage_DecisionCoverage), \
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
-        TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io)
+        TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io),                 \
+        TEST_DECL_GROUP("tls", test_tls_async_read_pending_write),             \
+        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read)
 
 #endif /* TESTS_API_TEST_TLS_H */

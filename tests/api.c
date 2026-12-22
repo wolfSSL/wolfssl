@@ -256,6 +256,7 @@
 #include <tests/api/test_ed448.h>
 #include <tests/api/test_mlkem.h>
 #include <tests/api/test_frodokem.h>
+#include <tests/api/test_hqc.h>
 #include <tests/api/test_mldsa.h>
 #include <tests/api/test_slhdsa.h>
 #include <tests/api/test_falcon.h>
@@ -1284,8 +1285,8 @@ static int test_wolfSSL_Method_Allocators(void)
 
 /* To better understand this, please see the X9.146 example in wolfssl-examples
  * repo. */
-static int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
-                                    char *sapkiFile, char *altPrivFile)
+int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
+                             char *sapkiFile, char *altPrivFile)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1400,6 +1401,7 @@ static int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
                 0);
     *out = outBuf;
 
+    wc_ecc_free(&altCaKey);
     wc_FreeRsaKey(&caKey);
     wc_FreeRng(&rng);
     wc_FreeDecodedCert(&preTBS);
@@ -1413,9 +1415,9 @@ static int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
     !defined(NO_BIO)
 /* do_dual_alg_root_certgen() with ECC as the base algorithm and ML-DSA as the
  * alternative one, or the reverse when mldsaNative is set. */
-static int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
-                                          char *sapkiFile, char *altPrivFile,
-                                          int level, int mldsaNative)
+int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
+                                   char *sapkiFile, char *altPrivFile,
+                                   int level, int mldsaNative)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1560,10 +1562,10 @@ static int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
 }
 #endif /* HAVE_ECC && WOLFSSL_HAVE_MLDSA && ... */
 
-static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
-                                      char *sapkiFile, char *altPrivFile,
-                                      char *serverKeyFile,
-                                      byte *caCertBuf, int caCertSz)
+int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
+                               char *sapkiFile, char *altPrivFile,
+                               char *serverKeyFile,
+                               byte *caCertBuf, int caCertSz)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1593,6 +1595,12 @@ static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     RsaKey serverKey;
     ecc_key altCaKey;
     word32 idx = 0;
+    /* SubjectKeyIdentifier: OCTET STRING of 20 bytes */
+    static const byte skid[] = {
+        0x04, 0x14,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a,
+        0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14
+    };
 
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     XMEMSET(&caKey, 0, sizeof(RsaKey));
@@ -1664,6 +1672,8 @@ static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     newCert.sigType = CTC_SHA256wRSA;
     newCert.isCA    = 0;
     ExpectIntEQ(wc_SetIssuerBuffer(&newCert, caCertBuf, caCertSz), 0);
+    ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.14", skid,
+                sizeof(skid)), 0);
     ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.72", sapkiBuf,
                 sapkiSz), 0);
     ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.73", altSigAlgBuf,
@@ -1692,6 +1702,7 @@ static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     ExpectIntGT(outSz = wc_SignCert(newCert.bodySz, newCert.sigType, outBuf,
                 outSz, &caKey, NULL, &rng), 0);
     *out = outBuf;
+    wc_ecc_free(&altCaKey);
     wc_FreeRsaKey(&caKey);
     wc_FreeRsaKey(&serverKey);
     wc_FreeRng(&rng);
@@ -1699,11 +1710,13 @@ static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     return outSz;
 }
 
-static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
-                                        byte *serverCert, word32 serverCertSz,
-                                        byte *serverKey, word32 serverKeySz,
-                                        int negative_test,
-                                        const char *altKeyFile, int eccSignCb)
+/* expErr is the client's expected error, 0 for a completed handshake. devId
+ * is the client's device. */
+int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
+                                 byte *serverCert, word32 serverCertSz,
+                                 byte *serverKey, word32 serverKeySz,
+                                 int expErr, const char *altKeyFile,
+                                 int eccSignCb, int devId)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL;
@@ -1722,6 +1735,8 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
                 wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
                 caCert, caCertSz, serverCert, serverCertSz,
                 serverKey, serverKeySz), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, devId), WOLFSSL_SUCCESS);
     if (altKeyFile != NULL) {
         /* The server ignores the CKS list unless buffers.altKey is set, and
          * a client list of only ALTERNATIVE makes it sign with the
@@ -1741,11 +1756,13 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
 #else
     (void)eccSignCb;
 #endif
-    if (negative_test) {
-        ExpectTrue(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) != 0);
+    if (expErr != 0) {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), expErr);
     }
     else {
-        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
         if (altKeyFile != NULL)
             ExpectIntEQ(ssl_c->options.peerSigAlgo, ecc_dsa_sa_algo);
     }
@@ -2187,18 +2204,19 @@ static int test_dual_alg_support(void)
     ExpectNotNull(server);
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
+                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0,
+                INVALID_DEVID),
                 TEST_SUCCESS);
     /* Same certificates, but the server signs with the alternative key only. */
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPrivFile, 0), TEST_SUCCESS);
+                altPrivFile, 0, INVALID_DEVID), TEST_SUCCESS);
 #if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && \
     !defined(TEST_PK_PRIVKEY)
     /* As above, with an ECC sign callback signing with the key it is given. */
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPrivFile, 1), TEST_SUCCESS);
+                altPrivFile, 1, INVALID_DEVID), TEST_SUCCESS);
 #endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
@@ -2222,7 +2240,7 @@ static int test_dual_alg_support(void)
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPriv521File, 0), TEST_SUCCESS);
+                altPriv521File, 0, INVALID_DEVID), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -2230,11 +2248,9 @@ static int test_dual_alg_support(void)
 #endif
 
     /* Now we try a negative case. Note that we use wrongPrivFile to generate
-     * the alternative signature and then set negative_test to true for the
+     * the alternative signature and then pass the expected error to the
      * call to do_dual_alg_tls13_connection(). Its expecting a failed connection
-     * because the signature won't verify. The exception is if
-     * WOLFSSL_TRUST_PEER_CERT is defined. In that case, no verification happens
-     * and this is no longer a negative test. */
+     * because the signature won't verify. */
     if (EXPECT_SUCCESS()) {
         rootSz = do_dual_alg_root_certgen(&root, keyFile, sapkiFile,
             wrongPrivFile);
@@ -2247,15 +2263,10 @@ static int test_dual_alg_support(void)
     }
     ExpectNotNull(server);
     ExpectIntGT(serverSz, 0);
-#ifdef WOLFSSL_TRUST_PEER_CERT
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
+                server, serverSz, serverKey, (word32)serverKeySz,
+                WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), NULL, 0, INVALID_DEVID),
                 TEST_SUCCESS);
-#else
-    ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 1, NULL, 0),
-                TEST_SUCCESS);
-#endif
 
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -12342,24 +12353,6 @@ static int test_wolfSSL_clear_secure_renegotiation(void)
     return EXPECT_RESULT();
 }
 
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
-    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL))
-/* Returns 1 when every byte of the buffer is zero. */
-static int test_clear_all_zero(const void* buf, size_t len)
-{
-    const byte* p = (const byte*)buf;
-    size_t i;
-
-    for (i = 0; i < len; i++) {
-        if (p[i] != 0) {
-            return 0;
-        }
-    }
-
-    return 1;
-}
-#endif
-
 /* wolfSSL_clear recycles the object for a new connection, so it must not carry
  * the previous connection's key material into the reused object. */
 static int test_wolfSSL_clear_zeroizes_secrets(void)
@@ -12386,52 +12379,52 @@ static int test_wolfSSL_clear_zeroizes_secrets(void)
 
     /* The completed connection left key material behind. */
     if (EXPECT_SUCCESS() && (ssl_s != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.client_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.client_write_key,
             sizeof(ssl_s->keys.client_write_key)), 0);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.server_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.server_write_key,
             sizeof(ssl_s->keys.server_write_key)), 0);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->clientSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->clientSecret,
             sizeof(ssl_s->clientSecret)), 0);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->serverSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->serverSecret,
             sizeof(ssl_s->serverSecret)), 0);
         ExpectNotNull(ssl_s->arrays);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->masterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->masterSecret,
             SECRET_LEN), 0);
     }
 
     ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
 
     if (EXPECT_SUCCESS() && (ssl_s != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.client_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.client_write_key,
             sizeof(ssl_s->keys.client_write_key)), 1);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->keys.server_write_key,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->keys.server_write_key,
             sizeof(ssl_s->keys.server_write_key)), 1);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->clientSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->clientSecret,
             sizeof(ssl_s->clientSecret)), 1);
-        ExpectIntEQ(test_clear_all_zero(ssl_s->serverSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->serverSecret,
             sizeof(ssl_s->serverSecret)), 1);
         /* The application asked to keep the handshake arrays, so they must
          * survive along with the master secret it wants to read back. */
         ExpectNotNull(ssl_s->arrays);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->masterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->masterSecret,
             SECRET_LEN), 0);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
         /* The pre-master secret is not part of that contract. */
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->preMasterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->preMasterSecret,
             MAX_PREMASTER_SZ), 1);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
         /* The key schedule secret is not part of the contract either. */
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->secret, SECRET_LEN), 1);
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->secret, SECRET_LEN), 1);
     #ifdef HAVE_KEYING_MATERIAL
         /* The exporter secret is. Exporting keying material needs the arrays
          * kept, and Tls13_Exporter() reads this one to do it. */
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->exporterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->exporterSecret,
             WC_MAX_DIGEST_SIZE), 0);
     #endif
     }
@@ -12457,10 +12450,10 @@ static int test_wolfSSL_clear_zeroizes_secrets(void)
         ExpectNotNull(ssl_s->arrays);
     }
     if (EXPECT_SUCCESS() && (ssl_s != NULL) && (ssl_s->arrays != NULL)) {
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->masterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->masterSecret,
             SECRET_LEN), 1);
     #ifdef HAVE_KEYING_MATERIAL
-        ExpectIntEQ(test_clear_all_zero(ssl_s->arrays->exporterSecret,
+        ExpectIntEQ(test_buf_is_zero(ssl_s->arrays->exporterSecret,
             WC_MAX_DIGEST_SIZE), 1);
     #endif
         /* The key agreement routines read this as the room they have. */
@@ -13713,8 +13706,9 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
 
     /* (3) Encode the private key as PKCS#8 PrivateKeyInfo and (7) decode it
      * back.  These compat helpers (EVP_PKEY2PKCS8, i2d_PKCS8_PKEY,
-     * d2i_AutoPrivateKey) are only built with OPENSSL_ALL. */
-#if defined(OPENSSL_ALL) && !defined(NO_AES) && \
+     * d2i_AutoPrivateKey) are only built with OPENSSL_ALL; i2d_PKCS8_PKEY
+     * also needs HAVE_PKCS8. */
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS8) && !defined(NO_AES) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     {
         WOLFSSL_PKCS8_PRIV_KEY_INFO* p8 = NULL;
@@ -13821,7 +13815,7 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
         wc_ed25519_free(&v2Key);
     }
 
-#endif /* OPENSSL_ALL && !NO_AES && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
+#endif /* OPENSSL_ALL && HAVE_PKCS8 && !NO_AES && (!HAVE_FIPS || ...) */
 
     /* (4)(5) Build an in-memory self-signed cert; Ed25519 signs with a NULL
      * digest (it carries its own hash). */
@@ -16421,8 +16415,10 @@ static int test_wolfSSL_private_keys(void)
 #ifdef USE_CERT_BUFFERS_2048
     {
     const unsigned char* server_key = (const unsigned char*)server_key_der_2048;
+#ifdef HAVE_PKCS8
     unsigned char buf[FOURK_BUF];
     word32 bufSz;
+#endif
 
     /* Invalid parameters. */
     ExpectIntEQ(SSL_use_RSAPrivateKey_ASN1(NULL, NULL, 0), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
@@ -16495,6 +16491,7 @@ static int test_wolfSSL_private_keys(void)
                 &server_key, (long)sizeof_server_key_der_2048));
     ExpectIntEQ(SSL_use_PrivateKey(ssl, pkey), WOLFSSL_SUCCESS);
 
+#ifdef HAVE_PKCS8
     /* check striping PKCS8 header with wolfSSL_d2i_PrivateKey */
     bufSz = FOURK_BUF;
     ExpectIntGT((bufSz = (word32)wc_CreatePKCS8Key(buf, &bufSz,
@@ -16503,6 +16500,7 @@ static int test_wolfSSL_private_keys(void)
     server_key = (const unsigned char*)buf;
     ExpectNotNull(wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, &pkey, &server_key,
                 (long)bufSz));
+#endif
     }
 #endif
 
@@ -32075,8 +32073,19 @@ static int test_NameConstraints_RolloverCa(void)
 
         ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafIn, leafInSz,
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut, leafOutSz,
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    #ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+        /* K without an AKID is taken as self signed and ends the walk. */
+        if (!withAkid) {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut,
+                leafOutSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        else
+    #endif
+        {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut,
+                leafOutSz, WOLFSSL_FILETYPE_ASN1),
+                WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+        }
 
         wolfSSL_CertManagerFree(cm);
         cm = NULL;
@@ -33701,13 +33710,20 @@ static int test_wc_MakeCRL_max_crlnum(void)
     return EXPECT_RESULT();
 }
 
+/* The ML-DSA CRL test decodes seed-only keys and verifies what it signs. */
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(TEST_MLDSA_HAVE_IMPL) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_ASN1)
+    #define TEST_SIGN_CRL_MLDSA
+#endif
+
 /* Guard on the union of the caller test-body guards so this helper is only
  * compiled when at least one caller references it (avoids -Wunused-function
  * under -Werror). */
 #if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && \
     !defined(NO_ASN) && \
-    ((defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_PEM_TO_DER) && \
-      !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_ASN1)) || \
+    (defined(TEST_SIGN_CRL_MLDSA) || \
      (defined(WOLFSSL_HAVE_SLHDSA) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)) || \
      (defined(HAVE_ED25519) && defined(HAVE_ED25519_SIGN)) || \
      (defined(HAVE_ED448) && defined(HAVE_ED448_SIGN)))
@@ -33865,10 +33881,7 @@ static int test_wc_SignCRL_mldsa(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_ASN) && defined(WOLFSSL_HAVE_MLDSA) && \
-    defined(TEST_MLDSA_HAVE_IMPL) && \
-    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
-    !defined(WOLFSSL_MLDSA_NO_ASN1)
+    !defined(NO_ASN) && defined(TEST_SIGN_CRL_MLDSA)
     static const struct {
         const char* certDer;
         const char* keyPem;
@@ -36063,8 +36076,7 @@ static int test_wolfSSL_X509_CRL_print(void)
 #if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_REQ) && \
     !defined(NO_ASN_TIME)
-static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey,
-        int expectedDerSz)
+static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey)
 {
     EXPECT_DECLS;
     X509* x509 = NULL;
@@ -36073,7 +36085,10 @@ static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey,
     time_t epoch_off = 0;
     ASN1_INTEGER* asn1_serial_number = NULL;
     long not_before, not_after;
-    int derSz;
+    const unsigned char* der = NULL;
+    int derSz = 0;
+    X509* parsed = NULL;
+    EVP_PKEY* pubKey = NULL;
 
     ExpectNotNull(x509 = X509_new());
 
@@ -36106,8 +36121,29 @@ static int test_openssl_make_self_signed_certificate(EVP_PKEY* pkey,
 
     ExpectIntNE(X509_sign(x509, pkey, EVP_sha256()), 0);
 
-    ExpectNotNull(wolfSSL_X509_get_der(x509, &derSz));
-    ExpectIntGE(derSz, expectedDerSz);
+    /* ECDSA signatures vary in length. Verify the encoded certificate. */
+    ExpectNotNull(der = wolfSSL_X509_get_der(x509, &derSz));
+    ExpectNotNull(parsed = d2i_X509(NULL, &der, derSz));
+    ExpectNotNull(pubKey = X509_get_pubkey(parsed));
+    ExpectIntEQ(X509_verify(parsed, pubKey), WOLFSSL_SUCCESS);
+
+#ifdef WOLFSSL_ASN_TEMPLATE
+    /* Only the template decoder exposes contentType in the parsed names. */
+    {
+        /* Leave room to detect a longer value with the same prefix. */
+        char value[sizeof("Server") + 1];
+
+        ExpectIntEQ(X509_NAME_get_text_by_NID(X509_get_subject_name(parsed),
+            NID_pkcs9_contentType, value, sizeof(value)), sizeof("Server") - 1);
+        ExpectStrEQ(value, "Server");
+        ExpectIntEQ(X509_NAME_get_text_by_NID(X509_get_issuer_name(parsed),
+            NID_pkcs9_contentType, value, sizeof(value)), sizeof("Server") - 1);
+        ExpectStrEQ(value, "Server");
+    }
+#endif
+
+    EVP_PKEY_free(pubKey);
+    X509_free(parsed);
 
     BN_free(serial_number);
     X509_NAME_free(name);
@@ -36121,7 +36157,6 @@ static int test_openssl_generate_key_and_cert(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA)
-    int expectedDerSz;
     EVP_PKEY* pkey = NULL;
 #ifdef HAVE_ECC
     EC_KEY* ec_key = NULL;
@@ -36165,9 +36200,8 @@ static int test_openssl_generate_key_and_cert(void)
 
     #if !defined(NO_CERTS) && defined(WOLFSSL_CERT_GEN) && \
             defined(WOLFSSL_CERT_REQ) && !defined(NO_ASN_TIME)
-        expectedDerSz = 743;
-        ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey,
-                    expectedDerSz), TEST_SUCCESS);
+        ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey),
+                    TEST_SUCCESS);
     #endif
     }
 
@@ -36192,15 +36226,12 @@ static int test_openssl_generate_key_and_cert(void)
 
 #if !defined(NO_CERTS) && defined(WOLFSSL_CERT_GEN) && \
         defined(WOLFSSL_CERT_REQ) && !defined(NO_ASN_TIME)
-    expectedDerSz = 344;
-    ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey, expectedDerSz),
-                TEST_SUCCESS);
+    ExpectIntEQ(test_openssl_make_self_signed_certificate(pkey), TEST_SUCCESS);
 #endif
 
     EVP_PKEY_free(pkey);
 #endif /* HAVE_ECC */
     (void)pkey;
-    (void)expectedDerSz;
 #endif /* OPENSSL_EXTRA */
 
     return EXPECT_RESULT();
@@ -40814,7 +40845,8 @@ static int test_wc_CryptoCb(void)
     defined(WC_RSA_PSS) && defined(HAVE_ECC) && defined(WOLFSSL_PEM_TO_DER) && \
     !defined(NO_SHA256) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
     !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
-    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13)) && \
+    defined(HAVE_PKCS8)
 #define TEST_TLS_RSA_PSS_PSS_KEY
 #define RSAPSS_SVR_CERT "./certs/rsapss/server-rsapss.pem"
 #define RSAPSS_SVR_KEY  "./certs/rsapss/server-rsapss-priv.pem"
@@ -49665,6 +49697,7 @@ TEST_CASE testCases[] = {
     /* Kyber */
     TEST_MLKEM_DECLS,
     TEST_FRODOKEM_DECLS,
+    TEST_HQC_DECLS,
     /* Dilithium */
     TEST_MLDSA_DECLS,
     /* SLH-DSA */
@@ -50316,6 +50349,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_tls_ems_client_disable_resumption),
     TEST_DECL(test_tls_ems_upgrade_resumption),
     TEST_DECL(test_tls_ems_clear_reuse),
+    TEST_DECL_GROUP("tls", test_tls_ext_clear_negotiated),
     TEST_DECL(test_tls_ems_disable_v23),
     TEST_DECL(test_tls_require_ems),
     TEST_DECL(test_tls_require_ems_resumption),
@@ -50626,6 +50660,8 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_ocsp_staple_crl_verify_cb_reject),
     TEST_DECL_GROUP("ocsp", test_ocsp_staple_crl_policy),
     TEST_DECL_GROUP("ocsp", test_ocsp_leaf_staple_crl_would_block),
+    TEST_DECL_GROUP("ocsp", test_ocsp_pha_staple_crl_revoked),
+    TEST_DECL_GROUP("ocsp", test_ocsp_reneg_staple_crl_revoked),
     TEST_DECL_GROUP("ocsp", test_ocsp_acked_no_leaf_staple_ocsp),
     TEST_DECL_GROUP("ocsp", test_ocsp_unstapled_chain_crl),
     TEST_DECL_GROUP("ocsp", test_ocsp_unstapled_chain_crl_would_block),
@@ -50633,9 +50669,17 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_ocsp_multi_fallback_no_cdp),
     TEST_DECL_GROUP("ocsp", test_ocsp_multi_fallback_waived_leaf),
     TEST_DECL_GROUP("ocsp", test_ocsp_revocation_alert),
+    TEST_DECL_GROUP("ocsp", test_ocsp_stapling_nonce),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_pha_stapling_server),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_pha_stapling_rounds),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_stapling_nonblock),
+    TEST_DECL_GROUP("ocsp", test_ocsp_tls13_pha_stapling_stale),
+    TEST_DECL_GROUP("ocsp", test_ocsp_stapling_reuse),
     TEST_DECL_GROUP("ocsp", test_ocsp_unstapled_chain_no_url),
     TEST_DECL_GROUP("ocsp", test_ocsp_checkall_staple_missing_chain),
     TEST_DECL_GROUP("ocsp", test_ocsp_must_staple_acked_no_status),
+    TEST_DECL_GROUP("ocsp", test_ocsp_must_staple_tls13_no_staple),
+    TEST_DECL_GROUP("ocsp", test_ocsp_clear_status_request),
     TEST_DECL_GROUP("ocsp", test_tls13_nonblock_ocsp_low_mfl),
     TEST_DECL_GROUP("ocsp", test_dtls13_nonblock_ocsp_unfragmented_cert),
     TEST_DECL_GROUP("ocsp", test_ocsp_status_verify_cb_would_block),

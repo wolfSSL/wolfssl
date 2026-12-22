@@ -31,6 +31,7 @@ EXTRA_DIST += wolfcrypt/src/sha512_asm.asm
 EXTRA_DIST += wolfcrypt/src/sha3_asm.asm
 EXTRA_DIST += wolfcrypt/src/wc_mlkem_asm.asm
 EXTRA_DIST += wolfcrypt/src/wc_mldsa_asm.asm
+EXTRA_DIST += wolfcrypt/src/wc_hqc_asm.asm
 EXTRA_DIST += wolfcrypt/src/port/arm/armv8-aes-asm.asm
 EXTRA_DIST += wolfcrypt/src/port/arm/armv8-chacha-asm.asm
 EXTRA_DIST += wolfcrypt/src/port/arm/armv8-curve25519.asm
@@ -90,31 +91,15 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/ti/README_sa2ul.md \
               wolfcrypt/src/port/pic32/pic32mz-crypt.c \
               wolfcrypt/src/port/nrf51.c \
-              wolfcrypt/src/port/aria/aria-crypt.c \
-              wolfcrypt/src/port/aria/aria-cryptocb.c \
               wolfcrypt/src/port/nxp/ksdk_port.c \
               wolfcrypt/src/port/nxp/dcp_port.c \
-              wolfcrypt/src/port/nxp/se050_port.c \
-              wolfcrypt/src/port/nxp/ele_rng.c \
-              wolfcrypt/src/port/nxp/ele_cryptocb.c \
-              wolfcrypt/src/port/nxp/els_pkc_port.c \
               wolfcrypt/src/port/nxp/README.md \
-              wolfcrypt/src/port/nxp/sec_qoriq.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_cb.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_hash.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_aes.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_rng.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_pkha.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_baremetal.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_linux.c \
-              wolfcrypt/src/port/nxp/sec_qoriq_sim.c \
               wolfcrypt/src/port/nxp/casper_port.c \
               wolfcrypt/src/port/nxp/hashcrypt_port.c \
               wolfcrypt/src/port/nxp/csec_port.c \
               wolfcrypt/src/port/nxp/hwpuf_port.c \
               wolfcrypt/src/port/atmel/README.md \
               wolfcrypt/src/port/xilinx/xil-sha3.c \
-              wolfcrypt/src/port/xilinx/xil-aesgcm.c \
               wolfcrypt/src/port/xilinx/xil-versal-glue.c \
               wolfcrypt/src/port/xilinx/xil-versal-trng.c \
               wolfcrypt/src/port/xilinx/versal_gen2_asu/README.md \
@@ -130,37 +115,11 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/xilinx/versal_gen2_asu/asu_rsa.c \
               wolfcrypt/src/port/xilinx/versal_gen2_asu/asu_util.c \
               wolfcrypt/src/port/caam/caam_aes.c \
-              wolfcrypt/src/port/caam/caam_driver.c \
-              wolfcrypt/src/port/caam/caam_error.c \
               wolfcrypt/src/port/caam/caam_qnx.c \
-              wolfcrypt/src/port/caam/caam_linux.c \
-              wolfcrypt/src/port/caam/wolfcaam_linux.c \
               wolfcrypt/src/port/caam/caam_integrity.c \
               wolfcrypt/src/port/caam/caam_sha.c \
               wolfcrypt/src/port/caam/caam_doc.pdf \
-              wolfcrypt/src/port/caam/wolfcaam_init.c \
-              wolfcrypt/src/port/caam/wolfcaam_seco.c \
-              wolfcrypt/src/port/caam/wolfcaam_qnx.c \
-              wolfcrypt/src/port/caam/wolfcaam_x25519.c \
-              wolfcrypt/src/port/caam/wolfcaam_ecdsa.c \
-              wolfcrypt/src/port/caam/wolfcaam_cmac.c \
-              wolfcrypt/src/port/caam/wolfcaam_hash.c \
-              wolfcrypt/src/port/caam/wolfcaam_rsa.c \
-              wolfcrypt/src/port/caam/wolfcaam_hmac.c \
-              wolfcrypt/src/port/caam/wolfcaam_aes.c \
               wolfcrypt/src/port/caam/wolfcaam_fsl_nxp.c \
-              wolfcrypt/src/port/silabs/silabs_aes.c \
-              wolfcrypt/src/port/silabs/silabs_ecc.c \
-              wolfcrypt/src/port/silabs/silabs_hash.c \
-              wolfcrypt/src/port/silabs/silabs_random.c \
-              wolfcrypt/src/port/silabs/silabs_cryptocb.c \
-              wolfcrypt/src/port/silabs/silabs_cb_rng.c \
-              wolfcrypt/src/port/silabs/silabs_cb_hash.c \
-              wolfcrypt/src/port/silabs/silabs_cb_cipher.c \
-              wolfcrypt/src/port/silabs/silabs_cb_cmac.c \
-              wolfcrypt/src/port/silabs/silabs_cb_pk.c \
-              wolfcrypt/src/port/silabs/silabs_cb_kdf.c \
-              wolfcrypt/src/port/silabs/silabs_key.c \
               wolfcrypt/src/port/silabs/README.md \
               wolfcrypt/src/port/nuvoton/nuvoton_hw.h \
               wolfcrypt/src/port/nuvoton/nuvoton_hw.c \
@@ -171,36 +130,17 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/nuvoton/nuvoton_cb_pk.c \
               wolfcrypt/src/port/nuvoton/nuvoton_key.c \
               wolfcrypt/src/port/nuvoton/README.md \
+              wolfcrypt/src/port/nordic/README.md \
               wolfcrypt/src/port/st/stm32.c \
               wolfcrypt/src/port/st/README.md \
               wolfcrypt/src/port/st/STM32MP13.md \
 			  wolfcrypt/src/port/st/STM32MP25.md \
-              wolfcrypt/src/port/microchip/mpfs_athena.c \
               wolfcrypt/src/port/microchip/README.md \
-              wolfcrypt/src/port/realtek/rtl8735b.c \
               wolfcrypt/src/port/realtek/rtl8735b_shim.h \
               wolfcrypt/src/port/realtek/README.md \
-              wolfcrypt/src/port/tropicsquare/tropic01.c \
               wolfcrypt/src/port/tropicsquare/README.md \
-              wolfcrypt/src/port/af_alg/afalg_aes.c \
-              wolfcrypt/src/port/af_alg/afalg_hash.c \
-              wolfcrypt/src/port/kcapi/kcapi_aes.c \
-              wolfcrypt/src/port/kcapi/kcapi_hash.c \
-              wolfcrypt/src/port/kcapi/kcapi_hmac.c \
-              wolfcrypt/src/port/kcapi/kcapi_ecc.c \
-              wolfcrypt/src/port/kcapi/kcapi_rsa.c \
-              wolfcrypt/src/port/kcapi/kcapi_dh.c \
               wolfcrypt/src/port/kcapi/README.md \
-              wolfcrypt/src/port/devcrypto/devcrypto_hash.c \
-              wolfcrypt/src/port/devcrypto/wc_devcrypto.c \
               wolfcrypt/src/port/devcrypto/README.md \
-              wolfcrypt/src/port/altera/altera_fcs_glue.c \
-              wolfcrypt/src/port/altera/altera_fcs_rng.c \
-              wolfcrypt/src/port/altera/altera_fcs_hash.c \
-              wolfcrypt/src/port/altera/altera_fcs_aes.c \
-              wolfcrypt/src/port/altera/altera_fcs_ecc.c \
-              wolfcrypt/src/port/altera/altera_fcs_hmac.c \
-              wolfcrypt/src/port/altera/altera_fcs_cryptocb.c \
               wolfcrypt/src/port/altera/README.md \
               wolfcrypt/src/port/Espressif/esp32_aes.c \
               wolfcrypt/src/port/Espressif/esp32_sha.c \
@@ -228,6 +168,7 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/stub/freertos/event_groups.h \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/gen_test_certs.sh \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/test_roots.pem \
+              wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/test_names.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/gts_root_r1_by_globalsign.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/gts_root_r4_by_globalsign.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/usertrust_ecc_by_aaa.pem \
@@ -236,6 +177,7 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/emudhra_by_emsign_ecc_g3.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/emudhra_by_aaa.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_ok.pem \
+              wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_cross_only.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_other_key.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_other_skid.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_pathlen.pem \
@@ -428,6 +370,17 @@ src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/silabs/silabs_cb_cmac
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/silabs/silabs_cb_pk.c
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/silabs/silabs_cb_kdf.c
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/silabs/silabs_key.c
+endif
+
+if BUILD_CRACEN
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_hw_bare.c
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_hw_shim.c
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_cryptocb.c
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_cb_hash.c
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_cb_cipher.c
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_cb_cmac.c
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_cb_rng.c
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/nordic/cracen_cb_pk.c
 endif
 
 if BUILD_PSA

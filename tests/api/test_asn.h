@@ -62,6 +62,7 @@ int test_ParseCert_issuerNameNoField(void);
 int test_ParseCert_tbs_sig_oid_mismatch(void);
 int test_ParseCert_empty_san(void);
 int test_ParseCert_multi_valued_rdn(void);
+int test_ParseCert_selfSigned_bigExponent(void);
 int test_ParseCert_critical_qc_statements(void);
 int test_ParseCert_nc_before_basic_constraints(void);
 int test_SetCertificatePolicies_no_empty_qualifiers(void);
@@ -93,6 +94,13 @@ int test_wc_AltNameNewEx(void);
 int test_wc_MakeCertReq_version(void);
 int test_wc_MakeCertReq_custom_oid_size(void);
 int test_wc_SignCert_hash_devId(void);
+int test_wc_ParseCert_CaSelfSigned(void);
+int test_dual_alg_verify_name(void);
+int test_dual_alg_verify_name_pk_cb(void);
+int test_dual_alg_alt_sig_pending(void);
+int test_dual_alg_verify_name_find_pending(void);
+int test_dual_alg_alt_sig_pending_msg(void);
+int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -133,6 +141,7 @@ int test_wc_SignCert_hash_devId(void);
     TEST_DECL_GROUP("asn", test_ParseCert_tbs_sig_oid_mismatch),    \
     TEST_DECL_GROUP("asn", test_ParseCert_empty_san),               \
     TEST_DECL_GROUP("asn", test_ParseCert_multi_valued_rdn),        \
+    TEST_DECL_GROUP("asn", test_ParseCert_selfSigned_bigExponent),  \
     TEST_DECL_GROUP("asn", test_ParseCert_critical_qc_statements),  \
     TEST_DECL_GROUP("asn", test_ParseCert_nc_before_basic_constraints), \
     TEST_DECL_GROUP("asn", test_ParseCert_unknownExtCallback32),    \
@@ -162,6 +171,13 @@ int test_wc_SignCert_hash_devId(void);
     TEST_DECL_GROUP("asn", test_wc_AltNameNewEx),                   \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_version),            \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_custom_oid_size),    \
-    TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId)
+    TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId),            \
+    TEST_DECL_GROUP("asn", test_wc_ParseCert_CaSelfSigned),         \
+    TEST_DECL_GROUP("asn", test_dual_alg_verify_name),              \
+    TEST_DECL_GROUP("asn", test_dual_alg_verify_name_pk_cb),        \
+    TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending),          \
+    TEST_DECL_GROUP("asn", test_dual_alg_verify_name_find_pending), \
+    TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending_msg),      \
+    TEST_DECL_GROUP("asn", test_wc_KeyPemToDer_EncPkcs8NoPkcs8)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */

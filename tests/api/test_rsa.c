@@ -485,6 +485,70 @@ int test_wc_CheckProbablePrime(void)
     ExpectIntEQ(wc_CheckProbablePrime(p, pSz, q, qSz, e, eSz, nlen, isPrime),
         0);
 
+#if RSA_MAX_SIZE >= 8192
+    {
+        /* floor(sqrt(2) * 2^2047) */
+        static const byte bound4096[] = {
+            0xB5, 0x04, 0xF3, 0x33, 0xF9, 0xDE, 0x64, 0x84,
+            0x59, 0x7D, 0x89, 0xB3, 0x75, 0x4A, 0xBE, 0x9F,
+            0x1D, 0x6F, 0x60, 0xBA, 0x89, 0x3B, 0xA8, 0x4C,
+            0xED, 0x17, 0xAC, 0x85, 0x83, 0x33, 0x99, 0x15,
+            0x4A, 0xFC, 0x83, 0x04, 0x3A, 0xB8, 0xA2, 0xC3,
+            0xA8, 0xB1, 0xFE, 0x6F, 0xDC, 0x83, 0xDB, 0x39,
+            0x0F, 0x74, 0xA8, 0x5E, 0x43, 0x9C, 0x7B, 0x4A,
+            0x78, 0x04, 0x87, 0x36, 0x3D, 0xFA, 0x27, 0x68,
+            0xD2, 0x20, 0x2E, 0x87, 0x42, 0xAF, 0x1F, 0x4E,
+            0x53, 0x05, 0x9C, 0x60, 0x11, 0xBC, 0x33, 0x7B,
+            0xCA, 0xB1, 0xBC, 0x91, 0x16, 0x88, 0x45, 0x8A,
+            0x46, 0x0A, 0xBC, 0x72, 0x2F, 0x7C, 0x4E, 0x33,
+            0xC6, 0xD5, 0xA8, 0xA3, 0x8B, 0xB7, 0xE9, 0xDC,
+            0xCB, 0x2A, 0x63, 0x43, 0x31, 0xF3, 0xC8, 0x4D,
+            0xF5, 0x2F, 0x12, 0x0F, 0x83, 0x6E, 0x58, 0x2E,
+            0xEA, 0xA4, 0xA0, 0x89, 0x90, 0x40, 0xCA, 0x4A,
+            0x81, 0x39, 0x4A, 0xB6, 0xD8, 0xFD, 0x0E, 0xFD,
+            0xF4, 0xD3, 0xA0, 0x2C, 0xEB, 0xC9, 0x3E, 0x0C,
+            0x42, 0x64, 0xDA, 0xBC, 0xD5, 0x28, 0xB6, 0x51,
+            0xB8, 0xCF, 0x34, 0x1B, 0x6F, 0x82, 0x36, 0xC7,
+            0x01, 0x04, 0xDC, 0x01, 0xFE, 0x32, 0x35, 0x2F,
+            0x33, 0x2A, 0x5E, 0x9F, 0x7B, 0xDA, 0x1E, 0xBF,
+            0xF6, 0xA1, 0xBE, 0x3F, 0xCA, 0x22, 0x13, 0x07,
+            0xDE, 0xA0, 0x62, 0x41, 0xF7, 0xAA, 0x81, 0xC2,
+            0xC1, 0xFC, 0xBD, 0xDE, 0xA2, 0xF7, 0xDC, 0x33,
+            0x18, 0x83, 0x8A, 0x2E, 0xAF, 0xF5, 0xF3, 0xB2,
+            0xD2, 0x4F, 0x4A, 0x76, 0x3F, 0xAC, 0xB8, 0x82,
+            0xFD, 0xFE, 0x17, 0x0F, 0xD3, 0xB1, 0xF7, 0x80,
+            0xF9, 0xAC, 0xCE, 0x41, 0x79, 0x7F, 0x28, 0x05,
+            0xC2, 0x46, 0x78, 0x5E, 0x92, 0x95, 0x70, 0x23,
+            0x5F, 0xCF, 0x8F, 0x7B, 0xCA, 0x3E, 0xA3, 0x3B,
+            0x4D, 0x7C, 0x60, 0xA5, 0xE6, 0x33, 0xE3, 0xE1
+        };
+        byte bigP[8192 / 16];
+        int bigPrime = -1;
+
+        /* bound4096 * 2^2048 + 3835 is prime but just below the 8192-bit
+         * lower bound. */
+        XMEMSET(bigP, 0, sizeof(bigP));
+        XMEMCPY(bigP, bound4096, sizeof(bound4096));
+        bigP[sizeof(bigP) - 2] = 0x0E;
+        bigP[sizeof(bigP) - 1] = 0xFB;
+        ExpectIntEQ(wc_CheckProbablePrime(bigP, (word32)sizeof(bigP), NULL, 0,
+            e, eSz, 8192, &bigPrime), 0);
+        ExpectIntEQ(bigPrime, 0);
+
+    #if !defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_MATH_ALL) || \
+        defined(WOLFSSL_SP_4096)
+        /* 2^4096 - 2549 is prime and above the bound. */
+        bigPrime = -1;
+        XMEMSET(bigP, 0xFF, sizeof(bigP));
+        bigP[sizeof(bigP) - 2] = 0xF6;
+        bigP[sizeof(bigP) - 1] = 0x0B;
+        ExpectIntEQ(wc_CheckProbablePrime(bigP, (word32)sizeof(bigP), NULL, 0,
+            e, eSz, 8192, &bigPrime), 0);
+        ExpectIntEQ(bigPrime, 1);
+    #endif
+    }
+#endif
+
     DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     wc_FreeRng(&rng);
 #undef CHECK_PROBABLE_PRIME_KEY_BITS
@@ -1082,18 +1146,32 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     int          bits = TEST_RSA_BITS;
     const word32 cipherLen = TEST_RSA_BYTES;
     word32 cipherLenResult = cipherLen;
+    /* Offsets 11 + n into the block, with n covering each bit of a shift. */
+    static const word32 msgStarts[] = { 11, 12, 13, 15, 19, 27, 43, 75,
+                                        138, 139, 255 };
+    word32 msgSz;
+    word32 outSz;
+    word32 i;
+    word32 j;
+    word32 k;
     WC_DECLARE_VAR(in, byte, TEST_STRING_SZ, NULL);
-    WC_DECLARE_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_DECLARE_VAR(plain, byte, TEST_RSA_BYTES, NULL);
     WC_DECLARE_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
+    WC_DECLARE_VAR(msg, byte, TEST_RSA_BYTES, NULL);
+    WC_DECLARE_VAR(out, byte, TEST_RSA_BYTES, NULL);
 
     WC_ALLOC_VAR(in, byte, TEST_STRING_SZ, NULL);
-    WC_ALLOC_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_ALLOC_VAR(plain, byte, TEST_RSA_BYTES, NULL);
     WC_ALLOC_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
+    WC_ALLOC_VAR(msg, byte, TEST_RSA_BYTES, NULL);
+    WC_ALLOC_VAR(out, byte, TEST_RSA_BYTES, NULL);
 
 #ifdef WC_DECLARE_VAR_IS_HEAP_ALLOC
     ExpectNotNull(in);
     ExpectNotNull(plain);
     ExpectNotNull(cipher);
+    ExpectNotNull(msg);
+    ExpectNotNull(out);
 #endif
     ExpectNotNull(XMEMCPY(in, inStr, inLen));
 
@@ -1115,8 +1193,8 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     /* Bind rng */
     ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
 #endif
-    ExpectIntGE(wc_RsaPrivateDecrypt(cipher, cipherLenResult, plain, plainLen,
-        &key), 0);
+    ExpectIntGE(wc_RsaPrivateDecrypt(cipher, cipherLenResult, plain,
+        TEST_RSA_BYTES, &key), 0);
     ExpectIntEQ(XMEMCMP(plain, inStr, plainLen), 0);
     /* Pass bad args - tested in another testing function.*/
 
@@ -1128,8 +1206,18 @@ int test_wc_RsaPublicEncryptDecrypt(void)
         ExpectNotNull(shortPlain);
     #endif
         /* Test for when plain length is less than required. */
+    #if !defined(HAVE_FIPS) && !defined(WOLFSSL_NO_MALLOC) && \
+        !defined(WOLFSSL_RSA_VERIFY_INLINE)
+        if (EXPECT_SUCCESS())
+            test_rsa_fill_pattern(shortPlain, TEST_STRING_SZ - 4);
+    #endif
         ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLenResult, shortPlain,
                                          TEST_STRING_SZ - 4, &key), RSA_BUFFER_E);
+    #if !defined(HAVE_FIPS) && !defined(WOLFSSL_NO_MALLOC) && \
+        !defined(WOLFSSL_RSA_VERIFY_INLINE)
+        /* None of the message is left in the too-small buffer. */
+        ExpectIntEQ(test_rsa_check_pattern(shortPlain, TEST_STRING_SZ - 4), 1);
+    #endif
         WC_FREE_VAR(shortPlain, NULL);
 
         /* Zero output capacity must not write to the output buffer. */
@@ -1150,9 +1238,70 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     }
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
 
+    /* Each length puts the message at the front of out. */
+    for (i = 0; i < (word32)(sizeof(msgStarts) / sizeof(msgStarts[0])); i++) {
+        if (EXPECT_FAIL() || msgStarts[i] >= cipherLen)
+            break;
+        msgSz = cipherLen - msgStarts[i];
+        for (j = 0; j < msgSz; j++) {
+            msg[j] = (byte)(0x3c + 7 * j);
+        }
+        ExpectIntEQ(wc_RsaPublicEncrypt(msg, msgSz, cipher, cipherLen, &key,
+            &rng), (int)cipherLen);
+        /* Into the whole block, then into i bytes more than the message. */
+        for (k = 0; k < 2; k++) {
+        #ifdef WOLFSSL_NO_MALLOC
+            /* No scratch buffer: the whole block is decrypted into out. */
+            if (k == 1)
+                break;
+        #endif
+            outSz = (k == 0) ? cipherLen : msgSz + i;
+            for (j = 0; j < cipherLen; j++) {
+                out[j] = (byte)(0xa5 + j);
+            }
+            ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLen, out, outSz,
+                &key), (int)msgSz);
+            ExpectBufEQ(out, msg, msgSz);
+        #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+            !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_RSA_VERIFY_INLINE)
+            j = msgSz;
+            while (j < cipherLen && out[j] == (byte)(0xa5 + j))
+                j++;
+            ExpectIntEQ(j, cipherLen);
+        #endif
+        }
+    }
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_RSA_VERIFY_INLINE) && \
+    !defined(WOLFSSL_SE050) && !defined(WOLFSSL_MICROCHIP_TA100)
+    /* An outLen above INT_MAX still returns the longest message. */
+    msgSz = cipherLen - msgStarts[0];
+    if (EXPECT_SUCCESS()) {
+        for (j = 0; j < msgSz; j++) {
+            msg[j] = (byte)(0x3c + 7 * j);
+        }
+        test_rsa_fill_pattern(out, cipherLen);
+    }
+    ExpectIntEQ(wc_RsaPublicEncrypt(msg, msgSz, cipher, cipherLen, &key,
+        &rng), (int)cipherLen);
+    ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLen, out, 0xFFFFFFFFU,
+        &key), (int)msgSz);
+    ExpectBufEQ(out, msg, msgSz);
+    /* Same for verifying a signature over that message. */
+    if (EXPECT_SUCCESS())
+        test_rsa_fill_pattern(out, cipherLen);
+    ExpectIntEQ(wc_RsaSSL_Sign(msg, msgSz, cipher, cipherLen, &key, &rng),
+        (int)cipherLen);
+    ExpectIntEQ(wc_RsaSSL_Verify(cipher, cipherLen, out, 0xFFFFFFFFU, &key),
+        (int)msgSz);
+    ExpectBufEQ(out, msg, msgSz);
+#endif
+
     WC_FREE_VAR(in, NULL);
     WC_FREE_VAR(plain, NULL);
     WC_FREE_VAR(cipher, NULL);
+    WC_FREE_VAR(msg, NULL);
+    WC_FREE_VAR(out, NULL);
     DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
@@ -1182,13 +1331,13 @@ int test_wc_RsaPublicEncryptDecrypt_ex(void)
 #endif
     byte*   res = NULL;
 
-    WC_DECLARE_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_DECLARE_VAR(plain, byte, TEST_RSA_BYTES, NULL);
 #endif
     WC_DECLARE_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_DECLARE_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
 
     WC_ALLOC_VAR(in, byte, TEST_STRING_SZ, NULL);
-    WC_ALLOC_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_ALLOC_VAR(plain, byte, TEST_RSA_BYTES, NULL);
     WC_ALLOC_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
 
 #ifdef WC_DECLARE_VAR_IS_HEAP_ALLOC
@@ -1216,8 +1365,9 @@ int test_wc_RsaPublicEncryptDecrypt_ex(void)
     #if defined(WC_RSA_BLINDING) && !defined(HAVE_FIPS)
         ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
     #endif
-    ExpectIntGE(wc_RsaPrivateDecrypt_ex(cipher, (word32)idx, plain, plainSz,
-        &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0), 0);
+    ExpectIntGE(wc_RsaPrivateDecrypt_ex(cipher, (word32)idx, plain,
+        TEST_RSA_BYTES, &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256,
+        WC_MGF1SHA256, NULL, 0), 0);
     ExpectIntEQ(XMEMCMP(plain, inStr, plainSz), 0);
     /* Pass bad args - tested in another testing function.*/
 
@@ -1273,11 +1423,11 @@ int test_wc_RsaSSL_SignVerify(void)
 
     WC_DECLARE_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_DECLARE_VAR(out, byte, TEST_RSA_BYTES, NULL);
-    WC_DECLARE_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_DECLARE_VAR(plain, byte, TEST_RSA_BYTES, NULL);
 
     WC_ALLOC_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_ALLOC_VAR(out, byte, TEST_RSA_BYTES, NULL);
-    WC_ALLOC_VAR(plain, byte, TEST_STRING_SZ, NULL);
+    WC_ALLOC_VAR(plain, byte, TEST_RSA_BYTES, NULL);
 
 #ifdef WC_DECLARE_VAR_IS_HEAP_ALLOC
     ExpectNotNull(in);
@@ -1308,7 +1458,8 @@ int test_wc_RsaSSL_SignVerify(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* Verify. */
-    ExpectIntEQ(wc_RsaSSL_Verify(out, idx, plain, plainSz, &key), (int)inLen);
+    ExpectIntEQ(wc_RsaSSL_Verify(out, idx, plain, TEST_RSA_BYTES, &key),
+        (int)inLen);
 
     /* Pass bad args. */
     ExpectIntEQ(wc_RsaSSL_Verify(NULL, idx, plain, plainSz, &key),
@@ -1843,6 +1994,19 @@ int test_wc_RsaDecisionCoverage(void)
         ExpectIntEQ(wc_RsaPrivateDecryptInline_ex(cipher, (word32)cipherOutLen,
             &outPtr, NULL, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256,
             NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #ifdef WC_RSA_PSS
+        /* PSS decrypts in place with outPtr and is rejected without it. */
+        XMEMSET(plain, 0x5a, WC_SHA256_DIGEST_SIZE);
+        ExpectIntEQ(wc_RsaPublicEncrypt_ex(plain, WC_SHA256_DIGEST_SIZE,
+            cipher, cipherLen, &key, &rng, WC_RSA_PSS_PAD, WC_HASH_TYPE_SHA256,
+            WC_MGF1SHA256, NULL, 0), (int)cipherLen);
+        ExpectIntEQ(wc_RsaPrivateDecryptInline_ex(cipher, cipherLen, NULL,
+            &key, WC_RSA_PSS_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_RsaPrivateDecryptInline_ex(cipher, cipherLen, &outPtr,
+            &key, WC_RSA_PSS_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0),
+            WC_SHA256_DIGEST_SIZE);
+    #endif
     }
 #endif /* !HAVE_FIPS && !WC_NO_RSA_OAEP && !NO_SHA256 */
 
@@ -2005,13 +2169,24 @@ int test_wc_RsaDecisionCoverage(void)
      * valid OAEP-SHA256 cipher, then decrypt requesting a NULL label with a
      * non-zero label length. */
     {
+        byte* outPtr = NULL;
         int oaepLen = wc_RsaPublicEncrypt_ex(in, inLen, cipher, cipherLen, &key,
             &rng, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0);
         ExpectIntGT(oaepLen, 0);
         if (oaepLen > 0) {
-            ExpectIntLT(wc_RsaPrivateDecrypt_ex(cipher, (word32)oaepLen, plain,
+            if (EXPECT_SUCCESS())
+                test_rsa_fill_pattern(plain, cipherLen);
+            ExpectIntEQ(wc_RsaPrivateDecrypt_ex(cipher, (word32)oaepLen, plain,
                 cipherLen, &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256,
-                WC_MGF1SHA256, NULL, 5), 0);
+                WC_MGF1SHA256, NULL, 5), WC_NO_ERR_TRACE(BUFFER_E));
+        #if !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_RSA_VERIFY_INLINE)
+            ExpectIntEQ(test_rsa_check_pattern(plain, cipherLen), 1);
+        #endif
+            /* Same unpad error through the inline API. */
+            ExpectIntEQ(wc_RsaPrivateDecryptInline_ex(cipher, (word32)oaepLen,
+                &outPtr, &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256,
+                WC_MGF1SHA256, NULL, 5), WC_NO_ERR_TRACE(BUFFER_E));
+            ExpectNull(outPtr);
         }
     }
 #endif

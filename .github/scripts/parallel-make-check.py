@@ -485,13 +485,14 @@ def run_config(cfg: Config, opts: argparse.Namespace) -> tuple[str | None,
     if cfg.build:
         steps += [("configure", configure), ("make", make)]
         if cfg.check:
-            steps += [
-                # Prebuild the check programs without running any tests so
-                # "make check" below is pure test execution.
-                ("make check TESTS=", make + ["check", "TESTS="]),
-                ("private dirs", lambda: privatize_dirs(bdir, opts.private_dir)),
-                ("make check", ["make"] + flags + ["check"]),
-            ]
+            # Prebuild the check programs without running any tests so
+            # "make check" below is pure test execution.
+            steps += [("make check TESTS=", make + ["check", "TESTS="])]
+        if cfg.check or cfg.run:
+            steps += [("private dirs",
+                       lambda: privatize_dirs(bdir, opts.private_dir))]
+        if cfg.check:
+            steps += [("make check", ["make"] + flags + ["check"])]
     steps += [(" ".join(cmd), cmd) for cmd in cfg.run]
     # With "netns", each command runs in its own network namespace; --chdir
     # keeps the build dir as cwd inside the sandbox. CAP_NET_ADMIN lets the
@@ -735,8 +736,9 @@ def main() -> int:
     p.add_argument("--private-dir", action="append", default=[],
                    metavar="DIR",
                    help="give each build dir a private copy of this "
-                        "symlinked source directory before make check, for "
-                        "tests that write into it (repeatable)")
+                        "symlinked source directory before make check and "
+                        "the run commands, for tests that write into it "
+                        "(repeatable)")
     p.add_argument("--build-only", action="store_true",
                    help="build every config but skip the make-check phase "
                         "and any post-build \"run\" commands: the compile "

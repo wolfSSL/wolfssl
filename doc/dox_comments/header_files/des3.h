@@ -265,7 +265,8 @@ int  wc_Des3_SetKey(Des3* des, const byte* key,
     structure given as argument. When passed a NULL iv, it sets the
     initialization vector to 0.
 
-    \return none No returns.
+    \return 0 On success.
+    \return BAD_FUNC_ARG If des is NULL.
 
     \param des pointer to the Des3 structure for which to set the iv
     \param iv pointer to the buffer containing the 8 byte iv with which to

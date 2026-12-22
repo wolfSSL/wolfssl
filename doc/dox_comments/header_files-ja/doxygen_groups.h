@@ -37,6 +37,18 @@
     ML-KEM-768(レベル3)、ML-KEM-1024(レベル5)です。バリアントは
     wc_MlKemKey_Init()またはwc_MlKemKey_New()で鍵を初期化する際に選択します。
 
+    \defgroup HQC_KEM アルゴリズム - HQC
+    HQC(Hamming Quasi-Cyclic)は、ML-KEMのバックアップとしてNISTが標準化に
+    選定した、符号ベースの鍵カプセル化メカニズムです。HQCのNIST標準文書は
+    まだ公開されていないため、この実装は実験的なものです。HQC仕様v5.1に
+    従っており、リファレンス実装v5.1.0とバイト単位で互換性があります。
+    HQC-1(NISTレベル1)、HQC-3(レベル3)、HQC-5(レベル5)の3つの
+    パラメータセットが提供されます。バリアントはwc_HqcKey_Init()または
+    wc_HqcKey_New()で鍵を初期化する際に選択します。APIはML-KEMのAPIに
+    倣っています。x86_64で--enable-intelasmを指定した場合、PCLMULQDQ、
+    VPCLMULQDQ、AVX2、AVX-512、GFNIを使用するアセンブリが、CPUの機能に
+    応じて実行時に選択されます。
+
     \defgroup SLH_DSA アルゴリズム - SLH-DSA (FIPS 205)
     SLH-DSA(Stateless Hash-based Digital Signature Algorithm)は、NISTが
     FIPS 205として標準化した耐量子の署名方式です。SPHINCS+の提案方式を

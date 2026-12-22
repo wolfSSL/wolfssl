@@ -45,6 +45,7 @@ wolfSSL determines whether a finding meets the CVE threshold. Findings below the
 - Non-library code (example programs, test harnesses, developer tools)
 - Documentation errors
 - Performance issues without security implications
+- Experimental features, which are enabled with `--enable-experimental` (`WOLFSSL_EXPERIMENTAL_SETTINGS`), such as dual-algorithm certificates. Security defects in them are fixed through normal release channels but are not assigned a CVE. CVEs already assigned to such defects remain in place.
 
 ## Supported Versions
 
@@ -71,4 +72,4 @@ Published CVE advisories: https://www.wolfssl.com/docs/security-vulnerabilities/
 
 Material changes to this policy are announced via the wolfSSL blog. The canonical version of this policy is maintained in the wolfSSL GitHub repository.
 
-*Last updated: 2026-04-22*
+*Last updated: 2026-12-18*

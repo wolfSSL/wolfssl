@@ -2434,6 +2434,14 @@ WOLFSSL_LOCAL byte SslMaxMinor(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int TlsMinorAllowed(unsigned long mask, int minor);
 WOLFSSL_LOCAL int SslFixedVersionMasked(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int SslReconcileVersion(WOLFSSL* ssl);
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12)
+WOLFSSL_LOCAL int ResumeSuiteOffered(const WOLFSSL* ssl, const Suites* suites);
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
+    !defined(NO_ASN_TIME)
+WOLFSSL_LOCAL int SessionTicketExpired(const WOLFSSL* ssl);
+#endif
+#endif
 WOLFSSL_LOCAL int InitSSL_Side(WOLFSSL* ssl, word16 side);
 
 
@@ -3954,19 +3962,25 @@ typedef struct {
     byte options;
     WOLFSSL* ssl;
     union {
+        /* Our requests for the peer's certs */
         OcspRequest ocsp[MAX_CERT_EXTENSIONS];
     } request;
     word16 requests;
 #ifdef WOLFSSL_TLS13
-    buffer responses[MAX_CERT_EXTENSIONS];
+    buffer responses[MAX_CERT_EXTENSIONS];     /* Ours, to staple */
+    buffer peerResponses[MAX_CERT_EXTENSIONS]; /* Stapled by the peer */
 #endif
 } CertificateStatusRequest;
 
+#ifdef WOLFSSL_TLS13
+WOLFSSL_LOCAL void  TLSX_CSR_FreeResponses(CertificateStatusRequest* csr,
+           byte isPeer, void* heap);
+#endif
+WOLFSSL_LOCAL void  TLSX_CSR_ResetPeer(CertificateStatusRequest* csr,
+           void* heap);
 WOLFSSL_LOCAL int   TLSX_UseCertificateStatusRequest(TLSX** extensions,
            byte status_type, byte options, WOLFSSL* ssl, void* heap, int devId);
 #ifndef NO_CERTS
-WOLFSSL_LOCAL int   TLSX_CSR_InitRequest(TLSX* extensions, DecodedCert* cert,
-                                                                    void* heap);
 WOLFSSL_LOCAL int   TLSX_CSR_InitRequest_ex(TLSX* extensions, DecodedCert* cert,
                                             void* heap, int idx);
 #endif
@@ -4463,6 +4477,7 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input,
                                  word16 length, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_CheckNative(const WOLFSSL* ssl);
+WOLFSSL_LOCAL int TLSX_CKS_Choose(WOLFSSL* ssl);
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 
@@ -7386,7 +7401,8 @@ struct WOLFSSL {
     byte*           ourCertSigAlgo;     /* own list, see ownCertSigAlgo */
     word16          ourCertSigAlgoSz;
 #endif
-#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
+#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448) || \
+    defined(WOLFSSL_HAVE_MLDSA)
     int             eccVerifyRes;
 #endif
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_CURVE25519) || \
@@ -8113,8 +8129,7 @@ WOLFSSL_LOCAL int SendCertificate(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendCertificateRequest(WOLFSSL* ssl);
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) \
  || defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
-WOLFSSL_LOCAL int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
-                       buffer* response);
+WOLFSSL_LOCAL int CreateOcspResponse(WOLFSSL* ssl, buffer* response);
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && \
     (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
@@ -8265,6 +8280,12 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
             word32 inSz, const byte* msg, word32 msgSz, ed448_key* key,
             buffer* keyBufInfo);
     #endif /* HAVE_ED448 */
+    #ifdef WOLFSSL_HAVE_MLDSA
+        WOLFSSL_LOCAL int MlDsaSign(WOLFSSL* ssl, const byte* in, word32 inSz,
+            byte* out, word32* outSz, wc_MlDsaKey* key);
+        WOLFSSL_LOCAL int MlDsaVerify(WOLFSSL* ssl, const byte* in,
+            word32 inSz, const byte* msg, word32 msgSz, wc_MlDsaKey* key);
+    #endif /* WOLFSSL_HAVE_MLDSA */
 
 #ifndef NO_CERTS
     #ifdef WOLFSSL_TRUST_PEER_CERT
@@ -8695,12 +8716,26 @@ WOLFSSL_LOCAL int Tls13UpdateKeys(WOLFSSL* ssl);
 #endif
 
 WOLFSSL_LOCAL int AllocKey(WOLFSSL* ssl, int type, void** pKey);
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+/* Wipe and free a nonblocking crypto workspace. An abandoned operation leaves
+ * key material in it. */
+#define WOLFSSL_FREE_NB_CTX(nb, heap)                           \
+    do {                                                        \
+        if ((nb) != NULL) {                                     \
+            ForceZero((nb), sizeof(*(nb)));                     \
+            XFREE((nb), (heap), DYNAMIC_TYPE_TMP_BUFFER);       \
+            (nb) = NULL;                                        \
+        }                                                       \
+    } while (0)
+#endif
 WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     WOLFSSL_LOCAL int wolfSSL_AsyncInit(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev, word32 flags);
     WOLFSSL_LOCAL int wolfSSL_AsyncPop(WOLFSSL* ssl, byte* state);
     WOLFSSL_LOCAL int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev);
+    WOLFSSL_LOCAL int wolfssl_local_AsyncSlotBusy(const WOLFSSL* ssl,
+                                                  const Ciphers* cipher);
 #endif
 
 #if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \

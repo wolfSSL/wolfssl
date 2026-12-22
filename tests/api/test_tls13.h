@@ -200,11 +200,15 @@ int test_tls13_no_key_update_after_close_notify(void);
 int test_tls13_no_key_update_response_after_close_notify(void);
 int test_tls13_no_pha_response_after_close_notify(void);
 int test_tls13_write_dup_no_response_after_close_notify(void);
+int test_tls13_write_dup_send_session_ticket(void);
 int test_tls12_no_renegotiation_after_close_notify(void);
 int test_tls13_refused_write_after_peek(void);
 int test_tls_sni_callback_alerts(void);
 int test_tls13_pqc_hybrid_async_server(void);
 int test_tls13_pqc_hybrid_async_server_hrr(void);
+int test_tls13_pq_nonblock_async(void);
+int test_tls13_mlkem_encap_server(void);
+int test_tls13_nonblock_workspace_wiped(void);
 int test_tls13_pha_status_request(void);
 int test_tls13_x25519_keyshare_masks_reserved_bit(void);
 int test_tls13_is_init_finished_want_write(void);
@@ -224,6 +228,9 @@ int test_tls13_mldsa_tls12_client_cert_rejected(void);
 int test_tls13_certificate_chain_fragment_retry(void);
 int test_tls13_new_session_ticket_max_fragment(void);
 int test_tls13_psk_cb_no_cipher_name(void);
+int test_tls13_mldsa_peer_min_key_size(void);
+int test_tls13_falcon_peer_min_key_size(void);
+int test_tls13_mldsa_peer_verify_pending(void);
 int test_tls13_send_session_ticket_psk_modes(void);
 int test_tls13_new_session_ticket_ext_framing(void);
 int test_tls13_new_session_ticket_keeps_ems(void);
@@ -250,6 +257,10 @@ int test_tls13_cks_unsolicited(void);
 int test_tls13_cks_native_fallback(void);
 int test_tls13_cks_clear_restores_list(void);
 int test_tls13_cks_server_no_peer_cks(void);
+int test_tls13_cks_ctx_switch(void);
+int test_tls13_cks_client_auth_alt(void);
+int test_tls13_cks_sni_switch(void);
+int test_tls13_cks_chain_too_long(void);
 int test_tls13_update_keys_want_write(void);
 int test_tls13_AEAD_limit_KeyUpdate_want_write(void);
 int test_tls13_exporter_suite_decision_coverage(void);
@@ -434,11 +445,15 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_no_key_update_response_after_close_notify), \
     TEST_DECL_GROUP("tls13", test_tls13_no_pha_response_after_close_notify), \
     TEST_DECL_GROUP("tls13", test_tls13_write_dup_no_response_after_close_notify), \
+    TEST_DECL_GROUP("tls13", test_tls13_write_dup_send_session_ticket), \
     TEST_DECL_GROUP("tls13", test_tls12_no_renegotiation_after_close_notify), \
     TEST_DECL_GROUP("tls13", test_tls13_refused_write_after_peek), \
     TEST_DECL_GROUP("tls13", test_tls_sni_callback_alerts), \
     TEST_DECL_GROUP("tls13", test_tls13_pqc_hybrid_async_server), \
     TEST_DECL_GROUP("tls13", test_tls13_pqc_hybrid_async_server_hrr), \
+    TEST_DECL_GROUP("tls13", test_tls13_pq_nonblock_async), \
+    TEST_DECL_GROUP("tls13", test_tls13_mlkem_encap_server), \
+    TEST_DECL_GROUP("tls13", test_tls13_nonblock_workspace_wiped), \
     TEST_DECL_GROUP("tls13", test_tls13_x25519_keyshare_masks_reserved_bit), \
     TEST_DECL_GROUP("tls13", test_tls13_is_init_finished_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_cryptocb_async), \
@@ -475,6 +490,10 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_cks_native_fallback), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_clear_restores_list), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_server_no_peer_cks), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_ctx_switch), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_client_auth_alt), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_sni_switch), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_chain_too_long), \
     TEST_DECL_GROUP("tls13", test_tls13_update_keys_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_AEAD_limit_KeyUpdate_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_exporter_suite_decision_coverage), \
@@ -488,6 +507,9 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_fragment), \
     TEST_DECL_GROUP("tls13", test_tls13_psk_cb_no_cipher_name), \
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_offered), \
-    TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_pha)
+    TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_pha), \
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_min_key_size), \
+    TEST_DECL_GROUP("tls13", test_tls13_falcon_peer_min_key_size), \
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_verify_pending)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */

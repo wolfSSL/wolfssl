@@ -38,12 +38,13 @@ int test_wc_PKCS7_CertFooterDecisionCoverage(void);
 int test_wc_PKCS7_EncodeSignedData_AttribOverflow(void);
 int test_wc_PKCS7_EncodeAuthEnvelopedData_AttribOverflow(void);
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_SHA256)
+    !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && defined(HAVE_PKCS8)
 int test_wc_PKCS7_EncodeSignedData_RSA_PSS(void);
 #endif
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && \
-    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_PKCS8)
 int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void);
 #endif
 #if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
@@ -99,6 +100,8 @@ int test_wc_PKCS7_VerifySignedData_IndefLenOOB(void);
 int test_wc_PKCS7_VerifySignedData_TruncEContentTag(void);
 int test_wc_PKCS7_VerifySignedData_TruncCertSetTag(void);
 int test_wc_PKCS7_VerifySignedData_DegenerateMinimal(void);
+int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void);
+int test_wc_PKCS7_VerifySignedData_EmptyEContentCallerContent(void);
 int test_wc_PKCS7_EncodeSignedData_Degenerate(void);
 int test_wc_PKCS7_VerifySignedData_ReuseCertsOnly(void);
 int test_wc_PKCS7_VerifySignedData_DegenerateEmptyEContent(void);
@@ -119,11 +122,14 @@ int test_wc_PKCS7_VerifySignedData_ReusePausedVerify(void);
 int test_wc_PKCS7_VerifySignedData_CertSetOverflow(void);
 int test_wc_PKCS7_VerifySignedData_CertSetAttrCert(void);
 int test_wc_PKCS7_VerifySignedData_ConstructedContent(void);
+int test_wc_PKCS7_VerifySignedData_IndefSignerInfosTail(void);
+int test_wc_PKCS7_VerifySignedData_EmptyContentPtr(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutDetached(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutWithCerts(void);
 int test_wc_PKCS7_VerifySignedData_StreamOutCallbackReturn(void);
 int test_wc_PKCS7_VerifySignedData_ReuseAfterBadCertSet(void);
 int test_wc_PKCS7_VerifySignedData_DegenerateClearsVerifyCert(void);
+int test_wc_PKCS7_VerifySignedData_CertSetOverrun(void);
 int test_wc_PKCS7_VerifySignedData_ReuseAfterBer(void);
 int test_wc_PKCS7_VerifySignedData_HashFromOwnedBuf(void);
 int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
@@ -135,7 +141,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_Init)
 
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_SHA256)
+    !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && defined(HAVE_PKCS8)
 #define TEST_PKCS7_RSA_PSS_SD_DECL \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_RSA_PSS),
 #else
@@ -144,7 +150,8 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
 
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SHA256) && \
-    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_PKCS8)
 #define TEST_PKCS7_RSA_PSS_ED_DECL \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS),
 #else
@@ -187,6 +194,8 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_TruncEContentTag), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_TruncCertSetTag), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_DegenerateMinimal), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_DetachedEdgeCase), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_EmptyEContentCallerContent), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_Degenerate), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ReuseCertsOnly), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_DegenerateEmptyEContent), \
@@ -210,6 +219,10 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_ConstructedContent),                 \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
+        test_wc_PKCS7_VerifySignedData_IndefSignerInfosTail),               \
+    TEST_DECL_GROUP("pkcs7_sd",                                             \
+        test_wc_PKCS7_VerifySignedData_EmptyContentPtr),                    \
+    TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_StreamOutDetached),                  \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_StreamOutWithCerts),                 \
@@ -219,6 +232,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
         test_wc_PKCS7_VerifySignedData_ReuseAfterBadCertSet),               \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_DegenerateClearsVerifyCert),         \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_CertSetOverrun), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ReuseAfterBer), \
     TEST_DECL_GROUP("pkcs7_sd",                                             \
         test_wc_PKCS7_VerifySignedData_HashFromOwnedBuf),                   \
