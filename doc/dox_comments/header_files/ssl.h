@@ -2062,6 +2062,17 @@ int wolfSSL_CTX_use_PrivateKey_file(WOLFSSL_CTX* ctx, const char* file, int form
     files in the directory. This function expects PEM formatted CERT_TYPE
     file with header “-----BEGIN CERTIFICATE-----”.
 
+    A certificate loaded here is a trust anchor. It can sign other
+    certificates only if it is a CA as OpenSSL's X509_check_ca() decides:
+    its keyUsage, if present, includes keyCertSign, and its basicConstraints,
+    if present, asserts CA:TRUE. Without basicConstraints it must be a
+    self-signed version 1 certificate or carry a Netscape CA certificate
+    type. Any other certificate, such as a self-signed CA:FALSE certificate,
+    is trusted only as itself: a peer that presents that exact certificate
+    is accepted, but a certificate it signed fails verification with
+    ASN_SIGNER_NOT_CA_E. Define WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR to let any
+    trust anchor sign certificates, as earlier releases did.
+
     \return SSL_SUCCESS up success.
     \return SSL_FAILURE will be returned if ctx is NULL, or if both file and
     path are NULL.
@@ -2126,6 +2137,17 @@ int wolfSSL_CTX_load_verify_locations(WOLFSSL_CTX* ctx, const char* file,
     located in the given directory. This function will attempt to load all
     files in the directory based on flags specified. This function expects PEM
     formatted CERT_TYPE files with header “-----BEGIN CERTIFICATE-----”.
+
+    A certificate loaded here is a trust anchor. It can sign other
+    certificates only if it is a CA as OpenSSL's X509_check_ca() decides:
+    its keyUsage, if present, includes keyCertSign, and its basicConstraints,
+    if present, asserts CA:TRUE. Without basicConstraints it must be a
+    self-signed version 1 certificate or carry a Netscape CA certificate
+    type. Any other certificate, such as a self-signed CA:FALSE certificate,
+    is trusted only as itself: a peer that presents that exact certificate
+    is accepted, but a certificate it signed fails verification with
+    ASN_SIGNER_NOT_CA_E. Define WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR to let any
+    trust anchor sign certificates, as earlier releases did.
 
     \return SSL_SUCCESS up success.
     \return SSL_FAILURE will be returned if ctx is NULL, or if both file and
@@ -6910,7 +6932,22 @@ int wolfSSL_X509_get_signature(WOLFSSL_X509* x509, unsigned char* buf, int* bufS
 /*!
     \ingroup CertsKeys
 
-    \brief This function adds a certificate to the WOLFSSL_X509_STRE structure.
+    \brief This function adds a certificate to the WOLFSSL_X509_STORE structure.
+
+    A self-signed certificate (its own key verifies its signature) is added
+    as a trust anchor. As with wolfSSL_CTX_load_verify_locations(), it can
+    sign other certificates only if it is a CA as OpenSSL's X509_check_ca()
+    decides; otherwise, like a self-signed CA:FALSE certificate, it is trusted
+    only as itself. Any other certificate can only act as an issuer if it is
+    a CA (basicConstraints CA:TRUE) and its keyUsage, if present, includes
+    keyCertSign. As in OpenSSL, a certificate that fails these checks is still
+    accepted and listed by the store enumeration functions, but it is not used
+    to verify anything. In particular it is not used to verify CRLs or OCSP
+    responses, so a dedicated CRL signing certificate or a delegated OCSP
+    responder certificate added here has no effect. Load such a certificate
+    with wolfSSL_CTX_load_verify_locations() or wolfSSL_CertManagerLoadCA()
+    instead, which trust it to sign CRLs and OCSP responses; like any trust
+    anchor, it can sign certificates only if it is a CA.
 
     \return SSL_SUCCESS If certificate is added successfully.
     \return SSL_FATAL_ERROR: If certificate is not added successfully.
@@ -10590,6 +10627,17 @@ int wolfSSL_CTX_trust_peer_buffer(WOLFSSL_CTX* ctx, const unsigned char* in,
     More than one CA certificate may be loaded per buffer as long as the
     format is in PEM.  Please see the examples for proper usage.
 
+    A certificate loaded here is a trust anchor. It can sign other
+    certificates only if it is a CA as OpenSSL's X509_check_ca() decides:
+    its keyUsage, if present, includes keyCertSign, and its basicConstraints,
+    if present, asserts CA:TRUE. Without basicConstraints it must be a
+    self-signed version 1 certificate or carry a Netscape CA certificate
+    type. Any other certificate, such as a self-signed CA:FALSE certificate,
+    is trusted only as itself: a peer that presents that exact certificate
+    is accepted, but a certificate it signed fails verification with
+    ASN_SIGNER_NOT_CA_E. Define WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR to let any
+    trust anchor sign certificates, as earlier releases did.
+
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
     \return SSL_BAD_FILE will be returned if the file doesn’t exist,
@@ -10643,6 +10691,17 @@ int wolfSSL_CTX_load_verify_buffer(WOLFSSL_CTX* ctx, const unsigned char* in,
     More than one CA certificate may be loaded per buffer as long as the
     format is in PEM.  The _ex version was added in PR 2413 and supports
     additional arguments for userChain and flags.
+
+    A certificate loaded here is a trust anchor. It can sign other
+    certificates only if it is a CA as OpenSSL's X509_check_ca() decides:
+    its keyUsage, if present, includes keyCertSign, and its basicConstraints,
+    if present, asserts CA:TRUE. Without basicConstraints it must be a
+    self-signed version 1 certificate or carry a Netscape CA certificate
+    type. Any other certificate, such as a self-signed CA:FALSE certificate,
+    is trusted only as itself: a peer that presents that exact certificate
+    is accepted, but a certificate it signed fails verification with
+    ASN_SIGNER_NOT_CA_E. Define WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR to let any
+    trust anchor sign certificates, as earlier releases did.
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -12622,6 +12681,17 @@ void wolfSSL_CertManagerFree(WOLFSSL_CERT_MANAGER* cm);
     trusted CA certificates.  If CApath is not NULL it specifies a
     directory containing CA certificates in PEM format.
 
+    A certificate loaded here is a trust anchor. It can sign other
+    certificates only if it is a CA as OpenSSL's X509_check_ca() decides:
+    its keyUsage, if present, includes keyCertSign, and its basicConstraints,
+    if present, asserts CA:TRUE. Without basicConstraints it must be a
+    self-signed version 1 certificate or carry a Netscape CA certificate
+    type. Any other certificate, such as a self-signed CA:FALSE certificate,
+    is trusted only as itself: a peer that presents that exact certificate
+    is accepted, but a certificate it signed fails verification with
+    ASN_SIGNER_NOT_CA_E. Define WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR to let any
+    trust anchor sign certificates, as earlier releases did.
+
     \return SSL_SUCCESS If successful the call will return.
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
     \return SSL_BAD_FILE will be returned if the file doesn’t exist,
@@ -12663,6 +12733,17 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* f,
     \brief Loads the CA Buffer by calling wolfSSL_CTX_load_verify_buffer and
     returning that result using a temporary cm so as not to lose the information
     in the cm passed into the function.
+
+    A certificate loaded here is a trust anchor. It can sign other
+    certificates only if it is a CA as OpenSSL's X509_check_ca() decides:
+    its keyUsage, if present, includes keyCertSign, and its basicConstraints,
+    if present, asserts CA:TRUE. Without basicConstraints it must be a
+    self-signed version 1 certificate or carry a Netscape CA certificate
+    type. Any other certificate, such as a self-signed CA:FALSE certificate,
+    is trusted only as itself: a peer that presents that exact certificate
+    is accepted, but a certificate it signed fails verification with
+    ASN_SIGNER_NOT_CA_E. Define WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR to let any
+    trust anchor sign certificates, as earlier releases did.
 
     \return SSL_FATAL_ERROR is returned if the WOLFSSL_CERT_MANAGER struct is
     NULL or if wolfSSL_CTX_new() returns NULL.
@@ -12801,6 +12882,9 @@ int wolfSSL_CertManagerUnload_trust_peers(WOLFSSL_CERT_MANAGER* cm);
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
     \return SSL_BAD_FILE will be returned if the file doesn’t exist, can’t be
     read, or is corrupted.
+    \return ASN_SIGNER_NOT_CA_E will be returned if the trust anchor that
+    signed the certificate is not a CA and so is trusted only as itself (see
+    wolfSSL_CertManagerLoadCA()).
     \return MEMORY_E will be returned if an out of memory condition occurs.
     \return ASN_INPUT_E will be returned if Base16 decoding fails on the file.
     \return BAD_FUNC_ARG is the error that will be returned if a pointer is
@@ -12853,6 +12937,9 @@ int wolfSSL_CertManagerVerify(WOLFSSL_CERT_MANAGER* cm, const char* f,
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
     \return SSL_BAD_FILE will be returned if the file doesn’t exist, can’t
     be read, or is corrupted.
+    \return ASN_SIGNER_NOT_CA_E will be returned if the trust anchor that
+    signed the certificate is not a CA and so is trusted only as itself (see
+    wolfSSL_CertManagerLoadCA()).
     \return MEMORY_E will be returned if an out of memory condition occurs.
     \return ASN_INPUT_E will be returned if Base16 decoding fails on the file.
     \return BAD_FUNC_ARG is the error that will be returned if a pointer

@@ -1795,6 +1795,14 @@ void wolfSSL_CTX_set_cert_store(WOLFSSL_CTX* ctx, WOLFSSL_X509_STORE* str)
         WOLFSSL_MSG("wolfSSL_CertManager_up_ref error");
     }
     else {
+        /* The old cert manager may outlive the context if something else
+         * holds a reference to it, so it must not keep pointing at the
+         * store embedded in the context, which is freed with the context -
+         * break the link as SSL_CtxResourceFree() does for the current one.
+         * Certs the context's own store kept outside that cert manager go
+         * with it, as its signers do. Both are done under the manager's
+         * lock, before the reference to it is released. */
+        X509StoreUnlinkCm(&ctx->x509_store, ctx->cm);
         /* Free any cert manager. */
         wolfSSL_CertManagerFree(ctx->cm);
         /* Free any external store. */

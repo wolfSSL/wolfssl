@@ -804,6 +804,9 @@ static const char* wc_GetErrorStringIdx(int error)
     case WC_SPAN2_TO_IDX(ENTROPY_APT_PERMANENT_E):
         return "Entropy Adaptive Proportion Test failure is permanent";
 
+    case WC_SPAN2_TO_IDX(ASN_SIGNER_NOT_CA_E):
+        return "Trusted signer's certificate may not sign certificates";
+
     default:
         return wc_unknown_error_str;
     }
@@ -1068,6 +1071,7 @@ static WC_MAYBE_UNUSED void wc_ErrorStringsCheck(int error)
     case HWPUF_ZEROIZE_E:
     case ENTROPY_RT_PERMANENT_E:
     case ENTROPY_APT_PERMANENT_E:
+    case ASN_SIGNER_NOT_CA_E:
     case MAX_CODE_E:
     case WC_SPAN1_MIN_CODE_E:
     case MIN_CODE_E:

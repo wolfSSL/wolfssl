@@ -26739,6 +26739,58 @@ static int SignerIsTrustAnchor(const Signer* signer)
 }
 #endif /* !IGNORE_NAME_CONSTRAINTS */
 
+#if !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR)
+/* Returns 1 if signer holds the public key of cert, 0 otherwise. */
+static int SignerHasCertKey(const Signer* signer, const DecodedCert* cert)
+{
+    return signer->pubKeySize == cert->pubKeySize &&
+        XMEMCMP(signer->publicKey, cert->publicKey, cert->pubKeySize) == 0;
+}
+
+/* Returns 1 if cert, loaded as a trust anchor, may sign certificates, 0 if it
+ * is trusted only as itself. As OpenSSL's check_ca() decides, which
+ * X509_verify_cert() applies to every issuer in a chain, the trust anchor
+ * included:
+ *  - keyUsage, if present, must assert keyCertSign (RFC 5280 4.2.1.3);
+ *  - basicConstraints, if present, must assert cA (RFC 5280 4.2.1.9);
+ *  - without basicConstraints, the cert must be a self-issued version 1
+ *    root, which can carry no extensions, or assert keyCertSign in keyUsage
+ *    (parsed only with ALLOW_INVALID_CERTSIGN or
+ *    ALLOW_SELFSIGNED_INVALID_CERTSIGN) or a CA type in the Netscape
+ *    certificate type. */
+static int CertMaySignCerts(const DecodedCert* cert)
+{
+#ifndef ALLOW_INVALID_CERTSIGN
+    if (cert->extKeyUsageSet &&
+            (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0) {
+        return 0;
+    }
+#endif
+    if (cert->extBasicConstSet) {
+        return cert->isCA;
+    }
+#if defined(ALLOW_INVALID_CERTSIGN) || \
+    defined(ALLOW_SELFSIGNED_INVALID_CERTSIGN)
+    /* Otherwise ParseCertRelative() refuses keyCertSign without cA. */
+    if (cert->extKeyUsageSet &&
+            (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) != 0) {
+        return 1;
+    }
+#endif
+    if (cert->version == 0 && cert->selfIssued) {
+        return 1;
+    }
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    if (cert->extNetscapeCertTypeSet &&
+            (cert->nsCertType &
+             (WC_NS_SSL_CA | WC_NS_SMIME_CA | WC_NS_OBJSIGN_CA)) != 0) {
+        return 1;
+    }
+#endif
+    return 0;
+}
+#endif /* !WOLFCRYPT_ONLY && !WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR */
+
 #ifdef WOLFSSL_DUAL_ALG_CERTS
 /* Build the PreTBS used to verify an alternative signature, allocating the
  * buffer that holds it.
@@ -27734,6 +27786,23 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 
     if (verify != NO_VERIFY && type != CA_TYPE && type != TRUSTED_PEER_TYPE) {
         if (cert->ca) {
+        #if !defined(WOLFCRYPT_ONLY) && \
+            !defined(WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR)
+            /* A trust anchor whose cert may not sign certs is trusted only as
+             * itself (RFC 5280 4.2.1.9): accept its own cert, directly
+             * trusted, but no cert it signed. Its own cert has its name and
+             * key, and may not sign certs either. Another cert with that
+             * name and key could, so it is refused: if it were accepted, the
+             * anchor's key holder could have it sign certs. Checked for every
+             * verify mode, VERIFY_NAME included. */
+            if (cert->ca->notCertSigner &&
+                    !(cert->selfIssued && SignerHasCertKey(cert->ca, cert) &&
+                      !CertMaySignCerts(cert))) {
+                WOLFSSL_MSG("Trusted signer's cert may not sign certs");
+                WOLFSSL_ERROR_VERBOSE(ASN_SIGNER_NOT_CA_E);
+                return ASN_SIGNER_NOT_CA_E;
+            }
+        #endif
             /* VERIFY_OCSP_CERT is normally rewritten to VERIFY/VERIFY_OCSP
              * during the parse above, so it does not reach here. It still
              * belongs in this list: the parse block is skipped on re-entry
@@ -28001,6 +28070,14 @@ int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
         }
         signer->maxPathLen     = cert->maxPathLen;
         signer->selfSigned     = cert->selfSigned;
+    #if !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR)
+        /* AddCA() admits a WOLFSSL_USER_CA without its CA checks, as a trust
+         * anchor. One whose cert may not sign certs is trusted only as
+         * itself; ParseCertRelative() rejects certs it signed. */
+        if (type == WOLFSSL_USER_CA) {
+            signer->notCertSigner = !CertMaySignCerts(cert);
+        }
+    #endif
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->permittedNames = cert->permittedNames;
         signer->excludedNames  = cert->excludedNames;

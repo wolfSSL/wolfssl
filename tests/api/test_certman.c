@@ -433,6 +433,362 @@ int test_wolfSSL_CertManager_CA_min_key_size(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_CERTS) && !defined(NO_RSA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && !defined(NO_SHA256) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(NO_ASN_TIME) && \
+    !defined(WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR)
+/* How gen_trust_anchor() builds a trust anchor. */
+typedef struct TaOpts {
+    int version;           /* 2 for v3, 0 for v1 (no extensions) */
+    int isCA;              /* basicConstraints with cA asserted */
+    int bcSet;             /* basicConstraints without cA (CA:FALSE) */
+    const char* keyUsage;  /* keyUsage, or NULL for none */
+    byte nsCertType;       /* Netscape certificate type, 0 for none */
+    int otherIssuer;       /* issuer name differs from subject name */
+} TaOpts;
+
+/* Build a certificate for key, signed by key, with the 2048-bit test CA's
+ * subject. Returns its size, or a negative value. */
+static int gen_trust_anchor(byte* out, int outMax, RsaKey* key,
+    const TaOpts* o, WC_RNG* rng)
+{
+    Cert cert;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.version = o->version;
+    cert.isCA = o->isCA;
+    cert.basicConstSet = o->bcSet;
+    cert.sigType = CTC_SHA256wRSA;
+    if (wc_SetSubjectBuffer(&cert, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048) != 0)
+        return -1;
+    if (wc_SetIssuerBuffer(&cert, o->otherIssuer ? server_cert_der_2048 :
+            ca_cert_der_2048, o->otherIssuer ? (int)sizeof_server_cert_der_2048 :
+            (int)sizeof_ca_cert_der_2048) != 0)
+        return -1;
+    if (o->version != 0 &&
+            wc_SetSubjectKeyIdFromPublicKey(&cert, key, NULL) != 0)
+        return -1;
+    if (o->keyUsage != NULL && wc_SetKeyUsage(&cert, o->keyUsage) != 0)
+        return -1;
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    cert.nsCertType = o->nsCertType;
+#endif
+    if (wc_MakeCert(&cert, out, (word32)outMax, key, NULL, rng) < 0)
+        return -1;
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax, key,
+        NULL, rng);
+}
+
+/* Build a certificate for subjKey (RSA) or subjEcc, issued and signed by
+ * the anchor taDer with its key taKey, with CA:TRUE when isCA is set.
+ * selfIssued gives it the anchor's subject; otherwise the 2048-bit test
+ * server's. Returns its size, or a negative value. */
+static int gen_issued_by_anchor(byte* out, int outMax, const byte* taDer,
+    int taSz, RsaKey* taKey, RsaKey* subjKey, void* subjEcc, int selfIssued,
+    int isCA, WC_RNG* rng)
+{
+    Cert cert;
+    int ret;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA = isCA;
+    cert.sigType = CTC_SHA256wRSA;
+    if (wc_SetSubjectBuffer(&cert, selfIssued ? ca_cert_der_2048 :
+            server_cert_der_2048, selfIssued ? (int)sizeof_ca_cert_der_2048 :
+            (int)sizeof_server_cert_der_2048) != 0)
+        return -1;
+    if (wc_SetIssuerBuffer(&cert, taDer, taSz) != 0)
+        return -1;
+    /* A v1 anchor has no subject key identifier to name. */
+    ret = wc_SetAuthKeyIdFromCert(&cert, taDer, taSz);
+    if (ret != 0 && ret != WC_NO_ERR_TRACE(ASN_NO_SKID))
+        return -1;
+    if (wc_MakeCert(&cert, out, (word32)outMax, subjKey,
+            (ecc_key*)subjEcc, rng) < 0)
+        return -1;
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax, taKey,
+        NULL, rng);
+}
+
+/* Load the anchor described by o into a CertManager and check that it
+ * verifies its own certificate, and that a leaf it signs verifies only when
+ * mayIssue is set. */
+static int trust_anchor_may_issue(const TaOpts* o, RsaKey* taKey,
+    RsaKey* leafKey, WC_RNG* rng, int mayIssue)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* taDer = NULL;
+    byte* leafDer = NULL;
+    int taSz = 0;
+    int leafSz = 0;
+
+    ExpectNotNull(taDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(leafDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(taSz = gen_trust_anchor(taDer, FOURK_BUF, taKey, o, rng),
+            0);
+        ExpectIntGT(leafSz = gen_issued_by_anchor(leafDer, FOURK_BUF, taDer,
+            taSz, taKey, leafKey, NULL, 0, 0, rng), 0);
+    }
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, taDer, taSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    /* An anchor issued by another name is not verified by itself. */
+    if (!o->otherIssuer) {
+        ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, taDer, taSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafDer, leafSz,
+        WOLFSSL_FILETYPE_ASN1), mayIssue ? (int)WOLFSSL_SUCCESS :
+        (int)WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(taDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+/* Load the anchor described by o into an SSL_CTX, save its cert cache and
+ * restore it into another, and check that the restored anchor still verifies
+ * its own certificate and that a leaf it signs verifies only when mayIssue is
+ * set: whether it may sign certificates survives the cache. */
+static int trust_anchor_cache_restore(const TaOpts* o, RsaKey* taKey,
+    RsaKey* leafKey, WC_RNG* rng, int mayIssue)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CTX* ctx2 = NULL;
+    byte* taDer = NULL;
+    byte* leafDer = NULL;
+    byte* cache = NULL;
+    int taSz = 0;
+    int leafSz = 0;
+    int cacheSz = 0;
+    int used = 0;
+
+    ExpectNotNull(taDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(leafDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(taSz = gen_trust_anchor(taDer, FOURK_BUF, taKey, o, rng),
+            0);
+        ExpectIntGT(leafSz = gen_issued_by_anchor(leafDer, FOURK_BUF, taDer,
+            taSz, taKey, leafKey, NULL, 0, 0, rng), 0);
+    }
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx, taDer, taSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(used, cacheSz);
+    ExpectNotNull(ctx2 = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx2, cache, used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(
+        wolfSSL_CTX_GetCertManager(ctx2), taDer, taSz, WOLFSSL_FILETYPE_ASN1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(
+        wolfSSL_CTX_GetCertManager(ctx2), leafDer, leafSz,
+        WOLFSSL_FILETYPE_ASN1), mayIssue ? (int)WOLFSSL_SUCCESS :
+        (int)WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
+
+    wolfSSL_CTX_free(ctx2);
+    wolfSSL_CTX_free(ctx);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(taDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Load the CA:FALSE anchor for taKey and check that a self-issued cert with
+ * its subject and the key subjKey or subjEcc, CA:TRUE when isCA is set,
+ * signed by it, does not verify. Only the anchor's own cert is trusted as
+ * itself: not one with another key, nor one with its key that may sign
+ * certs, which the anchor's key holder could make. */
+static int non_ca_anchor_self_issued(RsaKey* taKey, RsaKey* subjKey,
+    void* subjEcc, int isCA, WC_RNG* rng)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    TaOpts o;
+    byte* taDer = NULL;
+    byte* siDer = NULL;
+    int taSz = 0;
+    int siSz = 0;
+
+    XMEMSET(&o, 0, sizeof(o));
+    o.version = 2;
+    o.bcSet = 1;
+    ExpectNotNull(taDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(siDer = (byte*)XMALLOC(FOURK_BUF, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(taSz = gen_trust_anchor(taDer, FOURK_BUF, taKey, &o, rng),
+            0);
+        ExpectIntGT(siSz = gen_issued_by_anchor(siDer, FOURK_BUF, taDer, taSz,
+            taKey, subjKey, subjEcc, 1, isCA, rng), 0);
+    }
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, taDer, taSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, siDer, siSz,
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_SIGNER_NOT_CA_E));
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(siDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(taDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A trust anchor loaded with the native API whose certificate may not sign
+ * certificates (RFC 5280 4.2.1.9, 4.2.1.3) is trusted only as itself: it
+ * verifies its own certificate but no certificate it signed. Which anchors
+ * may sign follows OpenSSL's check_ca(). */
+int test_wolfSSL_CertManager_non_ca_trust_anchor(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_RSA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && !defined(NO_SHA256) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(NO_ASN_TIME) && \
+    !defined(WOLFSSL_ALLOW_NON_CA_TRUST_ANCHOR)
+    RsaKey taKey;
+    RsaKey leafKey;
+    WC_RNG rng;
+    TaOpts o;
+    word32 idx;
+    int taI = 0;
+    int leafI = 0;
+    int rngI = 0;
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngI = 1;
+    ExpectIntEQ(wc_InitRsaKey(&taKey, NULL), 0);
+    if (EXPECT_SUCCESS()) taI = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &taKey,
+        sizeof_ca_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafI = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &leafKey,
+        sizeof_server_key_der_2048), 0);
+
+    /* CA:TRUE may issue. */
+    XMEMSET(&o, 0, sizeof(o));
+    o.version = 2;
+    o.isCA = 1;
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 1),
+        TEST_SUCCESS);
+    /* CA:TRUE whose keyUsage asserts keyCertSign may issue. */
+    o.keyUsage = "keyCertSign,cRLSign";
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 1),
+        TEST_SUCCESS);
+    /* CA:TRUE whose keyUsage omits keyCertSign may not, unless
+     * ALLOW_INVALID_CERTSIGN. */
+    o.keyUsage = "digitalSignature";
+#ifndef ALLOW_INVALID_CERTSIGN
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 0),
+        TEST_SUCCESS);
+#else
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 1),
+        TEST_SUCCESS);
+#endif
+    /* CA:FALSE may not. */
+    XMEMSET(&o, 0, sizeof(o));
+    o.version = 2;
+    o.bcSet = 1;
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 0),
+        TEST_SUCCESS);
+    /* No basicConstraints may not. keyCertSign without cA is refused when
+     * parsed unless ALLOW_INVALID_CERTSIGN. */
+    XMEMSET(&o, 0, sizeof(o));
+    o.version = 2;
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 0),
+        TEST_SUCCESS);
+#ifdef ALLOW_INVALID_CERTSIGN
+    o.keyUsage = "keyCertSign";
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 1),
+        TEST_SUCCESS);
+    o.keyUsage = NULL;
+#endif
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    /* Unless with a Netscape CA type. */
+    o.nsCertType = WC_NS_SSL_CA;
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 1),
+        TEST_SUCCESS);
+    o.nsCertType = WC_NS_SSL_SERVER;
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 0),
+        TEST_SUCCESS);
+#endif
+    /* A self-signed version 1 root may issue; a version 1 cert whose issuer
+     * name differs may not. */
+    XMEMSET(&o, 0, sizeof(o));
+    o.version = 0;
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 1),
+        TEST_SUCCESS);
+    o.otherIssuer = 1;
+    ExpectIntEQ(trust_anchor_may_issue(&o, &taKey, &leafKey, &rng, 0),
+        TEST_SUCCESS);
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    /* Both survive a save and restore of the cert cache. */
+    XMEMSET(&o, 0, sizeof(o));
+    o.version = 2;
+    o.isCA = 1;
+    ExpectIntEQ(trust_anchor_cache_restore(&o, &taKey, &leafKey, &rng, 1),
+        TEST_SUCCESS);
+    o.isCA = 0;
+    o.bcSet = 1;
+    ExpectIntEQ(trust_anchor_cache_restore(&o, &taKey, &leafKey, &rng, 0),
+        TEST_SUCCESS);
+#endif
+
+    /* A CA:FALSE anchor does not sign a cert with its own name but another
+     * key, of the same size or not. */
+    ExpectIntEQ(non_ca_anchor_self_issued(&taKey, &leafKey, NULL, 0, &rng),
+        TEST_SUCCESS);
+    /* Nor a CA:TRUE cert with its own name and key. */
+    ExpectIntEQ(non_ca_anchor_self_issued(&taKey, &taKey, NULL, 1, &rng),
+        TEST_SUCCESS);
+#ifdef HAVE_ECC
+    {
+        ecc_key eccKey;
+        int eccI = 0;
+
+        idx = 0;
+        ExpectIntEQ(wc_ecc_init(&eccKey), 0);
+        if (EXPECT_SUCCESS()) eccI = 1;
+        ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_key_der_256, &idx, &eccKey,
+            sizeof_ecc_key_der_256), 0);
+        ExpectIntEQ(non_ca_anchor_self_issued(&taKey, NULL, &eccKey, 0,
+            &rng), TEST_SUCCESS);
+        if (eccI) wc_ecc_free(&eccKey);
+    }
+#endif
+
+    if (leafI) wc_FreeRsaKey(&leafKey);
+    if (taI) wc_FreeRsaKey(&taKey);
+    if (rngI) wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CertManagerLoadCABuffer(void)
 {
     EXPECT_DECLS;

@@ -2395,6 +2395,9 @@ struct Signer {
     byte    extKeyUsage;
     word16  maxPathLen;
     WC_BITFIELD selfSigned:1;        /* Own key verified the signature */
+    WC_BITFIELD notCertSigner:1;     /* Trusted only as itself: its cert may
+                                      * not sign other certs (RFC 5280
+                                      * 4.2.1.9, 4.2.1.3). 0 when unknown. */
 #ifndef IGNORE_NAME_CONSTRAINTS
     /*!
      * \brief Mirrors DecodedCert::extNameConstraintCrit and
