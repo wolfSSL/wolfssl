@@ -587,8 +587,8 @@ AS_CASE([$ENABLED_WOLFENGINE],
 #   v5-RC12 - historical FIPS 140-3, wolfCrypt/fips WCv5.0-RC12
 
 # FIPS dev/ready is always ahead of the latest tagged version:
-FIPS_DEVREADY_MAJOR=7
-FIPS_DEVREADY_MINOR=1
+FIPS_DEVREADY_MAJOR=8
+FIPS_DEVREADY_MINOR=0
 FIPS_DEVREADY_PATCH=0
 
 AS_CASE([$ENABLED_FIPS],
@@ -8148,7 +8148,8 @@ AS_CASE([$FIPS_VERSION],
             -DWOLFSSL_VALIDATE_FFC_IMPORT"
 
         # Enable SP-800-90C and related extras on FIPS >= 7.1.0
-        if test "$HAVE_FIPS_VERSION_MINOR" -ge 1
+        if test "$HAVE_FIPS_VERSION_MAJOR" -gt 7 -o \
+                "$HAVE_FIPS_VERSION_MINOR" -ge 1
         then
             AM_CFLAGS="$AM_CFLAGS -DWC_RNG_EXTRAS"
         fi

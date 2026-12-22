@@ -48,8 +48,8 @@
 #elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(FIPS_NO_WRAPPERS) && !defined(NO_MD5)
     #define PEM_ENC_RET 1
-#elif FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS) && \
-    !defined(NO_MD5)
+#elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS) && !defined(NO_MD5)
     #define PEM_ENC_RET 0
 #else
     #define PEM_ENC_RET 1

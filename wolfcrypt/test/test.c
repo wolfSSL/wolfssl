@@ -24486,11 +24486,12 @@ static wc_test_ret_t aesgcm_setiv_test(Aes* enc, Aes* dec)
     return ret;
 }
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
-    !defined(FIPS_NO_WRAPPERS) && defined(WC_HAVE_FIPS_INDICATOR)
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    ((FIPS_VERSION3_GE(7,1,0) && defined(WC_HAVE_FIPS_INDICATOR)) || \
+     FIPS_VERSION3_GE(8,0,0))
     /* A generated IV below 96 bits is computed but flagged non-approved by
-     * the v7.1.0 wrappers (fips.c ivSz < GCM_NONCE_MID_SZ indicator, IG C.H
-     * / SP 800-38D sec 8.3).  The v7.0.0 module computes it with no
+     * the v7.1.0 and v8 wrappers (fips.c ivSz < GCM_NONCE_MID_SZ indicator,
+     * IG C.H / SP 800-38D sec 8.3).  The v7.0.0 module computes it with no
      * indicator and returns 0; if its wrappers gain the indicator, widen
      * this gate to GE(7,0,0). */
     #define GCM_GEN_SHORT_IV_OK WC_FIPS_NOT_APPROVED
@@ -33306,7 +33307,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
             if (ret != USER_SEED_SVC_OK)
                 lret = WC_TEST_RET_ENC_EC(ret);
 #if defined(HAVE_ECC) && defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
-    !defined(FIPS_NO_WRAPPERS)
+    FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
             /* Tripwire for the RngSourceAllowed() gate class: an
              * SSP-producing consumer refuses the user-stratum
              * instance outright. */
@@ -54014,7 +54015,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
     if (ret != WC_FIPS_NOT_APPROVED)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
-#elif FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
+#elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS)
     /* The v7.0.0 module refuses the non-EMS derivation outright (same
      * IG D.Q ground, refusal posture), so there is no result to compare. */
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))

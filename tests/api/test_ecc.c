@@ -965,7 +965,7 @@ int test_wc_ecc_deterministic_hash_type(void)
     word32  sigLen;
 
 #if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
-    !defined(FIPS_NO_WRAPPERS)
+    FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
     /* FIPS 186-5 sec 6.3: the v7.1 wrapper refuses a digest whose length
      * disagrees with the staged deterministic hashType (EcdsaDetAllowed(),
      * fips.c), before the generic code's ECC_PRIV_KEY_E is reached. */

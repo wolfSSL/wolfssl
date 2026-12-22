@@ -1135,9 +1135,10 @@ int test_wc_SshKdfStringK(void)
     !defined(FIPS_NO_WRAPPERS)
     /* The hybrid KEX's K = HASH(K_PQ || K_CL) is not an approved combiner. */
     const int stringRet = WC_FIPS_NOT_APPROVED;
-#elif FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
-    /* Without the indicator the wrapper refuses the non-approved string
-     * form outright. */
+#elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* Without the indicator the v7.0 wrapper refuses the non-approved
+     * string form outright. */
     const int stringRet = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 #else
     const int stringRet = 0;
