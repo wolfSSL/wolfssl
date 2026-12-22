@@ -1609,7 +1609,7 @@ int test_ocsp_status_callback(void)
 #if defined(HAVE_OCSP) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) &&        \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(WOLFSSL_NO_TLS12) &&  \
     defined(OPENSSL_ALL) && !defined(WOLFSSL_SMALL_CERT_VERIFY) &&             \
-    defined(HAVE_SECURE_RENEGOTIATION)
+    defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_PKCS8)
 /* A CertificateStatus sent during a renegotiation goes out encrypted. The
  * length handed to the record layer then has to be the handshake body alone,
  * with none of the cipher expansion slack the send buffer carries. */
@@ -4967,7 +4967,7 @@ int test_ocsp_pha_staple_crl_revoked(void)
     defined(HAVE_SERVER_RENEGOTIATION_INFO) && !defined(WOLFSSL_NO_TLS12) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && !defined(NO_RSA) && \
-    !defined(NO_SHA)
+    !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static int test_ocsp_reneg_staple_crl_revoked_null_io_cb(void* ioCtx,
     const char* url, int urlSz, unsigned char* request, int requestSz,
