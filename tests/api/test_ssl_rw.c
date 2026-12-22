@@ -863,6 +863,60 @@ int test_wolfSSL_rw_info_callback(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int test_rw_send_error(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    int row = *(int*)ctx;
+    (void)buf;
+    (void)sz;
+    if (row == 0)
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    if (row == 1)
+        return WOLFSSL_CBIO_ERR_CONN_RST;
+    if (row == 2)
+        ssl->options.isClosed = 1;
+    return WOLFSSL_CBIO_ERR_GENERAL;
+}
+#endif
+
+/* Fail the send of a new application record on an established connection. */
+int test_wolfSSL_write_transport_error(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    int row;
+    for (row = 0; row < 4 && EXPECT_SUCCESS(); row++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx io;
+        int closed = row == 1 || row == 2;
+        int expected = closed ? WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E) :
+            (row == 0 ? WC_NO_ERR_TRACE(WANT_WRITE) :
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+
+        XMEMSET(&io, 0, sizeof(io));
+        ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_SSLSetIOSend(ssl_c, test_rw_send_error);
+            wolfSSL_SetIOWriteCtx(ssl_c, &row);
+            ExpectIntEQ(wolfSSL_write(ssl_c, "A", 1),
+                closed ? 0 : WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            ExpectIntEQ(ssl_c->error, expected);
+            ExpectIntEQ(ssl_c->buffers.plainSz, 1);
+        }
+        wolfSSL_free(ssl_s);
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_s);
+        wolfSSL_CTX_free(ctx_c);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test wolfSSL_write_ex() partial write handling.
  *
  * With partial writes enabled a zero-length write reports failure rather than
