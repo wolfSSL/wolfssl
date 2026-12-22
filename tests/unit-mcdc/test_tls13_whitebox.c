@@ -3664,7 +3664,7 @@ static void wb_stapled_certificate_fragments(void)
         ssl->fragOffset = (word32)(step % 2);
         csr.responses[0].length = step == 1 || step == 2 ? 0 : sizeof(response);
         size = OPAQUE16_LEN;
-        ret = WriteCSRToBuffer(ssl, &cached, &size, 1);
+        ret = WriteCertEntryExts(ssl, &cached, &size, 1, 1);
         if (step == 2) {
             if (ret == OPAQUE16_LEN && size == OPAQUE16_LEN && cached == NULL)
                 continue;
