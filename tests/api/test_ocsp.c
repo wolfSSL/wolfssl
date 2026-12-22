@@ -9509,7 +9509,7 @@ int test_ocsp_check_validity(void)
 #if defined(HAVE_OCSP) && defined(WOLFSSL_SYS_CA_CERTS) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
-    !defined(NO_RSA) && !defined(NO_SHA) && \
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8) && \
     ((defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)) || \
      (defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
       !defined(WOLFSSL_NO_TLS12)))
