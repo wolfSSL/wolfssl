@@ -859,6 +859,7 @@ int test_wolfSSL_RSA_verify(void)
     #define TEST_RSA_THREADS_FORK
     #define RSA_FORKS 20
     #include <signal.h>
+    #include <time.h>
     #include <unistd.h>
     #include <sys/wait.h>
     /* Async hands a key with a devId to the async device, not to software. */
@@ -1271,19 +1272,34 @@ static int test_RSA_gate_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
     return CRYPTOCB_UNAVAILABLE;
 }
 
-/* Holding the mutex, use an RNG while a fork() waits on the RSA lock. */
+/* Holding the mutex, use an RNG until a call meets the fork() waiting on the
+ * RSA lock: the gate holds it about 100 ms, an uncontended call far less. */
 static THREAD_RETURN WOLFSSL_THREAD test_RSA_gate_rng_thread(void* arg)
 {
     RsaThreadData* data = (RsaThreadData*)arg;
     byte out[8];
+    struct timespec t0;
+    struct timespec t1;
+    long ms = 0;
     int ok = 0;
+    int i;
 
+    XMEMSET(&t0, 0, sizeof(t0));
+    XMEMSET(&t1, 0, sizeof(t1));
     if (wc_LockMutex(&test_RSA_gateMutex) == 0) {
         WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 1);
-        test_RSA_gate_wait(2);
-        (void)usleep(100000);
-        ok = (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) == 3) &&
-            (wc_RNG_GenerateBlock(&test_RSA_gateRng, out, sizeof(out)) == 0);
+        test_RSA_gate_wait(3);
+        ok = (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) == 3);
+        for (i = 0; ok && (ms < 50) && (i < 1000); i++) {
+            (void)usleep(10000);
+            ok = (clock_gettime(CLOCK_MONOTONIC, &t0) == 0) &&
+                (wc_RNG_GenerateBlock(&test_RSA_gateRng, out,
+                    sizeof(out)) == 0) &&
+                (clock_gettime(CLOCK_MONOTONIC, &t1) == 0);
+            ms = (long)(t1.tv_sec - t0.tv_sec) * 1000 +
+                (long)(t1.tv_nsec - t0.tv_nsec) / 1000000;
+        }
+        ok &= (ms >= 50);
         ok &= (wc_UnLockMutex(&test_RSA_gateMutex) == 0);
     }
     data->ok = ok;
