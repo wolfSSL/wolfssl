@@ -1,3 +1,59 @@
+# wolfSSL Release (unreleased)
+
+## New Features
+
+* Added run-time checks that an application was built with the same wolfSSL
+  configuration as the shared library it loaded, catching the mismatch that
+  compiles cleanly and then corrupts memory. There are two independent checks.
+  The wolfCrypt check: include `<wolfssl/wolfcrypt/build_check.h>` and call
+  `wc_CheckBuildConfig()` (or `wc_CheckBuildConfigEx()` for a readable
+  description of every difference). It compares the library version, 233 build
+  macros that affect wolfCrypt, the `sizeof()` of 54 public wolfCrypt types
+  (keys, contexts, driver contexts such as `Pkcs11Dev`, `OS_Seed`,
+  `WOLF_EVENT`, `ReadDirCtx`, `HqcKey`), the math digit width,
+  the values of 40 overridable macros that set array lengths in public structs
+  (`DIGIT_BIT`, `WC_ASN_NAME_MAX`, ...: a longer array can fit into padding
+  and move later members without changing the struct's size) and, in
+  wolfCrypt-only builds, a hash of `options.h`; it does not depend on the TLS
+  configuration. The TLS layer check: include `<wolfssl/build_check.h>` and
+  call `wolfSSL_CheckBuildConfig()` (or `wolfSSL_CheckBuildConfigEx()`). It
+  compares 155 macros that affect the TLS and OpenSSL compatibility APIs, the
+  `sizeof()` of 15 compatibility types and `WOLFSSL_X509_STORE_CTX`, 6
+  array-length macros and, when both sides have one, the `options.h` hash.
+  Call them before `wolfSSL_Init()`. A mismatch returns the new error
+  `BUILD_CONFIG_MISMATCH_E` (-1045) and a bitmask of what differed. The
+  lower-level `wc_GetBuildConfig()`, `wc_CompareBuildConfig()`,
+  `wc_BuildConfigMismatchString()`, `wc_BuildConfigFeatureName()`,
+  `wc_BuildConfigSizeName()` and their `wolfSSL_` counterparts are exported
+  too, from the kernel module as well. The structs are versioned, so a newer
+  library accepts an older application's. The wolfCrypt check requires
+  `WC_BUILD_CONFIG_CHECK`, enabled by the new `--enable-wc-build-config-check`
+  (CMake `WOLFSSL_WC_BUILD_CONFIG_CHECK`) or by `--enable-all-crypto`; the TLS
+  check requires `WOLFSSL_BUILD_CONFIG_CHECK`, enabled by the new
+  `--enable-tls-build-config-check` (CMake `WOLFSSL_TLS_BUILD_CONFIG_CHECK`)
+  or by `--enable-all`. Both are off by default; a `user_settings.h` build
+  must define them. With a check enabled, including its header also turns
+  `wolfCrypt_Init()` or `wolfSSL_Init()` in the including file into a macro
+  for the new `wolfCrypt_Init_BuildCheck()` or `wolfSSL_Init_BuildCheck()`,
+  which return `BUILD_CONFIG_MISMATCH_E` without initializing a differently
+  configured library (`wolfSSL_Init()` checks both layers); define
+  `WC_BUILD_CONFIG_NO_INIT_CHECK` to opt out. The names and descriptions also
+  require `HAVE_WC_INTROSPECTION` and no `NO_ERROR_STRINGS`, so the comparison
+  alone links in no strings. With a check enabled, configure and CMake write
+  `WOLFSSL_OPTIONS_HASH` into `options.h` (not for `user_settings.h` builds).
+  CMake also gained the `WOLFSSL_INTROSPECTION` option (default on unless
+  `WOLFSSL_REPRODUCIBLE_BUILD`), which defines `HAVE_WC_INTROSPECTION` as
+  configure does. A new `build-config-check.yml` workflow checks that the
+  fingerprints cover every public struct whose layout depends on the
+  configuration, and that applications detect a differently configured
+  library. by @SparkiDev
+
+## Bug Fixes
+
+* Fixed an undefined reference to `sp_zero()` when linking an
+  `--enable-opensslextra` build with neither RSA nor ECC enabled; the
+  OpenSSL compatibility layer's BIGNUM functions call it. by @SparkiDev
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA
