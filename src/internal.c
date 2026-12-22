@@ -14343,17 +14343,9 @@ void ShrinkInputBuffer(WOLFSSL* ssl, int forcedFree)
     ssl->buffers.inputBuffer.length = (word32)usedLength;
 }
 
-/* return 0 when all buffered output is sent, WANT_WRITE to call again (also
- * when an interrupted send keeps failing past the retry limit),
- * SEND_OOB_READ_E, SOCKET_ERROR_E on error, or BAD_FUNC_ARG if ssl is null */
-int SendBuffered(WOLFSSL* ssl)
+static int SendOutputBuffer(WOLFSSL* ssl)
 {
     int retryLimit = WOLFSSL_MODE_AUTO_RETRY_ATTEMPTS;
-
-    if (ssl == NULL) {
-        WOLFSSL_MSG("ssl is null");
-        return BAD_FUNC_ARG;
-    }
 
     if (ssl->CBIOSend == NULL && !WOLFSSL_IS_QUIC(ssl)) {
         WOLFSSL_MSG("Your IO Send callback is null, please set");
@@ -14450,6 +14442,45 @@ retry:
         ShrinkOutputBuffer(ssl);
 
     return 0;
+}
+
+/* return 0 when all buffered output is sent, WANT_WRITE to call again (also
+ * when an interrupted send keeps failing past the retry limit),
+ * SEND_OOB_READ_E, SOCKET_ERROR_E on error, or BAD_FUNC_ARG if ssl is null */
+int SendBuffered(WOLFSSL* ssl)
+{
+    int ret;
+
+    if (ssl == NULL) {
+        WOLFSSL_MSG("ssl is null");
+        return BAD_FUNC_ARG;
+    }
+
+    ret = SendOutputBuffer(ssl);
+    ssl->options.sendBlocked = (ret != 0);
+
+    return ret;
+}
+
+/* Send the output left by the last connect or accept call.
+ *
+ * advance  Set to 1 when that call stopped because this output was not sent,
+ *          and to 0 when its step failed or has to run again.
+ * returns 0 on success, otherwise ssl->error holds the reason. */
+int SendLeftOutput(WOLFSSL* ssl, int* advance)
+{
+    int ret;
+
+    *advance = ssl->options.sendBlocked;
+
+    ret = SendBuffered(ssl);
+    if (ret != 0) {
+        ssl->options.sendBlocked = (byte)*advance;
+        ssl->error = ret;
+        WOLFSSL_ERROR(ssl->error);
+    }
+
+    return ret;
 }
 
 #ifdef WOLFSSL_THREADED_CRYPT

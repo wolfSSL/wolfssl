@@ -14406,6 +14406,8 @@ tls13_send_finished_encrypt:
             1);
         if (dtlsRet != 0 && dtlsRet != WC_NO_ERR_TRACE(WANT_WRITE))
             return dtlsRet;
+        /* The state must not advance when deriving a key fails below. */
+        ssl->options.sendBlocked = 0;
 
     } else
 #endif /* WOLFSSL_DTLS13 */
@@ -14450,11 +14452,8 @@ tls13_send_finished_derives:
         /* Can send application data now. */
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_ENTERED) {
             ret = DeriveMasterSecret(ssl);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_MASTER_SECRET;
         }
         /* Last use of preMasterSecret - zeroize as soon as possible. */
@@ -14470,42 +14469,30 @@ tls13_send_finished_derives:
 
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_MASTER_SECRET) {
             ret = DeriveTls13Keys(ssl, traffic_key, ENCRYPT_SIDE_ONLY, 1);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_ENC_TRAFFIC_KEYS;
         }
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_ENC_TRAFFIC_KEYS) {
             ret = DeriveTls13Keys(ssl, traffic_key, DECRYPT_SIDE_ONLY,
                                   storeTrafficDecKeys);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_TRAFFIC_KEYS;
         }
 #else
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_ENC_TRAFFIC_KEYS) {
             ret = DeriveTls13Keys(ssl, traffic_key, ENCRYPT_AND_DECRYPT_SIDE,
                                   1);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_TRAFFIC_KEYS;
         }
 #endif
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_TRAFFIC_KEYS) {
             ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_ENC_KEYS_SET;
         }
 
@@ -14519,11 +14506,8 @@ tls13_send_finished_derives:
             if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_ENC_KEYS_SET) {
                 ret = Dtls13SetEpochKeys(ssl, epochTraffic0,
                                          ENCRYPT_AND_DECRYPT_SIDE);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_DTLS_TRAFFIC_EPOCH;
             }
         }
@@ -14537,11 +14521,8 @@ tls13_send_finished_derives:
         if (ssl->earlyData != no_early_data) {
             if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_DTLS_TRAFFIC_EPOCH) {
                 ret = DeriveTls13Keys(ssl, no_key, ENCRYPT_SIDE_ONLY, 1);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_EARLY_ENC_KEYS;
             }
         }
@@ -14549,22 +14530,16 @@ tls13_send_finished_derives:
         /* Setup keys for application data messages. */
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_EARLY_ENC_KEYS) {
             ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_EARLY_KEYS_SET;
         }
 
 #if defined(HAVE_SESSION_TICKET)
         if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_EARLY_KEYS_SET) {
             ret = DeriveResumptionSecret(ssl, ssl->session->masterSecret);
-            if (ret != 0) {
-                if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                    ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+            if (ret != 0)
                 return ret;
-            }
             ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_RESUMPTION_SECRET;
         }
 #endif
@@ -14577,15 +14552,12 @@ tls13_send_finished_derives:
             ssl->dtls13PeerEpoch = epochTraffic0;
 
             /* Step-guarded like every other derive in this function, so a
-             * pend resumes here and a real error clears the resume state. */
+             * retry resumes here. */
             if (ssl->kdfDeriveStep <= TLS13_SEND_KDF_FIN_RESUMPTION_SECRET) {
                 ret = Dtls13SetEpochKeys(
                     ssl, epochTraffic0, ENCRYPT_AND_DECRYPT_SIDE);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfDeriveStep = TLS13_SEND_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfDeriveStep = TLS13_SEND_KDF_FIN_DTLS_EPOCH_SET;
             }
         }
@@ -14612,6 +14584,7 @@ tls13_send_finished_derives:
         WOLFSSL_LEAVE("SendTls13Finished", ret);
         WOLFSSL_END(WC_FUNC_FINISHED_SEND);
 
+        ssl->options.sendBlocked = (dtlsRet != 0);
         return dtlsRet;
     }
 #endif /* WOLFSSL_DTLS13 */
@@ -17162,6 +17135,7 @@ static int Tls13WriteDupPublishPhaHashes(WOLFSSL* ssl)
 int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
 {
     int advanceState;
+    int blocked = 0;
     int ret = 0;
 
     WOLFSSL_ENTER("wolfSSL_connect_TLSv13");
@@ -17249,9 +17223,10 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
         && !IsHsSuspendErr(ssl->error)
     #endif
     ) {
-        if ((ret = SendBuffered(ssl)) == 0) {
+        ret = SendLeftOutput(ssl, &blocked);
+        if (ret == 0) {
             if (ssl->fragOffset == 0 && !ssl->options.buildingMsg) {
-                if (advanceState) {
+                if (advanceState && blocked) {
 #ifdef WOLFSSL_DTLS13
                     if (ssl->options.dtls && IsAtLeastTLSv1_3(ssl->version) &&
                         ssl->options.connectState == FIRST_REPLY_FOURTH) {
@@ -17286,8 +17261,6 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
 
         }
         else {
-            ssl->error = ret;
-            WOLFSSL_ERROR(ssl->error);
             return WOLFSSL_FATAL_ERROR;
         }
     }
@@ -18476,6 +18449,7 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
     word16 havePSK = 0;
 #endif
     int ret = 0;
+    int blocked = 0;
 
     WOLFSSL_ENTER("wolfSSL_accept_TLSv13");
 
@@ -18631,10 +18605,10 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
                 && !ssl->dtls13SendingAckOrRtx;
 #endif /* WOLFSSL_DTLS13 */
 
-        ret = SendBuffered(ssl);
+        ret = SendLeftOutput(ssl, &blocked);
         if (ret == 0) {
             if (ssl->fragOffset == 0 && !ssl->options.buildingMsg) {
-                if (advanceState) {
+                if (advanceState && blocked) {
                     ssl->options.acceptState++;
                     WOLFSSL_MSG("accept state: "
                                 "Advanced from last buffered fragment send");
@@ -18655,8 +18629,6 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
 
         }
         else {
-            ssl->error = ret;
-            WOLFSSL_ERROR(ssl->error);
             return WOLFSSL_FATAL_ERROR;
         }
     }

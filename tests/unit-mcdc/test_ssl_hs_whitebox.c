@@ -50,7 +50,15 @@ static int wb_accept_flush(WOLFSSL* ssl)
 
     for (i = 0; i < sizeof(advances) / sizeof(advances[0]); i++) {
         ssl->options.acceptState = advances[i];
+        /* The last call's step failed: sent, but the step has to run again. */
         ssl->buffers.outputBuffer.length = 1;
+        ssl->options.sendBlocked = 0;
+        if (wolfssl_accept_flush(ssl) != 0 ||
+            ssl->options.acceptState != advances[i] ||
+            ssl->buffers.outputBuffer.length != 0)
+            return 1;
+        ssl->buffers.outputBuffer.length = 1;
+        ssl->options.sendBlocked = 1;
         if (wolfssl_accept_flush(ssl) != 0 ||
             ssl->options.acceptState != advances[i] + 1 ||
             ssl->buffers.outputBuffer.length != 0)
@@ -59,6 +67,7 @@ static int wb_accept_flush(WOLFSSL* ssl)
 
     ssl->options.acceptState = ACCEPT_BEGIN;
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
     if (wolfssl_accept_flush(ssl) != 0 ||
         ssl->options.acceptState != ACCEPT_BEGIN)
         return 1;
@@ -66,11 +75,13 @@ static int wb_accept_flush(WOLFSSL* ssl)
     ssl->options.acceptState = CERT_SENT;
     ssl->fragOffset = 1;
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
     if (wolfssl_accept_flush(ssl) != 0 || ssl->options.acceptState != CERT_SENT)
         return 1;
     ssl->fragOffset = 0;
     ssl->options.buildingMsg = 1;
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
     if (wolfssl_accept_flush(ssl) != 0 || ssl->options.acceptState != CERT_SENT)
         return 1;
     ssl->options.buildingMsg = 0;
@@ -82,12 +93,14 @@ static int wb_connect_flush(WOLFSSL* ssl)
     ssl->options.connectState = CONNECT_BEGIN;
     ssl->fragOffset = 1;
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
     if (wolfssl_connect_flush(ssl) != 0 ||
         ssl->options.connectState != CONNECT_BEGIN)
         return 1;
     ssl->fragOffset = 0;
     ssl->options.buildingMsg = 1;
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
     if (wolfssl_connect_flush(ssl) != 0 ||
         ssl->options.connectState != CONNECT_BEGIN)
         return 1;
@@ -98,12 +111,19 @@ static int wb_connect_flush(WOLFSSL* ssl)
     ssl->options.dtls = 1;
     ssl->dtls13SendingAckOrRtx = 1;
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
     if (wolfssl_connect_flush(ssl) != 0 ||
         ssl->options.connectState != CONNECT_BEGIN ||
         ssl->dtls13SendingAckOrRtx != 0)
         return 1;
 #endif
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 0;
+    if (wolfssl_connect_flush(ssl) != 0 ||
+        ssl->options.connectState != CONNECT_BEGIN)
+        return 1;
+    ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
     if (wolfssl_connect_flush(ssl) != 0 ||
         ssl->options.connectState != CONNECT_BEGIN + 1)
         return 1;

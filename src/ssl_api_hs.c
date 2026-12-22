@@ -108,7 +108,7 @@ int wolfSSL_negotiate(WOLFSSL* ssl)
  *
  * Whether the state may be advanced is decided before the send, which is what
  * the client did before these two flushes were split out of their callers.
- * The server decides after; see wolfssl_accept_flush().
+ * The server checks its state after; see wolfssl_accept_flush().
  *
  * @param [in, out] ssl  SSL/TLS object.
  * @return  0 when there was nothing to send or everything was sent.
@@ -117,6 +117,7 @@ int wolfSSL_negotiate(WOLFSSL* ssl)
 static int wolfssl_connect_flush(WOLFSSL* ssl)
 {
     int ret = 0;
+    int blocked = 0;
     byte advanceState;
 
     /* fragOffset is non-zero when sending fragments. On the last fragment,
@@ -143,10 +144,10 @@ static int wolfssl_connect_flush(WOLFSSL* ssl)
         && !IsHsSuspendErr(ssl->error)
     #endif
     ) {
-        ret = SendBuffered(ssl);
+        ret = SendLeftOutput(ssl, &blocked);
         if (ret == 0) {
             if ((ssl->fragOffset == 0) && (!ssl->options.buildingMsg)) {
-                if (advanceState) {
+                if (advanceState && blocked) {
                     ssl->options.connectState++;
                     WOLFSSL_MSG("connect state: Advanced from last buffered "
                                 "fragment send");
@@ -167,8 +168,6 @@ static int wolfssl_connect_flush(WOLFSSL* ssl)
             #endif /* WOLFSSL_DTLS13 */
         }
         else {
-            ssl->error = ret;
-            WOLFSSL_ERROR(ssl->error);
             ret = WOLFSSL_FATAL_ERROR;
         }
     }
@@ -194,9 +193,9 @@ static int wolfssl_connect_flush(WOLFSSL* ssl)
  * one is built. The steps inside fall through to each other without coming
  * back here.
  *
- * Whether the state may be advanced is decided after the send, which is what
- * the server did before these two flushes were split out of their callers.
- * The client decides before; see wolfssl_connect_flush().
+ * The state to advance from is checked after the send, which is what the server
+ * did before these two flushes were split out of their callers.
+ * The client checks before; see wolfssl_connect_flush().
  *
  * @param [in, out] ssl  SSL/TLS object.
  * @return  0 when there was nothing to send or everything was sent.
@@ -205,6 +204,7 @@ static int wolfssl_connect_flush(WOLFSSL* ssl)
 static int wolfssl_accept_flush(WOLFSSL* ssl)
 {
     int ret = 0;
+    int blocked = 0;
 
     if ((ssl->buffers.outputBuffer.length > 0)
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
@@ -213,7 +213,7 @@ static int wolfssl_accept_flush(WOLFSSL* ssl)
         && !IsHsSuspendErr(ssl->error)
     #endif
     ) {
-        ret = SendBuffered(ssl);
+        ret = SendLeftOutput(ssl, &blocked);
         if (ret == 0) {
             /* fragOffset is non-zero when sending fragments. On the last
              * fragment, fragOffset is zero again, and the state can be
@@ -222,15 +222,16 @@ static int wolfssl_accept_flush(WOLFSSL* ssl)
                 /* The accept states listed here are the ones reached after a
                  * message has been sent, so they are the ones that may be
                  * advanced. */
-                if ((ssl->options.acceptState == ACCEPT_FIRST_REPLY_DONE) ||
-                    (ssl->options.acceptState == SERVER_HELLO_SENT) ||
-                    (ssl->options.acceptState == CERT_SENT) ||
-                    (ssl->options.acceptState == CERT_STATUS_SENT) ||
-                    (ssl->options.acceptState == KEY_EXCHANGE_SENT) ||
-                    (ssl->options.acceptState == CERT_REQ_SENT) ||
-                    (ssl->options.acceptState == ACCEPT_SECOND_REPLY_DONE) ||
-                    (ssl->options.acceptState == TICKET_SENT) ||
-                    (ssl->options.acceptState == CHANGE_CIPHER_SENT)) {
+                if (blocked &&
+                    ((ssl->options.acceptState == ACCEPT_FIRST_REPLY_DONE) ||
+                     (ssl->options.acceptState == SERVER_HELLO_SENT) ||
+                     (ssl->options.acceptState == CERT_SENT) ||
+                     (ssl->options.acceptState == CERT_STATUS_SENT) ||
+                     (ssl->options.acceptState == KEY_EXCHANGE_SENT) ||
+                     (ssl->options.acceptState == CERT_REQ_SENT) ||
+                     (ssl->options.acceptState == ACCEPT_SECOND_REPLY_DONE) ||
+                     (ssl->options.acceptState == TICKET_SENT) ||
+                     (ssl->options.acceptState == CHANGE_CIPHER_SENT))) {
                     ssl->options.acceptState++;
                     WOLFSSL_MSG("accept state: Advanced from last buffered "
                                 "fragment send");
@@ -251,8 +252,6 @@ static int wolfssl_accept_flush(WOLFSSL* ssl)
             #endif /* WOLFSSL_DTLS13 */
         }
         else {
-            ssl->error = ret;
-            WOLFSSL_ERROR(ssl->error);
             ret = WOLFSSL_FATAL_ERROR;
         }
     }

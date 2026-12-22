@@ -6378,6 +6378,8 @@ struct Options {
 #endif
     byte              buildingMsg;        /* If set then we need to re-enter the
                                            * handshake logic. */
+    byte              sendBlocked;        /* handshake output was left unsent,
+                                           * see SendLeftOutput() */
     byte              seenUnifiedHdr;     /* received msg with unified header */
     byte              shutdownDone;       /* we've completed a shutdown */
     byte              sendKeyUpdate;      /* Key Update to write */
@@ -7953,7 +7955,7 @@ struct WOLFSSL {
 #endif
     /* Key-schedule resume steps: completed derives must not re-run (e.g.
      * the extract is in place over preMasterSecret). Unconditional so the
-     * schedule needs no ifdefs; without async they stay 0. */
+     * schedule needs no ifdefs. */
     byte kdfDeriveStep;  /* enum Tls13KdfSendStep (send side) */
     byte kdfMsgStep;     /* enum Tls13KdfMsgStep (receive side) */
     byte kdfMsgType;     /* handshake type kdfMsgStep belongs to */
@@ -8228,6 +8230,7 @@ WOLFSSL_LOCAL int SendHelloRequest(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendCertificateStatus(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendServerKeyExchange(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendBuffered(WOLFSSL* ssl);
+WOLFSSL_LOCAL int SendLeftOutput(WOLFSSL* ssl, int* advance);
 WOLFSSL_LOCAL int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek);
 WOLFSSL_LOCAL int SendFinished(WOLFSSL* ssl);
 WOLFSSL_LOCAL int RetrySendAlert(WOLFSSL* ssl);

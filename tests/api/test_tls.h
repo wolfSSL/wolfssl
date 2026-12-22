@@ -25,6 +25,8 @@
 int test_utils_memio_move_message(void);
 int test_tls12_retry_after_failed_send(void);
 int test_tls12_client_key_exchange_error(void);
+int test_tls_retry_after_failed_step(void);
+int test_tls_retry_after_blocked_send(void);
 int test_tls12_unexpected_ccs(void);
 int test_tls12_early_server_ccs(void);
 int test_tls12_hello_verify_request_out_of_order(void);
@@ -163,6 +165,8 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
         TEST_DECL_GROUP("tls", test_tls12_retry_after_failed_send),            \
         TEST_DECL_GROUP("tls", test_tls12_client_key_exchange_error),          \
+        TEST_DECL_GROUP("tls", test_tls_retry_after_failed_step),              \
+        TEST_DECL_GROUP("tls", test_tls_retry_after_blocked_send),             \
         TEST_DECL_GROUP("tls", test_tls12_unexpected_ccs),                     \
         TEST_DECL_GROUP("tls", test_tls12_early_server_ccs),                   \
         TEST_DECL_GROUP("tls", test_tls12_hello_verify_request_out_of_order),  \

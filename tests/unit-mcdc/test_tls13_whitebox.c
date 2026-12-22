@@ -2414,7 +2414,8 @@ static void wb_server_change_cipher_guards(void) { }
 static void wb_buffered_handshake_resume(void)
 {
     enum { TLS_CLIENT, TLS_SERVER, DTLS_CLIENT, DTLS_SERVER };
-    enum { FLIGHT, FRAGMENT, BUILDING, DTLS_FRAGMENTS, DTLS_ACK, SUSPENDED };
+    enum { FLIGHT, FRAGMENT, BUILDING, DTLS_FRAGMENTS, DTLS_ACK, SUSPENDED,
+           STEP_FAILED };
     static const struct {
         int peer;
         int state;
@@ -2443,9 +2444,11 @@ static void wb_buffered_handshake_resume(void)
         { TLS_SERVER, TLS13_ACCEPT_FINISHED_DONE, FLIGHT, TLS13_TICKET_SENT },
         { TLS_SERVER, TLS13_CERT_SENT, FRAGMENT, TLS13_CERT_SENT },
         { TLS_SERVER, TLS13_CERT_SENT, BUILDING, TLS13_CERT_SENT },
+        { TLS_SERVER, TLS13_CERT_SENT, STEP_FAILED, TLS13_CERT_SENT },
         { TLS_CLIENT, FIRST_REPLY_FOURTH, FLIGHT, FINISHED_DONE },
         { TLS_CLIENT, FIRST_REPLY_FOURTH, FRAGMENT, FIRST_REPLY_FOURTH },
         { TLS_CLIENT, FIRST_REPLY_FOURTH, BUILDING, FIRST_REPLY_FOURTH },
+        { TLS_CLIENT, FIRST_REPLY_FOURTH, STEP_FAILED, FIRST_REPLY_FOURTH },
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
         { TLS_SERVER, TLS13_CERT_SENT, SUSPENDED, TLS13_CERT_SENT },
         { TLS_CLIENT, FIRST_REPLY_FOURTH, SUSPENDED, FIRST_REPLY_FOURTH },
@@ -2515,6 +2518,7 @@ static void wb_buffered_handshake_resume(void)
 #endif
         *GetOutputBuffer(ssl) = 0;
         ssl->buffers.outputBuffer.length = 1;
+        ssl->options.sendBlocked = (cases[i].output != STEP_FAILED);
         wolfSSL_SSLSetIOSend(ssl, wb_change_cipher_send);
         wolfSSL_SetIOWriteCtx(ssl, &io);
         wb_retry_ssl = ssl;
