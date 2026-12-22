@@ -333,6 +333,316 @@ static int wb_transport_retry(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
     ctx->autoRetry = (byte)saved;
     return failed;
 }
+/* One byte read after a buffered prefix. Exercise both compaction and
+ * the two reasons a partial input buffer can be inconsistent. */
+static int wb_partial_read(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    struct wb_transport io;
+    byte data[4];
+    bufferStatic* in = &ssl->buffers.inputBuffer;
+    int pos;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->CBIORecv = wb_receive_retry;
+    ssl->IOCB_ReadCtx = &io;
+    in->buffer = data;
+    in->bufferSize = sizeof(data);
+    XMEMSET(&io, 0, sizeof(io));
+    in->idx = 1;
+    if (GetInputData_ex(ssl, 1, 0) != WC_NO_ERR_TRACE(BUFFER_ERROR))
+        return 1;
+    in->length = sizeof(data) + 2;
+    if (GetInputData_ex(ssl, 1, 0) != WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+            io.calls != 0)
+        return 1;
+    for (pos = -1; pos <= 1; pos++) {
+        word32 used = pos >= 0 ? 1 : 0;
+        in->idx = pos == 0 ? 0 : 1;
+        in->length = in->idx + used;
+        data[0] = 'A';
+        data[1] = 'B';
+        if (GetInputData_ex(ssl, used + 1, 0) != 0 ||
+                in->idx != 0 || in->length != used + 1 ||
+                data[used] != 'T' || io.calls != pos + 2 ||
+                (used && data[0] != (pos ? 'B' : 'A')))
+            return 1;
+    }
+    return 0;
+}
+
+static int wb_record_limits(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+#if defined(WOLFSSL_TLS13) || \
+    (defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CID))
+    {
+        byte data[] = {application_data, 0, 0};
+        ssl->buffers.inputBuffer.buffer = data;
+        ssl->buffers.inputBuffer.length = sizeof(data);
+        ssl->specs.cipher_type = aead;
+        ssl->specs.aead_mac_size = 16;
+        ssl->curSize = 16;
+        if (removeMsgInnerPadding(ssl) != WC_NO_ERR_TRACE(BUFFER_ERROR))
+            return 1;
+        ssl->curSize = 16 + sizeof(data) + 1;
+        if (removeMsgInnerPadding(ssl) != WC_NO_ERR_TRACE(BUFFER_ERROR))
+            return 1;
+        ssl->curSize--;
+        if (removeMsgInnerPadding(ssl) != 0 ||
+                ssl->curRL.type != application_data ||
+                ssl->keys.padSz != ssl->curSize)
+            return 1;
+    }
+#endif
+#if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+    ssl->specs.cipher_type = block;
+    ssl->specs.block_size = 16;
+    ssl->specs.hash_size = 32;
+    ssl->options.startedETMRead = 1;
+    if (SanityCheckCipherText(ssl, 16) != WC_NO_ERR_TRACE(SANITY_CIPHER_E) ||
+        SanityCheckCipherText(ssl, 47) != WC_NO_ERR_TRACE(SANITY_CIPHER_E) ||
+        SanityCheckCipherText(ssl, 48) != 0)
+        return 1;
+#endif
+#ifdef WOLFSSL_BUILD_MSG_ZERO_COPY
+    {
+        static const byte algorithms[] = {
+            wolfssl_aes_gcm, wolfssl_aes_ccm, wolfssl_chacha,
+            wolfssl_cipher_null
+        };
+        size_t i;
+        ssl->specs.cipher_type = aead;
+        for (i = 0; i < XELEM_CNT(algorithms); i++) {
+            ssl->specs.bulk_cipher_algorithm = algorithms[i];
+            if (BuildMsgZeroCopyOk(ssl, application_data) !=
+                    (algorithms[i] != wolfssl_cipher_null))
+                return 1;
+        }
+    }
+#endif
+    return 0;
+}
+
+#ifndef WOLFSSL_NO_TLS12
+static int wb_handshake_limits(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    byte data[64];
+    int i;
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->version = MakeTLSv1_2();
+    if (SendBuffered(ssl) != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+        return 1;
+    ssl->CBIOSend = wb_send_retry;
+    if (SendBuffered(ssl) != 0)
+        return 1;
+#ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
+    if (MsgCheckEncryption(ssl, client_hello, 0) != 0)
+        return 1;
+    ssl->options.handShakeDone = 1;
+    if (MsgCheckEncryption(ssl, client_hello, 0) !=
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E) ||
+            MsgCheckEncryption(ssl, client_hello, 1) != 0)
+        return 1;
+#endif
+    /* All pointers belong to one allocation. Only the middle eight bytes
+     * are the output buffer. Resume after the final fragment. */
+    ssl->buffers.outputBuffer.buffer = data + 8;
+    ssl->buffers.outputBuffer.bufferSize = 8;
+    for (i = 0; i <= 16; i += 8) {
+        ssl->options.buildingMsg = 1;
+        ssl->fragOffset = HANDSHAKE_HEADER_SZ;
+        if (SendHandshakeMsg(ssl, data + i, 0, client_hello, "boundary") !=
+                (i == 8 ? WC_NO_ERR_TRACE(BAD_FUNC_ARG) : 0))
+            return 1;
+    }
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_MTU)
+    ssl->options.dtls = 1;
+    ssl->version = MakeDTLSv1_2();
+    ssl->dtlsMtuSz = DTLS_RECORD_HEADER_SZ;
+    if (SendHandshakeMsg(ssl, data, 0, client_hello, "mtu") !=
+            WC_NO_ERR_TRACE(BUFFER_E))
+        return 1;
+    ssl->CBIOSend = wb_send_retry;
+    ssl->dtlsMtuSz = 7;
+    if (CheckAvailableSize(ssl, 7) != 0 ||
+        CheckAvailableSize(ssl, 8) != WC_NO_ERR_TRACE(DTLS_SIZE_ERROR))
+        return 1;
+    #ifdef WOLFSSL_DTLS13
+    ssl->version.minor = DTLSv1_3_MINOR;
+    if (CheckAvailableSize(ssl, 8) != 0)
+        return 1;
+    #endif
+#endif
+    return 0;
+}
+#endif
+
+#if !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(XMALLOC_USER) && \
+    !defined(NO_WOLFSSL_MEMORY) && !defined(WOLFSSL_TRACK_MEMORY)
+#define WB_REUSE_INPUT
+/* A one-block pool can return the storage the input buffer already owns. */
+static byte wb_slot[4];
+
+static void* wb_same_slot(size_t size)
+{
+    return size == sizeof(wb_slot) ? wb_slot : NULL;
+}
+
+static int wb_reuse_input(void)
+{
+    wolfSSL_Malloc_cb alloc;
+    wolfSSL_Free_cb release;
+    wolfSSL_Realloc_cb resize;
+    bufferStatic in;
+    int clear, offset, failed = 0;
+
+    XMEMSET(&in, 0, sizeof(in));
+    in.buffer = wb_slot;
+    in.length = sizeof(wb_slot);
+    if (wolfSSL_GetAllocators(&alloc, &release, &resize) != 0 ||
+        wolfSSL_SetAllocators(wb_same_slot, release, resize) != 0)
+        return 1;
+    for (clear = 0; clear <= 1; clear++) {
+        for (offset = 0; offset <= 1; offset++) {
+            byte* out = NULL;
+            XMEMCPY(wb_slot, "ABCD", sizeof(wb_slot));
+            in.idx = (word32)offset;
+            if (ResizeInputBufferStorage(NULL, &in, in.length - in.idx,
+                    in.length, 0, 0, clear, &out) != 0 || out != wb_slot ||
+                    XMEMCMP(out, offset ? "BCD" : "ABC", 3) != 0 ||
+                    out[3] != (clear && offset ? 0 : 'D'))
+                failed = 1;
+        }
+    }
+    if (wolfSSL_SetAllocators(alloc, release, resize) != 0)
+        failed = 1;
+    return failed;
+}
+#endif
+
+#ifndef WOLFSSL_NO_TLS12
+static int wb_iv_ownership(WOLFSSL* ssl)
+{
+    BuildMsgArgs args;
+    int i;
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    XMEMSET(&args, 0, sizeof(args));
+    for (i = 0; i < 3; i++) {
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        ssl->options.buildArgsSet = 1;
+    #endif
+        if (i == 1)
+            args.iv = args.staticIvBuffer;
+        else if (i == 2) {
+            args.iv = (byte*)XMALLOC(MAX_IV_SZ, NULL, DYNAMIC_TYPE_SALT);
+            if (args.iv == NULL)
+                return 1;
+        }
+        FreeBuildMsgArgs(ssl, &args);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        if (ssl->options.buildArgsSet)
+            return 1;
+    #endif
+    }
+    return 0;
+}
+#endif
+
+#if !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_AEAD_ONLY) && \
+    !defined(NO_SHA256) && !defined(WOLFSSL_OLD_TIMINGPADVERIFY)
+#define WB_RECORD_MAC
+static int wb_mac_status;
+static int wb_mac_calls;
+
+static int wb_record_hmac(WOLFSSL* ssl, byte* out, const byte* input,
+    word32 size, int pad, int content, int verify, int order)
+{
+    (void)ssl;
+    (void)input;
+    (void)size;
+    (void)pad;
+    (void)content;
+    (void)verify;
+    (void)order;
+    XMEMSET(out, 0, WC_SHA256_DIGEST_SIZE);
+    wb_mac_calls++;
+    return wb_mac_status;
+}
+
+#if defined(HAVE_PK_CALLBACKS) && !defined(NO_CERTS)
+static int wb_mac_verify(WOLFSSL* ssl, const byte* message, word32 size,
+    word32 macSz, word32 content, void* ctx)
+{
+    (void)ssl;
+    if (message == NULL || size != 15 || macSz != WC_SHA256_DIGEST_SIZE ||
+            content != application_data || ctx == NULL)
+        return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    return *(const int*)ctx;
+}
+#endif
+
+/* Isolate the record layer's treatment of a refused operation, a definitive
+ * callback error and a successful callback. Only refusal uses the fallback. */
+static int wb_record_mac(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    byte data[48];
+    word32 pad = 0;
+    int failed = 0;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->specs.cipher_type = block;
+    ssl->specs.hash_size = WC_SHA256_DIGEST_SIZE;
+    ssl->hmac = wb_record_hmac;
+    XMEMSET(data, 0, sizeof(data));
+    wb_mac_status = 0;
+    if (VerifyMac(ssl, data, sizeof(data), application_data, &pad) != 0 ||
+            pad != 1)
+        failed = 1;
+    wb_mac_status = WC_NO_ERR_TRACE(BAD_STATE_E);
+    if (VerifyMac(ssl, data, sizeof(data), application_data, &pad) !=
+            WC_NO_ERR_TRACE(VERIFY_MAC_ERROR))
+        failed = 1;
+    wb_mac_status = 0;
+    data[sizeof(data) - 1] = 16;
+    if (VerifyMac(ssl, data, sizeof(data), application_data, &pad) !=
+            WC_NO_ERR_TRACE(VERIFY_MAC_ERROR))
+        failed = 1;
+#if defined(HAVE_PK_CALLBACKS) && !defined(NO_CERTS)
+    {
+        static const int status[] = {0, WC_NO_ERR_TRACE(PROTOCOLCB_UNAVAILABLE),
+                                     WC_NO_ERR_TRACE(BAD_STATE_E)};
+        CallbackVerifyMac saved = ctx->VerifyMacCb;
+        size_t i;
+        data[sizeof(data) - 1] = 0;
+        ssl->options.tls = 1;
+        for (i = 0; i < XELEM_CNT(status); i++) {
+            int result = status[i];
+            int fallback = result == WC_NO_ERR_TRACE(PROTOCOLCB_UNAVAILABLE);
+            wolfSSL_CTX_SetVerifyMacCb(ctx, wb_mac_verify);
+            wolfSSL_SetVerifyMacCtx(ssl, &result);
+            wb_mac_calls = 0;
+            if (VerifyMac(ssl, data, sizeof(data), application_data, &pad) !=
+                    (fallback ? 0 : result) || wb_mac_calls != fallback)
+                failed = 1;
+        }
+        wolfSSL_SetVerifyMacCtx(ssl, NULL);
+        wolfSSL_CTX_SetVerifyMacCb(ctx, NULL);
+        wb_mac_calls = 0;
+        if (VerifyMac(ssl, data, sizeof(data), application_data, &pad) != 0 ||
+                wb_mac_calls != 1)
+            failed = 1;
+        wolfSSL_CTX_SetVerifyMacCb(ctx, saved);
+    }
+#endif
+    return failed;
+}
+#endif
+
 static int wb_input_buffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
 {
     static const byte data[] = { 0x31, 0x32, 0x33 };
@@ -539,6 +849,48 @@ static int wb_alert_write(WOLFSSL* ssl, char* data, int length, void* context)
     (void)context;
     return length;
 }
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_NO_TLS12) && WOLFSSL_ALERT_COUNT_MAX > 1
+static int wb_alert_limits(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte size, available, level, code;
+    } cases[] = {
+        {1, 2, alert_warning, close_notify},
+        {2, 1, alert_warning, close_notify},
+        {2, 2, alert_warning, close_notify},
+        {2, 2, alert_fatal,   close_notify},
+        {2, 2, alert_warning, user_canceled}
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte msg[ALERT_SIZE];
+        word32 idx = 0;
+        int code = 0, ret;
+        int complete = cases[i].size == ALERT_SIZE &&
+                       cases[i].available == ALERT_SIZE;
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_alert_write;
+        ssl->version = MakeTLSv1_2();
+        ssl->options.tls1_3 = 0;
+        ssl->options.alertCount = WOLFSSL_ALERT_COUNT_MAX - 1;
+        ssl->curSize = cases[i].size;
+        ssl->buffers.inputBuffer.length = cases[i].available;
+        msg[0] = cases[i].level;
+        msg[1] = cases[i].code;
+        ret = DoAlert(ssl, msg, &idx, &code);
+        wolfSSL_free(ssl);
+        if (ret != (complete ? WC_NO_ERR_TRACE(ALERT_COUNT_E) :
+                WC_NO_ERR_TRACE(BUFFER_E)) || idx != (complete ? ALERT_SIZE : 0)
+                || (complete && code != cases[i].code))
+            return 1;
+    }
+    return 0;
+}
+#endif
 
 #endif
 
@@ -1218,6 +1570,34 @@ int main(void)
         puts("internal record white-box: unexpected transport retry result");
         failed = 1;
     }
+    if (wb_partial_read(ctx, ssl) || wb_record_limits(ctx, ssl)) {
+        puts("record buffer or cipher length check failed");
+        failed = 1;
+    }
+#ifndef WOLFSSL_NO_TLS12
+#if !defined(NO_WOLFSSL_CLIENT) && WOLFSSL_ALERT_COUNT_MAX > 1
+    if (wb_alert_limits(ctx)) {
+        puts("alert size or count check failed");
+        failed = 1;
+    }
+#endif
+    if (wb_iv_ownership(ssl) || wb_handshake_limits(ctx, ssl)) {
+        puts("handshake record limits failed");
+        failed = 1;
+    }
+#endif
+#ifdef WB_REUSE_INPUT
+    if (wb_reuse_input()) {
+        puts("reused input buffer check failed");
+        failed = 1;
+    }
+#endif
+#ifdef WB_RECORD_MAC
+    if (wb_record_mac(ctx, ssl)) {
+        puts("record MAC callback or padding check failed");
+        failed = 1;
+    }
+#endif
     if (wb_input_buffer(ctx, ssl)) {
         puts("internal record white-box: unexpected input buffer result");
         failed = 1;
