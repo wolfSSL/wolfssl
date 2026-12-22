@@ -3446,8 +3446,26 @@ static int test_dtls13_cs_handoff(WOLFSSL_CTX* ctx_c, WOLFSSL_CTX* ctx_s,
     ExpectNotNull(c2 = wolfSSL_new(ctx_s));
     ExpectIntEQ(test_dtls13_server_peer(c2, &t, 2), WOLFSSL_SUCCESS);
     if (mode == 2) {
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        /* Set a default once. A second default must preserve it, while
+         * the public setter below explicitly replaces it. */
+        byte initial[sizeof(own)];
+        XMEMSET(initial, 0x55, sizeof(initial));
+        ExpectIntEQ(CookiePolicySet(c2, initial, sizeof(initial), 0),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(CookiePolicySet(c2, own, sizeof(own), 0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(c2->buffers.tls13CookieSecret.length, sizeof(initial));
+        ExpectNotNull(c2->buffers.tls13CookieSecret.buffer);
+        ExpectBufEQ(c2->buffers.tls13CookieSecret.buffer, initial,
+            sizeof(initial));
+#endif
         ExpectIntEQ(wolfSSL_send_hrr_cookie(c2, own, sizeof(own)),
             WOLFSSL_SUCCESS);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        ExpectIntEQ(c2->buffers.tls13CookieSecret.length, sizeof(own));
+        ExpectNotNull(c2->buffers.tls13CookieSecret.buffer);
+        ExpectBufEQ(c2->buffers.tls13CookieSecret.buffer, own, sizeof(own));
+#endif
     }
     if (ok) {
         ExpectTrue(test_dtls13_cs_same(c1, c2));

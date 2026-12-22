@@ -296,6 +296,43 @@ static int wb_key_allocation_failures(void)
 }
 #endif
 
+#if defined(HAVE_PK_CALLBACKS) && !defined(NO_CERTS) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_RENESAS_FSPSM_TLS) && !defined(WOLFSSL_RENESAS_TSIP_TLS)
+#define WB_ENCRYPT_KEYS
+static int wb_key_device(WOLFSSL* ssl, void* ctx)
+{
+    (void)ssl;
+    return ctx == NULL ? WC_NO_ERR_TRACE(BAD_FUNC_ARG) : *(const int*)ctx;
+}
+
+/* Use an unsupported cipher to distinguish the software fallback from
+ * the callback's definitive error without provisioning a real key. */
+static int wb_key_dispatch(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    CallbackEncryptKeys saved = ctx->EncryptKeysCb;
+    int status = WC_NO_ERR_TRACE(PROTOCOLCB_UNAVAILABLE);
+    int fallback, failed = 0;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->specs.bulk_cipher_algorithm = 0xff;
+    wolfSSL_CTX_SetEncryptKeysCb(ctx, NULL);
+    fallback = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
+    wolfSSL_CTX_SetEncryptKeysCb(ctx, wb_key_device);
+    wolfSSL_SetEncryptKeysCtx(ssl, &status);
+    if (SetKeysSide(ssl, ENCRYPT_SIDE_ONLY) != fallback)
+        failed = 1;
+    status = WC_NO_ERR_TRACE(WC_HW_E);
+    if (fallback == status || SetKeysSide(ssl, ENCRYPT_SIDE_ONLY) != status)
+        failed = 1;
+    wolfSSL_SetEncryptKeysCtx(ssl, NULL);
+    wolfSSL_CTX_SetEncryptKeysCb(ctx, saved);
+    FreeCiphers(ssl);
+    return failed;
+}
+#endif
+
 /* -------------------------------------------------------------- SetKeysSide
 
  * `ret == 0 && ssl->options.dtls && IsAtLeastTLSv1_3(ssl->version)` and
@@ -441,6 +478,12 @@ int main(void)
         puts("keys white-box: unexpected allocation failure behavior");
 #endif
     wb_set_keys_side(ssl, ctx);
+#ifdef WB_ENCRYPT_KEYS
+    if (wb_key_dispatch(ssl, ctx)) {
+        puts("keys white-box: unexpected key callback result");
+        failed = 1;
+    }
+#endif
 #if defined(HAVE_EXTENDED_MASTER) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_SHA256) && \
     defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
