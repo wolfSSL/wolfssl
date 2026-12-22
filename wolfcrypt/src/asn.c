@@ -1842,6 +1842,7 @@ static int GetASN_StoreData(const ASNItem* asn, ASNGetData* data,
  * @param [in, out] inOutIdx  On in, starting index of data.
  *                            On out, end of parsed data.
  * @param [in]      length    Length of input buffer.
+ * @param [out]     failedItem  Template item on error, or -1 if unknown.
  * @return  0 on success.
  * @return  ASN_PARSE_E when BER encoded data does not match ASN.1 items or
  *          is invalid.
@@ -1855,8 +1856,9 @@ static int GetASN_StoreData(const ASNItem* asn, ASNGetData* data,
  * @return  BAD_STATE_E when the data type is not supported.
  * @return  ASN_UNKNOWN_OID_E when the OID cannot be verified.
  */
-int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
-                 const byte* input, word32* inOutIdx, const word32 length)
+static int GetASN_Items_ex(const ASNItem* asn, ASNGetData* data, int count,
+    int complete, const byte* input, word32* inOutIdx, word32 length,
+    int* failedItem)
 {
     int    i;
     int    j;
@@ -1874,6 +1876,8 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
     int    depth;
     /* Minimum depth value seen. */
     int    minDepth;
+    int    parent[GET_ASN_MAX_DEPTH];
+    int    choiceItem[GET_ASN_MAX_CHOICES];
     /* Integer had a zero prepended. */
     int    zeroPadded;
     word32 tmpW32Val;
@@ -1885,6 +1889,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
 
     /* Set the end index at each depth to be the length. */
     for (i = 0; i < GET_ASN_MAX_DEPTH; i++) {
+        parent[i] = -1;
         endIdx[i] = length;
     }
 
@@ -1893,6 +1898,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
     /* Check every ASN.1 item. */
     for (i = 0; i < count; i++) {
         /* Store offset of ASN.1 item. */
+        *failedItem = i;
         data[i].offset = idx;
         /* Length of data in ASN.1 item starts empty. */
         data[i].length = 0;
@@ -1925,6 +1931,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
             XFENCE(); /* Prevent memory access */
             if (tmpScharVal == -1) {
                 /* Choice seen but not found a match yet. */
+                choiceItem[choice - 2] = i;
                 choiceMet[choice - 2] = 0;
             }
         }
@@ -1941,6 +1948,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
                 WOLFSSL_MSG_VSNPRINTF("Depth %d in template, %d in data: %d",
                         asn[i].depth, depth, i);
         #endif
+                *failedItem = parent[depth];
                 return ASN_PARSE_E;
             }
             depth = asn[i].depth;
@@ -2132,6 +2140,7 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
             data[i].data.ref.length = (word32)len;
             /* Index left at the start of the content - the items that
              * follow are parsed out of this one, so move into it. */
+            parent[depth + 1] = i;
             depth++;
             continue;
         }
@@ -2166,17 +2175,19 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
                 WOLFSSL_MSG_VSNPRINTF(
                     "More data in constructed item at depth: %d", j - 1);
             #endif
+                *failedItem = parent[j];
                 return ASN_PARSE_E;
             }
         }
     }
 
-    /* Check all choices where met - found an item for them. */
+    /* Check all choices were met - found an item for them. */
     for (j = 0; j < GET_ASN_MAX_CHOICES; j++) {
         if (choiceMet[j] == 0) {
         #ifdef WOLFSSL_DEBUG_ASN_TEMPLATE
             WOLFSSL_MSG_VSNPRINTF("No choice seen: %d", j + 2);
         #endif
+            *failedItem = choiceItem[j];
             return ASN_PARSE_E;
         }
     }
@@ -2185,6 +2196,14 @@ int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
     *inOutIdx = idx;
 
     return 0;
+}
+
+int GetASN_Items(const ASNItem* asn, ASNGetData *data, int count, int complete,
+                 const byte* input, word32* inOutIdx, const word32 length)
+{
+    int failedItem;
+    return GetASN_Items_ex(asn, data, count, complete, input, inOutIdx, length,
+                           &failedItem);
 }
 
 #ifdef WOLFSSL_DEBUG_ASN_TEMPLATE
@@ -16257,8 +16276,9 @@ static int GetRDN(DecodedCert* cert, char* full, word32* idx, int* nid,
  * @param [in, out] entries  Number of entries the X509_NAME would hold. Used
  *                           when dName is NULL.
  * @return  0 on success.
- * @return  ASN_PARSE_E when the string is empty or the entry could not be
- *          added.
+ * @return  ASN_PARSE_E for a disallowed empty string or too many entries.
+ * @return  MEMORY_E when allocating the name entry fails.
+ * @return  Other errors from rebuilding the name are propagated unchanged.
  */
 #ifdef WOLFSSL_X509_NAME_AVAILABLE
 static int AddRDNToName(WOLFSSL_X509_NAME* dName, int nid, ASNGetData* val,
@@ -16309,10 +16329,7 @@ static int AddRDNToName(WOLFSSL_X509_NAME* dName, int nid, ASNGetData* val,
     }
     if ((nid != 0) && (dName != NULL)) {
         /* Add an entry to the X509_NAME. */
-        if (X509NameAddDecodedEntry(dName, nid, enc, str, (int)strLen) !=
-                WOLFSSL_SUCCESS) {
-            ret = ASN_PARSE_E;
-        }
+        ret = X509NameAddDecodedEntry(dName, nid, enc, str, (int)strLen);
     }
     else if (nid != 0) {
         /* Fail when the X509_NAME, built later by GetCertX509Name(), can't
@@ -16484,10 +16501,10 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
     /* For OCSP, RFC2560 section 4.1.1 states the issuer hash should be
      * calculated over the entire DER encoding of the Name field, including
      * the tag and length. */
-    if (CalcHashId_ex(input + srcIdx, maxIdx - srcIdx, hash,
-            HashIdAlg(cert->signatureOID)) != 0) {
-        ret = ASN_PARSE_E;
-    }
+    ret = CalcHashId_ex(input + srcIdx, maxIdx - srcIdx, hash,
+                        HashIdAlg(cert->signatureOID));
+    if (ret != 0)
+        return ret;
 
 #ifdef HAVE_OCSP_RESPONDER
     if (ret == 0 && nameType == ASN_SUBJECT) {
@@ -16563,6 +16580,17 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
 #endif
     }
 
+    switch (ret) {
+        case WC_NO_ERR_TRACE(ASN_PARSE_E):
+        case WC_NO_ERR_TRACE(ASN_OBJECT_ID_E):
+            if (nameType == ASN_ISSUER)
+                return ISSUER_E;
+            if (nameType == ASN_SUBJECT)
+                return SUBJECT_E;
+            break;
+        default:
+            break;
+    }
     (void)raw;
     return ret;
 }
@@ -16856,6 +16884,30 @@ int ExtractDate(const unsigned char* date, unsigned char format,
     return 1;
 }
 
+
+#if !defined(NO_CERTS) && !defined(NO_ASN_TIME_CHECK)
+/* A malformed certificate time is a validity field error. Only a decoded
+ * time can produce a waivable clock comparison failure. */
+static int CheckCertTime(const byte* date, byte format, int length, int type)
+{
+    if (!XVALIDATE_DATE(date, format, type, length)) {
+        struct tm parsed;
+        int idx = 0;
+
+        /* Preserve the configured validator's accepted formats. Classify
+         * a rejected value only when the normal check has failed. */
+        if (!ExtractDate(date, format, &parsed, &idx, length))
+            return ASN_CERT_VALIDITY_E;
+        if (type == ASN_BEFORE)
+            return ASN_BEFORE_DATE_E;
+        if (type == ASN_AFTER)
+            return ASN_AFTER_DATE_E;
+        return ASN_TIME_E;
+    }
+
+    return 0;
+}
+#endif
 
 #ifdef WOLFSSL_ASN_TIME_STRING
 int GetTimeString(byte* date, int format, char* buf, int len, int dateLen)
@@ -17484,8 +17536,9 @@ int wc_GetPubX509(DecodedCert* cert, int verify, int* badDate)
  * @return  0 on success.
  * @return  ASN_TIME_E when date BER tag is nor UTC or GENERALIZED time.
  * @return  ASN_DATE_SZ_E when time data is not supported.
- * @return  ASN_BEFORE_DATE_E when ASN_BEFORE date is invalid.
- * @return  ASN_AFTER_DATE_E when ASN_AFTER date is invalid.
+ * @return  ASN_CERT_VALIDITY_E when the time cannot be decoded.
+ * @return  ASN_BEFORE_DATE_E when the certificate is not yet valid.
+ * @return  ASN_AFTER_DATE_E when the certificate has expired.
  * @return  ASN_PARSE_E when BER encoded data does not match ASN.1 items or
  *          is invalid.
  * @return  BUFFER_E when data in buffer is too small.
@@ -18556,9 +18609,9 @@ static int DecodeDsaAsn1Sig(const byte* sig, word32 sigSz, byte* sigCpy,
     if (ret == 0) {
         mpinit = 1;
 
-        if (DecodeECC_DSA_Sig(sig, sigSz, r, s) != 0) {
+        ret = DecodeECC_DSA_Sig(sig, sigSz, r, s);
+        if (ret != 0) {
             WOLFSSL_MSG("DSA sig decode ASN.1 failed!");
-            ret = ASN_SIG_CONFIRM_E;
         }
     }
     if (ret == 0) {
@@ -18566,15 +18619,13 @@ static int DecodeDsaAsn1Sig(const byte* sig, word32 sigSz, byte* sigCpy,
         sSz = mp_unsigned_bin_size(s);
         if (rSz > qSz || sSz > qSz) {
             WOLFSSL_MSG("DSA sig size invalid");
-            ret = ASN_SIG_CONFIRM_E;
+            ret = ASN_PARSE_E;
         }
     }
     if (ret == 0) {
-        if (mp_to_unsigned_bin_len(r, sigCpy, qSz) != MP_OKAY ||
-            mp_to_unsigned_bin_len(s, sigCpy + qSz, qSz) != MP_OKAY) {
-            WOLFSSL_MSG("DSA sig to unsigned bin failed!");
-            ret = ASN_SIG_CONFIRM_E;
-        }
+        ret = mp_to_unsigned_bin_len(r, sigCpy, qSz);
+        if (ret == MP_OKAY)
+            ret = mp_to_unsigned_bin_len(s, sigCpy + qSz, qSz);
     }
 
     if (mpinit) {
@@ -18724,6 +18775,39 @@ static int SigOidMatchesKeyOid(word32 sigOID, word32 keyOID)
     return 0;
 }
 
+#if defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && \
+    !defined(NO_ASN_CRYPT) && !defined(WC_ECC_FLAG_SIG_RANGE)
+/* Older ECC modules return general math errors for invalid r/s. Confirm
+ * the range failure before allowing a signature waiver. If decoding or
+ * loading the order fails, preserve the original verification error. */
+static int EccSigOutOfRange(const ecc_key* key, const byte* sig, word32 sigSz,
+    void* heap)
+{
+    int invalid = 0;
+    WC_DECLARE_VAR(nums, mp_int, 3, heap);
+
+    (void)heap;
+    if (key->dp == NULL)
+        return 0;
+    WC_ALLOC_VAR_EX(nums, mp_int, 3, heap, DYNAMIC_TYPE_BIGINT, return 0);
+    if (DecodeECC_DSA_Sig(sig, sigSz, &nums[0], &nums[1]) == 0) {
+        if (mp_init(&nums[2]) == MP_OKAY) {
+            if (mp_read_radix(&nums[2], key->dp->order, MP_RADIX_HEX) ==
+                    MP_OKAY && !mp_iszero(&nums[2])) {
+                invalid = mp_iszero(&nums[0]) || mp_iszero(&nums[1]) ||
+                    mp_cmp(&nums[0], &nums[2]) != MP_LT ||
+                    mp_cmp(&nums[1], &nums[2]) != MP_LT;
+            }
+            mp_clear(&nums[2]);
+        }
+        mp_clear(&nums[1]);
+        mp_clear(&nums[0]);
+    }
+    WC_FREE_VAR_EX(nums, heap, DYNAMIC_TYPE_BIGINT);
+    return invalid;
+}
+#endif
+
 /* Return codes: 0=Success, Negative (see error-crypt.h), ASN_SIG_CONFIRM_E */
 int ConfirmSignature(SignatureCtx* sigCtx,
     const byte* buf, word32 bufSz,
@@ -18794,7 +18878,7 @@ int ConfirmSignature(SignatureCtx* sigCtx,
         {
             if (!SigOidMatchesKeyOid(sigOID, keyOID)) {
                 WOLFSSL_MSG("sigOID incompatible with issuer keyOID");
-                ERROR_OUT(ASN_SIG_OID_E, exit_cs);
+                ERROR_OUT(ASN_SIGALG_KEY_MISMATCH_E, exit_cs);
             }
 
         #if !defined(NO_RSA) && defined(WC_RSA_PSS)
@@ -18925,7 +19009,7 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                     qSz = mp_unsigned_bin_size(&sigCtx->key.dsa->q);
                     if (qSz < DSA_MIN_HALF_SIZE || qSz > DSA_MAX_HALF_SIZE) {
                         WOLFSSL_MSG("Verify DSA key q size invalid");
-                        ERROR_OUT(ASN_SIG_CONFIRM_E, exit_cs);
+                        ERROR_OUT(WC_KEY_SIZE_E, exit_cs);
                     }
                 #ifndef WOLFSSL_NO_MALLOC
                     sigCtx->sigCpy = (byte*)XMALLOC((word32)(2 * qSz),
@@ -19392,6 +19476,9 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                 {
                     ret = wc_DsaVerify(sigCtx->digest, sigCtx->sigCpy,
                             sigCtx->key.dsa, &sigCtx->verify);
+                    /* DSA uses MP_ZERO_E for r or s outside [1, q-1]. */
+                    if (ret == WC_NO_ERR_TRACE(MP_ZERO_E))
+                        ret = SIG_VERIFY_E;
                     break;
                 }
             #endif /* !NO_DSA && !HAVE_SELFTEST */
@@ -19457,9 +19544,21 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                 #endif /* WOLFSSL_RENESAS_FSPSM_TLS */
                 #endif /* HAVE_PK_CALLBACKS */
                     {
+                    #ifdef WC_ECC_FLAG_SIG_RANGE
+                        /* Distinguish invalid r/s from operational MP errors. */
+                        sigCtx->key.ecc->flags |= WC_ECC_FLAG_SIG_RANGE;
+                    #endif
                         ret = wc_ecc_verify_hash(sig, sigSz, sigCtx->digest,
                             (word32)sigCtx->digestSz, &sigCtx->verify,
                             sigCtx->key.ecc);
+                    #ifndef WC_ECC_FLAG_SIG_RANGE
+                        if ((ret == WC_NO_ERR_TRACE(MP_VAL) ||
+                             ret == WC_NO_ERR_TRACE(MP_ZERO_E)) &&
+                                EccSigOutOfRange(sigCtx->key.ecc, sig, sigSz,
+                                    sigCtx->heap)) {
+                            ret = SIG_VERIFY_E;
+                        }
+                    #endif
                     }
                     break;
                 }
@@ -19566,9 +19665,14 @@ int ConfirmSignature(SignatureCtx* sigCtx,
         #endif
 
             if (ret < 0) {
-                /* treat all errors as ASN_SIG_CONFIRM_E */
-                ret = ASN_SIG_CONFIRM_E;
-                WOLFSSL_ERROR_VERBOSE(ret);
+                /* Only signature failures may become waivable. */
+                if ((ret == WC_NO_ERR_TRACE(RSA_PAD_E)) ||
+                        (ret == WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E)) ||
+                        (ret == WC_NO_ERR_TRACE(BAD_PADDING_E)) ||
+                        (ret == WC_NO_ERR_TRACE(SIG_VERIFY_E))) {
+                    ret = ASN_SIG_CONFIRM_E;
+                    WOLFSSL_ERROR_VERBOSE(ret);
+                }
                 goto exit_cs;
             }
 
@@ -24292,12 +24396,20 @@ WOLFSSL_TEST_VIS int wc_local_DecodeExtensionType(const byte* input,
     switch (oid) {
         /* Basic Constraints. */
         case BASIC_CA_OID:
+        {
+            int bcRet;
+
             VERIFY_AND_SET_OID(cert->extBasicConstSet);
             cert->extBasicConstCrit = critical ? 1 : 0;
-            if (DecodeBasicCaConstraintInternal(input, (int)length, cert) < 0) {
+            bcRet = DecodeBasicCaConstraintInternal(input, (int)length, cert);
+            if (bcRet < 0) {
+                /* A negative pathLen INTEGER. The error the caller sees
+                 * stays ASN_PARSE_E. A value past the 7-bit limit stays a
+                 * plain parse error. */
                 ret = ASN_PARSE_E;
             }
             break;
+        }
 
 #if !defined(WOLFSSL_X509_TINY) || defined(WOLFSSL_X509_TINY_CRL_DP)
         /* CRL Distribution point. */
@@ -24821,7 +24933,6 @@ static int DecodeCertExtensions(DecodedCert* cert)
 #else
             (void)isUnknownExt;
 #endif
-
             /* Move index on to next extension. */
             idx += length;
         }
@@ -25009,15 +25120,16 @@ enum {
 /* Number of items in ASN template for an X509 certificate. */
 #define x509CertASN_Length (sizeof(x509CertASN) / sizeof(ASNItem))
 
-/* Check the data data.
+/* Check the time tag, size and clock bounds.
  *
  * @param [in] dataASN   ASN template dynamic data item.
- * @param [in] dataType  ASN_BEFORE or ASN_AFTER date.
+ * @param [in] dateType  ASN_BEFORE or ASN_AFTER date.
  * @return  0 on success.
- * @return  ASN_TIME_E when BER tag is nor UTC or GENERALIZED time.
+ * @return  ASN_TIME_E when the tag is neither UTCTime nor GeneralizedTime.
  * @return  ASN_DATE_SZ_E when time data is not supported.
- * @return  ASN_BEFORE_DATE_E when ASN_BEFORE date is invalid.
- * @return  ASN_AFTER_DATE_E when ASN_AFTER date is invalid.
+ * @return  ASN_CERT_VALIDITY_E when the time cannot be decoded.
+ * @return  ASN_BEFORE_DATE_E when the certificate is not yet valid.
+ * @return  ASN_AFTER_DATE_E when the certificate has expired.
  */
 static int CheckDate(ASNGetData *dataASN, int dateType)
 {
@@ -25037,23 +25149,79 @@ static int CheckDate(ASNGetData *dataASN, int dateType)
 #ifndef NO_ASN_TIME_CHECK
     /* Check date is a valid string and ASN_BEFORE or ASN_AFTER now. */
     if ((ret == 0) && (! AsnSkipDateCheck)) {
-        if (!XVALIDATE_DATE(dataASN->data.ref.data, dataASN->tag, dateType,
-                            (int)dataASN->data.ref.length)) {
-            if (dateType == ASN_BEFORE) {
-                ret = ASN_BEFORE_DATE_E;
-            }
-            else if (dateType == ASN_AFTER) {
-                ret = ASN_AFTER_DATE_E;
-            }
-            else {
-                ret = ASN_TIME_E;
-            }
-        }
+        ret = CheckCertTime(dataASN->data.ref.data, dataASN->tag,
+            (int)dataASN->data.ref.length, dateType);
     }
 #endif
     (void)dateType;
 
     return ret;
+}
+
+/* Apply the same AlgorithmIdentifier checks to full and signature-only
+ * certificate decoding. Compare the complete parameter encodings. */
+static int CheckCertAlgorithms(const ASNGetData* data, const byte* source)
+{
+    word32 oid = data[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum;
+
+    if (oid != data[X509CERTASN_IDX_TBS_ALGOID_OID].data.oid.sum)
+        return ASN_SIG_OID_E;
+#ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
+    if (IsSigAlgoNoParams(oid)) {
+        if (data[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0)
+            return ASN_CERT_SIGALG_E;
+        if (data[X509CERTASN_IDX_TBS_ALGOID_PARAMS_NULL].tag != 0)
+            return ASN_CERT_SIGALG_E;
+    }
+#endif
+#ifdef WC_RSA_PSS
+    {
+        const ASNGetData* inner = &data[X509CERTASN_IDX_TBS_ALGOID_PARAMS];
+        const ASNGetData* outer = &data[X509CERTASN_IDX_SIGALGO_PARAMS];
+        word32 len;
+
+        if (oid != CTC_RSASSAPSS) {
+            if (inner->tag != 0)
+                return ASN_CERT_SIGALG_E;
+            if (outer->tag != 0)
+                return ASN_CERT_SIGALG_E;
+        }
+        else if (inner->tag != outer->tag)
+            return ASN_SIGALG_PARAMS_MISMATCH_E;
+        else if (inner->tag != 0) {
+            len = GetASNItem_Length(*inner, source);
+            if (len != GetASNItem_Length(*outer, source))
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
+            if (XMEMCMP(source + inner->offset, source + outer->offset, len))
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
+        }
+    }
+#else
+    (void)source;
+#endif
+    return 0;
+}
+
+/* Only attribute failures to a field identified by the template parser. */
+static int CertFailTemplateField(int i)
+{
+    if (i >= X509CERTASN_IDX_SIGALGO_SEQ && i < X509CERTASN_IDX_SIGNATURE)
+        return ASN_CERT_SIGALG_E;
+    if (i >= X509CERTASN_IDX_TBS_SUBJECT_SEQ &&
+            i < X509CERTASN_IDX_TBS_SPUBKEYINFO_SEQ)
+        return SUBJECT_E;
+    if (i >= X509CERTASN_IDX_TBS_VALIDITY_SEQ &&
+            i < X509CERTASN_IDX_TBS_SUBJECT_SEQ)
+        return ASN_CERT_VALIDITY_E;
+    if (i >= X509CERTASN_IDX_TBS_ISSUER_SEQ &&
+            i < X509CERTASN_IDX_TBS_VALIDITY_SEQ)
+        return ISSUER_E;
+    if (i >= X509CERTASN_IDX_TBS_ALGOID_SEQ &&
+            i < X509CERTASN_IDX_TBS_ISSUER_SEQ)
+        return ASN_CERT_SIGALG_E;
+    if (i == X509CERTASN_IDX_TBS_SERIAL)
+        return ASN_CERT_SERIAL_E;
+    return 0;
 }
 
 /* Decode a certificate. Internal/non-public API.
@@ -25069,8 +25237,9 @@ static int CheckDate(ASNGetData *dataASN, int dateType)
  * @return  ASN_CRIT_EXT_E when a critical extension was not recognized.
  * @return  ASN_TIME_E when date BER tag is nor UTC or GENERALIZED time.
  * @return  ASN_DATE_SZ_E when time data is not supported.
- * @return  ASN_BEFORE_DATE_E when ASN_BEFORE date is invalid.
- * @return  ASN_AFTER_DATE_E when ASN_AFTER date is invalid.
+ * @return  ASN_CERT_VALIDITY_E when the time cannot be decoded.
+ * @return  ASN_BEFORE_DATE_E when the certificate is not yet valid.
+ * @return  ASN_AFTER_DATE_E when the certificate has expired.
  * @return  ASN_PARSE_E when BER encoded data does not match ASN.1 items or
  *          is invalid.
  * @return  BUFFER_E when data in buffer is too small.
@@ -25164,6 +25333,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
     CALLOC_ASNGETDATA(dataASN, x509CertASN_Length, ret, cert->heap);
 
     if (ret == 0) {
+        int failedItem = -1;
+
         version = 0;
         serialSz = EXTERNAL_SERIAL_SIZE;
 
@@ -25179,14 +25350,21 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                 oidCurveType);
         GetASN_OID(&dataASN[X509CERTASN_IDX_SIGALGO_OID], oidSigType);
         /* Parse the X509 certificate. */
-        ret = GetASN_Items(x509CertASN, dataASN, x509CertASN_Length, 1,
-                           cert->source, &cert->srcIdx, cert->maxIdx);
+        ret = GetASN_Items_ex(x509CertASN, dataASN, x509CertASN_Length, 1,
+                    cert->source, &cert->srcIdx, cert->maxIdx, &failedItem);
 #ifdef WOLFSSL_CLANG_TIDY
         /* work around clang-tidy false positive re cert->source. */
         if ((ret == 0) && (cert->source == NULL)) {
             ret = ASN_PARSE_E;
         }
 #endif
+        if ((ret < 0) && (ret == WC_NO_ERR_TRACE(ASN_PARSE_E))) {
+            int specific = CertFailTemplateField(failedItem);
+
+            if (specific < 0) {
+                ret = specific;
+            }
+        }
     }
 #ifndef WOLFSSL_NO_ASN_STRICT
     /* cert->srcIdx is now just past the certificate's outer SEQUENCE. Reject
@@ -25219,7 +25397,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         if (cert->serialSz == 0) {
             WOLFSSL_MSG("Error: certificate serial number is empty "
                         "(zero-length serial is invalid per RFC 5280)");
-            ret = ASN_PARSE_E;
+            ret = ASN_CERT_SERIAL_E;
         }
 
         cert->signatureOID = dataASN[X509CERTASN_IDX_TBS_ALGOID_OID].data.oid.sum;
@@ -25232,9 +25410,15 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         i = (dataASN[X509CERTASN_IDX_TBS_VALIDITY_NOTB_UTC].tag != 0)
                 ? X509CERTASN_IDX_TBS_VALIDITY_NOTB_UTC
                 : X509CERTASN_IDX_TBS_VALIDITY_NOTB_GT;
-        if ((CheckDate(&dataASN[i], ASN_BEFORE) < 0) && (verify != NO_VERIFY) &&
-                (verify != VERIFY_SKIP_DATE) && (! AsnSkipDateCheck)) {
-            badDate = ASN_BEFORE_DATE_E;
+        if (ret == 0 && verify != NO_VERIFY && verify != VERIFY_SKIP_DATE &&
+                !AsnSkipDateCheck) {
+            ret = CheckDate(&dataASN[i], ASN_BEFORE);
+            if (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
+                badDate = ret;
+                ret = 0;
+            }
+            else if (ret != 0)
+                ret = ASN_CERT_VALIDITY_E;
         }
         /* Store reference to ASN_BEFORE date. */
         cert->beforeDate = GetASNItem_Addr(dataASN[i], cert->source);
@@ -25244,9 +25428,15 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         i = (dataASN[X509CERTASN_IDX_TBS_VALIDITY_NOTA_UTC].tag != 0)
                 ? X509CERTASN_IDX_TBS_VALIDITY_NOTA_UTC
                 : X509CERTASN_IDX_TBS_VALIDITY_NOTA_GT;
-        if ((CheckDate(&dataASN[i], ASN_AFTER) < 0) && (verify != NO_VERIFY) &&
-                (verify != VERIFY_SKIP_DATE) && (! AsnSkipDateCheck)) {
-            badDate = ASN_AFTER_DATE_E;
+        if (ret == 0 && verify != NO_VERIFY && verify != VERIFY_SKIP_DATE &&
+                !AsnSkipDateCheck) {
+            ret = CheckDate(&dataASN[i], ASN_AFTER);
+            if (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
+                badDate = ret;
+                ret = 0;
+            }
+            else if (ret != 0)
+                ret = ASN_CERT_VALIDITY_E;
         }
         /* Store reference to ASN_AFTER date. */
         cert->afterDate = GetASNItem_Addr(dataASN[i], cert->source);
@@ -25278,75 +25468,12 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         cert->sigIndex = dataASN[X509CERTASN_IDX_SIGALGO_SEQ].offset;
         GetASN_GetConstRef(&dataASN[X509CERTASN_IDX_SIGNATURE],
                 &cert->signature, &cert->sigLength);
-        /* Make sure 'signature' and 'signatureAlgorithm' are the same. */
-        if (dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum
-                != cert->signatureOID) {
-            WOLFSSL_ERROR_VERBOSE(ASN_SIG_OID_E);
-            ret = ASN_SIG_OID_E;
-        }
-        /* Parameters not allowed after ECDSA or EdDSA algorithm OID. */
-        else if (IsSigAlgoNoParams(cert->signatureOID)) {
-        #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
-            if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0) {
-                WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                ret = ASN_PARSE_E;
-            }
-        #endif
-        #ifdef WC_RSA_PSS
-            if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
-                WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                ret = ASN_PARSE_E;
-            }
-        #endif
-        }
+        ret = CheckCertAlgorithms(dataASN, cert->source);
     #ifdef WC_RSA_PSS
-        /* Check parameters starting with a SEQUENCE. */
-        else if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
-            word32 oid = dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum;
-            word32 sigAlgParamsSz = 0;
-
-            /* Parameters only with RSA PSS. */
-            if (oid != CTC_RSASSAPSS) {
-                WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                ret = ASN_PARSE_E;
-            }
-            if (ret == 0) {
-                const byte* tbsParams;
-                word32 tbsParamsSz;
-                const byte* sigAlgParams;
-
-                /* Check RSA PSS parameters are the same. */
-                tbsParams =
-                    GetASNItem_Addr(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert->source);
-                tbsParamsSz =
-                    GetASNItem_Length(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert->source);
-                sigAlgParams =
-                    GetASNItem_Addr(dataASN[X509CERTASN_IDX_SIGALGO_PARAMS],
-                        cert->source);
-                sigAlgParamsSz =
-                    GetASNItem_Length(dataASN[X509CERTASN_IDX_SIGALGO_PARAMS],
-                        cert->source);
-                if ((tbsParamsSz != sigAlgParamsSz) ||
-                        (XMEMCMP(tbsParams, sigAlgParams, tbsParamsSz) != 0)) {
-                    WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                    ret = ASN_PARSE_E;
-                }
-            }
-            if (ret == 0) {
-                /* Store parameters for use in signature verification.
-                 * Use full TLV length: tag (1) + length bytes + content.
-                 * GetASNItem_Length can be content-only when buffer.data unset. */
-                word32 off = dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].offset;
-                word32 contentLen =
-                    (word32)dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].length;
-                cert->sigParamsIndex = off;
-                cert->sigParamsLength = (contentLen <= 127)
-                    ? (2 + contentLen)
-                    : GetASNItem_Length(
-                        dataASN[X509CERTASN_IDX_SIGALGO_PARAMS], cert->source);
-            }
+        if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
+            cert->sigParamsIndex = dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].offset;
+            cert->sigParamsLength = GetASNItem_Length(
+                dataASN[X509CERTASN_IDX_SIGALGO_PARAMS], cert->source);
         }
     #endif
     }
@@ -25459,7 +25586,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
 #endif
         ) {
             WOLFSSL_MSG("Error serial number of 0 for non-root certificate");
-            ret = ASN_PARSE_E;
+            ret = ASN_CERT_SERIAL_E;
         }
     }
 #endif
@@ -25479,8 +25606,9 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
  * @return  ASN_CRIT_EXT_E when a critical extension was not recognized.
  * @return  ASN_TIME_E when date BER tag is nor UTC or GENERALIZED time.
  * @return  ASN_DATE_SZ_E when time data is not supported.
- * @return  ASN_BEFORE_DATE_E when ASN_BEFORE date is invalid.
- * @return  ASN_AFTER_DATE_E when ASN_AFTER date is invalid.
+ * @return  ASN_CERT_VALIDITY_E when the time cannot be decoded.
+ * @return  ASN_BEFORE_DATE_E when the certificate is not yet valid.
+ * @return  ASN_AFTER_DATE_E when the certificate has expired.
  * @return  ASN_PARSE_E when BER encoded data does not match ASN.1 items or
  *          is invalid.
  * @return  BUFFER_E when data in buffer is too small.
@@ -25899,7 +26027,11 @@ int ParseCertEx(DecodedCert* cert, int type, int verify,
  * so every chain verify under an RSA CA fails BAD_FUNC_ARG. */
 #if (!defined(WC_ASN_NO_HEAP) && !defined(NO_WOLFSSL_CM_VERIFY)) || \
     defined(WOLFSSL_DYN_CERT)
+    /* RSA and DSA public keys reference the input DER until copied here. */
     if ((cert->keyOID == RSAk
+    #ifndef NO_DSA
+         || cert->keyOID == DSAk
+    #endif
     #ifdef WC_RSA_PSS
          || cert->keyOID == RSAPSSk
     #endif
@@ -26197,10 +26329,6 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
 #endif
     const byte* tbs = NULL;
     word32 tbsSz = 0;
-#ifdef WC_RSA_PSS
-    const byte* tbsParams = NULL;
-    word32 tbsParamsSz = 0;
-#endif
     const byte* sig = NULL;
     word32 sigSz = 0;
     word32 sigOID = 0;
@@ -26239,11 +26367,8 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         ret = GetASN_Items(x509CertASN, dataASN, x509CertASN_Length, 1, cert,
                            &idx, certSz);
 
-        /* Check signature OIDs match. */
-        if ((ret == 0) && dataASN[X509CERTASN_IDX_TBS_ALGOID_OID].data.oid.sum
-                != dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum) {
-            ret = ASN_SIG_OID_E;
-        }
+        if (ret == 0)
+            ret = CheckCertAlgorithms(dataASN, cert);
         /* Store the data for verification in the certificate. */
         if (ret == 0) {
             tbs = GetASNItem_Addr(dataASN[X509CERTASN_IDX_TBS_SEQ], cert);
@@ -26254,14 +26379,6 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
                     cert);
             sigOID = dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum;
         #ifdef WC_RSA_PSS
-            if (dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS].tag != 0) {
-                tbsParams =
-                    GetASNItem_Addr(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert);
-                tbsParamsSz =
-                    GetASNItem_Length(dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS],
-                        cert);
-            }
             if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
                 sigParams =
                     GetASNItem_Addr(dataASN[X509CERTASN_IDX_SIGALGO_PARAMS],
@@ -26272,18 +26389,6 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             }
         #endif
             GetASN_GetConstRef(&dataASN[X509CERTASN_IDX_SIGNATURE], &sig, &sigSz);
-        #ifdef WC_RSA_PSS
-            if (tbsParamsSz != sigParamsSz) {
-                ret = ASN_PARSE_E;
-            }
-            else if ((tbsParamsSz > 0) && (sigOID != CTC_RSASSAPSS)) {
-                ret = ASN_PARSE_E;
-            }
-            else if ((tbsParamsSz > 0) &&
-                     (XMEMCMP(tbsParams, sigParams, tbsParamsSz) != 0)) {
-                ret = ASN_PARSE_E;
-            }
-        #endif
         }
     }
     else if (ret == 0) {
@@ -27042,6 +27147,9 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     int    ret = 0;
 #ifndef WOLFSSL_ASN_TEMPLATE
     word32 confirmOID = 0;
+#ifdef WC_RSA_PSS
+    word32 innerIndex, innerLength;
+#endif
 #ifndef WOLFSSL_NO_ASN_STRICT
     /* Full input length before GetCertHeader() rebounds cert->maxIdx to the
      * certificate's outer SEQUENCE; used to detect trailing data. */
@@ -27334,6 +27442,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             cert->srcIdx = cert->sigIndex;
         }
 
+    #ifdef WC_RSA_PSS
+        /* GetSigAlg stores the outer parameters in the same fields. */
+        innerIndex = cert->sigParamsIndex;
+        innerLength = cert->sigParamsLength;
+    #endif
         if ((ret = GetSigAlg(cert,
 #ifdef WOLFSSL_CERT_REQ
                 !cert->isCSR ? &confirmOID : &cert->signatureOID,
@@ -27356,6 +27469,16 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             WOLFSSL_ERROR_VERBOSE(ASN_SIG_OID_E);
             return ASN_SIG_OID_E;
         }
+
+    #ifdef WC_RSA_PSS
+        if (confirmOID == CTC_RSASSAPSS) {
+            if (innerLength != cert->sigParamsLength)
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
+            if (XMEMCMP(cert->source + innerIndex,
+                    cert->source + cert->sigParamsIndex, innerLength) != 0)
+                return ASN_SIGALG_PARAMS_MISMATCH_E;
+        }
+    #endif
 
 #ifndef WOLFSSL_NO_ASN_STRICT
         /* Reject trailing data after the certificate's outer SEQUENCE.
@@ -27453,7 +27576,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         #endif
             if (!isTrustAnchorLoad && !isCsr) {
                 WOLFSSL_MSG("Error serial number of 0 for non-root certificate");
-                return ASN_PARSE_E;
+                ret = ASN_CERT_SERIAL_E;
+                return ret;
             }
         }
 #endif
@@ -27841,15 +27965,14 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             WOLFSSL_MSG_CERT_LOG("No CA signer to verify with");
             /* If you end up here with error -188,
              * consider using WOLFSSL_ALT_CERT_CHAINS. */
-#if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
-            /* ret needs to be self-signer error for openssl compatibility */
+            /* One code in every build. A self-issued certificate with no
+             * trusted issuer is ASN_SELF_SIGNED_E. */
             if (cert->selfIssued) {
                 WOLFSSL_ERROR_VERBOSE(ASN_SELF_SIGNED_E);
+                WOLFSSL_MSG_CERT("Consider using WOLFSSL_ALT_CERT_CHAINS.");
                 return ASN_SELF_SIGNED_E;
             }
-            else
-#endif
-            {
+            else {
                 WOLFSSL_ERROR_VERBOSE(ASN_NO_SIGNER_E);
                 WOLFSSL_MSG_CERT("Consider using WOLFSSL_ALT_CERT_CHAINS.");
                 return ASN_NO_SIGNER_E;
@@ -27942,8 +28065,9 @@ exit_pcr:
         WOLFSSL_MSG_CERT_LOG("Date error: Verify option is skipping");
     }
 
-    if (cert->criticalExt != 0)
+    if (cert->criticalExt != 0) {
         return cert->criticalExt;
+    }
 
     return ret;
 }
@@ -41033,11 +41157,21 @@ static int ParseCRL_RevokedCerts(RevokedCert* rcert, DecodedCRL* dcrl,
 }
 #endif /* WOLFSSL_ASN_TEMPLATE */
 
+/* PSS_SALTLEN_E can indicate unsupported parameters before comparison.
+ * Keep it distinct from signature errors that the callback may waive. */
+static int CrlErrIsBadSignature(int err)
+{
+    return (err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
+           (err == WC_NO_ERR_TRACE(BAD_PADDING_E));
+}
+
 int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
                         word32 tbsSz, const byte* signature, word32 sigSz,
                         word32 signatureOID, const byte* sigParams,
                         int sigParamsSz, Signer *ca, void* heap)
 {
+    int ret;
+
     /* try to confirm/verify signature */
     /* Enforced by default (RFC 5280 4.2.1.3 / 5.2: a CRL issuer MUST assert
      * cRLSign). IGNORE_KEY_EXTENSIONS is a deliberate, RFC-non-conformant
@@ -41050,16 +41184,23 @@ int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
     }
 #endif /* IGNORE_KEY_EXTENSIONS */
 
-    InitSignatureCtx(sigCtx, heap, INVALID_DEVID);
-    if (ConfirmSignature(sigCtx, toBeSigned, tbsSz, ca->publicKey,
-                         ca->pubKeySize, ca->keyOID, signature, sigSz,
-                         signatureOID, sigParams, (word32)sigParamsSz, NULL) != 0) {
-        WOLFSSL_MSG("CRL Confirm signature failed");
-        WOLFSSL_ERROR_VERBOSE(ASN_CRL_CONFIRM_E);
-        return ASN_CRL_CONFIRM_E;
-    }
+    if (signature == NULL || sigSz == 0)
+        return ASN_PARSE_E;
 
-    return 0;
+    InitSignatureCtx(sigCtx, heap, INVALID_DEVID);
+    ret = ConfirmSignature(sigCtx, toBeSigned, tbsSz, ca->publicKey,
+                         ca->pubKeySize, ca->keyOID, signature, sigSz,
+                         signatureOID, sigParams, (word32)sigParamsSz, NULL);
+    if (ret == 0) {
+        return 0;
+    }
+    /* A parameter, algorithm, memory, or buffer error stays itself. */
+    if (!CrlErrIsBadSignature(ret)) {
+        return ret;
+    }
+    WOLFSSL_MSG("CRL Confirm signature failed");
+    WOLFSSL_ERROR_VERBOSE(ASN_CRL_CONFIRM_E);
+    return ASN_CRL_CONFIRM_E;
 }
 
 #ifdef WOLFSSL_ASN_TEMPLATE
@@ -41114,6 +41255,11 @@ static int PaseCRL_CheckSignature(DecodedCRL* dcrl, const byte* sigParams,
 
     if (ret == 0) {
         WOLFSSL_MSG("Found CRL issuer CA");
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+        /* A later ASN_CRL_NO_SIGNER_E is a missing cRLSign bit. */
+        dcrl->crlSignerFound = 1;
+        dcrl->crlSigChecked = 1;
+#endif
         /* Verify CRL signature with CA. */
         ret = VerifyCRL_Signature(&sigCtx, buff + dcrl->certBegin,
            dcrl->sigIndex - dcrl->certBegin, dcrl->signature, dcrl->sigLength,
@@ -41474,6 +41620,22 @@ enum {
 #define crlASN_Length (sizeof(crlASN) / sizeof(ASNItem))
 #endif
 
+#if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+/* A configured validator may accept formats ExtractDate does not know.
+ * Only classify rejected values as malformed or expired. */
+int CheckCrlNextDate(const byte* date, byte format, int len)
+{
+    struct tm parsed;
+    int idx = 0;
+
+    if (AsnSkipDateCheck || XVALIDATE_DATE(date, format, ASN_AFTER, len))
+        return 0;
+    if (!ExtractDate(date, format, &parsed, &idx, len))
+        return ASN_PARSE_E;
+    return CRL_CERT_DATE_ERR;
+}
+#endif
+
 /* parse crl buffer into decoded state, 0 on success */
 #ifdef WOLFSSL_ASN_TEMPLATE
 int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
@@ -41481,6 +41643,8 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
 {
     DECL_ASNGETDATA(dataASN, crlASN_Length);
     int ret = 0;
+    /* A failed nextUpdate still decodes the rest of the CRL. */
+    int crlDateErr = 0;
     /* Default version - v1 = 0 */
     byte version = 0;
     word32 idx = 0;
@@ -41536,7 +41700,7 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     /* 'signatureAlgorithm' OID must be the same as 'signature' OID. */
     if ((ret == 0) && (dataASN[CRLASN_IDX_SIGALGO_OID].data.oid.sum !=
             dataASN[CRLASN_IDX_TBS_SIGALGO_OID].data.oid.sum)) {
-        ret = ASN_PARSE_E;
+        ret = ASN_SIG_OID_E;
     }
     if (ret == 0) {
         /* Store version */
@@ -41572,14 +41736,18 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         /* Store address and length of signature data. */
         GetASN_GetRef(&dataASN[CRLASN_IDX_SIGNATURE], &dcrl->signature,
                 &dcrl->sigLength);
+        /* An empty BIT STRING is malformed even with a deferred signer. */
+        if (dcrl->sigLength == 0)
+            ret = ASN_PARSE_E;
         /* Get the signature OID. */
         dcrl->signatureOID = dataASN[CRLASN_IDX_SIGALGO_OID].data.oid.sum;
 
     #ifdef WC_RSA_PSS
         /* Sanity check on parameters found */
         if (tbsParamsSz != sigParamsSz) {
+            /* The RSA-PSS parameters differ in length. */
             WOLFSSL_MSG("CRL TBS and signature parameter sizes mismatch");
-            ret = ASN_PARSE_E;
+            ret = ASN_SIGALG_PARAMS_MISMATCH_E;
         }
         else if ((tbsParamsSz > 0) &&
           (dataASN[CRLASN_IDX_TBS_SIGALGO_OID].data.oid.sum != CTC_RSASSAPSS)) {
@@ -41588,11 +41756,13 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         }
         else if ((tbsParamsSz > 0) &&
                  (XMEMCMP(tbsParams, sigParams, (word32)tbsParamsSz) != 0)) {
+            /* The parameter bytes differ. */
             WOLFSSL_MSG("CRL TBS and signature parameter mismatch");
-            ret = ASN_PARSE_E;
+            ret = ASN_SIGALG_PARAMS_MISMATCH_E;
         }
     #endif
-
+    }
+    if (ret == 0) {
         /* Get the format/tag of the last and next date. */
         dcrl->lastDateFormat = (dataASN[CRLASN_IDX_TBS_THISUPDATE_UTC].tag != 0)
                 ? dataASN[CRLASN_IDX_TBS_THISUPDATE_UTC].tag
@@ -41601,15 +41771,12 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
                 ? dataASN[CRLASN_IDX_TBS_NEXTUPDATE_UTC].tag
                 : dataASN[CRLASN_IDX_TBS_NEXTUPDATE_GT].tag;
     #if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
-        if (dcrl->nextDateFormat != 0) {
-            /* Next date was set, so validate it. */
-            if (verify != NO_VERIFY &&
-                (! AsnSkipDateCheck) &&
-                 !XVALIDATE_DATE(dcrl->nextDate, dcrl->nextDateFormat, ASN_AFTER,
-                            MAX_DATE_SIZE)) {
-                WOLFSSL_MSG("CRL after date is no longer valid");
-                ret = CRL_CERT_DATE_ERR;
-                WOLFSSL_ERROR_VERBOSE(ret);
+        if ((dcrl->nextDateFormat != 0) && (verify != NO_VERIFY)) {
+            ret = CheckCrlNextDate(dcrl->nextDate, dcrl->nextDateFormat,
+                                   (int)nextDateSz);
+            if (ret == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+                crlDateErr = ret;
+                ret = 0;
             }
         }
     #endif /* !NO_ASN_TIME && !WOLFSSL_NO_CRL_DATE_CHECK */
@@ -41628,9 +41795,6 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
                 GetASNItem_Addr(dataASN[CRLASN_IDX_TBS_ISSUER], buff),
                 GetASNItem_Length(dataASN[CRLASN_IDX_TBS_ISSUER], buff),
                 dcrl->issuerHash, HashIdAlg(dcrl->signatureOID));
-        if (ret < 0) {
-            ret = ASN_PARSE_E;
-        }
     }
 
     if ((ret == 0) && (dataASN[CRLASN_IDX_TBS_REVOKEDCERTS].tag != 0)) {
@@ -41648,6 +41812,14 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     if (ret == 0) {
         /* Find signer and verify signature. */
         ret = PaseCRL_CheckSignature(dcrl, sigParams, sigParamsSz, buff, cm);
+    }
+    /* A parsed date in the past replaces success and a missing signer.
+     * A bad signature stays ASN_CRL_CONFIRM_E. Malformed nextUpdate text
+     * is already ASN_PARSE_E and stands. */
+    if ((crlDateErr != 0) &&
+            ((ret == 0) ||
+             (ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)))) {
+        ret = crlDateErr;
     }
 
     FREE_ASNGETDATA(dataASN, dcrl->heap);
@@ -44352,11 +44524,13 @@ int ParseX509Acert(DecodedAcert* acert, int verify)
 
     /* check BEFORE date. */
     idx = ACERT_IDX_ACINFO_VALIDITY_NOTB_GT;
-    if (CheckDate(&dataASN[idx], BEFORE) < 0) {
-        if ((verify != NO_VERIFY) && (verify != VERIFY_SKIP_DATE) &&
-            (! AsnSkipDateCheck))
-        {
-            badDate = ASN_BEFORE_DATE_E;
+    if (verify != NO_VERIFY && verify != VERIFY_SKIP_DATE) {
+        ret = CheckDate(&dataASN[idx], ASN_BEFORE);
+        if (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E))
+            badDate = ret;
+        else if (ret != 0) {
+            FREE_ASNGETDATA(dataASN, acert->heap);
+            return ret;
         }
     }
 
@@ -44366,11 +44540,13 @@ int ParseX509Acert(DecodedAcert* acert, int verify)
 
     /* check AFTER date. */
     idx = ACERT_IDX_ACINFO_VALIDITY_NOTA_GT;
-    if (CheckDate(&dataASN[idx], AFTER) < 0) {
-        if ((verify != NO_VERIFY) && (verify != VERIFY_SKIP_DATE) &&
-            (! AsnSkipDateCheck))
-        {
-            badDate = ASN_AFTER_DATE_E;
+    if (verify != NO_VERIFY && verify != VERIFY_SKIP_DATE) {
+        ret = CheckDate(&dataASN[idx], ASN_AFTER);
+        if (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))
+            badDate = ret;
+        else if (ret != 0) {
+            FREE_ASNGETDATA(dataASN, acert->heap);
+            return ret;
         }
     }
 
@@ -44497,11 +44673,8 @@ int ParseX509Acert(DecodedAcert* acert, int verify)
         #endif /* WOLFSSL_DEBUG_ASN_TEMPLATE */
     }
 
-    if (badDate) {
-        if ((verify != NO_VERIFY) && (verify != VERIFY_SKIP_DATE)) {
-            ret = badDate;
-        }
-    }
+    if (badDate != 0)
+        ret = badDate;
 
     FREE_ASNGETDATA(dataASN, acert->heap);
     return ret;

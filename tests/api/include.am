@@ -274,6 +274,7 @@ EXTRA_DIST += tests/api/test_evp_digest.h
 EXTRA_DIST += tests/api/test_evp_cipher.h
 EXTRA_DIST += tests/api/test_evp_pkey.h
 EXTRA_DIST += tests/api/test_certman.h
+EXTRA_DIST += tests/api/test_crl_date.h
 EXTRA_DIST += tests/api/test_idevid.h
 EXTRA_DIST += tests/api/test_tls13.h
 EXTRA_DIST += tests/api/test_tls13_bounds.h

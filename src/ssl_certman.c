@@ -836,21 +836,24 @@ static int cm_crl_merge(int ret, int crlRet)
 }
 #endif /* HAVE_CRL */
 
-#if !defined(NO_WOLFSSL_CM_VERIFY) && \
-    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+#if defined(OPENSSL_EXTRA) || !defined(NO_WOLFSSL_CLIENT) || \
+    !defined(WOLFSSL_NO_CLIENT_AUTH)
 /* Certificate verdicts a verify callback may override, matching the errors the
  * TLS path also hands to it: validity dates, an untrusted or self-signed chain,
  * a failed signature, weak key sizes, name, path length, key usage, unhandled
- * critical extensions, and revocation. This is an allowlist, so any other error
- * such as a parse, algorithm, resource, or lock failure that left no verified
- * certificate fails closed and never reaches the callback. */
-static int cm_verify_err_overridable(int err)
+ * critical extensions, and revocation. This is an allowlist. Any other error,
+ * such as a parse, algorithm, resource, or lock failure, fails closed.
+ * With WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA the callback still runs for a closed
+ * failure, so the caller can read the error. A non-zero return does not
+ * accept a closed failure. */
+int CM_VerifyErrOverridable(int err)
 {
     switch (err) {
         case WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E):
         case WC_NO_ERR_TRACE(ASN_AFTER_DATE_E):
         case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
         case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
+        case WC_NO_ERR_TRACE(NOT_CA_ERROR):
         case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
         case WC_NO_ERR_TRACE(BAD_PADDING_E):
         case WC_NO_ERR_TRACE(ASN_NAME_INVALID_E):
@@ -955,7 +958,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if (cm->crlEnabled && ((ret == 0) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)))) {
-        crlRet = CheckCertCRLFromCm(cm, cm->crl, cert, extraCa);
+        crlRet = CheckCertCRLFromCm(cm, cm->crl, cert, extraCa, 1);
         if (crlRet != 0) {
             WOLFSSL_MSG("CheckCertCRL failed");
         }
@@ -969,10 +972,10 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     /* Only a certificate-policy verdict may be handed to the callback; any
      * other error leaves no verified certificate and fails closed. Classify
      * this attempt's own result first so it cannot be lost. */
-    if ((ret != 0) && !cm_verify_err_overridable(ret)) {
+    if ((ret != 0) && !CM_VerifyErrOverridable(ret)) {
         fatal = 1;
     }
-    if ((crlRet != 0) && !cm_verify_err_overridable(crlRet)) {
+    if ((crlRet != 0) && !CM_VerifyErrOverridable(crlRet)) {
         ret = crlRet;
         crlRet = 0;
         fatal = 1;
@@ -982,12 +985,20 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if ((!fatal) && (prev_err != 0)) {
         ret = prev_err;
         crlRet = 0;
-        if (!cm_verify_err_overridable(ret)) {
+        if (!CM_VerifyErrOverridable(ret)) {
             fatal = 1;
         }
     }
-    /* Use callback to perform verification too if available. */
-    if ((!fatal) && cm->verifyCallback) {
+    /* With the extra callback option, report a closed failure once and
+     * keep the original error regardless of the callback return value. */
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+    if (cm->verifyCallback) {
+#else
+    if (cm->verifyCallback && (!fatal)) {
+#endif
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+        int savedRet = ret;
+#endif
         WC_DECLARE_VAR(args, ProcPeerCertArgs, 1, 0);
         buffer certBuf;
 
@@ -999,7 +1010,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
             ret = MEMORY_E;
             fatal = 1;
         }
-        if (!fatal)
+        else
     #endif
         {
             XMEMSET(args, 0, sizeof(ProcPeerCertArgs));
@@ -1018,9 +1029,20 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
                 ret = crlRet;
                 crlRet = 0;
             }
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+            /* A closed failure is shown. The return does not accept it. */
+            args->verifyReportOnly = (byte)(fatal != 0);
+#endif
             /* Use callback to verify certificate. */
             ret = DoVerifyCallback(cm, NULL, ret, args);
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+            if (fatal) {
+                /* Returning non-zero does not accept a closed failure. */
+                ret = savedRet;
+            }
             /* Waiving the date error must not waive the CRL result. */
+            else
+#endif
             if ((ret == 0) && (crlRet != 0)) {
                 ret = DoVerifyCallback(cm, NULL, crlRet, args);
                 crlRet = 0;
@@ -2139,7 +2161,7 @@ int wolfSSL_CertManagerCheckCRL(WOLFSSL_CERT_MANAGER* cm,
                 /* A date error is returned only after the parse completed,
                  * so still answer the revocation question that was asked. */
                 ret = cm_crl_merge(ret,
-                    CheckCertCRLFromCm(cm, cm->crl, cert, NULL));
+                    CheckCertCRLFromCm(cm, cm->crl, cert, NULL, 1));
             }
 
             /* Dispose of dynamically allocated memory. */

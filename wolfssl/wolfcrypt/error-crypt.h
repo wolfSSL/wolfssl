@@ -114,8 +114,8 @@ enum wolfCrypt_ErrorCodes {
     ALGO_ID_E          = -133,  /* setting algo id error */
     PUBLIC_KEY_E       = -134,  /* setting public key error */
     DATE_E             = -135,  /* setting date validity error */
-    SUBJECT_E          = -136,  /* setting subject name error */
-    ISSUER_E           = -137,  /* setting issuer  name error */
+    SUBJECT_E          = -136,  /* subject name error */
+    ISSUER_E           = -137,  /* issuer name error */
     CA_TRUE_E          = -138,  /* setting CA basic constraint true error */
     EXTENSIONS_E       = -139,  /* setting extensions error */
 
@@ -377,8 +377,18 @@ enum wolfCrypt_ErrorCodes {
     ENTROPY_APT_PERMANENT_E = -1044, /* Permanent Adaptive Proportion Test
                                       * failure (SP800-90B 4.3 req 2) */
 
-    WC_SPAN2_LAST_E     = -1044, /* Update to indicate last used error code */
-    WC_LAST_E           = -1044, /* the last code used either here or in
+    ASN_CERT_SERIAL_E   = -1045, /* Certificate serial number is empty or zero */
+    ASN_CERT_VALIDITY_E = -1046, /* Invalid certificate validity field */
+    ASN_CERT_SIGALG_E   = -1047, /* Certificate signature algorithm parameters
+                                  * are not allowed */
+    /* A signature-parameter mismatch is also reported for a CRL. */
+    ASN_SIGALG_PARAMS_MISMATCH_E = -1048, /* Signature algorithm parameters
+                                           * differ */
+    ASN_SIGALG_KEY_MISMATCH_E = -1049, /* Signature algorithm does not fit
+                                        * the issuer key */
+
+    WC_SPAN2_LAST_E     = -1049, /* Update to indicate last used error code */
+    WC_LAST_E           = -1049, /* the last code used either here or in
                                   * error-ssl.h */
 
     WC_SPAN2_MIN_CODE_E = -1999, /* Last usable code in span 2 */

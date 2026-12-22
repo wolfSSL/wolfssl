@@ -587,7 +587,33 @@ int test_wolfSSL_X509_ACERT_asn(void)
             ExpectIntEQ(n_diff, 0);
         }
 
-        wc_FreeDecodedAcert(acert);
+#if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
+        if (EXPECT_SUCCESS()) {
+            /* Both GeneralizedTime values have a two-byte DER header.
+             * The verifier must reject the date before using the key. */
+            const byte unusedKey[] = { 0 };
+            const byte* dates[2] = { acert->beforeDate, acert->afterDate };
+            int i;
+
+            wc_FreeDecodedAcert(acert);
+            for (i = 0; i < 2; i++) {
+                size_t pos = (size_t)(dates[i] - der->buffer) + 2;
+                byte saved = der->buffer[pos];
+
+                der->buffer[pos] = 'X';
+                wc_InitDecodedAcert(acert, der->buffer, der->length, HEAP_HINT);
+                ExpectIntEQ(wc_ParseX509Acert(acert, VERIFY),
+                    WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+                wc_FreeDecodedAcert(acert);
+                ExpectIntEQ(wc_VerifyX509Acert(der->buffer, der->length,
+                    unusedKey, sizeof(unusedKey), RSAk, HEAP_HINT),
+                    WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+                der->buffer[pos] = saved;
+            }
+        }
+        else
+#endif
+            wc_FreeDecodedAcert(acert);
     }
 
 #ifdef WOLFSSL_SMALL_STACK

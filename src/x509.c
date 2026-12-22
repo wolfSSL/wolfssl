@@ -16301,7 +16301,7 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
 
     /* Set an entry in name from the NID, string type and data.
      * idx is the index to place the entry at or -1 for the first unset one.
-     * returns 1 for success and 0 for error */
+     * Returns zero or a specific error for the certificate decoder. */
     static int X509NameAddEntry(WOLFSSL_X509_NAME* name, int nid, int type,
             const unsigned char* data, int dataSz, int idx)
     {
@@ -16314,7 +16314,7 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
 
             if (idx >= MAX_NAME_ENTRIES) {
                 WOLFSSL_MSG("Error index to insert entry is larger than array");
-                return WOLFSSL_FAILURE;
+                return BAD_FUNC_ARG;
             }
             i = idx;
         }
@@ -16329,7 +16329,7 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
 
             if (i == MAX_NAME_ENTRIES) {
                 WOLFSSL_MSG("No spot found for name entry");
-                return WOLFSSL_FAILURE;
+                return ASN_PARSE_E;
             }
         }
 
@@ -16345,25 +16345,25 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         if ((X509NameEntryCreate(&ne, nid, type, data, dataSz) != NULL) &&
                 (current->value != NULL))
         {
-            ret = WOLFSSL_SUCCESS;
+            ret = 0;
         #ifdef OPENSSL_ALL
             if (name->entries == NULL) {
                 name->entries = wolfSSL_sk_X509_NAME_new(NULL);
             }
             if (wolfSSL_sk_X509_NAME_ENTRY_push(name->entries, current) <= 0) {
-                ret = WOLFSSL_FAILURE;
+                ret = MEMORY_E;
             }
         #endif
         }
         else {
-            ret = WOLFSSL_FAILURE;
+            ret = MEMORY_E;
         }
 
-        if (ret != WOLFSSL_SUCCESS) {
+        if (ret != 0) {
             WOLFSSL_MSG("Error adding the name entry");
             if (current->set == 0)
                 name->entrySz--;
-            return WOLFSSL_FAILURE;
+            return ret;
         }
 
 #ifdef WOLFSSL_PYTHON
@@ -16375,10 +16375,7 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         }
 #endif
 
-        if (RebuildFullName(name) != 0)
-            return WOLFSSL_FAILURE;
-
-        return WOLFSSL_SUCCESS;
+        return RebuildFullName(name);
     }
 
     /* Copies entry into name. With it being copied freeing entry becomes the
@@ -16398,7 +16395,7 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         return X509NameAddEntry(name, entry->nid,
             wolfSSL_ASN1_STRING_type(entry->value),
             wolfSSL_ASN1_STRING_data(entry->value),
-            wolfSSL_ASN1_STRING_length(entry->value), idx);
+            wolfSSL_ASN1_STRING_length(entry->value), idx) == 0;
     }
 
     int wolfSSL_X509_NAME_add_entry_by_txt(WOLFSSL_X509_NAME *name,
@@ -16444,15 +16441,15 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         (void)set;
         /* Set the entry in place rather than copying a temporary one. */
         return X509NameAddEntry(name, nid,
-            X509NameEntryType(nid, type, bytes, len), bytes, len, loc);
+            X509NameEntryType(nid, type, bytes, len), bytes, len, loc) == 0;
     }
 
-    /* Add an entry decoded from a certificate, keeping its string type. */
+    /* Preserve the decoded string type. Return zero or a native error. */
     int X509NameAddDecodedEntry(WOLFSSL_X509_NAME* name, int nid, int type,
         const byte* data, int dataSz)
     {
         if ((name == NULL) || (data == NULL))
-            return WOLFSSL_FAILURE;
+            return BAD_FUNC_ARG;
         return X509NameAddEntry(name, nid, type, data, dataSz, -1);
     }
 

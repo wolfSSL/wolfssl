@@ -41804,7 +41804,7 @@ static wc_test_ret_t cert_asn1_test(void)
     InitDecodedCert(cert, badCert, len[0], 0);
     ret = ParseCert(cert, CERT_TYPE, NO_VERIFY, NULL);
     FreeDecodedCert(cert);
-    if (ret != WC_NO_ERR_TRACE(ASN_PARSE_E)) {
+    if (ret != WC_NO_ERR_TRACE(ISSUER_E)) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
     }
     XFREE(badCert, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
@@ -41870,13 +41870,13 @@ static wc_test_ret_t cert_bad_asn1_test(void)
 #endif
     if (ret == 0) {
         /* Subject name OID: 55 04 f4. Last byte with top bit set invalid. */
-        ret = cert_load_bad(certBadOid, tmp, ASN_PARSE_E);
+        ret = cert_load_bad(certBadOid, tmp, SUBJECT_E);
     }
 #if defined(WOLFSSL_ASN_TEMPLATE) && !defined(WOLFSSL_NO_ASN_STRICT)
     if (ret == 0) {
         /* Issuer name UTF8STRING: df 52 4e 44. Top bit of second byte not set.
-         */
-        ret = cert_load_bad(certBadUtf8, tmp, ASN_PARSE_E);
+         * The template parser names the issuer. */
+        ret = cert_load_bad(certBadUtf8, tmp, ISSUER_E);
     }
 #endif
 
