@@ -24556,7 +24556,6 @@ static wc_test_ret_t aesgcm_det_iv_test(Aes* enc)
     /* Only an overflow that survived every redraw gets here unexpected. */
     if (ret != GCM_GEN_SHORT_IV_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    ret = 0;
 
     /* The fixed field stays and the invocation field counts up by one. */
     if (XMEMCMP(iv1, fixed, sizeof(fixed)) != 0 ||
