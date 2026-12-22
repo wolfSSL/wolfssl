@@ -3,6 +3,7 @@
 #
 #   python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -26,12 +27,15 @@ ACTIONS = SCRIPTS.parent / "actions"
 def load(name: str, path: pathlib.Path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    # dataclasses look the module up while it loads.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
 cw = load("check_workflows", SCRIPTS / "check-workflows.py")
 deps = load("check_ci_deps", SCRIPTS / "check-ci-deps.py")
+pmc = load("parallel_make_check", SCRIPTS / "parallel-make-check.py")
 
 
 class AptModel(unittest.TestCase):
@@ -111,6 +115,43 @@ class CheckTimeouts(unittest.TestCase):
                                          "--deadline=20")]), 0)
 
 
+class CheckConfigs(unittest.TestCase):
+    def errors(self, runs_on: str, opts: str, top: object,
+               name: str = ".github/configs/c.json") -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / ".github/configs").mkdir(parents=True)
+            (root / ".github/configs/c.json").write_text(json.dumps(top))
+            run = (".github/scripts/parallel-make-check.py \\\n"
+                   f"  --timeout=5 {opts} {name}")
+            doc = {"jobs": {"j": {"runs-on": runs_on,
+                                  "steps": [{"run": run}]}}}
+            with contextlib.redirect_stdout(io.StringIO()):
+                return cw.check_configs(pathlib.Path("t.yml"), doc, root)
+
+    def test_runner(self):
+        top = {"base": {"runs_on": "x"}, "configs": [{"name": "a"}]}
+        self.assertEqual(self.errors("x", "", top), 0)
+        self.assertEqual(self.errors("y", "", top), 1)
+        self.assertEqual(self.errors("${{ matrix.os }}", "", top), 0)
+        self.assertEqual(self.errors("x", "", [{"name": "a"}]), 1)
+        self.assertEqual(self.errors("x", "", {"configs": [{"name": "a"}]}),
+                         1)
+        self.assertEqual(self.errors("x", "", top,
+                                     ".github/configs/none.json"), 1)
+
+    def test_build_options(self):
+        top = {"base": {"runs_on": "x", "extra_cflags": "-DX"},
+               "configs": [{"name": "a"}]}
+        self.assertEqual(self.errors("x", "--threads 1 --private-dir=certs",
+                                     top), 0)
+        self.assertEqual(self.errors("x", "--extra-cflags='-DX -DY'", top), 1)
+        self.assertEqual(self.errors("x", "--cc= --ldflags -lm", top), 2)
+        # A list that is not under .github/configs is not checked.
+        self.assertEqual(self.errors("y", "--cflags=-DX", top,
+                                     '"$RUNNER_TEMP/c.json"'), 0)
+
+
 class CheckRunners(unittest.TestCase):
     def errors(self, pairs: list, called: set = frozenset()) -> int:
         with mock.patch.object(deps, "bundle_images", dict):
@@ -126,6 +167,30 @@ class CheckRunners(unittest.TestCase):
         self.assertEqual(self.errors([("ubuntu-22.04", full)],
                                      {("ubuntu-22.04", full)}), 0)
         self.assertEqual(self.errors([("ubuntu-latest", full)]), 1)
+
+
+class ConfigFile(unittest.TestCase):
+    def load(self, top: object) -> list:
+        def error(msg: str):
+            raise ValueError(msg)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "c.json"
+            path.write_text(json.dumps(top))
+            opts = argparse.Namespace(json=str(path), cc=None, cflags="",
+                                      extra_cflags="", ldflags="")
+            return pmc.load_configs(opts, error)
+
+    def test_runs_on(self):
+        got = self.load({"base": {"runs_on": "x", "extra_cflags": "-DX"},
+                         "configs": [{"name": "a"}]})
+        self.assertEqual([(c.name, c.extra_cflags) for c in got],
+                         [("a", "-DX")])
+        for top in ({"configs": [{"name": "a", "runs_on": "x"}]},
+                    {"base": {"runs_on": 1}, "configs": [{"name": "a"}]}):
+            with self.subTest(top=top), \
+                    self.assertRaisesRegex(ValueError, "runs_on"):
+                self.load(top)
 
 
 class Deadline(unittest.TestCase):

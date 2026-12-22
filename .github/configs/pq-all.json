@@ -1,3 +1,5 @@
+{"base": {"runs_on": "ubuntu-24.04"},
+ "configs":
 [
 {"name": "all-pq-small-smallstack-noasm", "minutes": 35.7,
  "configure": ["--disable-intelasm", "--enable-smallstack",
@@ -605,3 +607,4 @@
   "--enable-experimental", "--enable-hqc",
   "CPPFLAGS=-Wdeclaration-after-statement -DWOLFSSL_HQC_ENCAPSULATE_SMALL_MEM"]}
 ]
+}
