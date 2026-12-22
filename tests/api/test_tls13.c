@@ -13739,6 +13739,8 @@ int test_tls13_peerauth_failsafe(void)
         ssl_c->options.connectState = FIRST_REPLY_SECOND;
         ret = wolfSSL_connect(ssl_c);
         ExpectIntEQ(ret, WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+            WC_NO_ERR_TRACE(NO_PEER_VERIFY));
         ExpectIntEQ(ssl_c->options.connectState, FIRST_REPLY_SECOND);
     }
 
@@ -13780,6 +13782,8 @@ int test_tls13_peerauth_failsafe(void)
         ssl_s->options.peerAuthGood = 0;
         ret = wolfSSL_accept(ssl_s);
         ExpectIntEQ(ret, WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+            WC_NO_ERR_TRACE(NO_PEER_VERIFY));
         ExpectIntEQ(ssl_s->options.peerAuthGood, 0);
     }
 

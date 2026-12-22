@@ -11370,9 +11370,8 @@ int test_wolfSSL_get_shared_ciphers(void)
     return EXPECT_RESULT();
 }
 
-/* Test the TLS 1.2 peerAuthGood fail-safe checks directly on both sides.
- * The client branch sets NO_PEER_VERIFY; the server branch returns a generic
- * fatal error from TICKET_SENT before sending its Finished. */
+/* Test the TLS 1.2 peerAuthGood fail-safe checks directly on both sides. Each
+ * fails with NO_PEER_VERIFY, the server before sending its Finished. */
 int test_tls12_peerauth_failsafe(void)
 {
     EXPECT_DECLS;
@@ -11419,6 +11418,8 @@ int test_tls12_peerauth_failsafe(void)
         ssl_s->options.peerAuthGood = 0;
         ret = wolfSSL_accept(ssl_s);
         ExpectIntEQ(ret, WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+            WC_NO_ERR_TRACE(NO_PEER_VERIFY));
         ExpectIntEQ(ssl_s->options.acceptState, TICKET_SENT);
     }
 

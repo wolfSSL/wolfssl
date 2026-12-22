@@ -1174,6 +1174,8 @@ int wolfSSL_accept(WOLFSSL* ssl)
         /* SERVER: Fail-safe for CLient Authentication. */
         if (!ssl->options.peerAuthGood) {
             WOLFSSL_MSG("Client authentication did not happen");
+            ssl->error = NO_PEER_VERIFY;
+            WOLFSSL_ERROR(ssl->error);
             return WOLFSSL_FATAL_ERROR;
         }
 
