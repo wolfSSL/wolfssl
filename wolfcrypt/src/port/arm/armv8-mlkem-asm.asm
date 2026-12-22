@@ -27,85 +27,85 @@
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_aarch64_consts
-	DCW	0x0d01, 0xf301, 0x4ebf, 0x0549, 0x5049, 0x0000, 0x0000, 0x0000
+	DCW	0x0d01, 0xf301, 0x4ebf, 0xd7dc, 0xfbec, 0x0000, 0x0000, 0x0000
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_aarch64_zetas
-	DCW	0x08ed, 0x0a0b, 0x0b9a, 0x0714, 0x05d5, 0x058e, 0x011f, 0x00ca
-	DCW	0x0c56, 0x026e, 0x0629, 0x00b6, 0x03c2, 0x084f, 0x073f, 0x05bc
-	DCW	0x023d, 0x07d4, 0x0108, 0x017f, 0x09c4, 0x05b2, 0x06bf, 0x0c7f
-	DCW	0x0a58, 0x03f9, 0x02dc, 0x0260, 0x06fb, 0x019b, 0x0c34, 0x06de
-	DCW	0x04c7, 0x04c7, 0x04c7, 0x04c7, 0x028c, 0x028c, 0x028c, 0x028c
-	DCW	0x0ad9, 0x0ad9, 0x0ad9, 0x0ad9, 0x03f7, 0x03f7, 0x03f7, 0x03f7
-	DCW	0x07f4, 0x07f4, 0x07f4, 0x07f4, 0x05d3, 0x05d3, 0x05d3, 0x05d3
-	DCW	0x0be7, 0x0be7, 0x0be7, 0x0be7, 0x06f9, 0x06f9, 0x06f9, 0x06f9
-	DCW	0x0204, 0x0204, 0x0204, 0x0204, 0x0cf9, 0x0cf9, 0x0cf9, 0x0cf9
-	DCW	0x0bc1, 0x0bc1, 0x0bc1, 0x0bc1, 0x0a67, 0x0a67, 0x0a67, 0x0a67
-	DCW	0x06af, 0x06af, 0x06af, 0x06af, 0x0877, 0x0877, 0x0877, 0x0877
-	DCW	0x007e, 0x007e, 0x007e, 0x007e, 0x05bd, 0x05bd, 0x05bd, 0x05bd
-	DCW	0x09ac, 0x09ac, 0x09ac, 0x09ac, 0x0ca7, 0x0ca7, 0x0ca7, 0x0ca7
-	DCW	0x0bf2, 0x0bf2, 0x0bf2, 0x0bf2, 0x033e, 0x033e, 0x033e, 0x033e
-	DCW	0x006b, 0x006b, 0x006b, 0x006b, 0x0774, 0x0774, 0x0774, 0x0774
-	DCW	0x0c0a, 0x0c0a, 0x0c0a, 0x0c0a, 0x094a, 0x094a, 0x094a, 0x094a
-	DCW	0x0b73, 0x0b73, 0x0b73, 0x0b73, 0x03c1, 0x03c1, 0x03c1, 0x03c1
-	DCW	0x071d, 0x071d, 0x071d, 0x071d, 0x0a2c, 0x0a2c, 0x0a2c, 0x0a2c
-	DCW	0x01c0, 0x01c0, 0x01c0, 0x01c0, 0x08d8, 0x08d8, 0x08d8, 0x08d8
-	DCW	0x02a5, 0x02a5, 0x02a5, 0x02a5, 0x0806, 0x0806, 0x0806, 0x0806
-	DCW	0x08b2, 0x08b2, 0x01ae, 0x01ae, 0x022b, 0x022b, 0x034b, 0x034b
-	DCW	0x081e, 0x081e, 0x0367, 0x0367, 0x060e, 0x060e, 0x0069, 0x0069
-	DCW	0x01a6, 0x01a6, 0x024b, 0x024b, 0x00b1, 0x00b1, 0x0c16, 0x0c16
-	DCW	0x0bde, 0x0bde, 0x0b35, 0x0b35, 0x0626, 0x0626, 0x0675, 0x0675
-	DCW	0x0c0b, 0x0c0b, 0x030a, 0x030a, 0x0487, 0x0487, 0x0c6e, 0x0c6e
-	DCW	0x09f8, 0x09f8, 0x05cb, 0x05cb, 0x0aa7, 0x0aa7, 0x045f, 0x045f
-	DCW	0x06cb, 0x06cb, 0x0284, 0x0284, 0x0999, 0x0999, 0x015d, 0x015d
-	DCW	0x01a2, 0x01a2, 0x0149, 0x0149, 0x0c65, 0x0c65, 0x0cb6, 0x0cb6
-	DCW	0x0331, 0x0331, 0x0449, 0x0449, 0x025b, 0x025b, 0x0262, 0x0262
-	DCW	0x052a, 0x052a, 0x07fc, 0x07fc, 0x0748, 0x0748, 0x0180, 0x0180
-	DCW	0x0842, 0x0842, 0x0c79, 0x0c79, 0x04c2, 0x04c2, 0x07ca, 0x07ca
-	DCW	0x0997, 0x0997, 0x00dc, 0x00dc, 0x085e, 0x085e, 0x0686, 0x0686
-	DCW	0x0860, 0x0860, 0x0707, 0x0707, 0x0803, 0x0803, 0x031a, 0x031a
-	DCW	0x071b, 0x071b, 0x09ab, 0x09ab, 0x099b, 0x099b, 0x01de, 0x01de
-	DCW	0x0c95, 0x0c95, 0x0bcd, 0x0bcd, 0x03e4, 0x03e4, 0x03df, 0x03df
-	DCW	0x03be, 0x03be, 0x074d, 0x074d, 0x05f2, 0x05f2, 0x065c, 0x065c
+	DCW	0x000a, 0xc27b, 0xe333, 0xfe76, 0xe596, 0x1839, 0xc8f1, 0x209b
+	DCW	0x28d5, 0xc9c9, 0x076c, 0x1ea5, 0xeb1f, 0xfd59, 0x15e1, 0xc322
+	DCW	0x0b62, 0xde16, 0x337c, 0x38c1, 0xf51e, 0x0227, 0xd621, 0x3341
+	DCW	0x36d4, 0xd084, 0x1492, 0xeed0, 0xdc03, 0xeeb3, 0xcbe6, 0x1f91
+	DCW	0x0b1d, 0x0b1d, 0x0b1d, 0x0b1d, 0x0cba, 0x0cba, 0x0cba, 0x0cba
+	DCW	0xfd14, 0xfd14, 0xfd14, 0xfd14, 0xc385, 0xc385, 0xc385, 0xc385
+	DCW	0x2e06, 0x2e06, 0x2e06, 0x2e06, 0xd897, 0xd897, 0xd897, 0xd897
+	DCW	0xd78d, 0xd78d, 0xd78d, 0xd78d, 0xcf04, 0xcf04, 0xcf04, 0xcf04
+	DCW	0x18fe, 0x18fe, 0x18fe, 0x18fe, 0xcc04, 0xcc04, 0xcc04, 0xcc04
+	DCW	0xe0a0, 0xe0a0, 0xe0a0, 0xe0a0, 0x184d, 0x184d, 0x184d, 0x184d
+	DCW	0xee29, 0xee29, 0xee29, 0xee29, 0x0145, 0x0145, 0x0145, 0x0145
+	DCW	0x32c1, 0x32c1, 0x32c1, 0x32c1, 0xc9a2, 0xc9a2, 0xc9a2, 0xc9a2
+	DCW	0xd92a, 0xd92a, 0xd92a, 0xd92a, 0x372d, 0x372d, 0x372d, 0x372d
+	DCW	0x1f07, 0x1f07, 0x1f07, 0x1f07, 0x1161, 0x1161, 0x1161, 0x1161
+	DCW	0x374b, 0x374b, 0x374b, 0x374b, 0xee46, 0xee46, 0xee46, 0xee46
+	DCW	0x3afb, 0x3afb, 0x3afb, 0x3afb, 0xdc5b, 0xdc5b, 0xdc5b, 0xdc5b
+	DCW	0xe5c7, 0xe5c7, 0xe5c7, 0xe5c7, 0xe4a0, 0xe4a0, 0xe4a0, 0xe4a0
+	DCW	0x38f2, 0x38f2, 0x38f2, 0x38f2, 0x18ea, 0x18ea, 0x18ea, 0x18ea
+	DCW	0xdf20, 0xdf20, 0xdf20, 0xdf20, 0xf794, 0xf794, 0xf794, 0xf794
+	DCW	0x2f2e, 0x2f2e, 0x2f2e, 0x2f2e, 0x22fd, 0x22fd, 0x22fd, 0x22fd
+	DCW	0x00a7, 0x00a7, 0xea29, 0xea29, 0x166b, 0x166b, 0xe5db, 0xe5db
+	DCW	0x3ef1, 0x3ef1, 0x1bcd, 0x1bcd, 0xd7f9, 0xd7f9, 0x2a4c, 0x2a4c
+	DCW	0x362d, 0x362d, 0xe65b, 0xe65b, 0xfe28, 0xfe28, 0x08f5, 0x08f5
+	DCW	0x1d11, 0x1d11, 0xd2e6, 0xd2e6, 0xf3ed, 0xf3ed, 0xf546, 0xf546
+	DCW	0xc17b, 0xc17b, 0x3f7b, 0x3f7b, 0xeb3d, 0xeb3d, 0xc4c9, 0xc4c9
+	DCW	0xc704, 0xc704, 0x249b, 0x249b, 0x382d, 0x382d, 0xe751, 0xe751
+	DCW	0x241b, 0x241b, 0xd8be, 0xd8be, 0xddb4, 0xddb4, 0xdbd2, 0xdbd2
+	DCW	0x1c2f, 0x1c2f, 0xd9dc, 0xd9dc, 0x0a4e, 0x0a4e, 0x18a5, 0x18a5
+	DCW	0x3ce8, 0x3ce8, 0xd85c, 0xd85c, 0xce53, 0xce53, 0xfbcf, 0xfbcf
+	DCW	0x0e6b, 0x0e6b, 0xe202, 0xe202, 0xd05c, 0xd05c, 0x3f40, 0x3f40
+	DCW	0x28df, 0x28df, 0x0c44, 0x0c44, 0xea9f, 0xea9f, 0x1d1b, 0x1d1b
+	DCW	0xd0b5, 0xd0b5, 0x1592, 0x1592, 0xded1, 0xded1, 0xe3bd, 0xe3bd
+	DCW	0xebd0, 0xebd0, 0x29fd, 0x29fd, 0x0f7f, 0x0f7f, 0x2773, 0x2773
+	DCW	0x2bf3, 0x2bf3, 0xd2ab, 0xd2ab, 0xeab3, 0xeab3, 0x2211, 0x2211
+	DCW	0xc236, 0xc236, 0x2e9a, 0x2e9a, 0xc80e, 0xc80e, 0x2791, 0x2791
+	DCW	0xd121, 0xd121, 0xf0da, 0xf0da, 0x2207, 0x2207, 0xd2d2, 0xd2d2
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_aarch64_zetas_qinv
-	DCW	0xffed, 0x7b0b, 0x399a, 0x0314, 0x34d5, 0xcf8e, 0x6e1f, 0xbeca
-	DCW	0xae56, 0x6c6e, 0xf129, 0xc2b6, 0x29c2, 0x054f, 0xd43f, 0x79bc
-	DCW	0xe93d, 0x43d4, 0x9908, 0x8e7f, 0x15c4, 0xfbb2, 0x53bf, 0x997f
-	DCW	0x9258, 0x5ef9, 0xd6dc, 0x2260, 0x47fb, 0x229b, 0x6834, 0xc0de
-	DCW	0xe9c7, 0xe9c7, 0xe9c7, 0xe9c7, 0xe68c, 0xe68c, 0xe68c, 0xe68c
-	DCW	0x05d9, 0x05d9, 0x05d9, 0x05d9, 0x78f7, 0x78f7, 0x78f7, 0x78f7
-	DCW	0xa3f4, 0xa3f4, 0xa3f4, 0xa3f4, 0x4ed3, 0x4ed3, 0x4ed3, 0x4ed3
-	DCW	0x50e7, 0x50e7, 0x50e7, 0x50e7, 0x61f9, 0x61f9, 0x61f9, 0x61f9
-	DCW	0xce04, 0xce04, 0xce04, 0xce04, 0x67f9, 0x67f9, 0x67f9, 0x67f9
-	DCW	0x3ec1, 0x3ec1, 0x3ec1, 0x3ec1, 0xcf67, 0xcf67, 0xcf67, 0xcf67
-	DCW	0x23af, 0x23af, 0x23af, 0x23af, 0xfd77, 0xfd77, 0xfd77, 0xfd77
-	DCW	0x9a7e, 0x9a7e, 0x9a7e, 0x9a7e, 0x6cbd, 0x6cbd, 0x6cbd, 0x6cbd
-	DCW	0x4dac, 0x4dac, 0x4dac, 0x4dac, 0x91a7, 0x91a7, 0x91a7, 0x91a7
-	DCW	0xc1f2, 0xc1f2, 0xc1f2, 0xc1f2, 0xdd3e, 0xdd3e, 0xdd3e, 0xdd3e
-	DCW	0x916b, 0x916b, 0x916b, 0x916b, 0x2374, 0x2374, 0x2374, 0x2374
-	DCW	0x8a0a, 0x8a0a, 0x8a0a, 0x8a0a, 0x474a, 0x474a, 0x474a, 0x474a
-	DCW	0x3473, 0x3473, 0x3473, 0x3473, 0x36c1, 0x36c1, 0x36c1, 0x36c1
-	DCW	0x8e1d, 0x8e1d, 0x8e1d, 0x8e1d, 0xce2c, 0xce2c, 0xce2c, 0xce2c
-	DCW	0x41c0, 0x41c0, 0x41c0, 0x41c0, 0x10d8, 0x10d8, 0x10d8, 0x10d8
-	DCW	0xa1a5, 0xa1a5, 0xa1a5, 0xa1a5, 0xba06, 0xba06, 0xba06, 0xba06
-	DCW	0xfeb2, 0xfeb2, 0x2bae, 0x2bae, 0xd32b, 0xd32b, 0x344b, 0x344b
-	DCW	0x821e, 0x821e, 0xc867, 0xc867, 0x500e, 0x500e, 0xab69, 0xab69
-	DCW	0x93a6, 0x93a6, 0x334b, 0x334b, 0x03b1, 0x03b1, 0xee16, 0xee16
-	DCW	0xc5de, 0xc5de, 0x5a35, 0x5a35, 0x1826, 0x1826, 0x1575, 0x1575
-	DCW	0x7d0b, 0x7d0b, 0x810a, 0x810a, 0x2987, 0x2987, 0x766e, 0x766e
-	DCW	0x71f8, 0x71f8, 0xb6cb, 0xb6cb, 0x8fa7, 0x8fa7, 0x315f, 0x315f
-	DCW	0xb7cb, 0xb7cb, 0x4e84, 0x4e84, 0x4499, 0x4499, 0x485d, 0x485d
-	DCW	0xc7a2, 0xc7a2, 0x4c49, 0x4c49, 0xeb65, 0xeb65, 0xceb6, 0xceb6
-	DCW	0x8631, 0x8631, 0x4f49, 0x4f49, 0x635b, 0x635b, 0x0862, 0x0862
-	DCW	0xe32a, 0xe32a, 0x3bfc, 0x3bfc, 0x5f48, 0x5f48, 0x8180, 0x8180
-	DCW	0xae42, 0xae42, 0xe779, 0xe779, 0x2ac2, 0x2ac2, 0xc5ca, 0xc5ca
-	DCW	0x5e97, 0x5e97, 0xd4dc, 0xd4dc, 0x425e, 0x425e, 0x3886, 0x3886
-	DCW	0x2860, 0x2860, 0xac07, 0xac07, 0xe103, 0xe103, 0xb11a, 0xb11a
-	DCW	0xa81b, 0xa81b, 0x5aab, 0x5aab, 0x2a9b, 0x2a9b, 0xbbde, 0xbbde
-	DCW	0x7b95, 0x7b95, 0xa2cd, 0xa2cd, 0x6fe4, 0x6fe4, 0xb0df, 0xb0df
-	DCW	0x5dbe, 0x5dbe, 0x1e4d, 0x1e4d, 0xbbf2, 0xbbf2, 0x5a5c, 0x5a5c
+	DCW	0x0001, 0xf9c0, 0xfd13, 0xffd8, 0xfd51, 0x0276, 0xfa68, 0x0350
+	DCW	0x0426, 0xfa7e, 0x00c1, 0x031d, 0xfde1, 0xffbb, 0x0239, 0xf9d1
+	DCW	0x0128, 0xfc8e, 0x053b, 0x05c4, 0xfee5, 0x0038, 0xfbbf, 0x0535
+	DCW	0x0592, 0xfb2d, 0x0217, 0xfe41, 0xfc58, 0xfe3e, 0xfab5, 0x0335
+	DCW	0x0121, 0x0121, 0x0121, 0x0121, 0x014b, 0x014b, 0x014b, 0x014b
+	DCW	0xffb4, 0xffb4, 0xffb4, 0xffb4, 0xf9db, 0xf9db, 0xf9db, 0xf9db
+	DCW	0x04ad, 0x04ad, 0x04ad, 0x04ad, 0xfbff, 0xfbff, 0xfbff, 0xfbff
+	DCW	0xfbe4, 0xfbe4, 0xfbe4, 0xfbe4, 0xfb06, 0xfb06, 0xfb06, 0xfb06
+	DCW	0x028a, 0x028a, 0x028a, 0x028a, 0xfab8, 0xfab8, 0xfab8, 0xfab8
+	DCW	0xfcd0, 0xfcd0, 0xfcd0, 0xfcd0, 0x0278, 0x0278, 0x0278, 0x0278
+	DCW	0xfe30, 0xfe30, 0xfe30, 0xfe30, 0x0021, 0x0021, 0x0021, 0x0021
+	DCW	0x0528, 0x0528, 0x0528, 0x0528, 0xfa7a, 0xfa7a, 0xfa7a, 0xfa7a
+	DCW	0xfc0e, 0xfc0e, 0xfc0e, 0xfc0e, 0x059b, 0x059b, 0x059b, 0x059b
+	DCW	0x0327, 0x0327, 0x0327, 0x0327, 0x01c4, 0x01c4, 0x01c4, 0x01c4
+	DCW	0x059e, 0x059e, 0x059e, 0x059e, 0xfe33, 0xfe33, 0xfe33, 0xfe33
+	DCW	0x05fe, 0x05fe, 0x05fe, 0x05fe, 0xfc61, 0xfc61, 0xfc61, 0xfc61
+	DCW	0xfd56, 0xfd56, 0xfd56, 0xfd56, 0xfd38, 0xfd38, 0xfd38, 0xfd38
+	DCW	0x05c9, 0x05c9, 0x05c9, 0x05c9, 0x0288, 0x0288, 0x0288, 0x0288
+	DCW	0xfca9, 0xfca9, 0xfca9, 0xfca9, 0xff25, 0xff25, 0xff25, 0xff25
+	DCW	0x04cb, 0x04cb, 0x04cb, 0x04cb, 0x038e, 0x038e, 0x038e, 0x038e
+	DCW	0x0011, 0x0011, 0xfdc8, 0xfdc8, 0x0247, 0x0247, 0xfd58, 0xfd58
+	DCW	0x0665, 0x0665, 0x02d3, 0x02d3, 0xfbef, 0xfbef, 0x044c, 0x044c
+	DCW	0x0581, 0x0581, 0xfd65, 0xfd65, 0xffd0, 0xffd0, 0x00e9, 0x00e9
+	DCW	0x02f4, 0x02f4, 0xfb6b, 0xfb6b, 0xfec6, 0xfec6, 0xfee9, 0xfee9
+	DCW	0xf9a6, 0xf9a6, 0x0673, 0x0673, 0xfde4, 0xfde4, 0xf9fc, 0xf9fc
+	DCW	0xfa36, 0xfa36, 0x03b8, 0x03b8, 0x05b5, 0x05b5, 0xfd7e, 0xfd7e
+	DCW	0x03ab, 0x03ab, 0xfc03, 0xfc03, 0xfc84, 0xfc84, 0xfc53, 0xfc53
+	DCW	0x02dd, 0x02dd, 0xfc20, 0xfc20, 0x010c, 0x010c, 0x0281, 0x0281
+	DCW	0x0630, 0x0630, 0xfbf9, 0xfbf9, 0xfaf4, 0xfaf4, 0xff93, 0xff93
+	DCW	0x0177, 0x0177, 0xfcf4, 0xfcf4, 0xfb29, 0xfb29, 0x066d, 0x066d
+	DCW	0x0427, 0x0427, 0x013f, 0x013f, 0xfdd4, 0xfdd4, 0x02f5, 0x02f5
+	DCW	0xfb32, 0xfb32, 0x0231, 0x0231, 0xfca1, 0xfca1, 0xfd21, 0xfd21
+	DCW	0xfdf3, 0xfdf3, 0x0444, 0x0444, 0x0193, 0x0193, 0x0402, 0x0402
+	DCW	0x0477, 0x0477, 0xfb65, 0xfb65, 0xfdd6, 0xfdd6, 0x0376, 0x0376
+	DCW	0xf9b9, 0xf9b9, 0x04bc, 0x04bc, 0xfa51, 0xfa51, 0x0405, 0x0405
+	DCW	0xfb3d, 0xfb3d, 0xfe76, 0xfe76, 0x0375, 0x0375, 0xfb69, 0xfb69
 	AREA	|.text|, CODE, READONLY
 	ALIGN	4
 	EXPORT	mlkem_ntt
@@ -142,46 +142,30 @@ mlkem_ntt PROC
 	ldr	Q20, [x1, #224]
 	ldr	Q0, [x2]
 	ldr	Q1, [x3]
-	mul	V29.8H, V13.8H, V1.H[1]
-	mul	V30.8H, V14.8H, V1.H[1]
-	sqrdmulh	V21.8H, V13.8H, V0.H[1]
-	sqrdmulh	V22.8H, V14.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V15.8H, V1.H[1]
-	mul	V30.8H, V16.8H, V1.H[1]
-	sqrdmulh	V23.8H, V15.8H, V0.H[1]
-	sqrdmulh	V24.8H, V16.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[1]
-	mul	V30.8H, V18.8H, V1.H[1]
-	sqrdmulh	V25.8H, V17.8H, V0.H[1]
-	sqrdmulh	V26.8H, V18.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[1]
-	mul	V30.8H, V20.8H, V1.H[1]
-	sqrdmulh	V27.8H, V19.8H, V0.H[1]
-	sqrdmulh	V28.8H, V20.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V13.8H, V0.H[1]
+	sqrdmulh	V30.8H, V14.8H, V0.H[1]
+	mul	V21.8H, V13.8H, V1.H[1]
+	mul	V22.8H, V14.8H, V1.H[1]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V15.8H, V0.H[1]
+	sqrdmulh	V30.8H, V16.8H, V0.H[1]
+	mul	V23.8H, V15.8H, V1.H[1]
+	mul	V24.8H, V16.8H, V1.H[1]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V17.8H, V0.H[1]
+	sqrdmulh	V30.8H, V18.8H, V0.H[1]
+	mul	V25.8H, V17.8H, V1.H[1]
+	mul	V26.8H, V18.8H, V1.H[1]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V19.8H, V0.H[1]
+	sqrdmulh	V30.8H, V20.8H, V0.H[1]
+	mul	V27.8H, V19.8H, V1.H[1]
+	mul	V28.8H, V20.8H, V1.H[1]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V13.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V14.8H, V6.8H, V22.8H
@@ -198,46 +182,30 @@ mlkem_ntt PROC
 	add	V11.8H, V11.8H, V27.8H
 	sub	V20.8H, V12.8H, V28.8H
 	add	V12.8H, V12.8H, V28.8H
-	mul	V29.8H, V9.8H, V1.H[2]
-	mul	V30.8H, V10.8H, V1.H[2]
-	sqrdmulh	V21.8H, V9.8H, V0.H[2]
-	sqrdmulh	V22.8H, V10.8H, V0.H[2]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[2]
-	sqrdmulh	V23.8H, V11.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[2]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[3]
-	mul	V30.8H, V18.8H, V1.H[3]
-	sqrdmulh	V25.8H, V17.8H, V0.H[3]
-	sqrdmulh	V26.8H, V18.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[3]
-	mul	V30.8H, V20.8H, V1.H[3]
-	sqrdmulh	V27.8H, V19.8H, V0.H[3]
-	sqrdmulh	V28.8H, V20.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V9.8H, V0.H[2]
+	sqrdmulh	V30.8H, V10.8H, V0.H[2]
+	mul	V21.8H, V9.8H, V1.H[2]
+	mul	V22.8H, V10.8H, V1.H[2]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V11.8H, V0.H[2]
+	sqrdmulh	V30.8H, V12.8H, V0.H[2]
+	mul	V23.8H, V11.8H, V1.H[2]
+	mul	V24.8H, V12.8H, V1.H[2]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V17.8H, V0.H[3]
+	sqrdmulh	V30.8H, V18.8H, V0.H[3]
+	mul	V25.8H, V17.8H, V1.H[3]
+	mul	V26.8H, V18.8H, V1.H[3]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V19.8H, V0.H[3]
+	sqrdmulh	V30.8H, V20.8H, V0.H[3]
+	mul	V27.8H, V19.8H, V1.H[3]
+	mul	V28.8H, V20.8H, V1.H[3]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V9.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V10.8H, V6.8H, V22.8H
@@ -254,46 +222,30 @@ mlkem_ntt PROC
 	add	V15.8H, V15.8H, V27.8H
 	sub	V20.8H, V16.8H, V28.8H
 	add	V16.8H, V16.8H, V28.8H
-	mul	V29.8H, V7.8H, V1.H[4]
-	mul	V30.8H, V8.8H, V1.H[4]
-	sqrdmulh	V21.8H, V7.8H, V0.H[4]
-	sqrdmulh	V22.8H, V8.8H, V0.H[4]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[5]
-	mul	V30.8H, V12.8H, V1.H[5]
-	sqrdmulh	V23.8H, V11.8H, V0.H[5]
-	sqrdmulh	V24.8H, V12.8H, V0.H[5]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V15.8H, V1.H[6]
-	mul	V30.8H, V16.8H, V1.H[6]
-	sqrdmulh	V25.8H, V15.8H, V0.H[6]
-	sqrdmulh	V26.8H, V16.8H, V0.H[6]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[7]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V19.8H, V0.H[7]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V7.8H, V0.H[4]
+	sqrdmulh	V30.8H, V8.8H, V0.H[4]
+	mul	V21.8H, V7.8H, V1.H[4]
+	mul	V22.8H, V8.8H, V1.H[4]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V11.8H, V0.H[5]
+	sqrdmulh	V30.8H, V12.8H, V0.H[5]
+	mul	V23.8H, V11.8H, V1.H[5]
+	mul	V24.8H, V12.8H, V1.H[5]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V15.8H, V0.H[6]
+	sqrdmulh	V30.8H, V16.8H, V0.H[6]
+	mul	V25.8H, V15.8H, V1.H[6]
+	mul	V26.8H, V16.8H, V1.H[6]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V19.8H, V0.H[7]
+	sqrdmulh	V30.8H, V20.8H, V0.H[7]
+	mul	V27.8H, V19.8H, V1.H[7]
+	mul	V28.8H, V20.8H, V1.H[7]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V7.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V6.8H, V22.8H
@@ -312,46 +264,30 @@ mlkem_ntt PROC
 	add	V18.8H, V18.8H, V28.8H
 	ldr	Q0, [x2, #16]
 	ldr	Q1, [x3, #16]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.H[0]
+	sqrdmulh	V30.8H, V8.8H, V0.H[1]
+	mul	V21.8H, V6.8H, V1.H[0]
+	mul	V22.8H, V8.8H, V1.H[1]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V10.8H, V0.H[2]
+	sqrdmulh	V30.8H, V12.8H, V0.H[3]
+	mul	V23.8H, V10.8H, V1.H[2]
+	mul	V24.8H, V12.8H, V1.H[3]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V14.8H, V0.H[4]
+	sqrdmulh	V30.8H, V16.8H, V0.H[5]
+	mul	V25.8H, V14.8H, V1.H[4]
+	mul	V26.8H, V16.8H, V1.H[5]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V18.8H, V0.H[6]
+	sqrdmulh	V30.8H, V20.8H, V0.H[7]
+	mul	V27.8H, V18.8H, V1.H[6]
+	mul	V28.8H, V20.8H, V1.H[7]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -402,46 +338,30 @@ mlkem_ntt PROC
 	ldr	Q20, [x1, #240]
 	ldr	Q0, [x2]
 	ldr	Q1, [x3]
-	mul	V29.8H, V13.8H, V1.H[1]
-	mul	V30.8H, V14.8H, V1.H[1]
-	sqrdmulh	V21.8H, V13.8H, V0.H[1]
-	sqrdmulh	V22.8H, V14.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V15.8H, V1.H[1]
-	mul	V30.8H, V16.8H, V1.H[1]
-	sqrdmulh	V23.8H, V15.8H, V0.H[1]
-	sqrdmulh	V24.8H, V16.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[1]
-	mul	V30.8H, V18.8H, V1.H[1]
-	sqrdmulh	V25.8H, V17.8H, V0.H[1]
-	sqrdmulh	V26.8H, V18.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[1]
-	mul	V30.8H, V20.8H, V1.H[1]
-	sqrdmulh	V27.8H, V19.8H, V0.H[1]
-	sqrdmulh	V28.8H, V20.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V13.8H, V0.H[1]
+	sqrdmulh	V30.8H, V14.8H, V0.H[1]
+	mul	V21.8H, V13.8H, V1.H[1]
+	mul	V22.8H, V14.8H, V1.H[1]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V15.8H, V0.H[1]
+	sqrdmulh	V30.8H, V16.8H, V0.H[1]
+	mul	V23.8H, V15.8H, V1.H[1]
+	mul	V24.8H, V16.8H, V1.H[1]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V17.8H, V0.H[1]
+	sqrdmulh	V30.8H, V18.8H, V0.H[1]
+	mul	V25.8H, V17.8H, V1.H[1]
+	mul	V26.8H, V18.8H, V1.H[1]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V19.8H, V0.H[1]
+	sqrdmulh	V30.8H, V20.8H, V0.H[1]
+	mul	V27.8H, V19.8H, V1.H[1]
+	mul	V28.8H, V20.8H, V1.H[1]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V13.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V14.8H, V6.8H, V22.8H
@@ -458,46 +378,30 @@ mlkem_ntt PROC
 	add	V11.8H, V11.8H, V27.8H
 	sub	V20.8H, V12.8H, V28.8H
 	add	V12.8H, V12.8H, V28.8H
-	mul	V29.8H, V9.8H, V1.H[2]
-	mul	V30.8H, V10.8H, V1.H[2]
-	sqrdmulh	V21.8H, V9.8H, V0.H[2]
-	sqrdmulh	V22.8H, V10.8H, V0.H[2]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[2]
-	sqrdmulh	V23.8H, V11.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[2]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[3]
-	mul	V30.8H, V18.8H, V1.H[3]
-	sqrdmulh	V25.8H, V17.8H, V0.H[3]
-	sqrdmulh	V26.8H, V18.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[3]
-	mul	V30.8H, V20.8H, V1.H[3]
-	sqrdmulh	V27.8H, V19.8H, V0.H[3]
-	sqrdmulh	V28.8H, V20.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V9.8H, V0.H[2]
+	sqrdmulh	V30.8H, V10.8H, V0.H[2]
+	mul	V21.8H, V9.8H, V1.H[2]
+	mul	V22.8H, V10.8H, V1.H[2]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V11.8H, V0.H[2]
+	sqrdmulh	V30.8H, V12.8H, V0.H[2]
+	mul	V23.8H, V11.8H, V1.H[2]
+	mul	V24.8H, V12.8H, V1.H[2]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V17.8H, V0.H[3]
+	sqrdmulh	V30.8H, V18.8H, V0.H[3]
+	mul	V25.8H, V17.8H, V1.H[3]
+	mul	V26.8H, V18.8H, V1.H[3]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V19.8H, V0.H[3]
+	sqrdmulh	V30.8H, V20.8H, V0.H[3]
+	mul	V27.8H, V19.8H, V1.H[3]
+	mul	V28.8H, V20.8H, V1.H[3]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V9.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V10.8H, V6.8H, V22.8H
@@ -514,46 +418,30 @@ mlkem_ntt PROC
 	add	V15.8H, V15.8H, V27.8H
 	sub	V20.8H, V16.8H, V28.8H
 	add	V16.8H, V16.8H, V28.8H
-	mul	V29.8H, V7.8H, V1.H[4]
-	mul	V30.8H, V8.8H, V1.H[4]
-	sqrdmulh	V21.8H, V7.8H, V0.H[4]
-	sqrdmulh	V22.8H, V8.8H, V0.H[4]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[5]
-	mul	V30.8H, V12.8H, V1.H[5]
-	sqrdmulh	V23.8H, V11.8H, V0.H[5]
-	sqrdmulh	V24.8H, V12.8H, V0.H[5]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V15.8H, V1.H[6]
-	mul	V30.8H, V16.8H, V1.H[6]
-	sqrdmulh	V25.8H, V15.8H, V0.H[6]
-	sqrdmulh	V26.8H, V16.8H, V0.H[6]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[7]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V19.8H, V0.H[7]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V7.8H, V0.H[4]
+	sqrdmulh	V30.8H, V8.8H, V0.H[4]
+	mul	V21.8H, V7.8H, V1.H[4]
+	mul	V22.8H, V8.8H, V1.H[4]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V11.8H, V0.H[5]
+	sqrdmulh	V30.8H, V12.8H, V0.H[5]
+	mul	V23.8H, V11.8H, V1.H[5]
+	mul	V24.8H, V12.8H, V1.H[5]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V15.8H, V0.H[6]
+	sqrdmulh	V30.8H, V16.8H, V0.H[6]
+	mul	V25.8H, V15.8H, V1.H[6]
+	mul	V26.8H, V16.8H, V1.H[6]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V19.8H, V0.H[7]
+	sqrdmulh	V30.8H, V20.8H, V0.H[7]
+	mul	V27.8H, V19.8H, V1.H[7]
+	mul	V28.8H, V20.8H, V1.H[7]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V7.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V6.8H, V22.8H
@@ -572,46 +460,30 @@ mlkem_ntt PROC
 	add	V18.8H, V18.8H, V28.8H
 	ldr	Q0, [x2, #16]
 	ldr	Q1, [x3, #16]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.H[0]
+	sqrdmulh	V30.8H, V8.8H, V0.H[1]
+	mul	V21.8H, V6.8H, V1.H[0]
+	mul	V22.8H, V8.8H, V1.H[1]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V10.8H, V0.H[2]
+	sqrdmulh	V30.8H, V12.8H, V0.H[3]
+	mul	V23.8H, V10.8H, V1.H[2]
+	mul	V24.8H, V12.8H, V1.H[3]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V14.8H, V0.H[4]
+	sqrdmulh	V30.8H, V16.8H, V0.H[5]
+	mul	V25.8H, V14.8H, V1.H[4]
+	mul	V26.8H, V16.8H, V1.H[5]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V18.8H, V0.H[6]
+	sqrdmulh	V30.8H, V20.8H, V0.H[7]
+	mul	V27.8H, V18.8H, V1.H[6]
+	mul	V28.8H, V20.8H, V1.H[7]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -654,46 +526,30 @@ mlkem_ntt PROC
 	ldp	Q19, Q20, [x0, #224]
 	ldr	Q0, [x2, #32]
 	ldr	Q1, [x3, #32]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.H[0]
+	sqrdmulh	V30.8H, V8.8H, V0.H[1]
+	mul	V21.8H, V6.8H, V1.H[0]
+	mul	V22.8H, V8.8H, V1.H[1]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V10.8H, V0.H[2]
+	sqrdmulh	V30.8H, V12.8H, V0.H[3]
+	mul	V23.8H, V10.8H, V1.H[2]
+	mul	V24.8H, V12.8H, V1.H[3]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V14.8H, V0.H[4]
+	sqrdmulh	V30.8H, V16.8H, V0.H[5]
+	mul	V25.8H, V14.8H, V1.H[4]
+	mul	V26.8H, V16.8H, V1.H[5]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V18.8H, V0.H[6]
+	sqrdmulh	V30.8H, V20.8H, V0.H[7]
+	mul	V27.8H, V18.8H, V1.H[6]
+	mul	V28.8H, V20.8H, V1.H[7]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -720,16 +576,12 @@ mlkem_ntt PROC
 	trn1	V7.2D, V7.2D, V8.2D
 	trn2	V6.2D, V29.2D, V6.2D
 	trn2	V8.2D, V30.2D, V8.2D
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.8H
+	sqrdmulh	V30.8H, V8.8H, V2.8H
+	mul	V21.8H, V6.8H, V1.8H
+	mul	V22.8H, V8.8H, V3.8H
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #96]
 	ldr	Q2, [x2, #112]
 	ldr	Q1, [x3, #96]
@@ -740,16 +592,12 @@ mlkem_ntt PROC
 	trn1	V11.2D, V11.2D, V12.2D
 	trn2	V10.2D, V29.2D, V10.2D
 	trn2	V12.2D, V30.2D, V12.2D
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V29.8H, V10.8H, V0.8H
+	sqrdmulh	V30.8H, V12.8H, V2.8H
+	mul	V23.8H, V10.8H, V1.8H
+	mul	V24.8H, V12.8H, V3.8H
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #128]
 	ldr	Q2, [x2, #144]
 	ldr	Q1, [x3, #128]
@@ -760,16 +608,12 @@ mlkem_ntt PROC
 	trn1	V15.2D, V15.2D, V16.2D
 	trn2	V14.2D, V29.2D, V14.2D
 	trn2	V16.2D, V30.2D, V16.2D
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
+	sqrdmulh	V29.8H, V14.8H, V0.8H
+	sqrdmulh	V30.8H, V16.8H, V2.8H
+	mul	V25.8H, V14.8H, V1.8H
+	mul	V26.8H, V16.8H, V3.8H
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #160]
 	ldr	Q2, [x2, #176]
 	ldr	Q1, [x3, #160]
@@ -780,16 +624,12 @@ mlkem_ntt PROC
 	trn1	V19.2D, V19.2D, V20.2D
 	trn2	V18.2D, V29.2D, V18.2D
 	trn2	V20.2D, V30.2D, V20.2D
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V18.8H, V0.8H
+	sqrdmulh	V30.8H, V20.8H, V2.8H
+	mul	V27.8H, V18.8H, V1.8H
+	mul	V28.8H, V20.8H, V3.8H
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -816,16 +656,12 @@ mlkem_ntt PROC
 	trn1	V7.4S, V7.4S, V8.4S
 	trn2	V6.4S, V29.4S, V6.4S
 	trn2	V8.4S, V30.4S, V8.4S
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.8H
+	sqrdmulh	V30.8H, V8.8H, V2.8H
+	mul	V21.8H, V6.8H, V1.8H
+	mul	V22.8H, V8.8H, V3.8H
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #352]
 	ldr	Q2, [x2, #368]
 	ldr	Q1, [x3, #352]
@@ -836,16 +672,12 @@ mlkem_ntt PROC
 	trn1	V11.4S, V11.4S, V12.4S
 	trn2	V10.4S, V29.4S, V10.4S
 	trn2	V12.4S, V30.4S, V12.4S
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V29.8H, V10.8H, V0.8H
+	sqrdmulh	V30.8H, V12.8H, V2.8H
+	mul	V23.8H, V10.8H, V1.8H
+	mul	V24.8H, V12.8H, V3.8H
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #384]
 	ldr	Q2, [x2, #400]
 	ldr	Q1, [x3, #384]
@@ -856,16 +688,12 @@ mlkem_ntt PROC
 	trn1	V15.4S, V15.4S, V16.4S
 	trn2	V14.4S, V29.4S, V14.4S
 	trn2	V16.4S, V30.4S, V16.4S
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
+	sqrdmulh	V29.8H, V14.8H, V0.8H
+	sqrdmulh	V30.8H, V16.8H, V2.8H
+	mul	V25.8H, V14.8H, V1.8H
+	mul	V26.8H, V16.8H, V3.8H
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #416]
 	ldr	Q2, [x2, #432]
 	ldr	Q1, [x3, #416]
@@ -876,16 +704,12 @@ mlkem_ntt PROC
 	trn1	V19.4S, V19.4S, V20.4S
 	trn2	V18.4S, V29.4S, V18.4S
 	trn2	V20.4S, V30.4S, V20.4S
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V18.8H, V0.8H
+	sqrdmulh	V30.8H, V20.8H, V2.8H
+	mul	V27.8H, V18.8H, V1.8H
+	mul	V28.8H, V20.8H, V3.8H
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -1016,46 +840,30 @@ mlkem_ntt PROC
 	ldp	Q19, Q20, [x1, #224]
 	ldr	Q0, [x2, #48]
 	ldr	Q1, [x3, #48]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.H[0]
+	sqrdmulh	V30.8H, V8.8H, V0.H[1]
+	mul	V21.8H, V6.8H, V1.H[0]
+	mul	V22.8H, V8.8H, V1.H[1]
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V10.8H, V0.H[2]
+	sqrdmulh	V30.8H, V12.8H, V0.H[3]
+	mul	V23.8H, V10.8H, V1.H[2]
+	mul	V24.8H, V12.8H, V1.H[3]
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V14.8H, V0.H[4]
+	sqrdmulh	V30.8H, V16.8H, V0.H[5]
+	mul	V25.8H, V14.8H, V1.H[4]
+	mul	V26.8H, V16.8H, V1.H[5]
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
+	sqrdmulh	V29.8H, V18.8H, V0.H[6]
+	sqrdmulh	V30.8H, V20.8H, V0.H[7]
+	mul	V27.8H, V18.8H, V1.H[6]
+	mul	V28.8H, V20.8H, V1.H[7]
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -1082,16 +890,12 @@ mlkem_ntt PROC
 	trn1	V7.2D, V7.2D, V8.2D
 	trn2	V6.2D, V29.2D, V6.2D
 	trn2	V8.2D, V30.2D, V8.2D
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.8H
+	sqrdmulh	V30.8H, V8.8H, V2.8H
+	mul	V21.8H, V6.8H, V1.8H
+	mul	V22.8H, V8.8H, V3.8H
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #224]
 	ldr	Q2, [x2, #240]
 	ldr	Q1, [x3, #224]
@@ -1102,16 +906,12 @@ mlkem_ntt PROC
 	trn1	V11.2D, V11.2D, V12.2D
 	trn2	V10.2D, V29.2D, V10.2D
 	trn2	V12.2D, V30.2D, V12.2D
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V29.8H, V10.8H, V0.8H
+	sqrdmulh	V30.8H, V12.8H, V2.8H
+	mul	V23.8H, V10.8H, V1.8H
+	mul	V24.8H, V12.8H, V3.8H
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #256]
 	ldr	Q2, [x2, #272]
 	ldr	Q1, [x3, #256]
@@ -1122,16 +922,12 @@ mlkem_ntt PROC
 	trn1	V15.2D, V15.2D, V16.2D
 	trn2	V14.2D, V29.2D, V14.2D
 	trn2	V16.2D, V30.2D, V16.2D
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
+	sqrdmulh	V29.8H, V14.8H, V0.8H
+	sqrdmulh	V30.8H, V16.8H, V2.8H
+	mul	V25.8H, V14.8H, V1.8H
+	mul	V26.8H, V16.8H, V3.8H
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #288]
 	ldr	Q2, [x2, #304]
 	ldr	Q1, [x3, #288]
@@ -1142,16 +938,12 @@ mlkem_ntt PROC
 	trn1	V19.2D, V19.2D, V20.2D
 	trn2	V18.2D, V29.2D, V18.2D
 	trn2	V20.2D, V30.2D, V20.2D
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V18.8H, V0.8H
+	sqrdmulh	V30.8H, V20.8H, V2.8H
+	mul	V27.8H, V18.8H, V1.8H
+	mul	V28.8H, V20.8H, V3.8H
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -1178,16 +970,12 @@ mlkem_ntt PROC
 	trn1	V7.4S, V7.4S, V8.4S
 	trn2	V6.4S, V29.4S, V6.4S
 	trn2	V8.4S, V30.4S, V8.4S
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V21.8H, V21.8H, V29.8H
-	sub	V22.8H, V22.8H, V30.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V29.8H, V6.8H, V0.8H
+	sqrdmulh	V30.8H, V8.8H, V2.8H
+	mul	V21.8H, V6.8H, V1.8H
+	mul	V22.8H, V8.8H, V3.8H
+	mls	V21.8H, V29.8H, V4.H[0]
+	mls	V22.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #480]
 	ldr	Q2, [x2, #496]
 	ldr	Q1, [x3, #480]
@@ -1198,16 +986,12 @@ mlkem_ntt PROC
 	trn1	V11.4S, V11.4S, V12.4S
 	trn2	V10.4S, V29.4S, V10.4S
 	trn2	V12.4S, V30.4S, V12.4S
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V23.8H, V23.8H, V29.8H
-	sub	V24.8H, V24.8H, V30.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V29.8H, V10.8H, V0.8H
+	sqrdmulh	V30.8H, V12.8H, V2.8H
+	mul	V23.8H, V10.8H, V1.8H
+	mul	V24.8H, V12.8H, V3.8H
+	mls	V23.8H, V29.8H, V4.H[0]
+	mls	V24.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #512]
 	ldr	Q2, [x2, #528]
 	ldr	Q1, [x3, #512]
@@ -1218,16 +1002,12 @@ mlkem_ntt PROC
 	trn1	V15.4S, V15.4S, V16.4S
 	trn2	V14.4S, V29.4S, V14.4S
 	trn2	V16.4S, V30.4S, V16.4S
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V25.8H, V25.8H, V29.8H
-	sub	V26.8H, V26.8H, V30.8H
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
+	sqrdmulh	V29.8H, V14.8H, V0.8H
+	sqrdmulh	V30.8H, V16.8H, V2.8H
+	mul	V25.8H, V14.8H, V1.8H
+	mul	V26.8H, V16.8H, V3.8H
+	mls	V25.8H, V29.8H, V4.H[0]
+	mls	V26.8H, V30.8H, V4.H[0]
 	ldr	Q0, [x2, #544]
 	ldr	Q2, [x2, #560]
 	ldr	Q1, [x3, #544]
@@ -1238,16 +1018,12 @@ mlkem_ntt PROC
 	trn1	V19.4S, V19.4S, V20.4S
 	trn2	V18.4S, V29.4S, V18.4S
 	trn2	V20.4S, V30.4S, V20.4S
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmulh	V29.8H, V29.8H, V4.H[0]
-	sqrdmulh	V30.8H, V30.8H, V4.H[0]
-	sub	V27.8H, V27.8H, V29.8H
-	sub	V28.8H, V28.8H, V30.8H
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
+	sqrdmulh	V29.8H, V18.8H, V0.8H
+	sqrdmulh	V30.8H, V20.8H, V2.8H
+	mul	V27.8H, V18.8H, V1.8H
+	mul	V28.8H, V20.8H, V3.8H
+	mls	V27.8H, V29.8H, V4.H[0]
+	mls	V28.8H, V30.8H, V4.H[0]
 	sub	V6.8H, V5.8H, V21.8H
 	add	V5.8H, V5.8H, V21.8H
 	sub	V8.8H, V7.8H, V22.8H
@@ -1378,81 +1154,81 @@ mlkem_ntt PROC
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_aarch64_zetas_inv
-	DCW	0x06a5, 0x06a5, 0x070f, 0x070f, 0x05b4, 0x05b4, 0x0943, 0x0943
-	DCW	0x0922, 0x0922, 0x091d, 0x091d, 0x0134, 0x0134, 0x006c, 0x006c
-	DCW	0x0b23, 0x0b23, 0x0366, 0x0366, 0x0356, 0x0356, 0x05e6, 0x05e6
-	DCW	0x09e7, 0x09e7, 0x04fe, 0x04fe, 0x05fa, 0x05fa, 0x04a1, 0x04a1
-	DCW	0x067b, 0x067b, 0x04a3, 0x04a3, 0x0c25, 0x0c25, 0x036a, 0x036a
-	DCW	0x0537, 0x0537, 0x083f, 0x083f, 0x0088, 0x0088, 0x04bf, 0x04bf
-	DCW	0x0b81, 0x0b81, 0x05b9, 0x05b9, 0x0505, 0x0505, 0x07d7, 0x07d7
-	DCW	0x0a9f, 0x0a9f, 0x0aa6, 0x0aa6, 0x08b8, 0x08b8, 0x09d0, 0x09d0
-	DCW	0x004b, 0x004b, 0x009c, 0x009c, 0x0bb8, 0x0bb8, 0x0b5f, 0x0b5f
-	DCW	0x0ba4, 0x0ba4, 0x0368, 0x0368, 0x0a7d, 0x0a7d, 0x0636, 0x0636
-	DCW	0x08a2, 0x08a2, 0x025a, 0x025a, 0x0736, 0x0736, 0x0309, 0x0309
-	DCW	0x0093, 0x0093, 0x087a, 0x087a, 0x09f7, 0x09f7, 0x00f6, 0x00f6
-	DCW	0x068c, 0x068c, 0x06db, 0x06db, 0x01cc, 0x01cc, 0x0123, 0x0123
-	DCW	0x00eb, 0x00eb, 0x0c50, 0x0c50, 0x0ab6, 0x0ab6, 0x0b5b, 0x0b5b
-	DCW	0x0c98, 0x0c98, 0x06f3, 0x06f3, 0x099a, 0x099a, 0x04e3, 0x04e3
-	DCW	0x09b6, 0x09b6, 0x0ad6, 0x0ad6, 0x0b53, 0x0b53, 0x044f, 0x044f
-	DCW	0x04fb, 0x04fb, 0x04fb, 0x04fb, 0x0a5c, 0x0a5c, 0x0a5c, 0x0a5c
-	DCW	0x0429, 0x0429, 0x0429, 0x0429, 0x0b41, 0x0b41, 0x0b41, 0x0b41
-	DCW	0x02d5, 0x02d5, 0x02d5, 0x02d5, 0x05e4, 0x05e4, 0x05e4, 0x05e4
-	DCW	0x0940, 0x0940, 0x0940, 0x0940, 0x018e, 0x018e, 0x018e, 0x018e
-	DCW	0x03b7, 0x03b7, 0x03b7, 0x03b7, 0x00f7, 0x00f7, 0x00f7, 0x00f7
-	DCW	0x058d, 0x058d, 0x058d, 0x058d, 0x0c96, 0x0c96, 0x0c96, 0x0c96
-	DCW	0x09c3, 0x09c3, 0x09c3, 0x09c3, 0x010f, 0x010f, 0x010f, 0x010f
-	DCW	0x005a, 0x005a, 0x005a, 0x005a, 0x0355, 0x0355, 0x0355, 0x0355
-	DCW	0x0744, 0x0744, 0x0744, 0x0744, 0x0c83, 0x0c83, 0x0c83, 0x0c83
-	DCW	0x048a, 0x048a, 0x048a, 0x048a, 0x0652, 0x0652, 0x0652, 0x0652
-	DCW	0x029a, 0x029a, 0x029a, 0x029a, 0x0140, 0x0140, 0x0140, 0x0140
-	DCW	0x0008, 0x0008, 0x0008, 0x0008, 0x0afd, 0x0afd, 0x0afd, 0x0afd
-	DCW	0x0608, 0x0608, 0x0608, 0x0608, 0x011a, 0x011a, 0x011a, 0x011a
-	DCW	0x072e, 0x072e, 0x072e, 0x072e, 0x050d, 0x050d, 0x050d, 0x050d
-	DCW	0x090a, 0x090a, 0x090a, 0x090a, 0x0228, 0x0228, 0x0228, 0x0228
-	DCW	0x0a75, 0x0a75, 0x0a75, 0x0a75, 0x083a, 0x083a, 0x083a, 0x083a
-	DCW	0x0623, 0x00cd, 0x0b66, 0x0606, 0x0aa1, 0x0a25, 0x0908, 0x02a9
-	DCW	0x0082, 0x0642, 0x074f, 0x033d, 0x0b82, 0x0bf9, 0x052d, 0x0ac4
-	DCW	0x0745, 0x05c2, 0x04b2, 0x093f, 0x0c4b, 0x06d8, 0x0a93, 0x00ab
-	DCW	0x0c37, 0x0be2, 0x0773, 0x072c, 0x05ed, 0x0167, 0x02f6, 0x05a1
+	DCW	0x2d2e, 0x2d2e, 0xddf9, 0xddf9, 0x0f26, 0x0f26, 0x2edf, 0x2edf
+	DCW	0xd86f, 0xd86f, 0x37f2, 0x37f2, 0xd166, 0xd166, 0x3dca, 0x3dca
+	DCW	0xddef, 0xddef, 0x154d, 0x154d, 0x2d55, 0x2d55, 0xd40d, 0xd40d
+	DCW	0xd88d, 0xd88d, 0xf081, 0xf081, 0xd603, 0xd603, 0x1430, 0x1430
+	DCW	0x1c43, 0x1c43, 0x212f, 0x212f, 0xea6e, 0xea6e, 0x2f4b, 0x2f4b
+	DCW	0xe2e5, 0xe2e5, 0x1561, 0x1561, 0xf3bc, 0xf3bc, 0xd721, 0xd721
+	DCW	0xc0c0, 0xc0c0, 0x2fa4, 0x2fa4, 0x1dfe, 0x1dfe, 0xf195, 0xf195
+	DCW	0x0431, 0x0431, 0x31ad, 0x31ad, 0x27a4, 0x27a4, 0xc318, 0xc318
+	DCW	0xe75b, 0xe75b, 0xf5b2, 0xf5b2, 0x2624, 0x2624, 0xe3d1, 0xe3d1
+	DCW	0x242e, 0x242e, 0x224c, 0x224c, 0x2742, 0x2742, 0xdbe5, 0xdbe5
+	DCW	0x18af, 0x18af, 0xc7d3, 0xc7d3, 0xdb65, 0xdb65, 0x38fc, 0x38fc
+	DCW	0x3b37, 0x3b37, 0x14c3, 0x14c3, 0xc085, 0xc085, 0x3e85, 0x3e85
+	DCW	0x0aba, 0x0aba, 0x0c13, 0x0c13, 0x2d1a, 0x2d1a, 0xe2ef, 0xe2ef
+	DCW	0xf70b, 0xf70b, 0x01d8, 0x01d8, 0x19a5, 0x19a5, 0xc9d3, 0xc9d3
+	DCW	0xd5b4, 0xd5b4, 0x2807, 0x2807, 0xe433, 0xe433, 0xc10f, 0xc10f
+	DCW	0x1a25, 0x1a25, 0xe995, 0xe995, 0x15d7, 0x15d7, 0xff59, 0xff59
+	DCW	0xdd03, 0xdd03, 0xdd03, 0xdd03, 0xd0d2, 0xd0d2, 0xd0d2, 0xd0d2
+	DCW	0x086c, 0x086c, 0x086c, 0x086c, 0x20e0, 0x20e0, 0x20e0, 0x20e0
+	DCW	0xe716, 0xe716, 0xe716, 0xe716, 0xc70e, 0xc70e, 0xc70e, 0xc70e
+	DCW	0x1b60, 0x1b60, 0x1b60, 0x1b60, 0x1a39, 0x1a39, 0x1a39, 0x1a39
+	DCW	0x23a5, 0x23a5, 0x23a5, 0x23a5, 0xc505, 0xc505, 0xc505, 0xc505
+	DCW	0x11ba, 0x11ba, 0x11ba, 0x11ba, 0xc8b5, 0xc8b5, 0xc8b5, 0xc8b5
+	DCW	0xee9f, 0xee9f, 0xee9f, 0xee9f, 0xe0f9, 0xe0f9, 0xe0f9, 0xe0f9
+	DCW	0xc8d3, 0xc8d3, 0xc8d3, 0xc8d3, 0x26d6, 0x26d6, 0x26d6, 0x26d6
+	DCW	0x365e, 0x365e, 0x365e, 0x365e, 0xcd3f, 0xcd3f, 0xcd3f, 0xcd3f
+	DCW	0xfebb, 0xfebb, 0xfebb, 0xfebb, 0x11d7, 0x11d7, 0x11d7, 0x11d7
+	DCW	0xe7b3, 0xe7b3, 0xe7b3, 0xe7b3, 0x1f60, 0x1f60, 0x1f60, 0x1f60
+	DCW	0x33fc, 0x33fc, 0x33fc, 0x33fc, 0xe702, 0xe702, 0xe702, 0xe702
+	DCW	0x30fc, 0x30fc, 0x30fc, 0x30fc, 0x2873, 0x2873, 0x2873, 0x2873
+	DCW	0x2769, 0x2769, 0x2769, 0x2769, 0xd1fa, 0xd1fa, 0xd1fa, 0xd1fa
+	DCW	0x3c7b, 0x3c7b, 0x3c7b, 0x3c7b, 0x02ec, 0x02ec, 0x02ec, 0x02ec
+	DCW	0xf346, 0xf346, 0xf346, 0xf346, 0xf4e3, 0xf4e3, 0xf4e3, 0xf4e3
+	DCW	0xe06f, 0x341a, 0x114d, 0x23fd, 0x1130, 0xeb6e, 0x2f7c, 0xc92c
+	DCW	0xccbf, 0x29df, 0xfdd9, 0x0ae2, 0xc73f, 0xcc84, 0x21ea, 0xf49e
+	DCW	0x3cde, 0xea1f, 0x02a7, 0x14e1, 0xe15b, 0xf894, 0x3637, 0xd72b
+	DCW	0xdf65, 0x370f, 0xe7c7, 0x1a6a, 0x018a, 0x1ccd, 0x3d85, 0x13b0
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_aarch64_zetas_inv_qinv
-	DCW	0xa5a5, 0xa5a5, 0x440f, 0x440f, 0xe1b4, 0xe1b4, 0xa243, 0xa243
-	DCW	0x4f22, 0x4f22, 0x901d, 0x901d, 0x5d34, 0x5d34, 0x846c, 0x846c
-	DCW	0x4423, 0x4423, 0xd566, 0xd566, 0xa556, 0xa556, 0x57e6, 0x57e6
-	DCW	0x4ee7, 0x4ee7, 0x1efe, 0x1efe, 0x53fa, 0x53fa, 0xd7a1, 0xd7a1
-	DCW	0xc77b, 0xc77b, 0xbda3, 0xbda3, 0x2b25, 0x2b25, 0xa16a, 0xa16a
-	DCW	0x3a37, 0x3a37, 0xd53f, 0xd53f, 0x1888, 0x1888, 0x51bf, 0x51bf
-	DCW	0x7e81, 0x7e81, 0xa0b9, 0xa0b9, 0xc405, 0xc405, 0x1cd7, 0x1cd7
-	DCW	0xf79f, 0xf79f, 0x9ca6, 0x9ca6, 0xb0b8, 0xb0b8, 0x79d0, 0x79d0
-	DCW	0x314b, 0x314b, 0x149c, 0x149c, 0xb3b8, 0xb3b8, 0x385f, 0x385f
-	DCW	0xb7a4, 0xb7a4, 0xbb68, 0xbb68, 0xb17d, 0xb17d, 0x4836, 0x4836
-	DCW	0xcea2, 0xcea2, 0x705a, 0x705a, 0x4936, 0x4936, 0x8e09, 0x8e09
-	DCW	0x8993, 0x8993, 0xd67a, 0xd67a, 0x7ef7, 0x7ef7, 0x82f6, 0x82f6
-	DCW	0xea8c, 0xea8c, 0xe7db, 0xe7db, 0xa5cc, 0xa5cc, 0x3a23, 0x3a23
-	DCW	0x11eb, 0x11eb, 0xfc50, 0xfc50, 0xccb6, 0xccb6, 0x6c5b, 0x6c5b
-	DCW	0x5498, 0x5498, 0xaff3, 0xaff3, 0x379a, 0x379a, 0x7de3, 0x7de3
-	DCW	0xcbb6, 0xcbb6, 0x2cd6, 0x2cd6, 0xd453, 0xd453, 0x014f, 0x014f
-	DCW	0x45fb, 0x45fb, 0x45fb, 0x45fb, 0x5e5c, 0x5e5c, 0x5e5c, 0x5e5c
-	DCW	0xef29, 0xef29, 0xef29, 0xef29, 0xbe41, 0xbe41, 0xbe41, 0xbe41
-	DCW	0x31d5, 0x31d5, 0x31d5, 0x31d5, 0x71e4, 0x71e4, 0x71e4, 0x71e4
-	DCW	0xc940, 0xc940, 0xc940, 0xc940, 0xcb8e, 0xcb8e, 0xcb8e, 0xcb8e
-	DCW	0xb8b7, 0xb8b7, 0xb8b7, 0xb8b7, 0x75f7, 0x75f7, 0x75f7, 0x75f7
-	DCW	0xdc8d, 0xdc8d, 0xdc8d, 0xdc8d, 0x6e96, 0x6e96, 0x6e96, 0x6e96
-	DCW	0x22c3, 0x22c3, 0x22c3, 0x22c3, 0x3e0f, 0x3e0f, 0x3e0f, 0x3e0f
-	DCW	0x6e5a, 0x6e5a, 0x6e5a, 0x6e5a, 0xb255, 0xb255, 0xb255, 0xb255
-	DCW	0x9344, 0x9344, 0x9344, 0x9344, 0x6583, 0x6583, 0x6583, 0x6583
-	DCW	0x028a, 0x028a, 0x028a, 0x028a, 0xdc52, 0xdc52, 0xdc52, 0xdc52
-	DCW	0x309a, 0x309a, 0x309a, 0x309a, 0xc140, 0xc140, 0xc140, 0xc140
-	DCW	0x9808, 0x9808, 0x9808, 0x9808, 0x31fd, 0x31fd, 0x31fd, 0x31fd
-	DCW	0x9e08, 0x9e08, 0x9e08, 0x9e08, 0xaf1a, 0xaf1a, 0xaf1a, 0xaf1a
-	DCW	0xb12e, 0xb12e, 0xb12e, 0xb12e, 0x5c0d, 0x5c0d, 0x5c0d, 0x5c0d
-	DCW	0x870a, 0x870a, 0x870a, 0x870a, 0xfa28, 0xfa28, 0xfa28, 0xfa28
-	DCW	0x1975, 0x1975, 0x1975, 0x1975, 0x163a, 0x163a, 0x163a, 0x163a
-	DCW	0x3f23, 0x97cd, 0xdd66, 0xb806, 0xdda1, 0x2925, 0xa108, 0x6da9
-	DCW	0x6682, 0xac42, 0x044f, 0xea3d, 0x7182, 0x66f9, 0xbc2d, 0x16c4
-	DCW	0x8645, 0x2bc2, 0xfab2, 0xd63f, 0x3d4b, 0x0ed8, 0x9393, 0x51ab
-	DCW	0x4137, 0x91e2, 0x3073, 0xcb2c, 0xfced, 0xc667, 0x84f6, 0xd8a1
+	DCW	0x0497, 0x0497, 0xfc8b, 0xfc8b, 0x018a, 0x018a, 0x04c3, 0x04c3
+	DCW	0xfbfb, 0xfbfb, 0x05af, 0x05af, 0xfb44, 0xfb44, 0x0647, 0x0647
+	DCW	0xfc8a, 0xfc8a, 0x022a, 0x022a, 0x049b, 0x049b, 0xfb89, 0xfb89
+	DCW	0xfbfe, 0xfbfe, 0xfe6d, 0xfe6d, 0xfbbc, 0xfbbc, 0x020d, 0x020d
+	DCW	0x02df, 0x02df, 0x035f, 0x035f, 0xfdcf, 0xfdcf, 0x04ce, 0x04ce
+	DCW	0xfd0b, 0xfd0b, 0x022c, 0x022c, 0xfec1, 0xfec1, 0xfbd9, 0xfbd9
+	DCW	0xf993, 0xf993, 0x04d7, 0x04d7, 0x030c, 0x030c, 0xfe89, 0xfe89
+	DCW	0x006d, 0x006d, 0x050c, 0x050c, 0x0407, 0x0407, 0xf9d0, 0xf9d0
+	DCW	0xfd7f, 0xfd7f, 0xfef4, 0xfef4, 0x03e0, 0x03e0, 0xfd23, 0xfd23
+	DCW	0x03ad, 0x03ad, 0x037c, 0x037c, 0x03fd, 0x03fd, 0xfc55, 0xfc55
+	DCW	0x0282, 0x0282, 0xfa4b, 0xfa4b, 0xfc48, 0xfc48, 0x05ca, 0x05ca
+	DCW	0x0604, 0x0604, 0x021c, 0x021c, 0xf98d, 0xf98d, 0x065a, 0x065a
+	DCW	0x0117, 0x0117, 0x013a, 0x013a, 0x0495, 0x0495, 0xfd0c, 0xfd0c
+	DCW	0xff17, 0xff17, 0x0030, 0x0030, 0x029b, 0x029b, 0xfa7f, 0xfa7f
+	DCW	0xfbb4, 0xfbb4, 0x0411, 0x0411, 0xfd2d, 0xfd2d, 0xf99b, 0xf99b
+	DCW	0x02a8, 0x02a8, 0xfdb9, 0xfdb9, 0x0238, 0x0238, 0xffef, 0xffef
+	DCW	0xfc72, 0xfc72, 0xfc72, 0xfc72, 0xfb35, 0xfb35, 0xfb35, 0xfb35
+	DCW	0x00db, 0x00db, 0x00db, 0x00db, 0x0357, 0x0357, 0x0357, 0x0357
+	DCW	0xfd78, 0xfd78, 0xfd78, 0xfd78, 0xfa37, 0xfa37, 0xfa37, 0xfa37
+	DCW	0x02c8, 0x02c8, 0x02c8, 0x02c8, 0x02aa, 0x02aa, 0x02aa, 0x02aa
+	DCW	0x039f, 0x039f, 0x039f, 0x039f, 0xfa02, 0xfa02, 0xfa02, 0xfa02
+	DCW	0x01cd, 0x01cd, 0x01cd, 0x01cd, 0xfa62, 0xfa62, 0xfa62, 0xfa62
+	DCW	0xfe3c, 0xfe3c, 0xfe3c, 0xfe3c, 0xfcd9, 0xfcd9, 0xfcd9, 0xfcd9
+	DCW	0xfa65, 0xfa65, 0xfa65, 0xfa65, 0x03f2, 0x03f2, 0x03f2, 0x03f2
+	DCW	0x0586, 0x0586, 0x0586, 0x0586, 0xfad8, 0xfad8, 0xfad8, 0xfad8
+	DCW	0xffdf, 0xffdf, 0xffdf, 0xffdf, 0x01d0, 0x01d0, 0x01d0, 0x01d0
+	DCW	0xfd88, 0xfd88, 0xfd88, 0xfd88, 0x0330, 0x0330, 0x0330, 0x0330
+	DCW	0x0548, 0x0548, 0x0548, 0x0548, 0xfd76, 0xfd76, 0xfd76, 0xfd76
+	DCW	0x04fa, 0x04fa, 0x04fa, 0x04fa, 0x041c, 0x041c, 0x041c, 0x041c
+	DCW	0x0401, 0x0401, 0x0401, 0x0401, 0xfb53, 0xfb53, 0xfb53, 0xfb53
+	DCW	0x0625, 0x0625, 0x0625, 0x0625, 0x004c, 0x004c, 0x004c, 0x004c
+	DCW	0xfeb5, 0xfeb5, 0xfeb5, 0xfeb5, 0xfedf, 0xfedf, 0xfedf, 0xfedf
+	DCW	0xfccb, 0x054b, 0x01c2, 0x03a8, 0x01bf, 0xfde9, 0x04d3, 0xfa6e
+	DCW	0xfacb, 0x0441, 0xffc8, 0x011b, 0xfa3c, 0xfac5, 0x0372, 0xfed8
+	DCW	0x062f, 0xfdc7, 0x0045, 0x021f, 0xfce3, 0xff3f, 0x0582, 0xfbda
+	DCW	0xfcb0, 0x0598, 0xfd8a, 0x02af, 0x0028, 0x02ed, 0x0640, 0x0200
 	AREA	|.text|, CODE, READONLY
 	ALIGN	4
 	EXPORT	mlkem_invntt
@@ -1535,16 +1311,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V10.8H, V26.8H, V2.8H
+	mul	V12.8H, V28.8H, V3.8H
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #32]
 	ldr	Q1, [x2, #48]
 	ldr	Q2, [x3, #32]
@@ -1553,16 +1325,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V14.8H, V26.8H, V2.8H
+	mul	V16.8H, V28.8H, V3.8H
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #64]
 	ldr	Q1, [x2, #80]
 	ldr	Q2, [x3, #64]
@@ -1571,16 +1339,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V18.8H, V26.8H, V2.8H
+	mul	V20.8H, V28.8H, V3.8H
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #96]
 	ldr	Q1, [x2, #112]
 	ldr	Q2, [x3, #96]
@@ -1589,16 +1353,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V22.8H, V26.8H, V2.8H
+	mul	V24.8H, V28.8H, V3.8H
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #256]
 	ldr	Q1, [x2, #272]
 	ldr	Q2, [x3, #256]
@@ -1613,16 +1373,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V10.8H, V26.8H, V2.8H
+	mul	V12.8H, V28.8H, V3.8H
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #288]
 	ldr	Q1, [x2, #304]
 	ldr	Q2, [x3, #288]
@@ -1637,16 +1393,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V14.8H, V26.8H, V2.8H
+	mul	V16.8H, V28.8H, V3.8H
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #320]
 	ldr	Q1, [x2, #336]
 	ldr	Q2, [x3, #320]
@@ -1661,16 +1413,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V18.8H, V26.8H, V2.8H
+	mul	V20.8H, V28.8H, V3.8H
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #352]
 	ldr	Q1, [x2, #368]
 	ldr	Q2, [x3, #352]
@@ -1685,16 +1433,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V22.8H, V26.8H, V2.8H
+	mul	V24.8H, V28.8H, V3.8H
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sqdmulh	V25.8H, V9.8H, V8.H[2]
 	sqdmulh	V26.8H, V11.8H, V8.H[2]
 	sshr	V25.8H, V25.8H, #11
@@ -1731,16 +1475,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.H[0]
-	mul	V27.8H, V28.8H, V2.H[1]
-	sqrdmulh	V10.8H, V26.8H, V0.H[0]
-	sqrdmulh	V12.8H, V28.8H, V0.H[1]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[0]
+	sqrdmulh	V27.8H, V28.8H, V0.H[1]
+	mul	V10.8H, V26.8H, V2.H[0]
+	mul	V12.8H, V28.8H, V2.H[1]
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	mov	V25.16B, V13.16B
 	mov	V26.16B, V15.16B
 	trn1	V13.2D, V13.2D, V14.2D
@@ -1751,16 +1491,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.H[2]
-	mul	V27.8H, V28.8H, V2.H[3]
-	sqrdmulh	V14.8H, V26.8H, V0.H[2]
-	sqrdmulh	V16.8H, V28.8H, V0.H[3]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[2]
+	sqrdmulh	V27.8H, V28.8H, V0.H[3]
+	mul	V14.8H, V26.8H, V2.H[2]
+	mul	V16.8H, V28.8H, V2.H[3]
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	mov	V25.16B, V17.16B
 	mov	V26.16B, V19.16B
 	trn1	V17.2D, V17.2D, V18.2D
@@ -1771,16 +1507,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.H[4]
-	mul	V27.8H, V28.8H, V2.H[5]
-	sqrdmulh	V18.8H, V26.8H, V0.H[4]
-	sqrdmulh	V20.8H, V28.8H, V0.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[4]
+	sqrdmulh	V27.8H, V28.8H, V0.H[5]
+	mul	V18.8H, V26.8H, V2.H[4]
+	mul	V20.8H, V28.8H, V2.H[5]
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	mov	V25.16B, V21.16B
 	mov	V26.16B, V23.16B
 	trn1	V21.2D, V21.2D, V22.2D
@@ -1791,16 +1523,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.H[6]
-	mul	V27.8H, V28.8H, V2.H[7]
-	sqrdmulh	V22.8H, V26.8H, V0.H[6]
-	sqrdmulh	V24.8H, V28.8H, V0.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[6]
+	sqrdmulh	V27.8H, V28.8H, V0.H[7]
+	mul	V22.8H, V26.8H, V2.H[6]
+	mul	V24.8H, V28.8H, V2.H[7]
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sqdmulh	V25.8H, V9.8H, V8.H[2]
 	sqdmulh	V26.8H, V11.8H, V8.H[2]
 	sshr	V25.8H, V25.8H, #11
@@ -1897,16 +1625,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V10.8H, V26.8H, V2.8H
+	mul	V12.8H, V28.8H, V3.8H
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #160]
 	ldr	Q1, [x2, #176]
 	ldr	Q2, [x3, #160]
@@ -1915,16 +1639,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V14.8H, V26.8H, V2.8H
+	mul	V16.8H, V28.8H, V3.8H
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #192]
 	ldr	Q1, [x2, #208]
 	ldr	Q2, [x3, #192]
@@ -1933,16 +1653,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V18.8H, V26.8H, V2.8H
+	mul	V20.8H, V28.8H, V3.8H
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #224]
 	ldr	Q1, [x2, #240]
 	ldr	Q2, [x3, #224]
@@ -1951,16 +1667,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V22.8H, V26.8H, V2.8H
+	mul	V24.8H, V28.8H, V3.8H
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #384]
 	ldr	Q1, [x2, #400]
 	ldr	Q2, [x3, #384]
@@ -1975,16 +1687,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V10.8H, V26.8H, V2.8H
+	mul	V12.8H, V28.8H, V3.8H
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #416]
 	ldr	Q1, [x2, #432]
 	ldr	Q2, [x3, #416]
@@ -1999,16 +1707,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V14.8H, V26.8H, V2.8H
+	mul	V16.8H, V28.8H, V3.8H
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #448]
 	ldr	Q1, [x2, #464]
 	ldr	Q2, [x3, #448]
@@ -2023,16 +1727,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V18.8H, V26.8H, V2.8H
+	mul	V20.8H, V28.8H, V3.8H
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	ldr	Q0, [x2, #480]
 	ldr	Q1, [x2, #496]
 	ldr	Q2, [x3, #480]
@@ -2047,16 +1747,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.8H
+	sqrdmulh	V27.8H, V28.8H, V1.8H
+	mul	V22.8H, V26.8H, V2.8H
+	mul	V24.8H, V28.8H, V3.8H
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sqdmulh	V25.8H, V9.8H, V8.H[2]
 	sqdmulh	V26.8H, V11.8H, V8.H[2]
 	sshr	V25.8H, V25.8H, #11
@@ -2093,16 +1789,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.H[0]
-	mul	V27.8H, V28.8H, V2.H[1]
-	sqrdmulh	V10.8H, V26.8H, V0.H[0]
-	sqrdmulh	V12.8H, V28.8H, V0.H[1]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[0]
+	sqrdmulh	V27.8H, V28.8H, V0.H[1]
+	mul	V10.8H, V26.8H, V2.H[0]
+	mul	V12.8H, V28.8H, V2.H[1]
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	mov	V25.16B, V13.16B
 	mov	V26.16B, V15.16B
 	trn1	V13.2D, V13.2D, V14.2D
@@ -2113,16 +1805,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.H[2]
-	mul	V27.8H, V28.8H, V2.H[3]
-	sqrdmulh	V14.8H, V26.8H, V0.H[2]
-	sqrdmulh	V16.8H, V28.8H, V0.H[3]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[2]
+	sqrdmulh	V27.8H, V28.8H, V0.H[3]
+	mul	V14.8H, V26.8H, V2.H[2]
+	mul	V16.8H, V28.8H, V2.H[3]
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	mov	V25.16B, V17.16B
 	mov	V26.16B, V19.16B
 	trn1	V17.2D, V17.2D, V18.2D
@@ -2133,16 +1821,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.H[4]
-	mul	V27.8H, V28.8H, V2.H[5]
-	sqrdmulh	V18.8H, V26.8H, V0.H[4]
-	sqrdmulh	V20.8H, V28.8H, V0.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[4]
+	sqrdmulh	V27.8H, V28.8H, V0.H[5]
+	mul	V18.8H, V26.8H, V2.H[4]
+	mul	V20.8H, V28.8H, V2.H[5]
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	mov	V25.16B, V21.16B
 	mov	V26.16B, V23.16B
 	trn1	V21.2D, V21.2D, V22.2D
@@ -2153,16 +1837,12 @@ mlkem_invntt PROC
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.H[6]
-	mul	V27.8H, V28.8H, V2.H[7]
-	sqrdmulh	V22.8H, V26.8H, V0.H[6]
-	sqrdmulh	V24.8H, V28.8H, V0.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V0.H[6]
+	sqrdmulh	V27.8H, V28.8H, V0.H[7]
+	mul	V22.8H, V26.8H, V2.H[6]
+	mul	V24.8H, V28.8H, V2.H[7]
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sqdmulh	V25.8H, V9.8H, V8.H[2]
 	sqdmulh	V26.8H, V11.8H, V8.H[2]
 	sshr	V25.8H, V25.8H, #11
@@ -2219,170 +1899,122 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V6.H[0]
-	mul	V27.8H, V28.8H, V6.H[1]
-	sqrdmulh	V10.8H, V26.8H, V4.H[0]
-	sqrdmulh	V12.8H, V28.8H, V4.H[1]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[0]
+	sqrdmulh	V27.8H, V28.8H, V4.H[1]
+	mul	V10.8H, V26.8H, V6.H[0]
+	mul	V12.8H, V28.8H, V6.H[1]
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V13.8H, V14.8H
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V6.H[2]
-	mul	V27.8H, V28.8H, V6.H[3]
-	sqrdmulh	V14.8H, V26.8H, V4.H[2]
-	sqrdmulh	V16.8H, V28.8H, V4.H[3]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[2]
+	sqrdmulh	V27.8H, V28.8H, V4.H[3]
+	mul	V14.8H, V26.8H, V6.H[2]
+	mul	V16.8H, V28.8H, V6.H[3]
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V17.8H, V18.8H
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V6.H[4]
-	mul	V27.8H, V28.8H, V6.H[5]
-	sqrdmulh	V18.8H, V26.8H, V4.H[4]
-	sqrdmulh	V20.8H, V28.8H, V4.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[4]
+	sqrdmulh	V27.8H, V28.8H, V4.H[5]
+	mul	V18.8H, V26.8H, V6.H[4]
+	mul	V20.8H, V28.8H, V6.H[5]
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V21.8H, V22.8H
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V6.H[6]
-	mul	V27.8H, V28.8H, V6.H[7]
-	sqrdmulh	V22.8H, V26.8H, V4.H[6]
-	sqrdmulh	V24.8H, V28.8H, V4.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[6]
+	sqrdmulh	V27.8H, V28.8H, V4.H[7]
+	mul	V22.8H, V26.8H, V6.H[6]
+	mul	V24.8H, V28.8H, V6.H[7]
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V9.8H, V11.8H
 	sub	V28.8H, V10.8H, V12.8H
 	add	V9.8H, V9.8H, V11.8H
 	add	V10.8H, V10.8H, V12.8H
-	mul	V25.8H, V26.8H, V7.H[0]
-	mul	V27.8H, V28.8H, V7.H[0]
-	sqrdmulh	V11.8H, V26.8H, V5.H[0]
-	sqrdmulh	V12.8H, V28.8H, V5.H[0]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V11.8H, V11.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[0]
+	sqrdmulh	V27.8H, V28.8H, V5.H[0]
+	mul	V11.8H, V26.8H, V7.H[0]
+	mul	V12.8H, V28.8H, V7.H[0]
+	mls	V11.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V13.8H, V15.8H
 	sub	V28.8H, V14.8H, V16.8H
 	add	V13.8H, V13.8H, V15.8H
 	add	V14.8H, V14.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[1]
-	mul	V27.8H, V28.8H, V7.H[1]
-	sqrdmulh	V15.8H, V26.8H, V5.H[1]
-	sqrdmulh	V16.8H, V28.8H, V5.H[1]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V15.8H, V15.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[1]
+	sqrdmulh	V27.8H, V28.8H, V5.H[1]
+	mul	V15.8H, V26.8H, V7.H[1]
+	mul	V16.8H, V28.8H, V7.H[1]
+	mls	V15.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V17.8H, V19.8H
 	sub	V28.8H, V18.8H, V20.8H
 	add	V17.8H, V17.8H, V19.8H
 	add	V18.8H, V18.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[2]
-	mul	V27.8H, V28.8H, V7.H[2]
-	sqrdmulh	V19.8H, V26.8H, V5.H[2]
-	sqrdmulh	V20.8H, V28.8H, V5.H[2]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V19.8H, V19.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[2]
+	sqrdmulh	V27.8H, V28.8H, V5.H[2]
+	mul	V19.8H, V26.8H, V7.H[2]
+	mul	V20.8H, V28.8H, V7.H[2]
+	mls	V19.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V21.8H, V23.8H
 	sub	V28.8H, V22.8H, V24.8H
 	add	V21.8H, V21.8H, V23.8H
 	add	V22.8H, V22.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[3]
-	mul	V27.8H, V28.8H, V7.H[3]
-	sqrdmulh	V23.8H, V26.8H, V5.H[3]
-	sqrdmulh	V24.8H, V28.8H, V5.H[3]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[3]
+	sqrdmulh	V27.8H, V28.8H, V5.H[3]
+	mul	V23.8H, V26.8H, V7.H[3]
+	mul	V24.8H, V28.8H, V7.H[3]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V9.8H, V13.8H
 	sub	V28.8H, V10.8H, V14.8H
 	add	V9.8H, V9.8H, V13.8H
 	add	V10.8H, V10.8H, V14.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V13.8H, V26.8H, V5.H[4]
-	sqrdmulh	V14.8H, V28.8H, V5.H[4]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V13.8H, V13.8H, V25.8H
-	sub	V14.8H, V14.8H, V27.8H
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[4]
+	sqrdmulh	V27.8H, V28.8H, V5.H[4]
+	mul	V13.8H, V26.8H, V7.H[4]
+	mul	V14.8H, V28.8H, V7.H[4]
+	mls	V13.8H, V25.8H, V8.H[0]
+	mls	V14.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V11.8H, V15.8H
 	sub	V28.8H, V12.8H, V16.8H
 	add	V11.8H, V11.8H, V15.8H
 	add	V12.8H, V12.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V15.8H, V26.8H, V5.H[4]
-	sqrdmulh	V16.8H, V28.8H, V5.H[4]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V15.8H, V15.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[4]
+	sqrdmulh	V27.8H, V28.8H, V5.H[4]
+	mul	V15.8H, V26.8H, V7.H[4]
+	mul	V16.8H, V28.8H, V7.H[4]
+	mls	V15.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V17.8H, V21.8H
 	sub	V28.8H, V18.8H, V22.8H
 	add	V17.8H, V17.8H, V21.8H
 	add	V18.8H, V18.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V21.8H, V26.8H, V5.H[5]
-	sqrdmulh	V22.8H, V28.8H, V5.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V21.8H, V21.8H, V25.8H
-	sub	V22.8H, V22.8H, V27.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[5]
+	sqrdmulh	V27.8H, V28.8H, V5.H[5]
+	mul	V21.8H, V26.8H, V7.H[5]
+	mul	V22.8H, V28.8H, V7.H[5]
+	mls	V21.8H, V25.8H, V8.H[0]
+	mls	V22.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V19.8H, V23.8H
 	sub	V28.8H, V20.8H, V24.8H
 	add	V19.8H, V19.8H, V23.8H
 	add	V20.8H, V20.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V23.8H, V26.8H, V5.H[5]
-	sqrdmulh	V24.8H, V28.8H, V5.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[5]
+	sqrdmulh	V27.8H, V28.8H, V5.H[5]
+	mul	V23.8H, V26.8H, V7.H[5]
+	mul	V24.8H, V28.8H, V7.H[5]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sqdmulh	V25.8H, V9.8H, V8.H[2]
 	sqdmulh	V26.8H, V10.8H, V8.H[2]
 	sshr	V25.8H, V25.8H, #11
@@ -2411,138 +2043,90 @@ mlkem_invntt PROC
 	sub	V28.8H, V10.8H, V18.8H
 	add	V9.8H, V9.8H, V17.8H
 	add	V10.8H, V10.8H, V18.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V17.8H, V26.8H, V5.H[6]
-	sqrdmulh	V18.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V17.8H, V17.8H, V25.8H
-	sub	V18.8H, V18.8H, V27.8H
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V17.8H, V26.8H, V7.H[6]
+	mul	V18.8H, V28.8H, V7.H[6]
+	mls	V17.8H, V25.8H, V8.H[0]
+	mls	V18.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V11.8H, V19.8H
 	sub	V28.8H, V12.8H, V20.8H
 	add	V11.8H, V11.8H, V19.8H
 	add	V12.8H, V12.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V19.8H, V26.8H, V5.H[6]
-	sqrdmulh	V20.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V19.8H, V19.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V19.8H, V26.8H, V7.H[6]
+	mul	V20.8H, V28.8H, V7.H[6]
+	mls	V19.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V13.8H, V21.8H
 	sub	V28.8H, V14.8H, V22.8H
 	add	V13.8H, V13.8H, V21.8H
 	add	V14.8H, V14.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V21.8H, V26.8H, V5.H[6]
-	sqrdmulh	V22.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V21.8H, V21.8H, V25.8H
-	sub	V22.8H, V22.8H, V27.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V21.8H, V26.8H, V7.H[6]
+	mul	V22.8H, V28.8H, V7.H[6]
+	mls	V21.8H, V25.8H, V8.H[0]
+	mls	V22.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V15.8H, V23.8H
 	sub	V28.8H, V16.8H, V24.8H
 	add	V15.8H, V15.8H, V23.8H
 	add	V16.8H, V16.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V23.8H, V26.8H, V5.H[6]
-	sqrdmulh	V24.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V25.8H, V9.8H, V7.H[7]
-	mul	V26.8H, V10.8H, V7.H[7]
-	sqrdmulh	V9.8H, V9.8H, V5.H[7]
-	sqrdmulh	V10.8H, V10.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V9.8H, V9.8H, V25.8H
-	sub	V10.8H, V10.8H, V26.8H
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V25.8H, V11.8H, V7.H[7]
-	mul	V26.8H, V12.8H, V7.H[7]
-	sqrdmulh	V11.8H, V11.8H, V5.H[7]
-	sqrdmulh	V12.8H, V12.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V11.8H, V11.8H, V25.8H
-	sub	V12.8H, V12.8H, V26.8H
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V25.8H, V13.8H, V7.H[7]
-	mul	V26.8H, V14.8H, V7.H[7]
-	sqrdmulh	V13.8H, V13.8H, V5.H[7]
-	sqrdmulh	V14.8H, V14.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V13.8H, V13.8H, V25.8H
-	sub	V14.8H, V14.8H, V26.8H
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V25.8H, V15.8H, V7.H[7]
-	mul	V26.8H, V16.8H, V7.H[7]
-	sqrdmulh	V15.8H, V15.8H, V5.H[7]
-	sqrdmulh	V16.8H, V16.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V15.8H, V15.8H, V25.8H
-	sub	V16.8H, V16.8H, V26.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	mul	V25.8H, V17.8H, V7.H[7]
-	mul	V26.8H, V18.8H, V7.H[7]
-	sqrdmulh	V17.8H, V17.8H, V5.H[7]
-	sqrdmulh	V18.8H, V18.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V17.8H, V17.8H, V25.8H
-	sub	V18.8H, V18.8H, V26.8H
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
-	mul	V25.8H, V19.8H, V7.H[7]
-	mul	V26.8H, V20.8H, V7.H[7]
-	sqrdmulh	V19.8H, V19.8H, V5.H[7]
-	sqrdmulh	V20.8H, V20.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V19.8H, V19.8H, V25.8H
-	sub	V20.8H, V20.8H, V26.8H
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	mul	V25.8H, V21.8H, V7.H[7]
-	mul	V26.8H, V22.8H, V7.H[7]
-	sqrdmulh	V21.8H, V21.8H, V5.H[7]
-	sqrdmulh	V22.8H, V22.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V21.8H, V21.8H, V25.8H
-	sub	V22.8H, V22.8H, V26.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V25.8H, V23.8H, V7.H[7]
-	mul	V26.8H, V24.8H, V7.H[7]
-	sqrdmulh	V23.8H, V23.8H, V5.H[7]
-	sqrdmulh	V24.8H, V24.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V26.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V23.8H, V26.8H, V7.H[6]
+	mul	V24.8H, V28.8H, V7.H[6]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
+	sqrdmulh	V25.8H, V9.8H, V5.H[7]
+	sqrdmulh	V26.8H, V10.8H, V5.H[7]
+	mul	V9.8H, V9.8H, V7.H[7]
+	mul	V10.8H, V10.8H, V7.H[7]
+	mls	V9.8H, V25.8H, V8.H[0]
+	mls	V10.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V11.8H, V5.H[7]
+	sqrdmulh	V26.8H, V12.8H, V5.H[7]
+	mul	V11.8H, V11.8H, V7.H[7]
+	mul	V12.8H, V12.8H, V7.H[7]
+	mls	V11.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V13.8H, V5.H[7]
+	sqrdmulh	V26.8H, V14.8H, V5.H[7]
+	mul	V13.8H, V13.8H, V7.H[7]
+	mul	V14.8H, V14.8H, V7.H[7]
+	mls	V13.8H, V25.8H, V8.H[0]
+	mls	V14.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V15.8H, V5.H[7]
+	sqrdmulh	V26.8H, V16.8H, V5.H[7]
+	mul	V15.8H, V15.8H, V7.H[7]
+	mul	V16.8H, V16.8H, V7.H[7]
+	mls	V15.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V17.8H, V5.H[7]
+	sqrdmulh	V26.8H, V18.8H, V5.H[7]
+	mul	V17.8H, V17.8H, V7.H[7]
+	mul	V18.8H, V18.8H, V7.H[7]
+	mls	V17.8H, V25.8H, V8.H[0]
+	mls	V18.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V19.8H, V5.H[7]
+	sqrdmulh	V26.8H, V20.8H, V5.H[7]
+	mul	V19.8H, V19.8H, V7.H[7]
+	mul	V20.8H, V20.8H, V7.H[7]
+	mls	V19.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V21.8H, V5.H[7]
+	sqrdmulh	V26.8H, V22.8H, V5.H[7]
+	mul	V21.8H, V21.8H, V7.H[7]
+	mul	V22.8H, V22.8H, V7.H[7]
+	mls	V21.8H, V25.8H, V8.H[0]
+	mls	V22.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V23.8H, V5.H[7]
+	sqrdmulh	V26.8H, V24.8H, V5.H[7]
+	mul	V23.8H, V23.8H, V7.H[7]
+	mul	V24.8H, V24.8H, V7.H[7]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V26.8H, V8.H[0]
 	str	Q9, [x0]
 	str	Q10, [x0, #32]
 	str	Q11, [x0, #64]
@@ -2579,170 +2163,122 @@ mlkem_invntt PROC
 	sub	V28.8H, V11.8H, V12.8H
 	add	V9.8H, V9.8H, V10.8H
 	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V6.H[0]
-	mul	V27.8H, V28.8H, V6.H[1]
-	sqrdmulh	V10.8H, V26.8H, V4.H[0]
-	sqrdmulh	V12.8H, V28.8H, V4.H[1]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V10.8H, V10.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[0]
+	sqrdmulh	V27.8H, V28.8H, V4.H[1]
+	mul	V10.8H, V26.8H, V6.H[0]
+	mul	V12.8H, V28.8H, V6.H[1]
+	mls	V10.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V13.8H, V14.8H
 	sub	V28.8H, V15.8H, V16.8H
 	add	V13.8H, V13.8H, V14.8H
 	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V6.H[2]
-	mul	V27.8H, V28.8H, V6.H[3]
-	sqrdmulh	V14.8H, V26.8H, V4.H[2]
-	sqrdmulh	V16.8H, V28.8H, V4.H[3]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V14.8H, V14.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[2]
+	sqrdmulh	V27.8H, V28.8H, V4.H[3]
+	mul	V14.8H, V26.8H, V6.H[2]
+	mul	V16.8H, V28.8H, V6.H[3]
+	mls	V14.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V17.8H, V18.8H
 	sub	V28.8H, V19.8H, V20.8H
 	add	V17.8H, V17.8H, V18.8H
 	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V6.H[4]
-	mul	V27.8H, V28.8H, V6.H[5]
-	sqrdmulh	V18.8H, V26.8H, V4.H[4]
-	sqrdmulh	V20.8H, V28.8H, V4.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V18.8H, V18.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[4]
+	sqrdmulh	V27.8H, V28.8H, V4.H[5]
+	mul	V18.8H, V26.8H, V6.H[4]
+	mul	V20.8H, V28.8H, V6.H[5]
+	mls	V18.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V21.8H, V22.8H
 	sub	V28.8H, V23.8H, V24.8H
 	add	V21.8H, V21.8H, V22.8H
 	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V6.H[6]
-	mul	V27.8H, V28.8H, V6.H[7]
-	sqrdmulh	V22.8H, V26.8H, V4.H[6]
-	sqrdmulh	V24.8H, V28.8H, V4.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V22.8H, V22.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V4.H[6]
+	sqrdmulh	V27.8H, V28.8H, V4.H[7]
+	mul	V22.8H, V26.8H, V6.H[6]
+	mul	V24.8H, V28.8H, V6.H[7]
+	mls	V22.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V9.8H, V11.8H
 	sub	V28.8H, V10.8H, V12.8H
 	add	V9.8H, V9.8H, V11.8H
 	add	V10.8H, V10.8H, V12.8H
-	mul	V25.8H, V26.8H, V7.H[0]
-	mul	V27.8H, V28.8H, V7.H[0]
-	sqrdmulh	V11.8H, V26.8H, V5.H[0]
-	sqrdmulh	V12.8H, V28.8H, V5.H[0]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V11.8H, V11.8H, V25.8H
-	sub	V12.8H, V12.8H, V27.8H
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[0]
+	sqrdmulh	V27.8H, V28.8H, V5.H[0]
+	mul	V11.8H, V26.8H, V7.H[0]
+	mul	V12.8H, V28.8H, V7.H[0]
+	mls	V11.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V13.8H, V15.8H
 	sub	V28.8H, V14.8H, V16.8H
 	add	V13.8H, V13.8H, V15.8H
 	add	V14.8H, V14.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[1]
-	mul	V27.8H, V28.8H, V7.H[1]
-	sqrdmulh	V15.8H, V26.8H, V5.H[1]
-	sqrdmulh	V16.8H, V28.8H, V5.H[1]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V15.8H, V15.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[1]
+	sqrdmulh	V27.8H, V28.8H, V5.H[1]
+	mul	V15.8H, V26.8H, V7.H[1]
+	mul	V16.8H, V28.8H, V7.H[1]
+	mls	V15.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V17.8H, V19.8H
 	sub	V28.8H, V18.8H, V20.8H
 	add	V17.8H, V17.8H, V19.8H
 	add	V18.8H, V18.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[2]
-	mul	V27.8H, V28.8H, V7.H[2]
-	sqrdmulh	V19.8H, V26.8H, V5.H[2]
-	sqrdmulh	V20.8H, V28.8H, V5.H[2]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V19.8H, V19.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[2]
+	sqrdmulh	V27.8H, V28.8H, V5.H[2]
+	mul	V19.8H, V26.8H, V7.H[2]
+	mul	V20.8H, V28.8H, V7.H[2]
+	mls	V19.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V21.8H, V23.8H
 	sub	V28.8H, V22.8H, V24.8H
 	add	V21.8H, V21.8H, V23.8H
 	add	V22.8H, V22.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[3]
-	mul	V27.8H, V28.8H, V7.H[3]
-	sqrdmulh	V23.8H, V26.8H, V5.H[3]
-	sqrdmulh	V24.8H, V28.8H, V5.H[3]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[3]
+	sqrdmulh	V27.8H, V28.8H, V5.H[3]
+	mul	V23.8H, V26.8H, V7.H[3]
+	mul	V24.8H, V28.8H, V7.H[3]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V9.8H, V13.8H
 	sub	V28.8H, V10.8H, V14.8H
 	add	V9.8H, V9.8H, V13.8H
 	add	V10.8H, V10.8H, V14.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V13.8H, V26.8H, V5.H[4]
-	sqrdmulh	V14.8H, V28.8H, V5.H[4]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V13.8H, V13.8H, V25.8H
-	sub	V14.8H, V14.8H, V27.8H
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[4]
+	sqrdmulh	V27.8H, V28.8H, V5.H[4]
+	mul	V13.8H, V26.8H, V7.H[4]
+	mul	V14.8H, V28.8H, V7.H[4]
+	mls	V13.8H, V25.8H, V8.H[0]
+	mls	V14.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V11.8H, V15.8H
 	sub	V28.8H, V12.8H, V16.8H
 	add	V11.8H, V11.8H, V15.8H
 	add	V12.8H, V12.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V15.8H, V26.8H, V5.H[4]
-	sqrdmulh	V16.8H, V28.8H, V5.H[4]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V15.8H, V15.8H, V25.8H
-	sub	V16.8H, V16.8H, V27.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[4]
+	sqrdmulh	V27.8H, V28.8H, V5.H[4]
+	mul	V15.8H, V26.8H, V7.H[4]
+	mul	V16.8H, V28.8H, V7.H[4]
+	mls	V15.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V17.8H, V21.8H
 	sub	V28.8H, V18.8H, V22.8H
 	add	V17.8H, V17.8H, V21.8H
 	add	V18.8H, V18.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V21.8H, V26.8H, V5.H[5]
-	sqrdmulh	V22.8H, V28.8H, V5.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V21.8H, V21.8H, V25.8H
-	sub	V22.8H, V22.8H, V27.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[5]
+	sqrdmulh	V27.8H, V28.8H, V5.H[5]
+	mul	V21.8H, V26.8H, V7.H[5]
+	mul	V22.8H, V28.8H, V7.H[5]
+	mls	V21.8H, V25.8H, V8.H[0]
+	mls	V22.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V19.8H, V23.8H
 	sub	V28.8H, V20.8H, V24.8H
 	add	V19.8H, V19.8H, V23.8H
 	add	V20.8H, V20.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V23.8H, V26.8H, V5.H[5]
-	sqrdmulh	V24.8H, V28.8H, V5.H[5]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[5]
+	sqrdmulh	V27.8H, V28.8H, V5.H[5]
+	mul	V23.8H, V26.8H, V7.H[5]
+	mul	V24.8H, V28.8H, V7.H[5]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
 	sqdmulh	V25.8H, V9.8H, V8.H[2]
 	sqdmulh	V26.8H, V10.8H, V8.H[2]
 	sshr	V25.8H, V25.8H, #11
@@ -2771,138 +2307,90 @@ mlkem_invntt PROC
 	sub	V28.8H, V10.8H, V18.8H
 	add	V9.8H, V9.8H, V17.8H
 	add	V10.8H, V10.8H, V18.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V17.8H, V26.8H, V5.H[6]
-	sqrdmulh	V18.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V17.8H, V17.8H, V25.8H
-	sub	V18.8H, V18.8H, V27.8H
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V17.8H, V26.8H, V7.H[6]
+	mul	V18.8H, V28.8H, V7.H[6]
+	mls	V17.8H, V25.8H, V8.H[0]
+	mls	V18.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V11.8H, V19.8H
 	sub	V28.8H, V12.8H, V20.8H
 	add	V11.8H, V11.8H, V19.8H
 	add	V12.8H, V12.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V19.8H, V26.8H, V5.H[6]
-	sqrdmulh	V20.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V19.8H, V19.8H, V25.8H
-	sub	V20.8H, V20.8H, V27.8H
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V19.8H, V26.8H, V7.H[6]
+	mul	V20.8H, V28.8H, V7.H[6]
+	mls	V19.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V13.8H, V21.8H
 	sub	V28.8H, V14.8H, V22.8H
 	add	V13.8H, V13.8H, V21.8H
 	add	V14.8H, V14.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V21.8H, V26.8H, V5.H[6]
-	sqrdmulh	V22.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V21.8H, V21.8H, V25.8H
-	sub	V22.8H, V22.8H, V27.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V21.8H, V26.8H, V7.H[6]
+	mul	V22.8H, V28.8H, V7.H[6]
+	mls	V21.8H, V25.8H, V8.H[0]
+	mls	V22.8H, V27.8H, V8.H[0]
 	sub	V26.8H, V15.8H, V23.8H
 	sub	V28.8H, V16.8H, V24.8H
 	add	V15.8H, V15.8H, V23.8H
 	add	V16.8H, V16.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V23.8H, V26.8H, V5.H[6]
-	sqrdmulh	V24.8H, V28.8H, V5.H[6]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V27.8H, V27.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V27.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V25.8H, V9.8H, V7.H[7]
-	mul	V26.8H, V10.8H, V7.H[7]
-	sqrdmulh	V9.8H, V9.8H, V5.H[7]
-	sqrdmulh	V10.8H, V10.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V9.8H, V9.8H, V25.8H
-	sub	V10.8H, V10.8H, V26.8H
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V25.8H, V11.8H, V7.H[7]
-	mul	V26.8H, V12.8H, V7.H[7]
-	sqrdmulh	V11.8H, V11.8H, V5.H[7]
-	sqrdmulh	V12.8H, V12.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V11.8H, V11.8H, V25.8H
-	sub	V12.8H, V12.8H, V26.8H
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V25.8H, V13.8H, V7.H[7]
-	mul	V26.8H, V14.8H, V7.H[7]
-	sqrdmulh	V13.8H, V13.8H, V5.H[7]
-	sqrdmulh	V14.8H, V14.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V13.8H, V13.8H, V25.8H
-	sub	V14.8H, V14.8H, V26.8H
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V25.8H, V15.8H, V7.H[7]
-	mul	V26.8H, V16.8H, V7.H[7]
-	sqrdmulh	V15.8H, V15.8H, V5.H[7]
-	sqrdmulh	V16.8H, V16.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V15.8H, V15.8H, V25.8H
-	sub	V16.8H, V16.8H, V26.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	mul	V25.8H, V17.8H, V7.H[7]
-	mul	V26.8H, V18.8H, V7.H[7]
-	sqrdmulh	V17.8H, V17.8H, V5.H[7]
-	sqrdmulh	V18.8H, V18.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V17.8H, V17.8H, V25.8H
-	sub	V18.8H, V18.8H, V26.8H
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
-	mul	V25.8H, V19.8H, V7.H[7]
-	mul	V26.8H, V20.8H, V7.H[7]
-	sqrdmulh	V19.8H, V19.8H, V5.H[7]
-	sqrdmulh	V20.8H, V20.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V19.8H, V19.8H, V25.8H
-	sub	V20.8H, V20.8H, V26.8H
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	mul	V25.8H, V21.8H, V7.H[7]
-	mul	V26.8H, V22.8H, V7.H[7]
-	sqrdmulh	V21.8H, V21.8H, V5.H[7]
-	sqrdmulh	V22.8H, V22.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V21.8H, V21.8H, V25.8H
-	sub	V22.8H, V22.8H, V26.8H
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V25.8H, V23.8H, V7.H[7]
-	mul	V26.8H, V24.8H, V7.H[7]
-	sqrdmulh	V23.8H, V23.8H, V5.H[7]
-	sqrdmulh	V24.8H, V24.8H, V5.H[7]
-	sqrdmulh	V25.8H, V25.8H, V8.H[0]
-	sqrdmulh	V26.8H, V26.8H, V8.H[0]
-	sub	V23.8H, V23.8H, V25.8H
-	sub	V24.8H, V24.8H, V26.8H
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
+	sqrdmulh	V25.8H, V26.8H, V5.H[6]
+	sqrdmulh	V27.8H, V28.8H, V5.H[6]
+	mul	V23.8H, V26.8H, V7.H[6]
+	mul	V24.8H, V28.8H, V7.H[6]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V27.8H, V8.H[0]
+	sqrdmulh	V25.8H, V9.8H, V5.H[7]
+	sqrdmulh	V26.8H, V10.8H, V5.H[7]
+	mul	V9.8H, V9.8H, V7.H[7]
+	mul	V10.8H, V10.8H, V7.H[7]
+	mls	V9.8H, V25.8H, V8.H[0]
+	mls	V10.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V11.8H, V5.H[7]
+	sqrdmulh	V26.8H, V12.8H, V5.H[7]
+	mul	V11.8H, V11.8H, V7.H[7]
+	mul	V12.8H, V12.8H, V7.H[7]
+	mls	V11.8H, V25.8H, V8.H[0]
+	mls	V12.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V13.8H, V5.H[7]
+	sqrdmulh	V26.8H, V14.8H, V5.H[7]
+	mul	V13.8H, V13.8H, V7.H[7]
+	mul	V14.8H, V14.8H, V7.H[7]
+	mls	V13.8H, V25.8H, V8.H[0]
+	mls	V14.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V15.8H, V5.H[7]
+	sqrdmulh	V26.8H, V16.8H, V5.H[7]
+	mul	V15.8H, V15.8H, V7.H[7]
+	mul	V16.8H, V16.8H, V7.H[7]
+	mls	V15.8H, V25.8H, V8.H[0]
+	mls	V16.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V17.8H, V5.H[7]
+	sqrdmulh	V26.8H, V18.8H, V5.H[7]
+	mul	V17.8H, V17.8H, V7.H[7]
+	mul	V18.8H, V18.8H, V7.H[7]
+	mls	V17.8H, V25.8H, V8.H[0]
+	mls	V18.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V19.8H, V5.H[7]
+	sqrdmulh	V26.8H, V20.8H, V5.H[7]
+	mul	V19.8H, V19.8H, V7.H[7]
+	mul	V20.8H, V20.8H, V7.H[7]
+	mls	V19.8H, V25.8H, V8.H[0]
+	mls	V20.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V21.8H, V5.H[7]
+	sqrdmulh	V26.8H, V22.8H, V5.H[7]
+	mul	V21.8H, V21.8H, V7.H[7]
+	mul	V22.8H, V22.8H, V7.H[7]
+	mls	V21.8H, V25.8H, V8.H[0]
+	mls	V22.8H, V26.8H, V8.H[0]
+	sqrdmulh	V25.8H, V23.8H, V5.H[7]
+	sqrdmulh	V26.8H, V24.8H, V5.H[7]
+	mul	V23.8H, V23.8H, V7.H[7]
+	mul	V24.8H, V24.8H, V7.H[7]
+	mls	V23.8H, V25.8H, V8.H[0]
+	mls	V24.8H, V26.8H, V8.H[0]
 	str	Q9, [x0, #16]
 	str	Q10, [x0, #48]
 	str	Q11, [x0, #80]
@@ -2926,2494 +2414,6 @@ mlkem_invntt PROC
 	ldp	x29, x30, [sp], #0x50
 	ret
 	ENDP
-	IF :LNOT::DEF:WOLFSSL_AARCH64_NO_SQRDMLSH
-	AREA	|.text|, CODE, READONLY
-	ALIGN	4
-	EXPORT	mlkem_ntt_sqrdmlsh
-mlkem_ntt_sqrdmlsh PROC
-	stp	x29, x30, [sp, #-80]!
-	add	x29, sp, #0
-	stp	D8, D9, [x29, #16]
-	stp	D10, D11, [x29, #32]
-	stp	D12, D13, [x29, #48]
-	stp	D14, D15, [x29, #64]
-	adrp	x2, L_mlkem_aarch64_zetas
-	add	x2, x2, L_mlkem_aarch64_zetas
-	adrp	x3, L_mlkem_aarch64_zetas_qinv
-	add	x3, x3, L_mlkem_aarch64_zetas_qinv
-	adrp	x4, L_mlkem_aarch64_consts
-	add	x4, x4, L_mlkem_aarch64_consts
-	add	x1, x0, #0x100
-	ldr	Q4, [x4]
-	ldr	Q5, [x0]
-	ldr	Q6, [x0, #32]
-	ldr	Q7, [x0, #64]
-	ldr	Q8, [x0, #96]
-	ldr	Q9, [x0, #128]
-	ldr	Q10, [x0, #160]
-	ldr	Q11, [x0, #192]
-	ldr	Q12, [x0, #224]
-	ldr	Q13, [x1]
-	ldr	Q14, [x1, #32]
-	ldr	Q15, [x1, #64]
-	ldr	Q16, [x1, #96]
-	ldr	Q17, [x1, #128]
-	ldr	Q18, [x1, #160]
-	ldr	Q19, [x1, #192]
-	ldr	Q20, [x1, #224]
-	ldr	Q0, [x2]
-	ldr	Q1, [x3]
-	mul	V29.8H, V13.8H, V1.H[1]
-	mul	V30.8H, V14.8H, V1.H[1]
-	sqrdmulh	V21.8H, V13.8H, V0.H[1]
-	sqrdmulh	V22.8H, V14.8H, V0.H[1]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V15.8H, V1.H[1]
-	mul	V30.8H, V16.8H, V1.H[1]
-	sqrdmulh	V23.8H, V15.8H, V0.H[1]
-	sqrdmulh	V24.8H, V16.8H, V0.H[1]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[1]
-	mul	V30.8H, V18.8H, V1.H[1]
-	sqrdmulh	V25.8H, V17.8H, V0.H[1]
-	sqrdmulh	V26.8H, V18.8H, V0.H[1]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[1]
-	mul	V30.8H, V20.8H, V1.H[1]
-	sqrdmulh	V27.8H, V19.8H, V0.H[1]
-	sqrdmulh	V28.8H, V20.8H, V0.H[1]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V13.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V14.8H, V6.8H, V22.8H
-	add	V6.8H, V6.8H, V22.8H
-	sub	V15.8H, V7.8H, V23.8H
-	add	V7.8H, V7.8H, V23.8H
-	sub	V16.8H, V8.8H, V24.8H
-	add	V8.8H, V8.8H, V24.8H
-	sub	V17.8H, V9.8H, V25.8H
-	add	V9.8H, V9.8H, V25.8H
-	sub	V18.8H, V10.8H, V26.8H
-	add	V10.8H, V10.8H, V26.8H
-	sub	V19.8H, V11.8H, V27.8H
-	add	V11.8H, V11.8H, V27.8H
-	sub	V20.8H, V12.8H, V28.8H
-	add	V12.8H, V12.8H, V28.8H
-	mul	V29.8H, V9.8H, V1.H[2]
-	mul	V30.8H, V10.8H, V1.H[2]
-	sqrdmulh	V21.8H, V9.8H, V0.H[2]
-	sqrdmulh	V22.8H, V10.8H, V0.H[2]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[2]
-	sqrdmulh	V23.8H, V11.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[2]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[3]
-	mul	V30.8H, V18.8H, V1.H[3]
-	sqrdmulh	V25.8H, V17.8H, V0.H[3]
-	sqrdmulh	V26.8H, V18.8H, V0.H[3]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[3]
-	mul	V30.8H, V20.8H, V1.H[3]
-	sqrdmulh	V27.8H, V19.8H, V0.H[3]
-	sqrdmulh	V28.8H, V20.8H, V0.H[3]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V9.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V10.8H, V6.8H, V22.8H
-	add	V6.8H, V6.8H, V22.8H
-	sub	V11.8H, V7.8H, V23.8H
-	add	V7.8H, V7.8H, V23.8H
-	sub	V12.8H, V8.8H, V24.8H
-	add	V8.8H, V8.8H, V24.8H
-	sub	V17.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V18.8H, V14.8H, V26.8H
-	add	V14.8H, V14.8H, V26.8H
-	sub	V19.8H, V15.8H, V27.8H
-	add	V15.8H, V15.8H, V27.8H
-	sub	V20.8H, V16.8H, V28.8H
-	add	V16.8H, V16.8H, V28.8H
-	mul	V29.8H, V7.8H, V1.H[4]
-	mul	V30.8H, V8.8H, V1.H[4]
-	sqrdmulh	V21.8H, V7.8H, V0.H[4]
-	sqrdmulh	V22.8H, V8.8H, V0.H[4]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[5]
-	mul	V30.8H, V12.8H, V1.H[5]
-	sqrdmulh	V23.8H, V11.8H, V0.H[5]
-	sqrdmulh	V24.8H, V12.8H, V0.H[5]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V15.8H, V1.H[6]
-	mul	V30.8H, V16.8H, V1.H[6]
-	sqrdmulh	V25.8H, V15.8H, V0.H[6]
-	sqrdmulh	V26.8H, V16.8H, V0.H[6]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[7]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V19.8H, V0.H[7]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V7.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V6.8H, V22.8H
-	add	V6.8H, V6.8H, V22.8H
-	sub	V11.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V10.8H, V24.8H
-	add	V10.8H, V10.8H, V24.8H
-	sub	V15.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V14.8H, V26.8H
-	add	V14.8H, V14.8H, V26.8H
-	sub	V19.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V18.8H, V28.8H
-	add	V18.8H, V18.8H, V28.8H
-	ldr	Q0, [x2, #16]
-	ldr	Q1, [x3, #16]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	str	Q5, [x0]
-	str	Q6, [x0, #32]
-	str	Q7, [x0, #64]
-	str	Q8, [x0, #96]
-	str	Q9, [x0, #128]
-	str	Q10, [x0, #160]
-	str	Q11, [x0, #192]
-	str	Q12, [x0, #224]
-	str	Q13, [x1]
-	str	Q14, [x1, #32]
-	str	Q15, [x1, #64]
-	str	Q16, [x1, #96]
-	str	Q17, [x1, #128]
-	str	Q18, [x1, #160]
-	str	Q19, [x1, #192]
-	str	Q20, [x1, #224]
-	ldr	Q5, [x0, #16]
-	ldr	Q6, [x0, #48]
-	ldr	Q7, [x0, #80]
-	ldr	Q8, [x0, #112]
-	ldr	Q9, [x0, #144]
-	ldr	Q10, [x0, #176]
-	ldr	Q11, [x0, #208]
-	ldr	Q12, [x0, #240]
-	ldr	Q13, [x1, #16]
-	ldr	Q14, [x1, #48]
-	ldr	Q15, [x1, #80]
-	ldr	Q16, [x1, #112]
-	ldr	Q17, [x1, #144]
-	ldr	Q18, [x1, #176]
-	ldr	Q19, [x1, #208]
-	ldr	Q20, [x1, #240]
-	ldr	Q0, [x2]
-	ldr	Q1, [x3]
-	mul	V29.8H, V13.8H, V1.H[1]
-	mul	V30.8H, V14.8H, V1.H[1]
-	sqrdmulh	V21.8H, V13.8H, V0.H[1]
-	sqrdmulh	V22.8H, V14.8H, V0.H[1]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V15.8H, V1.H[1]
-	mul	V30.8H, V16.8H, V1.H[1]
-	sqrdmulh	V23.8H, V15.8H, V0.H[1]
-	sqrdmulh	V24.8H, V16.8H, V0.H[1]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[1]
-	mul	V30.8H, V18.8H, V1.H[1]
-	sqrdmulh	V25.8H, V17.8H, V0.H[1]
-	sqrdmulh	V26.8H, V18.8H, V0.H[1]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[1]
-	mul	V30.8H, V20.8H, V1.H[1]
-	sqrdmulh	V27.8H, V19.8H, V0.H[1]
-	sqrdmulh	V28.8H, V20.8H, V0.H[1]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V13.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V14.8H, V6.8H, V22.8H
-	add	V6.8H, V6.8H, V22.8H
-	sub	V15.8H, V7.8H, V23.8H
-	add	V7.8H, V7.8H, V23.8H
-	sub	V16.8H, V8.8H, V24.8H
-	add	V8.8H, V8.8H, V24.8H
-	sub	V17.8H, V9.8H, V25.8H
-	add	V9.8H, V9.8H, V25.8H
-	sub	V18.8H, V10.8H, V26.8H
-	add	V10.8H, V10.8H, V26.8H
-	sub	V19.8H, V11.8H, V27.8H
-	add	V11.8H, V11.8H, V27.8H
-	sub	V20.8H, V12.8H, V28.8H
-	add	V12.8H, V12.8H, V28.8H
-	mul	V29.8H, V9.8H, V1.H[2]
-	mul	V30.8H, V10.8H, V1.H[2]
-	sqrdmulh	V21.8H, V9.8H, V0.H[2]
-	sqrdmulh	V22.8H, V10.8H, V0.H[2]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[2]
-	sqrdmulh	V23.8H, V11.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[2]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V17.8H, V1.H[3]
-	mul	V30.8H, V18.8H, V1.H[3]
-	sqrdmulh	V25.8H, V17.8H, V0.H[3]
-	sqrdmulh	V26.8H, V18.8H, V0.H[3]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[3]
-	mul	V30.8H, V20.8H, V1.H[3]
-	sqrdmulh	V27.8H, V19.8H, V0.H[3]
-	sqrdmulh	V28.8H, V20.8H, V0.H[3]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V9.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V10.8H, V6.8H, V22.8H
-	add	V6.8H, V6.8H, V22.8H
-	sub	V11.8H, V7.8H, V23.8H
-	add	V7.8H, V7.8H, V23.8H
-	sub	V12.8H, V8.8H, V24.8H
-	add	V8.8H, V8.8H, V24.8H
-	sub	V17.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V18.8H, V14.8H, V26.8H
-	add	V14.8H, V14.8H, V26.8H
-	sub	V19.8H, V15.8H, V27.8H
-	add	V15.8H, V15.8H, V27.8H
-	sub	V20.8H, V16.8H, V28.8H
-	add	V16.8H, V16.8H, V28.8H
-	mul	V29.8H, V7.8H, V1.H[4]
-	mul	V30.8H, V8.8H, V1.H[4]
-	sqrdmulh	V21.8H, V7.8H, V0.H[4]
-	sqrdmulh	V22.8H, V8.8H, V0.H[4]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V11.8H, V1.H[5]
-	mul	V30.8H, V12.8H, V1.H[5]
-	sqrdmulh	V23.8H, V11.8H, V0.H[5]
-	sqrdmulh	V24.8H, V12.8H, V0.H[5]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V15.8H, V1.H[6]
-	mul	V30.8H, V16.8H, V1.H[6]
-	sqrdmulh	V25.8H, V15.8H, V0.H[6]
-	sqrdmulh	V26.8H, V16.8H, V0.H[6]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V19.8H, V1.H[7]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V19.8H, V0.H[7]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V7.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V6.8H, V22.8H
-	add	V6.8H, V6.8H, V22.8H
-	sub	V11.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V10.8H, V24.8H
-	add	V10.8H, V10.8H, V24.8H
-	sub	V15.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V14.8H, V26.8H
-	add	V14.8H, V14.8H, V26.8H
-	sub	V19.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V18.8H, V28.8H
-	add	V18.8H, V18.8H, V28.8H
-	ldr	Q0, [x2, #16]
-	ldr	Q1, [x3, #16]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	str	Q5, [x0, #16]
-	str	Q6, [x0, #48]
-	str	Q7, [x0, #80]
-	str	Q8, [x0, #112]
-	str	Q9, [x0, #144]
-	str	Q10, [x0, #176]
-	str	Q11, [x0, #208]
-	str	Q12, [x0, #240]
-	str	Q13, [x1, #16]
-	str	Q14, [x1, #48]
-	str	Q15, [x1, #80]
-	str	Q16, [x1, #112]
-	str	Q17, [x1, #144]
-	str	Q18, [x1, #176]
-	str	Q19, [x1, #208]
-	str	Q20, [x1, #240]
-	ldp	Q5, Q6, [x0]
-	ldp	Q7, Q8, [x0, #32]
-	ldp	Q9, Q10, [x0, #64]
-	ldp	Q11, Q12, [x0, #96]
-	ldp	Q13, Q14, [x0, #128]
-	ldp	Q15, Q16, [x0, #160]
-	ldp	Q17, Q18, [x0, #192]
-	ldp	Q19, Q20, [x0, #224]
-	ldr	Q0, [x2, #32]
-	ldr	Q1, [x3, #32]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	ldr	Q0, [x2, #64]
-	ldr	Q2, [x2, #80]
-	ldr	Q1, [x3, #64]
-	ldr	Q3, [x3, #80]
-	mov	V29.16B, V5.16B
-	mov	V30.16B, V7.16B
-	trn1	V5.2D, V5.2D, V6.2D
-	trn1	V7.2D, V7.2D, V8.2D
-	trn2	V6.2D, V29.2D, V6.2D
-	trn2	V8.2D, V30.2D, V8.2D
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	ldr	Q0, [x2, #96]
-	ldr	Q2, [x2, #112]
-	ldr	Q1, [x3, #96]
-	ldr	Q3, [x3, #112]
-	mov	V29.16B, V9.16B
-	mov	V30.16B, V11.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V10.2D, V29.2D, V10.2D
-	trn2	V12.2D, V30.2D, V12.2D
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	ldr	Q0, [x2, #128]
-	ldr	Q2, [x2, #144]
-	ldr	Q1, [x3, #128]
-	ldr	Q3, [x3, #144]
-	mov	V29.16B, V13.16B
-	mov	V30.16B, V15.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V14.2D, V29.2D, V14.2D
-	trn2	V16.2D, V30.2D, V16.2D
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	ldr	Q0, [x2, #160]
-	ldr	Q2, [x2, #176]
-	ldr	Q1, [x3, #160]
-	ldr	Q3, [x3, #176]
-	mov	V29.16B, V17.16B
-	mov	V30.16B, V19.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V18.2D, V29.2D, V18.2D
-	trn2	V20.2D, V30.2D, V20.2D
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	ldr	Q0, [x2, #320]
-	ldr	Q2, [x2, #336]
-	ldr	Q1, [x3, #320]
-	ldr	Q3, [x3, #336]
-	mov	V29.16B, V5.16B
-	mov	V30.16B, V7.16B
-	trn1	V5.4S, V5.4S, V6.4S
-	trn1	V7.4S, V7.4S, V8.4S
-	trn2	V6.4S, V29.4S, V6.4S
-	trn2	V8.4S, V30.4S, V8.4S
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	ldr	Q0, [x2, #352]
-	ldr	Q2, [x2, #368]
-	ldr	Q1, [x3, #352]
-	ldr	Q3, [x3, #368]
-	mov	V29.16B, V9.16B
-	mov	V30.16B, V11.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V10.4S, V29.4S, V10.4S
-	trn2	V12.4S, V30.4S, V12.4S
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	ldr	Q0, [x2, #384]
-	ldr	Q2, [x2, #400]
-	ldr	Q1, [x3, #384]
-	ldr	Q3, [x3, #400]
-	mov	V29.16B, V13.16B
-	mov	V30.16B, V15.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V14.4S, V29.4S, V14.4S
-	trn2	V16.4S, V30.4S, V16.4S
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	ldr	Q0, [x2, #416]
-	ldr	Q2, [x2, #432]
-	ldr	Q1, [x3, #416]
-	ldr	Q3, [x3, #432]
-	mov	V29.16B, V17.16B
-	mov	V30.16B, V19.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V18.4S, V29.4S, V18.4S
-	trn2	V20.4S, V30.4S, V20.4S
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	sqdmulh	V21.8H, V5.8H, V4.H[2]
-	sqdmulh	V22.8H, V6.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V5.8H, V21.8H, V4.H[0]
-	mls	V6.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V7.8H, V4.H[2]
-	sqdmulh	V22.8H, V8.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V7.8H, V21.8H, V4.H[0]
-	mls	V8.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V9.8H, V4.H[2]
-	sqdmulh	V22.8H, V10.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V9.8H, V21.8H, V4.H[0]
-	mls	V10.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V11.8H, V4.H[2]
-	sqdmulh	V22.8H, V12.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V11.8H, V21.8H, V4.H[0]
-	mls	V12.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V13.8H, V4.H[2]
-	sqdmulh	V22.8H, V14.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V13.8H, V21.8H, V4.H[0]
-	mls	V14.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V15.8H, V4.H[2]
-	sqdmulh	V22.8H, V16.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V15.8H, V21.8H, V4.H[0]
-	mls	V16.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V17.8H, V4.H[2]
-	sqdmulh	V22.8H, V18.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V17.8H, V21.8H, V4.H[0]
-	mls	V18.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V19.8H, V4.H[2]
-	sqdmulh	V22.8H, V20.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V19.8H, V21.8H, V4.H[0]
-	mls	V20.8H, V22.8H, V4.H[0]
-	mov	V29.16B, V5.16B
-	trn1	V5.4S, V5.4S, V6.4S
-	trn2	V6.4S, V29.4S, V6.4S
-	mov	V29.16B, V5.16B
-	trn1	V5.2D, V5.2D, V6.2D
-	trn2	V6.2D, V29.2D, V6.2D
-	mov	V29.16B, V7.16B
-	trn1	V7.4S, V7.4S, V8.4S
-	trn2	V8.4S, V29.4S, V8.4S
-	mov	V29.16B, V7.16B
-	trn1	V7.2D, V7.2D, V8.2D
-	trn2	V8.2D, V29.2D, V8.2D
-	mov	V29.16B, V9.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn2	V10.4S, V29.4S, V10.4S
-	mov	V29.16B, V9.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn2	V10.2D, V29.2D, V10.2D
-	mov	V29.16B, V11.16B
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V12.4S, V29.4S, V12.4S
-	mov	V29.16B, V11.16B
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V12.2D, V29.2D, V12.2D
-	mov	V29.16B, V13.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn2	V14.4S, V29.4S, V14.4S
-	mov	V29.16B, V13.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn2	V14.2D, V29.2D, V14.2D
-	mov	V29.16B, V15.16B
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V16.4S, V29.4S, V16.4S
-	mov	V29.16B, V15.16B
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V16.2D, V29.2D, V16.2D
-	mov	V29.16B, V17.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn2	V18.4S, V29.4S, V18.4S
-	mov	V29.16B, V17.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn2	V18.2D, V29.2D, V18.2D
-	mov	V29.16B, V19.16B
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V20.4S, V29.4S, V20.4S
-	mov	V29.16B, V19.16B
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V20.2D, V29.2D, V20.2D
-	stp	Q5, Q6, [x0]
-	stp	Q7, Q8, [x0, #32]
-	stp	Q9, Q10, [x0, #64]
-	stp	Q11, Q12, [x0, #96]
-	stp	Q13, Q14, [x0, #128]
-	stp	Q15, Q16, [x0, #160]
-	stp	Q17, Q18, [x0, #192]
-	stp	Q19, Q20, [x0, #224]
-	ldp	Q5, Q6, [x1]
-	ldp	Q7, Q8, [x1, #32]
-	ldp	Q9, Q10, [x1, #64]
-	ldp	Q11, Q12, [x1, #96]
-	ldp	Q13, Q14, [x1, #128]
-	ldp	Q15, Q16, [x1, #160]
-	ldp	Q17, Q18, [x1, #192]
-	ldp	Q19, Q20, [x1, #224]
-	ldr	Q0, [x2, #48]
-	ldr	Q1, [x3, #48]
-	mul	V29.8H, V6.8H, V1.H[0]
-	mul	V30.8H, V8.8H, V1.H[1]
-	sqrdmulh	V21.8H, V6.8H, V0.H[0]
-	sqrdmulh	V22.8H, V8.8H, V0.H[1]
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V29.8H, V10.8H, V1.H[2]
-	mul	V30.8H, V12.8H, V1.H[3]
-	sqrdmulh	V23.8H, V10.8H, V0.H[2]
-	sqrdmulh	V24.8H, V12.8H, V0.H[3]
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V29.8H, V14.8H, V1.H[4]
-	mul	V30.8H, V16.8H, V1.H[5]
-	sqrdmulh	V25.8H, V14.8H, V0.H[4]
-	sqrdmulh	V26.8H, V16.8H, V0.H[5]
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	mul	V29.8H, V18.8H, V1.H[6]
-	mul	V30.8H, V20.8H, V1.H[7]
-	sqrdmulh	V27.8H, V18.8H, V0.H[6]
-	sqrdmulh	V28.8H, V20.8H, V0.H[7]
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	ldr	Q0, [x2, #192]
-	ldr	Q2, [x2, #208]
-	ldr	Q1, [x3, #192]
-	ldr	Q3, [x3, #208]
-	mov	V29.16B, V5.16B
-	mov	V30.16B, V7.16B
-	trn1	V5.2D, V5.2D, V6.2D
-	trn1	V7.2D, V7.2D, V8.2D
-	trn2	V6.2D, V29.2D, V6.2D
-	trn2	V8.2D, V30.2D, V8.2D
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	ldr	Q0, [x2, #224]
-	ldr	Q2, [x2, #240]
-	ldr	Q1, [x3, #224]
-	ldr	Q3, [x3, #240]
-	mov	V29.16B, V9.16B
-	mov	V30.16B, V11.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V10.2D, V29.2D, V10.2D
-	trn2	V12.2D, V30.2D, V12.2D
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	ldr	Q0, [x2, #256]
-	ldr	Q2, [x2, #272]
-	ldr	Q1, [x3, #256]
-	ldr	Q3, [x3, #272]
-	mov	V29.16B, V13.16B
-	mov	V30.16B, V15.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V14.2D, V29.2D, V14.2D
-	trn2	V16.2D, V30.2D, V16.2D
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	ldr	Q0, [x2, #288]
-	ldr	Q2, [x2, #304]
-	ldr	Q1, [x3, #288]
-	ldr	Q3, [x3, #304]
-	mov	V29.16B, V17.16B
-	mov	V30.16B, V19.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V18.2D, V29.2D, V18.2D
-	trn2	V20.2D, V30.2D, V20.2D
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	ldr	Q0, [x2, #448]
-	ldr	Q2, [x2, #464]
-	ldr	Q1, [x3, #448]
-	ldr	Q3, [x3, #464]
-	mov	V29.16B, V5.16B
-	mov	V30.16B, V7.16B
-	trn1	V5.4S, V5.4S, V6.4S
-	trn1	V7.4S, V7.4S, V8.4S
-	trn2	V6.4S, V29.4S, V6.4S
-	trn2	V8.4S, V30.4S, V8.4S
-	mul	V29.8H, V6.8H, V1.8H
-	mul	V30.8H, V8.8H, V3.8H
-	sqrdmulh	V21.8H, V6.8H, V0.8H
-	sqrdmulh	V22.8H, V8.8H, V2.8H
-	sqrdmlsh	V21.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V22.8H, V30.8H, V4.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	ldr	Q0, [x2, #480]
-	ldr	Q2, [x2, #496]
-	ldr	Q1, [x3, #480]
-	ldr	Q3, [x3, #496]
-	mov	V29.16B, V9.16B
-	mov	V30.16B, V11.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V10.4S, V29.4S, V10.4S
-	trn2	V12.4S, V30.4S, V12.4S
-	mul	V29.8H, V10.8H, V1.8H
-	mul	V30.8H, V12.8H, V3.8H
-	sqrdmulh	V23.8H, V10.8H, V0.8H
-	sqrdmulh	V24.8H, V12.8H, V2.8H
-	sqrdmlsh	V23.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V24.8H, V30.8H, V4.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	ldr	Q0, [x2, #512]
-	ldr	Q2, [x2, #528]
-	ldr	Q1, [x3, #512]
-	ldr	Q3, [x3, #528]
-	mov	V29.16B, V13.16B
-	mov	V30.16B, V15.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V14.4S, V29.4S, V14.4S
-	trn2	V16.4S, V30.4S, V16.4S
-	mul	V29.8H, V14.8H, V1.8H
-	mul	V30.8H, V16.8H, V3.8H
-	sqrdmulh	V25.8H, V14.8H, V0.8H
-	sqrdmulh	V26.8H, V16.8H, V2.8H
-	sqrdmlsh	V25.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V26.8H, V30.8H, V4.H[0]
-	sshr	V25.8H, V25.8H, #1
-	sshr	V26.8H, V26.8H, #1
-	ldr	Q0, [x2, #544]
-	ldr	Q2, [x2, #560]
-	ldr	Q1, [x3, #544]
-	ldr	Q3, [x3, #560]
-	mov	V29.16B, V17.16B
-	mov	V30.16B, V19.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V18.4S, V29.4S, V18.4S
-	trn2	V20.4S, V30.4S, V20.4S
-	mul	V29.8H, V18.8H, V1.8H
-	mul	V30.8H, V20.8H, V3.8H
-	sqrdmulh	V27.8H, V18.8H, V0.8H
-	sqrdmulh	V28.8H, V20.8H, V2.8H
-	sqrdmlsh	V27.8H, V29.8H, V4.H[0]
-	sqrdmlsh	V28.8H, V30.8H, V4.H[0]
-	sshr	V27.8H, V27.8H, #1
-	sshr	V28.8H, V28.8H, #1
-	sub	V6.8H, V5.8H, V21.8H
-	add	V5.8H, V5.8H, V21.8H
-	sub	V8.8H, V7.8H, V22.8H
-	add	V7.8H, V7.8H, V22.8H
-	sub	V10.8H, V9.8H, V23.8H
-	add	V9.8H, V9.8H, V23.8H
-	sub	V12.8H, V11.8H, V24.8H
-	add	V11.8H, V11.8H, V24.8H
-	sub	V14.8H, V13.8H, V25.8H
-	add	V13.8H, V13.8H, V25.8H
-	sub	V16.8H, V15.8H, V26.8H
-	add	V15.8H, V15.8H, V26.8H
-	sub	V18.8H, V17.8H, V27.8H
-	add	V17.8H, V17.8H, V27.8H
-	sub	V20.8H, V19.8H, V28.8H
-	add	V19.8H, V19.8H, V28.8H
-	sqdmulh	V21.8H, V5.8H, V4.H[2]
-	sqdmulh	V22.8H, V6.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V5.8H, V21.8H, V4.H[0]
-	mls	V6.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V7.8H, V4.H[2]
-	sqdmulh	V22.8H, V8.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V7.8H, V21.8H, V4.H[0]
-	mls	V8.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V9.8H, V4.H[2]
-	sqdmulh	V22.8H, V10.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V9.8H, V21.8H, V4.H[0]
-	mls	V10.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V11.8H, V4.H[2]
-	sqdmulh	V22.8H, V12.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V11.8H, V21.8H, V4.H[0]
-	mls	V12.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V13.8H, V4.H[2]
-	sqdmulh	V22.8H, V14.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V13.8H, V21.8H, V4.H[0]
-	mls	V14.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V15.8H, V4.H[2]
-	sqdmulh	V22.8H, V16.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V15.8H, V21.8H, V4.H[0]
-	mls	V16.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V17.8H, V4.H[2]
-	sqdmulh	V22.8H, V18.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V17.8H, V21.8H, V4.H[0]
-	mls	V18.8H, V22.8H, V4.H[0]
-	sqdmulh	V21.8H, V19.8H, V4.H[2]
-	sqdmulh	V22.8H, V20.8H, V4.H[2]
-	sshr	V21.8H, V21.8H, #11
-	sshr	V22.8H, V22.8H, #11
-	mls	V19.8H, V21.8H, V4.H[0]
-	mls	V20.8H, V22.8H, V4.H[0]
-	mov	V29.16B, V5.16B
-	trn1	V5.4S, V5.4S, V6.4S
-	trn2	V6.4S, V29.4S, V6.4S
-	mov	V29.16B, V5.16B
-	trn1	V5.2D, V5.2D, V6.2D
-	trn2	V6.2D, V29.2D, V6.2D
-	mov	V29.16B, V7.16B
-	trn1	V7.4S, V7.4S, V8.4S
-	trn2	V8.4S, V29.4S, V8.4S
-	mov	V29.16B, V7.16B
-	trn1	V7.2D, V7.2D, V8.2D
-	trn2	V8.2D, V29.2D, V8.2D
-	mov	V29.16B, V9.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn2	V10.4S, V29.4S, V10.4S
-	mov	V29.16B, V9.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn2	V10.2D, V29.2D, V10.2D
-	mov	V29.16B, V11.16B
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V12.4S, V29.4S, V12.4S
-	mov	V29.16B, V11.16B
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V12.2D, V29.2D, V12.2D
-	mov	V29.16B, V13.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn2	V14.4S, V29.4S, V14.4S
-	mov	V29.16B, V13.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn2	V14.2D, V29.2D, V14.2D
-	mov	V29.16B, V15.16B
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V16.4S, V29.4S, V16.4S
-	mov	V29.16B, V15.16B
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V16.2D, V29.2D, V16.2D
-	mov	V29.16B, V17.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn2	V18.4S, V29.4S, V18.4S
-	mov	V29.16B, V17.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn2	V18.2D, V29.2D, V18.2D
-	mov	V29.16B, V19.16B
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V20.4S, V29.4S, V20.4S
-	mov	V29.16B, V19.16B
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V20.2D, V29.2D, V20.2D
-	stp	Q5, Q6, [x1]
-	stp	Q7, Q8, [x1, #32]
-	stp	Q9, Q10, [x1, #64]
-	stp	Q11, Q12, [x1, #96]
-	stp	Q13, Q14, [x1, #128]
-	stp	Q15, Q16, [x1, #160]
-	stp	Q17, Q18, [x1, #192]
-	stp	Q19, Q20, [x1, #224]
-	ldp	D8, D9, [x29, #16]
-	ldp	D10, D11, [x29, #32]
-	ldp	D12, D13, [x29, #48]
-	ldp	D14, D15, [x29, #64]
-	ldp	x29, x30, [sp], #0x50
-	ret
-	ENDP
-	AREA	|.text|, CODE, READONLY
-	ALIGN	4
-	EXPORT	mlkem_invntt_sqrdmlsh
-mlkem_invntt_sqrdmlsh PROC
-	stp	x29, x30, [sp, #-80]!
-	add	x29, sp, #0
-	stp	D8, D9, [x29, #16]
-	stp	D10, D11, [x29, #32]
-	stp	D12, D13, [x29, #48]
-	stp	D14, D15, [x29, #64]
-	adrp	x2, L_mlkem_aarch64_zetas_inv
-	add	x2, x2, L_mlkem_aarch64_zetas_inv
-	adrp	x3, L_mlkem_aarch64_zetas_inv_qinv
-	add	x3, x3, L_mlkem_aarch64_zetas_inv_qinv
-	adrp	x4, L_mlkem_aarch64_consts
-	add	x4, x4, L_mlkem_aarch64_consts
-	add	x1, x0, #0x100
-	ldr	Q8, [x4]
-	ldp	Q9, Q10, [x0]
-	ldp	Q11, Q12, [x0, #32]
-	ldp	Q13, Q14, [x0, #64]
-	ldp	Q15, Q16, [x0, #96]
-	ldp	Q17, Q18, [x0, #128]
-	ldp	Q19, Q20, [x0, #160]
-	ldp	Q21, Q22, [x0, #192]
-	ldp	Q23, Q24, [x0, #224]
-	mov	V25.16B, V9.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn2	V10.2D, V25.2D, V10.2D
-	mov	V25.16B, V9.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn2	V10.4S, V25.4S, V10.4S
-	mov	V25.16B, V11.16B
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V12.2D, V25.2D, V12.2D
-	mov	V25.16B, V11.16B
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V12.4S, V25.4S, V12.4S
-	mov	V25.16B, V13.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn2	V14.2D, V25.2D, V14.2D
-	mov	V25.16B, V13.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn2	V14.4S, V25.4S, V14.4S
-	mov	V25.16B, V15.16B
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V16.2D, V25.2D, V16.2D
-	mov	V25.16B, V15.16B
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V16.4S, V25.4S, V16.4S
-	mov	V25.16B, V17.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn2	V18.2D, V25.2D, V18.2D
-	mov	V25.16B, V17.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn2	V18.4S, V25.4S, V18.4S
-	mov	V25.16B, V19.16B
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V20.2D, V25.2D, V20.2D
-	mov	V25.16B, V19.16B
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V20.4S, V25.4S, V20.4S
-	mov	V25.16B, V21.16B
-	trn1	V21.2D, V21.2D, V22.2D
-	trn2	V22.2D, V25.2D, V22.2D
-	mov	V25.16B, V21.16B
-	trn1	V21.4S, V21.4S, V22.4S
-	trn2	V22.4S, V25.4S, V22.4S
-	mov	V25.16B, V23.16B
-	trn1	V23.2D, V23.2D, V24.2D
-	trn2	V24.2D, V25.2D, V24.2D
-	mov	V25.16B, V23.16B
-	trn1	V23.4S, V23.4S, V24.4S
-	trn2	V24.4S, V25.4S, V24.4S
-	ldr	Q0, [x2]
-	ldr	Q1, [x2, #16]
-	ldr	Q2, [x3]
-	ldr	Q3, [x3, #16]
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	ldr	Q0, [x2, #32]
-	ldr	Q1, [x2, #48]
-	ldr	Q2, [x3, #32]
-	ldr	Q3, [x3, #48]
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	ldr	Q0, [x2, #64]
-	ldr	Q1, [x2, #80]
-	ldr	Q2, [x3, #64]
-	ldr	Q3, [x3, #80]
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	ldr	Q0, [x2, #96]
-	ldr	Q1, [x2, #112]
-	ldr	Q2, [x3, #96]
-	ldr	Q3, [x3, #112]
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	ldr	Q0, [x2, #256]
-	ldr	Q1, [x2, #272]
-	ldr	Q2, [x3, #256]
-	ldr	Q3, [x3, #272]
-	mov	V25.16B, V9.16B
-	mov	V26.16B, V11.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V10.4S, V25.4S, V10.4S
-	trn2	V12.4S, V26.4S, V12.4S
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	ldr	Q0, [x2, #288]
-	ldr	Q1, [x2, #304]
-	ldr	Q2, [x3, #288]
-	ldr	Q3, [x3, #304]
-	mov	V25.16B, V13.16B
-	mov	V26.16B, V15.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V14.4S, V25.4S, V14.4S
-	trn2	V16.4S, V26.4S, V16.4S
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	ldr	Q0, [x2, #320]
-	ldr	Q1, [x2, #336]
-	ldr	Q2, [x3, #320]
-	ldr	Q3, [x3, #336]
-	mov	V25.16B, V17.16B
-	mov	V26.16B, V19.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V18.4S, V25.4S, V18.4S
-	trn2	V20.4S, V26.4S, V20.4S
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	ldr	Q0, [x2, #352]
-	ldr	Q1, [x2, #368]
-	ldr	Q2, [x3, #352]
-	ldr	Q3, [x3, #368]
-	mov	V25.16B, V21.16B
-	mov	V26.16B, V23.16B
-	trn1	V21.4S, V21.4S, V22.4S
-	trn1	V23.4S, V23.4S, V24.4S
-	trn2	V22.4S, V25.4S, V22.4S
-	trn2	V24.4S, V26.4S, V24.4S
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sqdmulh	V25.8H, V9.8H, V8.H[2]
-	sqdmulh	V26.8H, V11.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V9.8H, V25.8H, V8.H[0]
-	mls	V11.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V13.8H, V8.H[2]
-	sqdmulh	V26.8H, V15.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V13.8H, V25.8H, V8.H[0]
-	mls	V15.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V17.8H, V8.H[2]
-	sqdmulh	V26.8H, V19.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V17.8H, V25.8H, V8.H[0]
-	mls	V19.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V21.8H, V8.H[2]
-	sqdmulh	V26.8H, V23.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V21.8H, V25.8H, V8.H[0]
-	mls	V23.8H, V26.8H, V8.H[0]
-	ldr	Q0, [x2, #512]
-	ldr	Q2, [x3, #512]
-	mov	V25.16B, V9.16B
-	mov	V26.16B, V11.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V10.2D, V25.2D, V10.2D
-	trn2	V12.2D, V26.2D, V12.2D
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.H[0]
-	mul	V27.8H, V28.8H, V2.H[1]
-	sqrdmulh	V10.8H, V26.8H, V0.H[0]
-	sqrdmulh	V12.8H, V28.8H, V0.H[1]
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mov	V25.16B, V13.16B
-	mov	V26.16B, V15.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V14.2D, V25.2D, V14.2D
-	trn2	V16.2D, V26.2D, V16.2D
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.H[2]
-	mul	V27.8H, V28.8H, V2.H[3]
-	sqrdmulh	V14.8H, V26.8H, V0.H[2]
-	sqrdmulh	V16.8H, V28.8H, V0.H[3]
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	mov	V25.16B, V17.16B
-	mov	V26.16B, V19.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V18.2D, V25.2D, V18.2D
-	trn2	V20.2D, V26.2D, V20.2D
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.H[4]
-	mul	V27.8H, V28.8H, V2.H[5]
-	sqrdmulh	V18.8H, V26.8H, V0.H[4]
-	sqrdmulh	V20.8H, V28.8H, V0.H[5]
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	mov	V25.16B, V21.16B
-	mov	V26.16B, V23.16B
-	trn1	V21.2D, V21.2D, V22.2D
-	trn1	V23.2D, V23.2D, V24.2D
-	trn2	V22.2D, V25.2D, V22.2D
-	trn2	V24.2D, V26.2D, V24.2D
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.H[6]
-	mul	V27.8H, V28.8H, V2.H[7]
-	sqrdmulh	V22.8H, V26.8H, V0.H[6]
-	sqrdmulh	V24.8H, V28.8H, V0.H[7]
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sqdmulh	V25.8H, V9.8H, V8.H[2]
-	sqdmulh	V26.8H, V11.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V9.8H, V25.8H, V8.H[0]
-	mls	V11.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V13.8H, V8.H[2]
-	sqdmulh	V26.8H, V15.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V13.8H, V25.8H, V8.H[0]
-	mls	V15.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V17.8H, V8.H[2]
-	sqdmulh	V26.8H, V19.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V17.8H, V25.8H, V8.H[0]
-	mls	V19.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V21.8H, V8.H[2]
-	sqdmulh	V26.8H, V23.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V21.8H, V25.8H, V8.H[0]
-	mls	V23.8H, V26.8H, V8.H[0]
-	stp	Q9, Q10, [x0]
-	stp	Q11, Q12, [x0, #32]
-	stp	Q13, Q14, [x0, #64]
-	stp	Q15, Q16, [x0, #96]
-	stp	Q17, Q18, [x0, #128]
-	stp	Q19, Q20, [x0, #160]
-	stp	Q21, Q22, [x0, #192]
-	stp	Q23, Q24, [x0, #224]
-	ldp	Q9, Q10, [x1]
-	ldp	Q11, Q12, [x1, #32]
-	ldp	Q13, Q14, [x1, #64]
-	ldp	Q15, Q16, [x1, #96]
-	ldp	Q17, Q18, [x1, #128]
-	ldp	Q19, Q20, [x1, #160]
-	ldp	Q21, Q22, [x1, #192]
-	ldp	Q23, Q24, [x1, #224]
-	mov	V25.16B, V9.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn2	V10.2D, V25.2D, V10.2D
-	mov	V25.16B, V9.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn2	V10.4S, V25.4S, V10.4S
-	mov	V25.16B, V11.16B
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V12.2D, V25.2D, V12.2D
-	mov	V25.16B, V11.16B
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V12.4S, V25.4S, V12.4S
-	mov	V25.16B, V13.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn2	V14.2D, V25.2D, V14.2D
-	mov	V25.16B, V13.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn2	V14.4S, V25.4S, V14.4S
-	mov	V25.16B, V15.16B
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V16.2D, V25.2D, V16.2D
-	mov	V25.16B, V15.16B
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V16.4S, V25.4S, V16.4S
-	mov	V25.16B, V17.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn2	V18.2D, V25.2D, V18.2D
-	mov	V25.16B, V17.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn2	V18.4S, V25.4S, V18.4S
-	mov	V25.16B, V19.16B
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V20.2D, V25.2D, V20.2D
-	mov	V25.16B, V19.16B
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V20.4S, V25.4S, V20.4S
-	mov	V25.16B, V21.16B
-	trn1	V21.2D, V21.2D, V22.2D
-	trn2	V22.2D, V25.2D, V22.2D
-	mov	V25.16B, V21.16B
-	trn1	V21.4S, V21.4S, V22.4S
-	trn2	V22.4S, V25.4S, V22.4S
-	mov	V25.16B, V23.16B
-	trn1	V23.2D, V23.2D, V24.2D
-	trn2	V24.2D, V25.2D, V24.2D
-	mov	V25.16B, V23.16B
-	trn1	V23.4S, V23.4S, V24.4S
-	trn2	V24.4S, V25.4S, V24.4S
-	ldr	Q0, [x2, #128]
-	ldr	Q1, [x2, #144]
-	ldr	Q2, [x3, #128]
-	ldr	Q3, [x3, #144]
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	ldr	Q0, [x2, #160]
-	ldr	Q1, [x2, #176]
-	ldr	Q2, [x3, #160]
-	ldr	Q3, [x3, #176]
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	ldr	Q0, [x2, #192]
-	ldr	Q1, [x2, #208]
-	ldr	Q2, [x3, #192]
-	ldr	Q3, [x3, #208]
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	ldr	Q0, [x2, #224]
-	ldr	Q1, [x2, #240]
-	ldr	Q2, [x3, #224]
-	ldr	Q3, [x3, #240]
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	ldr	Q0, [x2, #384]
-	ldr	Q1, [x2, #400]
-	ldr	Q2, [x3, #384]
-	ldr	Q3, [x3, #400]
-	mov	V25.16B, V9.16B
-	mov	V26.16B, V11.16B
-	trn1	V9.4S, V9.4S, V10.4S
-	trn1	V11.4S, V11.4S, V12.4S
-	trn2	V10.4S, V25.4S, V10.4S
-	trn2	V12.4S, V26.4S, V12.4S
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V10.8H, V26.8H, V0.8H
-	sqrdmulh	V12.8H, V28.8H, V1.8H
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	ldr	Q0, [x2, #416]
-	ldr	Q1, [x2, #432]
-	ldr	Q2, [x3, #416]
-	ldr	Q3, [x3, #432]
-	mov	V25.16B, V13.16B
-	mov	V26.16B, V15.16B
-	trn1	V13.4S, V13.4S, V14.4S
-	trn1	V15.4S, V15.4S, V16.4S
-	trn2	V14.4S, V25.4S, V14.4S
-	trn2	V16.4S, V26.4S, V16.4S
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V14.8H, V26.8H, V0.8H
-	sqrdmulh	V16.8H, V28.8H, V1.8H
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	ldr	Q0, [x2, #448]
-	ldr	Q1, [x2, #464]
-	ldr	Q2, [x3, #448]
-	ldr	Q3, [x3, #464]
-	mov	V25.16B, V17.16B
-	mov	V26.16B, V19.16B
-	trn1	V17.4S, V17.4S, V18.4S
-	trn1	V19.4S, V19.4S, V20.4S
-	trn2	V18.4S, V25.4S, V18.4S
-	trn2	V20.4S, V26.4S, V20.4S
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V18.8H, V26.8H, V0.8H
-	sqrdmulh	V20.8H, V28.8H, V1.8H
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	ldr	Q0, [x2, #480]
-	ldr	Q1, [x2, #496]
-	ldr	Q2, [x3, #480]
-	ldr	Q3, [x3, #496]
-	mov	V25.16B, V21.16B
-	mov	V26.16B, V23.16B
-	trn1	V21.4S, V21.4S, V22.4S
-	trn1	V23.4S, V23.4S, V24.4S
-	trn2	V22.4S, V25.4S, V22.4S
-	trn2	V24.4S, V26.4S, V24.4S
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.8H
-	mul	V27.8H, V28.8H, V3.8H
-	sqrdmulh	V22.8H, V26.8H, V0.8H
-	sqrdmulh	V24.8H, V28.8H, V1.8H
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sqdmulh	V25.8H, V9.8H, V8.H[2]
-	sqdmulh	V26.8H, V11.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V9.8H, V25.8H, V8.H[0]
-	mls	V11.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V13.8H, V8.H[2]
-	sqdmulh	V26.8H, V15.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V13.8H, V25.8H, V8.H[0]
-	mls	V15.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V17.8H, V8.H[2]
-	sqdmulh	V26.8H, V19.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V17.8H, V25.8H, V8.H[0]
-	mls	V19.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V21.8H, V8.H[2]
-	sqdmulh	V26.8H, V23.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V21.8H, V25.8H, V8.H[0]
-	mls	V23.8H, V26.8H, V8.H[0]
-	ldr	Q0, [x2, #528]
-	ldr	Q2, [x3, #528]
-	mov	V25.16B, V9.16B
-	mov	V26.16B, V11.16B
-	trn1	V9.2D, V9.2D, V10.2D
-	trn1	V11.2D, V11.2D, V12.2D
-	trn2	V10.2D, V25.2D, V10.2D
-	trn2	V12.2D, V26.2D, V12.2D
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V2.H[0]
-	mul	V27.8H, V28.8H, V2.H[1]
-	sqrdmulh	V10.8H, V26.8H, V0.H[0]
-	sqrdmulh	V12.8H, V28.8H, V0.H[1]
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mov	V25.16B, V13.16B
-	mov	V26.16B, V15.16B
-	trn1	V13.2D, V13.2D, V14.2D
-	trn1	V15.2D, V15.2D, V16.2D
-	trn2	V14.2D, V25.2D, V14.2D
-	trn2	V16.2D, V26.2D, V16.2D
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V2.H[2]
-	mul	V27.8H, V28.8H, V2.H[3]
-	sqrdmulh	V14.8H, V26.8H, V0.H[2]
-	sqrdmulh	V16.8H, V28.8H, V0.H[3]
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	mov	V25.16B, V17.16B
-	mov	V26.16B, V19.16B
-	trn1	V17.2D, V17.2D, V18.2D
-	trn1	V19.2D, V19.2D, V20.2D
-	trn2	V18.2D, V25.2D, V18.2D
-	trn2	V20.2D, V26.2D, V20.2D
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V2.H[4]
-	mul	V27.8H, V28.8H, V2.H[5]
-	sqrdmulh	V18.8H, V26.8H, V0.H[4]
-	sqrdmulh	V20.8H, V28.8H, V0.H[5]
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	mov	V25.16B, V21.16B
-	mov	V26.16B, V23.16B
-	trn1	V21.2D, V21.2D, V22.2D
-	trn1	V23.2D, V23.2D, V24.2D
-	trn2	V22.2D, V25.2D, V22.2D
-	trn2	V24.2D, V26.2D, V24.2D
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V2.H[6]
-	mul	V27.8H, V28.8H, V2.H[7]
-	sqrdmulh	V22.8H, V26.8H, V0.H[6]
-	sqrdmulh	V24.8H, V28.8H, V0.H[7]
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sqdmulh	V25.8H, V9.8H, V8.H[2]
-	sqdmulh	V26.8H, V11.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V9.8H, V25.8H, V8.H[0]
-	mls	V11.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V13.8H, V8.H[2]
-	sqdmulh	V26.8H, V15.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V13.8H, V25.8H, V8.H[0]
-	mls	V15.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V17.8H, V8.H[2]
-	sqdmulh	V26.8H, V19.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V17.8H, V25.8H, V8.H[0]
-	mls	V19.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V21.8H, V8.H[2]
-	sqdmulh	V26.8H, V23.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V21.8H, V25.8H, V8.H[0]
-	mls	V23.8H, V26.8H, V8.H[0]
-	stp	Q9, Q10, [x1]
-	stp	Q11, Q12, [x1, #32]
-	stp	Q13, Q14, [x1, #64]
-	stp	Q15, Q16, [x1, #96]
-	stp	Q17, Q18, [x1, #128]
-	stp	Q19, Q20, [x1, #160]
-	stp	Q21, Q22, [x1, #192]
-	stp	Q23, Q24, [x1, #224]
-	ldr	Q4, [x2, #544]
-	ldr	Q5, [x2, #560]
-	ldr	Q6, [x3, #544]
-	ldr	Q7, [x3, #560]
-	ldr	Q9, [x0]
-	ldr	Q10, [x0, #32]
-	ldr	Q11, [x0, #64]
-	ldr	Q12, [x0, #96]
-	ldr	Q13, [x0, #128]
-	ldr	Q14, [x0, #160]
-	ldr	Q15, [x0, #192]
-	ldr	Q16, [x0, #224]
-	ldr	Q17, [x1]
-	ldr	Q18, [x1, #32]
-	ldr	Q19, [x1, #64]
-	ldr	Q20, [x1, #96]
-	ldr	Q21, [x1, #128]
-	ldr	Q22, [x1, #160]
-	ldr	Q23, [x1, #192]
-	ldr	Q24, [x1, #224]
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V6.H[0]
-	mul	V27.8H, V28.8H, V6.H[1]
-	sqrdmulh	V10.8H, V26.8H, V4.H[0]
-	sqrdmulh	V12.8H, V28.8H, V4.H[1]
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V6.H[2]
-	mul	V27.8H, V28.8H, V6.H[3]
-	sqrdmulh	V14.8H, V26.8H, V4.H[2]
-	sqrdmulh	V16.8H, V28.8H, V4.H[3]
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V6.H[4]
-	mul	V27.8H, V28.8H, V6.H[5]
-	sqrdmulh	V18.8H, V26.8H, V4.H[4]
-	sqrdmulh	V20.8H, V28.8H, V4.H[5]
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V6.H[6]
-	mul	V27.8H, V28.8H, V6.H[7]
-	sqrdmulh	V22.8H, V26.8H, V4.H[6]
-	sqrdmulh	V24.8H, V28.8H, V4.H[7]
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sub	V26.8H, V9.8H, V11.8H
-	sub	V28.8H, V10.8H, V12.8H
-	add	V9.8H, V9.8H, V11.8H
-	add	V10.8H, V10.8H, V12.8H
-	mul	V25.8H, V26.8H, V7.H[0]
-	mul	V27.8H, V28.8H, V7.H[0]
-	sqrdmulh	V11.8H, V26.8H, V5.H[0]
-	sqrdmulh	V12.8H, V28.8H, V5.H[0]
-	sqrdmlsh	V11.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	sub	V26.8H, V13.8H, V15.8H
-	sub	V28.8H, V14.8H, V16.8H
-	add	V13.8H, V13.8H, V15.8H
-	add	V14.8H, V14.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[1]
-	mul	V27.8H, V28.8H, V7.H[1]
-	sqrdmulh	V15.8H, V26.8H, V5.H[1]
-	sqrdmulh	V16.8H, V28.8H, V5.H[1]
-	sqrdmlsh	V15.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	sub	V26.8H, V17.8H, V19.8H
-	sub	V28.8H, V18.8H, V20.8H
-	add	V17.8H, V17.8H, V19.8H
-	add	V18.8H, V18.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[2]
-	mul	V27.8H, V28.8H, V7.H[2]
-	sqrdmulh	V19.8H, V26.8H, V5.H[2]
-	sqrdmulh	V20.8H, V28.8H, V5.H[2]
-	sqrdmlsh	V19.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	sub	V26.8H, V21.8H, V23.8H
-	sub	V28.8H, V22.8H, V24.8H
-	add	V21.8H, V21.8H, V23.8H
-	add	V22.8H, V22.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[3]
-	mul	V27.8H, V28.8H, V7.H[3]
-	sqrdmulh	V23.8H, V26.8H, V5.H[3]
-	sqrdmulh	V24.8H, V28.8H, V5.H[3]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sub	V26.8H, V9.8H, V13.8H
-	sub	V28.8H, V10.8H, V14.8H
-	add	V9.8H, V9.8H, V13.8H
-	add	V10.8H, V10.8H, V14.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V13.8H, V26.8H, V5.H[4]
-	sqrdmulh	V14.8H, V28.8H, V5.H[4]
-	sqrdmlsh	V13.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V14.8H, V27.8H, V8.H[0]
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	sub	V26.8H, V11.8H, V15.8H
-	sub	V28.8H, V12.8H, V16.8H
-	add	V11.8H, V11.8H, V15.8H
-	add	V12.8H, V12.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V15.8H, V26.8H, V5.H[4]
-	sqrdmulh	V16.8H, V28.8H, V5.H[4]
-	sqrdmlsh	V15.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	sub	V26.8H, V17.8H, V21.8H
-	sub	V28.8H, V18.8H, V22.8H
-	add	V17.8H, V17.8H, V21.8H
-	add	V18.8H, V18.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V21.8H, V26.8H, V5.H[5]
-	sqrdmulh	V22.8H, V28.8H, V5.H[5]
-	sqrdmlsh	V21.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V22.8H, V27.8H, V8.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	sub	V26.8H, V19.8H, V23.8H
-	sub	V28.8H, V20.8H, V24.8H
-	add	V19.8H, V19.8H, V23.8H
-	add	V20.8H, V20.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V23.8H, V26.8H, V5.H[5]
-	sqrdmulh	V24.8H, V28.8H, V5.H[5]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sqdmulh	V25.8H, V9.8H, V8.H[2]
-	sqdmulh	V26.8H, V10.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V9.8H, V25.8H, V8.H[0]
-	mls	V10.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V11.8H, V8.H[2]
-	sqdmulh	V26.8H, V12.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V11.8H, V25.8H, V8.H[0]
-	mls	V12.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V17.8H, V8.H[2]
-	sqdmulh	V26.8H, V18.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V17.8H, V25.8H, V8.H[0]
-	mls	V18.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V19.8H, V8.H[2]
-	sqdmulh	V26.8H, V20.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V19.8H, V25.8H, V8.H[0]
-	mls	V20.8H, V26.8H, V8.H[0]
-	sub	V26.8H, V9.8H, V17.8H
-	sub	V28.8H, V10.8H, V18.8H
-	add	V9.8H, V9.8H, V17.8H
-	add	V10.8H, V10.8H, V18.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V17.8H, V26.8H, V5.H[6]
-	sqrdmulh	V18.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V17.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V18.8H, V27.8H, V8.H[0]
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
-	sub	V26.8H, V11.8H, V19.8H
-	sub	V28.8H, V12.8H, V20.8H
-	add	V11.8H, V11.8H, V19.8H
-	add	V12.8H, V12.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V19.8H, V26.8H, V5.H[6]
-	sqrdmulh	V20.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V19.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	sub	V26.8H, V13.8H, V21.8H
-	sub	V28.8H, V14.8H, V22.8H
-	add	V13.8H, V13.8H, V21.8H
-	add	V14.8H, V14.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V21.8H, V26.8H, V5.H[6]
-	sqrdmulh	V22.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V21.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V22.8H, V27.8H, V8.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	sub	V26.8H, V15.8H, V23.8H
-	sub	V28.8H, V16.8H, V24.8H
-	add	V15.8H, V15.8H, V23.8H
-	add	V16.8H, V16.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V23.8H, V26.8H, V5.H[6]
-	sqrdmulh	V24.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V25.8H, V9.8H, V7.H[7]
-	mul	V26.8H, V10.8H, V7.H[7]
-	sqrdmulh	V9.8H, V9.8H, V5.H[7]
-	sqrdmulh	V10.8H, V10.8H, V5.H[7]
-	sqrdmlsh	V9.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V10.8H, V26.8H, V8.H[0]
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V25.8H, V11.8H, V7.H[7]
-	mul	V26.8H, V12.8H, V7.H[7]
-	sqrdmulh	V11.8H, V11.8H, V5.H[7]
-	sqrdmulh	V12.8H, V12.8H, V5.H[7]
-	sqrdmlsh	V11.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V26.8H, V8.H[0]
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V25.8H, V13.8H, V7.H[7]
-	mul	V26.8H, V14.8H, V7.H[7]
-	sqrdmulh	V13.8H, V13.8H, V5.H[7]
-	sqrdmulh	V14.8H, V14.8H, V5.H[7]
-	sqrdmlsh	V13.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V14.8H, V26.8H, V8.H[0]
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V25.8H, V15.8H, V7.H[7]
-	mul	V26.8H, V16.8H, V7.H[7]
-	sqrdmulh	V15.8H, V15.8H, V5.H[7]
-	sqrdmulh	V16.8H, V16.8H, V5.H[7]
-	sqrdmlsh	V15.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V26.8H, V8.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	mul	V25.8H, V17.8H, V7.H[7]
-	mul	V26.8H, V18.8H, V7.H[7]
-	sqrdmulh	V17.8H, V17.8H, V5.H[7]
-	sqrdmulh	V18.8H, V18.8H, V5.H[7]
-	sqrdmlsh	V17.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V18.8H, V26.8H, V8.H[0]
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
-	mul	V25.8H, V19.8H, V7.H[7]
-	mul	V26.8H, V20.8H, V7.H[7]
-	sqrdmulh	V19.8H, V19.8H, V5.H[7]
-	sqrdmulh	V20.8H, V20.8H, V5.H[7]
-	sqrdmlsh	V19.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V26.8H, V8.H[0]
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	mul	V25.8H, V21.8H, V7.H[7]
-	mul	V26.8H, V22.8H, V7.H[7]
-	sqrdmulh	V21.8H, V21.8H, V5.H[7]
-	sqrdmulh	V22.8H, V22.8H, V5.H[7]
-	sqrdmlsh	V21.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V22.8H, V26.8H, V8.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V25.8H, V23.8H, V7.H[7]
-	mul	V26.8H, V24.8H, V7.H[7]
-	sqrdmulh	V23.8H, V23.8H, V5.H[7]
-	sqrdmulh	V24.8H, V24.8H, V5.H[7]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V26.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	str	Q9, [x0]
-	str	Q10, [x0, #32]
-	str	Q11, [x0, #64]
-	str	Q12, [x0, #96]
-	str	Q13, [x0, #128]
-	str	Q14, [x0, #160]
-	str	Q15, [x0, #192]
-	str	Q16, [x0, #224]
-	str	Q17, [x1]
-	str	Q18, [x1, #32]
-	str	Q19, [x1, #64]
-	str	Q20, [x1, #96]
-	str	Q21, [x1, #128]
-	str	Q22, [x1, #160]
-	str	Q23, [x1, #192]
-	str	Q24, [x1, #224]
-	ldr	Q9, [x0, #16]
-	ldr	Q10, [x0, #48]
-	ldr	Q11, [x0, #80]
-	ldr	Q12, [x0, #112]
-	ldr	Q13, [x0, #144]
-	ldr	Q14, [x0, #176]
-	ldr	Q15, [x0, #208]
-	ldr	Q16, [x0, #240]
-	ldr	Q17, [x1, #16]
-	ldr	Q18, [x1, #48]
-	ldr	Q19, [x1, #80]
-	ldr	Q20, [x1, #112]
-	ldr	Q21, [x1, #144]
-	ldr	Q22, [x1, #176]
-	ldr	Q23, [x1, #208]
-	ldr	Q24, [x1, #240]
-	sub	V26.8H, V9.8H, V10.8H
-	sub	V28.8H, V11.8H, V12.8H
-	add	V9.8H, V9.8H, V10.8H
-	add	V11.8H, V11.8H, V12.8H
-	mul	V25.8H, V26.8H, V6.H[0]
-	mul	V27.8H, V28.8H, V6.H[1]
-	sqrdmulh	V10.8H, V26.8H, V4.H[0]
-	sqrdmulh	V12.8H, V28.8H, V4.H[1]
-	sqrdmlsh	V10.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V10.8H, V10.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	sub	V26.8H, V13.8H, V14.8H
-	sub	V28.8H, V15.8H, V16.8H
-	add	V13.8H, V13.8H, V14.8H
-	add	V15.8H, V15.8H, V16.8H
-	mul	V25.8H, V26.8H, V6.H[2]
-	mul	V27.8H, V28.8H, V6.H[3]
-	sqrdmulh	V14.8H, V26.8H, V4.H[2]
-	sqrdmulh	V16.8H, V28.8H, V4.H[3]
-	sqrdmlsh	V14.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V14.8H, V14.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	sub	V26.8H, V17.8H, V18.8H
-	sub	V28.8H, V19.8H, V20.8H
-	add	V17.8H, V17.8H, V18.8H
-	add	V19.8H, V19.8H, V20.8H
-	mul	V25.8H, V26.8H, V6.H[4]
-	mul	V27.8H, V28.8H, V6.H[5]
-	sqrdmulh	V18.8H, V26.8H, V4.H[4]
-	sqrdmulh	V20.8H, V28.8H, V4.H[5]
-	sqrdmlsh	V18.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V18.8H, V18.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	sub	V26.8H, V21.8H, V22.8H
-	sub	V28.8H, V23.8H, V24.8H
-	add	V21.8H, V21.8H, V22.8H
-	add	V23.8H, V23.8H, V24.8H
-	mul	V25.8H, V26.8H, V6.H[6]
-	mul	V27.8H, V28.8H, V6.H[7]
-	sqrdmulh	V22.8H, V26.8H, V4.H[6]
-	sqrdmulh	V24.8H, V28.8H, V4.H[7]
-	sqrdmlsh	V22.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V22.8H, V22.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sub	V26.8H, V9.8H, V11.8H
-	sub	V28.8H, V10.8H, V12.8H
-	add	V9.8H, V9.8H, V11.8H
-	add	V10.8H, V10.8H, V12.8H
-	mul	V25.8H, V26.8H, V7.H[0]
-	mul	V27.8H, V28.8H, V7.H[0]
-	sqrdmulh	V11.8H, V26.8H, V5.H[0]
-	sqrdmulh	V12.8H, V28.8H, V5.H[0]
-	sqrdmlsh	V11.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V27.8H, V8.H[0]
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	sub	V26.8H, V13.8H, V15.8H
-	sub	V28.8H, V14.8H, V16.8H
-	add	V13.8H, V13.8H, V15.8H
-	add	V14.8H, V14.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[1]
-	mul	V27.8H, V28.8H, V7.H[1]
-	sqrdmulh	V15.8H, V26.8H, V5.H[1]
-	sqrdmulh	V16.8H, V28.8H, V5.H[1]
-	sqrdmlsh	V15.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	sub	V26.8H, V17.8H, V19.8H
-	sub	V28.8H, V18.8H, V20.8H
-	add	V17.8H, V17.8H, V19.8H
-	add	V18.8H, V18.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[2]
-	mul	V27.8H, V28.8H, V7.H[2]
-	sqrdmulh	V19.8H, V26.8H, V5.H[2]
-	sqrdmulh	V20.8H, V28.8H, V5.H[2]
-	sqrdmlsh	V19.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	sub	V26.8H, V21.8H, V23.8H
-	sub	V28.8H, V22.8H, V24.8H
-	add	V21.8H, V21.8H, V23.8H
-	add	V22.8H, V22.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[3]
-	mul	V27.8H, V28.8H, V7.H[3]
-	sqrdmulh	V23.8H, V26.8H, V5.H[3]
-	sqrdmulh	V24.8H, V28.8H, V5.H[3]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sub	V26.8H, V9.8H, V13.8H
-	sub	V28.8H, V10.8H, V14.8H
-	add	V9.8H, V9.8H, V13.8H
-	add	V10.8H, V10.8H, V14.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V13.8H, V26.8H, V5.H[4]
-	sqrdmulh	V14.8H, V28.8H, V5.H[4]
-	sqrdmlsh	V13.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V14.8H, V27.8H, V8.H[0]
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	sub	V26.8H, V11.8H, V15.8H
-	sub	V28.8H, V12.8H, V16.8H
-	add	V11.8H, V11.8H, V15.8H
-	add	V12.8H, V12.8H, V16.8H
-	mul	V25.8H, V26.8H, V7.H[4]
-	mul	V27.8H, V28.8H, V7.H[4]
-	sqrdmulh	V15.8H, V26.8H, V5.H[4]
-	sqrdmulh	V16.8H, V28.8H, V5.H[4]
-	sqrdmlsh	V15.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V27.8H, V8.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	sub	V26.8H, V17.8H, V21.8H
-	sub	V28.8H, V18.8H, V22.8H
-	add	V17.8H, V17.8H, V21.8H
-	add	V18.8H, V18.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V21.8H, V26.8H, V5.H[5]
-	sqrdmulh	V22.8H, V28.8H, V5.H[5]
-	sqrdmlsh	V21.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V22.8H, V27.8H, V8.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	sub	V26.8H, V19.8H, V23.8H
-	sub	V28.8H, V20.8H, V24.8H
-	add	V19.8H, V19.8H, V23.8H
-	add	V20.8H, V20.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[5]
-	mul	V27.8H, V28.8H, V7.H[5]
-	sqrdmulh	V23.8H, V26.8H, V5.H[5]
-	sqrdmulh	V24.8H, V28.8H, V5.H[5]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	sqdmulh	V25.8H, V9.8H, V8.H[2]
-	sqdmulh	V26.8H, V10.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V9.8H, V25.8H, V8.H[0]
-	mls	V10.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V11.8H, V8.H[2]
-	sqdmulh	V26.8H, V12.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V11.8H, V25.8H, V8.H[0]
-	mls	V12.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V17.8H, V8.H[2]
-	sqdmulh	V26.8H, V18.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V17.8H, V25.8H, V8.H[0]
-	mls	V18.8H, V26.8H, V8.H[0]
-	sqdmulh	V25.8H, V19.8H, V8.H[2]
-	sqdmulh	V26.8H, V20.8H, V8.H[2]
-	sshr	V25.8H, V25.8H, #11
-	sshr	V26.8H, V26.8H, #11
-	mls	V19.8H, V25.8H, V8.H[0]
-	mls	V20.8H, V26.8H, V8.H[0]
-	sub	V26.8H, V9.8H, V17.8H
-	sub	V28.8H, V10.8H, V18.8H
-	add	V9.8H, V9.8H, V17.8H
-	add	V10.8H, V10.8H, V18.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V17.8H, V26.8H, V5.H[6]
-	sqrdmulh	V18.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V17.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V18.8H, V27.8H, V8.H[0]
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
-	sub	V26.8H, V11.8H, V19.8H
-	sub	V28.8H, V12.8H, V20.8H
-	add	V11.8H, V11.8H, V19.8H
-	add	V12.8H, V12.8H, V20.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V19.8H, V26.8H, V5.H[6]
-	sqrdmulh	V20.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V19.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V27.8H, V8.H[0]
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	sub	V26.8H, V13.8H, V21.8H
-	sub	V28.8H, V14.8H, V22.8H
-	add	V13.8H, V13.8H, V21.8H
-	add	V14.8H, V14.8H, V22.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V21.8H, V26.8H, V5.H[6]
-	sqrdmulh	V22.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V21.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V22.8H, V27.8H, V8.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	sub	V26.8H, V15.8H, V23.8H
-	sub	V28.8H, V16.8H, V24.8H
-	add	V15.8H, V15.8H, V23.8H
-	add	V16.8H, V16.8H, V24.8H
-	mul	V25.8H, V26.8H, V7.H[6]
-	mul	V27.8H, V28.8H, V7.H[6]
-	sqrdmulh	V23.8H, V26.8H, V5.H[6]
-	sqrdmulh	V24.8H, V28.8H, V5.H[6]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V27.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	mul	V25.8H, V9.8H, V7.H[7]
-	mul	V26.8H, V10.8H, V7.H[7]
-	sqrdmulh	V9.8H, V9.8H, V5.H[7]
-	sqrdmulh	V10.8H, V10.8H, V5.H[7]
-	sqrdmlsh	V9.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V10.8H, V26.8H, V8.H[0]
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V25.8H, V11.8H, V7.H[7]
-	mul	V26.8H, V12.8H, V7.H[7]
-	sqrdmulh	V11.8H, V11.8H, V5.H[7]
-	sqrdmulh	V12.8H, V12.8H, V5.H[7]
-	sqrdmlsh	V11.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V12.8H, V26.8H, V8.H[0]
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V25.8H, V13.8H, V7.H[7]
-	mul	V26.8H, V14.8H, V7.H[7]
-	sqrdmulh	V13.8H, V13.8H, V5.H[7]
-	sqrdmulh	V14.8H, V14.8H, V5.H[7]
-	sqrdmlsh	V13.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V14.8H, V26.8H, V8.H[0]
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V25.8H, V15.8H, V7.H[7]
-	mul	V26.8H, V16.8H, V7.H[7]
-	sqrdmulh	V15.8H, V15.8H, V5.H[7]
-	sqrdmulh	V16.8H, V16.8H, V5.H[7]
-	sqrdmlsh	V15.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V16.8H, V26.8H, V8.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	mul	V25.8H, V17.8H, V7.H[7]
-	mul	V26.8H, V18.8H, V7.H[7]
-	sqrdmulh	V17.8H, V17.8H, V5.H[7]
-	sqrdmulh	V18.8H, V18.8H, V5.H[7]
-	sqrdmlsh	V17.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V18.8H, V26.8H, V8.H[0]
-	sshr	V17.8H, V17.8H, #1
-	sshr	V18.8H, V18.8H, #1
-	mul	V25.8H, V19.8H, V7.H[7]
-	mul	V26.8H, V20.8H, V7.H[7]
-	sqrdmulh	V19.8H, V19.8H, V5.H[7]
-	sqrdmulh	V20.8H, V20.8H, V5.H[7]
-	sqrdmlsh	V19.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V20.8H, V26.8H, V8.H[0]
-	sshr	V19.8H, V19.8H, #1
-	sshr	V20.8H, V20.8H, #1
-	mul	V25.8H, V21.8H, V7.H[7]
-	mul	V26.8H, V22.8H, V7.H[7]
-	sqrdmulh	V21.8H, V21.8H, V5.H[7]
-	sqrdmulh	V22.8H, V22.8H, V5.H[7]
-	sqrdmlsh	V21.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V22.8H, V26.8H, V8.H[0]
-	sshr	V21.8H, V21.8H, #1
-	sshr	V22.8H, V22.8H, #1
-	mul	V25.8H, V23.8H, V7.H[7]
-	mul	V26.8H, V24.8H, V7.H[7]
-	sqrdmulh	V23.8H, V23.8H, V5.H[7]
-	sqrdmulh	V24.8H, V24.8H, V5.H[7]
-	sqrdmlsh	V23.8H, V25.8H, V8.H[0]
-	sqrdmlsh	V24.8H, V26.8H, V8.H[0]
-	sshr	V23.8H, V23.8H, #1
-	sshr	V24.8H, V24.8H, #1
-	str	Q9, [x0, #16]
-	str	Q10, [x0, #48]
-	str	Q11, [x0, #80]
-	str	Q12, [x0, #112]
-	str	Q13, [x0, #144]
-	str	Q14, [x0, #176]
-	str	Q15, [x0, #208]
-	str	Q16, [x0, #240]
-	str	Q17, [x1, #16]
-	str	Q18, [x1, #48]
-	str	Q19, [x1, #80]
-	str	Q20, [x1, #112]
-	str	Q21, [x1, #144]
-	str	Q22, [x1, #176]
-	str	Q23, [x1, #208]
-	str	Q24, [x1, #240]
-	ldp	D8, D9, [x29, #16]
-	ldp	D10, D11, [x29, #32]
-	ldp	D12, D13, [x29, #48]
-	ldp	D14, D15, [x29, #64]
-	ldp	x29, x30, [sp], #0x50
-	ret
-	ENDP
-	ENDIF
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_aarch64_zetas_mul
@@ -6837,6 +3837,3264 @@ mlkem_basemul_mont_add PROC
 	ldp	x29, x30, [sp], #0x50
 	ret
 	ENDP
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_mulcache_neon
+mlkem_mulcache_neon PROC
+	stp	x29, x30, [sp, #-64]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	adrp	x2, L_mlkem_aarch64_zetas_mul
+	add	x2, x2, L_mlkem_aarch64_zetas_mul
+	adrp	x3, L_mlkem_aarch64_consts
+	add	x3, x3, L_mlkem_aarch64_consts
+	ldr	Q0, [x3]
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ld1	{V3.2D, V4.2D, V5.2D, V6.2D}, [x1], #0x40
+	ld1	{V1.2D, V2.2D}, [x2], #32
+	uzp2	V7.8H, V3.8H, V4.8H
+	smull	V11.4S, V7.4H, V1.4H
+	smull2	V12.4S, V7.8H, V1.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V9.4H, V11.4S, #16
+	shrn2	V9.8H, V12.4S, #16
+	uzp2	V8.8H, V5.8H, V6.8H
+	smull	V11.4S, V8.4H, V2.4H
+	smull2	V12.4S, V8.8H, V2.8H
+	xtn	V13.4H, V11.4S
+	xtn2	V13.8H, V12.4S
+	mul	V13.8H, V13.8H, V0.H[1]
+	smlsl	V11.4S, V13.4H, V0.H[0]
+	smlsl2	V12.4S, V13.8H, V0.H[0]
+	shrn	V10.4H, V11.4S, #16
+	shrn2	V10.8H, V12.4S, #16
+	st1	{V9.2D, V10.2D}, [x0], #32
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	x29, x30, [sp], #0x40
+	ret
+	ENDP
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_basemul_acc_cached_k2_neon
+mlkem_basemul_acc_cached_k2_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x4, L_mlkem_aarch64_consts
+	add	x4, x4, L_mlkem_aarch64_consts
+	ldr	Q0, [x4]
+	add	x5, x1, #0x200
+	add	x6, x2, #0x200
+	add	x7, x3, #0x100
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x6], #32
+	ld1	{V9.8H}, [x7], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_basemul_acc_cached_k3_neon
+mlkem_basemul_acc_cached_k3_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x4, L_mlkem_aarch64_consts
+	add	x4, x4, L_mlkem_aarch64_consts
+	ldr	Q0, [x4]
+	add	x5, x1, #0x200
+	add	x7, x2, #0x200
+	add	x9, x3, #0x100
+	add	x6, x1, #0x400
+	add	x8, x2, #0x400
+	add	x10, x3, #0x200
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x7], #32
+	ld1	{V9.8H}, [x9], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x10], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_basemul_acc_cached_k4_neon
+mlkem_basemul_acc_cached_k4_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x4, L_mlkem_aarch64_consts
+	add	x4, x4, L_mlkem_aarch64_consts
+	ldr	Q0, [x4]
+	add	x5, x1, #0x200
+	add	x8, x2, #0x200
+	add	x11, x3, #0x100
+	add	x6, x1, #0x400
+	add	x9, x2, #0x400
+	add	x12, x3, #0x200
+	add	x7, x1, #0x600
+	add	x10, x2, #0x600
+	add	x13, x3, #0x300
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ld1	{V5.2D, V6.2D}, [x1], #32
+	ld1	{V7.2D, V8.2D}, [x2], #32
+	ld1	{V9.8H}, [x3], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smull	V1.4S, V10.4H, V12.4H
+	smull2	V2.4S, V10.8H, V12.8H
+	smull	V3.4S, V10.4H, V13.4H
+	smull2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x5], #32
+	ld1	{V7.2D, V8.2D}, [x8], #32
+	ld1	{V9.8H}, [x11], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x6], #32
+	ld1	{V7.2D, V8.2D}, [x9], #32
+	ld1	{V9.8H}, [x12], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	ld1	{V5.2D, V6.2D}, [x7], #32
+	ld1	{V7.2D, V8.2D}, [x10], #32
+	ld1	{V9.8H}, [x13], #16
+	uzp1	V10.8H, V5.8H, V6.8H
+	uzp2	V11.8H, V5.8H, V6.8H
+	uzp1	V12.8H, V7.8H, V8.8H
+	uzp2	V13.8H, V7.8H, V8.8H
+	smlal	V1.4S, V10.4H, V12.4H
+	smlal2	V2.4S, V10.8H, V12.8H
+	smlal	V3.4S, V10.4H, V13.4H
+	smlal2	V4.4S, V10.8H, V13.8H
+	smlal	V1.4S, V11.4H, V9.4H
+	smlal2	V2.4S, V11.8H, V9.8H
+	smlal	V3.4S, V11.4H, V12.4H
+	smlal2	V4.4S, V11.8H, V12.8H
+	xtn	V16.4H, V1.4S
+	xtn2	V16.8H, V2.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V1.4S, V16.4H, V0.H[0]
+	smlsl2	V2.4S, V16.8H, V0.H[0]
+	shrn	V14.4H, V1.4S, #16
+	shrn2	V14.8H, V2.4S, #16
+	xtn	V16.4H, V3.4S
+	xtn2	V16.8H, V4.4S
+	mul	V16.8H, V16.8H, V0.H[1]
+	smlsl	V3.4S, V16.4H, V0.H[0]
+	smlsl2	V4.4S, V16.8H, V0.H[0]
+	shrn	V15.4H, V3.4S, #16
+	shrn2	V15.8H, V4.4S, #16
+	zip1	V10.8H, V14.8H, V15.8H
+	zip2	V11.8H, V14.8H, V15.8H
+	st1	{V10.2D, V11.2D}, [x0], #32
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_aarch64_q
@@ -7593,86 +7851,54 @@ mlkem_to_mont PROC
 	ld4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
 	ld4	{V13.8H, V14.8H, V15.8H, V16.8H}, [x0], #0x40
 	sub	x0, x0, #0x100
-	mul	V17.8H, V1.8H, V0.H[4]
-	mul	V18.8H, V2.8H, V0.H[4]
-	sqrdmulh	V1.8H, V1.8H, V0.H[3]
-	sqrdmulh	V2.8H, V2.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V1.8H, V1.8H, V17.8H
-	sub	V2.8H, V2.8H, V18.8H
-	sshr	V1.8H, V1.8H, #1
-	sshr	V2.8H, V2.8H, #1
-	mul	V17.8H, V3.8H, V0.H[4]
-	mul	V18.8H, V4.8H, V0.H[4]
-	sqrdmulh	V3.8H, V3.8H, V0.H[3]
-	sqrdmulh	V4.8H, V4.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V3.8H, V3.8H, V17.8H
-	sub	V4.8H, V4.8H, V18.8H
-	sshr	V3.8H, V3.8H, #1
-	sshr	V4.8H, V4.8H, #1
-	mul	V17.8H, V5.8H, V0.H[4]
-	mul	V18.8H, V6.8H, V0.H[4]
-	sqrdmulh	V5.8H, V5.8H, V0.H[3]
-	sqrdmulh	V6.8H, V6.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V5.8H, V5.8H, V17.8H
-	sub	V6.8H, V6.8H, V18.8H
-	sshr	V5.8H, V5.8H, #1
-	sshr	V6.8H, V6.8H, #1
-	mul	V17.8H, V7.8H, V0.H[4]
-	mul	V18.8H, V8.8H, V0.H[4]
-	sqrdmulh	V7.8H, V7.8H, V0.H[3]
-	sqrdmulh	V8.8H, V8.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V7.8H, V7.8H, V17.8H
-	sub	V8.8H, V8.8H, V18.8H
-	sshr	V7.8H, V7.8H, #1
-	sshr	V8.8H, V8.8H, #1
-	mul	V17.8H, V9.8H, V0.H[4]
-	mul	V18.8H, V10.8H, V0.H[4]
-	sqrdmulh	V9.8H, V9.8H, V0.H[3]
-	sqrdmulh	V10.8H, V10.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V9.8H, V9.8H, V17.8H
-	sub	V10.8H, V10.8H, V18.8H
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V17.8H, V11.8H, V0.H[4]
-	mul	V18.8H, V12.8H, V0.H[4]
-	sqrdmulh	V11.8H, V11.8H, V0.H[3]
-	sqrdmulh	V12.8H, V12.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V11.8H, V11.8H, V17.8H
-	sub	V12.8H, V12.8H, V18.8H
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V17.8H, V13.8H, V0.H[4]
-	mul	V18.8H, V14.8H, V0.H[4]
-	sqrdmulh	V13.8H, V13.8H, V0.H[3]
-	sqrdmulh	V14.8H, V14.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V13.8H, V13.8H, V17.8H
-	sub	V14.8H, V14.8H, V18.8H
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V17.8H, V15.8H, V0.H[4]
-	mul	V18.8H, V16.8H, V0.H[4]
-	sqrdmulh	V15.8H, V15.8H, V0.H[3]
-	sqrdmulh	V16.8H, V16.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V15.8H, V15.8H, V17.8H
-	sub	V16.8H, V16.8H, V18.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V17.8H, V1.8H, V0.H[3]
+	sqrdmulh	V18.8H, V2.8H, V0.H[3]
+	mul	V1.8H, V1.8H, V0.H[4]
+	mul	V2.8H, V2.8H, V0.H[4]
+	mls	V1.8H, V17.8H, V0.H[0]
+	mls	V2.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V3.8H, V0.H[3]
+	sqrdmulh	V18.8H, V4.8H, V0.H[3]
+	mul	V3.8H, V3.8H, V0.H[4]
+	mul	V4.8H, V4.8H, V0.H[4]
+	mls	V3.8H, V17.8H, V0.H[0]
+	mls	V4.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V5.8H, V0.H[3]
+	sqrdmulh	V18.8H, V6.8H, V0.H[3]
+	mul	V5.8H, V5.8H, V0.H[4]
+	mul	V6.8H, V6.8H, V0.H[4]
+	mls	V5.8H, V17.8H, V0.H[0]
+	mls	V6.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V7.8H, V0.H[3]
+	sqrdmulh	V18.8H, V8.8H, V0.H[3]
+	mul	V7.8H, V7.8H, V0.H[4]
+	mul	V8.8H, V8.8H, V0.H[4]
+	mls	V7.8H, V17.8H, V0.H[0]
+	mls	V8.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V9.8H, V0.H[3]
+	sqrdmulh	V18.8H, V10.8H, V0.H[3]
+	mul	V9.8H, V9.8H, V0.H[4]
+	mul	V10.8H, V10.8H, V0.H[4]
+	mls	V9.8H, V17.8H, V0.H[0]
+	mls	V10.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V11.8H, V0.H[3]
+	sqrdmulh	V18.8H, V12.8H, V0.H[3]
+	mul	V11.8H, V11.8H, V0.H[4]
+	mul	V12.8H, V12.8H, V0.H[4]
+	mls	V11.8H, V17.8H, V0.H[0]
+	mls	V12.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V13.8H, V0.H[3]
+	sqrdmulh	V18.8H, V14.8H, V0.H[3]
+	mul	V13.8H, V13.8H, V0.H[4]
+	mul	V14.8H, V14.8H, V0.H[4]
+	mls	V13.8H, V17.8H, V0.H[0]
+	mls	V14.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V15.8H, V0.H[3]
+	sqrdmulh	V18.8H, V16.8H, V0.H[3]
+	mul	V15.8H, V15.8H, V0.H[4]
+	mul	V16.8H, V16.8H, V0.H[4]
+	mls	V15.8H, V17.8H, V0.H[0]
+	mls	V16.8H, V18.8H, V0.H[0]
 	st4	{V1.8H, V2.8H, V3.8H, V4.8H}, [x0], #0x40
 	st4	{V5.8H, V6.8H, V7.8H, V8.8H}, [x0], #0x40
 	st4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
@@ -7682,86 +7908,54 @@ mlkem_to_mont PROC
 	ld4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
 	ld4	{V13.8H, V14.8H, V15.8H, V16.8H}, [x0], #0x40
 	sub	x0, x0, #0x100
-	mul	V17.8H, V1.8H, V0.H[4]
-	mul	V18.8H, V2.8H, V0.H[4]
-	sqrdmulh	V1.8H, V1.8H, V0.H[3]
-	sqrdmulh	V2.8H, V2.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V1.8H, V1.8H, V17.8H
-	sub	V2.8H, V2.8H, V18.8H
-	sshr	V1.8H, V1.8H, #1
-	sshr	V2.8H, V2.8H, #1
-	mul	V17.8H, V3.8H, V0.H[4]
-	mul	V18.8H, V4.8H, V0.H[4]
-	sqrdmulh	V3.8H, V3.8H, V0.H[3]
-	sqrdmulh	V4.8H, V4.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V3.8H, V3.8H, V17.8H
-	sub	V4.8H, V4.8H, V18.8H
-	sshr	V3.8H, V3.8H, #1
-	sshr	V4.8H, V4.8H, #1
-	mul	V17.8H, V5.8H, V0.H[4]
-	mul	V18.8H, V6.8H, V0.H[4]
-	sqrdmulh	V5.8H, V5.8H, V0.H[3]
-	sqrdmulh	V6.8H, V6.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V5.8H, V5.8H, V17.8H
-	sub	V6.8H, V6.8H, V18.8H
-	sshr	V5.8H, V5.8H, #1
-	sshr	V6.8H, V6.8H, #1
-	mul	V17.8H, V7.8H, V0.H[4]
-	mul	V18.8H, V8.8H, V0.H[4]
-	sqrdmulh	V7.8H, V7.8H, V0.H[3]
-	sqrdmulh	V8.8H, V8.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V7.8H, V7.8H, V17.8H
-	sub	V8.8H, V8.8H, V18.8H
-	sshr	V7.8H, V7.8H, #1
-	sshr	V8.8H, V8.8H, #1
-	mul	V17.8H, V9.8H, V0.H[4]
-	mul	V18.8H, V10.8H, V0.H[4]
-	sqrdmulh	V9.8H, V9.8H, V0.H[3]
-	sqrdmulh	V10.8H, V10.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V9.8H, V9.8H, V17.8H
-	sub	V10.8H, V10.8H, V18.8H
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V17.8H, V11.8H, V0.H[4]
-	mul	V18.8H, V12.8H, V0.H[4]
-	sqrdmulh	V11.8H, V11.8H, V0.H[3]
-	sqrdmulh	V12.8H, V12.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V11.8H, V11.8H, V17.8H
-	sub	V12.8H, V12.8H, V18.8H
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V17.8H, V13.8H, V0.H[4]
-	mul	V18.8H, V14.8H, V0.H[4]
-	sqrdmulh	V13.8H, V13.8H, V0.H[3]
-	sqrdmulh	V14.8H, V14.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V13.8H, V13.8H, V17.8H
-	sub	V14.8H, V14.8H, V18.8H
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V17.8H, V15.8H, V0.H[4]
-	mul	V18.8H, V16.8H, V0.H[4]
-	sqrdmulh	V15.8H, V15.8H, V0.H[3]
-	sqrdmulh	V16.8H, V16.8H, V0.H[3]
-	sqrdmulh	V17.8H, V17.8H, V0.H[0]
-	sqrdmulh	V18.8H, V18.8H, V0.H[0]
-	sub	V15.8H, V15.8H, V17.8H
-	sub	V16.8H, V16.8H, V18.8H
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
+	sqrdmulh	V17.8H, V1.8H, V0.H[3]
+	sqrdmulh	V18.8H, V2.8H, V0.H[3]
+	mul	V1.8H, V1.8H, V0.H[4]
+	mul	V2.8H, V2.8H, V0.H[4]
+	mls	V1.8H, V17.8H, V0.H[0]
+	mls	V2.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V3.8H, V0.H[3]
+	sqrdmulh	V18.8H, V4.8H, V0.H[3]
+	mul	V3.8H, V3.8H, V0.H[4]
+	mul	V4.8H, V4.8H, V0.H[4]
+	mls	V3.8H, V17.8H, V0.H[0]
+	mls	V4.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V5.8H, V0.H[3]
+	sqrdmulh	V18.8H, V6.8H, V0.H[3]
+	mul	V5.8H, V5.8H, V0.H[4]
+	mul	V6.8H, V6.8H, V0.H[4]
+	mls	V5.8H, V17.8H, V0.H[0]
+	mls	V6.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V7.8H, V0.H[3]
+	sqrdmulh	V18.8H, V8.8H, V0.H[3]
+	mul	V7.8H, V7.8H, V0.H[4]
+	mul	V8.8H, V8.8H, V0.H[4]
+	mls	V7.8H, V17.8H, V0.H[0]
+	mls	V8.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V9.8H, V0.H[3]
+	sqrdmulh	V18.8H, V10.8H, V0.H[3]
+	mul	V9.8H, V9.8H, V0.H[4]
+	mul	V10.8H, V10.8H, V0.H[4]
+	mls	V9.8H, V17.8H, V0.H[0]
+	mls	V10.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V11.8H, V0.H[3]
+	sqrdmulh	V18.8H, V12.8H, V0.H[3]
+	mul	V11.8H, V11.8H, V0.H[4]
+	mul	V12.8H, V12.8H, V0.H[4]
+	mls	V11.8H, V17.8H, V0.H[0]
+	mls	V12.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V13.8H, V0.H[3]
+	sqrdmulh	V18.8H, V14.8H, V0.H[3]
+	mul	V13.8H, V13.8H, V0.H[4]
+	mul	V14.8H, V14.8H, V0.H[4]
+	mls	V13.8H, V17.8H, V0.H[0]
+	mls	V14.8H, V18.8H, V0.H[0]
+	sqrdmulh	V17.8H, V15.8H, V0.H[3]
+	sqrdmulh	V18.8H, V16.8H, V0.H[3]
+	mul	V15.8H, V15.8H, V0.H[4]
+	mul	V16.8H, V16.8H, V0.H[4]
+	mls	V15.8H, V17.8H, V0.H[0]
+	mls	V16.8H, V18.8H, V0.H[0]
 	st4	{V1.8H, V2.8H, V3.8H, V4.8H}, [x0], #0x40
 	st4	{V5.8H, V6.8H, V7.8H, V8.8H}, [x0], #0x40
 	st4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
@@ -7773,174 +7967,6 @@ mlkem_to_mont PROC
 	ldp	x29, x30, [sp], #0x50
 	ret
 	ENDP
-	IF :LNOT::DEF:WOLFSSL_AARCH64_NO_SQRDMLSH
-	AREA	|.text|, CODE, READONLY
-	ALIGN	4
-	EXPORT	mlkem_to_mont_sqrdmlsh
-mlkem_to_mont_sqrdmlsh PROC
-	stp	x29, x30, [sp, #-80]!
-	add	x29, sp, #0
-	stp	D8, D9, [x29, #16]
-	stp	D10, D11, [x29, #32]
-	stp	D12, D13, [x29, #48]
-	stp	D14, D15, [x29, #64]
-	adrp	x1, L_mlkem_aarch64_consts
-	add	x1, x1, L_mlkem_aarch64_consts
-	ldr	Q0, [x1]
-	ld4	{V1.8H, V2.8H, V3.8H, V4.8H}, [x0], #0x40
-	ld4	{V5.8H, V6.8H, V7.8H, V8.8H}, [x0], #0x40
-	ld4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
-	ld4	{V13.8H, V14.8H, V15.8H, V16.8H}, [x0], #0x40
-	sub	x0, x0, #0x100
-	mul	V17.8H, V1.8H, V0.H[4]
-	mul	V18.8H, V2.8H, V0.H[4]
-	sqrdmulh	V1.8H, V1.8H, V0.H[3]
-	sqrdmulh	V2.8H, V2.8H, V0.H[3]
-	sqrdmlsh	V1.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V2.8H, V18.8H, V0.H[0]
-	sshr	V1.8H, V1.8H, #1
-	sshr	V2.8H, V2.8H, #1
-	mul	V17.8H, V3.8H, V0.H[4]
-	mul	V18.8H, V4.8H, V0.H[4]
-	sqrdmulh	V3.8H, V3.8H, V0.H[3]
-	sqrdmulh	V4.8H, V4.8H, V0.H[3]
-	sqrdmlsh	V3.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V4.8H, V18.8H, V0.H[0]
-	sshr	V3.8H, V3.8H, #1
-	sshr	V4.8H, V4.8H, #1
-	mul	V17.8H, V5.8H, V0.H[4]
-	mul	V18.8H, V6.8H, V0.H[4]
-	sqrdmulh	V5.8H, V5.8H, V0.H[3]
-	sqrdmulh	V6.8H, V6.8H, V0.H[3]
-	sqrdmlsh	V5.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V6.8H, V18.8H, V0.H[0]
-	sshr	V5.8H, V5.8H, #1
-	sshr	V6.8H, V6.8H, #1
-	mul	V17.8H, V7.8H, V0.H[4]
-	mul	V18.8H, V8.8H, V0.H[4]
-	sqrdmulh	V7.8H, V7.8H, V0.H[3]
-	sqrdmulh	V8.8H, V8.8H, V0.H[3]
-	sqrdmlsh	V7.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V8.8H, V18.8H, V0.H[0]
-	sshr	V7.8H, V7.8H, #1
-	sshr	V8.8H, V8.8H, #1
-	mul	V17.8H, V9.8H, V0.H[4]
-	mul	V18.8H, V10.8H, V0.H[4]
-	sqrdmulh	V9.8H, V9.8H, V0.H[3]
-	sqrdmulh	V10.8H, V10.8H, V0.H[3]
-	sqrdmlsh	V9.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V10.8H, V18.8H, V0.H[0]
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V17.8H, V11.8H, V0.H[4]
-	mul	V18.8H, V12.8H, V0.H[4]
-	sqrdmulh	V11.8H, V11.8H, V0.H[3]
-	sqrdmulh	V12.8H, V12.8H, V0.H[3]
-	sqrdmlsh	V11.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V12.8H, V18.8H, V0.H[0]
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V17.8H, V13.8H, V0.H[4]
-	mul	V18.8H, V14.8H, V0.H[4]
-	sqrdmulh	V13.8H, V13.8H, V0.H[3]
-	sqrdmulh	V14.8H, V14.8H, V0.H[3]
-	sqrdmlsh	V13.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V14.8H, V18.8H, V0.H[0]
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V17.8H, V15.8H, V0.H[4]
-	mul	V18.8H, V16.8H, V0.H[4]
-	sqrdmulh	V15.8H, V15.8H, V0.H[3]
-	sqrdmulh	V16.8H, V16.8H, V0.H[3]
-	sqrdmlsh	V15.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V16.8H, V18.8H, V0.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	st4	{V1.8H, V2.8H, V3.8H, V4.8H}, [x0], #0x40
-	st4	{V5.8H, V6.8H, V7.8H, V8.8H}, [x0], #0x40
-	st4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
-	st4	{V13.8H, V14.8H, V15.8H, V16.8H}, [x0], #0x40
-	ld4	{V1.8H, V2.8H, V3.8H, V4.8H}, [x0], #0x40
-	ld4	{V5.8H, V6.8H, V7.8H, V8.8H}, [x0], #0x40
-	ld4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
-	ld4	{V13.8H, V14.8H, V15.8H, V16.8H}, [x0], #0x40
-	sub	x0, x0, #0x100
-	mul	V17.8H, V1.8H, V0.H[4]
-	mul	V18.8H, V2.8H, V0.H[4]
-	sqrdmulh	V1.8H, V1.8H, V0.H[3]
-	sqrdmulh	V2.8H, V2.8H, V0.H[3]
-	sqrdmlsh	V1.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V2.8H, V18.8H, V0.H[0]
-	sshr	V1.8H, V1.8H, #1
-	sshr	V2.8H, V2.8H, #1
-	mul	V17.8H, V3.8H, V0.H[4]
-	mul	V18.8H, V4.8H, V0.H[4]
-	sqrdmulh	V3.8H, V3.8H, V0.H[3]
-	sqrdmulh	V4.8H, V4.8H, V0.H[3]
-	sqrdmlsh	V3.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V4.8H, V18.8H, V0.H[0]
-	sshr	V3.8H, V3.8H, #1
-	sshr	V4.8H, V4.8H, #1
-	mul	V17.8H, V5.8H, V0.H[4]
-	mul	V18.8H, V6.8H, V0.H[4]
-	sqrdmulh	V5.8H, V5.8H, V0.H[3]
-	sqrdmulh	V6.8H, V6.8H, V0.H[3]
-	sqrdmlsh	V5.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V6.8H, V18.8H, V0.H[0]
-	sshr	V5.8H, V5.8H, #1
-	sshr	V6.8H, V6.8H, #1
-	mul	V17.8H, V7.8H, V0.H[4]
-	mul	V18.8H, V8.8H, V0.H[4]
-	sqrdmulh	V7.8H, V7.8H, V0.H[3]
-	sqrdmulh	V8.8H, V8.8H, V0.H[3]
-	sqrdmlsh	V7.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V8.8H, V18.8H, V0.H[0]
-	sshr	V7.8H, V7.8H, #1
-	sshr	V8.8H, V8.8H, #1
-	mul	V17.8H, V9.8H, V0.H[4]
-	mul	V18.8H, V10.8H, V0.H[4]
-	sqrdmulh	V9.8H, V9.8H, V0.H[3]
-	sqrdmulh	V10.8H, V10.8H, V0.H[3]
-	sqrdmlsh	V9.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V10.8H, V18.8H, V0.H[0]
-	sshr	V9.8H, V9.8H, #1
-	sshr	V10.8H, V10.8H, #1
-	mul	V17.8H, V11.8H, V0.H[4]
-	mul	V18.8H, V12.8H, V0.H[4]
-	sqrdmulh	V11.8H, V11.8H, V0.H[3]
-	sqrdmulh	V12.8H, V12.8H, V0.H[3]
-	sqrdmlsh	V11.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V12.8H, V18.8H, V0.H[0]
-	sshr	V11.8H, V11.8H, #1
-	sshr	V12.8H, V12.8H, #1
-	mul	V17.8H, V13.8H, V0.H[4]
-	mul	V18.8H, V14.8H, V0.H[4]
-	sqrdmulh	V13.8H, V13.8H, V0.H[3]
-	sqrdmulh	V14.8H, V14.8H, V0.H[3]
-	sqrdmlsh	V13.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V14.8H, V18.8H, V0.H[0]
-	sshr	V13.8H, V13.8H, #1
-	sshr	V14.8H, V14.8H, #1
-	mul	V17.8H, V15.8H, V0.H[4]
-	mul	V18.8H, V16.8H, V0.H[4]
-	sqrdmulh	V15.8H, V15.8H, V0.H[3]
-	sqrdmulh	V16.8H, V16.8H, V0.H[3]
-	sqrdmlsh	V15.8H, V17.8H, V0.H[0]
-	sqrdmlsh	V16.8H, V18.8H, V0.H[0]
-	sshr	V15.8H, V15.8H, #1
-	sshr	V16.8H, V16.8H, #1
-	st4	{V1.8H, V2.8H, V3.8H, V4.8H}, [x0], #0x40
-	st4	{V5.8H, V6.8H, V7.8H, V8.8H}, [x0], #0x40
-	st4	{V9.8H, V10.8H, V11.8H, V12.8H}, [x0], #0x40
-	st4	{V13.8H, V14.8H, V15.8H, V16.8H}, [x0], #0x40
-	ldp	D8, D9, [x29, #16]
-	ldp	D10, D11, [x29, #32]
-	ldp	D12, D13, [x29, #48]
-	ldp	D14, D15, [x29, #64]
-	ldp	x29, x30, [sp], #0x50
-	ret
-	ENDP
-	ENDIF
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
 L_mlkem_to_msg_low
@@ -8622,6 +8648,22 @@ L_mlkem_rej_uniform_bits
 	DCW	0x0001, 0x0002, 0x0004, 0x0008, 0x0010, 0x0020, 0x0040, 0x0080
 	AREA	|.rodata|, DATA, READONLY, ALIGN=4
 	ALIGN	8
+L_mlkem_rej_uniform_gather
+	DCB	0x00, 0x01, 0x03, 0x04, 0x06, 0x07, 0x09, 0x0a
+	DCB	0x0c, 0x0d, 0x0f, 0x10, 0x12, 0x13, 0x15, 0x16
+	DCB	0x01, 0x02, 0x04, 0x05, 0x07, 0x08, 0x0a, 0x0b
+	DCB	0x0d, 0x0e, 0x10, 0x11, 0x13, 0x14, 0x16, 0x17
+	DCB	0x08, 0x09, 0x0b, 0x0c, 0x0e, 0x0f, 0x11, 0x12
+	DCB	0x14, 0x15, 0x17, 0x18, 0x1a, 0x1b, 0x1d, 0x1e
+	DCB	0x09, 0x0a, 0x0c, 0x0d, 0x0f, 0x10, 0x12, 0x13
+	DCB	0x15, 0x16, 0x18, 0x19, 0x1b, 0x1c, 0x1e, 0x1f
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_rej_uniform_weights
+	DCD	0x01010101, 0x04040404, 0x10101010, 0x40404040
+	DCD	0x02020202, 0x08080808, 0x20202020, 0x80808080
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
 L_mlkem_rej_uniform_indices
 	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
 	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
@@ -9139,11 +9181,9 @@ L_mlkem_rej_uniform_indices
 	ALIGN	4
 	EXPORT	mlkem_rej_uniform_neon
 mlkem_rej_uniform_neon PROC
-	stp	x29, x30, [sp, #-64]!
+	stp	x29, x30, [sp, #-32]!
 	add	x29, sp, #0
-	stp	D8, D9, [x29, #16]
-	stp	D10, D11, [x29, #32]
-	stp	D12, D13, [x29, #48]
+	str	x17, [x29, #24]
 	adrp	x4, L_mlkem_rej_uniform_mask
 	add	x4, x4, L_mlkem_rej_uniform_mask
 	adrp	x5, L_mlkem_aarch64_q
@@ -9152,68 +9192,130 @@ mlkem_rej_uniform_neon PROC
 	add	x6, x6, L_mlkem_rej_uniform_bits
 	adrp	x7, L_mlkem_rej_uniform_indices
 	add	x7, x7, L_mlkem_rej_uniform_indices
-	eor	V1.16B, V1.16B, V1.16B
-	eor	V12.16B, V12.16B, V12.16B
-	eor	V13.16B, V13.16B, V13.16B
-	eor	x12, x12, x12
-	eor	V10.16B, V10.16B, V10.16B
-	eor	V11.16B, V11.16B, V11.16B
-	mov	x13, #0xd01
-	ldr	Q0, [x4]
-	ldr	Q3, [x5]
-	ldr	Q2, [x6]
-	subs	wzr, w1, #0
-	b.eq	L_mlkem_rej_uniform_done
-	subs	wzr, w1, #16
-	b.lt	L_mlkem_rej_uniform_loop_4
-L_mlkem_rej_uniform_loop_16
-	ld3	{V4.8B, V5.8B, V6.8B}, [x2], #24
-	zip1	V4.16B, V4.16B, V1.16B
-	zip1	V5.16B, V5.16B, V1.16B
-	zip1	V6.16B, V6.16B, V1.16B
-	shl	V7.8H, V5.8H, #8
-	ushr	V8.8H, V5.8H, #4
-	shl	V6.8H, V6.8H, #4
-	orr	V4.16B, V4.16B, V7.16B
-	orr	V5.16B, V8.16B, V6.16B
-	and	V7.16B, V4.16B, V0.16B
-	and	V8.16B, V5.16B, V0.16B
-	zip1	V4.8H, V7.8H, V8.8H
-	zip2	V5.8H, V7.8H, V8.8H
-	cmgt	V7.8H, V3.8H, V4.8H
-	cmgt	V8.8H, V3.8H, V5.8H
-	ushr	V12.8H, V7.8H, #15
-	ushr	V13.8H, V8.8H, #15
-	addv	H12, V12.8H
-	addv	H13, V13.8H
-	mov	x10, V12.D[0]
-	mov	x11, V13.D[0]
-	and	V10.16B, V7.16B, V2.16B
-	and	V11.16B, V8.16B, V2.16B
-	addv	H10, V10.8H
-	addv	H11, V11.8H
-	mov	w8, V10.S[0]
-	mov	w9, V11.S[0]
-	lsl	w8, w8, #4
-	lsl	w9, w9, #4
-	ldr	Q10, [x7, x8]
-	ldr	Q11, [x7, x9]
-	tbl	V7.16B, {V4.16B}, V10.16B
-	tbl	V8.16B, {V5.16B}, V11.16B
-	str	Q7, [x0]
-	add	x0, x0, x10, lsl 1
-	add	x12, x12, x10
-	str	Q8, [x0]
-	add	x0, x0, x11, lsl 1
-	add	x12, x12, x11
-	subs	w3, w3, #24
-	b.eq	L_mlkem_rej_uniform_done
-	sub	w10, w1, w12
-	subs	x10, x10, #16
-	b.lt	L_mlkem_rej_uniform_loop_4
-	b	L_mlkem_rej_uniform_loop_16
+	adrp	x8, L_mlkem_rej_uniform_gather
+	add	x8, x8, L_mlkem_rej_uniform_gather
+	adrp	x9, L_mlkem_rej_uniform_weights
+	add	x9, x9, L_mlkem_rej_uniform_weights
+	eor	x11, x11, x11
+	mov	x12, #0xd01
+	ldr	Q0, [x5]
+	ldr	Q1, [x6]
+	ld1	{V2.16B, V3.16B, V4.16B, V5.16B}, [x8]
+	ld1	{V6.4S, V7.4S}, [x9]
+L_mlkem_rej_uniform_loop_48
+	subs	wzr, w3, #48
+	b.cc	L_mlkem_rej_uniform_loop_24
+	sub	w10, w1, w11
+	subs	wzr, w10, #32
+	b.cc	L_mlkem_rej_uniform_loop_24
+	ld1	{V16.16B, V17.16B, V18.16B}, [x2], #48
+	sub	w3, w3, #48
+	tbl	V19.16B, {V16.16B, V17.16B}, V2.16B
+	tbl	V20.16B, {V16.16B, V17.16B}, V3.16B
+	tbl	V21.16B, {V17.16B, V18.16B}, V4.16B
+	tbl	V22.16B, {V17.16B, V18.16B}, V5.16B
+	bic	V19.8H, #0xf0, lsl 8
+	ushr	V20.8H, V20.8H, #4
+	bic	V21.8H, #0xf0, lsl 8
+	ushr	V22.8H, V22.8H, #4
+	zip1	V23.8H, V19.8H, V20.8H
+	zip2	V24.8H, V19.8H, V20.8H
+	zip1	V25.8H, V21.8H, V22.8H
+	zip2	V26.8H, V21.8H, V22.8H
+	cmhi	V27.8H, V0.8H, V23.8H
+	cmhi	V28.8H, V0.8H, V24.8H
+	cmhi	V29.8H, V0.8H, V25.8H
+	cmhi	V30.8H, V0.8H, V26.8H
+	trn1	V27.16B, V27.16B, V28.16B
+	trn1	V28.16B, V29.16B, V30.16B
+	trn2	V29.8H, V27.8H, V28.8H
+	trn1	V27.8H, V27.8H, V28.8H
+	and	V27.16B, V27.16B, V6.16B
+	and	V29.16B, V29.16B, V7.16B
+	add	V27.4S, V27.4S, V29.4S
+	uaddlv	D28, V27.4S
+	mov	x17, V28.D[0]
+	ubfx	x13, x17, #0, #8
+	lsl	x13, x13, #4
+	ubfx	x14, x17, #8, #8
+	lsl	x14, x14, #4
+	ubfx	x15, x17, #16, #8
+	lsl	x15, x15, #4
+	ubfx	x16, x17, #24, #8
+	lsl	x16, x16, #4
+	ldr	Q16, [x7, x13]
+	ldr	Q17, [x7, x14]
+	ldr	Q18, [x7, x15]
+	ldr	Q19, [x7, x16]
+	cnt	V27.16B, V27.16B
+	uaddlv	D28, V27.4S
+	mov	x17, V28.D[0]
+	ubfx	x13, x17, #0, #4
+	ubfx	x14, x17, #8, #4
+	ubfx	x15, x17, #16, #4
+	ubfx	x16, x17, #24, #4
+	tbl	V23.16B, {V23.16B}, V16.16B
+	tbl	V24.16B, {V24.16B}, V17.16B
+	tbl	V25.16B, {V25.16B}, V18.16B
+	tbl	V26.16B, {V26.16B}, V19.16B
+	str	Q23, [x0]
+	add	x0, x0, x13, lsl 1
+	str	Q24, [x0]
+	add	x0, x0, x14, lsl 1
+	str	Q25, [x0]
+	add	x0, x0, x15, lsl 1
+	str	Q26, [x0]
+	add	x0, x0, x16, lsl 1
+	add	x13, x13, x14
+	add	x15, x15, x16
+	add	x11, x11, x13
+	add	x11, x11, x15
+	b	L_mlkem_rej_uniform_loop_48
+L_mlkem_rej_uniform_loop_24
+	subs	wzr, w3, #24
+	b.cc	L_mlkem_rej_uniform_loop_4
+	sub	w10, w1, w11
+	subs	wzr, w10, #16
+	b.cc	L_mlkem_rej_uniform_loop_4
+	ld1	{V16.16B}, [x2], #16
+	ld1	{V17.8B}, [x2], #8
+	sub	w3, w3, #24
+	tbl	V19.16B, {V16.16B, V17.16B}, V2.16B
+	tbl	V20.16B, {V16.16B, V17.16B}, V3.16B
+	bic	V19.8H, #0xf0, lsl 8
+	ushr	V20.8H, V20.8H, #4
+	zip1	V23.8H, V19.8H, V20.8H
+	zip2	V24.8H, V19.8H, V20.8H
+	cmhi	V27.8H, V0.8H, V23.8H
+	cmhi	V28.8H, V0.8H, V24.8H
+	and	V27.16B, V27.16B, V1.16B
+	and	V28.16B, V28.16B, V1.16B
+	uaddlv	S29, V27.8H
+	mov	w13, V29.S[0]
+	lsl	x13, x13, #4
+	uaddlv	S30, V28.8H
+	mov	w14, V30.S[0]
+	lsl	x14, x14, #4
+	ldr	Q16, [x7, x13]
+	ldr	Q17, [x7, x14]
+	cnt	V27.16B, V27.16B
+	uaddlv	S29, V27.8H
+	mov	w13, V29.S[0]
+	cnt	V28.16B, V28.16B
+	uaddlv	S30, V28.8H
+	mov	w14, V30.S[0]
+	tbl	V23.16B, {V23.16B}, V16.16B
+	tbl	V24.16B, {V24.16B}, V17.16B
+	str	Q23, [x0]
+	add	x0, x0, x13, lsl 1
+	str	Q24, [x0]
+	add	x0, x0, x14, lsl 1
+	add	x13, x13, x14
+	add	x11, x11, x13
+	b	L_mlkem_rej_uniform_loop_24
 L_mlkem_rej_uniform_loop_4
-	subs	w10, w1, w12
+	cbz	w3, L_mlkem_rej_uniform_done
+	subs	w10, w1, w11
 	b.eq	L_mlkem_rej_uniform_done
 	subs	x10, x10, #4
 	b.lt	L_mlkem_rej_uniform_loop_lt_4
@@ -9226,25 +9328,25 @@ L_mlkem_rej_uniform_loop_4
 	and	x6, x6, #0xfff
 	and	x7, x7, #0xfff
 	strh	w4, [x0]
-	subs	xzr, x4, x13
+	subs	xzr, x4, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
+	cinc	x11, x11, lt
 	strh	w5, [x0]
-	subs	xzr, x5, x13
+	subs	xzr, x5, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
+	cinc	x11, x11, lt
 	strh	w6, [x0]
-	subs	xzr, x6, x13
+	subs	xzr, x6, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
+	cinc	x11, x11, lt
 	strh	w7, [x0]
-	subs	xzr, x7, x13
+	subs	xzr, x7, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
+	cinc	x11, x11, lt
 	subs	w3, w3, #6
 	b.eq	L_mlkem_rej_uniform_done
 	b	L_mlkem_rej_uniform_loop_4
@@ -9258,42 +9360,4965 @@ L_mlkem_rej_uniform_loop_lt_4
 	and	x6, x6, #0xfff
 	and	x7, x7, #0xfff
 	strh	w4, [x0]
-	subs	xzr, x4, x13
+	subs	xzr, x4, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
-	subs	wzr, w1, w12
+	cinc	x11, x11, lt
+	subs	wzr, w1, w11
 	b.eq	L_mlkem_rej_uniform_done
 	strh	w5, [x0]
-	subs	xzr, x5, x13
+	subs	xzr, x5, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
-	subs	wzr, w1, w12
+	cinc	x11, x11, lt
+	subs	wzr, w1, w11
 	b.eq	L_mlkem_rej_uniform_done
 	strh	w6, [x0]
-	subs	xzr, x6, x13
+	subs	xzr, x6, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
-	subs	wzr, w1, w12
+	cinc	x11, x11, lt
+	subs	wzr, w1, w11
 	b.eq	L_mlkem_rej_uniform_done
 	strh	w7, [x0]
-	subs	xzr, x7, x13
+	subs	xzr, x7, x12
 	cinc	x0, x0, lt
 	cinc	x0, x0, lt
-	cinc	x12, x12, lt
-	subs	wzr, w1, w12
+	cinc	x11, x11, lt
+	subs	wzr, w1, w11
 	b.eq	L_mlkem_rej_uniform_done
 	subs	w3, w3, #6
 	b.eq	L_mlkem_rej_uniform_done
 	b	L_mlkem_rej_uniform_loop_lt_4
 L_mlkem_rej_uniform_done
-	mov	x0, x12
+	mov	x0, x11
+	ldr	x17, [x29, #24]
+	ldp	x29, x30, [sp], #32
+	ret
+	ENDP
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_cbd_eta2_neon
+mlkem_cbd_eta2_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	movi	V0.16B, #0x55
+	movi	V1.16B, #3
+	ld1	{V2.16B, V3.16B, V4.16B, V5.16B}, [x1], #0x40
+	ushr	V6.16B, V2.16B, #1
+	and	V2.16B, V2.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V2.16B, V2.16B, V6.16B
+	ushr	V6.16B, V2.16B, #2
+	ushr	V7.16B, V2.16B, #4
+	ushr	V8.16B, V2.16B, #6
+	and	V2.16B, V2.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V2.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V2.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V2.8B
+	sxtl2	V12.8H, V2.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
+	ushr	V6.16B, V3.16B, #1
+	and	V3.16B, V3.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V3.16B, V3.16B, V6.16B
+	ushr	V6.16B, V3.16B, #2
+	ushr	V7.16B, V3.16B, #4
+	ushr	V8.16B, V3.16B, #6
+	and	V3.16B, V3.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V3.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V3.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V3.8B
+	sxtl2	V12.8H, V3.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
+	ushr	V6.16B, V4.16B, #1
+	and	V4.16B, V4.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V4.16B, V4.16B, V6.16B
+	ushr	V6.16B, V4.16B, #2
+	ushr	V7.16B, V4.16B, #4
+	ushr	V8.16B, V4.16B, #6
+	and	V4.16B, V4.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V4.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V4.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V4.8B
+	sxtl2	V12.8H, V4.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
+	ushr	V6.16B, V5.16B, #1
+	and	V5.16B, V5.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V5.16B, V5.16B, V6.16B
+	ushr	V6.16B, V5.16B, #2
+	ushr	V7.16B, V5.16B, #4
+	ushr	V8.16B, V5.16B, #6
+	and	V5.16B, V5.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V5.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V5.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V5.8B
+	sxtl2	V12.8H, V5.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
+	ld1	{V2.16B, V3.16B, V4.16B, V5.16B}, [x1], #0x40
+	ushr	V6.16B, V2.16B, #1
+	and	V2.16B, V2.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V2.16B, V2.16B, V6.16B
+	ushr	V6.16B, V2.16B, #2
+	ushr	V7.16B, V2.16B, #4
+	ushr	V8.16B, V2.16B, #6
+	and	V2.16B, V2.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V2.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V2.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V2.8B
+	sxtl2	V12.8H, V2.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
+	ushr	V6.16B, V3.16B, #1
+	and	V3.16B, V3.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V3.16B, V3.16B, V6.16B
+	ushr	V6.16B, V3.16B, #2
+	ushr	V7.16B, V3.16B, #4
+	ushr	V8.16B, V3.16B, #6
+	and	V3.16B, V3.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V3.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V3.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V3.8B
+	sxtl2	V12.8H, V3.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
+	ushr	V6.16B, V4.16B, #1
+	and	V4.16B, V4.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V4.16B, V4.16B, V6.16B
+	ushr	V6.16B, V4.16B, #2
+	ushr	V7.16B, V4.16B, #4
+	ushr	V8.16B, V4.16B, #6
+	and	V4.16B, V4.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V4.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V4.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V4.8B
+	sxtl2	V12.8H, V4.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
+	ushr	V6.16B, V5.16B, #1
+	and	V5.16B, V5.16B, V0.16B
+	and	V6.16B, V6.16B, V0.16B
+	add	V5.16B, V5.16B, V6.16B
+	ushr	V6.16B, V5.16B, #2
+	ushr	V7.16B, V5.16B, #4
+	ushr	V8.16B, V5.16B, #6
+	and	V5.16B, V5.16B, V1.16B
+	and	V6.16B, V6.16B, V1.16B
+	and	V7.16B, V7.16B, V1.16B
+	sub	V9.16B, V5.16B, V6.16B
+	sub	V10.16B, V7.16B, V8.16B
+	zip1	V5.16B, V9.16B, V10.16B
+	zip2	V10.16B, V9.16B, V10.16B
+	sxtl	V11.8H, V5.8B
+	sxtl2	V12.8H, V5.16B
+	sxtl	V13.8H, V10.8B
+	sxtl2	V14.8H, V10.16B
+	st1	{V11.8H, V12.8H, V13.8H, V14.8H}, [x0], #0x40
 	ldp	D8, D9, [x29, #16]
 	ldp	D10, D11, [x29, #32]
 	ldp	D12, D13, [x29, #48]
-	ldp	x29, x30, [sp], #0x40
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_cbd_eta3_idx
+	DCB	0x00, 0x01, 0x01, 0x02, 0x03, 0x04, 0x04, 0x05
+	DCB	0x06, 0x07, 0x07, 0x08, 0x09, 0x0a, 0x0a, 0x0b
+	DCB	0x0c, 0x0d, 0x0d, 0x0e, 0x0f, 0x10, 0x10, 0x11
+	DCB	0x12, 0x13, 0x13, 0x14, 0x15, 0x16, 0x16, 0x17
+	DCB	0x08, 0x09, 0x09, 0x0a, 0x0b, 0x0c, 0x0c, 0x0d
+	DCB	0x0e, 0x0f, 0x0f, 0x10, 0x11, 0x12, 0x12, 0x13
+	DCB	0x14, 0x15, 0x15, 0x16, 0x17, 0x18, 0x18, 0x19
+	DCB	0x1a, 0x1b, 0x1b, 0x1c, 0x1d, 0x1e, 0x1e, 0x1f
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_cbd_eta3_shift
+	DCW	0x0000, 0xfffc, 0x0000, 0xfffc, 0x0000, 0xfffc, 0x0000, 0xfffc
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_cbd_eta3_neon
+mlkem_cbd_eta3_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_cbd_eta3_idx
+	add	x2, x2, L_mlkem_cbd_eta3_idx
+	adrp	x3, L_mlkem_cbd_eta3_shift
+	add	x3, x3, L_mlkem_cbd_eta3_shift
+	ld1	{V0.16B, V1.16B, V2.16B, V3.16B}, [x2]
+	ldr	Q4, [x3]
+	movi	V6.8H, #7
+	movi	V5.8H, #0x49
+	orr	V5.8H, #2, lsl 8
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1], #48
+	tbl	V10.16B, {V7.16B}, V0.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V7.16B, V8.16B}, V1.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V2.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V3.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1], #48
+	tbl	V10.16B, {V7.16B}, V0.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V7.16B, V8.16B}, V1.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V2.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V3.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1], #48
+	tbl	V10.16B, {V7.16B}, V0.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V7.16B, V8.16B}, V1.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V2.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V3.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1], #48
+	tbl	V10.16B, {V7.16B}, V0.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V7.16B, V8.16B}, V1.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V2.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	tbl	V10.16B, {V8.16B, V9.16B}, V3.16B
+	ushl	V10.8H, V10.8H, V4.8H
+	ushr	V12.8H, V10.8H, #1
+	ushr	V13.8H, V10.8H, #2
+	and	V11.16B, V10.16B, V5.16B
+	and	V12.16B, V12.16B, V5.16B
+	and	V13.16B, V13.16B, V5.16B
+	add	V11.8H, V11.8H, V12.8H
+	add	V11.8H, V11.8H, V13.8H
+	ushr	V12.8H, V11.8H, #3
+	ushr	V13.8H, V11.8H, #6
+	ushr	V10.8H, V11.8H, #9
+	and	V11.16B, V11.16B, V6.16B
+	and	V12.16B, V12.16B, V6.16B
+	and	V13.16B, V13.16B, V6.16B
+	sub	V11.8H, V11.8H, V12.8H
+	sub	V13.8H, V13.8H, V10.8H
+	zip1	V14.8H, V11.8H, V13.8H
+	zip2	V15.8H, V11.8H, V13.8H
+	st1	{V14.8H, V15.8H}, [x0], #32
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_aarch64_comp
+	DCD	0x0d010d01, 0x0d010d01, 0x0d010d01, 0x0d010d01
+	DCD	0x00000680, 0x00000680, 0x00000680, 0x00000680
+	DCD	0x004ebede, 0x004ebede, 0x004ebede, 0x004ebede
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_compress_4_neon
+mlkem_compress_4_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	ldr	Q0, [x2]
+	ldr	Q1, [x2, #16]
+	ldr	Q2, [x2, #32]
+	movi	V3.8H, #15
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #4
+	ushll2	V18.4S, V16.8H, #4
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #4
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #4
+	xtn	V20.8B, V12.8H
+	xtn2	V20.16B, V13.8H
+	st1	{V20.16B}, [x0], #16
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_compress_5_idx
+	DCB	0x00, 0x01, 0x02, 0x03, 0x04, 0x08, 0x09, 0x0a
+	DCB	0x0b, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x18
+	DCB	0x19, 0x1a, 0x1b, 0x1c, 0x20, 0x21, 0x22, 0x23
+	DCB	0x24, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x30, 0x31
+	DCB	0x32, 0x33, 0x34, 0x38, 0x39, 0x3a, 0x3b, 0x3c
+	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_compress_5_neon
+mlkem_compress_5_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_compress_5_idx
+	add	x3, x3, L_mlkem_compress_5_idx
+	ldr	Q0, [x2]
+	ldr	Q1, [x2, #16]
+	ldr	Q2, [x2, #32]
+	movi	V3.8H, #31
+	ld1	{V20.16B, V21.16B, V22.16B}, [x3]
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ld1	{V8.8H, V9.8H, V10.8H, V11.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	sub	V16.8H, V8.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V8.4H, V17.4S, #3
+	shrn2	V8.8H, V18.4S, #3
+	and	V8.16B, V8.16B, V3.16B
+	sub	V16.8H, V9.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V9.4H, V17.4S, #3
+	shrn2	V9.8H, V18.4S, #3
+	and	V9.16B, V9.16B, V3.16B
+	sub	V16.8H, V10.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V10.4H, V17.4S, #3
+	shrn2	V10.8H, V18.4S, #3
+	and	V10.16B, V10.16B, V3.16B
+	sub	V16.8H, V11.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V11.4H, V17.4S, #3
+	shrn2	V11.8H, V18.4S, #3
+	and	V11.16B, V11.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	xtn	V14.8B, V8.8H
+	xtn2	V14.16B, V9.8H
+	xtn	V15.8B, V10.8H
+	xtn2	V15.16B, V11.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #5
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #5
+	ushr	V18.8H, V14.8H, #8
+	sli	V14.8H, V18.8H, #5
+	ushr	V19.8H, V15.8H, #8
+	sli	V15.8H, V19.8H, #5
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ld1	{V8.8H, V9.8H, V10.8H, V11.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	sub	V16.8H, V8.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V8.4H, V17.4S, #3
+	shrn2	V8.8H, V18.4S, #3
+	and	V8.16B, V8.16B, V3.16B
+	sub	V16.8H, V9.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V9.4H, V17.4S, #3
+	shrn2	V9.8H, V18.4S, #3
+	and	V9.16B, V9.16B, V3.16B
+	sub	V16.8H, V10.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V10.4H, V17.4S, #3
+	shrn2	V10.8H, V18.4S, #3
+	and	V10.16B, V10.16B, V3.16B
+	sub	V16.8H, V11.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V11.4H, V17.4S, #3
+	shrn2	V11.8H, V18.4S, #3
+	and	V11.16B, V11.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	xtn	V14.8B, V8.8H
+	xtn2	V14.16B, V9.8H
+	xtn	V15.8B, V10.8H
+	xtn2	V15.16B, V11.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #5
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #5
+	ushr	V18.8H, V14.8H, #8
+	sli	V14.8H, V18.8H, #5
+	ushr	V19.8H, V15.8H, #8
+	sli	V15.8H, V19.8H, #5
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ld1	{V8.8H, V9.8H, V10.8H, V11.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	sub	V16.8H, V8.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V8.4H, V17.4S, #3
+	shrn2	V8.8H, V18.4S, #3
+	and	V8.16B, V8.16B, V3.16B
+	sub	V16.8H, V9.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V9.4H, V17.4S, #3
+	shrn2	V9.8H, V18.4S, #3
+	and	V9.16B, V9.16B, V3.16B
+	sub	V16.8H, V10.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V10.4H, V17.4S, #3
+	shrn2	V10.8H, V18.4S, #3
+	and	V10.16B, V10.16B, V3.16B
+	sub	V16.8H, V11.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V11.4H, V17.4S, #3
+	shrn2	V11.8H, V18.4S, #3
+	and	V11.16B, V11.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	xtn	V14.8B, V8.8H
+	xtn2	V14.16B, V9.8H
+	xtn	V15.8B, V10.8H
+	xtn2	V15.16B, V11.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #5
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #5
+	ushr	V18.8H, V14.8H, #8
+	sli	V14.8H, V18.8H, #5
+	ushr	V19.8H, V15.8H, #8
+	sli	V15.8H, V19.8H, #5
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ld1	{V8.8H, V9.8H, V10.8H, V11.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V4.4H, V17.4S, #3
+	shrn2	V4.8H, V18.4S, #3
+	and	V4.16B, V4.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V5.4H, V17.4S, #3
+	shrn2	V5.8H, V18.4S, #3
+	and	V5.16B, V5.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V6.4H, V17.4S, #3
+	shrn2	V6.8H, V18.4S, #3
+	and	V6.16B, V6.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V7.4H, V17.4S, #3
+	shrn2	V7.8H, V18.4S, #3
+	and	V7.16B, V7.16B, V3.16B
+	sub	V16.8H, V8.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V8.4H, V17.4S, #3
+	shrn2	V8.8H, V18.4S, #3
+	and	V8.16B, V8.16B, V3.16B
+	sub	V16.8H, V9.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V9.4H, V17.4S, #3
+	shrn2	V9.8H, V18.4S, #3
+	and	V9.16B, V9.16B, V3.16B
+	sub	V16.8H, V10.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V10.4H, V17.4S, #3
+	shrn2	V10.8H, V18.4S, #3
+	and	V10.16B, V10.16B, V3.16B
+	sub	V16.8H, V11.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #5
+	ushll2	V18.4S, V16.8H, #5
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V11.4H, V17.4S, #3
+	shrn2	V11.8H, V18.4S, #3
+	and	V11.16B, V11.16B, V3.16B
+	xtn	V12.8B, V4.8H
+	xtn2	V12.16B, V5.8H
+	xtn	V13.8B, V6.8H
+	xtn2	V13.16B, V7.8H
+	xtn	V14.8B, V8.8H
+	xtn2	V14.16B, V9.8H
+	xtn	V15.8B, V10.8H
+	xtn2	V15.16B, V11.8H
+	ushr	V16.8H, V12.8H, #8
+	sli	V12.8H, V16.8H, #5
+	ushr	V17.8H, V13.8H, #8
+	sli	V13.8H, V17.8H, #5
+	ushr	V18.8H, V14.8H, #8
+	sli	V14.8H, V18.8H, #5
+	ushr	V19.8H, V15.8H, #8
+	sli	V15.8H, V19.8H, #5
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_compress_10_idx
+	DCB	0x00, 0x01, 0x02, 0x03, 0x04, 0x08, 0x09, 0x0a
+	DCB	0x0b, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x18
+	DCB	0x19, 0x1a, 0x1b, 0x1c, 0x20, 0x21, 0x22, 0x23
+	DCB	0x24, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x30, 0x31
+	DCB	0x32, 0x33, 0x34, 0x38, 0x39, 0x3a, 0x3b, 0x3c
+	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_compress_10_neon
+mlkem_compress_10_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_compress_10_idx
+	add	x3, x3, L_mlkem_compress_10_idx
+	ldr	Q0, [x2]
+	ldr	Q1, [x2, #16]
+	ldr	Q2, [x2, #32]
+	movi	V3.8H, #0xff
+	orr	V3.8H, #3, lsl 8
+	ld1	{V20.16B, V21.16B, V22.16B}, [x3]
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #10
+	ushll2	V18.4S, V16.8H, #10
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #10
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #10
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #10
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #10
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #20
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #20
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #20
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #20
+	tbl	V23.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V24.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V25.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	st1	{V23.16B, V24.16B}, [x0], #32
+	st1	{V25.8B}, [x0], #8
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_compress_11_idx
+	DCB	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x09, 0x0a
+	DCB	0x0b, 0x0c, 0x0d, 0x10, 0x11, 0x12, 0x13, 0x14
+	DCB	0x15, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x20, 0x21
+	DCB	0x22, 0x23, 0x24, 0x25, 0x29, 0x2a, 0x2b, 0x2c
+	DCB	0x2d, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x39
+	DCB	0x3a, 0x3b, 0x3c, 0x3d, 0xff, 0xff, 0xff, 0xff
+	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0x08, 0xff, 0xff
+	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+	DCB	0x18, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+	DCB	0xff, 0xff, 0xff, 0x28, 0xff, 0xff, 0xff, 0xff
+	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x38, 0xff
+	DCB	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	16
+L_mlkem_compress_11_shift
+	DCQ	0x0000000000000000, 0x0000000000000004
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_compress_11_neon
+mlkem_compress_11_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_compress_11_idx
+	add	x3, x3, L_mlkem_compress_11_idx
+	adrp	x4, L_mlkem_compress_11_shift
+	add	x4, x4, L_mlkem_compress_11_shift
+	ldr	Q0, [x2]
+	ldr	Q1, [x2, #16]
+	ldr	Q2, [x2, #32]
+	movi	V3.8H, #0xff
+	orr	V3.8H, #7, lsl 8
+	ld1	{V20.16B, V21.16B, V22.16B}, [x3], #48
+	ld1	{V23.16B, V24.16B, V25.16B}, [x3]
+	ldr	Q26, [x4]
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.16B}, [x0]
+	add	x0, x0, #12
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.16B}, [x0]
+	add	x0, x0, #12
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.16B}, [x0]
+	add	x0, x0, #12
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.16B}, [x0]
+	add	x0, x0, #12
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.16B}, [x0]
+	add	x0, x0, #12
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.16B}, [x0]
+	add	x0, x0, #12
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.16B}, [x0]
+	add	x0, x0, #12
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	sub	V16.8H, V4.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V12.4H, V17.4S, #3
+	shrn2	V12.8H, V18.4S, #3
+	and	V12.16B, V12.16B, V3.16B
+	sub	V16.8H, V5.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V13.4H, V17.4S, #3
+	shrn2	V13.8H, V18.4S, #3
+	and	V13.16B, V13.16B, V3.16B
+	sub	V16.8H, V6.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V14.4H, V17.4S, #3
+	shrn2	V14.8H, V18.4S, #3
+	and	V14.16B, V14.16B, V3.16B
+	sub	V16.8H, V7.8H, V0.8H
+	sshr	V17.8H, V16.8H, #15
+	and	V17.16B, V17.16B, V0.16B
+	add	V16.8H, V16.8H, V17.8H
+	ushll	V17.4S, V16.4H, #11
+	ushll2	V18.4S, V16.8H, #11
+	add	V17.4S, V17.4S, V1.4S
+	add	V18.4S, V18.4S, V1.4S
+	sqdmulh	V17.4S, V17.4S, V2.4S
+	sqdmulh	V18.4S, V18.4S, V2.4S
+	shrn	V15.4H, V17.4S, #3
+	shrn2	V15.8H, V18.4S, #3
+	and	V15.16B, V15.16B, V3.16B
+	ushr	V16.4S, V12.4S, #16
+	sli	V12.4S, V16.4S, #11
+	ushr	V17.4S, V13.4S, #16
+	sli	V13.4S, V17.4S, #11
+	ushr	V18.4S, V14.4S, #16
+	sli	V14.4S, V18.4S, #11
+	ushr	V19.4S, V15.4S, #16
+	sli	V15.4S, V19.4S, #11
+	ushr	V16.2D, V12.2D, #32
+	sli	V12.2D, V16.2D, #22
+	ushr	V17.2D, V13.2D, #32
+	sli	V13.2D, V17.2D, #22
+	ushr	V18.2D, V14.2D, #32
+	sli	V14.2D, V18.2D, #22
+	ushr	V19.2D, V15.2D, #32
+	sli	V15.2D, V19.2D, #22
+	ushl	V12.2D, V12.2D, V26.2D
+	ushl	V13.2D, V13.2D, V26.2D
+	ushl	V14.2D, V14.2D, V26.2D
+	ushl	V15.2D, V15.2D, V26.2D
+	tbl	V27.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V20.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V23.16B
+	orr	V27.16B, V27.16B, V16.16B
+	tbl	V28.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V21.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V24.16B
+	orr	V28.16B, V28.16B, V16.16B
+	tbl	V29.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V22.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B, V15.16B}, V25.16B
+	orr	V29.16B, V29.16B, V16.16B
+	st1	{V27.16B, V28.16B}, [x0], #32
+	st1	{V29.8B}, [x0], #8
+	mov	w5, V29.S[2]
+	str	w5, [x0]
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_4_shift
+	DCW	0x0000, 0xfffc, 0x0000, 0xfffc, 0x0000, 0xfffc, 0x0000, 0xfffc
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_4_idx
+	DCB	0x00, 0x01, 0x00, 0x01, 0x01, 0x02, 0x01, 0x02
+	DCB	0x02, 0x03, 0x02, 0x03, 0x03, 0x04, 0x03, 0x04
+	DCB	0x04, 0x05, 0x04, 0x05, 0x05, 0x06, 0x05, 0x06
+	DCB	0x06, 0x07, 0x06, 0x07, 0x07, 0x08, 0x07, 0x08
+	DCB	0x08, 0x09, 0x08, 0x09, 0x09, 0x0a, 0x09, 0x0a
+	DCB	0x0a, 0x0b, 0x0a, 0x0b, 0x0b, 0x0c, 0x0b, 0x0c
+	DCB	0x0c, 0x0d, 0x0c, 0x0d, 0x0d, 0x0e, 0x0d, 0x0e
+	DCB	0x0e, 0x0f, 0x0e, 0x0f, 0x0f, 0x20, 0x0f, 0x20
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_decompress_4_neon
+mlkem_decompress_4_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_decompress_4_idx
+	add	x3, x3, L_mlkem_decompress_4_idx
+	adrp	x4, L_mlkem_decompress_4_shift
+	add	x4, x4, L_mlkem_decompress_4_shift
+	ldr	Q0, [x2]
+	movi	V1.8H, #15
+	ldr	Q2, [x4]
+	ld1	{V3.16B, V4.16B, V5.16B, V6.16B}, [x3]
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x1, x1, #16
+	tbl	V8.16B, {V7.16B}, V3.16B
+	tbl	V9.16B, {V7.16B}, V4.16B
+	tbl	V10.16B, {V7.16B}, V5.16B
+	tbl	V11.16B, {V7.16B}, V6.16B
+	ushl	V8.8H, V8.8H, V2.8H
+	and	V14.16B, V8.16B, V1.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	umull	V12.4S, V14.4H, V0.4H
+	umull2	V13.4S, V14.8H, V0.8H
+	rshrn	V14.4H, V12.4S, #4
+	rshrn2	V14.8H, V13.4S, #4
+	umull	V12.4S, V15.4H, V0.4H
+	umull2	V13.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V12.4S, #4
+	rshrn2	V15.8H, V13.4S, #4
+	umull	V12.4S, V16.4H, V0.4H
+	umull2	V13.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V12.4S, #4
+	rshrn2	V16.8H, V13.4S, #4
+	umull	V12.4S, V17.4H, V0.4H
+	umull2	V13.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V12.4S, #4
+	rshrn2	V17.8H, V13.4S, #4
+	st1	{V14.8H, V15.8H, V16.8H, V17.8H}, [x0], #0x40
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_5_shift
+	DCW	0x0000, 0xfffb, 0xfffe, 0xfff9, 0xfffc, 0xffff, 0xfffa, 0xfffd
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_5_idx
+	DCB	0x00, 0x01, 0x00, 0x01, 0x01, 0x02, 0x01, 0x02
+	DCB	0x02, 0x03, 0x03, 0x04, 0x03, 0x04, 0x04, 0x05
+	DCB	0x05, 0x06, 0x05, 0x06, 0x06, 0x07, 0x06, 0x07
+	DCB	0x07, 0x08, 0x08, 0x09, 0x08, 0x09, 0x09, 0x0a
+	DCB	0x0a, 0x0b, 0x0a, 0x0b, 0x0b, 0x0c, 0x0b, 0x0c
+	DCB	0x0c, 0x0d, 0x0d, 0x0e, 0x0d, 0x0e, 0x0e, 0x0f
+	DCB	0x0f, 0x1c, 0x0f, 0x1c, 0x1c, 0x1d, 0x1c, 0x1d
+	DCB	0x1d, 0x1e, 0x1e, 0x1f, 0x1e, 0x1f, 0x1f, 0x20
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_decompress_5_neon
+mlkem_decompress_5_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_decompress_5_idx
+	add	x3, x3, L_mlkem_decompress_5_idx
+	adrp	x4, L_mlkem_decompress_5_shift
+	add	x4, x4, L_mlkem_decompress_5_shift
+	ldr	Q0, [x2]
+	movi	V1.8H, #31
+	ldr	Q2, [x4]
+	ld1	{V3.16B, V4.16B, V5.16B, V6.16B}, [x3]
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ld1	{V7.16B}, [x1]
+	add	x5, x1, #4
+	ldr	Q8, [x5]
+	add	x1, x1, #20
+	tbl	V9.16B, {V7.16B, V8.16B}, V3.16B
+	tbl	V10.16B, {V7.16B, V8.16B}, V4.16B
+	tbl	V11.16B, {V7.16B, V8.16B}, V5.16B
+	tbl	V12.16B, {V7.16B, V8.16B}, V6.16B
+	ushl	V9.8H, V9.8H, V2.8H
+	and	V15.16B, V9.16B, V1.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	umull	V13.4S, V15.4H, V0.4H
+	umull2	V14.4S, V15.8H, V0.8H
+	rshrn	V15.4H, V13.4S, #5
+	rshrn2	V15.8H, V14.4S, #5
+	umull	V13.4S, V16.4H, V0.4H
+	umull2	V14.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V13.4S, #5
+	rshrn2	V16.8H, V14.4S, #5
+	umull	V13.4S, V17.4H, V0.4H
+	umull2	V14.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V13.4S, #5
+	rshrn2	V17.8H, V14.4S, #5
+	umull	V13.4S, V18.4H, V0.4H
+	umull2	V14.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V13.4S, #5
+	rshrn2	V18.8H, V14.4S, #5
+	st1	{V15.8H, V16.8H, V17.8H, V18.8H}, [x0], #0x40
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_10_shift
+	DCW	0x0000, 0xfffe, 0xfffc, 0xfffa, 0x0000, 0xfffe, 0xfffc, 0xfffa
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_10_idx
+	DCB	0x00, 0x01, 0x01, 0x02, 0x02, 0x03, 0x03, 0x04
+	DCB	0x05, 0x06, 0x06, 0x07, 0x07, 0x08, 0x08, 0x09
+	DCB	0x0a, 0x0b, 0x0b, 0x0c, 0x0c, 0x0d, 0x0d, 0x0e
+	DCB	0x0f, 0x10, 0x10, 0x11, 0x11, 0x12, 0x12, 0x13
+	DCB	0x14, 0x15, 0x15, 0x16, 0x16, 0x17, 0x17, 0x18
+	DCB	0x19, 0x1a, 0x1a, 0x1b, 0x1b, 0x1c, 0x1c, 0x1d
+	DCB	0x1e, 0x1f, 0x1f, 0x28, 0x28, 0x29, 0x29, 0x2a
+	DCB	0x2b, 0x2c, 0x2c, 0x2d, 0x2d, 0x2e, 0x2e, 0x2f
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_decompress_10_neon
+mlkem_decompress_10_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_decompress_10_idx
+	add	x3, x3, L_mlkem_decompress_10_idx
+	adrp	x4, L_mlkem_decompress_10_shift
+	add	x4, x4, L_mlkem_decompress_10_shift
+	ldr	Q0, [x2]
+	movi	V1.8H, #0xff
+	orr	V1.8H, #3, lsl 8
+	ldr	Q2, [x4]
+	ld1	{V3.16B, V4.16B, V5.16B, V6.16B}, [x3]
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B}, [x1]
+	add	x5, x1, #24
+	ldr	Q9, [x5]
+	add	x1, x1, #40
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	umull	V14.4S, V16.4H, V0.4H
+	umull2	V15.4S, V16.8H, V0.8H
+	rshrn	V16.4H, V14.4S, #10
+	rshrn2	V16.8H, V15.4S, #10
+	umull	V14.4S, V17.4H, V0.4H
+	umull2	V15.4S, V17.8H, V0.8H
+	rshrn	V17.4H, V14.4S, #10
+	rshrn2	V17.8H, V15.4S, #10
+	umull	V14.4S, V18.4H, V0.4H
+	umull2	V15.4S, V18.8H, V0.8H
+	rshrn	V18.4H, V14.4S, #10
+	rshrn2	V18.8H, V15.4S, #10
+	umull	V14.4S, V19.4H, V0.4H
+	umull2	V15.4S, V19.8H, V0.8H
+	rshrn	V19.4H, V14.4S, #10
+	rshrn2	V19.8H, V15.4S, #10
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_11_shift
+	DCD	0x00000000, 0xfffffffd, 0xfffffffa, 0xffffffff
+	DCD	0xfffffffc, 0xfffffff9, 0xfffffffe, 0xfffffffb
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_decompress_11_idx
+	DCB	0x00, 0x01, 0x02, 0xff, 0x01, 0x02, 0x03, 0xff
+	DCB	0x02, 0x03, 0x04, 0xff, 0x04, 0x05, 0x06, 0xff
+	DCB	0x05, 0x06, 0x07, 0xff, 0x06, 0x07, 0x08, 0xff
+	DCB	0x08, 0x09, 0x0a, 0xff, 0x09, 0x0a, 0x0b, 0xff
+	DCB	0x0b, 0x0c, 0x0d, 0xff, 0x0c, 0x0d, 0x0e, 0xff
+	DCB	0x0d, 0x0e, 0x0f, 0xff, 0x0f, 0x10, 0x11, 0xff
+	DCB	0x10, 0x11, 0x12, 0xff, 0x11, 0x12, 0x13, 0xff
+	DCB	0x13, 0x14, 0x15, 0xff, 0x14, 0x15, 0x16, 0xff
+	DCB	0x16, 0x17, 0x18, 0xff, 0x17, 0x18, 0x19, 0xff
+	DCB	0x18, 0x19, 0x1a, 0xff, 0x1a, 0x1b, 0x1c, 0xff
+	DCB	0x1b, 0x1c, 0x1d, 0xff, 0x1c, 0x1d, 0x1e, 0xff
+	DCB	0x1e, 0x1f, 0x24, 0xff, 0x1f, 0x24, 0x25, 0xff
+	DCB	0x25, 0x26, 0x27, 0xff, 0x26, 0x27, 0x28, 0xff
+	DCB	0x27, 0x28, 0x29, 0xff, 0x29, 0x2a, 0x2b, 0xff
+	DCB	0x2a, 0x2b, 0x2c, 0xff, 0x2b, 0x2c, 0x2d, 0xff
+	DCB	0x2d, 0x2e, 0x2f, 0xff, 0x2e, 0x2f, 0x30, 0xff
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_decompress_11_neon
+mlkem_decompress_11_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_decompress_11_idx
+	add	x3, x3, L_mlkem_decompress_11_idx
+	adrp	x4, L_mlkem_decompress_11_shift
+	add	x4, x4, L_mlkem_decompress_11_shift
+	ldr	Q0, [x2]
+	movi	V1.4S, #0xff
+	orr	V1.4S, #7, lsl 8
+	ldr	Q2, [x4]
+	ldr	Q3, [x4, #16]
+	ld1	{V4.16B, V5.16B, V6.16B, V7.16B}, [x3], #0x40
+	ld1	{V8.16B, V9.16B, V10.16B, V11.16B}, [x3]
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ld1	{V12.16B, V13.16B}, [x1]
+	add	x5, x1, #28
+	ldr	Q14, [x5]
+	add	x1, x1, #44
+	tbl	V15.16B, {V12.16B, V13.16B, V14.16B}, V4.16B
+	tbl	V16.16B, {V12.16B, V13.16B, V14.16B}, V5.16B
+	tbl	V17.16B, {V12.16B, V13.16B, V14.16B}, V6.16B
+	tbl	V18.16B, {V12.16B, V13.16B, V14.16B}, V7.16B
+	tbl	V19.16B, {V12.16B, V13.16B, V14.16B}, V8.16B
+	tbl	V20.16B, {V12.16B, V13.16B, V14.16B}, V9.16B
+	tbl	V21.16B, {V12.16B, V13.16B, V14.16B}, V10.16B
+	tbl	V22.16B, {V12.16B, V13.16B, V14.16B}, V11.16B
+	ushl	V15.4S, V15.4S, V2.4S
+	and	V15.16B, V15.16B, V1.16B
+	ushl	V16.4S, V16.4S, V3.4S
+	and	V16.16B, V16.16B, V1.16B
+	ushl	V17.4S, V17.4S, V2.4S
+	and	V17.16B, V17.16B, V1.16B
+	ushl	V18.4S, V18.4S, V3.4S
+	and	V18.16B, V18.16B, V1.16B
+	ushl	V19.4S, V19.4S, V2.4S
+	and	V19.16B, V19.16B, V1.16B
+	ushl	V20.4S, V20.4S, V3.4S
+	and	V20.16B, V20.16B, V1.16B
+	ushl	V21.4S, V21.4S, V2.4S
+	and	V21.16B, V21.16B, V1.16B
+	ushl	V22.4S, V22.4S, V3.4S
+	and	V22.16B, V22.16B, V1.16B
+	xtn	V25.4H, V15.4S
+	xtn2	V25.8H, V16.4S
+	xtn	V26.4H, V17.4S
+	xtn2	V26.8H, V18.4S
+	xtn	V27.4H, V19.4S
+	xtn2	V27.8H, V20.4S
+	xtn	V28.4H, V21.4S
+	xtn2	V28.8H, V22.4S
+	umull	V23.4S, V25.4H, V0.4H
+	umull2	V24.4S, V25.8H, V0.8H
+	rshrn	V25.4H, V23.4S, #11
+	rshrn2	V25.8H, V24.4S, #11
+	umull	V23.4S, V26.4H, V0.4H
+	umull2	V24.4S, V26.8H, V0.8H
+	rshrn	V26.4H, V23.4S, #11
+	rshrn2	V26.8H, V24.4S, #11
+	umull	V23.4S, V27.4H, V0.4H
+	umull2	V24.4S, V27.8H, V0.8H
+	rshrn	V27.4H, V23.4S, #11
+	rshrn2	V27.8H, V24.4S, #11
+	umull	V23.4S, V28.4H, V0.4H
+	umull2	V24.4S, V28.8H, V0.8H
+	rshrn	V28.4H, V23.4S, #11
+	rshrn2	V28.8H, V24.4S, #11
+	st1	{V25.8H, V26.8H, V27.8H, V28.8H}, [x0], #0x40
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_to_bytes_idx
+	DCB	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x08, 0x09
+	DCB	0x0a, 0x0b, 0x0c, 0x0d, 0x10, 0x11, 0x12, 0x13
+	DCB	0x14, 0x15, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d
+	DCB	0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x28, 0x29
+	DCB	0x2a, 0x2b, 0x2c, 0x2d, 0x30, 0x31, 0x32, 0x33
+	DCB	0x34, 0x35, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_to_bytes_neon
+mlkem_to_bytes_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_to_bytes_idx
+	add	x3, x3, L_mlkem_to_bytes_idx
+	ldr	Q0, [x2]
+	ld1	{V1.16B, V2.16B, V3.16B}, [x3]
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ld1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1]
+	sub	V8.8H, V4.8H, V0.8H
+	sub	V9.8H, V5.8H, V0.8H
+	sub	V10.8H, V6.8H, V0.8H
+	sub	V11.8H, V7.8H, V0.8H
+	sshr	V4.8H, V8.8H, #15
+	and	V4.16B, V4.16B, V0.16B
+	add	V4.8H, V4.8H, V8.8H
+	sshr	V5.8H, V9.8H, #15
+	and	V5.16B, V5.16B, V0.16B
+	add	V5.8H, V5.8H, V9.8H
+	sshr	V6.8H, V10.8H, #15
+	and	V6.16B, V6.16B, V0.16B
+	add	V6.8H, V6.8H, V10.8H
+	sshr	V7.8H, V11.8H, #15
+	and	V7.16B, V7.16B, V0.16B
+	add	V7.8H, V7.8H, V11.8H
+	st1	{V4.8H, V5.8H, V6.8H, V7.8H}, [x1], #0x40
+	ushr	V8.4S, V4.4S, #16
+	sli	V4.4S, V8.4S, #12
+	ushr	V9.4S, V5.4S, #16
+	sli	V5.4S, V9.4S, #12
+	ushr	V10.4S, V6.4S, #16
+	sli	V6.4S, V10.4S, #12
+	ushr	V11.4S, V7.4S, #16
+	sli	V7.4S, V11.4S, #12
+	ushr	V8.2D, V4.2D, #32
+	sli	V4.2D, V8.2D, #24
+	ushr	V9.2D, V5.2D, #32
+	sli	V5.2D, V9.2D, #24
+	ushr	V10.2D, V6.2D, #32
+	sli	V6.2D, V10.2D, #24
+	ushr	V11.2D, V7.2D, #32
+	sli	V7.2D, V11.2D, #24
+	tbl	V12.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V1.16B
+	tbl	V13.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V2.16B
+	tbl	V14.16B, {V4.16B, V5.16B, V6.16B, V7.16B}, V3.16B
+	st1	{V12.16B, V13.16B, V14.16B}, [x0], #48
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
+	ret
+	ENDP
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_from_bytes_shift
+	DCW	0x0000, 0xfffc, 0x0000, 0xfffc, 0x0000, 0xfffc, 0x0000, 0xfffc
+	AREA	|.rodata|, DATA, READONLY, ALIGN=4
+	ALIGN	8
+L_mlkem_from_bytes_idx
+	DCB	0x00, 0x01, 0x01, 0x02, 0x03, 0x04, 0x04, 0x05
+	DCB	0x06, 0x07, 0x07, 0x08, 0x09, 0x0a, 0x0a, 0x0b
+	DCB	0x0c, 0x0d, 0x0d, 0x0e, 0x0f, 0x10, 0x10, 0x11
+	DCB	0x12, 0x13, 0x13, 0x14, 0x15, 0x16, 0x16, 0x17
+	DCB	0x18, 0x19, 0x19, 0x1a, 0x1b, 0x1c, 0x1c, 0x1d
+	DCB	0x1e, 0x1f, 0x1f, 0x20, 0x21, 0x22, 0x22, 0x23
+	DCB	0x24, 0x25, 0x25, 0x26, 0x27, 0x28, 0x28, 0x29
+	DCB	0x2a, 0x2b, 0x2b, 0x2c, 0x2d, 0x2e, 0x2e, 0x2f
+	AREA	|.text|, CODE, READONLY
+	ALIGN	4
+	EXPORT	mlkem_from_bytes_neon
+mlkem_from_bytes_neon PROC
+	stp	x29, x30, [sp, #-80]!
+	add	x29, sp, #0
+	stp	D8, D9, [x29, #16]
+	stp	D10, D11, [x29, #32]
+	stp	D12, D13, [x29, #48]
+	stp	D14, D15, [x29, #64]
+	adrp	x2, L_mlkem_aarch64_comp
+	add	x2, x2, L_mlkem_aarch64_comp
+	adrp	x3, L_mlkem_from_bytes_idx
+	add	x3, x3, L_mlkem_from_bytes_idx
+	adrp	x4, L_mlkem_from_bytes_shift
+	add	x4, x4, L_mlkem_from_bytes_shift
+	ldr	Q0, [x2]
+	movi	V1.8H, #0xff
+	orr	V1.8H, #15, lsl 8
+	ldr	Q2, [x4]
+	ld1	{V3.16B, V4.16B, V5.16B, V6.16B}, [x3]
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ld1	{V7.16B, V8.16B, V9.16B}, [x1]
+	add	x1, x1, #48
+	tbl	V10.16B, {V7.16B, V8.16B, V9.16B}, V3.16B
+	tbl	V11.16B, {V7.16B, V8.16B, V9.16B}, V4.16B
+	tbl	V12.16B, {V7.16B, V8.16B, V9.16B}, V5.16B
+	tbl	V13.16B, {V7.16B, V8.16B, V9.16B}, V6.16B
+	ushl	V10.8H, V10.8H, V2.8H
+	and	V16.16B, V10.16B, V1.16B
+	ushl	V11.8H, V11.8H, V2.8H
+	and	V17.16B, V11.16B, V1.16B
+	ushl	V12.8H, V12.8H, V2.8H
+	and	V18.16B, V12.16B, V1.16B
+	ushl	V13.8H, V13.8H, V2.8H
+	and	V19.16B, V13.16B, V1.16B
+	st1	{V16.8H, V17.8H, V18.8H, V19.8H}, [x0], #0x40
+	ldp	D8, D9, [x29, #16]
+	ldp	D10, D11, [x29, #32]
+	ldp	D12, D13, [x29, #48]
+	ldp	D14, D15, [x29, #64]
+	ldp	x29, x30, [sp], #0x50
 	ret
 	ENDP
 	ENDIF

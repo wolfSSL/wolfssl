@@ -37,6 +37,8 @@ int test_wc_mlkem_init_id_decision(void);
 int test_wc_mlkem_init_label_decision(void);
 int test_wc_mlkem_encapsulate_pubkey_unset_decision(void);
 int test_wc_mlkem_encode_key_len_decision(void);
+int test_wc_mlkem_encode_key_pair(void);
+int test_wc_mlkem_pubhash_when_needed(void);
 int test_wc_mlkem_cb_free(void);
 int test_wc_mlkem_cb_pending_rejected(void);
 int test_wc_mlkem_decapsulate_id_key(void);
@@ -79,6 +81,8 @@ int test_wc_mlkem_pct_alloc_fail(void);
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_init_label_decision),        \
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_encapsulate_pubkey_unset_decision), \
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_encode_key_len_decision), \
+    TEST_DECL_GROUP("mlkem", test_wc_mlkem_encode_key_pair), \
+    TEST_DECL_GROUP("mlkem", test_wc_mlkem_pubhash_when_needed), \
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_cb_free),                    \
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_cb_pending_rejected),        \
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_decapsulate_id_key),         \

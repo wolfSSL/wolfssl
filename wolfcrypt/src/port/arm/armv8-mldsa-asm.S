@@ -64,86 +64,86 @@ L_mldsa_aarch64_consts:
 	.p2align	3
 #endif /* __APPLE__ */
 L_mldsa_aarch64_zetas:
-	.long	0xffff5c06,0x000064f7,0xffd83102,0xfff81503
-	.long	0x00039e44,0xfff42118,0xfff2a128,0x00071e24
-	.long	0x001bde2b,0x0023e92b,0xfffa84ad,0xffe0147f
-	.long	0x002f9a75,0xffd3fb09,0x002f7a49,0x0028e527
-	.long	0x00299658,0x000fa070,0xffef85a4,0x0036b788
-	.long	0xfff79d90,0xffeeeaa0,0x0027f968,0xffdfd37b
-	.long	0xffdfadd6,0xffc51ae7,0xffeaa4f7,0xffcdfc98
-	.long	0x001ad035,0xffffb422,0x003d3201,0x000445c5
-	.long	0x00294a67,0x00017620,0x002ef4cd,0x0035dec5
-	.long	0xffe6a503,0xffc9302c,0xffd947d4,0x003bbeaf
-	.long	0xffc51585,0xffd18e7c,0x00368a96,0xffd43e41
-	.long	0x00360400,0xfffb6a4d,0x0023d69c,0xfff7c55d
-	.long	0xffe6123d,0xffe6ead6,0x00357e1e,0xffc5af59
-	.long	0x0035843f,0xffdf5617,0xffe7945c,0x0038738c
-	.long	0x000c63a8,0x00081b9a,0x000e8f76,0x003b3853
-	.long	0x003b8534,0xffd8fc30,0x001f9d54,0xffd54f2d
-	.long	0xffc406e5,0xffc406e5,0xffe8ac81,0xffe8ac81
-	.long	0xffc7e1cf,0xffc7e1cf,0xffd19819,0xffd19819
-	.long	0xffe9d65d,0xffe9d65d,0x003509ee,0x003509ee
-	.long	0x002135c7,0x002135c7,0xffe7cfbb,0xffe7cfbb
-	.long	0xffeccf75,0xffeccf75,0x001d9772,0x001d9772
-	.long	0xffc1b072,0xffc1b072,0xfff0bcf6,0xfff0bcf6
-	.long	0xffcf5280,0xffcf5280,0xffcfd2ae,0xffcfd2ae
-	.long	0xffc890e0,0xffc890e0,0x0001efca,0x0001efca
-	.long	0x003410f2,0x003410f2,0xfff0fe85,0xfff0fe85
-	.long	0x0020c638,0x0020c638,0x00296e9f,0x00296e9f
-	.long	0xffd2b7a3,0xffd2b7a3,0xffc7a44b,0xffc7a44b
-	.long	0xfff9ba6d,0xfff9ba6d,0xffda3409,0xffda3409
-	.long	0xfff5c282,0xfff5c282,0xffed4113,0xffed4113
-	.long	0xffffa63b,0xffffa63b,0xffec09f7,0xffec09f7
-	.long	0xfffa2bdd,0xfffa2bdd,0x001495d4,0x001495d4
-	.long	0x001c4563,0x001c4563,0xffea2c62,0xffea2c62
-	.long	0xffccfbe9,0xffccfbe9,0x00040af0,0x00040af0
-	.long	0x0007c417,0x0007c417,0x002f4588,0x002f4588
-	.long	0x0000ad00,0x0000ad00,0xffef36be,0xffef36be
-	.long	0x000dcd44,0x000dcd44,0x003c675a,0x003c675a
-	.long	0xffc72bca,0xffc72bca,0xffffde7e,0xffffde7e
-	.long	0x00193948,0x00193948,0xffce69c0,0xffce69c0
-	.long	0x0024756c,0x0024756c,0xfffcc7df,0xfffcc7df
-	.long	0x000b98a1,0x000b98a1,0xffebe808,0xffebe808
-	.long	0x0002e46c,0x0002e46c,0xffc9c808,0xffc9c808
-	.long	0x003036c2,0x003036c2,0xffe3bff6,0xffe3bff6
-	.long	0xffdb3c93,0xffdb3c93,0xfffd4ae0,0xfffd4ae0
-	.long	0x00141305,0x00141305,0x00147792,0x00147792
-	.long	0x00139e25,0x00139e25,0xffe7d0e0,0xffe7d0e0
-	.long	0xfff39944,0xfff39944,0xffea0802,0xffea0802
-	.long	0xffd1eea2,0xffd1eea2,0xffc4c79c,0xffc4c79c
-	.long	0xffc8a057,0xffc8a057,0x003a97d9,0x003a97d9
-	.long	0x001fea93,0x0033ff5a,0x002358d4,0x003a41f8
-	.long	0xffccff72,0x00223dfb,0xffdaab9f,0xffc9a422
-	.long	0x000412f5,0x00252587,0xffed24f0,0x00359b5d
-	.long	0xffca48a0,0xffc6a2fc,0xffedbb56,0xffcf45de
-	.long	0x000dbe5e,0x001c5e1a,0x000de0e6,0x000c7f5a
-	.long	0x00078f83,0xffe7628a,0xffff5704,0xfff806fc
-	.long	0xfff60021,0xffd05af6,0x001f0084,0x0030ef86
-	.long	0xffc9b97d,0xfff7fcd6,0xfff44592,0xffc921c2
-	.long	0x00053919,0x0004610c,0xffdacd41,0x003eb01b
-	.long	0x003472e7,0xffcd003b,0x001a7cc7,0x00031924
-	.long	0x002b5ee5,0x00291199,0xffd87a3a,0x00134d71
-	.long	0x003de11c,0x00130984,0x0025f051,0x00185a46
-	.long	0xffc68518,0x001314be,0x00283891,0xffc9db90
-	.long	0xffd25089,0x001c853f,0x001d0b4b,0xffeff6a6
-	.long	0xffeba8be,0x0012e11b,0xffcd5e3e,0xffea2d2f
-	.long	0xfff91de4,0x001406c7,0x00327283,0xffe20d6e
-	.long	0xffec7953,0x001d4099,0xffd92578,0xffeb05ad
-	.long	0x0016e405,0x000bdbe7,0x00221de8,0x0033f8cf
-	.long	0xfff7b934,0xffd4ca0c,0xffe67ff8,0xffe3d157
-	.long	0xffd8911b,0xffc72c12,0x000910d8,0xffc65e1f
-	.long	0xffe14658,0x00251d8b,0x002573b7,0xfffd7c8f
-	.long	0x001ddd98,0x00336898,0x0002d4bb,0xffed93a7
-	.long	0xffcf6cbe,0x00027c1c,0x0018aa08,0x002dfd71
-	.long	0x000c5ca5,0x0019379a,0xffc7a167,0xffe48c3d
-	.long	0xffd1a13c,0x0035c539,0x003b0115,0x00041dc0
-	.long	0x0021c4f7,0xfff11bf4,0x001a35e7,0x0007340e
-	.long	0xfff97d45,0x001a4cd0,0xffe47cae,0x001d2668
-	.long	0xffe68e98,0xffef2633,0xfffc05da,0xffc57fdb
-	.long	0xffd32764,0xffdde1af,0xfff993dd,0xffdd1d09
-	.long	0x0002cc93,0xfff11805,0x00189c2a,0xffc9e5a9
-	.long	0xfff78a50,0x003bcf2c,0xffff434e,0xffeb36df
-	.long	0x003c15ca,0x00155e68,0xfff316b6,0x001e29ce
+	.long	0xffbff1fd,0xc9705d85,0x3983c77f,0x3973c57e
+	.long	0xcf19f0de,0xd3f46f74,0xcff42f6c,0xcf1a30ee
+	.long	0xf6cf60eb,0x361b5b6b,0x28f7eda9,0x208805c0
+	.long	0x3980e2c6,0xf0a5727b,0x0883b2dc,0xed591d6d
+	.long	0xcc85b4d4,0xc1f12fc8,0x28adfd2e,0xe66c243c
+	.long	0xca2b3138,0xf95e8ab0,0x0a55834c,0xeb986642
+	.long	0xceb2c915,0x1a2f028c,0x257b3d84,0x164f81b4
+	.long	0xf62f47e6,0xc93e05ef,0x2b015700,0x22e18d1e
+	.long	0x3704eacd,0x309d44f0,0x29dbb59a,0xc938c09e
+	.long	0xd07c7d7e,0x2018a7ea,0x38961c16,0x11b730a9
+	.long	0x0605253d,0x0e2f78c2,0x10bb5ab5,0xca71d0df
+	.long	0x1fa4fe00,0xc29d7ad9,0x318454b2,0x20ee4d51
+	.long	0x342926e1,0x1adf2a95,0xf38360f1,0xc9679853
+	.long	0x39614de1,0xe26ee4f4,0xe5c675d2,0xc3ab063a
+	.long	0xd3bf4e2c,0x30c25233,0x08815845,0x3b1d33d7
+	.long	0x2c8efd66,0x1c5081e8,0x331af156,0x1c628869
+	.long	0x2eefac8d,0x2eefac8d,0x138399bf,0x138399bf
+	.long	0xd7bf1f18,0xd7bf1f18,0x3ad5a3f3,0x3ad5a3f3
+	.long	0x3fe544d1,0x3fe544d1,0xcec69b09,0xcec69b09
+	.long	0xd052f51d,0xd052f51d,0xfbd06822,0xfbd06822
+	.long	0x26524845,0x26524845,0x1efa1447,0x1efa1447
+	.long	0x1d9807c7,0x1d9807c7,0xc5b84185,0xc5b84185
+	.long	0x2af056c0,0x2af056c0,0xd26d36a9,0xd26d36a9
+	.long	0xef0db790,0xef0db790,0x3f82681b,0x3f82681b
+	.long	0x1756d787,0x1756d787,0x075f30bd,0x075f30bd
+	.long	0x118c1ce4,0x118c1ce4,0xd2c158b1,0xd2c158b1
+	.long	0xf75c742e,0xf75c742e,0x02977dda,0x02977dda
+	.long	0x259c52c9,0x259c52c9,0xcd1255fb,0xcd1255fb
+	.long	0xc05cfebf,0xc05cfebf,0xcab82f76,0xcab82f76
+	.long	0x1e5c7ce2,0x1e5c7ce2,0xcf2a8b04,0xcf2a8b04
+	.long	0x1a851a11,0x1a851a11,0x03987516,0x03987516
+	.long	0xce5bad4f,0xce5bad4f,0x31c4c9cf,0x31c4c9cf
+	.long	0xd89af20b,0xd89af20b,0x1b4efa88,0x1b4efa88
+	.long	0xdb7aadf5,0xdb7aadf5,0xdd8fdd3c,0xdd8fdd3c
+	.long	0x352fa980,0x352fa980,0xc01c84a1,0xc01c84a1
+	.long	0xec24d95e,0xec24d95e,0xdbec2c53,0xdbec2c53
+	.long	0xebdfca1b,0xebdfca1b,0x259830c1,0x259830c1
+	.long	0x2e5ee35c,0x2e5ee35c,0x097ccb20,0x097ccb20
+	.long	0x3b97054a,0x3b97054a,0xed43ac10,0xed43ac10
+	.long	0x2cb023b0,0x2cb023b0,0x33898bfc,0x33898bfc
+	.long	0x14b7cdca,0x14b7cdca,0xd59a9bfc,0xd59a9bfc
+	.long	0x28fbc49f,0x28fbc49f,0xd58ec005,0xd58ec005
+	.long	0xcb0931b6,0xcb0931b6,0x23535a90,0x23535a90
+	.long	0xf605a67e,0xf605a67e,0xf8fca437,0xf8fca437
+	.long	0x0553e0ee,0x0553e0ee,0xfafe1790,0xfafe1790
+	.long	0x0f71f35e,0x0f71f35e,0xdc0adbff,0xdc0adbff
+	.long	0xc5ace8af,0xc5ace8af,0xe2a3dc32,0xe2a3dc32
+	.long	0xddd63fd4,0xddd63fd4,0x1aa52414,0x1aa52414
+	.long	0x0006dab7,0xe2706053,0xd7611396,0xe9c35f04
+	.long	0x28a26047,0xe4cf3103,0xff18ba30,0x2a590def
+	.long	0x120ea686,0x0154fd3d,0x09ba6d88,0xc36f6252
+	.long	0xc390dbb0,0xdcecee82,0xcdd3c255,0xc73a7d11
+	.long	0xff9340d1,0x0c9030f3,0x0f6aaf8d,0xda842053
+	.long	0xe1c4083f,0x1863aebb,0xc390147e,0xc6943c82
+	.long	0xe642efef,0xcbe87285,0x28e83fbe,0xc66f283d
+	.long	0xc9c35341,0x09b6a195,0xfc2cbd37,0xda7f4f1f
+	.long	0xc0abd374,0xe4ed0f7a,0x217e895f,0xe59ef7f3
+	.long	0x2477568d,0xc8d5cfe2,0xfbe6519d,0xcf6c336e
+	.long	0x393c008e,0x2311e734,0x12f022e3,0xc55f4948
+	.long	0x30cf4f72,0x285e3b3e,0x1327f7d8,0xffcf72dd
+	.long	0x2dcb3d74,0x022a95a1,0xfea2d3b8,0x26621238
+	.long	0xeb4e47bb,0x095dcd61,0xebfcca5b,0xde1da4ad
+	.long	0xf8fe4ba1,0xe2a4df73,0x3db570e1,0xcaf7f968
+	.long	0x1f25310e,0xe3498c9d,0xf37e96bf,0xdeb81949
+	.long	0xe7349356,0x2027cfb4,0xdbbbed44,0xe0efad29
+	.long	0x08f43dfe,0xedfba20d,0x0810710c,0xd6191399
+	.long	0xe970e366,0x1e74dafa,0x260d4004,0xeab8a754
+	.long	0x07c20772,0xeddb49f7,0xf4edf794,0xe3fae0f0
+	.long	0xd1a9dcd4,0xfad4c13b,0x2871d625,0x2df851b8
+	.long	0xd8179134,0x3f5ccbb4,0x0b72e5a3,0xc28ec62c
+	.long	0x3ccc69a1,0x273d01f2,0xe7532afc,0x1a51f148
+	.long	0x196f81ae,0x1ef9c433,0x11c5bf4c,0xcc89e9e1
+	.long	0x3d036f62,0xffd18d64,0xeb112f76,0x2e21f120
+	.long	0x335fad85,0x03483206,0x0854750d,0xf43b85f9
+	.long	0x2f6ef15d,0xef25d998,0x07c2e1a9,0xf78aeccc
+	.long	0x0d2338b4,0x34653ce6,0x02245d13,0xe8df9012
+	.long	0xdea02c4e,0x2fb61f28,0x24056611,0xde80e17b
+	.long	0xd1f569b7,0xe5c723fd,0x2cb111eb,0xfa007d2b
+	.long	0xfb5f3ad8,0x35ef586a,0xc34b7e59,0xc65c7490
+	.long	0x1d05551b,0xf40ed0cc,0x101b14a5,0xf4d40b19
 #ifndef __APPLE__
 	.text
 	.section	.rodata
@@ -159,86 +159,86 @@ L_mldsa_aarch64_zetas:
 	.p2align	3
 #endif /* __APPLE__ */
 L_mldsa_aarch64_zetas_qinv:
-	.long	0x00801c06,0x6d1f44f7,0x8cf87102,0x8d187503
-	.long	0x61cc1e44,0x58172118,0x6017a128,0x61cb9e24
-	.long	0x12613e2b,0x93c9492b,0xae1024ad,0xbeeff47f
-	.long	0x8cfe3a75,0x1eb51b09,0xeef89a49,0x254dc527
-	.long	0x66f49658,0x7c1da070,0xaea405a4,0x3327b788
-	.long	0x6ba99d90,0x0d42eaa0,0xeb54f968,0x28cf337b
-	.long	0x629a6dd6,0xcba1fae7,0xb50984f7,0xd360fc98
-	.long	0x13a17035,0x6d83f422,0xa9fd5201,0xba3ce5c5
-	.long	0x91f62a67,0x9ec57620,0xac4894cd,0x6d8e7ec5
-	.long	0x5f070503,0xbfceb02c,0x8ed3c7d4,0xdc919eaf
-	.long	0xf3f5b585,0xe3a10e7c,0xde894a96,0x6b1c5e41
-	.long	0xc0b60400,0x7ac50a4d,0x9cf7569c,0xbe23655d
-	.long	0x97adb23d,0xca41aad6,0x18f93e1e,0x6d30cf59
-	.long	0x8d3d643f,0x3b223617,0x3473145c,0x78a9f38c
-	.long	0x588163a8,0x9e7b5b9a,0xeefd4f76,0x89c59853
-	.long	0xa6e20534,0xc75efc30,0x99ca1d54,0xc73aef2d
-	.long	0xa220a6e5,0xa220a6e5,0xd8f8cc81,0xd8f8cc81
-	.long	0x5081c1cf,0x5081c1cf,0x8a54b819,0x8a54b819
-	.long	0x8035765d,0x8035765d,0x6272c9ee,0x6272c9ee
-	.long	0x5f5a15c7,0x5f5a15c7,0x085f2fbb,0x085f2fbb
-	.long	0xb35b6f75,0xb35b6f75,0xc20bd772,0xc20bd772
-	.long	0xc4cff072,0xc4cff072,0x748f7cf6,0x748f7cf6
-	.long	0xaa1f5280,0xaa1f5280,0x5b2592ae,0x5b2592ae
-	.long	0x21e490e0,0x21e490e0,0x80fb2fca,0x80fb2fca
-	.long	0xd15250f2,0xd15250f2,0xf1419e85,0xf1419e85
-	.long	0xdce7c638,0xdce7c638,0x5a7d4e9f,0x5a7d4e9f
-	.long	0x114717a3,0x114717a3,0xfad1044b,0xfad1044b
-	.long	0xb4c75a6d,0xb4c75a6d,0x65db5409,0x65db5409
-	.long	0x7f460282,0x7f460282,0x6a8fa113,0x6a8fa113
-	.long	0xc347063b,0xc347063b,0x61aae9f7,0x61aae9f7
-	.long	0xcaf5cbdd,0xcaf5cbdd,0xf8cf15d4,0xf8cf15d4
-	.long	0x6348a563,0x6348a563,0x9c766c62,0x9c766c62
-	.long	0x4eca1be9,0x4eca1be9,0xc9620af0,0xc9620af0
-	.long	0x490aa417,0x490aa417,0x44e04588,0x44e04588
-	.long	0x95a0ad00,0x95a0ad00,0x7fc6f6be,0x7fc6f6be
-	.long	0x27b64d44,0x27b64d44,0x4827a75a,0x4827a75a
-	.long	0x28406bca,0x28406bca,0xb4cf9e7e,0xb4cf9e7e
-	.long	0xa3423948,0xa3423948,0xed0669c0,0xed0669c0
-	.long	0x88d1f56c,0x88d1f56c,0x2578a7df,0x2578a7df
-	.long	0xa69fb8a1,0xa69fb8a1,0x98ece808,0x98ece808
-	.long	0xd690646c,0xd690646c,0x54cac808,0x54cac808
-	.long	0xae0876c2,0xae0876c2,0x54e27ff6,0x54e27ff6
-	.long	0x69ed9c93,0x69ed9c93,0xb9594ae0,0xb9594ae0
-	.long	0x13f4b305,0x13f4b305,0x0e06b792,0x0e06b792
-	.long	0xf5583e25,0xf5583e25,0x0a03d0e0,0x0a03d0e0
-	.long	0xe11c1944,0xe11c1944,0x47ea4802,0x47ea4802
-	.long	0x74a62ea2,0x74a62ea2,0x3ab8479c,0x3ab8479c
-	.long	0x44538057,0x44538057,0xcab5b7d9,0xcab5b7d9
-	.long	0xfff24a93,0x3b1f3f5a,0x513dd8d4,0x2c7941f8
-	.long	0xaebb3f72,0x36619dfb,0x01ce8b9f,0xab4de422
-	.long	0xdbe2b2f5,0xfd560587,0xec8b24f0,0x79213b5d
-	.long	0x78de48a0,0x462622fc,0x64587b56,0x718b05de
-	.long	0x00d97e5e,0xe6df9e1a,0xe12aa0e6,0x4af7bf5a
-	.long	0x3c77ef83,0xcf38a28a,0x78dfd704,0x72d786fc
-	.long	0x337a2021,0x682f1af6,0xae2f8084,0x7321af86
-	.long	0x6c79597d,0xec92bcd6,0x07a68592,0x4b0161c2
-	.long	0x7ea85919,0x3625e10c,0xbd02ed41,0x34c2101b
-	.long	0xb71152e7,0x6e54603b,0x08335cc7,0x61279924
-	.long	0x8d87fee5,0xb9dc3199,0xda1fba3a,0x75416d71
-	.long	0x9e61611c,0xaf438984,0xd9b01051,0x00611a46
-	.long	0xa4698518,0xfbaad4be,0x02ba5891,0xb33bdb90
-	.long	0x29637089,0xed44653f,0x28066b4b,0x43c4b6a6
-	.long	0x0e0368be,0x3ab6411b,0x84951e3e,0x6a100d2f
-	.long	0xc1b59de4,0x396ce6c7,0x1902d283,0x428fcd6e
-	.long	0x3196d953,0xbfb06099,0x48882578,0x3e20a5ad
-	.long	0xee178405,0x2408bbe7,0xefdf1de8,0x53cdd8cf
-	.long	0x2d1e3934,0xc3164a0c,0xb3e57ff8,0x2a8eb157
-	.long	0xf07bf11b,0x24496c12,0x162410d8,0x380a3e1f
-	.long	0x5cac4658,0x0a567d8b,0xaf1c53b7,0xa40f5c8f
-	.long	0x4fd0dd98,0x81466898,0xe91a34bb,0x7ae273a7
-	.long	0x86672cbe,0xb185fc1c,0x3159aa08,0xcb5c1d71
-	.long	0xcd20fca5,0xc20c779a,0xdc748167,0x66ec2c3d
-	.long	0x85f9213c,0x005ce539,0x29dda115,0xa3bc1dc0
-	.long	0x9940a4f7,0xf96f9bf4,0xef5715e7,0x1788f40e
-	.long	0xa1221d45,0x21b44cd0,0xf07a3cae,0x10ea2668
-	.long	0xe5b98e98,0x97358633,0xfbb745da,0x2e40dfdb
-	.long	0x42bfa764,0xa093c1af,0xb7f533dd,0x42fe3d09
-	.long	0x5c152c93,0x3471b805,0xa69ddc2a,0x0bff05a9
-	.long	0x09418a50,0x94214f2c,0x7969034e,0x734716df
-	.long	0xc5f555ca,0x17e25e68,0xdfc9d6b6,0x1657e9ce
+	.long	0xffffc002,0xffc97e01,0x00397567,0x00396569
+	.long	0xffcf262a,0xffd3ff72,0xffd00032,0xffcf266a
+	.long	0xfff6d1ad,0x00360dd5,0x0028edb0,0x00207fe4
+	.long	0x00397283,0xfff0a949,0x00088192,0xffed5dc7
+	.long	0xffcc9293,0xffc200b3,0x0028a3d2,0xffe67289
+	.long	0xffca38a6,0xfff96033,0x000a52ee,0xffeb9d80
+	.long	0xffcebf1c,0x001a2877,0x002571df,0x001649ee
+	.long	0xfff631bc,0xffc94bb6,0x002af697,0x0022d8d5
+	.long	0x0036f72a,0x0030911e,0x0029d13f,0xffc94672
+	.long	0xffd0885e,0x002010a2,0x003887f7,0x0011b2c3
+	.long	0x000603a4,0x000e2bed,0x0010b72c,0xffca7f34
+	.long	0x001f9d15,0xffc2acd3,0x003177f4,0x0020e612
+	.long	0x00341c1d,0x001ad873,0xfff38680,0xffc9753e
+	.long	0x003952f6,0xffe27649,0xffe5cd04,0xffc3ba1b
+	.long	0xffd3ca5e,0x0030b622,0x00087f38,0x003b0e6d
+	.long	0x002c83da,0x001c496e,0x00330e2b,0x001c5b70
+	.long	0x002ee3f1,0x002ee3f1,0x00137eb9,0x00137eb9
+	.long	0xffd7c92f,0xffd7c92f,0x003ac6ef,0x003ac6ef
+	.long	0x003fd54c,0x003fd54c,0xffced2e9,0xffced2e9
+	.long	0xffd05ee0,0xffd05ee0,0xfffbd174,0xfffbd174
+	.long	0x002648b4,0x002648b4,0x001ef256,0x001ef256
+	.long	0x001d90a2,0x001d90a2,0xffc5c6d3,0xffc5c6d3
+	.long	0x002ae59b,0x002ae59b,0xffd2789b,0xffd2789b
+	.long	0xffef11f4,0xffef11f4,0x003f7288,0x003f7288
+	.long	0x00175102,0x00175102,0x00075d59,0x00075d59
+	.long	0x001187ba,0x001187ba,0xffd2cca8,0xffd2cca8
+	.long	0xfff75e9d,0xfff75e9d,0x000296d8,0x000296d8
+	.long	0x002592ec,0x002592ec,0xffcd1f11,0xffcd1f11
+	.long	0xffc06ce7,0xffc06ce7,0xffcac581,0xffcac581
+	.long	0x001e54e6,0x001e54e6,0xffcf36c0,0xffcf36c0
+	.long	0x001a7e79,0x001a7e79,0x0003978f,0x0003978f
+	.long	0xffce6816,0xffce6816,0x0031b859,0x0031b859
+	.long	0xffd8a4cb,0xffd8a4cb,0x001b4827,0x001b4827
+	.long	0xffdb83cf,0xffdb83cf,0xffdd9879,0xffdd9879
+	.long	0x0035225e,0x0035225e,0xffc02c7d,0xffc02c7d
+	.long	0xffec29d0,0xffec29d0,0xffdbf531,0xffdbf531
+	.long	0xffebe4d2,0xffebe4d2,0x00258ecb,0x00258ecb
+	.long	0x002e534c,0x002e534c,0x00097a6c,0x00097a6c
+	.long	0x003b8820,0x003b8820,0xffed485b,0xffed485b
+	.long	0x002ca4f8,0x002ca4f8,0x00337caa,0x00337caa
+	.long	0x0014b2a0,0x0014b2a0,0xffd5a535,0xffd5a535
+	.long	0x0028f186,0x0028f186,0xffd5995c,0xffd5995c
+	.long	0xffcb166f,0xffcb166f,0x00234a86,0x00234a86
+	.long	0xfff60825,0xfff60825,0xfff8fe65,0xfff8fe65
+	.long	0x0005528c,0x0005528c,0xfffaff58,0xfffaff58
+	.long	0x000f6e17,0x000f6e17,0xffdc13d9,0xffdc13d9
+	.long	0xffc5bb7d,0xffc5bb7d,0xffe2ab33,0xffe2ab33
+	.long	0xffdddeca,0xffdddeca,0x001a9e7b,0x001a9e7b
+	.long	0x000006d9,0xffe277c4,0xffd76b3b,0xffe9c8ee
+	.long	0x00289838,0xffe4d5fd,0xffff18f4,0x002a4e78
+	.long	0x00120a23,0x000154a8,0x0009b7ff,0xffc37e86
+	.long	0xffc39ff7,0xffdcf5b3,0xffcde04d,0xffc748ae
+	.long	0xffff935c,0x000c8d0d,0x000f66d5,0xffda8d7f
+	.long	0xffe1cb97,0x00185d96,0xffc39f30,0xffc6a297
+	.long	0xffe6495f,0xffcbf578,0x0028de06,0xffc67d8c
+	.long	0xffc9d0e2,0x0009b434,0xfffc2db2,0xffda88af
+	.long	0xffc0bba8,0xffe4f3d4,0x0021762a,0xffe5a590
+	.long	0x00246e39,0xffc8e39a,0xfffbe758,0xffcf7858
+	.long	0x00392db2,0x00230923,0x0012eb67,0xffc56df1
+	.long	0x0030c31c,0x00285424,0x0013232e,0xffffcf7f
+	.long	0x002dbfcb,0x00022a0b,0xfffea32b,0x0026587a
+	.long	0xffeb5374,0x00095b76,0xffec01cb,0xffde261d
+	.long	0xfff9000c,0xffe2ac36,0x003da604,0xffcb053b
+	.long	0x001f1d68,0xffe350ba,0xfff381b7,0xffdec06b
+	.long	0xffe73ac6,0x00201fc6,0xffdbc4fe,0xffe0f771
+	.long	0x0008f201,0xffee0023,0x00080e6d,0xffd6238d
+	.long	0xffe97687,0x001e6d3e,0x002603bd,0xffeabdf9
+	.long	0x0007c017,0xffeddfd3,0xfff4f0bc,0xffe401e2
+	.long	0xffd1b572,0xfffad60c,0x002867ba,0x002decd4
+	.long	0xffd8218b,0x003f4cf5,0x000b7009,0xffc29e22
+	.long	0x003cbd37,0x00273333,0xffe75956,0x001a4b5d
+	.long	0x00196926,0x001ef206,0x0011c14e,0xffcc96c7
+	.long	0x003cf42f,0xffffd199,0xffeb166b,0x002e1669
+	.long	0x003352d6,0x00034760,0x00085260,0xfff43e77
+	.long	0x002f6316,0xffef2a10,0x0007c0f1,0xfff78d0a
+	.long	0x000d1ff0,0x00345824,0x000223d4,0xffe8e558
+	.long	0xffdea884,0x002faa32,0x0023fc65,0xffde8941
+	.long	0xffd200ec,0xffe5cdb2,0x002ca5e6,0xfffa01fd
+	.long	0xfffb6063,0x0035e1dd,0xffc35aab,0xffc66add
+	.long	0x001cfe14,0xfff411cd,0x0010170e,0xfff4d6d6
 #ifndef __APPLE__
 	.text
 	.section	.rodata
@@ -254,86 +254,86 @@ L_mldsa_aarch64_zetas_qinv:
 	.p2align	3
 #endif /* __APPLE__ */
 L_mldsa_aarch64_zetas_inv:
-	.long	0xffe1d632,0x000ce94a,0xffeaa198,0xffc3ea36
-	.long	0x0014c921,0x0000bcb2,0xffc430d4,0x000875b0
-	.long	0x00361a57,0xffe763d6,0x000ee7fb,0xfffd336d
-	.long	0x0022e2f7,0x00066c23,0x00221e51,0x002cd89c
-	.long	0x003a8025,0x0003fa26,0x0010d9cd,0x00197168
-	.long	0xffe2d998,0x001b8352,0xffe5b330,0x000682bb
-	.long	0xfff8cbf2,0xffe5ca19,0x000ee40c,0xffde3b09
-	.long	0xfffbe240,0xffc4feeb,0xffca3ac7,0x002e5ec4
-	.long	0x001b73c3,0x00385e99,0xffe6c866,0xfff3a35b
-	.long	0xffd2028f,0xffe755f8,0xfffd83e4,0x00309342
-	.long	0x00126c59,0xfffd2b45,0xffcc9768,0xffe22268
-	.long	0x00028371,0xffda8c49,0xffdae275,0x001eb9a8
-	.long	0x0039a1e1,0xfff6ef28,0x0038d3ee,0x00276ee5
-	.long	0x001c2ea9,0x00198008,0x002b35f4,0x000846cc
-	.long	0xffcc0731,0xffdde218,0xfff42419,0xffe91bfb
-	.long	0x0014fa53,0x0026da88,0xffe2bf67,0x001386ad
-	.long	0x001df292,0xffcd8d7d,0xffebf939,0x0006e21c
-	.long	0x0015d2d1,0x0032a1c2,0xffed1ee5,0x00145742
-	.long	0x0010095a,0xffe2f4b5,0xffe37ac1,0x002daf77
-	.long	0x00362470,0xffd7c76f,0xffeceb42,0x00397ae8
-	.long	0xffe7a5ba,0xffda0faf,0xffecf67c,0xffc21ee4
-	.long	0xffecb28f,0x002785c6,0xffd6ee67,0xffd4a11b
-	.long	0xfffce6dc,0xffe58339,0x0032ffc5,0xffcb8d19
-	.long	0xffc14fe5,0x002532bf,0xfffb9ef4,0xfffac6e7
-	.long	0x0036de3e,0x000bba6e,0x0008032a,0x00364683
-	.long	0xffcf107a,0xffe0ff7c,0x002fa50a,0x0009ffdf
-	.long	0x0007f904,0x0000a8fc,0x00189d76,0xfff8707d
-	.long	0xfff380a6,0xfff21f1a,0xffe3a1e6,0xfff241a2
-	.long	0x0030ba22,0x001244aa,0x00395d04,0x0035b760
-	.long	0xffca64a3,0x0012db10,0xffdada79,0xfffbed0b
-	.long	0x00365bde,0x00255461,0xffddc205,0x0033008e
-	.long	0xffc5be08,0xffdca72c,0xffcc00a6,0xffe0156d
-	.long	0xffc56827,0xffc56827,0x00375fa9,0x00375fa9
-	.long	0x003b3864,0x003b3864,0x002e115e,0x002e115e
-	.long	0x0015f7fe,0x0015f7fe,0x000c66bc,0x000c66bc
-	.long	0x00182f20,0x00182f20,0xffec61db,0xffec61db
-	.long	0xffeb886e,0xffeb886e,0xffebecfb,0xffebecfb
-	.long	0x0002b520,0x0002b520,0x0024c36d,0x0024c36d
-	.long	0x001c400a,0x001c400a,0xffcfc93e,0xffcfc93e
-	.long	0x003637f8,0x003637f8,0xfffd1b94,0xfffd1b94
-	.long	0x001417f8,0x001417f8,0xfff4675f,0xfff4675f
-	.long	0x00033821,0x00033821,0xffdb8a94,0xffdb8a94
-	.long	0x00319640,0x00319640,0xffe6c6b8,0xffe6c6b8
-	.long	0x00002182,0x00002182,0x0038d436,0x0038d436
-	.long	0xffc398a6,0xffc398a6,0xfff232bc,0xfff232bc
-	.long	0x0010c942,0x0010c942,0xffff5300,0xffff5300
-	.long	0xffd0ba78,0xffd0ba78,0xfff83be9,0xfff83be9
-	.long	0xfffbf510,0xfffbf510,0x00330417,0x00330417
-	.long	0x0015d39e,0x0015d39e,0xffe3ba9d,0xffe3ba9d
-	.long	0xffeb6a2c,0xffeb6a2c,0x0005d423,0x0005d423
-	.long	0x0013f609,0x0013f609,0x000059c5,0x000059c5
-	.long	0x0012beed,0x0012beed,0x000a3d7e,0x000a3d7e
-	.long	0x0025cbf7,0x0025cbf7,0x00064593,0x00064593
-	.long	0x00385bb5,0x00385bb5,0x002d485d,0x002d485d
-	.long	0xffd69161,0xffd69161,0xffdf39c8,0xffdf39c8
-	.long	0x000f017b,0x000f017b,0xffcbef0e,0xffcbef0e
-	.long	0xfffe1036,0xfffe1036,0x00376f20,0x00376f20
-	.long	0x00302d52,0x00302d52,0x0030ad80,0x0030ad80
-	.long	0x000f430a,0x000f430a,0x003e4f8e,0x003e4f8e
-	.long	0xffe2688e,0xffe2688e,0x0013308b,0x0013308b
-	.long	0x00183045,0x00183045,0xffdeca39,0xffdeca39
-	.long	0xffcaf612,0xffcaf612,0x001629a3,0x001629a3
-	.long	0x002e67e7,0x002e67e7,0x00381e31,0x00381e31
-	.long	0x0017537f,0x0017537f,0x003bf91b,0x003bf91b
-	.long	0x002ab0d3,0xffe062ac,0x002703d0,0xffc47acc
-	.long	0xffc4c7ad,0xfff1708a,0xfff7e466,0xfff39c58
-	.long	0xffc78c74,0x00186ba4,0x0020a9e9,0xffca7bc1
-	.long	0x003a50a7,0xffca81e2,0x0019152a,0x0019edc3
-	.long	0x00083aa3,0xffdc2964,0x000495b3,0xffc9fc00
-	.long	0x002bc1bf,0xffc9756a,0x002e7184,0x003aea7b
-	.long	0xffc44151,0x0026b82c,0x0036cfd4,0x00195afd
-	.long	0xffca213b,0xffd10b33,0xfffe89e0,0xffd6b599
-	.long	0xfffbba3b,0xffc2cdff,0x00004bde,0xffe52fcb
-	.long	0x00320368,0x00155b09,0x003ae519,0x0020522a
-	.long	0x00202c85,0xffd80698,0x00111560,0x00086270
-	.long	0xffc94878,0x00107a5c,0xfff05f90,0xffd669a8
-	.long	0xffd71ad9,0xffd085b7,0x002c04f7,0xffd0658b
-	.long	0x001feb81,0x00057b53,0xffdc16d5,0xffe421d5
-	.long	0xfff8e1dc,0x000d5ed8,0x000bdee8,0xfffc61bc
-	.long	0x0007eafd,0x0027cefe,0x003caa21,0x0000a3fa
+	.long	0x0b2bf4e7,0xefe4eb5b,0x0bf12f34,0xe2faaae5
+	.long	0x39a38b70,0x3cb481a7,0xca10a796,0x04a0c528
+	.long	0x05ff82d5,0xd34eee15,0x1a38dc03,0x2e0a9649
+	.long	0x217f1e85,0xdbfa99ef,0xd049e0d8,0x215fd3b2
+	.long	0x17206fee,0xfddba2ed,0xcb9ac31a,0xf2dcc74c
+	.long	0x08751334,0xf83d1e57,0x10da2668,0xd0910ea3
+	.long	0x0bc47a07,0xf7ab8af3,0xfcb7cdfa,0xcca0527b
+	.long	0xd1de0ee0,0x14eed08a,0x002e729c,0xc2fc909e
+	.long	0x3376161f,0xee3a40b4,0xe1063bcd,0xe6907e52
+	.long	0xe5ae0eb8,0x18acd504,0xd8c2fe0e,0xc333965f
+	.long	0x3d7139d4,0xf48d1a5d,0xc0a3344c,0x27e86ecc
+	.long	0xd207ae48,0xd78e29db,0x052b3ec5,0x2e56232c
+	.long	0x1c051f10,0x0b12086c,0x1224b609,0xf83df88e
+	.long	0x154758ac,0xd9f2bffc,0xe18b2506,0x168f1c9a
+	.long	0x29e6ec67,0xf7ef8ef4,0x12045df3,0xf70bc202
+	.long	0x1f1052d7,0x244412bc,0xdfd8304c,0x18cb6caa
+	.long	0x2147e6b7,0x0c816941,0x1cb67363,0xe0dacef2
+	.long	0x35080698,0xc24a8f1f,0x1d5b208d,0x0701b45f
+	.long	0x21e25b53,0x140335a5,0xf6a2329f,0x14b1b845
+	.long	0xd99dedc8,0x015d2c48,0xfdd56a5f,0xd234c28c
+	.long	0x00308d23,0xecd80828,0xd7a1c4c2,0xcf30b08e
+	.long	0x3aa0b6b8,0xed0fdd1d,0xdcee18cc,0xc6c3ff72
+	.long	0x3093cc92,0x0419ae63,0x372a301e,0xdb88a973
+	.long	0x1a61080d,0xde8176a1,0x1b12f086,0x3f542c8c
+	.long	0x2580b0e1,0x03d342c9,0xf6495e6b,0x363cacbf
+	.long	0x3990d7c3,0xd717c042,0x34178d7b,0x19bd1011
+	.long	0x396bc37e,0x3c6feb82,0xe79c5145,0x1e3bf7c1
+	.long	0x257bdfad,0xf0955073,0xf36fcf0d,0x006cbf2f
+	.long	0x38c582ef,0x322c3dab,0x2313117e,0x3c6f2450
+	.long	0x3c909dae,0xf6459278,0xfeab02c3,0xedf1597a
+	.long	0xd5a6f211,0x00e745d0,0x1b30cefd,0xd75d9fb9
+	.long	0x163ca0fc,0x289eec6a,0x1d8f9fad,0xfff92549
+	.long	0xe55adbec,0xe55adbec,0x2229c02c,0x2229c02c
+	.long	0x1d5c23ce,0x1d5c23ce,0x3a531751,0x3a531751
+	.long	0x23f52401,0x23f52401,0xf08e0ca2,0xf08e0ca2
+	.long	0x0501e870,0x0501e870,0xfaac1f12,0xfaac1f12
+	.long	0x07035bc9,0x07035bc9,0x09fa5982,0x09fa5982
+	.long	0xdcaca570,0xdcaca570,0x34f6ce4a,0x34f6ce4a
+	.long	0x2a713ffb,0x2a713ffb,0xd7043b61,0xd7043b61
+	.long	0x2a656404,0x2a656404,0xeb483236,0xeb483236
+	.long	0xcc767404,0xcc767404,0xd34fdc50,0xd34fdc50
+	.long	0x12bc53f0,0x12bc53f0,0xc468fab6,0xc468fab6
+	.long	0xf68334e0,0xf68334e0,0xd1a11ca4,0xd1a11ca4
+	.long	0xda67cf3f,0xda67cf3f,0x142035e5,0x142035e5
+	.long	0x2413d3ad,0x2413d3ad,0x13db26a2,0x13db26a2
+	.long	0x3fe37b5f,0x3fe37b5f,0xcad05680,0xcad05680
+	.long	0x227022c4,0x227022c4,0x2485520b,0x2485520b
+	.long	0xe4b10578,0xe4b10578,0x27650df5,0x27650df5
+	.long	0xce3b3631,0xce3b3631,0x31a452b1,0x31a452b1
+	.long	0xfc678aea,0xfc678aea,0xe57ae5ef,0xe57ae5ef
+	.long	0x30d574fc,0x30d574fc,0xe1a3831e,0xe1a3831e
+	.long	0x3547d08a,0x3547d08a,0x3fa30141,0x3fa30141
+	.long	0x32edaa05,0x32edaa05,0xda63ad37,0xda63ad37
+	.long	0xfd688226,0xfd688226,0x08a38bd2,0x08a38bd2
+	.long	0x2d3ea74f,0x2d3ea74f,0xee73e31c,0xee73e31c
+	.long	0xf8a0cf43,0xf8a0cf43,0xe8a92879,0xe8a92879
+	.long	0xc07d97e5,0xc07d97e5,0x10f24870,0x10f24870
+	.long	0x2d92c957,0x2d92c957,0xd50fa940,0xd50fa940
+	.long	0x3a47be7b,0x3a47be7b,0xe267f839,0xe267f839
+	.long	0xe105ebb9,0xe105ebb9,0xd9adb7bb,0xd9adb7bb
+	.long	0x042f97de,0x042f97de,0x2fad0ae3,0x2fad0ae3
+	.long	0x313964f7,0x313964f7,0xc01abb2f,0xc01abb2f
+	.long	0xc52a5c0d,0xc52a5c0d,0x2840e0e8,0x2840e0e8
+	.long	0xec7c6641,0xec7c6641,0xd1105373,0xd1105373
+	.long	0xe39d7797,0xcce50eaa,0xe3af7e18,0xd371029a
+	.long	0xc4e2cc29,0xf77ea7bb,0xcf3dadcd,0x2c40b1d4
+	.long	0x3c54f9c6,0x1a398a2e,0x1d911b0c,0xc69eb21f
+	.long	0x369867ad,0x0c7c9f0f,0xe520d56b,0xcbd6d91f
+	.long	0xdf11b2af,0xce7bab4e,0x3d628527,0xe05b0200
+	.long	0x358e2f21,0xef44a54b,0xf1d0873e,0xf9fadac3
+	.long	0xee48cf57,0xc769e3ea,0xdfe75816,0x2f838282
+	.long	0x36c73f62,0xd6244a66,0xcf62bb10,0xc8fb1533
+	.long	0xdd1e72e2,0xd4fea900,0x36c1fa11,0x09d0b81a
+	.long	0xe9b07e4c,0xda84c27c,0xe5d0fd74,0x314d36eb
+	.long	0x146799be,0xf5aa7cb4,0x06a17550,0x35d4cec8
+	.long	0x1993dbc4,0xd75202d2,0x3e0ed038,0x337a4b2c
+	.long	0x12a6e293,0xf77c4d24,0x0f5a8d85,0xc67f1d3a
+	.long	0xdf77fa40,0xd7081257,0xc9e4a495,0x09309f15
+	.long	0x30e5cf12,0x300bd094,0x2c0b908c,0x30e60f22
+	.long	0xc68c3a82,0xc67c3881,0xfb7f9af0,0x00400e03
 #ifndef __APPLE__
 	.text
 	.section	.rodata
@@ -349,86 +349,86 @@ L_mldsa_aarch64_zetas_inv:
 	.p2align	3
 #endif /* __APPLE__ */
 L_mldsa_aarch64_zetas_inv_qinv:
-	.long	0xe9a81632,0x2036294a,0xe81da198,0x3a0aaa36
-	.long	0x8cb8e921,0x8696fcb2,0x6bdeb0d4,0xf6be75b0
-	.long	0xf400fa57,0x596223d6,0xcb8e47fb,0xa3ead36d
-	.long	0xbd01c2f7,0x480acc23,0x5f6c3e51,0xbd40589c
-	.long	0xd1bf2025,0x0448ba26,0x68ca79cd,0x1a467168
-	.long	0xef15d998,0x0f85c352,0xde4bb330,0x5edde2bb
-	.long	0xe8770bf2,0x10a8ea19,0x0690640c,0x66bf5b09
-	.long	0x5c43e240,0xd6225eeb,0xffa31ac7,0x7a06dec4
-	.long	0x9913d3c3,0x238b7e99,0x3df38866,0x32df035b
-	.long	0x34a3e28f,0xcea655f8,0x4e7a03e4,0x7998d342
-	.long	0x851d8c59,0x16e5cb45,0x7eb99768,0xb02f2268
-	.long	0x5bf0a371,0x50e3ac49,0xf5a98275,0xa353b9a8
-	.long	0xc7f5c1e1,0xe9dbef28,0xdbb693ee,0x0f840ee5
-	.long	0xd5714ea9,0x4c1a8008,0x3ce9b5f4,0xd2e1c6cc
-	.long	0xac322731,0x1020e218,0xdbf74419,0x11e87bfb
-	.long	0xc1df5a53,0xb777da88,0x404f9f67,0xce6926ad
-	.long	0xbd703292,0xe6fd2d7d,0xc6931939,0x3e4a621c
-	.long	0x95eff2d1,0x7b6ae1c2,0xc549bee5,0xf1fc9742
-	.long	0xbc3b495a,0xd7f994b5,0x12bb9ac1,0xd69c8f77
-	.long	0x4cc42470,0xfd45a76f,0x04552b42,0x5b967ae8
-	.long	0xff9ee5ba,0x264fefaf,0x50bc767c,0x619e9ee4
-	.long	0x8abe928f,0x25e045c6,0x4623ce67,0x7278011b
-	.long	0x9ed866dc,0xf7cca339,0x91ab9fc5,0x48eead19
-	.long	0xcb3defe5,0x42fd12bf,0xc9da1ef4,0x8157a6e7
-	.long	0xb4fe9e3e,0xf8597a6e,0x136d432a,0x9386a683
-	.long	0x8cde507a,0x51d07f7c,0x97d0e50a,0xcc85dfdf
-	.long	0x8d287904,0x872028fc,0x30c75d76,0xc388107d
-	.long	0xb50840a6,0x1ed55f1a,0x192061e6,0xff2681a2
-	.long	0x8e74fa22,0x9ba784aa,0xb9d9dd04,0x8721b760
-	.long	0x86dec4a3,0x1374db10,0x02a9fa79,0x241d4d0b
-	.long	0x54b21bde,0xfe317461,0xc99e6205,0x5144c08e
-	.long	0xd386be08,0xaec2272c,0xc4e0c0a6,0x000db56d
-	.long	0x354a4827,0x354a4827,0xbbac7fa9,0xbbac7fa9
-	.long	0xc547b864,0xc547b864,0x8b59d15e,0x8b59d15e
-	.long	0xb815b7fe,0xb815b7fe,0x1ee3e6bc,0x1ee3e6bc
-	.long	0xf5fc2f20,0xf5fc2f20,0x0aa7c1db,0x0aa7c1db
-	.long	0xf1f9486e,0xf1f9486e,0xec0b4cfb,0xec0b4cfb
-	.long	0x46a6b520,0x46a6b520,0x9612636d,0x9612636d
-	.long	0xab1d800a,0xab1d800a,0x51f7893e,0x51f7893e
-	.long	0xab3537f8,0xab3537f8,0x296f9b94,0x296f9b94
-	.long	0x671317f8,0x671317f8,0x5960475f,0x5960475f
-	.long	0xda875821,0xda875821,0x772e0a94,0x772e0a94
-	.long	0x12f99640,0x12f99640,0x5cbdc6b8,0x5cbdc6b8
-	.long	0x4b306182,0x4b306182,0xd7bf9436,0xd7bf9436
-	.long	0xb7d858a6,0xb7d858a6,0xd849b2bc,0xd849b2bc
-	.long	0x80390942,0x80390942,0x6a5f5300,0x6a5f5300
-	.long	0xbb1fba78,0xbb1fba78,0xb6f55be9,0xb6f55be9
-	.long	0x369df510,0x369df510,0xb135e417,0xb135e417
-	.long	0x6389939e,0x6389939e,0x9cb75a9d,0x9cb75a9d
-	.long	0x0730ea2c,0x0730ea2c,0x350a3423,0x350a3423
-	.long	0x9e551609,0x9e551609,0x3cb8f9c5,0x3cb8f9c5
-	.long	0x95705eed,0x95705eed,0x80b9fd7e,0x80b9fd7e
-	.long	0x9a24abf7,0x9a24abf7,0x4b38a593,0x4b38a593
-	.long	0x052efbb5,0x052efbb5,0xeeb8e85d,0xeeb8e85d
-	.long	0xa582b161,0xa582b161,0x231839c8,0x231839c8
-	.long	0x0ebe617b,0x0ebe617b,0x2eadaf0e,0x2eadaf0e
-	.long	0x7f04d036,0x7f04d036,0xde1b6f20,0xde1b6f20
-	.long	0xa4da6d52,0xa4da6d52,0x55e0ad80,0x55e0ad80
-	.long	0x8b70830a,0x8b70830a,0x3b300f8e,0x3b300f8e
-	.long	0x3df4288e,0x3df4288e,0x4ca4908b,0x4ca4908b
-	.long	0xf7a0d045,0xf7a0d045,0xa0a5ea39,0xa0a5ea39
-	.long	0x9d8d3612,0x9d8d3612,0x7fca89a3,0x7fca89a3
-	.long	0x75ab47e7,0x75ab47e7,0xaf7e3e31,0xaf7e3e31
-	.long	0x2707337f,0x2707337f,0x5ddf591b,0x5ddf591b
-	.long	0x38c510d3,0x6635e2ac,0x38a103d0,0x591dfacc
-	.long	0x763a67ad,0x1102b08a,0x6184a466,0xa77e9c58
-	.long	0x87560c74,0xcb8ceba4,0xc4ddc9e9,0x72c29bc1
-	.long	0x92cf30a7,0xe706c1e2,0x35be552a,0x68524dc3
-	.long	0x41dc9aa3,0x6308a964,0x853af5b3,0x3f49fc00
-	.long	0x94e3a1bf,0x2176b56a,0x1c5ef184,0x0c0a4a7b
-	.long	0x236e6151,0x712c382c,0x40314fd4,0xa0f8fafd
-	.long	0x9271813b,0x53b76b33,0x613a89e0,0x6e09d599
-	.long	0x45c31a3b,0x5602adff,0x927c0bde,0xec5e8fcb
-	.long	0x2c9f0368,0x4af67b09,0x345e0519,0x9d65922a
-	.long	0xd730cc85,0x14ab0698,0xf2bd1560,0x94566270
-	.long	0xccd84878,0x515bfa5c,0x83e25f90,0x990b69a8
-	.long	0xdab23ad9,0x110765b7,0xe14ae4f7,0x7301c58b
-	.long	0x41100b81,0x51efdb53,0x6c36b6d5,0xed9ec1d5
-	.long	0x9e3461dc,0x9fe85ed8,0xa7e8dee8,0x9e33e1bc
-	.long	0x72e78afd,0x73078efe,0x0900ca21,0xff7fe3fa
+	.long	0x000b292a,0xffefe8f2,0x000bee33,0xffe301ec
+	.long	0x00399523,0x003ca555,0xffca1e23,0x00049f9d
+	.long	0x0005fe03,0xffd35a1a,0x001a324e,0x002dff14
+	.long	0x002176bf,0xffdc039b,0xffd055ce,0x0021577c
+	.long	0x00171aa8,0xfffddc2c,0xffcba7dc,0xfff2e010
+	.long	0x000872f6,0xfff83f0f,0x0010d5f0,0xffd09cea
+	.long	0x000bc189,0xfff7ada0,0xfffcb8a0,0xffccad2a
+	.long	0xffd1e997,0x0014e995,0x00002e67,0xffc30bd1
+	.long	0x00336939,0xffee3eb2,0xffe10dfa,0xffe696da
+	.long	0xffe5b4a3,0x0018a6aa,0xffd8cccd,0xffc342c9
+	.long	0x003d61de,0xfff48ff7,0xffc0b30b,0x0027de75
+	.long	0xffd2132c,0xffd79846,0x000529f4,0x002e4a8e
+	.long	0x001bfe1e,0x000b0f44,0x0012202d,0xfff83fe9
+	.long	0x00154207,0xffd9fc43,0xffe192c2,0x00168979
+	.long	0x0029dc73,0xfff7f193,0x0011ffdd,0xfff70dff
+	.long	0x001f088f,0x00243b02,0xffdfe03a,0x0018c53a
+	.long	0x00213f95,0x000c7e49,0x001caf46,0xffe0e298
+	.long	0x0034fac5,0xffc259fc,0x001d53ca,0x0006fff4
+	.long	0x0021d9e3,0x0013fe35,0xfff6a48a,0x0014ac8c
+	.long	0xffd9a786,0x00015cd5,0xfffdd5f5,0xffd24035
+	.long	0x00003081,0xffecdcd2,0xffd7abdc,0xffcf3ce4
+	.long	0x003a920f,0xffed1499,0xffdcf6dd,0xffc6d24e
+	.long	0x003087a8,0x000418a8,0x00371c66,0xffdb91c7
+	.long	0x001a5a70,0xffde89d6,0x001b0c2c,0x003f4458
+	.long	0x00257751,0x0003d24e,0xfff64bcc,0x00362f1e
+	.long	0x00398274,0xffd721fa,0x00340a88,0x0019b6a1
+	.long	0x00395d69,0x003c60d0,0xffe7a26a,0x001e3469
+	.long	0x00257281,0xfff0992b,0xfff372f3,0x00006ca4
+	.long	0x0038b752,0x00321fb3,0x00230a4d,0x003c6009
+	.long	0x003c817a,0xfff64801,0xfffeab58,0xffedf5dd
+	.long	0xffd5b188,0x0000e70c,0x001b2a03,0xffd767c8
+	.long	0x00163712,0x002894c5,0x001d883c,0xfffff927
+	.long	0xffe56185,0xffe56185,0x00222136,0x00222136
+	.long	0x001d54cd,0x001d54cd,0x003a4483,0x003a4483
+	.long	0x0023ec27,0x0023ec27,0xfff091e9,0xfff091e9
+	.long	0x000500a8,0x000500a8,0xfffaad74,0xfffaad74
+	.long	0x0007019b,0x0007019b,0x0009f7db,0x0009f7db
+	.long	0xffdcb57a,0xffdcb57a,0x0034e991,0x0034e991
+	.long	0x002a66a4,0x002a66a4,0xffd70e7a,0xffd70e7a
+	.long	0x002a5acb,0x002a5acb,0xffeb4d60,0xffeb4d60
+	.long	0xffcc8356,0xffcc8356,0xffd35b08,0xffd35b08
+	.long	0x0012b7a5,0x0012b7a5,0xffc477e0,0xffc477e0
+	.long	0xfff68594,0xfff68594,0xffd1acb4,0xffd1acb4
+	.long	0xffda7135,0xffda7135,0x00141b2e,0x00141b2e
+	.long	0x00240acf,0x00240acf,0x0013d630,0x0013d630
+	.long	0x003fd383,0x003fd383,0xffcadda2,0xffcadda2
+	.long	0x00226787,0x00226787,0x00247c31,0x00247c31
+	.long	0xffe4b7d9,0xffe4b7d9,0x00275b35,0x00275b35
+	.long	0xffce47a7,0xffce47a7,0x003197ea,0x003197ea
+	.long	0xfffc6871,0xfffc6871,0xffe58187,0xffe58187
+	.long	0x0030c940,0x0030c940,0xffe1ab1a,0xffe1ab1a
+	.long	0x00353a7f,0x00353a7f,0x003f9319,0x003f9319
+	.long	0x0032e0ef,0x0032e0ef,0xffda6d14,0xffda6d14
+	.long	0xfffd6928,0xfffd6928,0x0008a163,0x0008a163
+	.long	0x002d3358,0x002d3358,0xffee7846,0xffee7846
+	.long	0xfff8a2a7,0xfff8a2a7,0xffe8aefe,0xffe8aefe
+	.long	0xffc08d78,0xffc08d78,0x0010ee0c,0x0010ee0c
+	.long	0x002d8765,0x002d8765,0xffd51a65,0xffd51a65
+	.long	0x003a392d,0x003a392d,0xffe26f5e,0xffe26f5e
+	.long	0xffe10daa,0xffe10daa,0xffd9b74c,0xffd9b74c
+	.long	0x00042e8c,0x00042e8c,0x002fa120,0x002fa120
+	.long	0x00312d17,0x00312d17,0xffc02ab4,0xffc02ab4
+	.long	0xffc53911,0xffc53911,0x002836d1,0x002836d1
+	.long	0xffec8147,0xffec8147,0xffd11c0f,0xffd11c0f
+	.long	0xffe3a490,0xffccf1d5,0xffe3b692,0xffd37c26
+	.long	0xffc4f193,0xfff780c8,0xffcf49de,0x002c35a2
+	.long	0x003c45e5,0x001a32fc,0x001d89b7,0xffc6ad0a
+	.long	0x00368ac2,0x000c7980,0xffe5278d,0xffcbe3e3
+	.long	0xffdf19ee,0xffce880c,0x003d532d,0xffe062eb
+	.long	0x003580cc,0xffef48d4,0xfff1d413,0xfff9fc5c
+	.long	0xffee4d3d,0xffc77809,0xffdfef5e,0x002f77a2
+	.long	0x0036b98e,0xffd62ec1,0xffcf6ee2,0xffc908d6
+	.long	0xffdd272b,0xffd50969,0x0036b44a,0x0009ce44
+	.long	0xffe9b612,0xffda8e21,0xffe5d789,0x003140e4
+	.long	0x00146280,0xfff5ad12,0x00069fcd,0x0035c75a
+	.long	0x00198d77,0xffd75c2e,0x003dff4d,0x00336d6d
+	.long	0x0012a239,0xfff77e6e,0x000f56b7,0xffc68d7d
+	.long	0xffdf801c,0xffd71250,0xffc9f22b,0x00092e53
+	.long	0x0030d996,0x002fffce,0x002c008e,0x0030d9d6
+	.long	0xffc69a97,0xffc68a99,0xfffb80bb,0x00003ffe
 #ifndef __APPLE__
 .text
 .globl	mldsa_ntt_neon
@@ -489,46 +489,30 @@ _mldsa_ntt_neon:
 	ldr	q20, [x0, #960]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -545,46 +529,30 @@ _mldsa_ntt_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -603,46 +571,30 @@ _mldsa_ntt_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -661,46 +613,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -751,46 +687,30 @@ _mldsa_ntt_neon:
 	ldr	q20, [x0, #976]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -807,46 +727,30 @@ _mldsa_ntt_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -865,46 +769,30 @@ _mldsa_ntt_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -923,46 +811,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -1013,46 +885,30 @@ _mldsa_ntt_neon:
 	ldr	q20, [x0, #992]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -1069,46 +925,30 @@ _mldsa_ntt_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -1127,46 +967,30 @@ _mldsa_ntt_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -1185,46 +1009,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -1275,46 +1083,30 @@ _mldsa_ntt_neon:
 	ldr	q20, [x0, #1008]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -1331,46 +1123,30 @@ _mldsa_ntt_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -1389,46 +1165,30 @@ _mldsa_ntt_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -1447,46 +1207,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -1529,46 +1273,30 @@ _mldsa_ntt_neon:
 	ldp	q19, q20, [x0, #224]
 	ldr	q0, [x1, #64]
 	ldr	q1, [x2, #64]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -1587,46 +1315,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #128]
 	ldp	q1, q3, [x2, #128]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -1651,16 +1363,12 @@ _mldsa_ntt_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #288]
 	ldp	q1, q3, [x2, #288]
 	mov	v29.16b, v9.16b
@@ -1669,16 +1377,12 @@ _mldsa_ntt_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #320]
 	ldp	q1, q3, [x2, #320]
 	mov	v29.16b, v13.16b
@@ -1687,16 +1391,12 @@ _mldsa_ntt_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #352]
 	ldp	q1, q3, [x2, #352]
 	mov	v29.16b, v17.16b
@@ -1705,16 +1405,12 @@ _mldsa_ntt_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -1739,16 +1435,12 @@ _mldsa_ntt_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #800]
 	ldp	q1, q3, [x2, #800]
 	mov	v29.16b, v9.16b
@@ -1757,16 +1449,12 @@ _mldsa_ntt_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #832]
 	ldp	q1, q3, [x2, #832]
 	mov	v29.16b, v13.16b
@@ -1775,16 +1463,12 @@ _mldsa_ntt_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #864]
 	ldp	q1, q3, [x2, #864]
 	mov	v29.16b, v17.16b
@@ -1793,16 +1477,12 @@ _mldsa_ntt_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -1837,46 +1517,30 @@ _mldsa_ntt_neon:
 	ldp	q19, q20, [x0, #480]
 	ldr	q0, [x1, #80]
 	ldr	q1, [x2, #80]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -1895,46 +1559,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #160]
 	ldp	q1, q3, [x2, #160]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -1959,16 +1607,12 @@ _mldsa_ntt_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #416]
 	ldp	q1, q3, [x2, #416]
 	mov	v29.16b, v9.16b
@@ -1977,16 +1621,12 @@ _mldsa_ntt_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #448]
 	ldp	q1, q3, [x2, #448]
 	mov	v29.16b, v13.16b
@@ -1995,16 +1635,12 @@ _mldsa_ntt_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #480]
 	ldp	q1, q3, [x2, #480]
 	mov	v29.16b, v17.16b
@@ -2013,16 +1649,12 @@ _mldsa_ntt_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2047,16 +1679,12 @@ _mldsa_ntt_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #928]
 	ldp	q1, q3, [x2, #928]
 	mov	v29.16b, v9.16b
@@ -2065,16 +1693,12 @@ _mldsa_ntt_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #960]
 	ldp	q1, q3, [x2, #960]
 	mov	v29.16b, v13.16b
@@ -2083,16 +1707,12 @@ _mldsa_ntt_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #992]
 	ldp	q1, q3, [x2, #992]
 	mov	v29.16b, v17.16b
@@ -2101,16 +1721,12 @@ _mldsa_ntt_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2145,46 +1761,30 @@ _mldsa_ntt_neon:
 	ldp	q19, q20, [x0, #736]
 	ldr	q0, [x1, #96]
 	ldr	q1, [x2, #96]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -2203,46 +1803,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #192]
 	ldp	q1, q3, [x2, #192]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2267,16 +1851,12 @@ _mldsa_ntt_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #544]
 	ldp	q1, q3, [x2, #544]
 	mov	v29.16b, v9.16b
@@ -2285,16 +1865,12 @@ _mldsa_ntt_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #576]
 	ldp	q1, q3, [x2, #576]
 	mov	v29.16b, v13.16b
@@ -2303,16 +1879,12 @@ _mldsa_ntt_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #608]
 	ldp	q1, q3, [x2, #608]
 	mov	v29.16b, v17.16b
@@ -2321,16 +1893,12 @@ _mldsa_ntt_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2357,16 +1925,12 @@ _mldsa_ntt_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1056]
 	ldr	q2, [x1, #1072]
 	ldr	q1, [x2, #1056]
@@ -2377,16 +1941,12 @@ _mldsa_ntt_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1088]
 	ldr	q2, [x1, #1104]
 	ldr	q1, [x2, #1088]
@@ -2397,16 +1957,12 @@ _mldsa_ntt_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1120]
 	ldr	q2, [x1, #1136]
 	ldr	q1, [x2, #1120]
@@ -2417,16 +1973,12 @@ _mldsa_ntt_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2461,46 +2013,30 @@ _mldsa_ntt_neon:
 	ldp	q19, q20, [x0, #992]
 	ldr	q0, [x1, #112]
 	ldr	q1, [x2, #112]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -2519,46 +2055,30 @@ _mldsa_ntt_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #224]
 	ldp	q1, q3, [x2, #224]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2583,16 +2103,12 @@ _mldsa_ntt_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #672]
 	ldp	q1, q3, [x2, #672]
 	mov	v29.16b, v9.16b
@@ -2601,16 +2117,12 @@ _mldsa_ntt_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #704]
 	ldp	q1, q3, [x2, #704]
 	mov	v29.16b, v13.16b
@@ -2619,16 +2131,12 @@ _mldsa_ntt_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #736]
 	ldp	q1, q3, [x2, #736]
 	mov	v29.16b, v17.16b
@@ -2637,16 +2145,12 @@ _mldsa_ntt_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2673,16 +2177,12 @@ _mldsa_ntt_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1184]
 	ldr	q2, [x1, #1200]
 	ldr	q1, [x2, #1184]
@@ -2693,16 +2193,12 @@ _mldsa_ntt_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1216]
 	ldr	q2, [x1, #1232]
 	ldr	q1, [x2, #1216]
@@ -2713,16 +2209,12 @@ _mldsa_ntt_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x1, #1264]
 	ldr	q1, [x2, #1248]
@@ -2733,16 +2225,12 @@ _mldsa_ntt_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -2836,46 +2324,30 @@ _mldsa_ntt_full_neon:
 	ldr	q20, [x0, #960]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -2892,46 +2364,30 @@ _mldsa_ntt_full_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -2950,46 +2406,30 @@ _mldsa_ntt_full_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -3008,46 +2448,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -3098,46 +2522,30 @@ _mldsa_ntt_full_neon:
 	ldr	q20, [x0, #976]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -3154,46 +2562,30 @@ _mldsa_ntt_full_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -3212,46 +2604,30 @@ _mldsa_ntt_full_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -3270,46 +2646,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -3360,46 +2720,30 @@ _mldsa_ntt_full_neon:
 	ldr	q20, [x0, #992]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -3416,46 +2760,30 @@ _mldsa_ntt_full_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -3474,46 +2802,30 @@ _mldsa_ntt_full_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -3532,46 +2844,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -3622,46 +2918,30 @@ _mldsa_ntt_full_neon:
 	ldr	q20, [x0, #1008]
 	ldr	q0, [x1]
 	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v13.4s, v0.s[1]
+	sqrdmulh	v30.4s, v14.4s, v0.s[1]
+	mul	v21.4s, v13.4s, v1.s[1]
+	mul	v22.4s, v14.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[1]
+	sqrdmulh	v30.4s, v16.4s, v0.s[1]
+	mul	v23.4s, v15.4s, v1.s[1]
+	mul	v24.4s, v16.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[1]
+	sqrdmulh	v30.4s, v18.4s, v0.s[1]
+	mul	v25.4s, v17.4s, v1.s[1]
+	mul	v26.4s, v18.4s, v1.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[1]
+	sqrdmulh	v30.4s, v20.4s, v0.s[1]
+	mul	v27.4s, v19.4s, v1.s[1]
+	mul	v28.4s, v20.4s, v1.s[1]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v13.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v14.4s, v6.4s, v22.4s
@@ -3678,46 +2958,30 @@ _mldsa_ntt_full_neon:
 	add	v11.4s, v11.4s, v27.4s
 	sub	v20.4s, v12.4s, v28.4s
 	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v9.4s, v0.s[2]
+	sqrdmulh	v30.4s, v10.4s, v0.s[2]
+	mul	v21.4s, v9.4s, v1.s[2]
+	mul	v22.4s, v10.4s, v1.s[2]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[2]
+	mul	v23.4s, v11.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[2]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v17.4s, v0.s[3]
+	sqrdmulh	v30.4s, v18.4s, v0.s[3]
+	mul	v25.4s, v17.4s, v1.s[3]
+	mul	v26.4s, v18.4s, v1.s[3]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v9.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v10.4s, v6.4s, v22.4s
@@ -3736,46 +3000,30 @@ _mldsa_ntt_full_neon:
 	add	v16.4s, v16.4s, v28.4s
 	ldr	q0, [x1, #16]
 	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -3794,46 +3042,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #32]
 	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -3876,46 +3108,30 @@ _mldsa_ntt_full_neon:
 	ldp	q19, q20, [x0, #224]
 	ldr	q0, [x1, #64]
 	ldr	q1, [x2, #64]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -3934,46 +3150,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #128]
 	ldp	q1, q3, [x2, #128]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -3998,16 +3198,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #288]
 	ldp	q1, q3, [x2, #288]
 	mov	v29.16b, v9.16b
@@ -4016,16 +3212,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #320]
 	ldp	q1, q3, [x2, #320]
 	mov	v29.16b, v13.16b
@@ -4034,16 +3226,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #352]
 	ldp	q1, q3, [x2, #352]
 	mov	v29.16b, v17.16b
@@ -4052,16 +3240,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4086,16 +3270,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #800]
 	ldp	q1, q3, [x2, #800]
 	mov	v29.16b, v9.16b
@@ -4104,16 +3284,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #832]
 	ldp	q1, q3, [x2, #832]
 	mov	v29.16b, v13.16b
@@ -4122,16 +3298,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #864]
 	ldp	q1, q3, [x2, #864]
 	mov	v29.16b, v17.16b
@@ -4140,16 +3312,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4216,46 +3384,30 @@ _mldsa_ntt_full_neon:
 	ldp	q19, q20, [x0, #480]
 	ldr	q0, [x1, #80]
 	ldr	q1, [x2, #80]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -4274,46 +3426,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #160]
 	ldp	q1, q3, [x2, #160]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4338,16 +3474,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #416]
 	ldp	q1, q3, [x2, #416]
 	mov	v29.16b, v9.16b
@@ -4356,16 +3488,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #448]
 	ldp	q1, q3, [x2, #448]
 	mov	v29.16b, v13.16b
@@ -4374,16 +3502,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #480]
 	ldp	q1, q3, [x2, #480]
 	mov	v29.16b, v17.16b
@@ -4392,16 +3516,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4426,16 +3546,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #928]
 	ldp	q1, q3, [x2, #928]
 	mov	v29.16b, v9.16b
@@ -4444,16 +3560,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #960]
 	ldp	q1, q3, [x2, #960]
 	mov	v29.16b, v13.16b
@@ -4462,16 +3574,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #992]
 	ldp	q1, q3, [x2, #992]
 	mov	v29.16b, v17.16b
@@ -4480,16 +3588,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4556,46 +3660,30 @@ _mldsa_ntt_full_neon:
 	ldp	q19, q20, [x0, #736]
 	ldr	q0, [x1, #96]
 	ldr	q1, [x2, #96]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -4614,46 +3702,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #192]
 	ldp	q1, q3, [x2, #192]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4678,16 +3750,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #544]
 	ldp	q1, q3, [x2, #544]
 	mov	v29.16b, v9.16b
@@ -4696,16 +3764,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #576]
 	ldp	q1, q3, [x2, #576]
 	mov	v29.16b, v13.16b
@@ -4714,16 +3778,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #608]
 	ldp	q1, q3, [x2, #608]
 	mov	v29.16b, v17.16b
@@ -4732,16 +3792,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4768,16 +3824,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1056]
 	ldr	q2, [x1, #1072]
 	ldr	q1, [x2, #1056]
@@ -4788,16 +3840,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1088]
 	ldr	q2, [x1, #1104]
 	ldr	q1, [x2, #1088]
@@ -4808,16 +3856,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1120]
 	ldr	q2, [x1, #1136]
 	ldr	q1, [x2, #1120]
@@ -4828,16 +3872,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -4904,46 +3944,30 @@ _mldsa_ntt_full_neon:
 	ldp	q19, q20, [x0, #992]
 	ldr	q0, [x1, #112]
 	ldr	q1, [x2, #112]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v7.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[0]
+	mul	v21.4s, v7.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[0]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v11.4s, v0.s[1]
+	sqrdmulh	v30.4s, v12.4s, v0.s[1]
+	mul	v23.4s, v11.4s, v1.s[1]
+	mul	v24.4s, v12.4s, v1.s[1]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v15.4s, v0.s[2]
+	sqrdmulh	v30.4s, v16.4s, v0.s[2]
+	mul	v25.4s, v15.4s, v1.s[2]
+	mul	v26.4s, v16.4s, v1.s[2]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v19.4s, v0.s[3]
+	sqrdmulh	v30.4s, v20.4s, v0.s[3]
+	mul	v27.4s, v19.4s, v1.s[3]
+	mul	v28.4s, v20.4s, v1.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v7.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v6.4s, v22.4s
@@ -4962,46 +3986,30 @@ _mldsa_ntt_full_neon:
 	add	v18.4s, v18.4s, v28.4s
 	ldp	q0, q2, [x1, #224]
 	ldp	q1, q3, [x2, #224]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.s[0]
+	sqrdmulh	v30.4s, v8.4s, v0.s[1]
+	mul	v21.4s, v6.4s, v1.s[0]
+	mul	v22.4s, v8.4s, v1.s[1]
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v10.4s, v0.s[2]
+	sqrdmulh	v30.4s, v12.4s, v0.s[3]
+	mul	v23.4s, v10.4s, v1.s[2]
+	mul	v24.4s, v12.4s, v1.s[3]
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v14.4s, v2.s[0]
+	sqrdmulh	v30.4s, v16.4s, v2.s[1]
+	mul	v25.4s, v14.4s, v3.s[0]
+	mul	v26.4s, v16.4s, v3.s[1]
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
+	sqrdmulh	v29.4s, v18.4s, v2.s[2]
+	sqrdmulh	v30.4s, v20.4s, v2.s[3]
+	mul	v27.4s, v18.4s, v3.s[2]
+	mul	v28.4s, v20.4s, v3.s[3]
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -5026,16 +4034,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.2d, v7.2d, v8.2d
 	trn2	v6.2d, v29.2d, v6.2d
 	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #672]
 	ldp	q1, q3, [x2, #672]
 	mov	v29.16b, v9.16b
@@ -5044,16 +4048,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.2d, v11.2d, v12.2d
 	trn2	v10.2d, v29.2d, v10.2d
 	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #704]
 	ldp	q1, q3, [x2, #704]
 	mov	v29.16b, v13.16b
@@ -5062,16 +4062,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.2d, v15.2d, v16.2d
 	trn2	v14.2d, v29.2d, v14.2d
 	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldp	q0, q2, [x1, #736]
 	ldp	q1, q3, [x2, #736]
 	mov	v29.16b, v17.16b
@@ -5080,16 +4076,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.2d, v19.2d, v20.2d
 	trn2	v18.2d, v29.2d, v18.2d
 	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -5116,16 +4108,12 @@ _mldsa_ntt_full_neon:
 	trn1	v7.4s, v7.4s, v8.4s
 	trn2	v6.4s, v29.4s, v6.4s
 	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v21.4s, v21.4s, v29.4s
-	sub	v22.4s, v22.4s, v30.4s
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
+	sqrdmulh	v29.4s, v6.4s, v0.4s
+	sqrdmulh	v30.4s, v8.4s, v2.4s
+	mul	v21.4s, v6.4s, v1.4s
+	mul	v22.4s, v8.4s, v3.4s
+	mls	v21.4s, v29.4s, v4.s[0]
+	mls	v22.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1184]
 	ldr	q2, [x1, #1200]
 	ldr	q1, [x2, #1184]
@@ -5136,16 +4124,12 @@ _mldsa_ntt_full_neon:
 	trn1	v11.4s, v11.4s, v12.4s
 	trn2	v10.4s, v29.4s, v10.4s
 	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v23.4s, v23.4s, v29.4s
-	sub	v24.4s, v24.4s, v30.4s
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
+	sqrdmulh	v29.4s, v10.4s, v0.4s
+	sqrdmulh	v30.4s, v12.4s, v2.4s
+	mul	v23.4s, v10.4s, v1.4s
+	mul	v24.4s, v12.4s, v3.4s
+	mls	v23.4s, v29.4s, v4.s[0]
+	mls	v24.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1216]
 	ldr	q2, [x1, #1232]
 	ldr	q1, [x2, #1216]
@@ -5156,16 +4140,12 @@ _mldsa_ntt_full_neon:
 	trn1	v15.4s, v15.4s, v16.4s
 	trn2	v14.4s, v29.4s, v14.4s
 	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v25.4s, v25.4s, v29.4s
-	sub	v26.4s, v26.4s, v30.4s
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
+	sqrdmulh	v29.4s, v14.4s, v0.4s
+	sqrdmulh	v30.4s, v16.4s, v2.4s
+	mul	v25.4s, v14.4s, v1.4s
+	mul	v26.4s, v16.4s, v3.4s
+	mls	v25.4s, v29.4s, v4.s[0]
+	mls	v26.4s, v30.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x1, #1264]
 	ldr	q1, [x2, #1248]
@@ -5176,16 +4156,12 @@ _mldsa_ntt_full_neon:
 	trn1	v19.4s, v19.4s, v20.4s
 	trn2	v18.4s, v29.4s, v18.4s
 	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmulh	v29.4s, v29.4s, v4.s[0]
-	sqrdmulh	v30.4s, v30.4s, v4.s[0]
-	sub	v27.4s, v27.4s, v29.4s
-	sub	v28.4s, v28.4s, v30.4s
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
+	sqrdmulh	v29.4s, v18.4s, v0.4s
+	sqrdmulh	v30.4s, v20.4s, v2.4s
+	mul	v27.4s, v18.4s, v1.4s
+	mul	v28.4s, v20.4s, v3.4s
+	mls	v27.4s, v29.4s, v4.s[0]
+	mls	v28.4s, v30.4s, v4.s[0]
 	sub	v6.4s, v5.4s, v21.4s
 	add	v5.4s, v5.4s, v21.4s
 	sub	v8.4s, v7.4s, v22.4s
@@ -5307,64 +4283,48 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #32]
 	ldp	q2, q3, [x2, #32]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #64]
 	ldp	q2, q3, [x2, #64]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #96]
 	ldp	q2, q3, [x2, #96]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #512]
 	ldp	q2, q3, [x2, #512]
 	mov	v21.16b, v5.16b
@@ -5377,16 +4337,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #544]
 	ldp	q2, q3, [x2, #544]
 	mov	v21.16b, v9.16b
@@ -5399,16 +4355,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #576]
 	ldp	q2, q3, [x2, #576]
 	mov	v21.16b, v13.16b
@@ -5421,16 +4373,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #608]
 	ldp	q2, q3, [x2, #608]
 	mov	v21.16b, v17.16b
@@ -5443,16 +4391,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1024]
 	ldr	q1, [x1, #1040]
 	ldr	q2, [x2, #1024]
@@ -5467,16 +4411,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -5487,16 +4427,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -5507,16 +4443,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -5527,74 +4459,54 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1152]
 	ldr	q2, [x2, #1152]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0]
 	stp	q7, q8, [x0, #32]
 	stp	q9, q10, [x0, #64]
@@ -5617,64 +4529,48 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #160]
 	ldp	q2, q3, [x2, #160]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #192]
 	ldp	q2, q3, [x2, #192]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #224]
 	ldp	q2, q3, [x2, #224]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #640]
 	ldp	q2, q3, [x2, #640]
 	mov	v21.16b, v5.16b
@@ -5687,16 +4583,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #672]
 	ldp	q2, q3, [x2, #672]
 	mov	v21.16b, v9.16b
@@ -5709,16 +4601,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #704]
 	ldp	q2, q3, [x2, #704]
 	mov	v21.16b, v13.16b
@@ -5731,16 +4619,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #736]
 	ldp	q2, q3, [x2, #736]
 	mov	v21.16b, v17.16b
@@ -5753,16 +4637,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1056]
 	ldr	q1, [x1, #1072]
 	ldr	q2, [x2, #1056]
@@ -5777,16 +4657,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -5797,16 +4673,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -5817,16 +4689,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -5837,74 +4705,54 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1168]
 	ldr	q2, [x2, #1168]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0, #256]
 	stp	q7, q8, [x0, #288]
 	stp	q9, q10, [x0, #320]
@@ -5927,64 +4775,48 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #288]
 	ldp	q2, q3, [x2, #288]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #320]
 	ldp	q2, q3, [x2, #320]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #352]
 	ldp	q2, q3, [x2, #352]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #768]
 	ldp	q2, q3, [x2, #768]
 	mov	v21.16b, v5.16b
@@ -5997,16 +4829,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #800]
 	ldp	q2, q3, [x2, #800]
 	mov	v21.16b, v9.16b
@@ -6019,16 +4847,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #832]
 	ldp	q2, q3, [x2, #832]
 	mov	v21.16b, v13.16b
@@ -6041,16 +4865,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #864]
 	ldp	q2, q3, [x2, #864]
 	mov	v21.16b, v17.16b
@@ -6063,16 +4883,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1088]
 	ldr	q1, [x1, #1104]
 	ldr	q2, [x2, #1088]
@@ -6087,16 +4903,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -6107,16 +4919,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -6127,16 +4935,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -6147,74 +4951,54 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1184]
 	ldr	q2, [x2, #1184]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0, #512]
 	stp	q7, q8, [x0, #544]
 	stp	q9, q10, [x0, #576]
@@ -6237,64 +5021,48 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #416]
 	ldp	q2, q3, [x2, #416]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #448]
 	ldp	q2, q3, [x2, #448]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #480]
 	ldp	q2, q3, [x2, #480]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #896]
 	ldp	q2, q3, [x2, #896]
 	mov	v21.16b, v5.16b
@@ -6307,16 +5075,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #928]
 	ldp	q2, q3, [x2, #928]
 	mov	v21.16b, v9.16b
@@ -6329,16 +5093,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #960]
 	ldp	q2, q3, [x2, #960]
 	mov	v21.16b, v13.16b
@@ -6351,16 +5111,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #992]
 	ldp	q2, q3, [x2, #992]
 	mov	v21.16b, v17.16b
@@ -6373,16 +5129,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1120]
 	ldr	q1, [x1, #1136]
 	ldr	q2, [x2, #1120]
@@ -6397,16 +5149,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -6417,16 +5165,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -6437,16 +5181,12 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -6457,74 +5197,54 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1200]
 	ldr	q2, [x2, #1200]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0, #768]
 	stp	q7, q8, [x0, #800]
 	stp	q9, q10, [x0, #832]
@@ -6557,270 +5277,190 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0]
 	str	q6, [x0, #64]
 	str	q7, [x0, #128]
@@ -6861,270 +5501,190 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0, #16]
 	str	q6, [x0, #80]
 	str	q7, [x0, #144]
@@ -7165,270 +5725,190 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0, #32]
 	str	q6, [x0, #96]
 	str	q7, [x0, #160]
@@ -7469,270 +5949,190 @@ _mldsa_invntt_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0, #48]
 	str	q6, [x0, #112]
 	str	q7, [x0, #176]
@@ -7846,64 +6246,48 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #32]
 	ldp	q2, q3, [x2, #32]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #64]
 	ldp	q2, q3, [x2, #64]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #96]
 	ldp	q2, q3, [x2, #96]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #512]
 	ldp	q2, q3, [x2, #512]
 	mov	v21.16b, v5.16b
@@ -7916,16 +6300,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #544]
 	ldp	q2, q3, [x2, #544]
 	mov	v21.16b, v9.16b
@@ -7938,16 +6318,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #576]
 	ldp	q2, q3, [x2, #576]
 	mov	v21.16b, v13.16b
@@ -7960,16 +6336,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #608]
 	ldp	q2, q3, [x2, #608]
 	mov	v21.16b, v17.16b
@@ -7982,16 +6354,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1024]
 	ldr	q1, [x1, #1040]
 	ldr	q2, [x2, #1024]
@@ -8006,16 +6374,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -8026,16 +6390,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -8046,16 +6406,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -8066,74 +6422,54 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1152]
 	ldr	q2, [x2, #1152]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0]
 	stp	q7, q8, [x0, #32]
 	stp	q9, q10, [x0, #64]
@@ -8188,64 +6524,48 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #160]
 	ldp	q2, q3, [x2, #160]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #192]
 	ldp	q2, q3, [x2, #192]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #224]
 	ldp	q2, q3, [x2, #224]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #640]
 	ldp	q2, q3, [x2, #640]
 	mov	v21.16b, v5.16b
@@ -8258,16 +6578,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #672]
 	ldp	q2, q3, [x2, #672]
 	mov	v21.16b, v9.16b
@@ -8280,16 +6596,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #704]
 	ldp	q2, q3, [x2, #704]
 	mov	v21.16b, v13.16b
@@ -8302,16 +6614,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #736]
 	ldp	q2, q3, [x2, #736]
 	mov	v21.16b, v17.16b
@@ -8324,16 +6632,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1056]
 	ldr	q1, [x1, #1072]
 	ldr	q2, [x2, #1056]
@@ -8348,16 +6652,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -8368,16 +6668,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -8388,16 +6684,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -8408,74 +6700,54 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1168]
 	ldr	q2, [x2, #1168]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0, #256]
 	stp	q7, q8, [x0, #288]
 	stp	q9, q10, [x0, #320]
@@ -8530,64 +6802,48 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #288]
 	ldp	q2, q3, [x2, #288]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #320]
 	ldp	q2, q3, [x2, #320]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #352]
 	ldp	q2, q3, [x2, #352]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #768]
 	ldp	q2, q3, [x2, #768]
 	mov	v21.16b, v5.16b
@@ -8600,16 +6856,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #800]
 	ldp	q2, q3, [x2, #800]
 	mov	v21.16b, v9.16b
@@ -8622,16 +6874,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #832]
 	ldp	q2, q3, [x2, #832]
 	mov	v21.16b, v13.16b
@@ -8644,16 +6892,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #864]
 	ldp	q2, q3, [x2, #864]
 	mov	v21.16b, v17.16b
@@ -8666,16 +6910,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1088]
 	ldr	q1, [x1, #1104]
 	ldr	q2, [x2, #1088]
@@ -8690,16 +6930,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -8710,16 +6946,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -8730,16 +6962,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -8750,74 +6978,54 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1184]
 	ldr	q2, [x2, #1184]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0, #512]
 	stp	q7, q8, [x0, #544]
 	stp	q9, q10, [x0, #576]
@@ -8872,64 +7080,48 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #416]
 	ldp	q2, q3, [x2, #416]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #448]
 	ldp	q2, q3, [x2, #448]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #480]
 	ldp	q2, q3, [x2, #480]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #896]
 	ldp	q2, q3, [x2, #896]
 	mov	v21.16b, v5.16b
@@ -8942,16 +7134,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v6.4s, v22.4s, v2.4s
+	mul	v8.4s, v24.4s, v3.4s
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #928]
 	ldp	q2, q3, [x2, #928]
 	mov	v21.16b, v9.16b
@@ -8964,16 +7152,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v10.4s, v22.4s, v2.4s
+	mul	v12.4s, v24.4s, v3.4s
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #960]
 	ldp	q2, q3, [x2, #960]
 	mov	v21.16b, v13.16b
@@ -8986,16 +7170,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v14.4s, v22.4s, v2.4s
+	mul	v16.4s, v24.4s, v3.4s
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	ldp	q0, q1, [x1, #992]
 	ldp	q2, q3, [x2, #992]
 	mov	v21.16b, v17.16b
@@ -9008,16 +7188,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.4s
+	sqrdmulh	v23.4s, v24.4s, v1.4s
+	mul	v18.4s, v22.4s, v2.4s
+	mul	v20.4s, v24.4s, v3.4s
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1120]
 	ldr	q1, [x1, #1136]
 	ldr	q2, [x2, #1120]
@@ -9032,16 +7208,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v9.16b
 	mov	v22.16b, v11.16b
 	trn1	v9.2d, v9.2d, v10.2d
@@ -9052,16 +7224,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v13.16b
 	mov	v22.16b, v15.16b
 	trn1	v13.2d, v13.2d, v14.2d
@@ -9072,16 +7240,12 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	mov	v21.16b, v17.16b
 	mov	v22.16b, v19.16b
 	trn1	v17.2d, v17.2d, v18.2d
@@ -9092,74 +7256,54 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1200]
 	ldr	q2, [x2, #1200]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	stp	q5, q6, [x0, #768]
 	stp	q7, q8, [x0, #800]
 	stp	q9, q10, [x0, #832]
@@ -9192,270 +7336,190 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0]
 	str	q6, [x0, #64]
 	str	q7, [x0, #128]
@@ -9496,270 +7560,190 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0, #16]
 	str	q6, [x0, #80]
 	str	q7, [x0, #144]
@@ -9800,270 +7784,190 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0, #32]
 	str	q6, [x0, #96]
 	str	q7, [x0, #160]
@@ -10104,270 +8008,190 @@ _mldsa_invntt_full_neon:
 	sub	v24.4s, v7.4s, v8.4s
 	add	v5.4s, v5.4s, v6.4s
 	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v6.4s, v6.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v6.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[1]
+	mls	v6.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v10.4s
 	sub	v24.4s, v11.4s, v12.4s
 	add	v9.4s, v9.4s, v10.4s
 	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v10.4s, v10.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v10.4s, v22.4s, v2.s[2]
+	mul	v12.4s, v24.4s, v2.s[3]
+	mls	v10.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v14.4s
 	sub	v24.4s, v15.4s, v16.4s
 	add	v13.4s, v13.4s, v14.4s
 	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v14.4s, v14.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[0]
+	sqrdmulh	v23.4s, v24.4s, v1.s[1]
+	mul	v14.4s, v22.4s, v3.s[0]
+	mul	v16.4s, v24.4s, v3.s[1]
+	mls	v14.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v18.4s
 	sub	v24.4s, v19.4s, v20.4s
 	add	v17.4s, v17.4s, v18.4s
 	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v18.4s, v18.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v1.s[2]
+	sqrdmulh	v23.4s, v24.4s, v1.s[3]
+	mul	v18.4s, v22.4s, v3.s[2]
+	mul	v20.4s, v24.4s, v3.s[3]
+	mls	v18.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1248]
 	ldr	q2, [x2, #1248]
 	sub	v22.4s, v5.4s, v7.4s
 	sub	v24.4s, v6.4s, v8.4s
 	add	v5.4s, v5.4s, v7.4s
 	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v23.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v7.4s, v22.4s, v2.s[0]
+	mul	v8.4s, v24.4s, v2.s[0]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v11.4s
 	sub	v24.4s, v10.4s, v12.4s
 	add	v9.4s, v9.4s, v11.4s
 	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v11.4s, v22.4s, v2.s[1]
+	mul	v12.4s, v24.4s, v2.s[1]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v15.4s
 	sub	v24.4s, v14.4s, v16.4s
 	add	v13.4s, v13.4s, v15.4s
 	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v17.4s, v19.4s
 	sub	v24.4s, v18.4s, v20.4s
 	add	v17.4s, v17.4s, v19.4s
 	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[3]
+	sqrdmulh	v23.4s, v24.4s, v0.s[3]
+	mul	v19.4s, v22.4s, v2.s[3]
+	mul	v20.4s, v24.4s, v2.s[3]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	ldr	q0, [x1, #1264]
 	ldr	q2, [x2, #1264]
 	sub	v22.4s, v5.4s, v9.4s
 	sub	v24.4s, v6.4s, v10.4s
 	add	v5.4s, v5.4s, v9.4s
 	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v23.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v9.4s, v22.4s, v2.s[0]
+	mul	v10.4s, v24.4s, v2.s[0]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v11.4s
 	sub	v24.4s, v8.4s, v12.4s
 	add	v7.4s, v7.4s, v11.4s
 	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v23.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[0]
+	sqrdmulh	v23.4s, v24.4s, v0.s[0]
+	mul	v11.4s, v22.4s, v2.s[0]
+	mul	v12.4s, v24.4s, v2.s[0]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v13.4s, v17.4s
 	sub	v24.4s, v14.4s, v18.4s
 	add	v13.4s, v13.4s, v17.4s
 	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v17.4s, v22.4s, v2.s[1]
+	mul	v18.4s, v24.4s, v2.s[1]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v15.4s, v19.4s
 	sub	v24.4s, v16.4s, v20.4s
 	add	v15.4s, v15.4s, v19.4s
 	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[1]
+	sqrdmulh	v23.4s, v24.4s, v0.s[1]
+	mul	v19.4s, v22.4s, v2.s[1]
+	mul	v20.4s, v24.4s, v2.s[1]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v5.4s, v13.4s
 	sub	v24.4s, v6.4s, v14.4s
 	add	v5.4s, v5.4s, v13.4s
 	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v13.4s, v13.4s, v21.4s
-	sub	v14.4s, v14.4s, v23.4s
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v13.4s, v22.4s, v2.s[2]
+	mul	v14.4s, v24.4s, v2.s[2]
+	mls	v13.4s, v21.4s, v4.s[0]
+	mls	v14.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v7.4s, v15.4s
 	sub	v24.4s, v8.4s, v16.4s
 	add	v7.4s, v7.4s, v15.4s
 	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v15.4s, v15.4s, v21.4s
-	sub	v16.4s, v16.4s, v23.4s
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v15.4s, v22.4s, v2.s[2]
+	mul	v16.4s, v24.4s, v2.s[2]
+	mls	v15.4s, v21.4s, v4.s[0]
+	mls	v16.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v9.4s, v17.4s
 	sub	v24.4s, v10.4s, v18.4s
 	add	v9.4s, v9.4s, v17.4s
 	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v17.4s, v17.4s, v21.4s
-	sub	v18.4s, v18.4s, v23.4s
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v17.4s, v22.4s, v2.s[2]
+	mul	v18.4s, v24.4s, v2.s[2]
+	mls	v17.4s, v21.4s, v4.s[0]
+	mls	v18.4s, v23.4s, v4.s[0]
 	sub	v22.4s, v11.4s, v19.4s
 	sub	v24.4s, v12.4s, v20.4s
 	add	v11.4s, v11.4s, v19.4s
 	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v23.4s, v23.4s, v4.s[0]
-	sub	v19.4s, v19.4s, v21.4s
-	sub	v20.4s, v20.4s, v23.4s
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v5.4s, v5.4s, v21.4s
-	sub	v6.4s, v6.4s, v22.4s
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v7.4s, v7.4s, v21.4s
-	sub	v8.4s, v8.4s, v22.4s
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v9.4s, v9.4s, v21.4s
-	sub	v10.4s, v10.4s, v22.4s
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmulh	v21.4s, v21.4s, v4.s[0]
-	sqrdmulh	v22.4s, v22.4s, v4.s[0]
-	sub	v11.4s, v11.4s, v21.4s
-	sub	v12.4s, v12.4s, v22.4s
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
+	sqrdmulh	v21.4s, v22.4s, v0.s[2]
+	sqrdmulh	v23.4s, v24.4s, v0.s[2]
+	mul	v19.4s, v22.4s, v2.s[2]
+	mul	v20.4s, v24.4s, v2.s[2]
+	mls	v19.4s, v21.4s, v4.s[0]
+	mls	v20.4s, v23.4s, v4.s[0]
+	sqrdmulh	v21.4s, v5.4s, v0.s[3]
+	sqrdmulh	v22.4s, v6.4s, v0.s[3]
+	mul	v5.4s, v5.4s, v2.s[3]
+	mul	v6.4s, v6.4s, v2.s[3]
+	mls	v5.4s, v21.4s, v4.s[0]
+	mls	v6.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v7.4s, v0.s[3]
+	sqrdmulh	v22.4s, v8.4s, v0.s[3]
+	mul	v7.4s, v7.4s, v2.s[3]
+	mul	v8.4s, v8.4s, v2.s[3]
+	mls	v7.4s, v21.4s, v4.s[0]
+	mls	v8.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v9.4s, v0.s[3]
+	sqrdmulh	v22.4s, v10.4s, v0.s[3]
+	mul	v9.4s, v9.4s, v2.s[3]
+	mul	v10.4s, v10.4s, v2.s[3]
+	mls	v9.4s, v21.4s, v4.s[0]
+	mls	v10.4s, v22.4s, v4.s[0]
+	sqrdmulh	v21.4s, v11.4s, v0.s[3]
+	sqrdmulh	v22.4s, v12.4s, v0.s[3]
+	mul	v11.4s, v11.4s, v2.s[3]
+	mul	v12.4s, v12.4s, v2.s[3]
+	mls	v11.4s, v21.4s, v4.s[0]
+	mls	v12.4s, v22.4s, v4.s[0]
 	str	q5, [x0, #48]
 	str	q6, [x0, #112]
 	str	q7, [x0, #176]
@@ -11007,8882 +8831,6 @@ _mldsa_mul_neon:
 	.size	mldsa_mul_neon,.-mldsa_mul_neon
 #endif /* __APPLE__ */
 #ifndef WOLFSSL_AARCH64_NO_SQRDMLSH
-#ifndef __APPLE__
-.text
-.globl	mldsa_ntt_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(mldsa_ntt_sqrdmlsh_neon)
-.type	mldsa_ntt_sqrdmlsh_neon,@function
-.align	2
-mldsa_ntt_sqrdmlsh_neon:
-#else
-.section	__TEXT,__text
-.globl	_mldsa_ntt_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(_mldsa_ntt_sqrdmlsh_neon)
-.p2align	2
-_mldsa_ntt_sqrdmlsh_neon:
-#endif /* __APPLE__ */
-	stp	x29, x30, [sp, #-80]!
-	add	x29, sp, #0
-	stp	d8, d9, [x29, #16]
-	stp	d10, d11, [x29, #32]
-	stp	d12, d13, [x29, #48]
-	stp	d14, d15, [x29, #64]
-#ifndef __APPLE__
-	adrp x1, L_mldsa_aarch64_zetas
-	add  x1, x1, :lo12:L_mldsa_aarch64_zetas
-#else
-	adrp x1, L_mldsa_aarch64_zetas@PAGE
-	add  x1, x1, L_mldsa_aarch64_zetas@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x2, L_mldsa_aarch64_zetas_qinv
-	add  x2, x2, :lo12:L_mldsa_aarch64_zetas_qinv
-#else
-	adrp x2, L_mldsa_aarch64_zetas_qinv@PAGE
-	add  x2, x2, L_mldsa_aarch64_zetas_qinv@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x3, L_mldsa_aarch64_consts
-	add  x3, x3, :lo12:L_mldsa_aarch64_consts
-#else
-	adrp x3, L_mldsa_aarch64_consts@PAGE
-	add  x3, x3, L_mldsa_aarch64_consts@PAGEOFF
-#endif /* __APPLE__ */
-	ldr	q4, [x3]
-	ldr	q5, [x0]
-	ldr	q6, [x0, #64]
-	ldr	q7, [x0, #128]
-	ldr	q8, [x0, #192]
-	ldr	q9, [x0, #256]
-	ldr	q10, [x0, #320]
-	ldr	q11, [x0, #384]
-	ldr	q12, [x0, #448]
-	ldr	q13, [x0, #512]
-	ldr	q14, [x0, #576]
-	ldr	q15, [x0, #640]
-	ldr	q16, [x0, #704]
-	ldr	q17, [x0, #768]
-	ldr	q18, [x0, #832]
-	ldr	q19, [x0, #896]
-	ldr	q20, [x0, #960]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0]
-	str	q6, [x0, #64]
-	str	q7, [x0, #128]
-	str	q8, [x0, #192]
-	str	q9, [x0, #256]
-	str	q10, [x0, #320]
-	str	q11, [x0, #384]
-	str	q12, [x0, #448]
-	str	q13, [x0, #512]
-	str	q14, [x0, #576]
-	str	q15, [x0, #640]
-	str	q16, [x0, #704]
-	str	q17, [x0, #768]
-	str	q18, [x0, #832]
-	str	q19, [x0, #896]
-	str	q20, [x0, #960]
-	ldr	q5, [x0, #16]
-	ldr	q6, [x0, #80]
-	ldr	q7, [x0, #144]
-	ldr	q8, [x0, #208]
-	ldr	q9, [x0, #272]
-	ldr	q10, [x0, #336]
-	ldr	q11, [x0, #400]
-	ldr	q12, [x0, #464]
-	ldr	q13, [x0, #528]
-	ldr	q14, [x0, #592]
-	ldr	q15, [x0, #656]
-	ldr	q16, [x0, #720]
-	ldr	q17, [x0, #784]
-	ldr	q18, [x0, #848]
-	ldr	q19, [x0, #912]
-	ldr	q20, [x0, #976]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0, #16]
-	str	q6, [x0, #80]
-	str	q7, [x0, #144]
-	str	q8, [x0, #208]
-	str	q9, [x0, #272]
-	str	q10, [x0, #336]
-	str	q11, [x0, #400]
-	str	q12, [x0, #464]
-	str	q13, [x0, #528]
-	str	q14, [x0, #592]
-	str	q15, [x0, #656]
-	str	q16, [x0, #720]
-	str	q17, [x0, #784]
-	str	q18, [x0, #848]
-	str	q19, [x0, #912]
-	str	q20, [x0, #976]
-	ldr	q5, [x0, #32]
-	ldr	q6, [x0, #96]
-	ldr	q7, [x0, #160]
-	ldr	q8, [x0, #224]
-	ldr	q9, [x0, #288]
-	ldr	q10, [x0, #352]
-	ldr	q11, [x0, #416]
-	ldr	q12, [x0, #480]
-	ldr	q13, [x0, #544]
-	ldr	q14, [x0, #608]
-	ldr	q15, [x0, #672]
-	ldr	q16, [x0, #736]
-	ldr	q17, [x0, #800]
-	ldr	q18, [x0, #864]
-	ldr	q19, [x0, #928]
-	ldr	q20, [x0, #992]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0, #32]
-	str	q6, [x0, #96]
-	str	q7, [x0, #160]
-	str	q8, [x0, #224]
-	str	q9, [x0, #288]
-	str	q10, [x0, #352]
-	str	q11, [x0, #416]
-	str	q12, [x0, #480]
-	str	q13, [x0, #544]
-	str	q14, [x0, #608]
-	str	q15, [x0, #672]
-	str	q16, [x0, #736]
-	str	q17, [x0, #800]
-	str	q18, [x0, #864]
-	str	q19, [x0, #928]
-	str	q20, [x0, #992]
-	ldr	q5, [x0, #48]
-	ldr	q6, [x0, #112]
-	ldr	q7, [x0, #176]
-	ldr	q8, [x0, #240]
-	ldr	q9, [x0, #304]
-	ldr	q10, [x0, #368]
-	ldr	q11, [x0, #432]
-	ldr	q12, [x0, #496]
-	ldr	q13, [x0, #560]
-	ldr	q14, [x0, #624]
-	ldr	q15, [x0, #688]
-	ldr	q16, [x0, #752]
-	ldr	q17, [x0, #816]
-	ldr	q18, [x0, #880]
-	ldr	q19, [x0, #944]
-	ldr	q20, [x0, #1008]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0, #48]
-	str	q6, [x0, #112]
-	str	q7, [x0, #176]
-	str	q8, [x0, #240]
-	str	q9, [x0, #304]
-	str	q10, [x0, #368]
-	str	q11, [x0, #432]
-	str	q12, [x0, #496]
-	str	q13, [x0, #560]
-	str	q14, [x0, #624]
-	str	q15, [x0, #688]
-	str	q16, [x0, #752]
-	str	q17, [x0, #816]
-	str	q18, [x0, #880]
-	str	q19, [x0, #944]
-	str	q20, [x0, #1008]
-	ldp	q5, q6, [x0]
-	ldp	q7, q8, [x0, #32]
-	ldp	q9, q10, [x0, #64]
-	ldp	q11, q12, [x0, #96]
-	ldp	q13, q14, [x0, #128]
-	ldp	q15, q16, [x0, #160]
-	ldp	q17, q18, [x0, #192]
-	ldp	q19, q20, [x0, #224]
-	ldr	q0, [x1, #64]
-	ldr	q1, [x2, #64]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #128]
-	ldp	q1, q3, [x2, #128]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #256]
-	ldp	q1, q3, [x2, #256]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #288]
-	ldp	q1, q3, [x2, #288]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #320]
-	ldp	q1, q3, [x2, #320]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #352]
-	ldp	q1, q3, [x2, #352]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #768]
-	ldp	q1, q3, [x2, #768]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #800]
-	ldp	q1, q3, [x2, #800]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #832]
-	ldp	q1, q3, [x2, #832]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #864]
-	ldp	q1, q3, [x2, #864]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	stp	q5, q6, [x0]
-	stp	q7, q8, [x0, #32]
-	stp	q9, q10, [x0, #64]
-	stp	q11, q12, [x0, #96]
-	stp	q13, q14, [x0, #128]
-	stp	q15, q16, [x0, #160]
-	stp	q17, q18, [x0, #192]
-	stp	q19, q20, [x0, #224]
-	ldp	q5, q6, [x0, #256]
-	ldp	q7, q8, [x0, #288]
-	ldp	q9, q10, [x0, #320]
-	ldp	q11, q12, [x0, #352]
-	ldp	q13, q14, [x0, #384]
-	ldp	q15, q16, [x0, #416]
-	ldp	q17, q18, [x0, #448]
-	ldp	q19, q20, [x0, #480]
-	ldr	q0, [x1, #80]
-	ldr	q1, [x2, #80]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #160]
-	ldp	q1, q3, [x2, #160]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #384]
-	ldp	q1, q3, [x2, #384]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #416]
-	ldp	q1, q3, [x2, #416]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #448]
-	ldp	q1, q3, [x2, #448]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #480]
-	ldp	q1, q3, [x2, #480]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #896]
-	ldp	q1, q3, [x2, #896]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #928]
-	ldp	q1, q3, [x2, #928]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #960]
-	ldp	q1, q3, [x2, #960]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #992]
-	ldp	q1, q3, [x2, #992]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	stp	q5, q6, [x0, #256]
-	stp	q7, q8, [x0, #288]
-	stp	q9, q10, [x0, #320]
-	stp	q11, q12, [x0, #352]
-	stp	q13, q14, [x0, #384]
-	stp	q15, q16, [x0, #416]
-	stp	q17, q18, [x0, #448]
-	stp	q19, q20, [x0, #480]
-	ldp	q5, q6, [x0, #512]
-	ldp	q7, q8, [x0, #544]
-	ldp	q9, q10, [x0, #576]
-	ldp	q11, q12, [x0, #608]
-	ldp	q13, q14, [x0, #640]
-	ldp	q15, q16, [x0, #672]
-	ldp	q17, q18, [x0, #704]
-	ldp	q19, q20, [x0, #736]
-	ldr	q0, [x1, #96]
-	ldr	q1, [x2, #96]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #192]
-	ldp	q1, q3, [x2, #192]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #512]
-	ldp	q1, q3, [x2, #512]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #544]
-	ldp	q1, q3, [x2, #544]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #576]
-	ldp	q1, q3, [x2, #576]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #608]
-	ldp	q1, q3, [x2, #608]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldr	q0, [x1, #1024]
-	ldr	q2, [x1, #1040]
-	ldr	q1, [x2, #1024]
-	ldr	q3, [x2, #1040]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldr	q0, [x1, #1056]
-	ldr	q2, [x1, #1072]
-	ldr	q1, [x2, #1056]
-	ldr	q3, [x2, #1072]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldr	q0, [x1, #1088]
-	ldr	q2, [x1, #1104]
-	ldr	q1, [x2, #1088]
-	ldr	q3, [x2, #1104]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldr	q0, [x1, #1120]
-	ldr	q2, [x1, #1136]
-	ldr	q1, [x2, #1120]
-	ldr	q3, [x2, #1136]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	stp	q5, q6, [x0, #512]
-	stp	q7, q8, [x0, #544]
-	stp	q9, q10, [x0, #576]
-	stp	q11, q12, [x0, #608]
-	stp	q13, q14, [x0, #640]
-	stp	q15, q16, [x0, #672]
-	stp	q17, q18, [x0, #704]
-	stp	q19, q20, [x0, #736]
-	ldp	q5, q6, [x0, #768]
-	ldp	q7, q8, [x0, #800]
-	ldp	q9, q10, [x0, #832]
-	ldp	q11, q12, [x0, #864]
-	ldp	q13, q14, [x0, #896]
-	ldp	q15, q16, [x0, #928]
-	ldp	q17, q18, [x0, #960]
-	ldp	q19, q20, [x0, #992]
-	ldr	q0, [x1, #112]
-	ldr	q1, [x2, #112]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #224]
-	ldp	q1, q3, [x2, #224]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #640]
-	ldp	q1, q3, [x2, #640]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #672]
-	ldp	q1, q3, [x2, #672]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #704]
-	ldp	q1, q3, [x2, #704]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #736]
-	ldp	q1, q3, [x2, #736]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldr	q0, [x1, #1152]
-	ldr	q2, [x1, #1168]
-	ldr	q1, [x2, #1152]
-	ldr	q3, [x2, #1168]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldr	q0, [x1, #1184]
-	ldr	q2, [x1, #1200]
-	ldr	q1, [x2, #1184]
-	ldr	q3, [x2, #1200]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldr	q0, [x1, #1216]
-	ldr	q2, [x1, #1232]
-	ldr	q1, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x1, #1264]
-	ldr	q1, [x2, #1248]
-	ldr	q3, [x2, #1264]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	stp	q5, q6, [x0, #768]
-	stp	q7, q8, [x0, #800]
-	stp	q9, q10, [x0, #832]
-	stp	q11, q12, [x0, #864]
-	stp	q13, q14, [x0, #896]
-	stp	q15, q16, [x0, #928]
-	stp	q17, q18, [x0, #960]
-	stp	q19, q20, [x0, #992]
-	ldp	d8, d9, [x29, #16]
-	ldp	d10, d11, [x29, #32]
-	ldp	d12, d13, [x29, #48]
-	ldp	d14, d15, [x29, #64]
-	ldp	x29, x30, [sp], #0x50
-	ret
-#ifndef __APPLE__
-	.size	mldsa_ntt_sqrdmlsh_neon,.-mldsa_ntt_sqrdmlsh_neon
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-.text
-.globl	mldsa_ntt_full_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(mldsa_ntt_full_sqrdmlsh_neon)
-.type	mldsa_ntt_full_sqrdmlsh_neon,@function
-.align	2
-mldsa_ntt_full_sqrdmlsh_neon:
-#else
-.section	__TEXT,__text
-.globl	_mldsa_ntt_full_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(_mldsa_ntt_full_sqrdmlsh_neon)
-.p2align	2
-_mldsa_ntt_full_sqrdmlsh_neon:
-#endif /* __APPLE__ */
-	stp	x29, x30, [sp, #-80]!
-	add	x29, sp, #0
-	stp	d8, d9, [x29, #16]
-	stp	d10, d11, [x29, #32]
-	stp	d12, d13, [x29, #48]
-	stp	d14, d15, [x29, #64]
-#ifndef __APPLE__
-	adrp x1, L_mldsa_aarch64_zetas
-	add  x1, x1, :lo12:L_mldsa_aarch64_zetas
-#else
-	adrp x1, L_mldsa_aarch64_zetas@PAGE
-	add  x1, x1, L_mldsa_aarch64_zetas@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x2, L_mldsa_aarch64_zetas_qinv
-	add  x2, x2, :lo12:L_mldsa_aarch64_zetas_qinv
-#else
-	adrp x2, L_mldsa_aarch64_zetas_qinv@PAGE
-	add  x2, x2, L_mldsa_aarch64_zetas_qinv@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x3, L_mldsa_aarch64_consts
-	add  x3, x3, :lo12:L_mldsa_aarch64_consts
-#else
-	adrp x3, L_mldsa_aarch64_consts@PAGE
-	add  x3, x3, L_mldsa_aarch64_consts@PAGEOFF
-#endif /* __APPLE__ */
-	ldr	q4, [x3]
-	ldr	q5, [x0]
-	ldr	q6, [x0, #64]
-	ldr	q7, [x0, #128]
-	ldr	q8, [x0, #192]
-	ldr	q9, [x0, #256]
-	ldr	q10, [x0, #320]
-	ldr	q11, [x0, #384]
-	ldr	q12, [x0, #448]
-	ldr	q13, [x0, #512]
-	ldr	q14, [x0, #576]
-	ldr	q15, [x0, #640]
-	ldr	q16, [x0, #704]
-	ldr	q17, [x0, #768]
-	ldr	q18, [x0, #832]
-	ldr	q19, [x0, #896]
-	ldr	q20, [x0, #960]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0]
-	str	q6, [x0, #64]
-	str	q7, [x0, #128]
-	str	q8, [x0, #192]
-	str	q9, [x0, #256]
-	str	q10, [x0, #320]
-	str	q11, [x0, #384]
-	str	q12, [x0, #448]
-	str	q13, [x0, #512]
-	str	q14, [x0, #576]
-	str	q15, [x0, #640]
-	str	q16, [x0, #704]
-	str	q17, [x0, #768]
-	str	q18, [x0, #832]
-	str	q19, [x0, #896]
-	str	q20, [x0, #960]
-	ldr	q5, [x0, #16]
-	ldr	q6, [x0, #80]
-	ldr	q7, [x0, #144]
-	ldr	q8, [x0, #208]
-	ldr	q9, [x0, #272]
-	ldr	q10, [x0, #336]
-	ldr	q11, [x0, #400]
-	ldr	q12, [x0, #464]
-	ldr	q13, [x0, #528]
-	ldr	q14, [x0, #592]
-	ldr	q15, [x0, #656]
-	ldr	q16, [x0, #720]
-	ldr	q17, [x0, #784]
-	ldr	q18, [x0, #848]
-	ldr	q19, [x0, #912]
-	ldr	q20, [x0, #976]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0, #16]
-	str	q6, [x0, #80]
-	str	q7, [x0, #144]
-	str	q8, [x0, #208]
-	str	q9, [x0, #272]
-	str	q10, [x0, #336]
-	str	q11, [x0, #400]
-	str	q12, [x0, #464]
-	str	q13, [x0, #528]
-	str	q14, [x0, #592]
-	str	q15, [x0, #656]
-	str	q16, [x0, #720]
-	str	q17, [x0, #784]
-	str	q18, [x0, #848]
-	str	q19, [x0, #912]
-	str	q20, [x0, #976]
-	ldr	q5, [x0, #32]
-	ldr	q6, [x0, #96]
-	ldr	q7, [x0, #160]
-	ldr	q8, [x0, #224]
-	ldr	q9, [x0, #288]
-	ldr	q10, [x0, #352]
-	ldr	q11, [x0, #416]
-	ldr	q12, [x0, #480]
-	ldr	q13, [x0, #544]
-	ldr	q14, [x0, #608]
-	ldr	q15, [x0, #672]
-	ldr	q16, [x0, #736]
-	ldr	q17, [x0, #800]
-	ldr	q18, [x0, #864]
-	ldr	q19, [x0, #928]
-	ldr	q20, [x0, #992]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0, #32]
-	str	q6, [x0, #96]
-	str	q7, [x0, #160]
-	str	q8, [x0, #224]
-	str	q9, [x0, #288]
-	str	q10, [x0, #352]
-	str	q11, [x0, #416]
-	str	q12, [x0, #480]
-	str	q13, [x0, #544]
-	str	q14, [x0, #608]
-	str	q15, [x0, #672]
-	str	q16, [x0, #736]
-	str	q17, [x0, #800]
-	str	q18, [x0, #864]
-	str	q19, [x0, #928]
-	str	q20, [x0, #992]
-	ldr	q5, [x0, #48]
-	ldr	q6, [x0, #112]
-	ldr	q7, [x0, #176]
-	ldr	q8, [x0, #240]
-	ldr	q9, [x0, #304]
-	ldr	q10, [x0, #368]
-	ldr	q11, [x0, #432]
-	ldr	q12, [x0, #496]
-	ldr	q13, [x0, #560]
-	ldr	q14, [x0, #624]
-	ldr	q15, [x0, #688]
-	ldr	q16, [x0, #752]
-	ldr	q17, [x0, #816]
-	ldr	q18, [x0, #880]
-	ldr	q19, [x0, #944]
-	ldr	q20, [x0, #1008]
-	ldr	q0, [x1]
-	ldr	q1, [x2]
-	mul	v29.4s, v13.4s, v1.s[1]
-	mul	v30.4s, v14.4s, v1.s[1]
-	sqrdmulh	v21.4s, v13.4s, v0.s[1]
-	sqrdmulh	v22.4s, v14.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v15.4s, v1.s[1]
-	mul	v30.4s, v16.4s, v1.s[1]
-	sqrdmulh	v23.4s, v15.4s, v0.s[1]
-	sqrdmulh	v24.4s, v16.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[1]
-	mul	v30.4s, v18.4s, v1.s[1]
-	sqrdmulh	v25.4s, v17.4s, v0.s[1]
-	sqrdmulh	v26.4s, v18.4s, v0.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[1]
-	mul	v30.4s, v20.4s, v1.s[1]
-	sqrdmulh	v27.4s, v19.4s, v0.s[1]
-	sqrdmulh	v28.4s, v20.4s, v0.s[1]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v13.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v14.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v15.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v16.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v9.4s, v25.4s
-	add	v9.4s, v9.4s, v25.4s
-	sub	v18.4s, v10.4s, v26.4s
-	add	v10.4s, v10.4s, v26.4s
-	sub	v19.4s, v11.4s, v27.4s
-	add	v11.4s, v11.4s, v27.4s
-	sub	v20.4s, v12.4s, v28.4s
-	add	v12.4s, v12.4s, v28.4s
-	mul	v29.4s, v9.4s, v1.s[2]
-	mul	v30.4s, v10.4s, v1.s[2]
-	sqrdmulh	v21.4s, v9.4s, v0.s[2]
-	sqrdmulh	v22.4s, v10.4s, v0.s[2]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[2]
-	sqrdmulh	v23.4s, v11.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[2]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v17.4s, v1.s[3]
-	mul	v30.4s, v18.4s, v1.s[3]
-	sqrdmulh	v25.4s, v17.4s, v0.s[3]
-	sqrdmulh	v26.4s, v18.4s, v0.s[3]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v9.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v10.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v7.4s, v23.4s
-	add	v7.4s, v7.4s, v23.4s
-	sub	v12.4s, v8.4s, v24.4s
-	add	v8.4s, v8.4s, v24.4s
-	sub	v17.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v18.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v15.4s, v27.4s
-	add	v15.4s, v15.4s, v27.4s
-	sub	v20.4s, v16.4s, v28.4s
-	add	v16.4s, v16.4s, v28.4s
-	ldr	q0, [x1, #16]
-	ldr	q1, [x2, #16]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #32]
-	ldp	q1, q3, [x2, #32]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	str	q5, [x0, #48]
-	str	q6, [x0, #112]
-	str	q7, [x0, #176]
-	str	q8, [x0, #240]
-	str	q9, [x0, #304]
-	str	q10, [x0, #368]
-	str	q11, [x0, #432]
-	str	q12, [x0, #496]
-	str	q13, [x0, #560]
-	str	q14, [x0, #624]
-	str	q15, [x0, #688]
-	str	q16, [x0, #752]
-	str	q17, [x0, #816]
-	str	q18, [x0, #880]
-	str	q19, [x0, #944]
-	str	q20, [x0, #1008]
-	ldp	q5, q6, [x0]
-	ldp	q7, q8, [x0, #32]
-	ldp	q9, q10, [x0, #64]
-	ldp	q11, q12, [x0, #96]
-	ldp	q13, q14, [x0, #128]
-	ldp	q15, q16, [x0, #160]
-	ldp	q17, q18, [x0, #192]
-	ldp	q19, q20, [x0, #224]
-	ldr	q0, [x1, #64]
-	ldr	q1, [x2, #64]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #128]
-	ldp	q1, q3, [x2, #128]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #256]
-	ldp	q1, q3, [x2, #256]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #288]
-	ldp	q1, q3, [x2, #288]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #320]
-	ldp	q1, q3, [x2, #320]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #352]
-	ldp	q1, q3, [x2, #352]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #768]
-	ldp	q1, q3, [x2, #768]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #800]
-	ldp	q1, q3, [x2, #800]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #832]
-	ldp	q1, q3, [x2, #832]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #864]
-	ldp	q1, q3, [x2, #864]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	trn1	v29.4s, v5.4s, v6.4s
-	trn2	v30.4s, v5.4s, v6.4s
-	trn1	v5.2d, v29.2d, v30.2d
-	trn2	v6.2d, v29.2d, v30.2d
-	trn1	v29.4s, v7.4s, v8.4s
-	trn2	v30.4s, v7.4s, v8.4s
-	trn1	v7.2d, v29.2d, v30.2d
-	trn2	v8.2d, v29.2d, v30.2d
-	trn1	v29.4s, v9.4s, v10.4s
-	trn2	v30.4s, v9.4s, v10.4s
-	trn1	v9.2d, v29.2d, v30.2d
-	trn2	v10.2d, v29.2d, v30.2d
-	trn1	v29.4s, v11.4s, v12.4s
-	trn2	v30.4s, v11.4s, v12.4s
-	trn1	v11.2d, v29.2d, v30.2d
-	trn2	v12.2d, v29.2d, v30.2d
-	trn1	v29.4s, v13.4s, v14.4s
-	trn2	v30.4s, v13.4s, v14.4s
-	trn1	v13.2d, v29.2d, v30.2d
-	trn2	v14.2d, v29.2d, v30.2d
-	trn1	v29.4s, v15.4s, v16.4s
-	trn2	v30.4s, v15.4s, v16.4s
-	trn1	v15.2d, v29.2d, v30.2d
-	trn2	v16.2d, v29.2d, v30.2d
-	trn1	v29.4s, v17.4s, v18.4s
-	trn2	v30.4s, v17.4s, v18.4s
-	trn1	v17.2d, v29.2d, v30.2d
-	trn2	v18.2d, v29.2d, v30.2d
-	trn1	v29.4s, v19.4s, v20.4s
-	trn2	v30.4s, v19.4s, v20.4s
-	trn1	v19.2d, v29.2d, v30.2d
-	trn2	v20.2d, v29.2d, v30.2d
-	stp	q5, q6, [x0]
-	stp	q7, q8, [x0, #32]
-	stp	q9, q10, [x0, #64]
-	stp	q11, q12, [x0, #96]
-	stp	q13, q14, [x0, #128]
-	stp	q15, q16, [x0, #160]
-	stp	q17, q18, [x0, #192]
-	stp	q19, q20, [x0, #224]
-	ldp	q5, q6, [x0, #256]
-	ldp	q7, q8, [x0, #288]
-	ldp	q9, q10, [x0, #320]
-	ldp	q11, q12, [x0, #352]
-	ldp	q13, q14, [x0, #384]
-	ldp	q15, q16, [x0, #416]
-	ldp	q17, q18, [x0, #448]
-	ldp	q19, q20, [x0, #480]
-	ldr	q0, [x1, #80]
-	ldr	q1, [x2, #80]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #160]
-	ldp	q1, q3, [x2, #160]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #384]
-	ldp	q1, q3, [x2, #384]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #416]
-	ldp	q1, q3, [x2, #416]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #448]
-	ldp	q1, q3, [x2, #448]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #480]
-	ldp	q1, q3, [x2, #480]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #896]
-	ldp	q1, q3, [x2, #896]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #928]
-	ldp	q1, q3, [x2, #928]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #960]
-	ldp	q1, q3, [x2, #960]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #992]
-	ldp	q1, q3, [x2, #992]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	trn1	v29.4s, v5.4s, v6.4s
-	trn2	v30.4s, v5.4s, v6.4s
-	trn1	v5.2d, v29.2d, v30.2d
-	trn2	v6.2d, v29.2d, v30.2d
-	trn1	v29.4s, v7.4s, v8.4s
-	trn2	v30.4s, v7.4s, v8.4s
-	trn1	v7.2d, v29.2d, v30.2d
-	trn2	v8.2d, v29.2d, v30.2d
-	trn1	v29.4s, v9.4s, v10.4s
-	trn2	v30.4s, v9.4s, v10.4s
-	trn1	v9.2d, v29.2d, v30.2d
-	trn2	v10.2d, v29.2d, v30.2d
-	trn1	v29.4s, v11.4s, v12.4s
-	trn2	v30.4s, v11.4s, v12.4s
-	trn1	v11.2d, v29.2d, v30.2d
-	trn2	v12.2d, v29.2d, v30.2d
-	trn1	v29.4s, v13.4s, v14.4s
-	trn2	v30.4s, v13.4s, v14.4s
-	trn1	v13.2d, v29.2d, v30.2d
-	trn2	v14.2d, v29.2d, v30.2d
-	trn1	v29.4s, v15.4s, v16.4s
-	trn2	v30.4s, v15.4s, v16.4s
-	trn1	v15.2d, v29.2d, v30.2d
-	trn2	v16.2d, v29.2d, v30.2d
-	trn1	v29.4s, v17.4s, v18.4s
-	trn2	v30.4s, v17.4s, v18.4s
-	trn1	v17.2d, v29.2d, v30.2d
-	trn2	v18.2d, v29.2d, v30.2d
-	trn1	v29.4s, v19.4s, v20.4s
-	trn2	v30.4s, v19.4s, v20.4s
-	trn1	v19.2d, v29.2d, v30.2d
-	trn2	v20.2d, v29.2d, v30.2d
-	stp	q5, q6, [x0, #256]
-	stp	q7, q8, [x0, #288]
-	stp	q9, q10, [x0, #320]
-	stp	q11, q12, [x0, #352]
-	stp	q13, q14, [x0, #384]
-	stp	q15, q16, [x0, #416]
-	stp	q17, q18, [x0, #448]
-	stp	q19, q20, [x0, #480]
-	ldp	q5, q6, [x0, #512]
-	ldp	q7, q8, [x0, #544]
-	ldp	q9, q10, [x0, #576]
-	ldp	q11, q12, [x0, #608]
-	ldp	q13, q14, [x0, #640]
-	ldp	q15, q16, [x0, #672]
-	ldp	q17, q18, [x0, #704]
-	ldp	q19, q20, [x0, #736]
-	ldr	q0, [x1, #96]
-	ldr	q1, [x2, #96]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #192]
-	ldp	q1, q3, [x2, #192]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #512]
-	ldp	q1, q3, [x2, #512]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #544]
-	ldp	q1, q3, [x2, #544]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #576]
-	ldp	q1, q3, [x2, #576]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #608]
-	ldp	q1, q3, [x2, #608]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldr	q0, [x1, #1024]
-	ldr	q2, [x1, #1040]
-	ldr	q1, [x2, #1024]
-	ldr	q3, [x2, #1040]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldr	q0, [x1, #1056]
-	ldr	q2, [x1, #1072]
-	ldr	q1, [x2, #1056]
-	ldr	q3, [x2, #1072]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldr	q0, [x1, #1088]
-	ldr	q2, [x1, #1104]
-	ldr	q1, [x2, #1088]
-	ldr	q3, [x2, #1104]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldr	q0, [x1, #1120]
-	ldr	q2, [x1, #1136]
-	ldr	q1, [x2, #1120]
-	ldr	q3, [x2, #1136]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	trn1	v29.4s, v5.4s, v6.4s
-	trn2	v30.4s, v5.4s, v6.4s
-	trn1	v5.2d, v29.2d, v30.2d
-	trn2	v6.2d, v29.2d, v30.2d
-	trn1	v29.4s, v7.4s, v8.4s
-	trn2	v30.4s, v7.4s, v8.4s
-	trn1	v7.2d, v29.2d, v30.2d
-	trn2	v8.2d, v29.2d, v30.2d
-	trn1	v29.4s, v9.4s, v10.4s
-	trn2	v30.4s, v9.4s, v10.4s
-	trn1	v9.2d, v29.2d, v30.2d
-	trn2	v10.2d, v29.2d, v30.2d
-	trn1	v29.4s, v11.4s, v12.4s
-	trn2	v30.4s, v11.4s, v12.4s
-	trn1	v11.2d, v29.2d, v30.2d
-	trn2	v12.2d, v29.2d, v30.2d
-	trn1	v29.4s, v13.4s, v14.4s
-	trn2	v30.4s, v13.4s, v14.4s
-	trn1	v13.2d, v29.2d, v30.2d
-	trn2	v14.2d, v29.2d, v30.2d
-	trn1	v29.4s, v15.4s, v16.4s
-	trn2	v30.4s, v15.4s, v16.4s
-	trn1	v15.2d, v29.2d, v30.2d
-	trn2	v16.2d, v29.2d, v30.2d
-	trn1	v29.4s, v17.4s, v18.4s
-	trn2	v30.4s, v17.4s, v18.4s
-	trn1	v17.2d, v29.2d, v30.2d
-	trn2	v18.2d, v29.2d, v30.2d
-	trn1	v29.4s, v19.4s, v20.4s
-	trn2	v30.4s, v19.4s, v20.4s
-	trn1	v19.2d, v29.2d, v30.2d
-	trn2	v20.2d, v29.2d, v30.2d
-	stp	q5, q6, [x0, #512]
-	stp	q7, q8, [x0, #544]
-	stp	q9, q10, [x0, #576]
-	stp	q11, q12, [x0, #608]
-	stp	q13, q14, [x0, #640]
-	stp	q15, q16, [x0, #672]
-	stp	q17, q18, [x0, #704]
-	stp	q19, q20, [x0, #736]
-	ldp	q5, q6, [x0, #768]
-	ldp	q7, q8, [x0, #800]
-	ldp	q9, q10, [x0, #832]
-	ldp	q11, q12, [x0, #864]
-	ldp	q13, q14, [x0, #896]
-	ldp	q15, q16, [x0, #928]
-	ldp	q17, q18, [x0, #960]
-	ldp	q19, q20, [x0, #992]
-	ldr	q0, [x1, #112]
-	ldr	q1, [x2, #112]
-	mul	v29.4s, v7.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[0]
-	sqrdmulh	v21.4s, v7.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[0]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v11.4s, v1.s[1]
-	mul	v30.4s, v12.4s, v1.s[1]
-	sqrdmulh	v23.4s, v11.4s, v0.s[1]
-	sqrdmulh	v24.4s, v12.4s, v0.s[1]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v15.4s, v1.s[2]
-	mul	v30.4s, v16.4s, v1.s[2]
-	sqrdmulh	v25.4s, v15.4s, v0.s[2]
-	sqrdmulh	v26.4s, v16.4s, v0.s[2]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v19.4s, v1.s[3]
-	mul	v30.4s, v20.4s, v1.s[3]
-	sqrdmulh	v27.4s, v19.4s, v0.s[3]
-	sqrdmulh	v28.4s, v20.4s, v0.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v7.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v6.4s, v22.4s
-	add	v6.4s, v6.4s, v22.4s
-	sub	v11.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v10.4s, v24.4s
-	add	v10.4s, v10.4s, v24.4s
-	sub	v15.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v14.4s, v26.4s
-	add	v14.4s, v14.4s, v26.4s
-	sub	v19.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v18.4s, v28.4s
-	add	v18.4s, v18.4s, v28.4s
-	ldp	q0, q2, [x1, #224]
-	ldp	q1, q3, [x2, #224]
-	mul	v29.4s, v6.4s, v1.s[0]
-	mul	v30.4s, v8.4s, v1.s[1]
-	sqrdmulh	v21.4s, v6.4s, v0.s[0]
-	sqrdmulh	v22.4s, v8.4s, v0.s[1]
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	mul	v29.4s, v10.4s, v1.s[2]
-	mul	v30.4s, v12.4s, v1.s[3]
-	sqrdmulh	v23.4s, v10.4s, v0.s[2]
-	sqrdmulh	v24.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	mul	v29.4s, v14.4s, v3.s[0]
-	mul	v30.4s, v16.4s, v3.s[1]
-	sqrdmulh	v25.4s, v14.4s, v2.s[0]
-	sqrdmulh	v26.4s, v16.4s, v2.s[1]
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	mul	v29.4s, v18.4s, v3.s[2]
-	mul	v30.4s, v20.4s, v3.s[3]
-	sqrdmulh	v27.4s, v18.4s, v2.s[2]
-	sqrdmulh	v28.4s, v20.4s, v2.s[3]
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldp	q0, q2, [x1, #640]
-	ldp	q1, q3, [x2, #640]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v29.2d, v6.2d
-	trn2	v8.2d, v30.2d, v8.2d
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldp	q0, q2, [x1, #672]
-	ldp	q1, q3, [x2, #672]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v29.2d, v10.2d
-	trn2	v12.2d, v30.2d, v12.2d
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldp	q0, q2, [x1, #704]
-	ldp	q1, q3, [x2, #704]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v29.2d, v14.2d
-	trn2	v16.2d, v30.2d, v16.2d
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldp	q0, q2, [x1, #736]
-	ldp	q1, q3, [x2, #736]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v29.2d, v18.2d
-	trn2	v20.2d, v30.2d, v20.2d
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	ldr	q0, [x1, #1152]
-	ldr	q2, [x1, #1168]
-	ldr	q1, [x2, #1152]
-	ldr	q3, [x2, #1168]
-	mov	v29.16b, v5.16b
-	mov	v30.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v29.4s, v6.4s
-	trn2	v8.4s, v30.4s, v8.4s
-	mul	v29.4s, v6.4s, v1.4s
-	mul	v30.4s, v8.4s, v3.4s
-	sqrdmulh	v21.4s, v6.4s, v0.4s
-	sqrdmulh	v22.4s, v8.4s, v2.4s
-	sqrdmlsh	v21.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v22.4s, v30.4s, v4.s[0]
-	sshr	v21.4s, v21.4s, #1
-	sshr	v22.4s, v22.4s, #1
-	ldr	q0, [x1, #1184]
-	ldr	q2, [x1, #1200]
-	ldr	q1, [x2, #1184]
-	ldr	q3, [x2, #1200]
-	mov	v29.16b, v9.16b
-	mov	v30.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v29.4s, v10.4s
-	trn2	v12.4s, v30.4s, v12.4s
-	mul	v29.4s, v10.4s, v1.4s
-	mul	v30.4s, v12.4s, v3.4s
-	sqrdmulh	v23.4s, v10.4s, v0.4s
-	sqrdmulh	v24.4s, v12.4s, v2.4s
-	sqrdmlsh	v23.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v24.4s, v30.4s, v4.s[0]
-	sshr	v23.4s, v23.4s, #1
-	sshr	v24.4s, v24.4s, #1
-	ldr	q0, [x1, #1216]
-	ldr	q2, [x1, #1232]
-	ldr	q1, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	mov	v29.16b, v13.16b
-	mov	v30.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v29.4s, v14.4s
-	trn2	v16.4s, v30.4s, v16.4s
-	mul	v29.4s, v14.4s, v1.4s
-	mul	v30.4s, v16.4s, v3.4s
-	sqrdmulh	v25.4s, v14.4s, v0.4s
-	sqrdmulh	v26.4s, v16.4s, v2.4s
-	sqrdmlsh	v25.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v26.4s, v30.4s, v4.s[0]
-	sshr	v25.4s, v25.4s, #1
-	sshr	v26.4s, v26.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x1, #1264]
-	ldr	q1, [x2, #1248]
-	ldr	q3, [x2, #1264]
-	mov	v29.16b, v17.16b
-	mov	v30.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v29.4s, v18.4s
-	trn2	v20.4s, v30.4s, v20.4s
-	mul	v29.4s, v18.4s, v1.4s
-	mul	v30.4s, v20.4s, v3.4s
-	sqrdmulh	v27.4s, v18.4s, v0.4s
-	sqrdmulh	v28.4s, v20.4s, v2.4s
-	sqrdmlsh	v27.4s, v29.4s, v4.s[0]
-	sqrdmlsh	v28.4s, v30.4s, v4.s[0]
-	sshr	v27.4s, v27.4s, #1
-	sshr	v28.4s, v28.4s, #1
-	sub	v6.4s, v5.4s, v21.4s
-	add	v5.4s, v5.4s, v21.4s
-	sub	v8.4s, v7.4s, v22.4s
-	add	v7.4s, v7.4s, v22.4s
-	sub	v10.4s, v9.4s, v23.4s
-	add	v9.4s, v9.4s, v23.4s
-	sub	v12.4s, v11.4s, v24.4s
-	add	v11.4s, v11.4s, v24.4s
-	sub	v14.4s, v13.4s, v25.4s
-	add	v13.4s, v13.4s, v25.4s
-	sub	v16.4s, v15.4s, v26.4s
-	add	v15.4s, v15.4s, v26.4s
-	sub	v18.4s, v17.4s, v27.4s
-	add	v17.4s, v17.4s, v27.4s
-	sub	v20.4s, v19.4s, v28.4s
-	add	v19.4s, v19.4s, v28.4s
-	trn1	v29.4s, v5.4s, v6.4s
-	trn2	v30.4s, v5.4s, v6.4s
-	trn1	v5.2d, v29.2d, v30.2d
-	trn2	v6.2d, v29.2d, v30.2d
-	trn1	v29.4s, v7.4s, v8.4s
-	trn2	v30.4s, v7.4s, v8.4s
-	trn1	v7.2d, v29.2d, v30.2d
-	trn2	v8.2d, v29.2d, v30.2d
-	trn1	v29.4s, v9.4s, v10.4s
-	trn2	v30.4s, v9.4s, v10.4s
-	trn1	v9.2d, v29.2d, v30.2d
-	trn2	v10.2d, v29.2d, v30.2d
-	trn1	v29.4s, v11.4s, v12.4s
-	trn2	v30.4s, v11.4s, v12.4s
-	trn1	v11.2d, v29.2d, v30.2d
-	trn2	v12.2d, v29.2d, v30.2d
-	trn1	v29.4s, v13.4s, v14.4s
-	trn2	v30.4s, v13.4s, v14.4s
-	trn1	v13.2d, v29.2d, v30.2d
-	trn2	v14.2d, v29.2d, v30.2d
-	trn1	v29.4s, v15.4s, v16.4s
-	trn2	v30.4s, v15.4s, v16.4s
-	trn1	v15.2d, v29.2d, v30.2d
-	trn2	v16.2d, v29.2d, v30.2d
-	trn1	v29.4s, v17.4s, v18.4s
-	trn2	v30.4s, v17.4s, v18.4s
-	trn1	v17.2d, v29.2d, v30.2d
-	trn2	v18.2d, v29.2d, v30.2d
-	trn1	v29.4s, v19.4s, v20.4s
-	trn2	v30.4s, v19.4s, v20.4s
-	trn1	v19.2d, v29.2d, v30.2d
-	trn2	v20.2d, v29.2d, v30.2d
-	stp	q5, q6, [x0, #768]
-	stp	q7, q8, [x0, #800]
-	stp	q9, q10, [x0, #832]
-	stp	q11, q12, [x0, #864]
-	stp	q13, q14, [x0, #896]
-	stp	q15, q16, [x0, #928]
-	stp	q17, q18, [x0, #960]
-	stp	q19, q20, [x0, #992]
-	ldp	d8, d9, [x29, #16]
-	ldp	d10, d11, [x29, #32]
-	ldp	d12, d13, [x29, #48]
-	ldp	d14, d15, [x29, #64]
-	ldp	x29, x30, [sp], #0x50
-	ret
-#ifndef __APPLE__
-	.size	mldsa_ntt_full_sqrdmlsh_neon,.-mldsa_ntt_full_sqrdmlsh_neon
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-.text
-.globl	mldsa_invntt_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(mldsa_invntt_sqrdmlsh_neon)
-.type	mldsa_invntt_sqrdmlsh_neon,@function
-.align	2
-mldsa_invntt_sqrdmlsh_neon:
-#else
-.section	__TEXT,__text
-.globl	_mldsa_invntt_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(_mldsa_invntt_sqrdmlsh_neon)
-.p2align	2
-_mldsa_invntt_sqrdmlsh_neon:
-#endif /* __APPLE__ */
-	stp	x29, x30, [sp, #-80]!
-	add	x29, sp, #0
-	stp	d8, d9, [x29, #16]
-	stp	d10, d11, [x29, #32]
-	stp	d12, d13, [x29, #48]
-	stp	d14, d15, [x29, #64]
-#ifndef __APPLE__
-	adrp x1, L_mldsa_aarch64_zetas_inv
-	add  x1, x1, :lo12:L_mldsa_aarch64_zetas_inv
-#else
-	adrp x1, L_mldsa_aarch64_zetas_inv@PAGE
-	add  x1, x1, L_mldsa_aarch64_zetas_inv@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x2, L_mldsa_aarch64_zetas_inv_qinv
-	add  x2, x2, :lo12:L_mldsa_aarch64_zetas_inv_qinv
-#else
-	adrp x2, L_mldsa_aarch64_zetas_inv_qinv@PAGE
-	add  x2, x2, L_mldsa_aarch64_zetas_inv_qinv@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x3, L_mldsa_aarch64_consts
-	add  x3, x3, :lo12:L_mldsa_aarch64_consts
-#else
-	adrp x3, L_mldsa_aarch64_consts@PAGE
-	add  x3, x3, L_mldsa_aarch64_consts@PAGEOFF
-#endif /* __APPLE__ */
-	ldr	q4, [x3]
-	ldp	q5, q6, [x0]
-	ldp	q7, q8, [x0, #32]
-	ldp	q9, q10, [x0, #64]
-	ldp	q11, q12, [x0, #96]
-	ldp	q13, q14, [x0, #128]
-	ldp	q15, q16, [x0, #160]
-	ldp	q17, q18, [x0, #192]
-	ldp	q19, q20, [x0, #224]
-	ldp	q0, q1, [x1]
-	ldp	q2, q3, [x2]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #32]
-	ldp	q2, q3, [x2, #32]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #64]
-	ldp	q2, q3, [x2, #64]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #96]
-	ldp	q2, q3, [x2, #96]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #512]
-	ldp	q2, q3, [x2, #512]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #544]
-	ldp	q2, q3, [x2, #544]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #576]
-	ldp	q2, q3, [x2, #576]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #608]
-	ldp	q2, q3, [x2, #608]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1024]
-	ldr	q1, [x1, #1040]
-	ldr	q2, [x2, #1024]
-	ldr	q3, [x2, #1040]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1152]
-	ldr	q2, [x2, #1152]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0]
-	stp	q7, q8, [x0, #32]
-	stp	q9, q10, [x0, #64]
-	stp	q11, q12, [x0, #96]
-	stp	q13, q14, [x0, #128]
-	stp	q15, q16, [x0, #160]
-	stp	q17, q18, [x0, #192]
-	stp	q19, q20, [x0, #224]
-	ldp	q5, q6, [x0, #256]
-	ldp	q7, q8, [x0, #288]
-	ldp	q9, q10, [x0, #320]
-	ldp	q11, q12, [x0, #352]
-	ldp	q13, q14, [x0, #384]
-	ldp	q15, q16, [x0, #416]
-	ldp	q17, q18, [x0, #448]
-	ldp	q19, q20, [x0, #480]
-	ldp	q0, q1, [x1, #128]
-	ldp	q2, q3, [x2, #128]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #160]
-	ldp	q2, q3, [x2, #160]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #192]
-	ldp	q2, q3, [x2, #192]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #224]
-	ldp	q2, q3, [x2, #224]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #640]
-	ldp	q2, q3, [x2, #640]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #672]
-	ldp	q2, q3, [x2, #672]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #704]
-	ldp	q2, q3, [x2, #704]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #736]
-	ldp	q2, q3, [x2, #736]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1056]
-	ldr	q1, [x1, #1072]
-	ldr	q2, [x2, #1056]
-	ldr	q3, [x2, #1072]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1168]
-	ldr	q2, [x2, #1168]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0, #256]
-	stp	q7, q8, [x0, #288]
-	stp	q9, q10, [x0, #320]
-	stp	q11, q12, [x0, #352]
-	stp	q13, q14, [x0, #384]
-	stp	q15, q16, [x0, #416]
-	stp	q17, q18, [x0, #448]
-	stp	q19, q20, [x0, #480]
-	ldp	q5, q6, [x0, #512]
-	ldp	q7, q8, [x0, #544]
-	ldp	q9, q10, [x0, #576]
-	ldp	q11, q12, [x0, #608]
-	ldp	q13, q14, [x0, #640]
-	ldp	q15, q16, [x0, #672]
-	ldp	q17, q18, [x0, #704]
-	ldp	q19, q20, [x0, #736]
-	ldp	q0, q1, [x1, #256]
-	ldp	q2, q3, [x2, #256]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #288]
-	ldp	q2, q3, [x2, #288]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #320]
-	ldp	q2, q3, [x2, #320]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #352]
-	ldp	q2, q3, [x2, #352]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #768]
-	ldp	q2, q3, [x2, #768]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #800]
-	ldp	q2, q3, [x2, #800]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #832]
-	ldp	q2, q3, [x2, #832]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #864]
-	ldp	q2, q3, [x2, #864]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1088]
-	ldr	q1, [x1, #1104]
-	ldr	q2, [x2, #1088]
-	ldr	q3, [x2, #1104]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1184]
-	ldr	q2, [x2, #1184]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0, #512]
-	stp	q7, q8, [x0, #544]
-	stp	q9, q10, [x0, #576]
-	stp	q11, q12, [x0, #608]
-	stp	q13, q14, [x0, #640]
-	stp	q15, q16, [x0, #672]
-	stp	q17, q18, [x0, #704]
-	stp	q19, q20, [x0, #736]
-	ldp	q5, q6, [x0, #768]
-	ldp	q7, q8, [x0, #800]
-	ldp	q9, q10, [x0, #832]
-	ldp	q11, q12, [x0, #864]
-	ldp	q13, q14, [x0, #896]
-	ldp	q15, q16, [x0, #928]
-	ldp	q17, q18, [x0, #960]
-	ldp	q19, q20, [x0, #992]
-	ldp	q0, q1, [x1, #384]
-	ldp	q2, q3, [x2, #384]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #416]
-	ldp	q2, q3, [x2, #416]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #448]
-	ldp	q2, q3, [x2, #448]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #480]
-	ldp	q2, q3, [x2, #480]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #896]
-	ldp	q2, q3, [x2, #896]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #928]
-	ldp	q2, q3, [x2, #928]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #960]
-	ldp	q2, q3, [x2, #960]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #992]
-	ldp	q2, q3, [x2, #992]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1120]
-	ldr	q1, [x1, #1136]
-	ldr	q2, [x2, #1120]
-	ldr	q3, [x2, #1136]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1200]
-	ldr	q2, [x2, #1200]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0, #768]
-	stp	q7, q8, [x0, #800]
-	stp	q9, q10, [x0, #832]
-	stp	q11, q12, [x0, #864]
-	stp	q13, q14, [x0, #896]
-	stp	q15, q16, [x0, #928]
-	stp	q17, q18, [x0, #960]
-	stp	q19, q20, [x0, #992]
-	ldr	q5, [x0]
-	ldr	q6, [x0, #64]
-	ldr	q7, [x0, #128]
-	ldr	q8, [x0, #192]
-	ldr	q9, [x0, #256]
-	ldr	q10, [x0, #320]
-	ldr	q11, [x0, #384]
-	ldr	q12, [x0, #448]
-	ldr	q13, [x0, #512]
-	ldr	q14, [x0, #576]
-	ldr	q15, [x0, #640]
-	ldr	q16, [x0, #704]
-	ldr	q17, [x0, #768]
-	ldr	q18, [x0, #832]
-	ldr	q19, [x0, #896]
-	ldr	q20, [x0, #960]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0]
-	str	q6, [x0, #64]
-	str	q7, [x0, #128]
-	str	q8, [x0, #192]
-	str	q9, [x0, #256]
-	str	q10, [x0, #320]
-	str	q11, [x0, #384]
-	str	q12, [x0, #448]
-	str	q13, [x0, #512]
-	str	q14, [x0, #576]
-	str	q15, [x0, #640]
-	str	q16, [x0, #704]
-	str	q17, [x0, #768]
-	str	q18, [x0, #832]
-	str	q19, [x0, #896]
-	str	q20, [x0, #960]
-	ldr	q5, [x0, #16]
-	ldr	q6, [x0, #80]
-	ldr	q7, [x0, #144]
-	ldr	q8, [x0, #208]
-	ldr	q9, [x0, #272]
-	ldr	q10, [x0, #336]
-	ldr	q11, [x0, #400]
-	ldr	q12, [x0, #464]
-	ldr	q13, [x0, #528]
-	ldr	q14, [x0, #592]
-	ldr	q15, [x0, #656]
-	ldr	q16, [x0, #720]
-	ldr	q17, [x0, #784]
-	ldr	q18, [x0, #848]
-	ldr	q19, [x0, #912]
-	ldr	q20, [x0, #976]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0, #16]
-	str	q6, [x0, #80]
-	str	q7, [x0, #144]
-	str	q8, [x0, #208]
-	str	q9, [x0, #272]
-	str	q10, [x0, #336]
-	str	q11, [x0, #400]
-	str	q12, [x0, #464]
-	str	q13, [x0, #528]
-	str	q14, [x0, #592]
-	str	q15, [x0, #656]
-	str	q16, [x0, #720]
-	str	q17, [x0, #784]
-	str	q18, [x0, #848]
-	str	q19, [x0, #912]
-	str	q20, [x0, #976]
-	ldr	q5, [x0, #32]
-	ldr	q6, [x0, #96]
-	ldr	q7, [x0, #160]
-	ldr	q8, [x0, #224]
-	ldr	q9, [x0, #288]
-	ldr	q10, [x0, #352]
-	ldr	q11, [x0, #416]
-	ldr	q12, [x0, #480]
-	ldr	q13, [x0, #544]
-	ldr	q14, [x0, #608]
-	ldr	q15, [x0, #672]
-	ldr	q16, [x0, #736]
-	ldr	q17, [x0, #800]
-	ldr	q18, [x0, #864]
-	ldr	q19, [x0, #928]
-	ldr	q20, [x0, #992]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0, #32]
-	str	q6, [x0, #96]
-	str	q7, [x0, #160]
-	str	q8, [x0, #224]
-	str	q9, [x0, #288]
-	str	q10, [x0, #352]
-	str	q11, [x0, #416]
-	str	q12, [x0, #480]
-	str	q13, [x0, #544]
-	str	q14, [x0, #608]
-	str	q15, [x0, #672]
-	str	q16, [x0, #736]
-	str	q17, [x0, #800]
-	str	q18, [x0, #864]
-	str	q19, [x0, #928]
-	str	q20, [x0, #992]
-	ldr	q5, [x0, #48]
-	ldr	q6, [x0, #112]
-	ldr	q7, [x0, #176]
-	ldr	q8, [x0, #240]
-	ldr	q9, [x0, #304]
-	ldr	q10, [x0, #368]
-	ldr	q11, [x0, #432]
-	ldr	q12, [x0, #496]
-	ldr	q13, [x0, #560]
-	ldr	q14, [x0, #624]
-	ldr	q15, [x0, #688]
-	ldr	q16, [x0, #752]
-	ldr	q17, [x0, #816]
-	ldr	q18, [x0, #880]
-	ldr	q19, [x0, #944]
-	ldr	q20, [x0, #1008]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0, #48]
-	str	q6, [x0, #112]
-	str	q7, [x0, #176]
-	str	q8, [x0, #240]
-	str	q9, [x0, #304]
-	str	q10, [x0, #368]
-	str	q11, [x0, #432]
-	str	q12, [x0, #496]
-	str	q13, [x0, #560]
-	str	q14, [x0, #624]
-	str	q15, [x0, #688]
-	str	q16, [x0, #752]
-	str	q17, [x0, #816]
-	str	q18, [x0, #880]
-	str	q19, [x0, #944]
-	str	q20, [x0, #1008]
-	ldp	d8, d9, [x29, #16]
-	ldp	d10, d11, [x29, #32]
-	ldp	d12, d13, [x29, #48]
-	ldp	d14, d15, [x29, #64]
-	ldp	x29, x30, [sp], #0x50
-	ret
-#ifndef __APPLE__
-	.size	mldsa_invntt_sqrdmlsh_neon,.-mldsa_invntt_sqrdmlsh_neon
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-.text
-.globl	mldsa_invntt_full_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(mldsa_invntt_full_sqrdmlsh_neon)
-.type	mldsa_invntt_full_sqrdmlsh_neon,@function
-.align	2
-mldsa_invntt_full_sqrdmlsh_neon:
-#else
-.section	__TEXT,__text
-.globl	_mldsa_invntt_full_sqrdmlsh_neon
-WC_ASM_ATT_HIDDEN(_mldsa_invntt_full_sqrdmlsh_neon)
-.p2align	2
-_mldsa_invntt_full_sqrdmlsh_neon:
-#endif /* __APPLE__ */
-	stp	x29, x30, [sp, #-80]!
-	add	x29, sp, #0
-	stp	d8, d9, [x29, #16]
-	stp	d10, d11, [x29, #32]
-	stp	d12, d13, [x29, #48]
-	stp	d14, d15, [x29, #64]
-#ifndef __APPLE__
-	adrp x1, L_mldsa_aarch64_zetas_inv
-	add  x1, x1, :lo12:L_mldsa_aarch64_zetas_inv
-#else
-	adrp x1, L_mldsa_aarch64_zetas_inv@PAGE
-	add  x1, x1, L_mldsa_aarch64_zetas_inv@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x2, L_mldsa_aarch64_zetas_inv_qinv
-	add  x2, x2, :lo12:L_mldsa_aarch64_zetas_inv_qinv
-#else
-	adrp x2, L_mldsa_aarch64_zetas_inv_qinv@PAGE
-	add  x2, x2, L_mldsa_aarch64_zetas_inv_qinv@PAGEOFF
-#endif /* __APPLE__ */
-#ifndef __APPLE__
-	adrp x3, L_mldsa_aarch64_consts
-	add  x3, x3, :lo12:L_mldsa_aarch64_consts
-#else
-	adrp x3, L_mldsa_aarch64_consts@PAGE
-	add  x3, x3, L_mldsa_aarch64_consts@PAGEOFF
-#endif /* __APPLE__ */
-	ldr	q4, [x3]
-	ldp	q5, q6, [x0]
-	ldp	q7, q8, [x0, #32]
-	ldp	q9, q10, [x0, #64]
-	ldp	q11, q12, [x0, #96]
-	ldp	q13, q14, [x0, #128]
-	ldp	q15, q16, [x0, #160]
-	ldp	q17, q18, [x0, #192]
-	ldp	q19, q20, [x0, #224]
-	trn1	v21.2d, v5.2d, v6.2d
-	trn2	v22.2d, v5.2d, v6.2d
-	trn1	v5.4s, v21.4s, v22.4s
-	trn2	v6.4s, v21.4s, v22.4s
-	trn1	v21.2d, v7.2d, v8.2d
-	trn2	v22.2d, v7.2d, v8.2d
-	trn1	v7.4s, v21.4s, v22.4s
-	trn2	v8.4s, v21.4s, v22.4s
-	trn1	v21.2d, v9.2d, v10.2d
-	trn2	v22.2d, v9.2d, v10.2d
-	trn1	v9.4s, v21.4s, v22.4s
-	trn2	v10.4s, v21.4s, v22.4s
-	trn1	v21.2d, v11.2d, v12.2d
-	trn2	v22.2d, v11.2d, v12.2d
-	trn1	v11.4s, v21.4s, v22.4s
-	trn2	v12.4s, v21.4s, v22.4s
-	trn1	v21.2d, v13.2d, v14.2d
-	trn2	v22.2d, v13.2d, v14.2d
-	trn1	v13.4s, v21.4s, v22.4s
-	trn2	v14.4s, v21.4s, v22.4s
-	trn1	v21.2d, v15.2d, v16.2d
-	trn2	v22.2d, v15.2d, v16.2d
-	trn1	v15.4s, v21.4s, v22.4s
-	trn2	v16.4s, v21.4s, v22.4s
-	trn1	v21.2d, v17.2d, v18.2d
-	trn2	v22.2d, v17.2d, v18.2d
-	trn1	v17.4s, v21.4s, v22.4s
-	trn2	v18.4s, v21.4s, v22.4s
-	trn1	v21.2d, v19.2d, v20.2d
-	trn2	v22.2d, v19.2d, v20.2d
-	trn1	v19.4s, v21.4s, v22.4s
-	trn2	v20.4s, v21.4s, v22.4s
-	ldp	q0, q1, [x1]
-	ldp	q2, q3, [x2]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #32]
-	ldp	q2, q3, [x2, #32]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #64]
-	ldp	q2, q3, [x2, #64]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #96]
-	ldp	q2, q3, [x2, #96]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #512]
-	ldp	q2, q3, [x2, #512]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #544]
-	ldp	q2, q3, [x2, #544]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #576]
-	ldp	q2, q3, [x2, #576]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #608]
-	ldp	q2, q3, [x2, #608]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1024]
-	ldr	q1, [x1, #1040]
-	ldr	q2, [x2, #1024]
-	ldr	q3, [x2, #1040]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1152]
-	ldr	q2, [x2, #1152]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0]
-	stp	q7, q8, [x0, #32]
-	stp	q9, q10, [x0, #64]
-	stp	q11, q12, [x0, #96]
-	stp	q13, q14, [x0, #128]
-	stp	q15, q16, [x0, #160]
-	stp	q17, q18, [x0, #192]
-	stp	q19, q20, [x0, #224]
-	ldp	q5, q6, [x0, #256]
-	ldp	q7, q8, [x0, #288]
-	ldp	q9, q10, [x0, #320]
-	ldp	q11, q12, [x0, #352]
-	ldp	q13, q14, [x0, #384]
-	ldp	q15, q16, [x0, #416]
-	ldp	q17, q18, [x0, #448]
-	ldp	q19, q20, [x0, #480]
-	trn1	v21.2d, v5.2d, v6.2d
-	trn2	v22.2d, v5.2d, v6.2d
-	trn1	v5.4s, v21.4s, v22.4s
-	trn2	v6.4s, v21.4s, v22.4s
-	trn1	v21.2d, v7.2d, v8.2d
-	trn2	v22.2d, v7.2d, v8.2d
-	trn1	v7.4s, v21.4s, v22.4s
-	trn2	v8.4s, v21.4s, v22.4s
-	trn1	v21.2d, v9.2d, v10.2d
-	trn2	v22.2d, v9.2d, v10.2d
-	trn1	v9.4s, v21.4s, v22.4s
-	trn2	v10.4s, v21.4s, v22.4s
-	trn1	v21.2d, v11.2d, v12.2d
-	trn2	v22.2d, v11.2d, v12.2d
-	trn1	v11.4s, v21.4s, v22.4s
-	trn2	v12.4s, v21.4s, v22.4s
-	trn1	v21.2d, v13.2d, v14.2d
-	trn2	v22.2d, v13.2d, v14.2d
-	trn1	v13.4s, v21.4s, v22.4s
-	trn2	v14.4s, v21.4s, v22.4s
-	trn1	v21.2d, v15.2d, v16.2d
-	trn2	v22.2d, v15.2d, v16.2d
-	trn1	v15.4s, v21.4s, v22.4s
-	trn2	v16.4s, v21.4s, v22.4s
-	trn1	v21.2d, v17.2d, v18.2d
-	trn2	v22.2d, v17.2d, v18.2d
-	trn1	v17.4s, v21.4s, v22.4s
-	trn2	v18.4s, v21.4s, v22.4s
-	trn1	v21.2d, v19.2d, v20.2d
-	trn2	v22.2d, v19.2d, v20.2d
-	trn1	v19.4s, v21.4s, v22.4s
-	trn2	v20.4s, v21.4s, v22.4s
-	ldp	q0, q1, [x1, #128]
-	ldp	q2, q3, [x2, #128]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #160]
-	ldp	q2, q3, [x2, #160]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #192]
-	ldp	q2, q3, [x2, #192]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #224]
-	ldp	q2, q3, [x2, #224]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #640]
-	ldp	q2, q3, [x2, #640]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #672]
-	ldp	q2, q3, [x2, #672]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #704]
-	ldp	q2, q3, [x2, #704]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #736]
-	ldp	q2, q3, [x2, #736]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1056]
-	ldr	q1, [x1, #1072]
-	ldr	q2, [x2, #1056]
-	ldr	q3, [x2, #1072]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1168]
-	ldr	q2, [x2, #1168]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0, #256]
-	stp	q7, q8, [x0, #288]
-	stp	q9, q10, [x0, #320]
-	stp	q11, q12, [x0, #352]
-	stp	q13, q14, [x0, #384]
-	stp	q15, q16, [x0, #416]
-	stp	q17, q18, [x0, #448]
-	stp	q19, q20, [x0, #480]
-	ldp	q5, q6, [x0, #512]
-	ldp	q7, q8, [x0, #544]
-	ldp	q9, q10, [x0, #576]
-	ldp	q11, q12, [x0, #608]
-	ldp	q13, q14, [x0, #640]
-	ldp	q15, q16, [x0, #672]
-	ldp	q17, q18, [x0, #704]
-	ldp	q19, q20, [x0, #736]
-	trn1	v21.2d, v5.2d, v6.2d
-	trn2	v22.2d, v5.2d, v6.2d
-	trn1	v5.4s, v21.4s, v22.4s
-	trn2	v6.4s, v21.4s, v22.4s
-	trn1	v21.2d, v7.2d, v8.2d
-	trn2	v22.2d, v7.2d, v8.2d
-	trn1	v7.4s, v21.4s, v22.4s
-	trn2	v8.4s, v21.4s, v22.4s
-	trn1	v21.2d, v9.2d, v10.2d
-	trn2	v22.2d, v9.2d, v10.2d
-	trn1	v9.4s, v21.4s, v22.4s
-	trn2	v10.4s, v21.4s, v22.4s
-	trn1	v21.2d, v11.2d, v12.2d
-	trn2	v22.2d, v11.2d, v12.2d
-	trn1	v11.4s, v21.4s, v22.4s
-	trn2	v12.4s, v21.4s, v22.4s
-	trn1	v21.2d, v13.2d, v14.2d
-	trn2	v22.2d, v13.2d, v14.2d
-	trn1	v13.4s, v21.4s, v22.4s
-	trn2	v14.4s, v21.4s, v22.4s
-	trn1	v21.2d, v15.2d, v16.2d
-	trn2	v22.2d, v15.2d, v16.2d
-	trn1	v15.4s, v21.4s, v22.4s
-	trn2	v16.4s, v21.4s, v22.4s
-	trn1	v21.2d, v17.2d, v18.2d
-	trn2	v22.2d, v17.2d, v18.2d
-	trn1	v17.4s, v21.4s, v22.4s
-	trn2	v18.4s, v21.4s, v22.4s
-	trn1	v21.2d, v19.2d, v20.2d
-	trn2	v22.2d, v19.2d, v20.2d
-	trn1	v19.4s, v21.4s, v22.4s
-	trn2	v20.4s, v21.4s, v22.4s
-	ldp	q0, q1, [x1, #256]
-	ldp	q2, q3, [x2, #256]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #288]
-	ldp	q2, q3, [x2, #288]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #320]
-	ldp	q2, q3, [x2, #320]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #352]
-	ldp	q2, q3, [x2, #352]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #768]
-	ldp	q2, q3, [x2, #768]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #800]
-	ldp	q2, q3, [x2, #800]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #832]
-	ldp	q2, q3, [x2, #832]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #864]
-	ldp	q2, q3, [x2, #864]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1088]
-	ldr	q1, [x1, #1104]
-	ldr	q2, [x2, #1088]
-	ldr	q3, [x2, #1104]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1184]
-	ldr	q2, [x2, #1184]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0, #512]
-	stp	q7, q8, [x0, #544]
-	stp	q9, q10, [x0, #576]
-	stp	q11, q12, [x0, #608]
-	stp	q13, q14, [x0, #640]
-	stp	q15, q16, [x0, #672]
-	stp	q17, q18, [x0, #704]
-	stp	q19, q20, [x0, #736]
-	ldp	q5, q6, [x0, #768]
-	ldp	q7, q8, [x0, #800]
-	ldp	q9, q10, [x0, #832]
-	ldp	q11, q12, [x0, #864]
-	ldp	q13, q14, [x0, #896]
-	ldp	q15, q16, [x0, #928]
-	ldp	q17, q18, [x0, #960]
-	ldp	q19, q20, [x0, #992]
-	trn1	v21.2d, v5.2d, v6.2d
-	trn2	v22.2d, v5.2d, v6.2d
-	trn1	v5.4s, v21.4s, v22.4s
-	trn2	v6.4s, v21.4s, v22.4s
-	trn1	v21.2d, v7.2d, v8.2d
-	trn2	v22.2d, v7.2d, v8.2d
-	trn1	v7.4s, v21.4s, v22.4s
-	trn2	v8.4s, v21.4s, v22.4s
-	trn1	v21.2d, v9.2d, v10.2d
-	trn2	v22.2d, v9.2d, v10.2d
-	trn1	v9.4s, v21.4s, v22.4s
-	trn2	v10.4s, v21.4s, v22.4s
-	trn1	v21.2d, v11.2d, v12.2d
-	trn2	v22.2d, v11.2d, v12.2d
-	trn1	v11.4s, v21.4s, v22.4s
-	trn2	v12.4s, v21.4s, v22.4s
-	trn1	v21.2d, v13.2d, v14.2d
-	trn2	v22.2d, v13.2d, v14.2d
-	trn1	v13.4s, v21.4s, v22.4s
-	trn2	v14.4s, v21.4s, v22.4s
-	trn1	v21.2d, v15.2d, v16.2d
-	trn2	v22.2d, v15.2d, v16.2d
-	trn1	v15.4s, v21.4s, v22.4s
-	trn2	v16.4s, v21.4s, v22.4s
-	trn1	v21.2d, v17.2d, v18.2d
-	trn2	v22.2d, v17.2d, v18.2d
-	trn1	v17.4s, v21.4s, v22.4s
-	trn2	v18.4s, v21.4s, v22.4s
-	trn1	v21.2d, v19.2d, v20.2d
-	trn2	v22.2d, v19.2d, v20.2d
-	trn1	v19.4s, v21.4s, v22.4s
-	trn2	v20.4s, v21.4s, v22.4s
-	ldp	q0, q1, [x1, #384]
-	ldp	q2, q3, [x2, #384]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #416]
-	ldp	q2, q3, [x2, #416]
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #448]
-	ldp	q2, q3, [x2, #448]
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #480]
-	ldp	q2, q3, [x2, #480]
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldp	q0, q1, [x1, #896]
-	ldp	q2, q3, [x2, #896]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.4s, v5.4s, v6.4s
-	trn1	v7.4s, v7.4s, v8.4s
-	trn2	v6.4s, v21.4s, v6.4s
-	trn2	v8.4s, v22.4s, v8.4s
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v6.4s, v22.4s, v0.4s
-	sqrdmulh	v8.4s, v24.4s, v1.4s
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	ldp	q0, q1, [x1, #928]
-	ldp	q2, q3, [x2, #928]
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.4s, v9.4s, v10.4s
-	trn1	v11.4s, v11.4s, v12.4s
-	trn2	v10.4s, v21.4s, v10.4s
-	trn2	v12.4s, v22.4s, v12.4s
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v10.4s, v22.4s, v0.4s
-	sqrdmulh	v12.4s, v24.4s, v1.4s
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	ldp	q0, q1, [x1, #960]
-	ldp	q2, q3, [x2, #960]
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.4s, v13.4s, v14.4s
-	trn1	v15.4s, v15.4s, v16.4s
-	trn2	v14.4s, v21.4s, v14.4s
-	trn2	v16.4s, v22.4s, v16.4s
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v14.4s, v22.4s, v0.4s
-	sqrdmulh	v16.4s, v24.4s, v1.4s
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	ldp	q0, q1, [x1, #992]
-	ldp	q2, q3, [x2, #992]
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.4s, v17.4s, v18.4s
-	trn1	v19.4s, v19.4s, v20.4s
-	trn2	v18.4s, v21.4s, v18.4s
-	trn2	v20.4s, v22.4s, v20.4s
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.4s
-	mul	v23.4s, v24.4s, v3.4s
-	sqrdmulh	v18.4s, v22.4s, v0.4s
-	sqrdmulh	v20.4s, v24.4s, v1.4s
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1120]
-	ldr	q1, [x1, #1136]
-	ldr	q2, [x2, #1120]
-	ldr	q3, [x2, #1136]
-	mov	v21.16b, v5.16b
-	mov	v22.16b, v7.16b
-	trn1	v5.2d, v5.2d, v6.2d
-	trn1	v7.2d, v7.2d, v8.2d
-	trn2	v6.2d, v21.2d, v6.2d
-	trn2	v8.2d, v22.2d, v8.2d
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mov	v21.16b, v9.16b
-	mov	v22.16b, v11.16b
-	trn1	v9.2d, v9.2d, v10.2d
-	trn1	v11.2d, v11.2d, v12.2d
-	trn2	v10.2d, v21.2d, v10.2d
-	trn2	v12.2d, v22.2d, v12.2d
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	mov	v21.16b, v13.16b
-	mov	v22.16b, v15.16b
-	trn1	v13.2d, v13.2d, v14.2d
-	trn1	v15.2d, v15.2d, v16.2d
-	trn2	v14.2d, v21.2d, v14.2d
-	trn2	v16.2d, v22.2d, v16.2d
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	mov	v21.16b, v17.16b
-	mov	v22.16b, v19.16b
-	trn1	v17.2d, v17.2d, v18.2d
-	trn1	v19.2d, v19.2d, v20.2d
-	trn2	v18.2d, v21.2d, v18.2d
-	trn2	v20.2d, v22.2d, v20.2d
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1200]
-	ldr	q2, [x2, #1200]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	stp	q5, q6, [x0, #768]
-	stp	q7, q8, [x0, #800]
-	stp	q9, q10, [x0, #832]
-	stp	q11, q12, [x0, #864]
-	stp	q13, q14, [x0, #896]
-	stp	q15, q16, [x0, #928]
-	stp	q17, q18, [x0, #960]
-	stp	q19, q20, [x0, #992]
-	ldr	q5, [x0]
-	ldr	q6, [x0, #64]
-	ldr	q7, [x0, #128]
-	ldr	q8, [x0, #192]
-	ldr	q9, [x0, #256]
-	ldr	q10, [x0, #320]
-	ldr	q11, [x0, #384]
-	ldr	q12, [x0, #448]
-	ldr	q13, [x0, #512]
-	ldr	q14, [x0, #576]
-	ldr	q15, [x0, #640]
-	ldr	q16, [x0, #704]
-	ldr	q17, [x0, #768]
-	ldr	q18, [x0, #832]
-	ldr	q19, [x0, #896]
-	ldr	q20, [x0, #960]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0]
-	str	q6, [x0, #64]
-	str	q7, [x0, #128]
-	str	q8, [x0, #192]
-	str	q9, [x0, #256]
-	str	q10, [x0, #320]
-	str	q11, [x0, #384]
-	str	q12, [x0, #448]
-	str	q13, [x0, #512]
-	str	q14, [x0, #576]
-	str	q15, [x0, #640]
-	str	q16, [x0, #704]
-	str	q17, [x0, #768]
-	str	q18, [x0, #832]
-	str	q19, [x0, #896]
-	str	q20, [x0, #960]
-	ldr	q5, [x0, #16]
-	ldr	q6, [x0, #80]
-	ldr	q7, [x0, #144]
-	ldr	q8, [x0, #208]
-	ldr	q9, [x0, #272]
-	ldr	q10, [x0, #336]
-	ldr	q11, [x0, #400]
-	ldr	q12, [x0, #464]
-	ldr	q13, [x0, #528]
-	ldr	q14, [x0, #592]
-	ldr	q15, [x0, #656]
-	ldr	q16, [x0, #720]
-	ldr	q17, [x0, #784]
-	ldr	q18, [x0, #848]
-	ldr	q19, [x0, #912]
-	ldr	q20, [x0, #976]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0, #16]
-	str	q6, [x0, #80]
-	str	q7, [x0, #144]
-	str	q8, [x0, #208]
-	str	q9, [x0, #272]
-	str	q10, [x0, #336]
-	str	q11, [x0, #400]
-	str	q12, [x0, #464]
-	str	q13, [x0, #528]
-	str	q14, [x0, #592]
-	str	q15, [x0, #656]
-	str	q16, [x0, #720]
-	str	q17, [x0, #784]
-	str	q18, [x0, #848]
-	str	q19, [x0, #912]
-	str	q20, [x0, #976]
-	ldr	q5, [x0, #32]
-	ldr	q6, [x0, #96]
-	ldr	q7, [x0, #160]
-	ldr	q8, [x0, #224]
-	ldr	q9, [x0, #288]
-	ldr	q10, [x0, #352]
-	ldr	q11, [x0, #416]
-	ldr	q12, [x0, #480]
-	ldr	q13, [x0, #544]
-	ldr	q14, [x0, #608]
-	ldr	q15, [x0, #672]
-	ldr	q16, [x0, #736]
-	ldr	q17, [x0, #800]
-	ldr	q18, [x0, #864]
-	ldr	q19, [x0, #928]
-	ldr	q20, [x0, #992]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0, #32]
-	str	q6, [x0, #96]
-	str	q7, [x0, #160]
-	str	q8, [x0, #224]
-	str	q9, [x0, #288]
-	str	q10, [x0, #352]
-	str	q11, [x0, #416]
-	str	q12, [x0, #480]
-	str	q13, [x0, #544]
-	str	q14, [x0, #608]
-	str	q15, [x0, #672]
-	str	q16, [x0, #736]
-	str	q17, [x0, #800]
-	str	q18, [x0, #864]
-	str	q19, [x0, #928]
-	str	q20, [x0, #992]
-	ldr	q5, [x0, #48]
-	ldr	q6, [x0, #112]
-	ldr	q7, [x0, #176]
-	ldr	q8, [x0, #240]
-	ldr	q9, [x0, #304]
-	ldr	q10, [x0, #368]
-	ldr	q11, [x0, #432]
-	ldr	q12, [x0, #496]
-	ldr	q13, [x0, #560]
-	ldr	q14, [x0, #624]
-	ldr	q15, [x0, #688]
-	ldr	q16, [x0, #752]
-	ldr	q17, [x0, #816]
-	ldr	q18, [x0, #880]
-	ldr	q19, [x0, #944]
-	ldr	q20, [x0, #1008]
-	ldr	q0, [x1, #1216]
-	ldr	q1, [x1, #1232]
-	ldr	q2, [x2, #1216]
-	ldr	q3, [x2, #1232]
-	sub	v22.4s, v5.4s, v6.4s
-	sub	v24.4s, v7.4s, v8.4s
-	add	v5.4s, v5.4s, v6.4s
-	add	v7.4s, v7.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v6.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v6.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v6.4s, v6.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v10.4s
-	sub	v24.4s, v11.4s, v12.4s
-	add	v9.4s, v9.4s, v10.4s
-	add	v11.4s, v11.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v10.4s, v22.4s, v0.s[2]
-	sqrdmulh	v12.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v10.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v10.4s, v10.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v14.4s
-	sub	v24.4s, v15.4s, v16.4s
-	add	v13.4s, v13.4s, v14.4s
-	add	v15.4s, v15.4s, v16.4s
-	mul	v21.4s, v22.4s, v3.s[0]
-	mul	v23.4s, v24.4s, v3.s[1]
-	sqrdmulh	v14.4s, v22.4s, v1.s[0]
-	sqrdmulh	v16.4s, v24.4s, v1.s[1]
-	sqrdmlsh	v14.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v14.4s, v14.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v18.4s
-	sub	v24.4s, v19.4s, v20.4s
-	add	v17.4s, v17.4s, v18.4s
-	add	v19.4s, v19.4s, v20.4s
-	mul	v21.4s, v22.4s, v3.s[2]
-	mul	v23.4s, v24.4s, v3.s[3]
-	sqrdmulh	v18.4s, v22.4s, v1.s[2]
-	sqrdmulh	v20.4s, v24.4s, v1.s[3]
-	sqrdmlsh	v18.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v18.4s, v18.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1248]
-	ldr	q2, [x2, #1248]
-	sub	v22.4s, v5.4s, v7.4s
-	sub	v24.4s, v6.4s, v8.4s
-	add	v5.4s, v5.4s, v7.4s
-	add	v6.4s, v6.4s, v8.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v7.4s, v22.4s, v0.s[0]
-	sqrdmulh	v8.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v23.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	sub	v22.4s, v9.4s, v11.4s
-	sub	v24.4s, v10.4s, v12.4s
-	add	v9.4s, v9.4s, v11.4s
-	add	v10.4s, v10.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v11.4s, v22.4s, v0.s[1]
-	sqrdmulh	v12.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v15.4s
-	sub	v24.4s, v14.4s, v16.4s
-	add	v13.4s, v13.4s, v15.4s
-	add	v14.4s, v14.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v17.4s, v19.4s
-	sub	v24.4s, v18.4s, v20.4s
-	add	v17.4s, v17.4s, v19.4s
-	add	v18.4s, v18.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[3]
-	mul	v23.4s, v24.4s, v2.s[3]
-	sqrdmulh	v19.4s, v22.4s, v0.s[3]
-	sqrdmulh	v20.4s, v24.4s, v0.s[3]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	ldr	q0, [x1, #1264]
-	ldr	q2, [x2, #1264]
-	sub	v22.4s, v5.4s, v9.4s
-	sub	v24.4s, v6.4s, v10.4s
-	add	v5.4s, v5.4s, v9.4s
-	add	v6.4s, v6.4s, v10.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v9.4s, v22.4s, v0.s[0]
-	sqrdmulh	v10.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v23.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	sub	v22.4s, v7.4s, v11.4s
-	sub	v24.4s, v8.4s, v12.4s
-	add	v7.4s, v7.4s, v11.4s
-	add	v8.4s, v8.4s, v12.4s
-	mul	v21.4s, v22.4s, v2.s[0]
-	mul	v23.4s, v24.4s, v2.s[0]
-	sqrdmulh	v11.4s, v22.4s, v0.s[0]
-	sqrdmulh	v12.4s, v24.4s, v0.s[0]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v23.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	sub	v22.4s, v13.4s, v17.4s
-	sub	v24.4s, v14.4s, v18.4s
-	add	v13.4s, v13.4s, v17.4s
-	add	v14.4s, v14.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v17.4s, v22.4s, v0.s[1]
-	sqrdmulh	v18.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v15.4s, v19.4s
-	sub	v24.4s, v16.4s, v20.4s
-	add	v15.4s, v15.4s, v19.4s
-	add	v16.4s, v16.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[1]
-	mul	v23.4s, v24.4s, v2.s[1]
-	sqrdmulh	v19.4s, v22.4s, v0.s[1]
-	sqrdmulh	v20.4s, v24.4s, v0.s[1]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	sub	v22.4s, v5.4s, v13.4s
-	sub	v24.4s, v6.4s, v14.4s
-	add	v5.4s, v5.4s, v13.4s
-	add	v6.4s, v6.4s, v14.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v13.4s, v22.4s, v0.s[2]
-	sqrdmulh	v14.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v13.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v14.4s, v23.4s, v4.s[0]
-	sshr	v13.4s, v13.4s, #1
-	sshr	v14.4s, v14.4s, #1
-	sub	v22.4s, v7.4s, v15.4s
-	sub	v24.4s, v8.4s, v16.4s
-	add	v7.4s, v7.4s, v15.4s
-	add	v8.4s, v8.4s, v16.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v15.4s, v22.4s, v0.s[2]
-	sqrdmulh	v16.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v15.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v16.4s, v23.4s, v4.s[0]
-	sshr	v15.4s, v15.4s, #1
-	sshr	v16.4s, v16.4s, #1
-	sub	v22.4s, v9.4s, v17.4s
-	sub	v24.4s, v10.4s, v18.4s
-	add	v9.4s, v9.4s, v17.4s
-	add	v10.4s, v10.4s, v18.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v17.4s, v22.4s, v0.s[2]
-	sqrdmulh	v18.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v17.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v18.4s, v23.4s, v4.s[0]
-	sshr	v17.4s, v17.4s, #1
-	sshr	v18.4s, v18.4s, #1
-	sub	v22.4s, v11.4s, v19.4s
-	sub	v24.4s, v12.4s, v20.4s
-	add	v11.4s, v11.4s, v19.4s
-	add	v12.4s, v12.4s, v20.4s
-	mul	v21.4s, v22.4s, v2.s[2]
-	mul	v23.4s, v24.4s, v2.s[2]
-	sqrdmulh	v19.4s, v22.4s, v0.s[2]
-	sqrdmulh	v20.4s, v24.4s, v0.s[2]
-	sqrdmlsh	v19.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v20.4s, v23.4s, v4.s[0]
-	sshr	v19.4s, v19.4s, #1
-	sshr	v20.4s, v20.4s, #1
-	mul	v21.4s, v5.4s, v2.s[3]
-	mul	v22.4s, v6.4s, v2.s[3]
-	sqrdmulh	v5.4s, v5.4s, v0.s[3]
-	sqrdmulh	v6.4s, v6.4s, v0.s[3]
-	sqrdmlsh	v5.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v6.4s, v22.4s, v4.s[0]
-	sshr	v5.4s, v5.4s, #1
-	sshr	v6.4s, v6.4s, #1
-	mul	v21.4s, v7.4s, v2.s[3]
-	mul	v22.4s, v8.4s, v2.s[3]
-	sqrdmulh	v7.4s, v7.4s, v0.s[3]
-	sqrdmulh	v8.4s, v8.4s, v0.s[3]
-	sqrdmlsh	v7.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v8.4s, v22.4s, v4.s[0]
-	sshr	v7.4s, v7.4s, #1
-	sshr	v8.4s, v8.4s, #1
-	mul	v21.4s, v9.4s, v2.s[3]
-	mul	v22.4s, v10.4s, v2.s[3]
-	sqrdmulh	v9.4s, v9.4s, v0.s[3]
-	sqrdmulh	v10.4s, v10.4s, v0.s[3]
-	sqrdmlsh	v9.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v10.4s, v22.4s, v4.s[0]
-	sshr	v9.4s, v9.4s, #1
-	sshr	v10.4s, v10.4s, #1
-	mul	v21.4s, v11.4s, v2.s[3]
-	mul	v22.4s, v12.4s, v2.s[3]
-	sqrdmulh	v11.4s, v11.4s, v0.s[3]
-	sqrdmulh	v12.4s, v12.4s, v0.s[3]
-	sqrdmlsh	v11.4s, v21.4s, v4.s[0]
-	sqrdmlsh	v12.4s, v22.4s, v4.s[0]
-	sshr	v11.4s, v11.4s, #1
-	sshr	v12.4s, v12.4s, #1
-	str	q5, [x0, #48]
-	str	q6, [x0, #112]
-	str	q7, [x0, #176]
-	str	q8, [x0, #240]
-	str	q9, [x0, #304]
-	str	q10, [x0, #368]
-	str	q11, [x0, #432]
-	str	q12, [x0, #496]
-	str	q13, [x0, #560]
-	str	q14, [x0, #624]
-	str	q15, [x0, #688]
-	str	q16, [x0, #752]
-	str	q17, [x0, #816]
-	str	q18, [x0, #880]
-	str	q19, [x0, #944]
-	str	q20, [x0, #1008]
-	ldp	d8, d9, [x29, #16]
-	ldp	d10, d11, [x29, #32]
-	ldp	d12, d13, [x29, #48]
-	ldp	d14, d15, [x29, #64]
-	ldp	x29, x30, [sp], #0x50
-	ret
-#ifndef __APPLE__
-	.size	mldsa_invntt_full_sqrdmlsh_neon,.-mldsa_invntt_full_sqrdmlsh_neon
-#endif /* __APPLE__ */
 #ifndef __APPLE__
 .text
 .globl	mldsa_mul_sqrdmlsh_neon
