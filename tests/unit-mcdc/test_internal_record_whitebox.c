@@ -212,6 +212,8 @@ static int wb_dtls_versions(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         byte type, minor, done, epoch, current;
         int expected;
     } cases[] = {
+        { change_cipher_spec, DTLS_MINOR, 0, 0, 0,
+            WC_NO_ERR_TRACE(VERSION_ERROR) },
         { alert, DTLS_MINOR, 0, 0, 0, 0 },
         { alert, DTLS_MINOR, 1, 0, 0, 0 },
         { alert, DTLSv1_2_MINOR, 1, 0, 1, WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
@@ -220,7 +222,11 @@ static int wb_dtls_versions(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         { alert, DTLSv1_2_MINOR - 1, 1, 0, 0, WC_NO_ERR_TRACE(VERSION_ERROR) },
         { application_data, DTLSv1_2_MINOR, 1, 0, 0,
             WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
-        { application_data, DTLSv1_2_MINOR, 1, 1, 1, 0 }
+        { application_data, DTLSv1_2_MINOR, 1, 1, 1, 0 },
+        { application_data, DTLSv1_2_MINOR, 1, 0, 1,
+            WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
+        { application_data, DTLSv1_2_MINOR, 0, 1, 1, 0 },
+        { alert, DTLSv1_2_MINOR, 1, 1, 2, 0 }
     };
     size_t i;
     int failed = 0;
@@ -561,14 +567,13 @@ static int wb_mac_calls;
 static int wb_record_hmac(WOLFSSL* ssl, byte* out, const byte* input,
     word32 size, int pad, int content, int verify, int order)
 {
-    (void)ssl;
     (void)input;
     (void)size;
     (void)pad;
     (void)content;
     (void)verify;
     (void)order;
-    XMEMSET(out, 0, WC_SHA256_DIGEST_SIZE);
+    XMEMSET(out, 0, ssl->specs.hash_size);
     wb_mac_calls++;
     return wb_mac_status;
 }
@@ -639,6 +644,465 @@ static int wb_record_mac(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         wolfSSL_CTX_SetVerifyMacCb(ctx, saved);
     }
 #endif
+    return failed;
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    WOLFSSL_ALERT_COUNT_MAX > 2
+static int wb_alert_dispatch(WOLFSSL* ssl)
+{
+    static const struct {
+        byte level, code, decrypted;
+        int result;
+    } cases[] = {
+        {alert_fatal, user_canceled, 1, 0},
+        {alert_fatal, internal_error, 1, WC_NO_ERR_TRACE(FATAL_ERROR)},
+        {alert_warning, internal_error, 1, WC_NO_ERR_TRACE(FATAL_ERROR)},
+        {alert_warning, user_canceled, 1, 0},
+    #ifdef WOLFSSL_TLS13_IGNORE_PT_ALERT_ON_ENC
+        {alert_warning, internal_error, 0, 0},
+    #endif
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        byte input[ALERT_SIZE];
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->version = MakeTLSv1_3();
+        ssl->options.tls1_3 = 1;
+        ssl->keys.decryptedCur = cases[i].decrypted;
+        ssl->keys.encryptionOn = ssl->decrypt.setup = 1;
+        input[0] = cases[i].level;
+        input[1] = cases[i].code;
+        ssl->curSize = sizeof(input);
+        ssl->buffers.inputBuffer.buffer = input;
+        ssl->buffers.inputBuffer.length = sizeof(input);
+        if (DoProcessAlertRecord(ssl) != cases[i].result ||
+                ssl->buffers.inputBuffer.idx != sizeof(input))
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_RW_THREADED)
+static int wb_update_response(WOLFSSL* ssl)
+{
+    int i;
+    for (i = 0; i < 4; ++i) {
+        byte input[] = {42};
+        int blocked = i == 1;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->version = MakeTLSv1_3();
+        ssl->options.tls1_3 = 1;
+        ssl->options.handShakeDone = 1;
+        ssl->keys.keyUpdateRespond = i & 1;
+        ssl->options.sendKeyUpdate = i >> 1;
+        ssl->buffers.inputBuffer.buffer = input;
+        ssl->buffers.inputBuffer.length = ssl->curSize = sizeof(input);
+        if (DoProcessAppDataRecord(ssl) !=
+                (blocked ? WC_NO_ERR_TRACE(SANITY_MSG_E) : 0) ||
+            ssl->buffers.clearOutputBuffer.length != (blocked ? 0U : 1U))
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#ifdef WOLFSSL_DTLS13
+static int wb_epoch_headers(WOLFSSL* ssl)
+{
+    byte input[DTLS_RECORD_HEADER_SZ] = {0};
+    RecordLayerHeader rh;
+    word16 sz;
+    word32 idx;
+    int i;
+    for (i = 0; i < 3; i++) {
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->options.dtls = ssl->options.tls1_3 = 1;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        ssl->version.major = DTLS_MAJOR;
+        ssl->version.minor = DTLSv1_3_MINOR;
+        ssl->buffers.inputBuffer.buffer = input;
+        ssl->buffers.inputBuffer.length = sizeof(input);
+        /* No saved keys for epoch 1 or 2. A client awaiting ServerHello
+         * requests an ACK for a record whose keys it cannot select. */
+        input[0] = (byte)(0x20 | (i == 2 ? 2 : 1));
+        ssl->dtls13PeerEpoch = w64From32(0, i == 2 ? 2 : 1);
+        ssl->options.handShakeDone = i != 0;
+        idx = 0;
+        if (GetDtlsRecordHeader(ssl, &idx, &rh, &sz) !=
+                WC_NO_ERR_TRACE(SEQUENCE_ERROR))
+            return 1;
+    #ifndef NO_WOLFSSL_CLIENT
+        if (ssl->dtls13Rtx.sendAcks != (i == 0))
+            return 1;
+    #endif
+    }
+    /* A plaintext header needs epoch zero. Switch back from another
+     * epoch, retain an active zero epoch, or initialize the pointer. */
+    XMEMSET(input, 0, sizeof(input));
+    input[0] = handshake;
+    input[1] = DTLS_MAJOR;
+    input[2] = DTLSv1_2_MINOR;
+    for (i = 0; i < 3; ++i) {
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->options.dtls = ssl->options.tls1_3 = 1;
+        ssl->version.major = DTLS_MAJOR;
+        ssl->version.minor = DTLSv1_3_MINOR;
+        ssl->buffers.inputBuffer.buffer = input;
+        ssl->buffers.inputBuffer.length = sizeof(input);
+        ssl->dtls13Epochs[0].isValid = 1;
+        ssl->dtls13Epochs[0].side = DECRYPT_SIDE_ONLY;
+        ssl->dtls13Epochs[1].epochNumber = w64From32(0, 2);
+        if (i != 0)
+            ssl->dtls13DecryptEpoch = &ssl->dtls13Epochs[i - 1];
+        idx = 0;
+        if (GetDtlsRecordHeader(ssl, &idx, &rh, &sz) != 0 ||
+            ssl->dtls13DecryptEpoch != &ssl->dtls13Epochs[0] ||
+            idx != DTLS_RECORD_HEADER_SZ || sz != 0)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(WB_RECORD_MAC) && defined(WOLFSSL_DTLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_CERTS)
+/* A pool that cannot retain another flight must stop a send before the
+ * record MAC is requested. Compare with a writable pool and with TLS,
+ * where the provider returns a distinct error after the pool decision. */
+static int wb_flight_pool(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    int op, i, failed = 0;
+    int count = 3;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_WOLFSSL_SERVER)
+    count++;
+#endif
+    if (ctx == NULL)
+        return 1;
+    for (op = 0; op < count && !failed; ++op) {
+        for (i = 0; i < 3 && !failed; ++i) {
+            WOLFSSL* ssl = wolfSSL_new(ctx);
+            byte data[256] = {0};
+            int size = sizeof(data);
+            int ret;
+            int full = i == 2;
+            if (ssl == NULL) {
+                failed = 1;
+                break;
+            }
+            ssl->options.dtls = i != 0;
+            if (i == 0)
+                ssl->version = MakeTLSv1_2();
+            ssl->options.tls1_3 = 0;
+            ssl->options.tls = 1;
+            ssl->options.handShakeDone = 1;
+            ssl->keys.encryptionOn = ssl->encrypt.setup = 1;
+            ssl->specs.cipher_type = block;
+            ssl->specs.block_size = 16;
+            ssl->specs.hash_size = WC_SHA256_DIGEST_SIZE;
+            ssl->hmac = wb_record_hmac;
+            wb_mac_calls = 0;
+            wb_mac_status = WC_NO_ERR_TRACE(BAD_STATE_E);
+            ssl->dtls_tx_msg_list_sz = full ? DTLS_POOL_SZ + 1 : 0;
+            if (op == 0)
+                ret = SendChangeCipher(ssl);
+            else if (op == 1) {
+                ssl->options.buildingMsg = 1;
+                ret = SendHandshakeMsg(ssl, data, 1, certificate,
+                    "Certificate");
+            }
+        #if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_WOLFSSL_SERVER)
+            else if (op == 3)
+                ret = SendHelloRequest(ssl);
+        #endif
+            else
+                ret = BuildMsgOrHashOutput(ssl, data, &size, 32,
+                    certificate_request, "CertificateRequest");
+            if (ret != (full ? WC_NO_ERR_TRACE(DTLS_POOL_SZ_E) :
+                               WC_NO_ERR_TRACE(BAD_STATE_E)) ||
+                    wb_mac_calls != !full ||
+                    (!full && ssl->dtls_tx_msg_list_sz != (i == 1))) {
+                printf("flight pool operation %d row %d returned %d, MACs %d\n",
+                    op, i, ret, wb_mac_calls);
+                failed = 1;
+            }
+            wb_mac_status = 0;
+            if (full)
+                ssl->dtls_tx_msg_list_sz = 0;
+            ssl->options.dtls = 1;
+            wolfSSL_free(ssl);
+        }
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+#if defined(BUILD_AESGCM) && defined(HAVE_PK_CALLBACKS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(NO_AES_128) && !defined(NO_AES_DECRYPT) && !defined(WC_NO_RNG) && \
+    !defined(WOLFSSL_CHECK_MEM_ZERO) && !defined(WOLF_CRYPTO_CB_ONLY_AES)
+#define WB_RECORD_PROVIDER
+static int wb_record_calls;
+static int wb_record_provider(WOLFSSL* ssl, int encrypt, byte* out,
+    const byte* in, word32 size, const byte* iv, word32 ivSz, byte* tag,
+    word32 tagSz, const byte* aad, word32 aadSz)
+{
+    if (ssl == NULL || out == NULL || in == NULL || size != 1 ||
+        iv == NULL || ivSz != AESGCM_NONCE_SZ || tag == NULL || tagSz != 16 ||
+        aad == NULL || aadSz != SEQ_SZ + RECORD_HEADER_SZ)
+        return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    wb_record_calls |= encrypt ? 1 : 2;
+    return WC_NO_ERR_TRACE(WC_HW_E);
+}
+
+/* Check dispatch and propagation in the operation helpers. The outer
+ * decrypt wrapper translates provider failures to VERIFY_MAC_ERROR. */
+static int wb_record_processing(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    CallbackPerformTlsRecordProcessing saved =
+        ctx->PerformTlsRecordProcessingCb;
+    byte testKey[16] = {0};
+    byte iv[AESGCM_NONCE_SZ] = {0};
+    byte aad[AEAD_AUTH_DATA_SZ];
+    byte input[AESGCM_EXP_IV_SZ + 1 + 16] = {0};
+    byte record[sizeof(input)], result[sizeof(input)];
+    Aes aes;
+    int i, failed = 0;
+    for (i = 0; i < 3 && !failed; ++i) {
+        int expected = i == 2 ? WC_NO_ERR_TRACE(WC_HW_E) : 0;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->ctx = i == 0 ? NULL : ctx;
+        ssl->version = MakeTLSv1_2();
+        ssl->curRL.pvMajor = ssl->version.major;
+        ssl->curRL.pvMinor = ssl->version.minor;
+        ssl->curRL.type = application_data;
+        ssl->specs.bulk_cipher_algorithm = wolfssl_aes_gcm;
+        ssl->specs.aead_mac_size = 16;
+        ssl->encrypt.nonce = ssl->decrypt.nonce = iv;
+        ssl->encrypt.additional = ssl->decrypt.additional = aad;
+        ssl->encrypt.aes = ssl->decrypt.aes = &aes;
+        if (wc_AesInit(&aes, NULL, INVALID_DEVID) != 0) {
+            failed = 1;
+            break;
+        }
+        input[0] = (byte)(i + 1);
+        iv[0] = input[0];
+        ssl->keys.aead_dec_imp_IV[0] = input[0];
+        wb_record_calls = 0;
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx,
+            i == 2 ? wb_record_provider : NULL);
+        XMEMSET(record, 0, sizeof(record));
+        if (wc_AesGcmSetKey(&aes, testKey, sizeof(testKey)) != 0)
+            failed = 1;
+#ifndef NO_GCM_ENCRYPT_EXTRA
+        else if (wc_AesGcmSetExtIV(&aes, iv, sizeof(iv)) != 0)
+            failed = 1;
+#endif
+        else {
+            int enc = EncryptDo(ssl, record, input, sizeof(record), 0,
+                application_data);
+            int dec = DecryptDo(ssl, result, record, sizeof(record));
+            if (enc != expected || dec != expected ||
+                wb_record_calls != (i == 2 ? 3 : 0) ||
+                (i < 2 && result[AESGCM_EXP_IV_SZ] != input[0])) {
+                printf("record row %d returned %d and %d, callbacks %d\n",
+                    i, enc, dec, wb_record_calls);
+                failed = 1;
+            }
+        }
+        wc_AesFree(&aes);
+    }
+    wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx, saved);
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    return failed;
+}
+#endif
+
+#if !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(HAVE_ARIA) && !defined(WOLFSSL_CHECK_MEM_ZERO) && \
+    !defined(WOLFSSL_CIPHER_TEXT_CHECK) && \
+    (defined(BUILD_AESGCM) || defined(HAVE_AESCCM))
+#define WB_RECORD_UNAVAILABLE
+static int wb_record_unavailable(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    int i;
+    byte data[32] = {0};
+    /* ARIA-GCM needs AEAD workspace even in a build whose backend
+     * rejects the operation. Compare an unsupported non-AEAD selector. */
+    for (i = 0; i < 2; i++) {
+        int failed;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->ctx = ctx;
+        ssl->specs.bulk_cipher_algorithm = i ? wolfssl_aria_gcm : wolfssl_rc2;
+        ssl->encrypt.setup = ssl->decrypt.setup = 1;
+        failed = Encrypt(ssl, data, data, sizeof(data), 0, application_data)
+                    != WC_NO_ERR_TRACE(ENCRYPT_ERROR) ||
+            DecryptTls(ssl, data, data, sizeof(data)) !=
+                    WC_NO_ERR_TRACE(DECRYPT_ERROR) ||
+            (ssl->encrypt.additional != NULL) != i ||
+            (ssl->decrypt.additional != NULL) != i ||
+            (ssl->encrypt.nonce != NULL) != i ||
+            (ssl->decrypt.nonce != NULL) != i;
+        XFREE(ssl->encrypt.additional, ssl->heap, DYNAMIC_TYPE_CIPHER);
+        XFREE(ssl->decrypt.additional, ssl->heap, DYNAMIC_TYPE_CIPHER);
+        XFREE(ssl->encrypt.nonce, ssl->heap, DYNAMIC_TYPE_CIPHER);
+        XFREE(ssl->decrypt.nonce, ssl->heap, DYNAMIC_TYPE_CIPHER);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(WB_RECORD_MAC) && defined(HAVE_TRUNCATED_HMAC) && \
+    defined(BUILD_AES) && defined(HAVE_AES_CBC) && !defined(NO_AES_128) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_CHECK_MEM_ZERO) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_AES)
+#define WB_TRUNCATED_RECORD
+static int wb_truncated_record(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    byte input[1] = {42};
+    byte output[128];
+    byte key[AES_BLOCK_SIZE] = {0};
+    byte iv[AES_BLOCK_SIZE] = {0};
+    int i, count = 3;
+    int failed = 0;
+    Aes aes;
+#ifdef HAVE_ENCRYPT_THEN_MAC
+    count = 6;
+#endif
+    for (i = 0; i < count && !failed; i++) {
+        int size;
+        int macSz = i % 3 == 0 ? WC_SHA256_DIGEST_SIZE : TRUNCATED_HMAC_SZ;
+        int body = (i >= 3 ? 0 : macSz) + (int)sizeof(input) + 1;
+        int blocks = (body + AES_BLOCK_SIZE - 1) / AES_BLOCK_SIZE;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->ctx = ctx;
+        ssl->version = MakeTLSv1_2();
+        ssl->options.tls = 1;
+        ssl->specs.cipher_type = block;
+        ssl->specs.bulk_cipher_algorithm = wolfssl_aes;
+        ssl->specs.block_size = AES_BLOCK_SIZE;
+        ssl->specs.hash_size = i % 3 == 2 ? TRUNCATED_HMAC_SZ :
+            WC_SHA256_DIGEST_SIZE;
+        ssl->truncated_hmac = i % 3 != 0;
+#ifdef HAVE_ENCRYPT_THEN_MAC
+        ssl->options.startedETMWrite = i >= 3;
+#endif
+        ssl->encrypt.setup = ssl->keys.encryptionOn = 1;
+        ssl->encrypt.aes = &aes;
+        ssl->hmac = wb_record_hmac;
+        wb_mac_status = wb_mac_calls = 0;
+        if (wc_AesInit(&aes, NULL, INVALID_DEVID) != 0)
+            return 1;
+        iv[0] = (byte)i;
+        if (wc_AesSetKey(&aes, key, sizeof(key), iv, AES_ENCRYPTION) != 0)
+            failed = 1;
+        else {
+            size = wolfssl_local_BuildMessage(ssl, output, sizeof(output),
+                input, sizeof(input), application_data, 0, 0, 0, CUR_ORDER);
+            if (size != RECORD_HEADER_SZ + blocks * AES_BLOCK_SIZE +
+                    (i >= 3 ? macSz : 0) || wb_mac_calls != 1) {
+                printf("truncated HMAC row %d returned %d\n", i, size);
+                failed = 1;
+            }
+        }
+        wc_AesFree(&aes);
+    }
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    return failed;
+}
+#endif
+
+#if defined(WOLFSSL_DTLS13) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_ASYNC_CRYPT)
+#define WB_ALERT_EPOCH
+/* Exhaust the active write sequence to stop before encryption. A change
+ * to an unavailable epoch must fail earlier, during key selection. */
+static int wb_alert_epoch(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    int i, failed = 0;
+    if (ctx == NULL)
+        return 1;
+    for (i = 0; i < 4 && !failed; ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        ssl->options.dtls = i != 0;
+        ssl->options.tls1_3 = i != 1;
+        if (!ssl->options.dtls)
+            ssl->version = MakeTLSv1_3();
+        else if (!ssl->options.tls1_3)
+            ssl->version.minor = DTLSv1_2_MINOR;
+        ssl->keys.encryptionOn = ssl->encrypt.setup = 1;
+        ssl->keys.sequence_number_hi = ssl->keys.sequence_number_lo =
+            WOLFSSL_MAX_32BIT;
+        ssl->keys.dtls_sequence_number_hi = WOLFSSL_MAX_16BIT;
+        ssl->keys.dtls_sequence_number_lo = WOLFSSL_MAX_32BIT;
+        ssl->dtls13EncryptEpoch = &ssl->dtls13Epochs[0];
+        ssl->dtls13EncryptEpoch->nextSeqNumber = TLS13_SEQ_MAX;
+        ssl->dtls13Epoch = w64From32(0, i == 3 ? 3 : 2);
+        ssl->dtls13EncryptEpoch->epochNumber = w64From32(0, 2);
+        ret = SendAlert_ex(ssl, alert_warning, user_canceled);
+        if (ret != (i == 3 ? WC_NO_ERR_TRACE(BAD_STATE_E) :
+                             WC_NO_ERR_TRACE(BUILD_MSG_ERROR)) ||
+            ssl->buffers.outputBuffer.length != 0) {
+            printf("alert epoch row %d returned %d\n", i, ret);
+            failed = 1;
+        }
+        ssl->options.dtls = 1;
+        ssl->options.tls1_3 = 1;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+#if defined(WOLFSSL_DTLS) && defined(HAVE_SECURE_RENEGOTIATION) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+#define WB_RETAIN_FLIGHT
+static int wb_retain_flight(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    int i, failed = 0;
+    if (ctx == NULL)
+        return 1;
+    for (i = 0; i < 3 && !failed; ++i) {
+        SecureRenegotiation scr;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        SecureRenegotiation* saved;
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        XMEMSET(&scr, 0, sizeof(scr));
+        saved = ssl->secure_renegotiation;
+        ssl->secure_renegotiation = &scr;
+        ssl->keys.dtls_epoch = 1;
+        scr.tmp_keys.dtls_epoch = (word16)i;
+        ssl->options.dtlsHsRetain = 1;
+        ssl->options.handShakeDone = 1;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->buffers.inputBuffer.buffer[0] = 42;
+        ssl->buffers.inputBuffer.length = ssl->curSize = 1;
+        /* Until the write epoch catches up, retain the prior flight. */
+        if (DoProcessAppDataRecord(ssl) != 0 ||
+            ssl->options.dtlsHsRetain != (i == 2) ||
+            ssl->buffers.clearOutputBuffer.length != 1)
+            failed = 1;
+        ssl->secure_renegotiation = saved;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
     return failed;
 }
 #endif
@@ -1352,7 +1816,7 @@ int main(void)
 #endif
 #if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
     WOLFSSL_ALERT_COUNT_MAX > 2
-    if (wb_received_alerts(ssl)) {
+    if (wb_received_alerts(ssl) || wb_alert_dispatch(ssl)) {
         puts("received alert history or closure state failed");
         failed = 1;
     }
@@ -1361,6 +1825,49 @@ int main(void)
     !defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_pending_alerts())
         failed = 1;
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_RW_THREADED)
+    if (wb_update_response(ssl)) {
+        puts("application record after key update failed");
+        failed = 1;
+    }
+#endif
+#ifdef WOLFSSL_DTLS13
+    if (wb_epoch_headers(ssl)) {
+        puts("DTLS epoch selection failed");
+        failed = 1;
+    }
+#endif
+#if defined(WB_RECORD_MAC) && defined(WOLFSSL_DTLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_CERTS)
+    if (wb_flight_pool())
+        failed = 1;
+#endif
+#ifdef WB_RECORD_PROVIDER
+    if (wb_record_processing(ctx, ssl)) {
+        puts("record provider or software fallback failed");
+        failed = 1;
+    }
+#endif
+#ifdef WB_RECORD_UNAVAILABLE
+    if (wb_record_unavailable(ctx, ssl)) {
+        puts("unsupported record cipher failed");
+        failed = 1;
+    }
+#endif
+#ifdef WB_TRUNCATED_RECORD
+    if (wb_truncated_record(ctx, ssl))
+        failed = 1;
+#endif
+#ifdef WB_ALERT_EPOCH
+    if (wb_alert_epoch())
+        failed = 1;
+#endif
+#ifdef WB_RETAIN_FLIGHT
+    if (wb_retain_flight()) {
+        puts("DTLS retained handshake state failed");
+        failed = 1;
+    }
 #endif
     if (wb_closed_write(ctx, ssl)) {
         puts("write after alert failed");
