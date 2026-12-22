@@ -1292,12 +1292,288 @@ static int wb_content_capacity(void)
 }
 #endif
 
+#if !defined(NO_PKCS7_STREAM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#if !defined(NO_RSA) && !defined(MCDC_FA_UNAVAILABLE) && !defined(XMALLOC_USER)
+/* A resumed key transport recipient and a fresh SET walk use separate
+ * retry filters. Fail while reading the version, before using a key. */
+static int wb_recipient_errors(void)
+{
+    int row;
+    for (row = 0; row < 7; row++) {
+        wc_PKCS7 p;
+        byte input[] = { 0x30, 5, 2, 1, 3, 5, 0 };
+        byte key[MAX_CONTENT_KEY_LEN];
+        word32 keySz = sizeof(key), idx = 0;
+        int found = row == 1;
+        int fresh = row >= 5;
+        int expected = WC_NO_ERR_TRACE(ASN_VERSION_E);
+        byte* start = input + (fresh ? 0 : 2);
+        word32 size = (word32)sizeof(input) - (fresh ? 0 : 2);
+        word32 end = size;
+        int ret;
+
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.state = fresh ? WC_PKCS7_START : WC_PKCS7_DECRYPT_KTRI;
+        p.stream->maxLen = size;
+        if (row == 2 || row == 3) {
+            /* Force a partial header into the stream buffer. */
+            size = 1;
+            expected = row == 2 ? WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) :
+                WC_NO_ERR_TRACE(MEMORY_E);
+        }
+        if (row == 4 || row == 6) {
+            input[4] = 0;
+            p.stream->maxLen = 1;
+            expected = WC_NO_ERR_TRACE(BUFFER_E);
+        }
+        if (row == 3) {
+            mcdc_fa_install();
+            mcdc_fa_arm_only(1);
+        }
+        ret = wc_PKCS7_DecryptRecipientInfos(&p, start, size, &idx,
+            key, &keySz, &found, &end);
+        if (row == 3)
+            mcdc_fa_restore();
+        wc_PKCS7_FreeStream(&p);
+        if (ret != expected || found != (row == 1) || keySz != sizeof(key)) {
+            printf("recipient row %d returned %d (want %d)\n", row, ret,
+                expected);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(ASN_BER_TO_DER) && !defined(NO_SHA256)
+static int wb_count_octets(wc_PKCS7* p, const byte* data, word32 sz, void* ctx)
+{
+    (void)p;
+    (void)data;
+    *(word32*)ctx += sz;
+    return 0;
+}
+
+/* The public verify entry rejects a non-null empty content buffer. Feed
+ * that case directly to the streaming helper with a real hash context. */
+static int wb_stream_content(void)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        wc_PKCS7 p;
+        byte content[] = { 4, 4, 1, 2, 3, 4 };
+        word32 seen = 0, idx = 0, start = 0;
+        int ret;
+
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.content = content + 2;
+        p.contentSz = i ? 4 : 0;
+        p.streamOutCb = wb_count_octets;
+        p.streamCtx = &seen;
+        p.stream->expected = sizeof(content);
+        p.stream->maxLen = sizeof(content);
+        p.stream->hashType = WC_HASH_TYPE_SHA256;
+        if (wc_HashInit(&p.stream->hashAlg, p.stream->hashType) != 0) {
+            wc_PKCS7_FreeStream(&p);
+            return 1;
+        }
+        p.stream->hashAlgInit = 1;
+        ret = wc_PKCS7_HandleOctetStrings(&p, content, sizeof(content),
+            &start, &idx, 1);
+        wc_PKCS7_FreeStream(&p);
+        if (ret != (i ? WC_NO_ERR_TRACE(SIG_VERIFY_E) : 0) ||
+                seen != (i ? 0U : 4U)) {
+            printf("content row %d returned %d, saw %u\n", i, ret, seen);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && defined(ASN_BER_TO_DER)
+/* Use counters to represent long streams. Every row must stop before
+ * decryption and leave the caller's output untouched. */
+static int wb_fragment_limits(void)
+{
+    static const byte untouched[32] = { 0xff };
+    int row;
+    for (row = 0; row < 8; row++) {
+        wc_PKCS7 p;
+        byte out[sizeof(untouched)];
+        byte input[22] = { ASN_OCTET_STRING, 18 };
+        int want = WC_NO_ERR_TRACE(BUFFER_E);
+        int ret;
+
+        XMEMCPY(out, untouched, sizeof(out));
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.stream->maxLen = sizeof(input);
+        p.stream->expected = sizeof(input);
+        if (row < 3) {
+            /* A tag error, an oversized result and an overflowing sum. */
+            p.state = WC_PKCS7_ENV_5;
+            wc_PKCS7_StreamStoreVar(&p, AES128GCMb, 16, 1);
+            if (row == 0) {
+                input[0] = ASN_INTEGER;
+                want = WC_NO_ERR_TRACE(ASN_PARSE_E);
+            }
+            if (row == 2)
+                p.totalEncryptedContentSz = WOLFSSL_MAX_32BIT - 17;
+            ret = wc_PKCS7_DecodeEnvelopedData(&p, input, sizeof(input),
+                out, 1);
+        }
+        else {
+            /* Check room for the block-aligned allocation as well as
+             * the output limit. A definite string needs all its bytes. */
+            int prior = 0;
+            p.state = WC_PKCS7_AUTHENV_5;
+            p.stream->indefContent = row < 5 || row == 6;
+            if (row == 4)
+                prior = (int)(WOLFSSL_MAX_32BIT >> 1) - WC_AES_BLOCK_SIZE;
+            if (row == 5)
+                prior = (int)sizeof(input) + 1;
+            if (row >= 6) {
+                /* A complete fragment or definite string fits. Terminate
+                 * processing at the next malformed tag or EOC. */
+                prior = row == 6 ? 0 : 20;
+                input[20] = ASN_INTEGER;
+                p.stream->indefEci = 1;
+                want = WC_NO_ERR_TRACE(ASN_PARSE_E);
+            }
+            if (row == 6)
+                p.stream->maxLen = 20 + WC_PKCS7_FRAG_LOOKAHEAD;
+            wc_PKCS7_StreamStoreVar(&p, AES128GCMb, 16, prior);
+            ret = wc_PKCS7_DecodeAuthEnvelopedData(&p, input, sizeof(input),
+                out, row >= 6 ? (word32)sizeof(out) : 1);
+            if (row == 6) {
+                /* The first chunk ends two bytes into the next header.
+                 * The decoder needs the full lookahead to check its tag. */
+                byte rest[WC_PKCS7_FRAG_LOOKAHEAD - 2] = { 0 };
+                if (ret != WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) ||
+                        XMEMCMP(out, untouched, sizeof(out)) != 0) {
+                    printf("fragment lookahead returned %d\n", ret);
+                    wc_PKCS7_Free(&p);
+                    return 1;
+                }
+                ret = wc_PKCS7_DecodeAuthEnvelopedData(&p, rest, sizeof(rest),
+                    out, sizeof(out));
+            }
+        }
+        wc_PKCS7_Free(&p);
+        if (ret != want || XMEMCMP(out, untouched, sizeof(out)) != 0) {
+            printf("fragment row %d returned %d (want %d)\n", row, ret, want);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Resume at EncryptedContentInfo or its parameters. Each vector stops
+ * before content processing. No key or transport callback is required. */
+static int wb_envelope_headers(void)
+{
+    int row;
+    for (row = 0; row < 11; row++) {
+        wc_PKCS7 p;
+        byte out = 0xff;
+        byte input[128] = {
+            0x30, 0x80,
+            0x06, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 1,
+            0x30, 13, 0x06, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 1, 6,
+            0x30, 0
+        };
+        int want = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        int ret;
+
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.stream->maxLen = sizeof(input);
+        p.stream->expected = MAX_SEQ_SZ;
+        if (row < 2) {
+            /* The indefinite sequence allows a look ahead for an IV.
+             * Neither the wrong tag nor a zero-length IV is acceptable. */
+            p.state = WC_PKCS7_ENV_3;
+            input[25] = 2; /* aes128-CBC */
+            input[26] = row ? ASN_OCTET_STRING : ASN_INTEGER;
+            ret = wc_PKCS7_DecodeEnvelopedData(&p, input, sizeof(input),
+                &out, sizeof(out));
+        }
+        else if (row < 7) {
+            /* Sequence error, zero length, indefinite length, definite
+             * length and a missing content type. */
+            p.state = WC_PKCS7_AUTHENV_3;
+            p.pwriCekSz = 1;
+            if (row == 2)
+                input[0] = ASN_INTEGER;
+            if (row == 3)
+                input[1] = 0;
+            if (row == 5)
+                input[1] = 26;
+            if (row == 6)
+                input[2] = ASN_INTEGER;
+            if (row >= 3 && row <= 5)
+                want = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+            ret = wc_PKCS7_DecodeAuthEnvelopedData(&p, input, sizeof(input),
+                &out, sizeof(out));
+        }
+        else {
+            /* Nonce and ICV length followed by an invalid tag, empty
+             * definite string, empty indefinite string or bad fragment. */
+            XMEMSET(input, 0, sizeof(input));
+            input[0] = 17;
+            input[1] = ASN_OCTET_STRING;
+            input[2] = 12;
+            input[15] = ASN_INTEGER;
+            input[16] = 1;
+            input[17] = 16;
+            input[18] = row == 7 ? ASN_INTEGER : 0xa0;
+            input[19] = row >= 9 ? ASN_INDEF_LENGTH : 0;
+            if (row == 10)
+                input[20] = ASN_INTEGER;
+            p.state = WC_PKCS7_AUTHENV_4;
+            wc_PKCS7_StreamStoreVar(&p, AES128GCMb, 16, 0);
+            ret = wc_PKCS7_DecodeAuthEnvelopedData(&p, input, sizeof(input),
+                &out, sizeof(out));
+        }
+        wc_PKCS7_Free(&p);
+        if (ret != want || out != 0xff) {
+            printf("envelope header %d returned %d (want %d)\n", row, ret,
+                want);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
 
     printf("pkcs7.c fault/baseline white-box MC/DC supplement\n");
 
+#if !defined(NO_PKCS7_STREAM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#if !defined(NO_RSA) && !defined(MCDC_FA_UNAVAILABLE) && !defined(XMALLOC_USER)
+    if (wb_recipient_errors() != 0)
+        return 1;
+#endif
+#if defined(ASN_BER_TO_DER) && !defined(NO_SHA256)
+    if (wb_stream_content() != 0)
+        return 1;
+#endif
+#if defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && defined(ASN_BER_TO_DER)
+    if (wb_envelope_headers() != 0 || wb_fragment_limits() != 0)
+        return 1;
+#endif
+#endif
     wb_guard_baselines1();
     wb_sign_algid_digest();
     wb_cek_signer_sid();

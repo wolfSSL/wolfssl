@@ -123,16 +123,26 @@ static void wb_stream_helpers(void)
     WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
             ":372 1st operand false (rdSz>=inSz short-circuits earlier)");
 
-    /* :381 buffer==NULL true (2nd operand): free buffer, force regrow. */
-    XFREE(pkcs7.stream->buffer, pkcs7.heap, DYNAMIC_TYPE_PKCS7);
-    pkcs7.stream->buffer = NULL;
+    /* With a non-NULL buffer, insufficient capacity alone forces growth. */
     pkcs7.stream->bufferSz = 0;
     pkcs7.stream->idx = 0;
     pkcs7.stream->length = 0;
     idx = 0;
     ret = wc_PKCS7_AddDataToStream(&pkcs7, in, 4, 8, &pt, &idx);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
-            ":381 2nd operand true (buffer==NULL forces regrow)");
+    WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) &&
+            pkcs7.stream->bufferSz == 8, "grow undersized stream buffer");
+
+    /* Keep sufficient capacity so the NULL check alone forces allocation. */
+    XFREE(pkcs7.stream->buffer, pkcs7.heap, DYNAMIC_TYPE_PKCS7);
+    pkcs7.stream->buffer = NULL;
+    pkcs7.stream->idx = 0;
+    pkcs7.stream->length = 0;
+    idx = 0;
+    ret = wc_PKCS7_AddDataToStream(&pkcs7, in, 4, 8, &pt, &idx);
+    WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) &&
+            pkcs7.stream->buffer != NULL && pkcs7.stream->length == 4 &&
+            XMEMCMP(pkcs7.stream->buffer, in, 4) == 0,
+            "allocate missing buffer and retain partial input");
 
     WB_NOTE("wc_PKCS7_SetMaxStream(): length==0 && ret==0 [:462]");
     wc_PKCS7_ResetStream(&pkcs7);
