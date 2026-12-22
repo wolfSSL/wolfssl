@@ -3088,9 +3088,18 @@ WOLFSSL_LOCAL int CM_MemSaveCertCache(WOLFSSL_CERT_MANAGER* cm, void* mem,
 WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
                                          const void* mem, int sz);
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
+
+/* Path limit of the CertManager signer that ends the assembled chain. */
+typedef struct X509IssuerInfo {
+    const WOLFSSL_X509* issuedCert; /* Borrowed. NULL without such a signer. */
+    word16 maxPathLen;
+    byte selfIssued; /* issuedCert is self-issued relative to its signer. */
+} X509IssuerInfo;
+
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr);
+                                     int prev_err, int* crlErr, int type,
+                                     X509IssuerInfo* issuerInfo);
 
 
 #ifndef NO_CERTS
@@ -5249,6 +5258,8 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s);
     WOLFSSL_LOCAL
     int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify);
+    WOLFSSL_LOCAL int AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
+        int type, int verify, word16 maxPathLen);
     WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL
@@ -6633,6 +6644,16 @@ struct WOLFSSL_X509 {
     void*            heap;                           /* heap hint */
     byte             dynamicMemory;                  /* dynamic memory flag */
     byte             isCa:1;
+#if defined(OPENSSL_EXTRA)
+    byte             isSelfIssued:1;                 /* DER issuer == subject */
+    /* Signature checked against its own key. 0 can also mean not known: an
+     * X509 made from a peer cert that failed verification never checked. */
+    byte             isSelfSigned:1;
+#endif
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_ALLOW_AKID_SKID_MATCH)
+    /* A key ID can select an issuer with a different subject name. */
+    byte             subjectNameHash[KEYID_SIZE];
+#endif
 #ifdef WOLFSSL_CERT_EXT
     char             certPolicies[MAX_CERTPOL_NB][MAX_CERTPOL_SZ];
     int              certPoliciesNb;

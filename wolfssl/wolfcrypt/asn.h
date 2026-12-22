@@ -1516,7 +1516,8 @@ enum VerifyType {
     VERIFY_OCSP = 3,
     VERIFY_NAME = 4,
     VERIFY_SKIP_DATE = 5,
-    VERIFY_OCSP_CERT = 6
+    VERIFY_OCSP_CERT = 6,
+    VERIFY_SKIP_PATHLEN = 7  /* Caller checks path length on the full chain. */
 };
 
 #ifdef WOLFSSL_CERT_EXT
@@ -2661,6 +2662,7 @@ WOLFSSL_LOCAL int CheckCSRSignaturePubKey(const byte* cert, word32 certSz,
 #endif /* WOLFSSL_CERT_REQ */
 WOLFSSL_ASN_API int AddSignature(byte* buf, int bodySz, const byte* sig, int sigSz,
                         int sigAlgoType);
+WOLFSSL_LOCAL int wc_local_IsSelfIssuedByCA(const DecodedCert* cert);
 WOLFSSL_LOCAL int ParseCertRelative(DecodedCert* cert, int type, int verify,
                                     WOLFSSL_CERT_MANAGER* cm,
                                     Signer *extraCa);

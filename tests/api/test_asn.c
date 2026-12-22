@@ -9900,3 +9900,112 @@ int test_dual_alg_pss_alt_sig(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_SELF_ISSUED_TEST_CERTS) && !defined(NO_TLS) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(NO_WOLFSSL_SERVER))
+    #if !defined(IGNORE_NAME_CONSTRAINTS) && (!defined(WOLFSSL_X509_TINY) || \
+        defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS))
+        #define TEST_NC_SELF_ISSUED
+    #endif
+    #if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && \
+        defined(HAVE_SELF_ISSUED_TEST_CHAINS)
+        #define TEST_AKID_SELF_ISSUED
+    #endif
+#endif
+
+#if defined(TEST_NC_SELF_ISSUED) || defined(TEST_AKID_SELF_ISSUED)
+#define TEST_SI_DIR "./certs/test-self-issued/"
+
+/* Parse the first cert of a PEM file against cm. Returns the wc_ParseCert()
+ * result, or a negative value that is not a parse error on a read failure. */
+static int test_si_parse_file(const char* file, int type,
+    WOLFSSL_CERT_MANAGER* cm)
+{
+    int ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    XFILE fp = XBADFILE;
+    byte pem[2048];
+    byte der[2048];
+    int pemSz = 0;
+    int derSz = 0;
+    DecodedCert cert;
+
+    fp = XFOPEN(file, "rb");
+    if (fp != XBADFILE) {
+        pemSz = (int)XFREAD(pem, 1, sizeof(pem), fp);
+        XFCLOSE(fp);
+    }
+    if (pemSz > 0) {
+        derSz = wc_CertPemToDer(pem, pemSz, der, (int)sizeof(der), CERT_TYPE);
+    }
+    if (derSz > 0) {
+        wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+        ret = wc_ParseCert(&cert, type, VERIFY, cm);
+        wc_FreeDecodedCert(&cert);
+    }
+    return ret;
+}
+#endif
+
+/* RFC 5280 6.1.4: name constraints skip a self-issued cert, unless it is the
+ * last cert of the path. */
+int test_ParseCert_nc_self_issued(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_NC_SELF_ISSUED) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        TEST_SI_DIR "nc-root.pem", NULL), WOLFSSL_SUCCESS);
+
+    /* Self-issued and in the chain: not checked. */
+    ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "nc-final-chain.pem",
+        CHAIN_CERT_TYPE, cm), 0);
+    /* The same cert as the last one of the path. */
+    ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "nc-final-chain.pem",
+        CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    /* In the chain, but not self-issued. */
+    ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "nc-sub.pem",
+        CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* With WOLFSSL_ALLOW_AKID_SKID_MATCH, the CA of a cert may be found by AKID
+ * alone. A cert that names itself as its issuer is then not self-issued with
+ * respect to that CA, so it still gets the CA's path length and name
+ * constraint checks (RFC 5280 6.1.3 (a)(4), 6.1.4 (l)). */
+int test_ParseCert_self_issued_akid_match(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_AKID_SELF_ISSUED) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    /* A pathlen:0 CA allows no CA below it. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        TEST_SI_DIR "pl-cm-anchor.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "akid-si.pem",
+        CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
+    /* Named as the CA, but its issuer names another: not self-issued. */
+    ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "akid-sub.pem",
+        CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
+    wolfSSL_CertManagerFree(cm);
+
+#ifdef TEST_NC_SELF_ISSUED
+    cm = NULL;
+    /* other.test is outside the CA's permitted example.com. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        TEST_SI_DIR "nc-root.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "akid-si.pem",
+        CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    ExpectIntEQ(test_si_parse_file(TEST_SI_DIR "akid-sub.pem",
+        CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    wolfSSL_CertManagerFree(cm);
+#endif
+#endif
+    return EXPECT_RESULT();
+}

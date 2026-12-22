@@ -878,6 +878,21 @@ static int cm_verify_err_overridable(int err)
 
 #if (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) || \
     defined(OPENSSL_EXTRA)
+#ifdef OPENSSL_EXTRA
+/* A self-issued certificate needs a different key to have a distinct issuer. */
+static int cmHasDistinctIssuer(const DecodedCert* cert, const Signer* ca)
+{
+    if (ca == NULL) {
+        return 0;
+    }
+    if (!cert->selfIssued) {
+        return 1;
+    }
+    return ca->publicKey != NULL && (ca->pubKeySize != cert->pubKeySize ||
+        XMEMCMP(ca->publicKey, cert->publicKey, cert->pubKeySize) != 0);
+}
+#endif
+
 /* Verify the certificate.
  *
  * Uses the verification callback if available.
@@ -891,13 +906,19 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
+ * @param [in] type      CERT_TYPE for the final certificate or CHAIN_CERT_TYPE
+ *                       for an intermediate. The caller checks path length
+ *                       on the completed chain.
+ * @param [in,out] issuerInfo Optional. The store supplies issuedCert. Clear it
+ *                       if no distinct signer supplied a path limit.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr, int type,
+    X509IssuerInfo* issuerInfo)
 {
     int ret = 0;
     int crlRet = 0;
@@ -908,6 +929,9 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     WOLFSSL_ENTER("CM_VerifyBuffer_ex");
 
     (void)prev_err;
+#ifndef OPENSSL_EXTRA
+    (void)issuerInfo;
+#endif
 
     if (crlErr != NULL) {
         *crlErr = 0;
@@ -948,8 +972,20 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
 
         /* Parse DER into decoded certificate fields and verify signature
          * against a known CA. */
-        ret = ParseCertRelative(cert, CERT_TYPE, VERIFY, cm, extraCa);
-     }
+        ret = ParseCertRelative(cert, type, VERIFY_SKIP_PATHLEN, cm, extraCa);
+    }
+#ifdef OPENSSL_EXTRA
+    /* Copy before callbacks can change the CertManager or waive an error. */
+    if (issuerInfo != NULL) {
+        if (!fatal && cmHasDistinctIssuer(cert, cert->ca)) {
+            issuerInfo->maxPathLen = cert->ca->maxPathLen;
+            issuerInfo->selfIssued = (byte)wc_local_IsSelfIssuedByCA(cert);
+        }
+        else {
+            issuerInfo->issuedCert = NULL;
+        }
+    }
+#endif
 
 #ifdef HAVE_CRL
     if (cm->crlEnabled && ((ret == 0) ||
@@ -1091,7 +1127,8 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL,
+            CERT_TYPE, NULL);
     }
 
     return ret;
@@ -3218,6 +3255,14 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
    don't allow chain ones to be added w/o isCA extension */
 int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 {
+    return AddCA_ex(cm, pDer, type, verify, WOLFSSL_MAX_PATH_LEN);
+}
+
+/* As AddCA(), but the signer allows at most maxPathLen intermediates below it.
+ * Passes on a path length budget the caller already computed. */
+int AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify,
+    word16 maxPathLen)
+{
     int         ret = 0;
     Signer*     signer = NULL;
     word32      row = 0;
@@ -3248,6 +3293,9 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 
     WOLFSSL_MSG_CERT("\tParsing new CA");
     ret = ParseCert(cert, CA_TYPE, verify, cm);
+    if (ret == 0 && cert->maxPathLen > maxPathLen) {
+        cert->maxPathLen = maxPathLen;
+    }
 
     WOLFSSL_MSG("\tParsed new CA");
 #ifdef WOLFSSL_DEBUG_CERTS

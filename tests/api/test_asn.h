@@ -102,6 +102,8 @@ int test_dual_alg_verify_name_find_pending(void);
 int test_dual_alg_alt_sig_pending_msg(void);
 int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void);
 int test_dual_alg_pss_alt_sig(void);
+int test_ParseCert_nc_self_issued(void);
+int test_ParseCert_self_issued_akid_match(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -180,6 +182,8 @@ int test_dual_alg_pss_alt_sig(void);
     TEST_DECL_GROUP("asn", test_dual_alg_verify_name_find_pending), \
     TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending_msg),      \
     TEST_DECL_GROUP("asn", test_wc_KeyPemToDer_EncPkcs8NoPkcs8),    \
-    TEST_DECL_GROUP("asn", test_dual_alg_pss_alt_sig)
+    TEST_DECL_GROUP("asn", test_dual_alg_pss_alt_sig),              \
+    TEST_DECL_GROUP("asn", test_ParseCert_nc_self_issued),          \
+    TEST_DECL_GROUP("asn", test_ParseCert_self_issued_akid_match)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */

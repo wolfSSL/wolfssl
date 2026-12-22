@@ -95,6 +95,21 @@
     #define HAVE_CERT_CHAIN_VALIDATION
 #endif
 
+/* certs/test-self-issued uses P-256 certificates signed with SHA-256. Apple
+ * native validation testing removes loaded CAs from the CertManager. */
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_SHA256) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    #define HAVE_SELF_ISSUED_TEST_CERTS
+    /* Rollover chains need key IDs to distinguish CAs with the same name. */
+    #if !defined(NO_SKID) && (!defined(WOLFSSL_X509_TINY) || \
+        (defined(WOLFSSL_X509_TINY_AKI) && defined(WOLFSSL_X509_TINY_SKI)))
+        #define HAVE_SELF_ISSUED_TEST_CHAINS
+    #endif
+#endif
+
 #ifndef NO_RSA
 #define GEN_BUF  294
 
