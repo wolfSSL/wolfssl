@@ -962,7 +962,6 @@ int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
         ret = wc_CryptoCb_ShaHash(sha, data, len, NULL);
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return ret;
-        ret = 0; /* reset ret */
         /* fall-through when unavailable */
     }
 #endif
