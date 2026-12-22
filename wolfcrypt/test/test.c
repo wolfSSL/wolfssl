@@ -58374,7 +58374,7 @@ static wc_test_ret_t ecc_scalar_two_curve(WC_RNG* rng, int curveId, word32 sz,
             d[sz - 1] = 2;
         else
             XMEMCPY(d, nm2, sz);
-        ret = wc_ecc_init_ex(key, HEAP_HINT, devId);
+        ret = wc_ecc_init_ex(key, HEAP_HINT, INVALID_DEVID);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
         inited = 1;
