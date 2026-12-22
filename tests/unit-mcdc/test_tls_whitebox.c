@@ -277,6 +277,61 @@ static void wb_sni_parse_rows(void)
     in[5] = 'a';
     (void)TLSX_SNI_Parse(ssl, in, 6, 1);
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(NO_WOLFSSL_SERVER)
+    {
+        TLSX* saved = ssl->extensions;
+        SNI* alternate = NULL;
+        TLSX* ext;
+
+        /* Exercise lookup with a list that lacks a host-name entry, then
+         * check insertion and replacement without losing the other type. */
+        ssl->extensions = NULL;
+        if (TLSX_UseSNI(&ssl->extensions, WOLFSSL_SNI_HOST_NAME, "b", 1,
+                ssl->heap) != WOLFSSL_SUCCESS)
+            wb_fail = 1;
+        ext = TLSX_Find(ssl->extensions, TLSX_SERVER_NAME);
+        if (ext != NULL && ext->data != NULL) {
+            alternate = (SNI*)ext->data;
+            alternate->type = 1;
+            if (TLSX_SNI_Parse(ssl, in, 6, 1) != 0 ||
+                    ext->data != alternate ||
+                    TLSX_UseSNI(&ssl->extensions, WOLFSSL_SNI_HOST_NAME,
+                        "a", 1, ssl->heap) != WOLFSSL_SUCCESS ||
+                    ((SNI*)ext->data)->next != alternate ||
+                    TLSX_SNI_Parse(ssl, in, 6, 1) != 0 ||
+                    ((SNI*)ext->data)->next != alternate)
+                wb_fail = 1;
+        }
+        else
+            wb_fail = 1;
+        TLSX_FreeAll(ssl->extensions, ssl->heap);
+        ssl->extensions = NULL;
+    #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH) && \
+        !defined(WOLFSSL_ALWAYS_KEEP_SNI)
+        /* Inspect the public name of an outer ClientHello without an
+         * application SNI list. An empty ECH config cannot match it. */
+        {
+            WOLFSSL_ECH ech;
+            TLSX outer;
+            byte disabled = ssl->options.disableECH;
+            XMEMSET(&ech, 0, sizeof(ech));
+            XMEMSET(&outer, 0, sizeof(outer));
+            outer.type = TLSX_ECH;
+            outer.data = &ech;
+            ssl->options.disableECH = 0;
+            ssl->extensions = &outer;
+            if (TLSX_SNI_Parse(ssl, in, 6, 1) != 0 ||
+                    ssl->extensions != &outer)
+                wb_fail = 1;
+            ssl->options.disableECH = disabled;
+            ssl->extensions = NULL;
+        }
+    #endif
+        ssl->extensions = saved;
+    }
+#endif
+
     /* Configured: the find-hit row. */
     (void)TLSX_UseSNI(&ssl->extensions, WOLFSSL_SNI_HOST_NAME, "a", 1,
                       ssl->heap);
@@ -541,6 +596,23 @@ static void wb_supported_versions(int dtls)
         wolfSSL_CTX_free(ctx);
         return;
     }
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && defined(OPENSSL_EXTRA)
+    /* Only offer TLS 1.3. Test the version floor separately from the
+     * per-version disable mask and compare the size and wire encoders. */
+    for (i = 0; i < 3; i++) {
+        byte wire[16] = {0};
+        word16 size = 0, written = 0;
+        ssl->options.minDowngrade = (byte)(newer + (i == 1 ?
+                (dtls ? -1 : 1) : 0));
+        ssl->options.downgrade = 0;
+        ssl->options.mask = i == 2 ? WOLFSSL_OP_NO_TLSv1_3 : 0;
+        if (TLSX_SupportedVersions_GetSize(ssl, client_hello, &size) != 0 ||
+            TLSX_SupportedVersions_Write(ssl, wire, client_hello, &written)
+                != 0 || size != written || size != (i == 0 ? 3 : 1) ||
+            wire[0] != size - 1)
+            wb_fail = 1;
+    }
+#endif
     offer[0] = 4;
     offer[1] = offer[3] = ssl->version.major;
     ssl->options.minDowngrade = older;
@@ -1217,12 +1289,222 @@ static int wb_ech_states(void)
 #endif
 #endif
 
+#if defined(HAVE_TLS_EXTENSIONS) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS) && !defined(NO_WOLFSSL_CLIENT)
+#ifdef HAVE_SUPPORTED_CURVES
+/* Distinguish an absent list, an allocated but empty list, and a
+ * single-element list. Keep the fixture separate from the SSL's extensions. */
+static int wb_group_lookup(WOLFSSL* ssl)
+{
+    TLSX ext;
+    TLSX* copy = NULL;
+    TLSX* saved = ssl->extensions;
+    SupportedCurves* group = NULL;
+    int count, failed = 0;
+    word16 name = WOLFSSL_ECC_SECP256R1;
+
+    if (TLSX_SupportedCurve_New(&group, name, ssl->heap) != 0)
+        return 1;
+    XMEMSET(&ext, 0, sizeof(ext));
+    ext.type = TLSX_SUPPORTED_GROUPS;
+    ssl->extensions = &ext;
+    for (count = -1; count <= 1; count++) {
+        ext.data = count < 0 ? NULL : group;
+        group->count = count > 0 ? 1 : 0;
+        if (TLSX_SupportedCurve_IsSupported(ssl, name) != (count > 0) ||
+            TLSX_SupportedCurve_IsSupported(ssl, WOLFSSL_ECC_SECP384R1) ||
+            TLSX_SupportedCurve_Copy(&ext, &copy, ssl->heap) != 0 ||
+            (copy != NULL) != (count > 0))
+            failed = 1;
+        TLSX_FreeAll(copy, ssl->heap);
+        copy = NULL;
+    #if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_SERVER_GROUPS_EXT)
+        if (TLSX_SupportedCurve_Preferred(ssl, 0) !=
+                (count > 0 ? (int)name : WC_NO_ERR_TRACE(BAD_FUNC_ARG)))
+            failed = 1;
+    #endif
+    #ifndef NO_WOLFSSL_SERVER
+        #if !defined(NO_DH) && !defined(WOLFSSL_NO_TLS12)
+        if (wolfssl_local_TLSX_SupportedFFDHE_Set(ssl) != 0)
+            failed = 1;
+        #endif
+        #if defined(HAVE_ECC) && !defined(NO_ECC256)
+        {
+            word32 oid = 0;
+            int ret = TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0, &oid);
+            if (count < 1 && ret != 0)
+                failed = 1;
+        }
+        #endif
+    #endif
+    }
+#ifndef NO_WOLFSSL_SERVER
+    {
+        static const byte formats[] = {1, WOLFSSL_EC_PF_UNCOMPRESSED};
+        if (TLSX_PointFormat_Parse(ssl, formats, 0, 0) !=
+                WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+            TLSX_PointFormat_Parse(ssl, formats, 1, 0) !=
+                WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+            TLSX_PointFormat_Parse(ssl, formats, sizeof(formats), 0) != 0)
+            failed = 1;
+    }
+    #if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_SERVER_GROUPS_EXT) && \
+        defined(HAVE_ECC) && !defined(NO_ECC256)
+    /* With no peer list, priority checking returns our own list. */
+    ssl->numGroups = 1;
+    ssl->group[0] = name;
+    if (wolfssl_local_TLSX_SupportedCurve_CheckPriority(ssl) != 0 || ext.resp)
+        failed = 1;
+    ext.data = NULL;
+    if (wolfssl_local_TLSX_SupportedCurve_CheckPriority(ssl) != 0 ||
+            !ext.resp || !TLSX_SupportedCurve_IsSupported(ssl, name))
+        failed = 1;
+    TLSX_SupportedCurve_FreeAll((SupportedCurves*)ext.data, ssl->heap);
+    #endif
+#endif
+    ssl->extensions = saved;
+    TLSX_SupportedCurve_FreeAll(group, ssl->heap);
+    return failed;
+}
+#endif
+
+#if defined(HAVE_SUPPORTED_CURVES) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_DH) && !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_FFDHE) && defined(HAVE_PUBLIC_FFDHE) && \
+    defined(HAVE_FFDHE_2048)
+#define WB_GROUP_BOUNDS
+static int wb_group_bounds(WOLFSSL* ssl)
+{
+    SupportedCurves* offered = NULL;
+    int failed = 0, i;
+    if (TLSX_SupportedCurve_New(&offered, WOLFSSL_FFDHE_2048, ssl->heap) != 0)
+        return 1;
+    ssl->numGroups = 1;
+    ssl->group[0] = WOLFSSL_FFDHE_2048;
+    for (i = -1; i <= 1; i++) {
+        ssl->options.minDhKeySz = (word16)(256 + (i > 0));
+        ssl->options.maxDhKeySz = (word16)(256 - (i < 0));
+        ssl->options.haveDH = 0;
+        if (tlsx_ffdhe_find_group(ssl, offered) != 0 ||
+            ssl->options.haveDH != (i == 0))
+            failed = 1;
+    }
+    /* A group without a parameter table must report an error. */
+    ssl->group[0] = offered->name[0] = WOLFSSL_FFDHE_2048 + 5;
+    if (tlsx_ffdhe_find_group(ssl, offered) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        failed = 1;
+    TLSX_SupportedCurve_FreeAll(offered, ssl->heap);
+    return failed;
+}
+#endif
+
+static int wb_extension_limits(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    WOLFSSL* ssl;
+    int failed = 0;
+    if (ctx == NULL)
+        return 1;
+    ssl = wolfSSL_new(ctx);
+    wolfSSL_CTX_free(ctx);
+    if (ssl == NULL)
+        return 1;
+#ifdef HAVE_SUPPORTED_CURVES
+    if (wb_group_lookup(ssl)) {
+        WB_NOTE("supported group lookup failed");
+        failed = 1;
+    }
+#endif
+#ifdef WB_GROUP_BOUNDS
+    if (wb_group_bounds(ssl)) {
+        WB_NOTE("FFDHE group size failed");
+        failed = 1;
+    }
+#endif
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    {
+        word16 len = 0;
+        WOLFSSL_CTX* saved = ssl->ctx;
+        ssl->options.ownCertSigAlgo = 0;
+        if (GetOurCertSigAlgo(ssl, &len) != saved->ourCertSigAlgo ||
+                len != saved->ourCertSigAlgoSz)
+            failed = 1;
+        ssl->ctx = NULL;
+        if (GetOurCertSigAlgo(ssl, &len) != ssl->ourCertSigAlgo ||
+                len != ssl->ourCertSigAlgoSz)
+            failed = 1;
+        ssl->ctx = saved;
+    }
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER)
+    {
+        byte data[] = {1};
+        SessionTicketEncCb saved = ssl->ctx->ticketEncCb;
+        ssl->ctx->ticketEncCb = NULL;
+        ssl->options.resuming = 1;
+        ssl->version = MakeTLSv1_3();
+        if (TLSX_SessionTicket_Parse(ssl, data, 1, 1) != 0 ||
+                !ssl->options.resuming)
+            failed = 1;
+        ssl->version = MakeTLSv1_2();
+        if (TLSX_SessionTicket_Parse(ssl, data, 0, 1) != 0 ||
+                !ssl->options.resuming ||
+                TLSX_SessionTicket_Parse(ssl, data, 1, 1) != 0 ||
+                ssl->options.resuming)
+            failed = 1;
+        ssl->ctx->ticketEncCb = saved;
+    }
+#endif
+#if defined(WOLFSSL_TLS13_COOKIE) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_NO_TLS12)
+    {
+        static const byte cookie[] = {0, 1, 0x21};
+        ProtocolVersion version = ssl->version;
+        ssl->options.dtls = 1;
+        ssl->version.major = DTLS_MAJOR;
+        ssl->version.minor = DTLSv1_2_MINOR;
+        if (TLSX_Cookie_Parse(ssl, cookie, sizeof(cookie), client_hello) !=
+                WC_NO_ERR_TRACE(HRR_COOKIE_ERROR))
+            failed = 1;
+        ssl->version.minor = DTLSv1_3_MINOR;
+        if (TLSX_Cookie_Parse(ssl, cookie, sizeof(cookie), client_hello) != 0 ||
+                TLSX_Find(ssl->extensions, TLSX_COOKIE) == NULL)
+            failed = 1;
+        ssl->options.dtls = 0;
+        ssl->version = version;
+    }
+#endif
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_SHA256)
+    ssl->version = MakeTLSv1_2();
+    ssl->specs.key_size = ssl->specs.hash_size = ssl->specs.iv_size = 0;
+    if (DeriveTlsKeys(ssl) != WC_NO_ERR_TRACE(BUFFER_E))
+        failed = 1;
+    ssl->specs.key_size = MAX_PRF_DIG;
+    if (DeriveTlsKeys(ssl) != WC_NO_ERR_TRACE(BUFFER_E))
+        failed = 1;
+    ssl->specs.key_size = 16;
+    ssl->specs.mac_algorithm = sha256_mac;
+    if (DeriveTlsKeys(ssl) != 0)
+        failed = 1;
+#endif
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("tls.c white-box supplement\n");
 #if defined(HAVE_TLS_EXTENSIONS) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
+#ifndef NO_WOLFSSL_CLIENT
+    if (wb_extension_limits()) {
+        WB_NOTE("extension limits failed");
+        wb_fail = 1;
+    }
+#endif
     wb_extension_arguments();
     wb_alpn_size();
 #ifdef HAVE_RPK
