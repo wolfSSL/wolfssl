@@ -8553,6 +8553,7 @@ WOLFSSL_LOCAL enum wc_HashType HashAlgoToType(int hashAlgo);
     #ifndef NO_ASN
     WOLFSSL_LOCAL int  CopyDecodedToX509(WOLFSSL_X509* x509,
                                          DecodedCert* dCert);
+    WOLFSSL_LOCAL int  CertKeyTypeUnknown(const DecodedCert* dCert, int ret);
     #endif
     #ifdef KEEP_PEER_CERT
         #ifdef WOLFSSL_DYNAMIC_PEER_CERT

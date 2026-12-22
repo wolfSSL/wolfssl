@@ -1017,6 +1017,31 @@ int test_chain_unknown_key_root(byte* chain, int chainSz, int* leafSz)
     *leafSz = (int)sz;
     return (rootSz > 0) ? (int)sz + rootSz : 0;
 }
+
+/* Writes an RSA CA with bytes idx and idx + 4 of the first match of oid XORed
+ * with mask, which can keep the OID's sum. Returns its size, 0 on failure. */
+int test_cert_changed_oid(byte* der, int derSz, const byte* oid, int oidSz,
+    int idx, byte mask)
+{
+    byte* pem = NULL;
+    size_t pemSz = 0;
+    byte* found = NULL;
+    int sz = 0;
+
+    if (load_file("./certs/ocsp/intermediate1-ca-cert.pem", &pem,
+            &pemSz) == 0) {
+        sz = wc_CertPemToDer(pem, (int)pemSz, der, derSz, CERT_TYPE);
+    }
+    if (sz > 0) {
+        found = (byte*)mymemmem(der, (size_t)sz, oid, (size_t)oidSz);
+    }
+    if (found != NULL) {
+        found[idx] ^= mask;
+        found[idx + 4] ^= mask;
+    }
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return (found != NULL) ? sz : 0;
+}
 #endif
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)

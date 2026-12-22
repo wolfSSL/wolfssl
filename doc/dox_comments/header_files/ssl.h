@@ -8596,6 +8596,7 @@ int  wolfSSL_state(WOLFSSL* ssl);
     object kept by the WOLFSSL with its reference count incremented, as
     OpenSSL does; otherwise it is a copy. Either way the caller must free it
     with wolfSSL_X509_free(), and it stays valid after wolfSSL_free().
+    A key type that is not compiled in is as in wolfSSL_get_chain_X509().
     \return NULL if there is no peer certificate or memory allocation fails.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
@@ -9137,6 +9138,12 @@ unsigned char* wolfSSL_get_chain_cert(WOLFSSL_X509_CHAIN* chain, int idx);
     by calling wolfSSL_FreeX509(). NULL is also returned when the slot at idx
     holds no certificate because the one presented there was too large to
     store, which can happen for an index inside wolfSSL_get_chain_count().
+    A certificate whose key type is not compiled in is returned without its
+    public key and decoded extensions and, with the original ASN.1 parser,
+    without its signature. wolfSSL_X509_get_isCA() returns 0 for it, and
+    wolfSSL_X509_get_key_usage() reports no restriction even if the
+    certificate has one. A certificate whose signature type is not compiled in
+    is returned too when the parser can decode the signature parameters.
 
     _Example_
     \code
@@ -16310,11 +16317,11 @@ unsigned long wolfSSL_ERR_peek_last_error(void);
     \ingroup CertsKeys
 
     \brief This function gets the peer’s certificate chain.
-    A certificate after the leaf that was too large to keep, or that fails
-    to decode because of an OID that is not compiled in, is left out.
+    A certificate after the leaf that was too large to keep is left out. One
+    whose key type is not compiled in is as in wolfSSL_get_chain_X509().
 
     \return pointer returns a pointer to the peer’s Certificate stack.
-    \return NULL returned if no peer certificate.
+    \return NULL returned if no peer certificate or if one cannot be decoded.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
 

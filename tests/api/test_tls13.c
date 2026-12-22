@@ -11980,9 +11980,8 @@ int test_tls13_cert_req_sigalgs(void)
     return EXPECT_RESULT();
 }
 
-/* A SHA-1 signed root whose key type is not compiled in is still self-issued,
- * so a server sends it to a client that does not offer SHA-1. With one byte of
- * its subject changed it is not self-issued, and the server refuses. */
+/* A server sends a self-issued SHA-1 root with an unknown key type to a client
+ * without SHA-1. It refuses one that is not self-issued or fails to parse. */
 int test_tls13_sha1_unknown_key_root(void)
 {
     EXPECT_DECLS;
@@ -11992,6 +11991,13 @@ int test_tls13_sha1_unknown_key_root(void)
     defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_ALLOW_TLS_SHA1) && \
     !defined(WOLFSSL_NO_SIGALG)
     static const byte name[] = "DigiCert Global Root CA";
+#ifndef NO_RSA
+    static const byte keyOid[] = {
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x7f
+    };
+    static const byte bcOid[] = { 0x55, 0x1d, 0x13 };
+    byte* field = NULL;
+#endif
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
@@ -12004,7 +12010,7 @@ int test_tls13_sha1_unknown_key_root(void)
 
     ExpectIntGT(chainSz = test_chain_unknown_key_root(chain,
         (int)sizeof(chain), &leafSz), 0);
-    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+    for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
         if (i == 1) {
             /* The issuer's name comes first, then the subject's. */
             ExpectNotNull(issuer = (byte*)mymemmem(chain + leafSz,
@@ -12016,6 +12022,28 @@ int test_tls13_sha1_unknown_key_root(void)
             }
             if (subject != NULL)
                 subject[0] ^= 0x01;
+        }
+        else if (i == 2) {
+            if (subject != NULL)
+                subject[0] ^= 0x01;
+            /* Version value, after the headers of the two outer SEQUENCEs. */
+            chain[leafSz + 12] = 0x7f;
+        }
+        else if (i == 3) {
+        #ifndef NO_RSA
+            /* Restore version and key type, and break basicConstraints. */
+            chain[leafSz + 12] = 0x02;
+            ExpectNotNull(field = (byte*)mymemmem(chain + leafSz,
+                (size_t)(chainSz - leafSz), keyOid, sizeof(keyOid)));
+            if (field != NULL)
+                field[8] = 0x01;
+            ExpectNotNull(field = (byte*)mymemmem(chain + leafSz,
+                (size_t)(chainSz - leafSz), bcOid, sizeof(bcOid)));
+            if (field != NULL)
+                field[8] = 0x31;
+        #else
+            break;
+        #endif
         }
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,

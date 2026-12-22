@@ -160,6 +160,8 @@ int test_bio_mem_to_str(WOLFSSL_BIO* bio, char* buf, int bufSz);
 #if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     defined(WOLFSSL_PEM_TO_DER)
 int test_chain_unknown_key_root(byte* chain, int chainSz, int* leafSz);
+int test_cert_changed_oid(byte* der, int derSz, const byte* oid, int oidSz,
+    int idx, byte mask);
 #endif
 
 /* Under 80 bytes as is, over 80 once control characters are escaped. */

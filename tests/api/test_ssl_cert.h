@@ -53,6 +53,8 @@ int test_wolfSSL_get_peer_chain(void);
 int test_wolfSSL_alt_chain_same_dn_root(void);
 int test_wolfSSL_alt_chain_bad_sig(void);
 int test_wolfSSL_alt_chain_unknown_key_root(void);
+int test_wolfSSL_alt_chain_unknown_key_int(void);
+int test_wolfSSL_X509_STORE_no_key_issuer(void);
 int test_wolfSSL_get_chain_X509(void);
 int test_wolfSSL_get_chain_cert_pem(void);
 int test_wolfSSL_cmp_peer_cert_to_file(void);
@@ -127,6 +129,8 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_alt_chain_same_dn_root),      \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_alt_chain_bad_sig),           \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_alt_chain_unknown_key_root),  \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_alt_chain_unknown_key_int),   \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_X509_STORE_no_key_issuer),    \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_chain_X509),              \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_chain_cert_pem),          \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_cmp_peer_cert_to_file),       \

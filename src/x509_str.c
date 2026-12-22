@@ -376,7 +376,7 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_X509_STORE_CTX_get0_untrusted(
     for (i = 0; sk != NULL && i < ctx->totalCerts; i++) {
         /* Use the cert manager's unknown extension callbacks. */
         WOLFSSL_X509* x509 = d2i_X509orX509REQ(NULL, ctx->certs[i].buffer,
-            (int)ctx->certs[i].length, 0, 0, ctx->heap,
+            (int)ctx->certs[i].length, 0, 0, 0, ctx->heap,
             (ctx->store != NULL) ? ctx->store->cm : NULL);
         if (x509 == NULL || wolfSSL_sk_X509_push(sk, x509) <= 0) {
             WOLFSSL_MSG("Unable to add peer cert to untrusted stack");
@@ -2151,7 +2151,10 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
         for (i = 0; i < wolfSSL_sk_X509_num(certs); i++) {
             WOLFSSL_X509* cand = wolfSSL_sk_X509_value(certs, i);
 
-            if (X509StoreCertInStack(skip, cand))
+            if (cand == NULL)
+                continue;
+            /* No key is kept when its type is not compiled in. */
+            if (cand->pubKey.buffer == NULL || X509StoreCertInStack(skip, cand))
                 continue;
             if (wolfSSL_X509_check_issued(cand, x) == WOLFSSL_X509_V_OK &&
                     (!checkSig || cand == x ||
