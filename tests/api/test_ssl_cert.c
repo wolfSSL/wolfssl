@@ -5605,11 +5605,12 @@ static int test_scv_date_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
 #undef TEST_SCV_DATE_BEFORE_E
 #undef TEST_SCV_DATE_AFTER_E
 
-/* Build a TLS leaf naming the 2048-bit test root as its issuer and carrying
- * leafKey's public half. signKey decides whether it is genuine: the root's own
- * key issues it, any other key forges it. Returns the DER length, or < 0. */
+/* Build a TLS leaf for leafKey signed by signKey. A NULL issuerDer, akidDer or
+ * skidDer means the test root, no AKID or its own SKID. Returns size or < 0. */
 static int test_scv_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
-    RsaKey* signKey, WC_RNG* rng, int expired)
+    RsaKey* signKey, const byte* issuerDer, int issuerDerSz,
+    const byte* akidDer, int akidDerSz,
+    const byte* skidDer, int skidDerSz, WC_RNG* rng, int expired)
 {
     static const byte notBefore[] = { ASN_UTC_TIME, 13,
         '1', '9', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0', 'Z' };
@@ -5631,16 +5632,37 @@ static int test_scv_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
         XMEMCPY(cert.afterDate, notAfter, sizeof(notAfter));
         cert.afterDateSz = (int)sizeof(notAfter);
     }
-    if (wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
+    if (skidDer == NULL) {
+        if (wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
+            ret = -1;
+    }
+    /* The AKID setter is the public way to read another certificate's SKID. */
+    else if (wc_SetAuthKeyIdFromCert(&cert, skidDer, skidDerSz) != 0) {
         ret = -1;
-    if (ret == 0 && wc_SetAuthKeyIdFromCert(&cert, ca_cert_der_2048,
-            (int)sizeof_ca_cert_der_2048) != 0)
+    }
+    else {
+        XMEMCPY(cert.skid, cert.akid, (size_t)cert.akidSz);
+        cert.skidSz = cert.akidSz;
+        cert.akidSz = 0;
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    /* A setter loading other DER drops the cached decode without freeing it. */
+    wc_SetCert_Free(&cert);
+#endif
+    if (ret == 0 && akidDer != NULL &&
+            wc_SetAuthKeyIdFromCert(&cert, akidDer, akidDerSz) != 0)
         ret = -1;
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
     if (ret == 0 && wc_SetKeyUsage(&cert,
             "digitalSignature,keyEncipherment") != 0)
         ret = -1;
-    if (ret == 0 && wc_SetIssuerBuffer(&cert, ca_cert_der_2048,
-            (int)sizeof_ca_cert_der_2048) != 0)
+    if (issuerDer == NULL) {
+        issuerDer = ca_cert_der_2048;
+        issuerDerSz = (int)sizeof_ca_cert_der_2048;
+    }
+    if (ret == 0 && wc_SetIssuerRaw(&cert, issuerDer, issuerDerSz) != 0)
         ret = -1;
     if (ret == 0)
         ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
@@ -5653,10 +5675,10 @@ static int test_scv_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
     return ret;
 }
 
-/* Run a memio handshake in which the server presents the given leaf with the
- * client test key, and the client verifies it against the 2048-bit test root
- * with the date tolerant callback above. */
-static int test_scv_handshake(const byte* leafDer, int leafSz, int* hsRet)
+/* Run a memio handshake of the given DER chain, verified against the 2048-bit
+ * test root and the caCnt CAs in caDer, with the date tolerant callback. */
+static int test_scv_handshake(byte* const* caDer, const int* caSz, int caCnt,
+    const byte* leafDer, int leafSz, int* hsRet)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX* ctx_c = NULL;
@@ -5664,6 +5686,7 @@ static int test_scv_handshake(const byte* leafDer, int leafSz, int* hsRet)
     WOLFSSL* ssl_c = NULL;
     WOLFSSL* ssl_s = NULL;
     struct test_memio_ctx test_ctx;
+    int i;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
@@ -5672,6 +5695,10 @@ static int test_scv_handshake(const byte* leafDer, int leafSz, int* hsRet)
         (byte*)leafDer, leafSz,
         (byte*)client_key_der_2048, (int)sizeof_client_key_der_2048), 0);
     wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, test_scv_date_cb);
+    for (i = 0; i < caCnt; i++) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, caDer[i], caSz[i],
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
 
     if (EXPECT_SUCCESS()) {
         if (test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) == 0)
@@ -5699,7 +5726,8 @@ static int test_scv_case_run(byte* leafDer, RsaKey* leafKey, RsaKey* caKey,
     int hsRet = -1;
 
     ExpectIntGT((leafSz = test_scv_gen_leaf(leafDer, TEST_SCV_CERT_BUF_SZ,
-        leafKey, tc->forged ? attackerKey : caKey, rng, tc->expired)), 0);
+        leafKey, tc->forged ? attackerKey : caKey, NULL, 0, ca_cert_der_2048,
+        (int)sizeof_ca_cert_der_2048, NULL, 0, rng, tc->expired)), 0);
 
     /* Ground truth from the same library: only the signature is looked at. */
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
@@ -5710,11 +5738,63 @@ static int test_scv_case_run(byte* leafDer, RsaKey* leafKey, RsaKey* caKey,
         tc->forged ? WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E) : 0);
     wolfSSL_CertManagerFree(cm);
 
-    ExpectIntEQ(test_scv_handshake(leafDer, leafSz, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(test_scv_handshake(NULL, NULL, 0, leafDer, leafSz, &hsRet),
+        TEST_SUCCESS);
     ExpectIntEQ(hsRet, tc->expectRet);
 
     return EXPECT_RESULT();
 }
+
+#ifndef NO_SKID
+/* Build a self-signed CA for key with EKU codeSigning. A NULL subjDer means the
+ * test root's name, a NULL skid the key's own SKID. Returns size or < 0. */
+static int test_scv_gen_ca(byte* out, int outMax, RsaKey* key,
+    const byte* subjDer, int subjDerSz, const byte* skid, WC_RNG* rng)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    if (subjDer == NULL) {
+        subjDer = ca_cert_der_2048;
+        subjDerSz = (int)sizeof_ca_cert_der_2048;
+    }
+    if (wc_SetSubjectRaw(&cert, subjDer, subjDerSz) != 0 ||
+            wc_SetIssuerRaw(&cert, subjDer, subjDerSz) != 0)
+        ret = -1;
+    if (skid != NULL) {
+        XMEMCPY(cert.skid, skid, WC_ASN_KEYID_SZ);
+        cert.skidSz = WC_ASN_KEYID_SZ;
+    }
+    else if (ret == 0 &&
+            wc_SetSubjectKeyIdFromPublicKey(&cert, key, NULL) != 0) {
+        ret = -1;
+    }
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "codeSigning") != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, key, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            key, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+/* A leaf with no AKID whose SKID names the root or caDer[0]. The parse picks
+ * that CA, the signature check whichever same-name CA it finds first. */
+typedef struct test_scv_leaf {
+    int byCa;   /* 1: signed with caDer[0]'s key, 0: with the root's */
+    int skidCa; /* 1: SKID of caDer[0], 0: SKID of the root */
+    int ok;     /* handshake completes */
+} test_scv_leaf;
+#endif /* !NO_SKID */
+
 #endif /* small certificate verify signature precedence dependencies */
 
 /* Test that under WOLFSSL_SMALL_CERT_VERIFY a peer certificate signature
@@ -5797,6 +5877,222 @@ int test_wolfSSL_small_cert_verify_sig_error(void)
     if (attackerInit) wc_FreeRsaKey(&attackerKey);
     if (leafInit)     wc_FreeRsaKey(&leafKey);
     XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test that under WOLFSSL_SMALL_CERT_VERIFY the CA whose limits apply to a peer
+ * certificate is the one whose key verified its signature.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_small_cert_verify_issuer_key(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    !defined(NO_SKID)
+    static const test_scv_leaf leaves[] = {
+        { 0, 0, 1 }, { 1, 1, 1 }, /* the CA whose limits apply signed it */
+        { 0, 1, 0 }, { 1, 0, 0 }, /* the other CA signed it */
+    };
+    byte* caDer[2] = { NULL, NULL };
+    int caSz[2] = { 0, 0 };
+    byte* leafDer = NULL;
+    WC_RNG rng;
+    RsaKey rootKey;
+    RsaKey otherKey;
+    RsaKey leafKey;
+    RsaKey thirdKey;
+    RsaKey* caKey[2];
+    int rngInit = 0;
+    int rootInit = 0;
+    int otherInit = 0;
+    int leafInit = 0;
+    int thirdInit = 0;
+    int leafSz = 0;
+    int hsRet = -1;
+    size_t i;
+    word32 idx;
+
+    ExpectNotNull(caDer[0] = (byte*)XMALLOC(TEST_SCV_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(caDer[1] = (byte*)XMALLOC(TEST_SCV_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(leafDer = (byte*)XMALLOC(TEST_SCV_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&rootKey, NULL), 0);
+    if (EXPECT_SUCCESS()) rootInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &rootKey,
+        (word32)sizeof_ca_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&otherKey, NULL), 0);
+    if (EXPECT_SUCCESS()) otherInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &otherKey,
+        (word32)sizeof_server_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &leafKey,
+        (word32)sizeof_client_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&thirdKey, NULL), 0);
+    if (EXPECT_SUCCESS()) thirdInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(rsa_key_der_2048, &idx, &thirdKey,
+        (word32)sizeof_rsa_key_der_2048), 0);
+    caKey[0] = &otherKey;
+    caKey[1] = &thirdKey;
+
+    /* The root signs a leaf whose AKID names no trusted CA: the signature
+     * check finds the root by name, the parse finds no CA. */
+    ExpectIntGT((leafSz = test_scv_gen_leaf(leafDer, TEST_SCV_CERT_BUF_SZ,
+        &leafKey, &rootKey, NULL, 0, server_cert_der_2048,
+        (int)sizeof_server_cert_der_2048, NULL, 0, &rng, 0)), 0);
+    ExpectIntEQ(test_scv_handshake(NULL, NULL, 0, leafDer, leafSz, &hsRet),
+        TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+
+    /* Two CAs named like the root, with keys the root does not hold. */
+    for (i = 0; i < XELEM_CNT(caDer) && EXPECT_SUCCESS(); i++) {
+        ExpectIntGT((caSz[i] = test_scv_gen_ca(caDer[i], TEST_SCV_CERT_BUF_SZ,
+            caKey[i], NULL, 0, NULL, &rng)), 0);
+    }
+    for (i = 0; i < XELEM_CNT(leaves) && EXPECT_SUCCESS(); i++) {
+        hsRet = -1;
+        ExpectIntGT((leafSz = test_scv_gen_leaf(leafDer, TEST_SCV_CERT_BUF_SZ,
+            &leafKey, leaves[i].byCa ? &otherKey : &rootKey, NULL, 0, NULL, 0,
+            leaves[i].skidCa ? caDer[0] : ca_cert_der_2048,
+            leaves[i].skidCa ? caSz[0] : (int)sizeof_ca_cert_der_2048, &rng,
+            0)), 0);
+        ExpectIntEQ(test_scv_handshake(caDer, caSz, 1, leafDer, leafSz,
+            &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, leaves[i].ok ? 0 :
+            WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    }
+
+    /* The peer sends each CA above its leaf. A self-signed anchor is exempt
+     * from its EKU, also when the name lookup found the other CA first. */
+    for (i = 0; i < XELEM_CNT(caDer) && EXPECT_SUCCESS(); i++) {
+        hsRet = -1;
+        ExpectIntGT((leafSz = test_scv_gen_leaf(leafDer, TEST_SCV_CERT_BUF_SZ,
+            &leafKey, caKey[i], NULL, 0, caDer[i], caSz[i], NULL, 0, &rng, 0)),
+            0);
+        ExpectIntLE(leafSz + caSz[i], TEST_SCV_CERT_BUF_SZ);
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(leafDer + leafSz, caDer[i], (size_t)caSz[i]);
+        }
+        ExpectIntEQ(test_scv_handshake(caDer, caSz, 2, leafDer,
+            leafSz + caSz[i], &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+    }
+
+    if (rngInit)      wc_FreeRng(&rng);
+    if (rootInit)     wc_FreeRsaKey(&rootKey);
+    if (otherInit)    wc_FreeRsaKey(&otherKey);
+    if (leafInit)     wc_FreeRsaKey(&leafKey);
+    if (thirdInit)    wc_FreeRsaKey(&thirdKey);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caDer[1], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caDer[0], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test that under WOLFSSL_SMALL_CERT_VERIFY a PKCS#1 signed certificate is
+ * rejected when the CA whose limits apply holds the signing key for RSA-PSS
+ * only, while a CA of the same name holds that key for RSA.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_small_cert_verify_same_key_oid(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    !defined(NO_SKID) && defined(WC_RSA_PSS) && !defined(NO_FILESYSTEM) && \
+    (defined(HAVE_PKCS8) || defined(HAVE_PKCS12))
+    byte* caDer[2] = { NULL, NULL };
+    int caSz[2] = { 0, 0 };
+    byte* leafDer = NULL;
+    byte* keyDer = NULL;
+    byte skid[WC_ASN_KEYID_SZ];
+    size_t pssCaSz = 0;
+    size_t keySz = 0;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    WC_RNG rng;
+    RsaKey pssKey;
+    RsaKey leafKey;
+    int rngInit = 0;
+    int pssInit = 0;
+    int leafInit = 0;
+    int leafSz = 0;
+    int hsRet = -1;
+    word32 idx;
+
+    ExpectIntEQ(load_file("./certs/rsapss/ca-rsapss.der", &caDer[0],
+        &pssCaSz), 0);
+    caSz[0] = (int)pssCaSz;
+    ExpectIntEQ(load_file("./certs/rsapss/ca-rsapss-priv.der", &keyDer,
+        &keySz), 0);
+    ExpectNotNull(caDer[1] = (byte*)XMALLOC(TEST_SCV_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(leafDer = (byte*)XMALLOC(TEST_SCV_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&pssKey, NULL), 0);
+    if (EXPECT_SUCCESS()) pssInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(keyDer, &idx, &pssKey, (word32)keySz),
+        0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &leafKey,
+        (word32)sizeof_client_key_der_2048), 0);
+
+    /* PKCS#1 signed with the RSA-PSS CA's key, its SKID and no AKID. */
+    ExpectIntGT((leafSz = test_scv_gen_leaf(leafDer, TEST_SCV_CERT_BUF_SZ,
+        &leafKey, &pssKey, caDer[0], caSz[0], NULL, 0, caDer[0], caSz[0], &rng,
+        0)), 0);
+
+    /* The parse picks the RSA-PSS CA by the leaf's own SKID. An all-zero SKID
+     * puts the RSA CA first in the signature check's lookup by name. */
+    XMEMSET(skid, 0, sizeof(skid));
+    ExpectIntGT((caSz[1] = test_scv_gen_ca(caDer[1], TEST_SCV_CERT_BUF_SZ,
+        &pssKey, caDer[0], caSz[0], skid, &rng)), 0);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca_cert_der_2048,
+        (long)sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, caDer[0], caSz[0],
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, caDer[1], caSz[1],
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CheckCertSignature(leafDer, (word32)leafSz, NULL, cm), 0);
+    wolfSSL_CertManagerFree(cm);
+
+    ExpectIntEQ(test_scv_handshake(caDer, caSz, 2, leafDer, leafSz, &hsRet),
+        TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_SIG_OID_E));
+
+    if (rngInit)      wc_FreeRng(&rng);
+    if (pssInit)      wc_FreeRsaKey(&pssKey);
+    if (leafInit)     wc_FreeRsaKey(&leafKey);
+    XFREE(keyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caDer[1], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caDer[0], NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }
