@@ -827,6 +827,382 @@ int test_tls_retry_after_blocked_send(void)
     return EXPECT_RESULT();
 }
 
+/* A ClientHello or session ticket that blocked and was sent by wolfSSL_write()
+ * is not sent again by the next connect or accept. */
+int test_tls13_write_after_blocked_send(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    char msg[] = "blocked";
+    char buf[sizeof(msg)];
+    int ret = -1;
+    int len;
+    int i;
+#if defined(WOLFSSL_EARLY_DATA) && !defined(WOLFSSL_EARLY_DATA_GROUP) && \
+    !defined(NO_SESSION_CACHE)
+    WOLFSSL_SESSION* session = NULL;
+    int n = 0;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+#if defined(WOLFSSL_EARLY_DATA) && !defined(WOLFSSL_EARLY_DATA_GROUP) && \
+    !defined(NO_SESSION_CACHE)
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 128), 0);
+#endif
+    for (i = 0; i < 10 && ret != WOLFSSL_SUCCESS && EXPECT_SUCCESS(); i++) {
+        ret = wolfSSL_connect(ssl_c);
+        if (ret != WOLFSSL_SUCCESS)
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    }
+    ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+
+    /* The session ticket blocks. */
+    test_memio_simulate_want_write(&test_ctx, 0, 1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 0, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    len = test_ctx.c_len;
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, len);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), (int)sizeof(msg));
+    ExpectBufEQ(buf, msg, sizeof(msg));
+
+#if defined(WOLFSSL_EARLY_DATA) && !defined(WOLFSSL_EARLY_DATA_GROUP) && \
+    !defined(NO_SESSION_CACHE)
+    ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    ssl_c = NULL;
+    ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 128), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+
+    /* The ClientHello blocks. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, (int)sizeof(msg), &n), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    len = test_ctx.s_len;
+    /* Returns before reading because early data can be sent. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.s_len, len);
+
+    XMEMSET(buf, 0, sizeof(buf));
+    ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf, (int)sizeof(buf), &n),
+        (int)sizeof(msg));
+    ExpectBufEQ(buf, msg, sizeof(msg));
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_SESSION_free(session);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION) && \
+    defined(HAVE_SERVER_RENEGOTIATION_INFO)
+#define TEST_REHANDSHAKE_BLOCKED
+
+static unsigned int rehandshake_block_mask;
+
+/* Each bit tells whether that send blocks, starting with the lowest. */
+static int rehandshake_block_write_cb(WOLFSSL* ssl, char* data, int sz,
+    void* ctx)
+{
+    unsigned int blocked = rehandshake_block_mask & 1;
+
+    rehandshake_block_mask >>= 1;
+    if (blocked)
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+#endif
+
+/* A renegotiation completes when wolfSSL_write() blocks before or during it,
+ * and the written data arrives once. */
+int test_tls12_rehandshake_after_blocked_write(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_REHANDSHAKE_BLOCKED
+    static const struct {
+        int isServer;
+        int writeFirst;
+        int writeRet;
+        unsigned int mask;
+    } cases[] = {
+        /* The write, its flush in the renegotiation and its retry block. */
+        { 0, 1, -1, 0x7 },
+        { 1, 1, -1, 0x7 },
+        /* The ClientHello blocks, and the write can't send it either. */
+        { 0, 0, -1, 0x3 },
+        /* The ClientHello blocks, and the write sends it and then blocks. */
+        { 0, 0, -1, 0x5 },
+        /* A handshake message blocks, and the write sends it and its data. */
+        { 0, 0, (int)sizeof("blocked"), 0x1 },
+        { 1, 0, (int)sizeof("blocked"), 0x1 },
+    };
+    size_t i;
+    int j;
+
+    for (i = 0; i < 2 * XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        WOLFSSL* ssl;
+        char msg[] = "blocked";
+        char buf[2 * sizeof(msg)];
+        int isServer = cases[i / 2].isServer;
+        int received = 0;
+        int ret = -1;
+        int n;
+
+    #ifndef WOLFSSL_DTLS
+        if ((i & 1) != 0)
+            continue;
+    #endif
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(buf, 0, sizeof(buf));
+    #ifdef WOLFSSL_DTLS
+        if ((i & 1) != 0) {
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, wolfDTLSv1_2_client_method,
+                wolfDTLSv1_2_server_method), 0);
+        }
+        else
+    #endif
+        {
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method),
+                0);
+        }
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ssl = isServer ? ssl_s : ssl_c;
+        wolfSSL_SSLSetIOSend(ssl, rehandshake_block_write_cb);
+        rehandshake_block_mask = cases[i / 2].mask;
+
+        if (cases[i / 2].writeFirst) {
+            ExpectIntEQ(wolfSSL_write(ssl, msg, (int)sizeof(msg)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl, -1), WOLFSSL_ERROR_WANT_WRITE);
+        }
+        ExpectIntEQ(wolfSSL_Rehandshake(ssl_c), WOLFSSL_FATAL_ERROR);
+        if (isServer)
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl, -1), WOLFSSL_ERROR_WANT_WRITE);
+        ExpectIntEQ(wolfSSL_write(ssl, msg, (int)sizeof(msg)),
+            cases[i / 2].writeRet);
+        ExpectIntEQ(rehandshake_block_mask, 0);
+
+        for (j = 0; j < 10 && ret != WOLFSSL_SUCCESS && EXPECT_SUCCESS(); j++) {
+            n = 0;
+            ret = wolfSSL_Rehandshake(ssl_c);
+            if (!isServer)
+                n = wolfSSL_read(ssl_s, buf, (int)sizeof(buf));
+            else {
+                if (ret != WOLFSSL_SUCCESS && wolfSSL_get_error(ssl_c, ret) ==
+                        WC_NO_ERR_TRACE(APP_DATA_READY))
+                    n = wolfSSL_read(ssl_c, buf, (int)sizeof(buf));
+                (void)wolfSSL_read(ssl_s, buf + sizeof(msg), 1);
+            }
+            if (n > 0)
+                received += n;
+        }
+        ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+        if (cases[i / 2].writeRet < 0) {
+            /* Only sends the data when no earlier call did. */
+            ExpectIntEQ(wolfSSL_write(ssl, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+        }
+        n = wolfSSL_read(isServer ? ssl_c : ssl_s, buf, (int)sizeof(buf));
+        if (n > 0)
+            received += n;
+        ExpectIntEQ(received, (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_REHANDSHAKE_BLOCKED) && !defined(NO_SESSION_CACHE)
+/* Blocks the first send after the handshake is done, the last Finished. */
+static int rehandshake_block_finished_cb(WOLFSSL* ssl, char* data, int sz,
+    void* ctx)
+{
+    if (rehandshake_block_mask != 0 &&
+            ssl->options.handShakeState == HANDSHAKE_DONE) {
+        rehandshake_block_mask = 0;
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    }
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+#endif
+
+/* A renegotiation completes when the client's last Finished of a resumed
+ * handshake is still unsent. */
+int test_tls12_rehandshake_after_blocked_finished(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_REHANDSHAKE_BLOCKED) && !defined(NO_SESSION_CACHE)
+    static const struct {
+        method_provider client;
+        method_provider server;
+    } methods[] = {
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method },
+    #ifdef WOLFSSL_DTLS
+        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method },
+    #endif
+    };
+    size_t i;
+    int j;
+
+    for (i = 0; i < XELEM_CNT(methods) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        WOLFSSL_SESSION* session = NULL;
+        char buf[1];
+        int ret = -1;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            methods[i].client, methods[i].server), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        ssl_c = NULL;
+        ssl_s = NULL;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            methods[i].client, methods[i].server), 0);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+
+        wolfSSL_SSLSetIOSend(ssl_c, rehandshake_block_finished_cb);
+        rehandshake_block_mask = 1;
+        for (j = 0; j < 10 && rehandshake_block_mask != 0 &&
+                EXPECT_SUCCESS(); j++) {
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            if (rehandshake_block_mask != 0)
+                ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        }
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+
+        for (j = 0; j < 10 && ret != WOLFSSL_SUCCESS && EXPECT_SUCCESS(); j++) {
+            ret = wolfSSL_Rehandshake(ssl_c);
+            (void)wolfSSL_read(ssl_s, buf, (int)sizeof(buf));
+        }
+        ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+
+        wolfSSL_SESSION_free(session);
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A renegotiation started by the client completes when a retransmit of the
+ * server was blocked, whether or not a wolfSSL_write() sent it since. */
+int test_dtls12_rehandshake_after_blocked_retransmit(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_REHANDSHAKE_BLOCKED) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT)
+    int doWrite;
+    int j;
+
+    for (doWrite = 0; doWrite < 2 && EXPECT_SUCCESS(); doWrite++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        char msg[] = "data";
+        char buf[sizeof(msg)];
+        int ret = -1;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        for (j = 0; j < 10 && ret != WOLFSSL_SUCCESS && EXPECT_SUCCESS(); j++) {
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ret = wolfSSL_accept(ssl_s);
+        }
+        ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+
+        /* The client times out before it reads the server's last flight. */
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_c), WOLFSSL_SUCCESS);
+        test_memio_simulate_want_write(&test_ctx, 0, 1);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+        if (EXPECT_SUCCESS())
+            ExpectIntGT(ssl_s->buffers.outputBuffer.length, 0);
+        test_memio_simulate_want_write(&test_ctx, 0, 0);
+
+        if (doWrite) {
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+        }
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        if (doWrite) {
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+            ExpectBufEQ(buf, msg, sizeof(msg));
+        }
+
+        ret = -1;
+        for (j = 0; j < 10 && ret != WOLFSSL_SUCCESS && EXPECT_SUCCESS(); j++) {
+            ret = wolfSSL_Rehandshake(ssl_c);
+            (void)wolfSSL_read(ssl_s, buf, (int)sizeof(buf));
+        }
+        ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls12_unexpected_ccs(void)
 {
     EXPECT_DECLS;

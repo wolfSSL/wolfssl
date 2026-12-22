@@ -137,7 +137,7 @@ static int wolfssl_connect_flush(WOLFSSL* ssl)
     }
     #endif /* WOLFSSL_DTLS13 */
 
-    if ((ssl->buffers.outputBuffer.length > 0)
+    if (((ssl->buffers.outputBuffer.length > 0) || ssl->options.sendBlocked)
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
         /* do not send buffered or advance state if the last error
            suspended the handshake - advancing frees the saved state */
@@ -206,7 +206,7 @@ static int wolfssl_accept_flush(WOLFSSL* ssl)
     int ret = 0;
     int blocked = 0;
 
-    if ((ssl->buffers.outputBuffer.length > 0)
+    if (((ssl->buffers.outputBuffer.length > 0) || ssl->options.sendBlocked)
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
         /* do not send buffered or advance state if the last error
            suspended the handshake - advancing frees the saved state */

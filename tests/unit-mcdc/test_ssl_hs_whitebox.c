@@ -63,6 +63,12 @@ static int wb_accept_flush(WOLFSSL* ssl)
             ssl->options.acceptState != advances[i] + 1 ||
             ssl->buffers.outputBuffer.length != 0)
             return 1;
+        /* Another call already sent the output. */
+        ssl->options.acceptState = advances[i];
+        ssl->options.sendBlocked = 1;
+        if (wolfssl_accept_flush(ssl) != 0 ||
+            ssl->options.acceptState != advances[i] + 1)
+            return 1;
     }
 
     ssl->options.acceptState = ACCEPT_BEGIN;
@@ -123,6 +129,11 @@ static int wb_connect_flush(WOLFSSL* ssl)
         ssl->options.connectState != CONNECT_BEGIN)
         return 1;
     ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
+    if (wolfssl_connect_flush(ssl) != 0 ||
+        ssl->options.connectState != CONNECT_BEGIN + 1)
+        return 1;
+    ssl->options.connectState = CONNECT_BEGIN;
     ssl->options.sendBlocked = 1;
     if (wolfssl_connect_flush(ssl) != 0 ||
         ssl->options.connectState != CONNECT_BEGIN + 1)

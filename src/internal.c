@@ -14343,6 +14343,7 @@ void ShrinkInputBuffer(WOLFSSL* ssl, int forcedFree)
     ssl->buffers.inputBuffer.length = (word32)usedLength;
 }
 
+/* Application data is sent with this so that it leaves sendBlocked alone. */
 static int SendOutputBuffer(WOLFSSL* ssl)
 {
     int retryLimit = WOLFSSL_MODE_AUTO_RETRY_ATTEMPTS;
@@ -24098,6 +24099,7 @@ static int ResetHandshakeStateForReneg(WOLFSSL* ssl)
     ssl->options.clientState = NULL_STATE;
     ssl->options.connectState = CONNECT_BEGIN;
     ssl->options.acceptState = ACCEPT_FIRST_REPLY_DONE;
+    ssl->options.sendBlocked = 0;
     ssl->options.handShakeState = NULL_STATE;
     ssl->secure_renegotiation->cache_status = SCR_CACHE_NEEDED;
     FreeEphemeralKeys(ssl);
@@ -33169,7 +33171,7 @@ int SendAsyncData(WOLFSSL* ssl)
             ssl->buffers.outputBuffer.idx = 0;
             encrypt->done = 0;
             encrypt->avail = 1;
-            if ((error = SendBuffered(ssl)) < 0) {
+            if ((error = SendOutputBuffer(ssl)) < 0) {
                 ssl->error = error;
                 WOLFSSL_ERROR(ssl->error);
                 /* store for next call if WANT_WRITE or user embedSend() that
@@ -33362,7 +33364,7 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
     #endif
         ) {
         WOLFSSL_MSG("output buffer was full, trying to send again");
-        if ( (error = SendBuffered(ssl)) < 0) {
+        if ( (error = SendOutputBuffer(ssl)) < 0) {
             WOLFSSL_ERROR(error);
             if (error == WC_NO_ERR_TRACE(SOCKET_ERROR_E) &&
                     (ssl->options.connReset || ssl->options.isClosed)) {
@@ -33754,7 +33756,7 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #else
         ssl->buffers.outputBuffer.length += (word32)sendSz;
 
-        if ( (error = SendBuffered(ssl)) < 0) {
+        if ( (error = SendOutputBuffer(ssl)) < 0) {
             ssl->error = error;
             WOLFSSL_ERROR(error);
             /* store for next call if WANT_WRITE or user embedSend() that

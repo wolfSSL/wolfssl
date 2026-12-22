@@ -17216,7 +17216,7 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
             && !ssl->dtls13SendingAckOrRtx;
 #endif /* WOLFSSL_DTLS13 */
 
-    if (ssl->buffers.outputBuffer.length > 0
+    if ((ssl->buffers.outputBuffer.length > 0 || ssl->options.sendBlocked)
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
         /* do not send buffered or advance state if the last error suspended
            the handshake - advancing frees the saved state */
@@ -18574,7 +18574,7 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
     }
 #endif /* NO_CERTS */
 
-    if (ssl->buffers.outputBuffer.length > 0
+    if ((ssl->buffers.outputBuffer.length > 0 || ssl->options.sendBlocked)
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
         /* do not send buffered or advance state if the last error suspended
            the handshake - advancing frees the saved state */
