@@ -5969,8 +5969,14 @@ int test_wolfSSL_small_cert_verify_side_signer(void)
         }
         if (limited) {
             ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        #ifdef WOLFSSL_ALT_CERT_CHAINS
+            /* Alternate chains report that no usable signer was found. */
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        #else
             ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
                 WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+        #endif
         }
         else {
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
