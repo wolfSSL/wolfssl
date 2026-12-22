@@ -5434,7 +5434,7 @@ int test_ocsp_revocation_alert(void)
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_RSA) && !defined(NO_SHA) && !defined(NO_CERTS) && \
-    defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(HAVE_PKCS8)
 static byte* test_ocsp_stapling_nonce_staple;
 static word32 test_ocsp_stapling_nonce_stapleSz;
 
@@ -5620,7 +5620,8 @@ int test_ocsp_stapling_nonce(void)
     !defined(NO_RSA) && !defined(NO_SHA) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
-    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_CERTS)
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_CERTS) && \
+    defined(HAVE_PKCS8)
 /* Chain positions a leaf and its issuer get staples for. */
 #ifdef WOLFSSL_TLS_OCSP_MULTI
     #define TEST_OCSP_STAPLED_CHAIN 0x3
