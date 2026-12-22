@@ -54,10 +54,14 @@
     !defined(NO_SHA256)
     #define WB_OCSP_REQUEST
     #define CheckOcspRequest wb_check_request
+    #define OcspResponseDecode wb_decode_status
 #endif
 #include <src/internal.c>
 #ifdef WB_OCSP_REQUEST
     #undef CheckOcspRequest
+    #undef OcspResponseDecode
+    WOLFSSL_LOCAL int OcspResponseDecode(OcspResponse*, WOLFSSL_CERT_MANAGER*,
+        void*, int, int);
 #endif
 
 #include "mcdc_fault_alloc.h"
@@ -223,9 +227,84 @@ static void wb_do_certificate_status(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 #include <wolfssl/certs_test.h>
 
 /* The leaf lookup precedes the chain. Model the responder locally. */
+/* Control the decoder output for a multi-response list. All other
+ * decoder calls go through to the library. */
+static int wb_decode_row;
+static int wb_decodes;
+
+int wb_decode_status(OcspResponse* resp, WOLFSSL_CERT_MANAGER* cm,
+    void* heap, int noVerifyCert, int noVerifySignature)
+{
+    static OcspEntry extra;
+
+    if (!wb_decode_row)
+        return OcspResponseDecode(resp, cm, heap, noVerifyCert,
+            noVerifySignature);
+    wb_decodes++;
+    resp->responseStatus = wb_decode_row == 1 ? OCSP_TRY_LATER :
+        OCSP_SUCCESSFUL;
+    resp->single->status->status = wb_decode_row == 2 ? CERT_REVOKED :
+        CERT_GOOD;
+    if (wb_decode_row == 3)
+        resp->single->next = &extra;
+    return 0;
+}
+
+static int wb_multi_response(WOLFSSL_CTX* ctx)
+{
+    int failed = 0;
+    int i;
+
+    /* No corresponding request in this session. Even a single good
+     * response must fail unless the verifier overrides that error. */
+    for (i = 1; i <= 8; i++) {
+        byte list[] = { WOLFSSL_CSR2_OCSP_MULTI, 0, 0, 7,
+            0, 0, 1, 0x30, 0, 0, 0 };
+        int expected = WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR);
+        word32 idx = 0;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
+        wb_decode_row = i;
+        wb_decodes = 0;
+        if (i == 5 || i == 6) {
+            ctx->ocspStatusVerifyCb = wb_status_verify_cb;
+            g_verRet = 0;
+            if (i == 5)
+                expected = 0;
+        }
+        /* Empty leaf, empty intermediate, or both. */
+        if (i == 6 || i == 7) {
+            list[6] = 0;
+            list[7] = 0;
+            list[9] = i == 6;
+            if (i == 7)
+                list[3]--;
+        }
+        if (i == 8)
+            list[3] = 0;
+        ret = DoCertificateStatus(ssl, list, &idx, 4 + list[3]);
+        wb_decode_row = 0;
+        ctx->ocspStatusVerifyCb = NULL;
+        if (ret != expected || wb_decodes != (i < 7)) {
+            printf("multi-status row %d returned %d (want %d), decodes %d\n",
+                i, ret, expected, wb_decodes);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+
 static int wb_lookups;
 static int wb_leaf_status;
 static int wb_chain_status;
+static int wb_leaf_buffer;
+static int wb_fail_chain;
 
 int wb_check_request(WOLFSSL_OCSP* ocsp, OcspRequest* req,
     WOLFSSL_BUFFER_INFO* response, WOLFSSL* ssl)
@@ -234,7 +313,19 @@ int wb_check_request(WOLFSSL_OCSP* ocsp, OcspRequest* req,
     (void)ssl;
     if (req == NULL || response == NULL)
         return BAD_FUNC_ARG;
-    return wb_lookups++ == 0 ? wb_leaf_status : wb_chain_status;
+    if (wb_lookups++ != 0)
+        return wb_chain_status;
+    if (wb_leaf_buffer) {
+        response->buffer = (byte*)XMALLOC(1, ssl->heap,
+            DYNAMIC_TYPE_OCSP_REQUEST);
+        if (response->buffer == NULL)
+            return MEMORY_E;
+        response->buffer[0] = 1;
+        response->length = 1;
+    }
+    if (wb_fail_chain)
+        mcdc_fa_arm_only(1);
+    return wb_leaf_status;
 }
 
 static int wb_staple(WOLFSSL* ssl, int leaf, int chain, int expected, int count)
@@ -245,6 +336,8 @@ static int wb_staple(WOLFSSL* ssl, int leaf, int chain, int expected, int count)
     wb_chain_status = chain;
     wb_lookups = 0;
     ret = SendCertificateStatus(ssl);
+    if (wb_fail_chain)
+        mcdc_fa_disarm();
     g_checks++;
     if (ret != expected || wb_lookups != count) {
         printf("stapling returned %d after %d lookups, expected %d after %d\n",
@@ -252,6 +345,52 @@ static int wb_staple(WOLFSSL* ssl, int leaf, int chain, int expected, int count)
         return 1;
     }
     return 0;
+}
+
+static int wb_status_ok(WOLFSSL* ssl, void* arg)
+{
+    (void)ssl;
+    (void)arg;
+    return WOLFSSL_OCSP_STATUS_CB_OK;
+}
+
+/* Invoke the response builder without a cached request. The public
+ * certificate setter rejects absent and empty DER before storing it. */
+static int wb_response_source(WOLFSSL* ssl)
+{
+    DerBuffer* saved = ssl->buffers.certificate;
+    DerBuffer empty;
+    buffer response;
+    int i, failed = 0;
+    int owned = ssl->buffers.weOwnCert;
+    byte invalid = 0;
+    XMEMSET(&empty, 0, sizeof(empty));
+    for (i = 0; i < 5; i++) {
+        OcspRequest* request = NULL;
+        int ret;
+        wb_lookups = 0;
+        wb_leaf_status = WC_NO_ERR_TRACE(OCSP_CERT_REVOKED);
+        ssl->buffers.weOwnCert = i == 4;
+        empty.buffer = i == 0 ? NULL : &invalid;
+        empty.length = i == 1 ? 0 : 1;
+        ssl->buffers.certificate = i < 3 ? &empty : saved;
+        ret = CreateOcspResponse(ssl, &request, &response);
+        if (request != NULL || response.buffer != NULL ||
+            wb_lookups != (i >= 3) || (i < 2 && ret != 0) ||
+            (i == 2 && ret >= 0) ||
+            (i >= 3 && ret != WC_NO_ERR_TRACE(OCSP_CERT_REVOKED))) {
+            printf("OCSP response row %d returned %d\n", i, ret);
+            failed = 1;
+        }
+        if (request != NULL) {
+            FreeOcspRequest(request);
+            XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
+        }
+        XFREE(response.buffer, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
+    }
+    ssl->buffers.weOwnCert = owned;
+    ssl->buffers.certificate = saved;
+    return failed;
 }
 
 static int wb_send_status(void)
@@ -277,6 +416,8 @@ static int wb_send_status(void)
         wolfSSL_CTX_free(ctx);
         return 1;
     }
+    ssl->CBIOSend = wb_send_sink;
+    failed |= wb_response_source(ssl);
     ssl->status_request_v2 = WOLFSSL_CSR2_OCSP;
     failed |= wb_staple(ssl, WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E), 0, 0, 1);
     failed |= wb_staple(ssl, WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), 0, 0, 1);
@@ -298,6 +439,32 @@ static int wb_send_status(void)
         failed |= wb_staple(ssl, 0, soft[i], 0, 2);
     failed |= wb_staple(ssl, 0, revoked, revoked, 2);
 
+    /* The leaf response belongs to SendCertificateStatus even when a
+     * later lookup fails. Check both the write and the cleanup path. */
+    wb_leaf_buffer = 1;
+    failed |= wb_staple(ssl, 0, 0, 0, 2);
+    failed |= wb_staple(ssl, 0, revoked, revoked, 2);
+    wb_leaf_buffer = 0;
+#ifndef MCDC_FA_UNAVAILABLE
+    mcdc_fa_install();
+    wb_fail_chain = 1;
+    failed |= wb_staple(ssl, 0, 0, WC_NO_ERR_TRACE(MEMORY_E), 1);
+    wb_fail_chain = 0;
+    mcdc_fa_restore();
+#endif
+    /* When the leaf lookup is disabled it requires no certificate and
+     * there can be no fallback chain. */
+    {
+        DerBuffer* saved = ssl->buffers.certificate;
+        SSL_CM(ssl)->ocspStaplingEnabled = 0;
+        ssl->buffers.certChain = NULL;
+        ssl->buffers.certificate = NULL;
+        failed |= wb_staple(ssl, 0, 0, 0, 0);
+        ssl->buffers.certificate = saved;
+        ssl->buffers.certChain = &chain;
+        SSL_CM(ssl)->ocspStaplingEnabled = 1;
+    }
+
     /* A connection-owned chain takes precedence over the context cache.
      * With only a context chain the loop must stop at MAX_CHAIN_DEPTH. */
     XMEMSET(&req, 0, sizeof(req));
@@ -311,6 +478,15 @@ static int wb_send_status(void)
     for (i = 0; i < MAX_CHAIN_DEPTH; i++)
         ctx->chainOcspRequest[i] = NULL;
     ssl->buffers.certChain = NULL;
+    /* A successful callback may leave every response slot empty. */
+    SSL_CM(ssl)->ocsp_stapling->statusCb = wb_status_ok;
+    failed |= wb_staple(ssl, 0, 0, 0, 0);
+    ssl->ocspCsrResp[0].buffer = der;
+    ssl->ocspCsrResp[0].length = 1;
+    failed |= wb_staple(ssl, 0, 0, 0, 0);
+    ssl->ocspCsrResp[0].buffer = NULL;
+    ssl->ocspCsrResp[0].length = 0;
+    SSL_CM(ssl)->ocsp_stapling->statusCb = NULL;
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
     return failed;
@@ -401,6 +577,34 @@ static int wb_send_error(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     return WOLFSSL_CBIO_ERR_GENERAL;
 }
 
+#ifdef WOLFSSL_EARLY_DATA
+static int wb_read_early(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    byte msg = 0;
+    int failed = 0;
+    int i;
+
+    if (ssl == NULL)
+        return 1;
+    ssl->version = MakeTLSv1_3();
+    ssl->options.side = WOLFSSL_SERVER_END;
+    ssl->options.handShakeState = HANDSHAKE_DONE;
+    ssl->options.acceptState = TLS13_TICKET_SENT;
+    for (i = 0; i < 2; i++) {
+        ssl->earlyData = i ? done_early_data : process_early_data;
+        ssl->buffers.clearOutputBuffer.buffer = ssl->buffers.inputBuffer.buffer;
+        ssl->buffers.clearOutputBuffer.buffer[0] = (byte)(9 + i);
+        ssl->buffers.clearOutputBuffer.length = 1;
+        if (ReceiveData(ssl, &msg, 1, 0) != 1 || msg != 9 + i)
+            failed = 1;
+    }
+    ssl->options.side = WOLFSSL_CLIENT_END;
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
 static int wb_flush_errors(WOLFSSL_CTX* ctx)
 {
     int i;
@@ -420,8 +624,11 @@ static int wb_flush_errors(WOLFSSL_CTX* ctx)
         ssl->options.connectState = SECOND_REPLY_DONE;
 #ifdef WOLFSSL_TLS13
         ssl->options.side = WOLFSSL_SERVER_END;
-        ssl->options.acceptState = i == 1 ? TLS13_ACCEPT_FINISHED_SENT :
-            TLS13_TICKET_SENT;
+        ssl->version = MakeTLSv1_3();
+        /* A queued close alert can be retried before Finished. */
+        ssl->options.sentNotify = i == 0;
+        ssl->options.acceptState = i == 0 ? TLS13_ACCEPT_FINISHED_SENT - 1 :
+            (i == 1 ? TLS13_ACCEPT_FINISHED_SENT : TLS13_TICKET_SENT);
 #endif
         ssl->buffers.outputBuffer.buffer[0] = 0;
         ssl->buffers.outputBuffer.length = 1;
@@ -472,10 +679,14 @@ int main(void)
     failed |= wb_status_storage(ctx);
 #endif
 #ifdef WB_OCSP_REQUEST
+    failed |= wb_multi_response(ctx);
     failed |= wb_send_status();
     failed |= wb_request_copy();
 #endif
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#ifdef WOLFSSL_EARLY_DATA
+    failed |= wb_read_early(ctx);
+#endif
     if (wb_flush_errors(ctx)) {
         puts("Unexpected send failure handling");
         failed = 1;
