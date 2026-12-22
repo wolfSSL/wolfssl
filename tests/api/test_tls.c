@@ -725,17 +725,20 @@ int test_tls_retry_after_failed_step(void)
 static WOLFSSL* retry_derive_ssl;
 static int retry_derive_left;
 
-/* Fails one key derivation or key setup call made to send
- * EncryptedExtensions or Finished. */
+/* Fails one key derivation or key setup call for EncryptedExtensions or
+ * either Finished. A DTLS receive failure is fatal, so it is left out. */
 static int retry_derive_fail(void)
 {
-    if (retry_derive_ssl->options.side == WOLFSSL_CLIENT_END) {
-        if (retry_derive_ssl->options.connectState != FIRST_REPLY_FOURTH)
+    const Options* opts = &retry_derive_ssl->options;
+
+    if (opts->side == WOLFSSL_CLIENT_END) {
+        if (opts->connectState != FIRST_REPLY_FOURTH &&
+                (opts->dtls || opts->serverState != SERVER_FINISHED_COMPLETE))
             return 0;
     }
-    else if (retry_derive_ssl->options.acceptState !=
-                TLS13_ACCEPT_THIRD_REPLY_DONE &&
-            retry_derive_ssl->options.acceptState != TLS13_CERT_VERIFY_SENT) {
+    else if (opts->acceptState != TLS13_ACCEPT_THIRD_REPLY_DONE &&
+            opts->acceptState != TLS13_CERT_VERIFY_SENT &&
+            (opts->dtls || opts->clientState != CLIENT_FINISHED_COMPLETE)) {
         return 0;
     }
     return retry_derive_left > 0 && --retry_derive_left == 0;
@@ -772,7 +775,7 @@ static int retry_derive_keys_cb(WOLFSSL* ssl, void* ctx)
 #endif
 
 /* The handshake completes and data arrives after any one key derivation for
- * EncryptedExtensions or Finished failed once. */
+ * EncryptedExtensions or either Finished failed once. The session resumes. */
 int test_tls13_retry_after_failed_derive(void)
 {
     EXPECT_DECLS;
@@ -808,6 +811,10 @@ int test_tls13_retry_after_failed_derive(void)
             WOLFSSL* ssl_s = NULL;
             char msg[] = "retry";
             char buf[sizeof(msg)];
+        #if defined(HAVE_SESSION_TICKET) && \
+            !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_SESSION_CACHE)
+            WOLFSSL_SESSION* session = NULL;
+        #endif
             int ret_c = -1;
             int ret_s = -1;
 
@@ -863,6 +870,24 @@ int test_tls13_retry_after_failed_derive(void)
             ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
                 (int)sizeof(msg));
             ExpectBufEQ(buf, msg, sizeof(msg));
+
+        #if defined(HAVE_SESSION_TICKET) && \
+            !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_SESSION_CACHE)
+            ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+            wolfSSL_free(ssl_c);
+            wolfSSL_free(ssl_s);
+            ssl_c = NULL;
+            ssl_s = NULL;
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, cases[i].client, cases[i].server), 0);
+            retry_derive_ssl = cases[i].isServer ? ssl_s : ssl_c;
+            retry_derive_left = 0;
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+            wolfSSL_SESSION_free(session);
+        #endif
 
             wolfSSL_free(ssl_c);
             wolfSSL_free(ssl_s);

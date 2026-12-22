@@ -16271,11 +16271,8 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
  * totalSz   Length of remaining data in the message buffer.
  * returns 0 on success and otherwise failure.
  */
-/* Run the key schedule belonging to a just-processed handshake message.
- * A pend here cannot replay the message (its handler already advanced
- * state); the record is consumed and this is called again from
- * DoProcessReplyEx() entry, pre-dispatch, or the reply-loop exits.
- * Returns 0, WC_PENDING_E while the device is busy, else an error. */
+/* Runs the key schedule of a processed handshake message. Called again after a
+ * pend, or an error for a TLS Finished. Returns 0, WC_PENDING_E or an error. */
 int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
 {
     int ret = 0;
@@ -16295,41 +16292,29 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
 
             if (ssl->kdfMsgStep <= TLS13_MSG_KDF_SH_ENTERED) {
                 ret = DeriveEarlySecret(ssl);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_SH_EARLY_SECRET;
             }
             if (ssl->kdfMsgStep <= TLS13_MSG_KDF_SH_EARLY_SECRET) {
                 ret = DeriveHandshakeSecret(ssl);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_SH_HS_SECRET;
             }
             if (ssl->kdfMsgStep <= TLS13_MSG_KDF_SH_HS_SECRET) {
                 ret = DeriveTls13Keys(ssl, handshake_key,
                                       ENCRYPT_AND_DECRYPT_SIDE, 1);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_SH_HS_KEYS;
             }
     #ifdef WOLFSSL_EARLY_DATA
             if (ssl->earlyData != no_early_data) {
                 if (ssl->kdfMsgStep <= TLS13_MSG_KDF_SH_HS_KEYS) {
                     ret = SetKeysSide(ssl, DECRYPT_SIDE_ONLY);
-                    if (ret != 0) {
-                        if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                            ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                    if (ret != 0)
                         return ret;
-                    }
                     ssl->kdfMsgStep = TLS13_MSG_KDF_SH_KEYS_SET;
                 }
             }
@@ -16338,11 +16323,8 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
             {
                 if (ssl->kdfMsgStep <= TLS13_MSG_KDF_SH_HS_KEYS) {
                     ret = SetKeysSide(ssl, ENCRYPT_AND_DECRYPT_SIDE);
-                    if (ret != 0) {
-                        if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                            ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                    if (ret != 0)
                         return ret;
-                    }
                     ssl->kdfMsgStep = TLS13_MSG_KDF_SH_KEYS_SET;
                 }
             }
@@ -16357,11 +16339,8 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
                 if (ssl->kdfMsgStep <= TLS13_MSG_KDF_SH_KEYS_SET) {
                     ret = Dtls13SetEpochKeys(ssl, epochHandshake,
                                              ENCRYPT_AND_DECRYPT_SIDE);
-                    if (ret != 0) {
-                        if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                            ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                    if (ret != 0)
                         return ret;
-                    }
                     ssl->kdfMsgStep = TLS13_MSG_KDF_SH_DTLS_EPOCH;
                 }
             }
@@ -16378,11 +16357,8 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
             }
 
             if (ssl->kdfMsgStep <= TLS13_MSG_KDF_FIN_ENTERED) {
-                if ((ret = DeriveMasterSecret(ssl)) != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if ((ret = DeriveMasterSecret(ssl)) != 0)
                     return ret;
-                }
                 /* Zeroized only after the derive completed: a pend retry
                  * still reads preMasterSecret. */
                 ForceZero(ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ);
@@ -16396,11 +16372,8 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
                     /* QUIC never sends/receives EndOfEarlyData, but
                      * having early data means the last encryption keys
                      * had not been set yet. */
-                    if ((ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY)) != 0) {
-                        if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                            ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                    if ((ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY)) != 0)
                         return ret;
-                    }
                 }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_FIN_QUIC_EARLY_KEYS;
             }
@@ -16409,21 +16382,15 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
                 ret = DeriveTls13Keys(ssl, traffic_key,
                             ENCRYPT_AND_DECRYPT_SIDE,
                             ssl->earlyData == no_early_data);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_FIN_TRAFFIC_KEYS;
             }
             if (ssl->earlyData != no_early_data) {
                 if (ssl->kdfMsgStep <= TLS13_MSG_KDF_FIN_TRAFFIC_KEYS) {
                     if ((ret = DeriveTls13Keys(ssl, no_key,
-                                            DECRYPT_SIDE_ONLY, 1)) != 0) {
-                        if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                            ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                                            DECRYPT_SIDE_ONLY, 1)) != 0)
                         return ret;
-                    }
                     ssl->kdfMsgStep = TLS13_MSG_KDF_FIN_TRAFFIC_DONE;
                 }
             }
@@ -16431,21 +16398,15 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
             if (ssl->kdfMsgStep <= TLS13_MSG_KDF_FIN_QUIC_EARLY_KEYS) {
                 ret = DeriveTls13Keys(ssl, traffic_key,
                             ENCRYPT_AND_DECRYPT_SIDE, 1);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_FIN_TRAFFIC_DONE;
             }
     #endif
             /* Setup keys for application data messages. */
             if (ssl->kdfMsgStep <= TLS13_MSG_KDF_FIN_TRAFFIC_DONE) {
-                if ((ret = SetKeysSide(ssl, DECRYPT_SIDE_ONLY)) != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if ((ret = SetKeysSide(ssl, DECRYPT_SIDE_ONLY)) != 0)
                     return ret;
-                }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_FIN_KEYS_SET;
             }
             ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
@@ -16462,11 +16423,8 @@ int DoTls13MsgDerives(WOLFSSL* ssl, byte type)
             }
             if (ssl->kdfMsgStep <= TLS13_MSG_KDF_SFIN_ENTERED) {
                 ret = DeriveResumptionSecret(ssl, ssl->session->masterSecret);
-                if (ret != 0) {
-                    if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-                        ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;
+                if (ret != 0)
                     return ret;
-                }
                 ssl->kdfMsgStep = TLS13_MSG_KDF_SFIN_RESUMPTION_SECRET;
             }
             ssl->kdfMsgStep = TLS13_MSG_KDF_NONE;

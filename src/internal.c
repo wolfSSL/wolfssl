@@ -29954,12 +29954,9 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                             ssl->buffers.inputBuffer.buffer,
                                             &ssl->buffers.inputBuffer.idx,
                                             ssl->curStartIdx + ssl->curSize);
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-                        /* A post-handler key-schedule pend consumed the
-                         * message but not the record; finish it here so
-                         * the retry reads the next record. */
-                        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E) &&
-                                ssl->kdfMsgStep > 0) {
+                        /* An unfinished key schedule consumed the message.
+                         * Finish the record so the retry reads the next. */
+                        if (ret != 0 && ssl->kdfMsgStep > 0) {
                             ssl->options.processReply = doProcessInit;
                             if ((ssl->buffers.inputBuffer.idx -
                                     ssl->curStartIdx) < ssl->curSize) {
@@ -29971,7 +29968,6 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                     ssl->keys.padSz;
                             }
                         }
-    #endif
     #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
                         /* An unfinished post-handshake auth response resumes
                          * through wolfSSL_negotiate(), so finish this record
