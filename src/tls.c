@@ -7212,7 +7212,7 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
         if (length > 0 && !IsAtLeastTLSv1_3(ssl->version))
             ssl->options.resuming = 0;
 
-        if (ssl->ctx->ticketEncCb == NULL) {
+        if (!HaveTicketCb(ssl->ctx)) {
             WOLFSSL_MSG("Client sent session ticket, server has no callback");
             return 0;
         }
