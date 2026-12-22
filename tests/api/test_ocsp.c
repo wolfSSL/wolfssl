@@ -2977,8 +2977,62 @@ int test_ocsp_must_staple_acked_no_status(void)
     return EXPECT_RESULT();
 }
 
+static int test_ocsp_clear_status_request_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+/* A status_request acknowledged in one connection must not reach the next
+ * connection on an object reused with wolfSSL_clear(). */
+int test_ocsp_clear_status_request(void)
+{
+    EXPECT_DECLS;
+    struct test_ssl_memio_ctx test_ctx;
+
+    XMEMSET(&test_ocsp_must_staple_opts, 0,
+        sizeof(test_ocsp_must_staple_opts));
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_cb.method = wolfTLSv1_2_client_method;
+    test_ctx.s_cb.method = wolfTLSv1_2_server_method;
+    test_ctx.s_cb.ctx_ready = test_ocsp_must_staple_srv_ctx_ready;
+    test_ctx.c_cb.ctx_ready = test_ocsp_clear_status_request_ctx_ready;
+    ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStapling(test_ctx.c_ssl, WOLFSSL_CSR_OCSP, 0),
+        WOLFSSL_SUCCESS);
+
+    /* The server acknowledges the request and staples nothing. */
+    ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+        TEST_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntNE(test_ctx.c_ssl->status_request, 0);
+        ExpectIntNE(test_ctx.s_ssl->status_request, 0);
+    }
+
+    ExpectIntEQ(wolfSSL_clear(test_ctx.c_ssl), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_BLIND_PRIVATE_KEY
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(test_ctx.s_ssl, svrKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(wolfSSL_clear(test_ctx.s_ssl), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.c_ssl->status_request, 0);
+        ExpectIntEQ(test_ctx.s_ssl->status_request, 0);
+    }
+
+    test_ssl_memio_cleanup(&test_ctx);
+    return EXPECT_RESULT();
+}
+
 #else
 int test_ocsp_must_staple_acked_no_status(void)
+{
+    return TEST_SKIPPED;
+}
+int test_ocsp_clear_status_request(void)
 {
     return TEST_SKIPPED;
 }
