@@ -40,16 +40,25 @@ import argparse
 import csv
 import os
 import re
-import unicodedata
 import struct
 import sys
+import warnings
 from io import open
+
+# Some roots that Mozilla still trusts (e.g. Go Daddy Root Certificate
+# Authority - G2) have serial number 0, which RFC 5280 disallows. cryptography
+# warns when it parses them; it will keep accepting them while common trust
+# stores need it: https://github.com/pyca/cryptography/issues/12948
+# Ignore just that warning, so the build log stays clean and builds that turn
+# warnings into errors (PYTHONWARNINGS=error) still work.
+warnings.filterwarnings(
+    'ignore',
+    message="Parsed a serial number which wasn't positive")
 
 try:
     from cryptography import x509
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import serialization
-    from cryptography.x509.oid import NameOID
 
 except ImportError:
     print('The cryptography package is not installed.'
@@ -73,6 +82,63 @@ def critical(msg):
     sys.stderr.write('gen_crt_bundle.py: ')
     sys.stderr.write(msg)
     sys.stderr.write('\n')
+
+
+# The subject type string wolfSSL writes for each attribute OID (the table
+# certNameSubject[] and the GetRDN() checks in wolfcrypt/src/asn.c). The
+# runtime lookup compares these strings, so the bundle must be sorted on them.
+RUNTIME_SUBJECT_TYPES = {
+    '2.5.4.3': '/CN=',
+    '2.5.4.4': '/SN=',
+    '2.5.4.5': '/serialNumber=',
+    '2.5.4.6': '/C=',
+    '2.5.4.7': '/L=',
+    '2.5.4.8': '/ST=',
+    '2.5.4.9': '/street=',
+    '2.5.4.10': '/O=',
+    '2.5.4.11': '/OU=',
+    '2.5.4.15': '/businessCategory=',
+    '2.5.4.17': '/postalCode=',
+    '2.5.4.18': '/userid=',
+    '1.2.840.113549.1.9.1': '/emailAddress=',
+    '0.9.2342.19200300.100.1.1': '/UID=',
+    '0.9.2342.19200300.100.1.3': '/rfc822Mailbox=',
+    '0.9.2342.19200300.100.1.5': '/favouriteDrink=',
+    '0.9.2342.19200300.100.1.25': '/DC=',
+    '1.3.6.1.4.1.311.60.2.1.2': '/jurisdictionST=',
+    '1.3.6.1.4.1.311.60.2.1.3': '/jurisdictionC=',
+}
+
+
+# Attributes wolfSSL renders only in some builds (2.5.4.41-43, 2.5.4.46, with
+# WOLFSSL_CERT_NAME_ALL; pkcs9 contentType, with WOLFSSL_CERT_REQ), or always
+# renders but as a BIT STRING (2.5.4.45). The sort key can't match them, so
+# such a root is refused.
+RUNTIME_UNSUPPORTED_OIDS = {
+    '2.5.4.41', '2.5.4.42', '2.5.4.43', '2.5.4.45', '2.5.4.46',
+    '1.2.840.113549.1.9.3',
+}
+
+# Pilot attributes (RFC 4519) under this prefix. wolfSSL's GetRDN() has a type
+# string for four of them (see RUNTIME_SUBJECT_TYPES) and fails on the rest
+# below arc 128.
+PILOT_PREFIX = '0.9.2342.19200300.100.1.'
+
+
+def escape_runtime_value(value):
+    """
+    Escape a name value as wolfSSL's X509CertEscapeName() does: '/', '+' and
+    '\\' get a backslash in front, and a NUL is written as \\x00.
+    """
+    out = []
+    for ch in value:
+        if ch == '\0':
+            out.append('\\x00')
+        elif ch in '/+\\':
+            out.append('\\' + ch)
+        else:
+            out.append(ch)
+    return ''.join(out)
 
 
 class CertificateBundle:
@@ -149,140 +215,101 @@ class CertificateBundle:
         self.certificates.append(x509.load_der_x509_certificate(crt_str, default_backend()))
         status('Successfully added 1 certificate')
 
-    def get_subject_text(self, cert):
-        # Extract subject as a string in the desired format
-        return ", ".join(
-            f"/{attribute.oid._name}={attribute.value}"  # Adjust as necessary to format as "/C=US/O=..."
-            for attribute in cert.subject
-        )
-
-    # We are currently sorting in AS FOUND order. wolfSSL does this in wolfSSL_X509_NAME_oneline()
-    # But for reference, if desired:
-    #
-    # /C=TW/O=TAIWAN-CA/OU=Root CA/CN=TWCA Global Root CA
-    # /C=US/ST=Illinois/L=Chicago/O=Trustwave Holdings, Inc./CN=Trustwave
-    desired_dn_order = ["/C=", "/ST=", "/L=", "/O=", "/OU=", "/CN="]
-
-    def extract_dn_components(self, cert):
+    def runtime_subject_key(self, cert):
         """
-        Extract the DN components based on the desired order and return the assembled string.
+        The subject string that esp_crt_bundle.c compares with strcmp(), as
+        wolfSSL builds it (wolfcrypt/src/asn.c, GetRDN): "/<type>=<value>"
+        for each attribute in certificate order, the value escaped as
+        X509CertEscapeName() does. An attribute with no type string in
+        wolfSSL is left out, as it is from the runtime string, except a
+        pilot attribute that GetRDN() rejects, which fails the cert. Bytes
+        are returned so the sort is byte-wise, like strcmp().
         """
-        #dn_dict = {"/C=": "/C=", "/ST=": "/ST=", "/L=": "/L=", "/O=": "/O=", "/OU=": "/OU=", "/CN=": "/CN="}
-        dn_dict = {"/C=": "", "/ST=": "", "/L=": "", "/O=": "", "/OU=": "", "/CN=": ""}
-
-        # Map the actual DN elements to the correct keys in the desired order
-        for attribute in cert.subject:
-            if attribute.oid == x509.NameOID.COUNTRY_NAME:
-                dn_dict["/C="] = attribute.value
-            elif attribute.oid == x509.NameOID.ORGANIZATIONAL_UNIT_NAME:
-                dn_dict["/OU="] = attribute.value
-            elif attribute.oid == x509.NameOID.ORGANIZATION_NAME:
-                dn_dict["/O="] = attribute.value
-            elif attribute.oid == x509.NameOID.COMMON_NAME:
-                dn_dict["/CN="] = attribute.value
-            elif attribute.oid == x509.NameOID.LOCALITY_NAME:
-                dn_dict["/L="] = attribute.value
-            elif attribute.oid == x509.NameOID.STATE_OR_PROVINCE_NAME:
-                dn_dict["/ST="] = attribute.value
-
-        #return ''.join([f"{key}{dn_dict[key]}" for key in self.desired_dn_order])
-        return dn_dict
-
-    def sorting_key(self, cert):
-        """
-        Create a tuple for sorting, where each component is sorted in the order defined by `desired_dn_order`.
-        If a component is missing, it is replaced with a value that will ensure proper sorting (empty string).
-        """
-        dn_dict = self.extract_dn_components(cert)
-
-        return ''.join([f"{key}{dn_dict[key]}" for key in self.desired_dn_order if dn_dict[key]])
-
-    def sort_certificates_by_dn_order(self, certificates):
-        """
-        Sort the list of certificates based on the DN string assembled in the specified order.
-        """
-        return sorted(certificates, key=self.sorting_key)
-
-    def extract_dn_components_as_is(self, cert):
-        """
-        Extract the DN components exactly as they appear in the certificate.
-        """
-        # dn_string = ', '.join([f"{attribute.oid._name}={attribute.value}" for attribute in cert.subject])
-        dn_string = ""
-        result_string = ""
-
-        # Mapping of known OIDs to their short names
-        oid_short_names = {
-            'commonName': '/CN',
-            'countryName': '/C',
-            'stateOrProvinceName': '/ST',
-            'localityName': '/L',
-            'organizationName': '/O',
-            'organizationalUnitName': '/OU'
-        }
-
-        with open("cert_bundle.log", "a") as file:
-            # Write to the file
-            file.write("\nNew cert\n\n")
-            for attribute in cert.subject:
-                # Use a predefined map for known OIDs, and fallback to the dotted string if not found
-                oid_full_name  = attribute.oid._name if attribute.oid._name else attribute.oid.dotted_string
-
-                # The common string uses "/CN" and not "commonName", so we need to swap out keywords such as commonName:
-                oid_name = oid_short_names.get(oid_full_name, oid_full_name)
-                file.write(f"oid_name={oid_name}\n")
-
-                # Strip unicode
-                normalized_string = unicodedata.normalize('NFKD', attribute.value)
-
-                # Encode to ASCII bytes, ignoring any characters that can't be converted
-                ascii_bytes = normalized_string.encode('ascii', 'ignore')
-
-                # Decode back to ASCII string
-                ascii_string = ascii_bytes.decode('ascii')
-                file.write(f"attribute_value={ascii_string}\n")
-
-                # assemble the dn string for this cert
-                dn_string += f"/{oid_name}={ascii_string}"
-                file.write(f"dn_string={dn_string}\n")
-
-            # Remove any unprintable characters
-            cleaned_string = re.sub(r'[^\x20-\x7E]', ' ', dn_string)
-            file.write(f"cleaned_string={cleaned_string}\n")
-            result_string = cleaned_string.replace("=", " ")
-            file.write(f"result_string={result_string}\n")
-
-        # Reminder this is a sort order only; cert NOT modified.
-        return result_string
-
-    def sorting_key_as_is(self, cert):
-        """
-        Use the DN string as found in the certificate as the sorting key.
-        """
-        dn_string = self.extract_dn_components_as_is(cert)
-        return dn_string
-
-    def sort_certificates_by_as_is(self, certificates):
-        """
-        Sort the list of certificates based on the DN string assembled in the specified order.
-        """
-        return sorted(certificates, key=self.sorting_key_as_is)
+        parts = []
+        for attr in cert.subject:
+            dotted = attr.oid.dotted_string
+            if dotted in RUNTIME_UNSUPPORTED_OIDS:
+                raise InputError(
+                    'Subject %s has %s, which the bundle sort key does not '
+                    'render as wolfSSL does; remove that root from the input'
+                    % (cert.subject.rfc4514_string(), dotted))
+            name_type = RUNTIME_SUBJECT_TYPES.get(dotted)
+            if name_type is None:
+                # GetRDN() fails the whole cert on a pilot attribute whose
+                # last arc is below 128 and is not one it knows, so the root
+                # could never be found. Refuse it rather than sort it.
+                arc = dotted[len(PILOT_PREFIX):]
+                if (dotted.startswith(PILOT_PREFIX) and arc.isdigit() and
+                        int(arc) < 128):
+                    raise InputError(
+                        'Subject %s has %s, which wolfSSL does not parse; '
+                        'remove that root from the input'
+                        % (cert.subject.rfc4514_string(), dotted))
+                continue
+            value_type = getattr(attr, '_type', None)
+            if value_type is None:
+                # Fail closed: without the ASN.1 string type, a BMPString or
+                # UniversalString value cannot be told apart from UTF8String.
+                raise InputError(
+                    'cryptography no longer exposes the ASN.1 string type of '
+                    'name attributes; update gen_crt_bundle.py')
+            if value_type.name in ('BMPString', 'UniversalString'):
+                # wolfSSL copies these bytes undecoded; cryptography decodes.
+                raise InputError(
+                    'Subject %s has a %s value, which the bundle sort key '
+                    'does not render as wolfSSL does; remove that root from '
+                    'the input' % (cert.subject.rfc4514_string(),
+                                   value_type.name))
+            parts.append(name_type + escape_runtime_value(attr.value))
+        key = ''.join(parts).encode('utf-8')
+        # GetRDN() in wolfcrypt/src/asn.c drops an RDN once the name would
+        # reach WC_ASN_NAME_MAX (330, or 360 with WOLFSSL_MULTI_ATTRIB). The
+        # bound assumes the default macro and OPENSSL_EXTRA, which
+        # esp_crt_bundle.c requires. Names of 329 bytes or fewer are kept
+        # whole in both, so refuse longer ones.
+        if len(key) > 329:
+            raise InputError(
+                'Subject %s is longer than wolfSSL keeps; remove that root '
+                'from the input' % cert.subject.rfc4514_string())
+        return key
 
     def create_bundle(self):
         # Sort certificates in order to do binary search when looking up certificates
         # NOTE: When sorting, see `esp_crt_bundle.c`;
         #       Use `#define CERT_BUNDLE_UNSORTED` when not sorting.
         #
-        with open("cert_bundle.log", "w") as file:
-            # Write to the file
-            file.write("init.\n")
-        self.certificates = self.sort_certificates_by_as_is(self.certificates)
+        # Render each subject once: the sort key is also the duplicate key.
+        keyed = sorted(((self.runtime_subject_key(crt), crt)
+                        for crt in self.certificates),
+                       key=lambda kc: kc[0])
 
+        # esp_crt_bundle.c finds a root by a binary search on its subject
+        # name, so of two different certs with one subject only one is ever
+        # found. Drop exact duplicates; fail on conflicting ones. Compare the
+        # runtime subject string the bundle is sorted on, so subjects that
+        # wolfSSL renders the same also collide.
+        by_subject = {}
+        unique = []
+        for key, crt in keyed:
+            der = crt.public_bytes(serialization.Encoding.DER)
+            if key in by_subject:
+                first, first_der = by_subject[key]
+                if first_der != der:
+                    critical('Two certificates with subject %s: %s and %s' %
+                             (key.decode('utf-8', 'replace'),
+                              first.subject.rfc4514_string(),
+                              crt.subject.rfc4514_string()))
+                    raise InputError('Duplicate certificate subject')
+                status('Dropping a repeated certificate: %s' %
+                       crt.subject.rfc4514_string())
+                continue
+            by_subject[key] = (crt, der)
+            unique.append((crt, der))
+        self.certificates = [crt for crt, _ in unique]
 
-        bundle = struct.pack('>H', len(self.certificates))
+        bundle = struct.pack('>H', len(unique))
 
-        for crt in self.certificates:
-            cert_der = crt.public_bytes(serialization.Encoding.DER)
+        for _, cert_der in unique:
             cert_der_len = len(cert_der)
 
             len_data = struct.pack('>H', cert_der_len)
@@ -300,6 +327,11 @@ class CertificateBundle:
             # Skip header
             next(csv_reader)
             for row in csv_reader:
+                if not row:
+                    continue
+                if len(row) < 2:
+                    raise InputError('Malformed row in %s: %s' %
+                                     (filter_path, row))
                 filter_set.add(row[1])
 
         status('Parsing certificates from %s' % crts_path)
@@ -365,9 +397,10 @@ def main():
     if len(bundle.certificates) == 0:
         raise InputError('No certificates found in any input')
 
-    status('Successfully added %d certificates in total' % len(bundle.certificates))
-
     crt_bundle = bundle.create_bundle()
+
+    # After create_bundle(), which drops repeated certificates.
+    status('Successfully added %d certificates in total' % len(bundle.certificates))
 
     with open(ca_bundle_bin_file, 'wb') as f:
         f.write(crt_bundle)
