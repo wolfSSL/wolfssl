@@ -2445,6 +2445,50 @@ byte TLSX_SNI_Status(TLSX* extensions, byte type)
     return 0;
 }
 
+#if !defined(NO_WOLFSSL_SERVER) || defined(WOLFSSL_TLS13)
+/** Checks a ServerNameList holds exactly one non-empty host_name.
+ *
+ * input    The extension data.
+ * length   The length of the extension data in bytes.
+ * nameOff  On success, the offset of the name in input.
+ * nameSz   On success, the length of the name in bytes.
+ * returns 0 on success, BUFFER_ERROR when the list is malformed.
+ */
+static int TLSX_SNI_ParseList(const byte* input, word16 length,
+                              word16* nameOff, word16* nameSz)
+{
+    word16 size = 0;
+    word16 offset = 0;
+
+    if (OPAQUE16_LEN > length)
+        return BUFFER_ERROR;
+
+    ato16(input, &size);
+    offset += OPAQUE16_LEN;
+
+    /* validating sni list length */
+    if (length != OPAQUE16_LEN + size || size == 0)
+        return BUFFER_ERROR;
+
+    /* SNI was badly specified and only one type is now recognized and allowed.
+     * Only one SNI value per type (RFC6066), so, no loop. */
+    if (input[offset++] != WOLFSSL_SNI_HOST_NAME)
+        return BUFFER_ERROR;
+
+    if (offset + OPAQUE16_LEN > length)
+        return BUFFER_ERROR;
+    ato16(input + offset, &size);
+    offset += OPAQUE16_LEN;
+
+    if (offset + size != length || size == 0)
+        return BUFFER_ERROR;
+
+    *nameOff = offset;
+    *nameSz = size;
+    return 0;
+}
+#endif
+
 /** Parses a buffer of SNI extensions. */
 static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                           byte isRequest)
@@ -2534,29 +2578,9 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
         }
     }
 
-    if (OPAQUE16_LEN > length)
+    if (TLSX_SNI_ParseList(input, length, &offset, &size) != 0)
         return BUFFER_ERROR;
-
-    ato16(input, &size);
-    offset += OPAQUE16_LEN;
-
-    /* validating sni list length */
-    if (length != OPAQUE16_LEN + size || size == 0)
-        return BUFFER_ERROR;
-
-    /* SNI was badly specified and only one type is now recognized and allowed.
-     * Only one SNI value per type (RFC6066), so, no loop. */
-    type = input[offset++];
-    if (type != WOLFSSL_SNI_HOST_NAME)
-        return BUFFER_ERROR;
-
-    if (offset + OPAQUE16_LEN > length)
-        return BUFFER_ERROR;
-    ato16(input + offset, &size);
-    offset += OPAQUE16_LEN;
-
-    if (offset + size != length || size == 0)
-        return BUFFER_ERROR;
+    type = WOLFSSL_SNI_HOST_NAME;
 
     if (!cacheOnly && !checkPublic &&
             !(sni = TLSX_SNI_Find((SNI*)extension->data, type)))
@@ -2658,11 +2682,12 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
     return 0;
 }
 
-static int TLSX_SNI_VerifyParse(WOLFSSL* ssl,  byte isRequest)
+/* Enforce WOLFSSL_SNI_ABORT_ON_ABSENCE; only a ClientHello is checked. */
+static int TLSX_SNI_VerifyParse(WOLFSSL* ssl, byte isClientHello)
 {
     (void)ssl;
 
-    if (isRequest) {
+    if (isClientHello) {
     #ifndef NO_WOLFSSL_SERVER
         TLSX* ctx_ext = TLSX_Find(ssl->ctx->extensions, TLSX_SERVER_NAME);
         TLSX* ssl_ext = TLSX_Find(ssl->extensions,      TLSX_SERVER_NAME);
@@ -19446,6 +19471,13 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
 
 #ifdef WOLFSSL_TLS13
                 if (IsAtLeastTLSv1_3(ssl->version)) {
+                    /* Allowed in CR (RFC 9846 Table 1): validated, unused. */
+                    if (msgType == certificate_request) {
+                        word16 nameOff, nameSz;
+                        ret = TLSX_SNI_ParseList(input + offset, size,
+                                                 &nameOff, &nameSz);
+                        break;
+                    }
                     if (msgType != client_hello &&
                         msgType != encrypted_extensions)
                         return EXT_NOT_ALLOWED;
@@ -20277,8 +20309,9 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
     }
 #endif
 
+    /* A CertificateRequest also sets isRequest. */
     if (ret == 0)
-        ret = SNI_VERIFY_PARSE(ssl, isRequest);
+        ret = SNI_VERIFY_PARSE(ssl, msgType == client_hello);
     if (ret == 0)
         ret = TCA_VERIFY_PARSE(ssl, isRequest);
 
