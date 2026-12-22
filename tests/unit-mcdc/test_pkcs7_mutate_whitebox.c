@@ -41,6 +41,8 @@
  * single-byte stride with several mutation values, and in several caller
  * modes (detached / head+foot split / pre-computed hash / noDegenerate), so
  * that every element boundary is hit by at least one failing vector.
+ * RSA envelope sweeps sample the ends of long encrypted fields to bound
+ * the number of private-key operations.
  *
  * All calls run against a freshly allocated wc_PKCS7 so a mutated bundle can
  * never poison the next vector.
@@ -97,15 +99,29 @@ static word32 wb_load_file(const char* path, byte* buf, word32 bufSz)
     return (word32)n;
 }
 
-/* Dense single-byte mutation sweep. `stride` selects how many byte offsets
- * are visited; each visited offset is driven with three different wrong
- * values so tag bytes, length bytes and content bytes all get a chance to
- * break the element they belong to. The pristine bundle is replayed first
- * and last so the "element parses" leg of every pair is present too. */
+/* Invert tag bits or perturb a length to reach the next parse step.
+ * There is no separate XOR with 1 because it duplicates +1 or -1. */
+static void wb_mutate_byte(wb_decode_fn fn, byte* buf, word32 len, word32 i)
+{
+    byte saved = buf[i];
+
+    buf[i] = (byte)(saved ^ 0xFF);
+    fn(buf, len);
+    buf[i] = 0x7F;
+    fn(buf, len);
+    buf[i] = (byte)(saved + 1);
+    fn(buf, len);
+    buf[i] = (byte)(saved - 1);
+    fn(buf, len);
+    buf[i] = (byte)(saved ^ 0x20);
+    fn(buf, len);
+    buf[i] = saved;
+}
+
+/* Replay the pristine bundle first and last for the successful parse. */
 static void wb_mutate(wb_decode_fn fn, byte* buf, word32 fullLen, word32 stride)
 {
     word32 i;
-    byte saved;
 
     if (fullLen < 4)
         return;
@@ -113,26 +129,8 @@ static void wb_mutate(wb_decode_fn fn, byte* buf, word32 fullLen, word32 stride)
         stride = 1;
 
     fn(buf, fullLen);
-    for (i = 0; i < fullLen; i += stride) {
-        saved = buf[i];
-        /* 0xFF/0x7F break tags outright; +/-1 and ^0x20 are the "plausible
-         * but wrong" length and tag values that slip past the element being
-         * mutated and break the next one instead, which is what the later
-         * links of each (ret == 0 && Get*(...)) chain need. */
-        buf[i] = (byte)(saved ^ 0xFF);
-        fn(buf, fullLen);
-        buf[i] = (byte)(saved ^ 0x01);
-        fn(buf, fullLen);
-        buf[i] = 0x7F;
-        fn(buf, fullLen);
-        buf[i] = (byte)(saved + 1);
-        fn(buf, fullLen);
-        buf[i] = (byte)(saved - 1);
-        fn(buf, fullLen);
-        buf[i] = (byte)(saved ^ 0x20);
-        fn(buf, fullLen);
-        buf[i] = saved;
-    }
+    for (i = 0; i < fullLen; i += stride)
+        wb_mutate_byte(fn, buf, fullLen, i);
     fn(buf, fullLen);
 }
 
@@ -496,6 +494,48 @@ static void wb_signed_variant_chains(void)
  * Section 2: wc_PKCS7_DecodeEnvelopedData() / ParseToRecipientInfoSet()
  * ------------------------------------------------------------------------- */
 #if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048)
+/* The RSA envelopes use definite lengths and single-byte tags. Keep the
+ * original stride for headers and structured fields. Within long encrypted
+ * keys (OCTET STRING) and ciphertext ([0] IMPLICIT), keep the first and
+ * last blocks. Mutating the interior repeats a private-key operation for
+ * each byte without reaching another ASN.1 element. */
+static void wb_mutate_envelope(wb_decode_fn fn, byte* buf, word32 fullLen,
+                               word32 stride)
+{
+    word32 idx = 0;
+    word32 i = 0;
+
+    if (stride == 0)
+        stride = 1;
+
+    fn(buf, fullLen);
+    while (idx < fullLen) {
+        byte tag = buf[idx++];
+        int len;
+
+        /* Walk into constructed values. If a fixture changes format,
+         * fall back to the full sweep for the rest of the message. */
+        if ((tag & ASN_TYPE_MASK) == ASN_TYPE_MASK || idx == fullLen ||
+                buf[idx] == ASN_INDEF_LENGTH ||
+                GetLength(buf, &idx, &len, fullLen) < 0) {
+            break;
+        }
+        if (tag & ASN_CONSTRUCTED)
+            continue;
+        if ((tag == ASN_OCTET_STRING || tag == ASN_CONTEXT_SPECIFIC) &&
+                len > 2 * MAX_CONTENT_BLOCK_LEN) {
+            for (; i < idx + MAX_CONTENT_BLOCK_LEN; i += stride)
+                wb_mutate_byte(fn, buf, fullLen, i);
+            while (i < idx + (word32)len - MAX_CONTENT_BLOCK_LEN)
+                i += stride;
+        }
+        idx += (word32)len;
+    }
+    for (; i < fullLen; i += stride)
+        wb_mutate_byte(fn, buf, fullLen, i);
+    fn(buf, fullLen);
+}
+
 static void wb_env_ktri_call(byte* buf, word32 len)
 {
     wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
@@ -592,7 +632,7 @@ static void wb_enveloped_chains(void)
     fullLen = wb_load_file("./certs/test/ktri-keyid-cms.msg", wbScratch,
             sizeof(wbScratch));
     if (fullLen > 0) {
-        wb_mutate(wb_env_ktri_call, wbScratch, fullLen, 1);
+        wb_mutate_envelope(wb_env_ktri_call, wbScratch, fullLen, 1);
         wb_truncate(wb_env_ktri_call, wbScratch, fullLen, 1);
         wb_mutate(wb_ris_call, wbScratch, fullLen, 1);
         wb_truncate(wb_ris_call, wbScratch, fullLen, 2);
@@ -603,10 +643,10 @@ static void wb_enveloped_chains(void)
     fullLen = wb_load_file("./certs/test-multiple-recipients.p7b", wbScratch,
             sizeof(wbScratch));
     if (fullLen > 0) {
-        wb_mutate(wb_env_ktri_call, wbScratch, fullLen, 2);
+        wb_mutate_envelope(wb_env_ktri_call, wbScratch, fullLen, 2);
         wb_truncate(wb_env_ktri_call, wbScratch, fullLen, 2);
         wb_mutate(wb_ris_call, wbScratch, fullLen, 2);
-        wb_mutate(wb_env_cb_call, wbScratch, fullLen, 4);
+        wb_mutate_envelope(wb_env_cb_call, wbScratch, fullLen, 4);
     }
 
 #ifdef HAVE_ECC
@@ -714,10 +754,10 @@ static void wb_auth_chains(void)
             AES256GCMb, 1);
     WB_CHECK(fullLen > 32, "self-built AES256GCM AuthEnvelopedData encoded");
     if (fullLen > 32) {
-        wb_mutate(wb_auth_call, wbAuthCorpus, fullLen, 1);
+        wb_mutate_envelope(wb_auth_call, wbAuthCorpus, fullLen, 1);
         wb_truncate(wb_auth_call, wbAuthCorpus, fullLen, 1);
         wbAuthMode = 1;
-        wb_mutate(wb_auth_call, wbAuthCorpus, fullLen, 2);
+        wb_mutate_envelope(wb_auth_call, wbAuthCorpus, fullLen, 2);
         wb_truncate(wb_auth_call, wbAuthCorpus, fullLen, 2);
         wbAuthMode = 0;
     }
@@ -727,7 +767,7 @@ static void wb_auth_chains(void)
     fullLen = wb_build_auth_enveloped(wbAuthCorpus, (word32)sizeof(wbAuthCorpus),
             AES256GCMb, 0);
     if (fullLen > 32) {
-        wb_mutate(wb_auth_call, wbAuthCorpus, fullLen, 1);
+        wb_mutate_envelope(wb_auth_call, wbAuthCorpus, fullLen, 1);
         wb_truncate(wb_auth_call, wbAuthCorpus, fullLen, 1);
     }
 
@@ -735,7 +775,7 @@ static void wb_auth_chains(void)
     fullLen = wb_build_auth_enveloped(wbAuthCorpus, (word32)sizeof(wbAuthCorpus),
             AES128GCMb, 1);
     if (fullLen > 32) {
-        wb_mutate(wb_auth_call, wbAuthCorpus, fullLen, 2);
+        wb_mutate_envelope(wb_auth_call, wbAuthCorpus, fullLen, 2);
         wb_truncate(wb_auth_call, wbAuthCorpus, fullLen, 2);
     }
 #endif
@@ -744,7 +784,7 @@ static void wb_auth_chains(void)
     fullLen = wb_build_auth_enveloped(wbAuthCorpus, (word32)sizeof(wbAuthCorpus),
             AES256CCMb, 1);
     if (fullLen > 32) {
-        wb_mutate(wb_auth_call, wbAuthCorpus, fullLen, 1);
+        wb_mutate_envelope(wb_auth_call, wbAuthCorpus, fullLen, 1);
         wb_truncate(wb_auth_call, wbAuthCorpus, fullLen, 2);
     }
 #endif
