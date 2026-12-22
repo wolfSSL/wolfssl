@@ -16849,7 +16849,7 @@ WC_MAYBE_UNUSED static int AddSessionCertToChain(WOLFSSL_X509_CHAIN* chain,
         chain->count++;
     }
     else {
-    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    #ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
         if (shared != NULL)
             ShareSessionCert(&chain->certs[chain->count], shared);
         else {
@@ -16873,7 +16873,7 @@ WC_MAYBE_UNUSED static int AddSessionAltCertToChain(WOLFSSL_SESSION* session,
 {
     const x509_buffer* shared = NULL;
 
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     /* The primary chain keeps the indexes from the certificate message. */
     if (certIdx < session->chain.count)
         shared = &session->chain.certs[certIdx];
@@ -16887,7 +16887,7 @@ WC_MAYBE_UNUSED static int AddSessionAltCertToChain(WOLFSSL_SESSION* session,
 
 WC_MAYBE_UNUSED static void ClearSessionCertChain(WOLFSSL_X509_CHAIN* chain)
 {
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     FreeSessionCertChain(chain);
 #else
     chain->count = 0;

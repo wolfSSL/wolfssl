@@ -752,7 +752,8 @@ static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
     #ifdef WOLFSSL_ALT_CERT_CHAINS
         ExpectIntEQ(wolfSSL_is_peer_alt_cert_chain(ssl_c), 1);
     #endif
-    #if defined(WOLFSSL_SESSION_CERTS_DYNAMIC) && defined(WOLFSSL_ALT_CERT_CHAINS)
+    #if defined(WOLFSSL_DYNAMIC_SESSION_CERTS) && \
+        defined(WOLFSSL_ALT_CERT_CHAINS)
         if (EXPECT_SUCCESS()) {
             WOLFSSL_X509_CHAIN* primary = wolfSSL_get_peer_chain(ssl_c);
             WOLFSSL_X509_CHAIN* alt = wolfSSL_get_peer_alt_chain(ssl_c);
@@ -6873,7 +6874,7 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void)
     ExpectNotNull(sess = wolfSSL_SESSION_new());
     if (EXPECT_SUCCESS()) {
         for (i = 0; i < MAX_CHAIN_DEPTH; i++) {
-        #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+        #ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
             ExpectIntEQ(wc_AllocDer(&sess->chain.certs[i].der,
                 sizeof_server_cert_der_2048, CERT_TYPE, sess->heap), 0);
             if (!EXPECT_SUCCESS())
@@ -6898,7 +6899,7 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void)
         WOLFSSL_X509_CHAIN* chain = wolfSSL_SESSION_get_peer_chain(copy);
 
         ExpectNotNull(copy);
-    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    #ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
         if (EXPECT_SUCCESS())
             ExpectPtrEq(chain->certs[0].der, sess->chain.certs[0].der);
     #endif

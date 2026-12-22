@@ -5541,7 +5541,7 @@ typedef union Digest {
 
 typedef struct x509_buffer {
     int  length;                  /* actual size */
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     DerBuffer* der;
 #else
     byte buffer[MAX_X509_SIZE];   /* max static cert size */
@@ -5550,7 +5550,7 @@ typedef struct x509_buffer {
 
 static WC_INLINE const byte* SessionCertData(const x509_buffer* cert)
 {
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     return cert->der != NULL ? cert->der->buffer : NULL;
 #else
     return cert->buffer;
@@ -5562,7 +5562,7 @@ struct WOLFSSL_X509_CHAIN {
     x509_buffer certs[MAX_CHAIN_DEPTH];
 };
 
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
 WOLFSSL_LOCAL int StoreSessionCert(x509_buffer* cert, const byte* der,
     word32 length, void* heap);
 WOLFSSL_LOCAL void ShareSessionCert(x509_buffer* cert,
@@ -5709,7 +5709,7 @@ struct WOLFSSL_SESSION {
     byte               alpnHash[TICKET_BINDING_HASH_SZ]; /* ALPN at issue */
 #endif /* HAVE_ALPN */
 
-#if defined(SESSION_CERTS) && !defined(WOLFSSL_SESSION_CERTS_DYNAMIC)
+#if defined(SESSION_CERTS) && !defined(WOLFSSL_DYNAMIC_SESSION_CERTS)
     WOLFSSL_X509_CHAIN chain;             /* peer cert chain, static  */
     #ifdef WOLFSSL_ALT_CERT_CHAINS
     WOLFSSL_X509_CHAIN altChain;          /* peer alt cert chain, static */
@@ -5735,7 +5735,7 @@ struct WOLFSSL_SESSION {
     byte               scrPeerCertState;  /* enum ScrPeerCertState */
     byte               scrPeerCertHash[KEYID_SIZE];
 #endif
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     /* Copied separately by wolfSSL_DupSessionEx. */
     WOLFSSL_X509_CHAIN chain;
     #ifdef WOLFSSL_ALT_CERT_CHAINS

@@ -27,7 +27,7 @@
     #endif
 #else
 
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
 int StoreSessionCert(x509_buffer* cert, const byte* der, word32 length,
     void* heap)
 {
@@ -147,7 +147,7 @@ static void FreeSessionCerts(WOLFSSL_SESSION* session)
         ForceZero(session->masterSecret, SECRET_LEN);
         XMEMSET(session->sessionID, 0, ID_LEN);
         session->sessionIDSz = 0;
-    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    #ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
         FreeSessionCerts(session);
     #endif
     #ifdef HAVE_SESSION_TICKET
@@ -2050,7 +2050,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     WOLFSSL_X509* cachePeer = NULL;
     WOLFSSL_X509* addPeer = NULL;
 #endif
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     WOLFSSL_X509_CHAIN cacheChain;
     #ifdef WOLFSSL_ALT_CERT_CHAINS
     WOLFSSL_X509_CHAIN cacheAltChain;
@@ -2276,7 +2276,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
             addSession->chain.count == 0 &&
             cacheSession->chain.count > 0) {
         /* Copy in the certs from the session */
-    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    #ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
         ShareSessionCertChain(&addSession->chain, &cacheSession->chain);
     #else
         addSession->chain.count = cacheSession->chain.count;
@@ -2285,7 +2285,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     #endif
     }
 #endif /* SESSION_CERTS */
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     /* Save the chains to release after unlocking the row */
     cacheChain = cacheSession->chain;
     cacheSession->chain.count = 0;
@@ -2388,7 +2388,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
         cachePeer = NULL; /* Make sure not use after this point */
     }
 #endif
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     FreeSessionCertChain(&cacheChain);
     #ifdef WOLFSSL_ALT_CERT_CHAINS
     FreeSessionCertChain(&cacheAltChain);
@@ -3118,7 +3118,7 @@ int wolfSSL_i2d_SSL_SESSION(WOLFSSL_SESSION* sess, unsigned char** p)
         for (i = 0; i < sess->chain.count; i++) {
             c16toa((word16)sess->chain.certs[i].length, data + idx);
             idx += OPAQUE16_LEN;
-        #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+        #ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
             if (sess->chain.certs[i].length != 0)
         #endif
                 XMEMCPY(data + idx, SessionCertData(&sess->chain.certs[i]),
@@ -3315,7 +3315,7 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
             ret = BUFFER_ERROR;
             goto end;
         }
-    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    #ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
         ret = StoreSessionCert(&s->chain.certs[j], data + idx, length,
             s->heap);
         if (ret != 0)
@@ -4350,7 +4350,7 @@ static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
 #endif
     const size_t copyOffset = WC_OFFSETOF(WOLFSSL_SESSION, heap) +
         sizeof(input->heap);
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     const size_t copyEnd = WC_OFFSETOF(WOLFSSL_SESSION, chain);
 #else
     const size_t copyEnd = sizeof(WOLFSSL_SESSION);
@@ -4418,7 +4418,7 @@ static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
 
     XMEMCPY((byte*)output + copyOffset, (byte*)input + copyOffset,
             copyEnd - copyOffset);
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     ShareSessionCertChain(&output->chain, &input->chain);
     #ifdef WOLFSSL_ALT_CERT_CHAINS
     ShareSessionCertChain(&output->altChain, &input->altChain);
@@ -4689,7 +4689,7 @@ void wolfSSL_FreeSession(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* session)
         session->peer = NULL;
     }
 #endif
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
     FreeSessionCerts(session);
 #endif
 

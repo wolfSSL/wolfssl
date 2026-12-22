@@ -294,7 +294,7 @@ enum Ctc_Misc {
     #endif
 #endif
 
-/* Default to on-demand session certificate DER in small-stack builds.
+/* Default to on-demand session certificate DER where supported.
  * Cache persistence requires inline DER. Legacy cache handles borrow
  * certificate storage instead of owning a DER reference. Sessions share DER
  * across heap hints, so exclude allocators that use them. Sharing needs the
@@ -305,9 +305,10 @@ enum Ctc_Misc {
     !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
     !defined(PERSIST_SESSION_CACHE) && !defined(WOLFSSL_LINUXKM) && \
     defined(NO_SESSION_CACHE_REF) && \
-    (defined(SINGLE_THREADED) || defined(WOLFSSL_ATOMIC_OPS)) && \
-    (defined(WOLFSSL_SMALL_STACK) || defined(WOLFSSL_DYNAMIC_SESSION_CERTS))
-    #define WOLFSSL_SESSION_CERTS_DYNAMIC
+    (defined(SINGLE_THREADED) || defined(WOLFSSL_ATOMIC_OPS))
+    #ifndef WOLFSSL_DYNAMIC_SESSION_CERTS
+        #define WOLFSSL_DYNAMIC_SESSION_CERTS
+    #endif
 #elif defined(WOLFSSL_DYNAMIC_SESSION_CERTS)
     #error "WOLFSSL_DYNAMIC_SESSION_CERTS unsupported by this configuration"
 #endif
@@ -318,7 +319,7 @@ enum Ctc_Misc {
  * CTX's buffer instead of a copy of it. The count needs atomic operations or a
  * single-threaded build; without either, each SSL gets a copy. */
 #if (defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_COPY_KEY) || \
-     defined(WOLFSSL_SESSION_CERTS_DYNAMIC)) && \
+     defined(WOLFSSL_DYNAMIC_SESSION_CERTS)) && \
     (defined(SINGLE_THREADED) || defined(WOLFSSL_ATOMIC_OPS)) && \
     !defined(NO_CERTS)
     #define WOLFSSL_DER_REFCOUNT
