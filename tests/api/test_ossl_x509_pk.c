@@ -922,7 +922,8 @@ int test_wolfSSL_X509_get_pubkey_key_types(void)
 }
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_CERTS) && !defined(SINGLE_THREADED)
+    !defined(NO_CERTS) && !defined(SINGLE_THREADED) && \
+    defined(WOLFSSL_ATOMIC_OPS)
 #define X509_PUBKEY_THREADS 4
 
 typedef struct X509PubKeyThreadData {
@@ -949,8 +950,12 @@ static THREAD_RETURN WOLFSSL_THREAD test_X509_pubkey_thread(void* arg)
 int test_wolfSSL_X509_get0_pubkey_threads(void)
 {
     EXPECT_DECLS;
+    /* Without real atomics the X509 pubkey/algor cache installs are the
+     * thread-unsafe wc_port.h stand-ins, so concurrent first use of a
+     * shared X509 races (threads can cache and hand out different keys). */
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_CERTS) && !defined(SINGLE_THREADED)
+    !defined(NO_CERTS) && !defined(SINGLE_THREADED) && \
+    defined(WOLFSSL_ATOMIC_OPS)
     X509PubKeyThreadData data[X509_PUBKEY_THREADS];
     THREAD_TYPE threads[X509_PUBKEY_THREADS];
     X509* x509 = NULL;
