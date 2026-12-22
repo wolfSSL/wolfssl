@@ -42,3 +42,16 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 {
     return NULL;
 }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+{
+    return NULL;
+}
+
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip, byte side)
+{
+    return NULL;
+}
+#endif
