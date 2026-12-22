@@ -1,3 +1,5 @@
+{"base": {"runs_on": "ubuntu-24.04"},
+ "configs":
 [
 {"name": "pq-nonblock-tls", "minutes": 5.0,
  "comment": "TLS 1.3 driving the non-blocking ML-DSA and ML-KEM code through the software async device: --enable-dilithium=yes,nonblock and --enable-mlkem=yes,nonblock auto-enable asynccrypt-sw, and make check runs test_tls13_pq_nonblock_async (ML-DSA-44 certificate; ML-KEM-768 standalone, SecP256r1MLKEM768 and X25519MLKEM768 key shares, each also resumed with a session ticket) plus the cipher suite PQC tests with the example client and server polling WC_PENDING_E.",
@@ -32,3 +34,4 @@
  "configure": ["--enable-cryptonly", "--disable-rsa", "--disable-ecc",
   "--disable-dh", "--enable-mlkem=yes,nonblock"]}
 ]
+}
