@@ -7469,6 +7469,8 @@ int test_wolfSSL_sys_ca_same_name(void)
 #if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SKID) && \
     !defined(IGNORE_NAME_CONSTRAINTS) && defined(WOLFSSL_PEM_TO_DER) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH) || \
+     defined(OPENSSL_EXTRA)) && \
     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
 /* Verify the intermediate chain with its root barred as rootNoSides and a
  * constrained, cross-signed copy of the root, made from ncFile, after it. */
@@ -7534,6 +7536,8 @@ int test_wolfSSL_sys_ca_nc_barred_root(void)
 #if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_SKID) && \
     !defined(IGNORE_NAME_CONSTRAINTS) && defined(WOLFSSL_PEM_TO_DER) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH) || \
+     defined(OPENSSL_EXTRA)) && \
     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
     /* Permits only email addresses under wolfssl.com, not the leaf's. */
     const char* ncEmail = "./certs/test/cert-ext-nc.pem";
