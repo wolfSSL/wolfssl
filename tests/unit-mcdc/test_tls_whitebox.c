@@ -36,6 +36,24 @@ static int wb_hash_block_size(enum wc_HashType type)
 #define wc_HashGetBlockSize wb_hash_block_size
 #endif
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_TLS_EXTENSIONS) && \
+    (defined(HAVE_ECH) || defined(WOLFSSL_HAVE_MLKEM)) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* Only fail allocations in this translation unit. Leave the allocator used
+ * by RNG and HPKE operations alone. */
+static int wb_alloc_type;
+static int wb_alloc_count;
+static void* wb_tls_malloc(size_t size, void* heap, int type)
+{
+    (void)heap;
+    if (wb_alloc_count > 0 && type == wb_alloc_type && --wb_alloc_count == 0)
+        return NULL;
+    return XMALLOC(size, heap, type);
+}
+#undef XMALLOC
+#define XMALLOC(s, h, t) wb_tls_malloc((s), (h), (t))
+#endif
+
 #include <src/tls.c>
 #undef wc_HashGetBlockSize
 
@@ -109,7 +127,7 @@ static void wb_hmac_updatefinal_ct(void) { }
     !defined(HAVE_FIPS)
 /* A disabled ALPN size helper returns zero even for an empty extension.
  * With ALPN enabled a nonempty, oversized list also returns zero. */
-static void wb_alpn_size(void)
+static void wb_list_sizes(void)
 {
     TLSX ext;
     byte semaphore[9] = {0}; /* TLSX semaphore holds 72 flags. */
@@ -131,6 +149,30 @@ static void wb_alpn_size(void)
     if (TLSX_GetSize(&ext, semaphore, client_hello, &len) !=
             WC_NO_ERR_TRACE(LENGTH_ERROR))
         wb_fail++;
+
+    /* A null trusted CA list is empty. A list too large for the length
+     * prefix is an error. The size calculation never reads the ID bytes. */
+    {
+#ifdef HAVE_TRUSTED_CA
+        TCA ca;
+        XMEMSET(&ca, 0, sizeof(ca));
+        ca.type = WOLFSSL_TRUSTED_CA_X509_NAME;
+        ca.idSz = WOLFSSL_MAX_16BIT;
+#else
+        byte ca = 0;
+#endif
+        len = 0;
+        ext.type = TLSX_TRUSTED_CA_KEYS;
+        ext.data = NULL;
+        XMEMSET(semaphore, 0, sizeof(semaphore));
+        if (TLSX_GetSize(&ext, semaphore, client_hello, &len) != 0)
+            wb_fail++;
+        ext.data = &ca;
+        XMEMSET(semaphore, 0, sizeof(semaphore));
+        if (TLSX_GetSize(&ext, semaphore, client_hello, &len) !=
+                WC_NO_ERR_TRACE(LENGTH_ERROR))
+            wb_fail++;
+    }
 }
 #endif
 
@@ -1219,6 +1261,44 @@ static int wb_ech_lengths(void)
 
 #endif /* HAVE_TRUNCATED_HMAC */
 
+static int wb_ech_setup(void)
+{
+    WOLFSSL_EchConfig config;
+    EchCipherSuite suite;
+    WC_RNG rng;
+    TLSX* list = NULL;
+    char name[] = "example.com";
+    int i, ret, failed = 0;
+
+    XMEMSET(&config, 0, sizeof(config));
+    config.kemId = DHKEM_X25519_HKDF_SHA256;
+    config.publicName = name;
+    suite.kdfId = HKDF_SHA256;
+    suite.aeadId = HPKE_AES_128_GCM;
+    config.cipherSuites = &suite;
+    config.numCipherSuites = 1;
+    if (EchConfigGetSupportedCipherSuite(&config) < 0)
+        return 0;
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+
+    /* SNI data, SNI list node, ECH list node. No partial list should
+     * escape on failure. The last call builds the complete list. */
+    wb_alloc_type = DYNAMIC_TYPE_TLSX;
+    for (i = 3; i >= 0; i--) {
+        wb_alloc_count = i;
+        ret = TLSX_ECH_Use(&config, &list, NULL, &rng);
+        wb_alloc_count = 0;
+        if (i > 0 ? (ret != WC_NO_ERR_TRACE(MEMORY_E) || list != NULL) :
+                (ret != 0 || list == NULL))
+            failed = 1;
+        TLSX_FreeAll(list, NULL);
+        list = NULL;
+    }
+    wc_FreeRng(&rng);
+    return failed;
+}
+
 static int wb_ech_states(void)
 {
     static WOLFSSL ssl;
@@ -1231,6 +1311,28 @@ static int wb_ech_states(void)
     word16 offset;
     size_t i;
     int bad = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+
+    static Hpke hpke;
+    static HpkeBaseContext hpkeCtx;
+    static TLSX extra;
+    static EchCipherSuite suites[2];
+    int ret;
+
+    if (TLSX_FinalizeEch(NULL, &ech, buf, sizeof(buf)) != bad ||
+        TLSX_FinalizeEch(&ssl, NULL, buf, sizeof(buf)) != bad ||
+        TLSX_FinalizeEch(&ssl, &ech, NULL, sizeof(buf)) != bad)
+        return 1;
+    /* A pre-existing context skips setup. Fail the AAD copy before seal. */
+    ech.hpke = &hpke;
+    ech.hpkeContext = &hpkeCtx;
+    wb_alloc_type = DYNAMIC_TYPE_TMP_BUFFER;
+    wb_alloc_count = 1;
+    ret = TLSX_FinalizeEch(&ssl, &ech, buf, sizeof(buf));
+    wb_alloc_count = 0;
+    ech.hpke = NULL;
+    ech.hpkeContext = NULL;
+    if (ret != WC_NO_ERR_TRACE(MEMORY_E))
+        return 1;
 
     ech.type = ECH_TYPE_INNER;
     for (i = 0; i < XELEM_CNT(states); i++) {
@@ -1252,6 +1354,27 @@ static int wb_ech_states(void)
         TLSX_ExtractEch(&ssl, &ech, &config, buf, sizeof(buf)) != bad)
         return 1;
 
+    /* One suite differs in the KDF only, the other in the AEAD only. */
+    config.kemId = DHKEM_X25519_HKDF_SHA256;
+    ech.encLen = wc_HpkeKemGetEncLen(config.kemId);
+    ech.cipherSuite.kdfId = HKDF_SHA256;
+    ech.cipherSuite.aeadId = HPKE_AES_128_GCM;
+    suites[0].aeadId = ech.cipherSuite.aeadId;
+    suites[1].kdfId = ech.cipherSuite.kdfId;
+    config.cipherSuites = suites;
+    config.numCipherSuites = 2;
+    if (TLSX_ExtractEch(&ssl, &ech, &config, buf, sizeof(buf)) != bad)
+        return 1;
+    suites[1].aeadId = ech.cipherSuite.aeadId;
+    wb_alloc_type = DYNAMIC_TYPE_TMP_BUFFER;
+    wb_alloc_count = 1;
+    ret = TLSX_ExtractEch(&ssl, &ech, &config, buf, sizeof(buf));
+    wb_alloc_count = 0;
+    if (ret != WC_NO_ERR_TRACE(MEMORY_E))
+        return 1;
+
+    if (TLSX_EchReplaceExtensions(&ssl, 1) != 0)
+        return 1;
     /* HRR confirmation needs both the extension and its ECH state. */
     if (TLSX_ECH_Parse(&ssl, buf, sizeof(buf), hello_retry_request) != 0)
         return 1;
@@ -1260,10 +1383,23 @@ static int wb_ech_states(void)
         return 1;
     ext.type = TLSX_ECH;
     ssl.extensions = &ext;
+    if (TLSX_EchReplaceExtensions(&ssl, 1) != 0)
+        return 1;
     if (TLSX_ECH_Parse(&ssl, buf, sizeof(buf), hello_retry_request) != bad ||
         TLSX_ECH_Parse(&ssl, buf, sizeof(buf), client_hello) != 0)
         return 1;
     ext.data = &ech;
+    if (TLSX_EchReplaceExtensions(&ssl, 1) != 0 ||
+        TLSX_EchExposeExtensions(&ssl, &ech, 1, 1) != bad ||
+        TLSX_EchExposeExtensions(&ssl, &ech, 0, 1) != 0)
+        return 1;
+    extra.type = TLSX_SERVER_NAME;
+    ech.extensions = &extra;
+    if (TLSX_EchExposeExtensions(&ssl, &ech, 0, 1) !=
+            WC_NO_ERR_TRACE(BAD_STATE_E) || ext.next != &extra ||
+            ech.extensions != NULL)
+        return 1;
+    ext.next = NULL;
     if (TLSX_ECH_Parse(&ssl, buf, sizeof(buf), hello_retry_request) != 0 ||
         ech.confBuf != buf ||
         TLSX_ECH_Parse(&ssl, buf, sizeof(buf), client_hello) != 0)
@@ -1398,6 +1534,48 @@ static int wb_group_bounds(WOLFSSL* ssl)
 }
 #endif
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES) && \
+    defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE) && \
+    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE)
+#define WB_HYBRID_GROUPS
+/* Compare an unknown group with the first enabled mapping. Stop at the
+ * first list allocation on a valid mapping, before processing key data. */
+static int wb_hybrid_groups(WOLFSSL* ssl)
+{
+    KeyShareEntry entry;
+    byte data = 0;
+    int i, expected, ret;
+    if (pqc_hybrid_mapping[0].hybrid == 0)
+        return 0;
+    wb_alloc_type = DYNAMIC_TYPE_TLSX;
+    for (i = 0; i < 2; i++) {
+        XMEMSET(&entry, 0, sizeof(entry));
+        entry.group = i ? (word16)pqc_hybrid_mapping[0].hybrid : 0;
+        expected = i ? WC_NO_ERR_TRACE(MEMORY_ERROR) :
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+        wb_alloc_count = i;
+        ret = TLSX_KeyShare_GenPqcHybridKeyClient(ssl, &entry);
+        wb_alloc_count = 0;
+        if (ret != expected || entry.pubKey != NULL)
+            return 1;
+        entry.ke = &data;
+        wb_alloc_count = i;
+        ret = TLSX_KeyShare_ProcessPqcHybridClient(ssl, &entry);
+        wb_alloc_count = 0;
+        if (ret != expected)
+            return 1;
+        entry.ke = NULL;
+        wb_alloc_count = i;
+        ret = TLSX_KeyShare_HandlePqcHybridKeyServer(ssl, &entry, &data, 1);
+        wb_alloc_count = 0;
+        if (ret != expected || entry.pubKey != NULL)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
 static int wb_extension_limits(void)
 {
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
@@ -1409,6 +1587,24 @@ static int wb_extension_limits(void)
     wolfSSL_CTX_free(ctx);
     if (ssl == NULL)
         return 1;
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+    {
+        static CertificateStatusRequestItemV2 csr;
+        TLSX ext;
+
+        XMEMSET(&ext, 0, sizeof(ext));
+        ext.next = ssl->extensions;
+        ext.type = TLSX_STATUS_REQUEST_V2;
+        ext.data = &csr;
+        csr.status_type = WOLFSSL_CSR2_OCSP_MULTI;
+        csr.requests = 1;
+        ssl->extensions = &ext;
+        if (TLSX_CSR2_ChainFallback(ssl, 0) != 0 ||
+            TLSX_CSR2_ChainFallback(ssl, MAX_CHAIN_DEPTH + 1) != 0)
+            failed = 1;
+        ssl->extensions = ext.next;
+    }
+#endif
 #ifdef HAVE_SUPPORTED_CURVES
     if (wb_group_lookup(ssl)) {
         WB_NOTE("supported group lookup failed");
@@ -1488,6 +1684,12 @@ static int wb_extension_limits(void)
     if (DeriveTlsKeys(ssl) != 0)
         failed = 1;
 #endif
+#ifdef WB_HYBRID_GROUPS
+    if (wb_hybrid_groups(ssl)) {
+        WB_NOTE("hybrid group lookup failed");
+        failed = 1;
+    }
+#endif
     wolfSSL_free(ssl);
     return failed;
 }
@@ -1506,7 +1708,7 @@ int main(void)
     }
 #endif
     wb_extension_arguments();
-    wb_alpn_size();
+    wb_list_sizes();
 #ifdef HAVE_RPK
     wb_cert_type_messages();
 #endif
@@ -1521,7 +1723,7 @@ int main(void)
     }
 #endif
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
-    if (wb_ech_states() || wb_ech_outer_refs()) {
+    if (wb_ech_states() || wb_ech_outer_refs() || wb_ech_setup()) {
         WB_NOTE("ECH state failed");
         wb_fail = 1;
     }
