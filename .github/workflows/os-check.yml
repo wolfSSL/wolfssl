@@ -238,6 +238,7 @@ jobs:
       # capped at 21000 characters by GitHub, and inlining the list as a
       # heredoc silently pushed this workflow past that cap - GitHub then
       # refused to load the whole file and every run failed with zero jobs.
+      # The file's "base" sets the build flags and names this job's runs-on.
       # "minutes" is the expected duration driving longest-first scheduling
       # and shard balancing: take it from the Minutes column of a previous
       # run's step summary, or omit it for a new config (defaults to 1) and
@@ -253,7 +254,6 @@ jobs:
             --deadline=84 \
             ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'workflow_dispatch' && github.event.inputs.seed != 'false')) && '--build-only' || '' }} \
             --shard "${{ matrix.shard }}/${{ strategy.job-total }}" \
-            --extra-cflags='-pedantic -Wdeclaration-after-statement -Wnull-dereference -Wno-overlength-strings -DTEST_LIBWOLFSSL_SOURCES_INCLUSION_SEQUENCE' \
             --private-dir=certs .github/configs/os-check-linux.json
 
       # Seed runs (a push to master, the cron, or a manual dispatch with
@@ -352,9 +352,9 @@ jobs:
         run: brew install autoconf automake libtool
 
       # ccache via the cross-platform composite (brew install; compiler
-      # symlinks on PATH). The script is told --cc= so it does not also
-      # prefix the compiler with "ccache" - the PATH masquerade already
-      # intercepts cc/clang.
+      # symlinks on PATH). The config file sets "cc": "" so the script does
+      # not also prefix the compiler with "ccache" - the PATH masquerade
+      # already intercepts cc/clang.
       - name: Set up ccache
         uses: ./.github/actions/ccache-setup
         with:
@@ -369,15 +369,15 @@ jobs:
 
       # Same JSON config format as make_check_linux above, in
       # .github/configs/os-check-macos.json; "minutes" only orders the
-      # serial schedule here (longest first).
+      # serial schedule here (longest first). Its "base" sets the build
+      # flags and names this job's runs-on.
       - name: Build and make check all configs (serial checks, out-of-tree)
         run: |
           .github/scripts/parallel-make-check.py \
             --timeout=12 \
             --deadline=45 \
             ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.seed != 'false')) && '--build-only' || '' }} \
-            --threads 1 --cc= \
-            --extra-cflags='-pedantic -Wdeclaration-after-statement -Wnull-dereference -Wno-overlength-strings -DTEST_LIBWOLFSSL_SOURCES_INCLUSION_SEQUENCE' \
+            --threads 1 \
             --private-dir=certs .github/configs/os-check-macos.json
 
       - name: ccache stats

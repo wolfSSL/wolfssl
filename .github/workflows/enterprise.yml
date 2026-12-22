@@ -77,6 +77,7 @@ jobs:
 
       # The config list lives in .github/configs/enterprise.json; add new
       # configs there as new entries (a "comment" key is allowed for notes).
+      # Its "base" sets the build flags and names this job's runs-on.
       # "minutes" is the expected duration driving longest-first scheduling
       # and shard balancing: take it from the Minutes column of a previous
       # run's step summary (one whose ccache hit), or omit it for a new
@@ -91,7 +92,6 @@ jobs:
             --deadline=27 \
             ${{ github.event_name == 'schedule' && '--build-only' || '' }} \
             --shard "${{ matrix.shard }}/${{ strategy.job-total }}" \
-            --extra-cflags='-pedantic -Wdeclaration-after-statement -Wnull-dereference -Wno-overlength-strings -DTEST_LIBWOLFSSL_SOURCES_INCLUSION_SEQUENCE' \
             --private-dir=certs \
             .github/configs/enterprise.json
 

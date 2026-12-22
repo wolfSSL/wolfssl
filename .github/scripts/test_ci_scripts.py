@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-# Tests for check-workflows.py and parallel-make-check.py.
+# Tests for check-workflows.py, parallel-make-check.py and
+# find-duplicate-configs.py.
 #
 #   python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -26,12 +28,15 @@ ACTIONS = SCRIPTS.parent / "actions"
 def load(name: str, path: pathlib.Path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    # dataclasses look the module up while it loads.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
 cw = load("check_workflows", SCRIPTS / "check-workflows.py")
 deps = load("check_ci_deps", SCRIPTS / "check-ci-deps.py")
+pmc = load("parallel_make_check", SCRIPTS / "parallel-make-check.py")
 
 
 class AptModel(unittest.TestCase):
@@ -111,6 +116,71 @@ class CheckTimeouts(unittest.TestCase):
                                          "--deadline=20")]), 0)
 
 
+class CheckConfigs(unittest.TestCase):
+    def errors(self, runs_on: str, opts: str, top: object,
+               name: str = ".github/configs/c.json") -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / ".github/configs").mkdir(parents=True)
+            (root / ".github/configs/c.json").write_text(json.dumps(top))
+            run = (".github/scripts/parallel-make-check.py \\\n"
+                   f"  --timeout=5 {opts} {name}")
+            doc = {"jobs": {"j": {"runs-on": runs_on,
+                                  "steps": [{"run": run}]}}}
+            with contextlib.redirect_stdout(io.StringIO()):
+                return cw.check_configs(pathlib.Path("t.yml"), doc, root)
+
+    def test_runner(self):
+        top = {"base": {"runs_on": "x"}, "configs": [{"name": "a"}]}
+        self.assertEqual(self.errors("x", "", top), 0)
+        self.assertEqual(self.errors("y", "", top), 1)
+        self.assertEqual(self.errors("${{ matrix.os }}", "", top), 0)
+        self.assertEqual(self.errors("x", "", [{"name": "a"}]), 1)
+        self.assertEqual(self.errors("x", "", {"configs": [{"name": "a"}]}),
+                         1)
+        self.assertEqual(self.errors("x", "", top,
+                                     ".github/configs/none.json"), 1)
+
+    def test_build_options(self):
+        top = {"base": {"runs_on": "x", "extra_cflags": "-DX"},
+               "configs": [{"name": "a"}]}
+        self.assertEqual(self.errors("x", "--threads 1 --private-dir=certs",
+                                     top), 0)
+        self.assertEqual(self.errors("x", "--extra-cflags='-DX -DY'", top), 1)
+        self.assertEqual(self.errors("x", "--cc= --ldflags -lm", top), 2)
+        # A list that is not under .github/configs is not checked.
+        self.assertEqual(self.errors("y", "--cflags=-DX", top,
+                                     '"$RUNNER_TEMP/c.json"'), 0)
+
+
+class CheckDedup(unittest.TestCase):
+    def errors(self, *jobs: tuple) -> int:
+        # Each job is (runs-on, options); the config files are on x and y.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / ".github/configs").mkdir(parents=True)
+            for runner in "xy":
+                top = {"base": {"runs_on": runner}, "configs": [{"name": "a"}]}
+                (root / f".github/configs/{runner}.json").write_text(
+                    json.dumps(top))
+            doc = {"jobs": {
+                f"j{i}": {"runs-on": runs_on, "steps": [{"run": (
+                    ".github/scripts/find-duplicate-configs.py \\\n"
+                    f"  {opts} .github/configs/*.json")}]}
+                for i, (runs_on, opts) in enumerate(jobs)}}
+            with contextlib.redirect_stdout(io.StringIO()):
+                return cw.check_dedup(pathlib.Path("t.yml"), doc, root)
+
+    def test_runners(self):
+        self.assertEqual(self.errors(("x", "--runs-on x"),
+                                     ("y", "--runs-on=y")), 0)
+        self.assertEqual(self.errors(("x", "--runs-on x")), 1)
+        self.assertEqual(self.errors(("x", "--runs-on x"),
+                                     ("x", "--runs-on y")), 1)
+        # Without --runs-on, one job takes every file.
+        self.assertEqual(self.errors(("x", "-o out")), 0)
+
+
 class CheckRunners(unittest.TestCase):
     def errors(self, pairs: list, called: set = frozenset()) -> int:
         with mock.patch.object(deps, "bundle_images", dict):
@@ -126,6 +196,30 @@ class CheckRunners(unittest.TestCase):
         self.assertEqual(self.errors([("ubuntu-22.04", full)],
                                      {("ubuntu-22.04", full)}), 0)
         self.assertEqual(self.errors([("ubuntu-latest", full)]), 1)
+
+
+class ConfigFile(unittest.TestCase):
+    def load(self, top: object) -> list:
+        def error(msg: str):
+            raise ValueError(msg)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "c.json"
+            path.write_text(json.dumps(top))
+            opts = argparse.Namespace(json=str(path), cc=None, cflags="",
+                                      extra_cflags="", ldflags="")
+            return pmc.load_configs(opts, error)
+
+    def test_runs_on(self):
+        got = self.load({"base": {"runs_on": "x", "extra_cflags": "-DX"},
+                         "configs": [{"name": "a"}]})
+        self.assertEqual([(c.name, c.extra_cflags) for c in got],
+                         [("a", "-DX")])
+        for top in ({"configs": [{"name": "a", "runs_on": "x"}]},
+                    {"base": {"runs_on": 1}, "configs": [{"name": "a"}]}):
+            with self.subTest(top=top), \
+                    self.assertRaisesRegex(ValueError, "runs_on"):
+                self.load(top)
 
 
 class Deadline(unittest.TestCase):
@@ -250,6 +344,126 @@ class Deadline(unittest.TestCase):
             time.sleep(0.1)
         os.kill(pid, signal.SIGKILL)
         self.fail("autogen.sh outlived an interrupted runner")
+
+    def test_configure_only_skips_make(self):
+        # No Makefile, so a make step would fail.
+        configs = [{"name": "a", "minutes": 1}]
+        rc, got = self.run_pmc(configs, "--configure-only",
+                               configure="echo ok >config.log")
+        self.assertEqual(rc, 0)
+        self.assertIn("pass", got["a"])
+        rc, got = self.run_pmc(configs, configure="echo ok >config.log")
+        self.assertEqual(rc, 1)
+        self.assertIn("FAIL (make)", got["a"])
+
+
+# Fake configure, since the real one needs autogen and takes minutes.
+FAKE_CONFIGURE = r"""
+case "$*" in *--fail*) echo "configure: error: in \`$PWD':"
+  echo "configure: error: bad option"; exit 1 ;; esac
+case "$*" in *--enable-c*) opt=C ;; *) opt=A ;; esac
+case "$*" in *--enable-d*) more=-DD ;; *) more= ;; esac
+mkdir -p wolfssl
+printf 'S["WOLFSSL_CONFIG_ARGS"]=" "\\\n"%s"\n' "$*" >config.status
+printf 'S["WOLFSSL_BUILD_DATE"]="%s"\n' "$$" >>config.status
+printf 'S["AM_CFLAGS"]="-DOPT"\\\n" %s"\n' "$more" >>config.status
+printf 'S["OPT"]="%s"\n' "$opt" >>config.status
+echo "#define $opt" >wolfssl/options.h
+"""
+
+
+class FindDuplicates(unittest.TestCase):
+    def find(self, *files: object, rc: int = 0, args: tuple = ()) -> dict:
+        # A bare list is the configs of a file on runner x.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            scripts = root / ".github/scripts"
+            scripts.mkdir(parents=True)
+            for name in ("parallel-make-check.py",
+                         "find-duplicate-configs.py"):
+                shutil.copy(SCRIPTS / name, scripts)
+            configure = root / "configure"
+            configure.write_text(f"#!/bin/sh\n{FAKE_CONFIGURE}")
+            configure.chmod(0o755)
+            paths = []
+            for i, top in enumerate(files):
+                if isinstance(top, list):
+                    top = {"base": {"runs_on": "x"}, "configs": top}
+                paths.append(root / f"list{i}.json")
+                paths[-1].write_text(json.dumps(top))
+            out = subprocess.run(
+                [sys.executable, str(scripts / "find-duplicate-configs.py"),
+                 "-o", str(root / "out"), "--threads", "2", *args] +
+                [str(p) for p in paths],
+                capture_output=True, text=True, timeout=120,
+                env={"PATH": "/usr/bin:/bin"})
+            self.assertEqual(out.returncode, rc, out.stdout + out.stderr)
+            self.stderr = out.stderr
+            if rc:
+                return {}
+            self.assertEqual(sorted(root.glob("build-*")), [])
+            data = json.loads(
+                (root / "out/duplicate-configs.json").read_text())
+        self.data = data
+        return {row["name"]: row for row in data["configs"]}
+
+    def test_groups(self):
+        got = self.find(
+            [{"name": "a", "configure": ["--enable-a"]},
+             {"name": "c", "configure": ["--enable-c"]}],
+            [{"name": "b", "configure": ["--enable-b"]},
+             {"name": "d", "configure": ["--enable-d"]},
+             {"name": "a-make", "configure": ["--enable-a"],
+              "extra_cflags": "-DX"},
+             {"name": "bad", "configure": ["--fail"]}])
+        self.assertEqual(got["a"]["status"], "covering")
+        self.assertEqual(got["b"]["status"], "skip")
+        self.assertEqual(got["a"]["fingerprint"], got["b"]["fingerprint"])
+        self.assertEqual(got["c"]["status"], "unique")
+        self.assertEqual(got["d"]["status"], "unique")
+        self.assertEqual(got["a-make"]["status"], "unique")
+        self.assertEqual(got["bad"]["status"], "failed")
+        self.assertEqual(got["bad"]["error"], "bad option")
+        names = [[self.data["configs"][i]["name"] for i in g["configs"]]
+                 for g in self.data["same_configure"]]
+        self.assertEqual(names, [["a", "b", "a-make"]])
+
+    def test_base(self):
+        # list1.json's "base" sets make flags and check, so its "b" is not
+        # a's, and "b" sets nothing of its own.
+        got = self.find([{"name": "a", "configure": ["--enable-a"]}],
+                        {"base": {"runs_on": "x", "extra_cflags": "-DY",
+                                  "check": False},
+                         "configs": [{"name": "b",
+                                      "configure": ["--enable-a"]}]})
+        self.assertEqual(got["a"]["status"], "unique")
+        self.assertEqual(got["b"]["status"], "unique")
+        self.assertNotEqual(got["a"]["fingerprint"], got["b"]["fingerprint"])
+        self.assertEqual(got["b"]["settings"], {})
+        self.assertEqual([f["base"] for f in self.data["files"]],
+                         [{}, {"extra_cflags": "-DY", "check": False}])
+
+    def test_runner_groups(self):
+        # Same config everywhere; only the two on runner x are grouped.
+        files = [{"base": {"runs_on": runner},
+                  "configs": [{"name": n, "configure": ["--enable-a"]}]}
+                 for n, runner in zip("abc", "xyx")]
+        got = self.find(*files)
+        self.assertEqual({n: got[n]["status"] for n in "abc"},
+                         {"a": "covering", "b": "unique", "c": "skip"})
+        self.assertEqual([f["runs_on"] for f in self.data["files"]],
+                         ["x", "y", "x"])
+        got = self.find(*files, args=("--runs-on", "x"))
+        self.assertEqual({n: row["status"] for n, row in got.items()},
+                         {"a": "covering", "c": "skip"})
+        self.assertEqual([f["file"] for f in self.data["files"]],
+                         ["list0.json", "list2.json"])
+        self.find(*files, rc=1, args=("--runs-on", "z"))
+        self.assertIn('no file has "runs_on": "z"', self.stderr)
+
+    def test_runner_required(self):
+        self.find({"configs": [{"name": "a"}]}, rc=1)
+        self.assertIn('no "runs_on"', self.stderr)
 
 
 if __name__ == "__main__":

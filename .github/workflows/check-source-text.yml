@@ -14,7 +14,8 @@ name: Check Source Text
 #     it names, since a package missing from the bundle costs that job the
 #     apt mirror without failing anything.
 #   * test_ci_scripts.py: unit tests for check-workflows.py,
-#     check-ci-deps.py and parallel-make-check.py.
+#     check-ci-deps.py, parallel-make-check.py and
+#     find-duplicate-configs.py.
 #
 # Scope:
 #   * pull_request: only files changed in the PR (catches new violations

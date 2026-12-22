@@ -73,6 +73,10 @@
 #      {"name": "rsa", "configure": ["CPPFLAGS=-DWOLF_CRYPTO_CB_ONLY_RSA"]}
 #   ]}
 #
+# "base" may also set "runs_on", the runs-on of the CI job that runs the
+# file. It does not change the build here; check-workflows.py checks that
+# the job matches it.
+#
 # Driven by CI workflows, which keep their config lists next to the
 # invocation (see .github/workflows/smoke-test.yml), but also runnable
 # locally - copy the JSON block out of the workflow into a file:
@@ -239,6 +243,8 @@ def nproc() -> int:
 CONFIG_KEYS = {"name", "configure", "cc", "cflags", "extra_cflags",
                "ldflags", "minutes", "user_settings", "check", "prepare",
                "run", "comment", "build", "netns", "shards"}
+# Keys about the whole file, allowed only inside "base".
+FILE_KEYS = {"runs_on"}
 # List-valued keys are concatenated (base first) when merging "base" into a
 # config; every other key is a default the config overrides.
 MERGE_LIST_KEYS = ("configure", "prepare", "run")
@@ -279,10 +285,12 @@ def load_configs(opts: argparse.Namespace,
             error(f"{opts.json}: \"base\" must be an object")
         if "name" in base:
             error(f"{opts.json}: \"base\" must not set \"name\"")
-        unknown = set(base) - CONFIG_KEYS
+        unknown = set(base) - CONFIG_KEYS - FILE_KEYS
         if unknown:
             error(f"{opts.json}: unknown key(s) in \"base\": "
                   f"{' '.join(sorted(unknown))}")
+        if not isinstance(base.get("runs_on", ""), str):
+            error(f"{opts.json}: \"runs_on\" in \"base\" must be a string")
         for key in MERGE_LIST_KEYS:
             if key in base and not isinstance(base[key], list):
                 error(f"{opts.json}: \"{key}\" in \"base\" must be a list")
@@ -483,7 +491,9 @@ def run_config(cfg: Config, opts: argparse.Namespace) -> tuple[str | None,
                                           bdir / "user_settings.h")))
     steps += [(" ".join(cmd), cmd) for cmd in cfg.prepare]
     if cfg.build:
-        steps += [("configure", configure), ("make", make)]
+        steps.append(("configure", configure))
+        if not opts.configure_only:
+            steps.append(("make", make))
         if cfg.check:
             # Prebuild the check programs without running any tests so
             # "make check" below is pure test execution.
@@ -682,7 +692,7 @@ def shard_instances(cfg: Config) -> list[Config]:
             for k in range(1, cfg.shards + 1)]
 
 
-def main() -> int:
+def arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Build and make check every configuration from a JSON "
                     "file in its own out-of-tree build directory, in "
@@ -744,6 +754,15 @@ def main() -> int:
                         "and any post-build \"run\" commands: the compile "
                         "still populates ccache, which is the point when "
                         "seeding a shared cache on a schedule")
+    p.add_argument("--configure-only", action="store_true",
+                   help="stop each config after configure: no make, make "
+                        "check or \"run\" commands. The build dirs keep "
+                        "what configure wrote")
+    return p
+
+
+def main() -> int:
+    p = arg_parser()
     opts = p.parse_args()
     if opts.timeout < 0:
         p.error("--timeout must be a non-negative number of minutes")
@@ -753,7 +772,7 @@ def main() -> int:
                          if opts.deadline else None)
 
     all_configs = load_configs(opts, p.error)
-    if opts.build_only:
+    if opts.build_only or opts.configure_only:
         # Pure build: drop the check phase (and post-build "run" steps) for
         # every config. The compile alone fully populates ccache, so a
         # scheduled --build-only pass on the default branch warms the
@@ -761,6 +780,9 @@ def main() -> int:
         for cfg in all_configs:
             cfg.check = False
             cfg.run = []
+            if opts.configure_only:
+                # Configure time says nothing about a full run's "minutes".
+                cfg.minutes_provided = False
     selected = all_configs
     if opts.configs:
         by_name = {cfg.name: cfg for cfg in all_configs}
