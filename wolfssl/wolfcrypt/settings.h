@@ -801,8 +801,11 @@
             #define RNG WC_RNG
         #endif
     #endif
-    /* FIPS before v7 has no wc_RsaSetRNG() service, so no RSA blinding. */
-    #if FIPS_VERSION3_LT(7,0,0)
+    /* FIPS before v7 has no wc_RsaSetRNG() service, so no RSA blinding.
+     * FIPS v8+ pairs with fips master, whose RSA KAT signs with a null
+     * RNG: blinding stays off there until the module KAT provisions its
+     * own blinding RNG (KatBlindRng, pending fips-side). */
+    #if FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(8,0,0)
         #undef WC_RSA_BLINDING
     #endif
 #endif
