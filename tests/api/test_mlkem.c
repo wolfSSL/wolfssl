@@ -5398,10 +5398,26 @@ int test_wc_mlkem_cb_pending_rejected(void)
         WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(seen.calls, 8);
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* A device context identifies an external key even without a local
+     * public key. An unsupported pending result still fails the request. */
+    if (keyInit) {
+        key->devCtx = &seen;
+        ExpectIntEQ(wc_MlKemKey_Encapsulate(key, ct, ss, &rng),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+        ExpectIntEQ(seen.calls, 9);
+        key->devCtx = NULL;
+    }
+#endif
+
     /* Declining key generation still reaches the software path. */
     seen.ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     ExpectIntEQ(wc_MlKemKey_MakeKey(key, &rng), TEST_MLKEM_CB_DECLINED);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(seen.calls, 10);
+#else
     ExpectIntEQ(seen.calls, 9);
+#endif
 #ifdef WC_MLKEM_HAVE_NATIVE
     if (key != NULL) {
         ExpectIntEQ(key->flags & MLKEM_FLAG_BOTH_SET, MLKEM_FLAG_BOTH_SET);

@@ -588,6 +588,25 @@ int test_wc_LmsKey_reload_devid(void)
     ExpectNull(hsmKey.priv_data);
     ExpectIntEQ(wc_LmsKey_GetKid(&hsmKey, &kid, &kidSz),
         WC_NO_ERR_TRACE(BAD_STATE_E));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* A device context takes precedence over the software read callback. */
+    wc_LmsKey_Free(&hsmKey);
+    ExpectIntEQ(test_lms_init_key_ex(&hsmKey, TEST_LMS_XMSS_CRYPTOCB_DEVID), 0);
+    hsmKey.devCtx = msg;
+    ExpectIntEQ(wc_LmsKey_Reload(&hsmKey), 0);
+    ExpectNull(hsmKey.priv_data);
+    hsmKey.devCtx = NULL;
+#ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
+    /* A registered device may name its key by label alone. */
+    wc_LmsKey_Free(&hsmKey);
+    ExpectIntEQ(wc_LmsKey_InitLabel(&hsmKey, "lms", NULL,
+        TEST_LMS_XMSS_CRYPTOCB_DEVID), 0);
+    ExpectIntEQ(test_lms_set_params(&hsmKey), 0);
+    ExpectIntEQ(wc_LmsKey_SetReadCb(&hsmKey, test_lms_read_key), 0);
+    ExpectIntEQ(wc_LmsKey_Reload(&hsmKey), 0);
+    ExpectNull(hsmKey.priv_data);
+#endif
+#endif
 #ifdef WOLF_PRIVATE_KEY_ID
     /* A named key with a read callback stays on the device under the keygen id
      * check, and otherwise reloads from the read callback and signs. */
@@ -754,6 +773,25 @@ int test_wc_LmsKey_reload_devid_verify(void)
 #endif
     }
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Parameters alone require a device context. An unusable key must
+     * still be rejected before the callback even with a context set. */
+    wc_LmsKey_Free(&key);
+    ExpectIntEQ(wc_LmsKey_Init(&key, NULL, TEST_LMS_XMSS_CRYPTOCB_DEVID), 0);
+    ExpectIntEQ(test_lms_set_params(&key), 0);
+    if (sig != NULL) {
+        ExpectIntEQ(wc_LmsKey_Verify(&key, sig, sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+        key.devCtx = msg;
+        ExpectIntEQ(wc_LmsKey_Verify(&key, sig, sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(WC_HW_E));
+        key.state = WC_LMS_STATE_BAD;
+        ExpectIntEQ(wc_LmsKey_Verify(&key, sig, sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+        ExpectIntEQ(test_lms_xmss_verify_calls, 4);
+        key.devCtx = NULL;
+    }
+#endif
     XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     wc_LmsKey_Free(&key);
     wc_CryptoCb_UnRegisterDevice(TEST_LMS_XMSS_CRYPTOCB_DEVID);
@@ -1260,6 +1298,12 @@ int test_wc_XmssKey_reload_devid(void)
     ExpectIntEQ(wc_XmssKey_Reload(&key), 0);
     /* The reload must have allocated the secret key, not been skipped. */
     ExpectNotNull(key.sk);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* A software key needs a persistent state reader for this query. */
+    key.read_private_key = NULL;
+    ExpectIntEQ(wc_XmssKey_SigsLeft(&key), 0);
+    key.read_private_key = xmss_devid_read_key;
+#endif
     ExpectIntEQ(wc_XmssKey_SigsLeft(&key), 1);
 
     /* Sign with the reloaded key and verify with a software-only key. */
@@ -1278,6 +1322,25 @@ int test_wc_XmssKey_reload_devid(void)
     ExpectIntEQ(wc_XmssKey_SetParamStr(&hsmKey, "XMSS-SHA2_10_256"), 0);
     ExpectIntEQ(wc_XmssKey_Reload(&hsmKey), 0);
     ExpectNull(hsmKey.sk);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* A device context takes precedence over the software read callback. */
+    wc_XmssKey_Free(&hsmKey);
+    ExpectIntEQ(test_xmss_init_key_ex(&hsmKey, TEST_LMS_XMSS_CRYPTOCB_DEVID), 0);
+    hsmKey.devCtx = msg;
+    ExpectIntEQ(wc_XmssKey_Reload(&hsmKey), 0);
+    ExpectNull(hsmKey.sk);
+    hsmKey.devCtx = NULL;
+#ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
+    /* A registered device may name its key by label alone. */
+    wc_XmssKey_Free(&hsmKey);
+    ExpectIntEQ(wc_XmssKey_InitLabel(&hsmKey, "xmss", NULL,
+        TEST_LMS_XMSS_CRYPTOCB_DEVID), 0);
+    ExpectIntEQ(wc_XmssKey_SetParamStr(&hsmKey, "XMSS-SHA2_10_256"), 0);
+    ExpectIntEQ(wc_XmssKey_SetReadCb(&hsmKey, xmss_devid_read_key), 0);
+    ExpectIntEQ(wc_XmssKey_Reload(&hsmKey), 0);
+    ExpectNull(hsmKey.sk);
+#endif
+#endif
 #ifdef WOLF_PRIVATE_KEY_ID
     /* A named key with a read callback stays on the device under the keygen id
      * check, and otherwise reloads from the read callback and signs. */
@@ -1432,6 +1495,25 @@ int test_wc_XmssKey_reload_devid_verify(void)
 #endif
     }
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Parameters alone require a device context. An unusable key must
+     * still be rejected before the callback even with a context set. */
+    wc_XmssKey_Free(&key);
+    ExpectIntEQ(wc_XmssKey_Init(&key, NULL, TEST_LMS_XMSS_CRYPTOCB_DEVID), 0);
+    ExpectIntEQ(wc_XmssKey_SetParamStr(&key, "XMSS-SHA2_10_256"), 0);
+    if (sig != NULL) {
+        ExpectIntEQ(wc_XmssKey_Verify(&key, sig, sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+        key.devCtx = msg;
+        ExpectIntEQ(wc_XmssKey_Verify(&key, sig, sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(WC_HW_E));
+        key.state = WC_XMSS_STATE_BAD;
+        ExpectIntEQ(wc_XmssKey_Verify(&key, sig, sigSz, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+        ExpectIntEQ(test_lms_xmss_verify_calls, 4);
+        key.devCtx = NULL;
+    }
+#endif
     XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     wc_XmssKey_Free(&key);
     wc_CryptoCb_UnRegisterDevice(TEST_LMS_XMSS_CRYPTOCB_DEVID);
