@@ -163,6 +163,7 @@ int test_tls_ticket_cb_resume(void);
 int test_tls_ticket_cb_lifetime(void);
 int test_tls_ticket_cb_errors(void);
 int test_tls_ticket_cb_set(void);
+int test_tls_ticket_cb_stateful_hint(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -312,6 +313,7 @@ int test_tls_ticket_cb_set(void);
         TEST_DECL_GROUP("tls", test_tls_ticket_cb_resume),                     \
         TEST_DECL_GROUP("tls", test_tls_ticket_cb_lifetime),                   \
         TEST_DECL_GROUP("tls", test_tls_ticket_cb_errors),                     \
-        TEST_DECL_GROUP("tls", test_tls_ticket_cb_set)
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_set),                        \
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_stateful_hint)
 
 #endif /* TESTS_API_TEST_TLS_H */

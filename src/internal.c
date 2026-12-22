@@ -48198,7 +48198,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     {
         int ret = 0;
 
-        (void)ssl;
+        ssl->ticketHint = 0;
 
 #ifdef WOLFSSL_TLS13
         {
@@ -48303,8 +48303,6 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
 
         WOLFSSL_ASSERT_SIZEOF_GE(ssl->session->staticTicket, *et);
-
-        ssl->ticketHint = 0;
 
 #if defined(OPENSSL_ALL) && defined(KEEP_PEER_CERT) && \
     !defined(NO_CERT_IN_TICKET)
@@ -48522,6 +48520,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ret = ticketCb(ssl, 1, (byte*)it, internalTicketSz,
                     ssl->session->ticket, &encLen, &lifetime,
                     SSL_TICKET_CTX(ssl));
+            /* The callback must finish before it returns */
+            if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+                ret = WOLFSSL_TICKET_RET_FATAL;
         }
         else {
             itHash = HashObject((byte*)it, (word32)internalTicketSz, &error);
@@ -48536,7 +48537,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
         if (ret != WOLFSSL_TICKET_RET_OK) {
 #ifdef WOLFSSL_ASYNC_CRYPT
-            if (ret == WC_NO_ERR_TRACE(WC_PENDING_E) && state == NULL) {
+            if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
                 return ret;
             }
 #endif
@@ -48647,13 +48648,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         ret = ticketCb((WOLFSSL*)ssl, 0, input, (int)len, out, &outSz,
                        &lifetime, SSL_TICKET_CTX(ssl));
         if (ret != WOLFSSL_TICKET_RET_OK && ret != WOLFSSL_TICKET_RET_CREATE) {
-        #ifdef WOLFSSL_ASYNC_CRYPT
-            if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
-        #endif
-            {
-                WOLFSSL_ERROR_VERBOSE(BAD_TICKET_KEY_CB_SZ);
-                ret = WOLFSSL_TICKET_RET_REJECT;
-            }
+            /* Also WC_PENDING_E: the callback must finish before it returns */
+            WOLFSSL_ERROR_VERBOSE(BAD_TICKET_KEY_CB_SZ);
+            ret = WOLFSSL_TICKET_RET_REJECT;
         }
         else if (outSz < (int)WOLFSSL_INTERNAL_TICKET_LEN ||
                  outSz > (int)WOLFSSL_TICKET_STATE_SZ) {
