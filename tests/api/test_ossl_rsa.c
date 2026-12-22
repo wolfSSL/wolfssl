@@ -861,8 +861,9 @@ int test_wolfSSL_RSA_verify(void)
     #include <signal.h>
     #include <unistd.h>
     #include <sys/wait.h>
+    /* Async hands a key with a devId to the async device, not to software. */
     #if defined(WOLF_CRYPTO_CB) && defined(WC_RNG_SEED_CB) && \
-        defined(HAVE_HASHDRBG)
+        defined(HAVE_HASHDRBG) && !defined(WOLFSSL_ASYNC_CRYPT)
         #define TEST_RSA_THREADS_FORK_SEED
         #define RSA_SEED_DEVID 0x5eed
         #include <wolfssl/wolfcrypt/cryptocb.h>
