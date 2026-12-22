@@ -5437,6 +5437,10 @@ typedef int (*SessionTicketEncCb)(WOLFSSL* ssl,
                                  int enc, unsigned char*, int, int*, void*);
 WOLFSSL_API int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx,
                                             SessionTicketEncCb cb);
+typedef int (*SessionTicketCb)(WOLFSSL* ssl, int enc, const unsigned char* in,
+                               int inSz, unsigned char* out, int* outSz,
+                               word32* lifetime, void* ctx);
+WOLFSSL_API int wolfSSL_CTX_set_TicketCb(WOLFSSL_CTX* ctx, SessionTicketCb cb);
 WOLFSSL_API int wolfSSL_CTX_set_TicketHint(WOLFSSL_CTX* ctx, int hint);
 WOLFSSL_API int wolfSSL_CTX_set_TicketEncCtx(WOLFSSL_CTX* ctx, void* userCtx);
 WOLFSSL_API void* wolfSSL_CTX_get_TicketEncCtx(WOLFSSL_CTX* ctx);

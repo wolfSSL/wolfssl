@@ -220,6 +220,7 @@ static int wb_session_tickets(void)
     WOLFSSL* issuer = NULL;
     WOLFSSL* peer = NULL;
     InternalTicket* it = NULL;
+    byte* state = NULL;
 #ifdef WOLFSSL_TLS13
     InternalTicket nonceTicket;
 #endif
@@ -277,13 +278,14 @@ static int wb_session_tickets(void)
                 len > sizeof(wire))
             goto done;
         XMEMCPY(wire, issuer->session->ticket, len);
-        if (DoDecryptTicket(peer, wire, (word32)sizeof(wire), &it) !=
-                WOLFSSL_TICKET_RET_REJECT ||
-            DoDecryptTicket(peer, wire, 1, &it) != WOLFSSL_TICKET_RET_REJECT)
+        if (DoDecryptTicket(peer, wire, (word32)sizeof(wire), &it,
+                &state) != WOLFSSL_TICKET_RET_REJECT ||
+            DoDecryptTicket(peer, wire, 1, &it, &state) !=
+                WOLFSSL_TICKET_RET_REJECT)
             goto done;
         for (i = WB_TICKET_SHORT; i <= WB_TICKET_LONG; i++) {
             wbTicketReply = (enum wbTicketReply)i;
-            if (DoDecryptTicket(peer, wire, len, &it) !=
+            if (DoDecryptTicket(peer, wire, len, &it, &state) !=
                     WC_NO_ERR_TRACE(BAD_TICKET_KEY_CB_SZ))
                 goto done;
         }

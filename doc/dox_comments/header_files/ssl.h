@@ -15648,7 +15648,8 @@ int wolfSSL_send_SessionTicket(WOLFSSL* ssl);
 
 /*!
     \brief This function sets the session ticket key encrypt callback function
-    for a server to support session tickets as specified in RFC 5077.
+    for a server to support session tickets as specified in RFC 5077. It
+    replaces the callback set with wolfSSL_CTX_set_TicketCb().
 
     \return SSL_SUCCESS will be returned upon successfully setting the session.
     \return BAD_FUNC_ARG will be returned on failure. This is caused by passing
@@ -15695,9 +15696,72 @@ int wolfSSL_send_SessionTicket(WOLFSSL* ssl);
 
     \sa wolfSSL_CTX_set_TicketHint
     \sa wolfSSL_CTX_set_TicketEncCtx
+    \sa wolfSSL_CTX_set_TicketCb
 */
 int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx,
                                             SessionTicketEncCb cb);
+
+/*!
+    \brief This function sets a session ticket callback that writes and
+    reads the whole ticket. wolfSSL adds no key name, IV, length or MAC:
+    the ticket is what the callback writes. For server side use. It replaces
+    the callback set with wolfSSL_CTX_set_TicketEncCb(), and that function
+    replaces this one.
+
+    \return WOLFSSL_SUCCESS will be returned upon successfully setting the
+    callback.
+    \return BAD_FUNC_ARG will be returned when ctx is NULL.
+
+    \param ctx pointer to the WOLFSSL_CTX object, created with
+    wolfSSL_CTX_new().
+    \param cb user callback function to make and read session tickets. NULL
+    turns session tickets off.
+    \param ssl(Callback) pointer to the WOLFSSL object, created with
+    wolfSSL_new()
+    \param enc(Callback) 1 to make a ticket, 0 to read one.
+    \param in(Callback) When making a ticket, the session state to protect.
+    When reading one, the ticket as received.
+    \param inSz(Callback) the length of in.
+    \param out(Callback) When making a ticket, the buffer for the ticket.
+    When reading one, the buffer for the session state.
+    \param outSz(Callback) On entry, the size of out. On return, the length
+    written. A ticket must be at least one byte and at most about inSz + 66 +
+    WOLFSSL_TICKET_EXTRA_PADDING_SZ (default 32) bytes. A session state must
+    be the length given in inSz when the ticket was made.
+    \param lifetime(Callback) When making a ticket, 0 on entry. Set it to the
+    lifetime hint in seconds for this ticket, or leave it 0 for the hint set
+    with wolfSSL_CTX_set_TicketHint(). A hint over 604800 (7 days) is sent
+    as 604800. Not used when reading a ticket.
+    \param ctx(Callback) the user context set with
+    wolfSSL_CTX_set_TicketEncCtx()
+
+    The callback returns WOLFSSL_TICKET_RET_OK on success. When reading a
+    ticket it may also return WOLFSSL_TICKET_RET_REJECT for a full handshake,
+    or, in TLS 1.2 only, WOLFSSL_TICKET_RET_CREATE to use the ticket and send
+    a new one. In TLS 1.3 a ticket is used only on WOLFSSL_TICKET_RET_OK, and
+    a ticket of 32 bytes is looked up in the session cache instead of being
+    passed to the callback. A wolfSSL client uses the last 32 bytes of a TLS
+    1.3 ticket as the session ID for its cache, so they should differ for
+    every ticket.
+
+    _Example_
+    \code
+    int myTicketCb(WOLFSSL* ssl, int enc, const unsigned char* in, int inSz,
+                   unsigned char* out, int* outSz, word32* lifetime,
+                   void* ctx)
+    {
+        // encrypt and authenticate in to out, or check and decrypt in to out
+    }
+
+    wolfSSL_CTX_set_TicketCb(ctx, myTicketCb);
+    wolfSSL_CTX_set_TicketEncCtx(ctx, myTicketKeys);
+    \endcode
+
+    \sa wolfSSL_CTX_set_TicketEncCb
+    \sa wolfSSL_CTX_set_TicketHint
+    \sa wolfSSL_CTX_set_TicketEncCtx
+*/
+int wolfSSL_CTX_set_TicketCb(WOLFSSL_CTX* ctx, SessionTicketCb cb);
 
 /*!
     \brief This function sets the session ticket hint relayed to the client.
