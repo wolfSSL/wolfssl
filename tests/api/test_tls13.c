@@ -4381,8 +4381,10 @@ int test_tls13_rpk_handshake(void)
 static int rpk_waive_issuer_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
 {
     (void)preverify;
-    /* the common "accept any issuer" pattern: waive issuer-lookup errors */
-    if (store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))
+    /* the common "accept any issuer" pattern: waive issuer-lookup errors, and
+     * an unknown critical extension, e.g. for a CA's private extension */
+    if (store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+            store->error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E))
         return 1;
     return 0;
 }
@@ -4399,7 +4401,14 @@ int test_tls13_rpk_unnegotiated_not_overridable(void)
     char certType_s[MAX_CLIENT_CERT_TYPE_CNT];
     int  typeCnt_s;
     int  ret;
+    int  tp = 0;
+#ifndef WOLFSSL_NO_TLS12
+    byte*  spki = NULL;
+    size_t spkiSz = 0;
+    int    i = 0;
+#endif
 
+    (void)tp;
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(
         test_rpk_memio_setup(
@@ -4430,6 +4439,98 @@ int test_tls13_rpk_unnegotiated_not_overridable(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+
+/* Dual alg builds decode all extensions when loading the server's own cert,
+ * so the server can't load a cert with an unknown critical extension. */
+#if defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_DUAL_ALG_CERTS)
+    ssl_c = ssl_s = NULL;
+    ctx_c = ctx_s = NULL;
+
+    /* RPK is negotiated but the server sends a self-signed X.509 certificate
+     * with an unknown critical extension. Waiving that error must not accept
+     * it in place of the raw public key. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(
+        test_rpk_memio_setup(
+            &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+            cliCertFile,     CERT_FILETYPE,
+            "./certs/test/ca-cert-unknown-crit-ext.pem", WOLFSSL_FILETYPE_PEM,
+            cliKeyFile,      CERT_FILETYPE,
+            "./certs/ca-key.pem", WOLFSSL_FILETYPE_PEM)
+        , 0);
+
+    certType_s[0] = WOLFSSL_CERT_TYPE_RPK;
+    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_c, certType_s, typeCnt_s),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_s, certType_s, typeCnt_s),
+        WOLFSSL_SUCCESS);
+
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, rpk_waive_issuer_cb);
+
+    ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+    ExpectIntNE(ret, 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+        WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE));
+    ExpectIntEQ(wolfSSL_get_negotiated_server_cert_type(ssl_c, &tp),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(tp, WOLFSSL_CERT_TYPE_RPK);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif /* WOLFSSL_PEM_TO_DER && !WOLFSSL_DUAL_ALG_CERTS */
+
+#ifndef WOLFSSL_NO_TLS12
+    ssl_c = ssl_s = NULL;
+    ctx_c = ctx_s = NULL;
+
+    /* RPK is negotiated but the server's raw public key arrives corrupted, so
+     * its form cannot be decoded. The decode error is reported, not a type
+     * mismatch. TLS 1.2 sends the Certificate message in the clear. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(
+        test_rpk_memio_setup(
+            &test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+            cliCertFile,     CERT_FILETYPE,
+            svrRpkCertFile,  WOLFSSL_FILETYPE_ASN1,
+            cliKeyFile,      CERT_FILETYPE,
+            svrKeyFile,      CERT_FILETYPE)
+        , 0);
+
+    certType_s[0] = WOLFSSL_CERT_TYPE_RPK;
+    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_c, certType_s, typeCnt_s),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_s, certType_s, typeCnt_s),
+        WOLFSSL_SUCCESS);
+
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, rpk_waive_issuer_cb);
+
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+
+    /* change the SEQUENCE tag opening the raw public key to SET */
+    ExpectIntEQ(load_file(svrRpkCertFile, &spki, &spkiSz), 0);
+    for (i = 0; spki != NULL && i + (int)spkiSz <= test_ctx.c_len; i++) {
+        if (XMEMCMP(test_ctx.c_buff + i, spki, spkiSz) == 0)
+            break;
+    }
+    ExpectIntLE(i + (int)spkiSz, test_ctx.c_len);
+    if (EXPECT_SUCCESS())
+        test_ctx.c_buff[i] = 0x31;
+
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+
+    XFREE(spki, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif /* !WOLFSSL_NO_TLS12 */
 #endif
     return EXPECT_RESULT();
 }

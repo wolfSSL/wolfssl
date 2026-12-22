@@ -19631,13 +19631,15 @@ PRAGMA_GCC_DIAG_POP
     SslWaivedCAsSplit(waivedTail);
 
 #if defined(HAVE_RPK)
-    /* Confirm the received certificate's form (X.509 vs raw public key) matches
-     * the type negotiated with the peer. An un-negotiated bare key is reported
-     * as a type mismatch even though ParseCertRelative() already rejected it
-     * under a verifying mode (no signer), so that a verify callback accepting
-     * X.509 issuer-lookup errors cannot accept it. */
-    if ((cType == WOLFSSL_CERT_TYPE_RPK && ret == 0 && !args->dCert->isRPK) ||
-        (cType != WOLFSSL_CERT_TYPE_RPK && args->dCert->isRPK)) {
+    /* Confirm the certificate's form (X.509 vs raw public key) matches the type
+     * negotiated with the peer, so a verify callback waiving a later error
+     * cannot accept the wrong form. */
+    if (ret != WC_NO_ERR_TRACE(ASN_PARSE_E) &&
+        ret != WC_NO_ERR_TRACE(BUFFER_E) &&
+        ret != WC_NO_ERR_TRACE(MEMORY_E) &&
+        ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG) &&
+        ((cType == WOLFSSL_CERT_TYPE_RPK && !args->dCert->isRPK) ||
+         (cType != WOLFSSL_CERT_TYPE_RPK && args->dCert->isRPK))) {
         /* cert type mismatch - includes an un-negotiated raw public key */
         WOLFSSL_MSG("unsupported certificate type received");
         ret = UNSUPPORTED_CERTIFICATE;
