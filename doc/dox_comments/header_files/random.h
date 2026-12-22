@@ -37,10 +37,11 @@
     waits on a mutex the handlers do not cover.  --disable-rng-autofork leaves
     them out; a user_settings build defines WC_RNG_AUTOFORK to turn them on.
     The child's reseed uses the configured allocator and seed source, which
-    must therefore work after fork().  wolfCrypt_Init() or the first
-    wc_InitRng() registers them; they can never be unregistered,
-    so the library pins itself against dlclose().  They cover WC_RNG locks
-    only, not clone(), vfork() or _Fork().  A fork() from inside a seed or
+    must therefore work after fork().  wolfCrypt_Init(), the first
+    wc_InitRng() or, with OPENSSL_EXTRA, the first WOLFSSL_RSA registers
+    them; they can never be unregistered, so the library pins itself
+    against dlclose().  They cover the WC_RNG locks and each WOLFSSL_RSA's
+    lock only, not clone(), vfork() or _Fork().  A fork() from inside a seed or
     hash callback works: that thread holds the lock, so the handler leaves
     it alone and the child frees it as usual.  A fork() called from a signal
     handler can hang the caller, if the signal caught a thread part-way
