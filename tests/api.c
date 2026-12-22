@@ -45878,7 +45878,7 @@ static int test_write_dup(void)
                 ExpectIntEQ(wolfSSL_get_chain_count(chain), 1);
                 for (k = 0; k < 10; k++)
                     EXCHANGE_DATA;
-                /* Second round hashes onto the first round's transcript. */
+                /* Second round starts over from the main handshake. */
                 ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
                 for (k = 0; k < 10 && !EXPECT_FAIL(); k++)
                     EXCHANGE_DATA;
@@ -46024,6 +46024,44 @@ static int test_write_dup_want_write(void)
             ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
             for (k = 0; k < 10 && !EXPECT_FAIL(); k++)
                 EXCHANGE_DATA;
+            /* A Certificate sent on its own blocks while more requests are
+             * waiting. */
+            ExpectIntEQ(wolfSSL_clear_group_messages(ssl_c2), WOLFSSL_SUCCESS);
+            for (k = 0; k < 3; k++) {
+                ExpectIntEQ(wolfSSL_request_certificate(ssl_s),
+                    WOLFSSL_SUCCESS);
+            }
+            for (k = 0; k < 10 && !EXPECT_FAIL(); k++)
+                EXCHANGE_DATA;
+            if (EXPECT_SUCCESS()) {
+                ExpectNull(ssl_s->certReqCtx);
+                ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+            }
+            /* The same Certificate blocks again on each retry. */
+            ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_write(ssl_s, hiWorld, sizeof(hiWorld)),
+                sizeof(hiWorld));
+            ExpectIntEQ(wolfSSL_read(ssl_c, readData, sizeof(readData)),
+                sizeof(hiWorld));
+            test_memio_simulate_want_write(&test_ctx, 1, 1);
+            for (k = 0; k < 3; k++) {
+                ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+                    WOLFSSL_FATAL_ERROR);
+                ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+                    WOLFSSL_ERROR_WANT_WRITE);
+            }
+            test_memio_simulate_want_write(&test_ctx, 1, 0);
+            ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+                sizeof(hiWorld));
+            ExpectIntEQ(wolfSSL_read(ssl_s, readData, sizeof(readData)),
+                sizeof(hiWorld));
+            for (k = 0; k < 3 && !EXPECT_FAIL(); k++)
+                EXCHANGE_DATA;
+            if (EXPECT_SUCCESS()) {
+                ExpectNull(ssl_s->certReqCtx);
+                ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+            }
         }
 #endif /* WOLFSSL_POST_HANDSHAKE_AUTH && SESSION_CERTS */
 
@@ -46151,8 +46189,8 @@ static int test_write_dup_want_write_simul(void)
     return EXPECT_RESULT();
 }
 
-/* wolfSSL_negotiate() on the write side outside a PHA response leaves the
- * transcript copy for the read side alone. */
+/* wolfSSL_negotiate() on the write side between PHA rounds does not disturb
+ * them, and requests passed on together are all answered, up to a limit. */
 static int test_write_dup_negotiate_pha(void)
 {
     EXPECT_DECLS;
@@ -46188,7 +46226,6 @@ static int test_write_dup_negotiate_pha(void)
         struct test_memio_ctx test_ctx;
         WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
         WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
-        HS_Hashes* synced = NULL;
         WOLFSSL *ssl_c2 = NULL;
         WOLFSSL_X509_CHAIN* chain = NULL;
 
@@ -46217,11 +46254,7 @@ static int test_write_dup_negotiate_pha(void)
         ExpectNotNull(ssl_c2 = wolfSSL_write_dup(ssl_c));
         EXCHANGE_DATA;
 
-        /* Before any PHA round there is nothing to copy. */
         ExpectIntEQ(wolfSSL_negotiate(ssl_c2), WOLFSSL_SUCCESS);
-        if (EXPECT_SUCCESS()) {
-            ExpectNull(ssl_c2->dupWrite->postHandshakeSyncedHashState);
-        }
 
         ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
         for (k = 0; k < 3 && !EXPECT_FAIL(); k++)
@@ -46229,28 +46262,78 @@ static int test_write_dup_negotiate_pha(void)
         ExpectNotNull(chain = wolfSSL_get_peer_chain(ssl_s));
         ExpectIntEQ(wolfSSL_get_chain_count(chain), 1);
 
-        /* After a round, negotiate does not copy the transcript again. Take
-         * the copy off so a new one shows up whatever address it gets. */
-        if (EXPECT_SUCCESS()) {
-            synced = ssl_c2->dupWrite->postHandshakeSyncedHashState;
-            ssl_c2->dupWrite->postHandshakeSyncedHashState = NULL;
-        }
-        ExpectNotNull(synced);
         ExpectIntEQ(wolfSSL_negotiate(ssl_c2), WOLFSSL_SUCCESS);
-        if (ssl_c2 != NULL) {
-            ExpectNull(ssl_c2->dupWrite->postHandshakeSyncedHashState);
-            if (ssl_c2->dupWrite->postHandshakeSyncedHashState == NULL) {
-                ssl_c2->dupWrite->postHandshakeSyncedHashState = synced;
-            }
-            else {
-                /* wolfSSL_free() releases this field too */
-                ssl_c2->dupWrite->postHandshakeHashState = synced;
-            }
-        }
 
         ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
         for (k = 0; k < 3 && !EXPECT_FAIL(); k++)
             EXCHANGE_DATA;
+
+        /* The read side passes on two requests before the write side runs. */
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        for (k = 0; k < 3 && !EXPECT_FAIL(); k++)
+            EXCHANGE_DATA;
+        if (EXPECT_SUCCESS()) {
+            ExpectNull(ssl_s->certReqCtx);
+            ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+        }
+
+    #if defined(OPENSSL_EXTRA) && defined(WC_RSA_PSS) && \
+        defined(WOLFSSL_SHA384)
+        /* Each response is signed with an algorithm its own request offered.
+         * The first request is answered last. */
+        ExpectIntEQ(wolfSSL_set1_sigalgs_list(ssl_s, "RSA-PSS+SHA256"),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set1_sigalgs_list(ssl_s, "RSA-PSS+SHA384"),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        /* The server checks a response against its current list. */
+        ExpectIntEQ(wolfSSL_set1_sigalgs_list(ssl_s,
+            "RSA-PSS+SHA256:RSA-PSS+SHA384"), WOLFSSL_SUCCESS);
+        EXCHANGE_DATA;
+        if (EXPECT_SUCCESS()) {
+            ExpectNull(ssl_s->certReqCtx);
+            ExpectIntEQ(ssl_s->options.peerHashAlgo, sha256_mac);
+        }
+    #endif
+
+        /* The read side does not queue requests without limit, even while
+         * the write side is blocked answering earlier ones. */
+        for (k = 0; k < WOLFSSL_WRITE_DUP_PHA_MAX; k++)
+            ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(ssl_s, hiWorld, sizeof(hiWorld)),
+            sizeof(hiWorld));
+        ExpectIntEQ(wolfSSL_read(ssl_c, readData, sizeof(readData)),
+            sizeof(hiWorld));
+        /* The write side takes them and blocks in the first response. */
+        test_memio_simulate_want_write(&test_ctx, 1, 1);
+        ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_WRITE);
+        for (k = 0; k < WOLFSSL_WRITE_DUP_PHA_MAX; k++)
+            ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(ssl_s, hiWorld, sizeof(hiWorld)),
+            sizeof(hiWorld));
+        ExpectIntEQ(wolfSSL_read(ssl_c, readData, sizeof(readData)),
+            sizeof(hiWorld));
+        /* The first response completes, then the second one blocks. The
+         * write side still has requests, so it takes no more. */
+        test_memio_simulate_want_write(&test_ctx, 1, 0);
+        ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+            sizeof(hiWorld));
+        test_memio_simulate_want_write(&test_ctx, 1, 1);
+        ExpectIntEQ(wolfSSL_write(ssl_c2, hiWorld, sizeof(hiWorld)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_WRITE);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, readData, sizeof(readData)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(POST_HAND_AUTH_ERROR));
+        test_memio_simulate_want_write(&test_ctx, 1, 0);
 
         if (EXPECT_SUCCESS())
             printf("ok\n");

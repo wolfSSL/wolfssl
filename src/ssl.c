@@ -1041,13 +1041,11 @@ void FreeWriteDup(WOLFSSL* ssl)
         }
 #endif
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
-        Free_HS_Hashes(ssl->dupWrite->postHandshakeHashState, ssl->heap);
-        Free_HS_Hashes(ssl->dupWrite->postHandshakeSyncedHashState, ssl->heap);
         {
             CertReqCtx* ctx = ssl->dupWrite->postHandshakeCertReqCtx;
             while (ctx != NULL) {
                 CertReqCtx* nxt = ctx->next;
-                XFREE(ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                wolfssl_local_FreeCertReqCtx(ctx, ssl->heap);
                 ctx = nxt;
             }
         }
@@ -7165,6 +7163,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 
         if (InitHandshakeHashes(ssl) != 0)
             return WOLFSSL_FAILURE;
+    #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+        wolfssl_local_FreePhaState(ssl);
+    #endif
 
 #ifdef KEEP_PEER_CERT
         FreePeerCert(ssl);

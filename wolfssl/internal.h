@@ -6995,18 +6995,7 @@ typedef struct BuildMsgArgs {
         /* Post-handshake certificate request delegation: the read side received
          * a CertificateRequest but cannot write; it saves state here and the
          * write side sends Certificate+CertificateVerify+Finished. */
-        struct HS_Hashes* postHandshakeHashState;    /* transcript at CR time */
-        struct CertReqCtx* postHandshakeCertReqCtx; /* context from CR */
-        byte postHandshakeSendVerify;    /* ssl->options.sendVerify */
-        byte postHandshakeSigAlgo;       /* ssl->options.sigAlgo */
-        byte postHandshakeHashAlgo;      /* ssl->options.hashAlgo */
-#if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-        byte postHandshakeSha1CertSigs;  /* ssl->options.peerSha1CertSigs */
-#endif
-        /* After the write side sends the PHA response, it stores its updated
-         * transcript here so the read side can resume from it on the next
-         * CertificateRequest (keeps client/server transcript in sync). */
-        struct HS_Hashes* postHandshakeSyncedHashState;
+        struct CertReqCtx* postHandshakeCertReqCtx; /* contexts from CRs */
 #endif /* WOLFSSL_POST_HANDSHAKE_AUTH */
 #endif /* WOLFSSL_TLS13 */
 
@@ -7035,8 +7024,24 @@ typedef struct BuildMsgArgs {
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
 typedef struct CertReqCtx CertReqCtx;
 
+/* CertificateRequests the read side of a write dup holds for the write side,
+ * each with its own transcript. One more fails the connection. */
+#ifndef WOLFSSL_WRITE_DUP_PHA_MAX
+    #define WOLFSSL_WRITE_DUP_PHA_MAX 16
+#endif
+
 struct CertReqCtx {
     CertReqCtx* next;
+    HS_Hashes*  hsHashes;  /* main handshake and this request */
+#ifdef HAVE_WRITE_DUP
+    /* What the read side chose from this request, for the write side. */
+    byte        sendVerify;    /* ssl->options.sendVerify */
+    byte        sigAlgo;       /* ssl->options.sigAlgo */
+    byte        hashAlgo;      /* ssl->options.hashAlgo */
+#if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
+    byte        sha1CertSigs;  /* ssl->options.peerSha1CertSigs */
+#endif
+#endif
     byte        len;
     byte        ctx;
 };
@@ -7294,6 +7299,9 @@ struct WOLFSSL {
     HS_Hashes*      hsHashes;
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
     HS_Hashes*      hsHashesEch;
+#endif
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+    HS_Hashes*      hsHashesPha;        /* main handshake, set by first PHA */
 #endif
     void*           IOCB_ReadCtx;
     void*           IOCB_WriteCtx;
@@ -7597,6 +7605,7 @@ struct WOLFSSL {
 #endif
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
     CertReqCtx*     certReqCtx;
+    word16          certReqCtxCnt;      /* requests sent on this connection */
 #endif
 #ifdef WOLFSSL_LOCAL_X509_STORE
     WOLFSSL_X509_STORE* x509_store_pt; /* take ownership of external store */
@@ -7901,14 +7910,6 @@ struct WOLFSSL {
     defined(HAVE_SERVER_RENEGOTIATION_INFO) && \
     !defined(WOLFSSL_HARDEN_TLS_NO_SCR_CHECK)
     WC_BITFIELD          scr_check_enabled:1;  /* enable/disable SCR check */
-#endif
-#ifdef HAVE_WRITE_DUP
-#ifdef WOLFSSL_TLS13
-#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    WC_BITFIELD postHandshakeAuthPending:1;
-    WC_BITFIELD postHandshakeAuthPublish:1;
-#endif
-#endif
 #endif
     /* Cached wolfssl_local_BuildMessage(sizeOnly) overhead (recordSz -
      * payloadSz) for AEAD ciphers; 0 means uncached and is never a valid AEAD
@@ -8747,6 +8748,10 @@ WOLFSSL_LOCAL int SetDhExternal(WOLFSSL_DH *dh);
 WOLFSSL_LOCAL int InitHandshakeHashes(WOLFSSL* ssl);
 WOLFSSL_LOCAL void Free_HS_Hashes(HS_Hashes* hsHashes, void* heap);
 WOLFSSL_LOCAL void FreeHandshakeHashes(WOLFSSL* ssl);
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+WOLFSSL_LOCAL void wolfssl_local_FreeCertReqCtx(CertReqCtx* ctx, void* heap);
+WOLFSSL_LOCAL void wolfssl_local_FreePhaState(WOLFSSL* ssl);
+#endif
 WOLFSSL_LOCAL int InitHandshakeHashesAndCopy(WOLFSSL* ssl, HS_Hashes* source,
     HS_Hashes** destination);
 

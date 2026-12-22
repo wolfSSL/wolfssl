@@ -13645,6 +13645,10 @@ static int TLSX_PreSharedKey_Write(PreSharedKey* list, byte* output,
     return 0;
 }
 
+static int TLSX_PreSharedKey_New(PreSharedKey** list, const byte* identity,
+                                 word16 len, void *heap,
+                                 PreSharedKey** preSharedKey);
+
 int TLSX_PreSharedKey_Parse_ClientHello(TLSX** extensions, const byte* input,
                                         word16 length, void* heap)
 {
@@ -13654,6 +13658,8 @@ int TLSX_PreSharedKey_Parse_ClientHello(TLSX** extensions, const byte* input,
     word16 idx = 0;
     TLSX*         extension;
     PreSharedKey* list;
+    PreSharedKey* psk = NULL;
+    PreSharedKey** tail;
 
     TLSX_Remove(extensions, TLSX_PRE_SHARED_KEY, heap);
 
@@ -13667,7 +13673,16 @@ int TLSX_PreSharedKey_Parse_ClientHello(TLSX** extensions, const byte* input,
     if (len < MIN_PSK_ID_LEN || length - idx < len)
         return BUFFER_E;
 
-    /* Create a pre-shared key object for each identity. */
+    ret = TLSX_Push(extensions, TLSX_PRE_SHARED_KEY, NULL, heap);
+    if (ret != 0)
+        return ret;
+    extension = TLSX_Find(*extensions, TLSX_PRE_SHARED_KEY);
+    if (extension == NULL)
+        return PSK_KEY_ERROR;
+    tail = (PreSharedKey**)&extension->data;
+
+    /* Create a pre-shared key object for each identity, repeated ones too:
+     * binders and the selected identity go by position in the list sent. */
     while (len > 0) {
         const byte* identity;
         word16      identityLen;
@@ -13679,7 +13694,9 @@ int TLSX_PreSharedKey_Parse_ClientHello(TLSX** extensions, const byte* input,
         /* Length of identity. */
         ato16(input + idx, &identityLen);
         idx += OPAQUE16_LEN;
-        if (len < OPAQUE16_LEN + identityLen + OPAQUE32_LEN ||
+        /* RFC 8446 Section 4.2.11: an identity is at least one byte. */
+        if (identityLen == 0 ||
+                len < OPAQUE16_LEN + identityLen + OPAQUE32_LEN ||
                 identityLen > MAX_PSK_ID_WIRE_LEN)
             return BUFFER_E;
         /* Cache identity pointer. */
@@ -13689,19 +13706,18 @@ int TLSX_PreSharedKey_Parse_ClientHello(TLSX** extensions, const byte* input,
         ato32(input + idx, &age);
         idx += OPAQUE32_LEN;
 
-        ret = TLSX_PreSharedKey_Use(extensions, identity, identityLen, age, no_mac,
-                                    0, 0, 1, NULL, heap);
+        ret = TLSX_PreSharedKey_New(tail, identity, identityLen, heap, &psk);
         if (ret != 0)
             return ret;
+        psk->ticketAge  = age;
+        psk->hmac       = no_mac;
+        psk->resumption = 1;
+        tail = &psk->next;
 
         /* Done with this identity. */
         len -= OPAQUE16_LEN + identityLen + OPAQUE32_LEN;
     }
 
-    /* Find the list of identities sent to server. */
-    extension = TLSX_Find(*extensions, TLSX_PRE_SHARED_KEY);
-    if (extension == NULL)
-        return PSK_KEY_ERROR;
     list = (PreSharedKey*)extension->data;
 
     /* Length of binders. */
@@ -20542,6 +20558,9 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
             else if (msgType == server_hello && !isRequest) {
                 /* SH confirming cert_with_extern_psk must also confirm PSK and KSE. */
                 if (!hasPsk || !hasKeyShare) {
+                    /* RFC 8446 Section 4.2.11 requires this alert, not the
+                     * missing_extension that EXT_MISSING maps to. */
+                    SendAlert(ssl, alert_fatal, illegal_parameter);
                     WOLFSSL_ERROR_VERBOSE(EXT_MISSING);
                     return EXT_MISSING;
                 }
