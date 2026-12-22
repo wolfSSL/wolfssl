@@ -456,10 +456,12 @@ extern "C" {
 #cmakedefine WOLFSSL_SP_TINY
 #undef WOLFSSL_HAVE_SP_ECC
 #cmakedefine WOLFSSL_HAVE_SP_ECC
-#undef WOLFSSL_SP_384
+#ifndef WOLFSSL_SP_384
 #cmakedefine WOLFSSL_SP_384
-#undef HAVE_ECC384
+#endif
+#ifndef HAVE_ECC384
 #cmakedefine HAVE_ECC384
+#endif
 #undef WOLFSSL_SRTP
 #cmakedefine WOLFSSL_SRTP
 #undef WOLFSSL_SYS_CA_CERTS
