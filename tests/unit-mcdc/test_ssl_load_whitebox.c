@@ -22,6 +22,25 @@
 #include <wolfssl/options.h>
 #include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 
+#if !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_TLS) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WC_STRICT_SIG) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#include <wolfssl/internal.h>
+/* The certificate loader requests the modulus length alone. Report the
+ * first size above the build limit without constructing a large key. */
+static int wb_oversized;
+static int wb_public_size(const byte* in, word32* idx, word32 sz,
+    const byte** n, word32* nSz, const byte** e, word32* eSz)
+{
+    int ret = wc_RsaPublicKeyDecode_ex(in, idx, sz, n, nSz, e, eSz);
+
+    if (ret == 0 && wb_oversized && n == NULL && nSz != NULL)
+        *nSz = RSA_MAX_SIZE / 8 + 1;
+    return ret;
+}
+#define wc_RsaPublicKeyDecode_ex wb_public_size
+#endif
+
 #if defined(OPENSSL_ALL) && !defined(NO_DH) && !defined(NO_RSA) && \
     !defined(NO_TLS) && !defined(NO_CERTS) && !defined(WOLFCRYPT_ONLY) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_SELFTEST) && \
@@ -29,6 +48,18 @@
 #define WB_DH_ENCODE
 #include <wolfssl/wolfcrypt/wolfmath.h>
 #include "mcdc_fault_alloc.h"
+
+#if !defined(WOLFSSL_OLD_PRIME_CHECK) && !defined(WC_NO_RNG)
+#include <wolfssl/wolfcrypt/random.h>
+static int wb_rng_error;
+static int wb_init_rng(WC_RNG* rng)
+{
+    if (wb_rng_error)
+        return WC_NO_ERR_TRACE(RNG_FAILURE_E);
+    return wc_InitRng(rng);
+}
+#define wc_InitRng(rng) wb_init_rng(rng)
+#endif
 
 /* The first pass of BN_bn2bin only computes sizes. Fail one write on the
  * second pass, after the temporary buffers have been allocated. */
@@ -225,8 +256,108 @@ static int test_copy_chain_entry(WOLFSSL_CTX* ctx)
             sizeof_ca_cert_der_2048) != 0)
         failed = 1;
     FreeDer(&der);
+#ifdef OPENSSL_EXTRA
+    /* Reject the appended length before inspecting the certificate. */
+    if (wolfssl_add_to_chain(&der, 1, ca_cert_der_2048, WOLFSSL_MAX_32BIT,
+            ctx->heap) != WOLFSSL_FAILURE || der != NULL)
+        failed = 1;
+    if (wolfssl_add_to_chain(&der, 1, ca_cert_der_2048,
+            sizeof_ca_cert_der_2048, ctx->heap) != WOLFSSL_SUCCESS ||
+            der == NULL || der->length != sizeof(output))
+        failed = 1;
+    FreeDer(&der);
+#endif
     return failed;
 }
+
+#ifndef NO_WOLFSSL_CM_VERIFY
+static int wb_reject_cert(int ok, WOLFSSL_X509_STORE_CTX* store)
+{
+    (void)ok;
+    (void)store;
+    return 0;
+}
+#endif
+
+static int test_cert_type_errors(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    const byte bad[] = { 0x30, 0x00 };
+    DerBuffer* der = NULL;
+    WOLFSSL_CERT_MANAGER* saved = ctx->cm;
+    int ret;
+#ifndef NO_WOLFSSL_CM_VERIFY
+    VerifyCallback cb = saved->verifyCallback;
+#endif
+
+    /* ProcessBuffer screens out non-certificate types before dispatch. */
+    if (AllocCopyDer(&der, bad, sizeof(bad), CERT_TYPE, ctx->heap) != 0)
+        return 1;
+    if (ProcessBufferCertTypes(ctx, ssl, bad, sizeof(bad), der,
+            WOLFSSL_FILETYPE_ASN1, CHAIN_CERT_TYPE, VERIFY) !=
+            WC_NO_ERR_TRACE(WOLFSSL_BAD_CERTTYPE))
+        return 1;
+
+    /* A leaf decode error must survive the absence of a manager. The
+     * connection owns the DER after ProcessBufferCertHandleDer. */
+    if (AllocCopyDer(&der, bad, sizeof(bad), CERT_TYPE, ctx->heap) != 0)
+        return 1;
+    ctx->cm = NULL;
+    ret = ProcessBufferCertTypes(ctx, ssl, bad, sizeof(bad), der,
+        WOLFSSL_FILETYPE_ASN1, CERT_TYPE, VERIFY);
+    ctx->cm = saved;
+    if (ret != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
+        return 1;
+#ifndef NO_WOLFSSL_CM_VERIFY
+    if (AllocCopyDer(&der, bad, sizeof(bad), CA_TYPE, ctx->heap) != 0)
+        return 1;
+    saved->verifyCallback = wb_reject_cert;
+    ret = ProcessBufferCertTypes(ctx, ssl, bad, sizeof(bad), der,
+        WOLFSSL_FILETYPE_ASN1, CA_TYPE, VERIFY);
+    saved->verifyCallback = cb;
+    if (ret >= 0)
+        return 1;
+#endif
+    return 0;
+}
+
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+static int wb_password(char* pw, int len, int rw, void* arg)
+{
+    (void)pw;
+    (void)len;
+    (void)rw;
+    *(int*)arg = 1;
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+static int test_key_password_retry(WOLFSSL_CTX* ctx)
+{
+    const byte bad[] = { 0x30, 0x00 };
+    EncryptedInfo info;
+    int called;
+    int i;
+
+    XMEMSET(&info, 0, sizeof(info));
+    info.passwd_cb = wb_password;
+    info.passwd_userdata = &called;
+    /* A known algorithm means the PKCS8 header was already handled. */
+    for (i = 0; i < 2; i++) {
+        DerBuffer* der = NULL;
+        int ret;
+
+        if (AllocCopyDer(&der, bad, sizeof(bad), PRIVATEKEY_TYPE,
+                ctx->heap) != 0)
+            return 1;
+        called = 0;
+        ret = ProcessBufferPrivateKey(ctx, NULL, der, WOLFSSL_FILETYPE_ASN1,
+            &info, ctx->heap, PRIVATEKEY_TYPE, i == 0 ? 0 : RSAk);
+        if (ret >= 0 || called != (i == 0) ||
+                (called && ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)))
+            return 1;
+    }
+    return 0;
+}
+#endif
 
 #if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM) && \
     !defined(NO_CODING) && !defined(WOLFSSL_NO_PEM) && defined(WOLFSSL_PEM_TO_DER)
@@ -411,7 +542,18 @@ static int test_cert_public_key(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         ProcessBufferCertPublicKey(NULL, ssl, cert, 1) != 0 ||
         !ctx->haveRSA || !ssl->options.haveRSA)
         goto done;
-    failed = 0;
+    {
+        short saved = ctx->minRsaKeySz;
+        ctx->minRsaKeySz = -1;
+        failed = ProcessBufferCertPublicKey(ctx, NULL, cert, 1) !=
+            WC_NO_ERR_TRACE(RSA_KEY_SIZE_E);
+        ctx->minRsaKeySz = saved;
+    }
+    wb_oversized = 1;
+    if (ProcessBufferCertPublicKey(ctx, NULL, cert, 1) !=
+            WC_NO_ERR_TRACE(RSA_KEY_SIZE_E))
+        failed = 1;
+    wb_oversized = 0;
 
 done:
     FreeDecodedCert(cert);
@@ -446,6 +588,12 @@ static int test_tmp_dh_errors(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
             failed = 1;
     }
     wb_fail_write = 0;
+#if !defined(WOLFSSL_OLD_PRIME_CHECK) && !defined(WC_NO_RNG)
+    wb_rng_error = 1;
+    if (wolfSSL_CTX_set_tmp_dh(ctx, dh) != WC_NO_ERR_TRACE(RNG_FAILURE_E))
+        failed = 1;
+    wb_rng_error = 0;
+#endif
 #ifndef MCDC_FA_UNAVAILABLE
     mcdc_fa_install();
     for (n = 1; n <= 2; n++) {
@@ -462,6 +610,33 @@ static int test_tmp_dh_errors(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
                 WC_NO_ERR_TRACE(MEMORY_E))
             failed = 1;
         mcdc_fa_disarm();
+    }
+#if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_OLD_PRIME_CHECK)
+    /* The check key is allocated before the RNG is initialized. */
+    mcdc_fa_arm_only(3);
+    if (wolfSSL_CTX_set_tmp_dh(ctx, dh) != WC_NO_ERR_TRACE(MEMORY_E))
+        failed = 1;
+    mcdc_fa_disarm();
+#endif
+    /* Repeat the same load on the server side, first failing the suites
+     * allocation after both DH parameter buffers have been copied. */
+    {
+        Suites* saved = ssl->suites;
+
+        ssl->suites = NULL;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        mcdc_fa_arm_only(3);
+        if (wolfSSL_set_tmp_dh(ssl, dh) != WOLFSSL_FAILURE ||
+                ssl->buffers.serverDH_P.buffer != NULL ||
+                ssl->buffers.serverDH_G.buffer != NULL)
+            failed = 1;
+        mcdc_fa_disarm();
+        if (wolfSSL_set_tmp_dh(ssl, dh) != WOLFSSL_SUCCESS ||
+                ssl->suites == NULL)
+            failed = 1;
+        XFREE(ssl->suites, ssl->heap, DYNAMIC_TYPE_SUITES);
+        ssl->suites = saved;
+        ssl->options.side = WOLFSSL_CLIENT_END;
     }
     mcdc_fa_restore();
 #endif
@@ -527,6 +702,10 @@ int main(void)
         failed |= test_system_ca_search(ctx);
 #endif
         failed |= test_copy_chain_entry(ctx);
+        failed |= test_cert_type_errors(ctx, ssl);
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+        failed |= test_key_password_retry(ctx);
+#endif
 #if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM) && \
     !defined(NO_CODING) && !defined(WOLFSSL_NO_PEM) && defined(WOLFSSL_PEM_TO_DER)
         failed |= test_detect_certificate_file(ctx);

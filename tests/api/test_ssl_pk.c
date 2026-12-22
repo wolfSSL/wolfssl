@@ -732,6 +732,41 @@ int test_private_key_callbacks(void)
 #endif
 #endif
 #undef CHECK_PK_CALLBACK
+#if defined(WOLF_PRIVATE_KEY_ID) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_STDIO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* With no device ID the signing callback allows a public DER file to
+     * stand in for the private key held by the application. */
+#define CHECK_PUBLIC_DER(setter, cb, file, type) do {                     \
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl, file,                \
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_FAILURE);                     \
+        setter(ctx, cb);                                                  \
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl, file,                \
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);                     \
+        ExpectIntEQ(ssl->buffers.keyType, type);                          \
+        ExpectIntEQ(wolfSSL_IsPrivatePkSet(ssl), 1);                      \
+        setter(ctx, NULL);                                                \
+    } while (0)
+#ifndef NO_RSA
+    CHECK_PUBLIC_DER(wolfSSL_CTX_SetRsaSignCb, myRsaSign,
+        "certs/client-keyPub.der", rsa_sa_algo);
+#endif
+#ifdef HAVE_ECC
+    CHECK_PUBLIC_DER(wolfSSL_CTX_SetEccSignCb, myEccSign,
+        "certs/ecc-client-keyPub.der", ecc_dsa_sa_algo);
+#endif
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT) && \
+    defined(HAVE_ED25519_SIGN)
+    CHECK_PUBLIC_DER(wolfSSL_CTX_SetEd25519SignCb, myEd25519Sign,
+        "certs/ed25519/client-ed25519-key.der", ed25519_sa_algo);
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT) && \
+    defined(HAVE_ED448_SIGN)
+    CHECK_PUBLIC_DER(wolfSSL_CTX_SetEd448SignCb, myEd448Sign,
+        "certs/ed448/client-ed448-key.der", ed448_sa_algo);
+#endif
+#undef CHECK_PUBLIC_DER
+#endif
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 #endif
