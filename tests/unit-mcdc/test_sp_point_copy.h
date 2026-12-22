@@ -20,7 +20,7 @@
  */
 
 /* Only the direct calc_vfy_point test arms this mock. Replace the full
- * fixed-base result for scalar zero with the alternative Z == 0 encoding
+ * multiplication result for scalar zero with the alternative Z == 0 encoding
  * of infinity. The caller must set the infinity flag before adding the
  * other point. All other copies use the configured memory primitive. */
 #include <wolfssl/wolfcrypt/types.h>

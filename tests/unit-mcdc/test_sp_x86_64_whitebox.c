@@ -2075,6 +2075,56 @@ static void wb_run_cache_mutex(void)
 }
 #endif
 
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(HAVE_ECC) && defined(FP_ECC) && \
+    defined(WOLFSSL_SP_SMALL_STACK) && !defined(MCDC_FA_UNAVAILABLE) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_STRIPE_RETRY
+/* A second lookup builds the stripe table. Fail its scratch allocation
+ * after the caller's allocation and check that the next lookup rebuilds
+ * the table. Both successful scalar-one products must equal the input. */
+#define WB_STRIPE_CASE(BITS, N)                                              \
+    do {                                                                     \
+        sp_digit k[2 * (N)] = { 1 };                                         \
+        sp_point_##BITS g, r;                                                \
+        int i, ret;                                                          \
+        sp_cache_##BITS##_inited = 0;                                        \
+        ret = sp_##BITS##_ecc_mulmod_base_##N(&g, k, 1, 0, NULL);            \
+        if (ret != MP_OKAY) {                                                \
+            wb_contract_fail = 1;                                            \
+            break;                                                           \
+        }                                                                    \
+        for (i = 0; i < 3; i++) {                                            \
+            if (i == 1)                                                      \
+                mcdc_fa_arm_only(2);                                         \
+            ret = sp_##BITS##_ecc_mulmod_##N(&r, &g, k, 1, 0, NULL);         \
+            mcdc_fa_disarm();                                                \
+            if ((i == 1 ? ret != WC_NO_ERR_TRACE(MEMORY_E) :                 \
+                    (ret != MP_OKAY ||                                       \
+                     sp_##BITS##_cmp_##N(g.x, r.x) != 0 ||                   \
+                     sp_##BITS##_cmp_##N(g.y, r.y) != 0)) ||                 \
+                sp_cache_##BITS##_last < 0 ||                                \
+                sp_cache_##BITS[sp_cache_##BITS##_last].cnt !=               \
+                    (word32)(i == 2 ? 2 : 1)) {                              \
+                WB_NOTE("FAIL: P-" #BITS " stripe table retry");             \
+                wb_contract_fail = 1;                                        \
+                break;                                                       \
+            }                                                                \
+        }                                                                    \
+    } while (0)
+
+static void wb_stripe_retry(void)
+{
+#ifndef WOLFSSL_SP_NO_256
+    WB_STRIPE_CASE(256, 4);
+#endif
+#ifdef WOLFSSL_SP_384
+    WB_STRIPE_CASE(384, 6);
+#endif
+#ifdef WOLFSSL_SP_521
+    WB_STRIPE_CASE(521, 9);
+#endif
+}
+#endif
 #endif /* WOLFSSL_HAVE_SP_ECC || WOLFSSL_HAVE_SP_RSA || WOLFSSL_HAVE_SP_DH */
 
 int main(void)
@@ -2123,6 +2173,9 @@ int main(void)
          * under every mask. */
         cpuid_select_flags(real);
         wb_run_cache_mutex();
+#ifdef WB_STRIPE_RETRY
+        wb_stripe_retry();
+#endif
         wb_run_ecc();
         wb_run_rsa_keygen();
         wb_run_rsa_signverify();

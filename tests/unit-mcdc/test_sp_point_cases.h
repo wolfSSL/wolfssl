@@ -24,6 +24,15 @@
  * report an allocation error in the same binary as a zero-Z result. */
 #define WB_SP_POINT_NOTE(msg) printf("  [wb] %s\n", (msg))
 
+/* On these backends the small-stack driver supplies the error case.
+ * Also check the second product's zero-Z representation in that driver. */
+#if defined(WOLFSSL_SP_ARM64_ASM) || defined(WOLFSSL_SP_ARM32_ASM) || \
+    defined(WOLFSSL_SP_ARM_THUMB_ASM)
+    #define WB_SPC_VERIFY_ROWS 4
+#else
+    #define WB_SPC_VERIFY_ROWS 3
+#endif
+
 /* Exercise the fallback for an unmarked zero-Z result directly. Supplying
  * infinity as the first operand passes the second through to add_points.
  * Only (0,0,0) takes the doubling branch. Either nonzero coordinate must
@@ -47,7 +56,7 @@
                 failed = 1;                                                  \
             }                                                                \
         }                                                                    \
-        for (row = 0; row < 3; row++) {                                      \
+        for (row = 0; row < WB_SPC_VERIFY_ROWS; row++) {                     \
             sp_digit s[2 * (N)] = { 1 };                                     \
             sp_digit u1[2 * (N)] = { 0 };                                    \
             sp_digit u2[2 * (N)] = { 1 };                                    \
@@ -59,9 +68,11 @@
                 failed = 1;                                                  \
                 break;                                                       \
             }                                                                \
-            u1[0] = (sp_digit)(row == 0);                                    \
-            if (row == 1) {                                                  \
-                wb_point_out = &a;                                           \
+            u1[0] = (sp_digit)(row == 0 || row == 3);                        \
+            if (row == 1 || row == 3) {                                      \
+                if (row == 3)                                                \
+                    u2[0] = 0;                                               \
+                wb_point_out = (row == 1) ? &a : &b;                         \
                 wb_point_size = sizeof(a);                                   \
             }                                                                \
             if (row == 2)                                                    \
@@ -72,6 +83,7 @@
             if (row == 2 && ret == WC_NO_ERR_TRACE(MEMORY_E))                \
                 continue;                                                    \
             if (ret != MP_OKAY || wb_point_out != NULL ||                    \
+                (row == 3 && (!b.infinity || a.infinity)) ||                 \
                 (row == 1 && (a.infinity ||                                  \
                  sp_##BITS##_cmp_##N(a.x, b.x) != 0 ||                       \
                  sp_##BITS##_cmp_##N(a.y, b.y) != 0 ||                       \
