@@ -68,6 +68,14 @@ static int wb_ref_error;
     (wb_ref_error ? WOLFSSL_FAILURE : wolfSSL_SESSION_up_ref(s))
 #endif
 static int wb_option_error;
+#if defined(WC_RSA_PSS) && !defined(NO_RSA) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256)
+#define WB_RSA_PSS_SUITE
+static int wb_spec_error;
+#define GetCipherSpec(side, first, second, spec, opts) \
+    (wb_spec_error ? SUITES_ERROR : \
+        GetCipherSpec(side, first, second, spec, opts))
+#endif
 #define wolfSSL_set_options(s, m) \
     (wb_option_error == 1 ? 0L : wolfSSL_set_options((s), (m)))
 #define ResetSuitesForVersion(s) \
@@ -82,6 +90,7 @@ static int wb_ticket_hash_error;
 #endif
 
 #include <src/internal.c>
+#undef GetCipherSpec
 #undef wolfSSL_set_options
 #undef ResetSuitesForVersion
 #undef wc_Hash
@@ -239,6 +248,28 @@ static int wb_verify_suite_policy(void)
     ssl.options.haveRSA = 1;
     suites.suites[0] = CIPHER_BYTE;
     suites.suites[1] = TLS_RSA_WITH_AES_128_GCM_SHA256;
+#ifdef WB_RSA_PSS_SUITE
+    /* A PSS key rules out RSA key transport only when the suite lookup
+     * identifies that key exchange. */
+    ssl.useRsaPss = 1;
+    for (wb_spec_error = 0; wb_spec_error <= 1; wb_spec_error++) {
+        actual = VerifyServerSuite(&ssl, &suites, 0, &cs, NULL);
+        if (actual != wb_spec_error)
+            return 1;
+    }
+    wb_spec_error = 0;
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+    /* RSA authentication with ephemeral key exchange is still usable. */
+    ssl.options.haveECC = 1;
+    suites.suites[0] = ECC_BYTE;
+    suites.suites[1] = TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256;
+    if (VerifyServerSuite(&ssl, &suites, 0, &cs, NULL) != 1)
+        return 1;
+    suites.suites[0] = CIPHER_BYTE;
+    suites.suites[1] = TLS_RSA_WITH_AES_128_GCM_SHA256;
+#endif
+    ssl.useRsaPss = 0;
+#endif
     for (i = 0; i <= 2; i++) {
         suites.suiteSz = (word16)i;
         actual = MatchSuite_ex(&ssl, &suites, &cs, NULL);
@@ -353,6 +384,22 @@ static int wb_resume_suite_policy(void)
                     ssl->timeout = 60;
                     expected = WC_NO_ERR_TRACE(UNSUPPORTED_SUITE);
                     fallback = 0;
+                    offered.suiteSz = 0;
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+                    /* A matching offer permits resumption. With EMS on
+                     * both sides, keep the empty offer as the control. */
+                    if (!prior && !negotiated && !require && !disabled) {
+                        ssl->version = MakeTLSv1_2();
+                        ssl->options.tls = 1;
+                        ssl->options.tls1_3 = 0;
+                        offered.suiteSz = SUITE_LEN;
+                        offered.suites[0] = ssl->session->cipherSuite0 =
+                            ECC_BYTE;
+                        offered.suites[1] = ssl->session->cipherSuite =
+                            TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256;
+                        expected = 0;
+                    }
+#endif
                     if ((require && !negotiated) ||
                             (prior && !negotiated && !disabled))
                         expected = WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E);
@@ -540,6 +587,52 @@ static int wb_legacy_hello(WOLFSSL_CTX* ctx)
     }
     return 0;
 }
+
+#ifndef NO_WOLFSSL_SERVER
+/* Only a server capable of TLS 1.2 negotiating an earlier TLS version
+ * writes the TLS 1.2 downgrade marker. */
+static int wb_server_marker(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte major, method, negotiated, disabled, marked;
+    } rows[] = {
+        { SSLv3_MAJOR, TLSv1_2_MINOR, TLSv1_1_MINOR, 0, 1 },
+        { SSLv3_MAJOR, TLSv1_1_MINOR, TLSv1_1_MINOR, 0, 0 },
+        { SSLv3_MAJOR, TLSv1_2_MINOR, TLSv1_1_MINOR, 1, 0 },
+        { SSLv3_MAJOR, TLSv1_2_MINOR, TLSv1_2_MINOR, 0, 0 },
+#ifdef WOLFSSL_DTLS
+        { DTLS_MAJOR, DTLSv1_2_MINOR, DTLS_MINOR, 0, 0 },
+#endif
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte major = ctx->method->version.major;
+        const byte* suffix;
+        int ret, marked;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.methodMinor = rows[i].method;
+        ssl->options.groupMessages = 1;
+        ssl->options.tls1_3 = 0;
+        if (rows[i].disabled)
+            ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_2;
+        ssl->version.major = ctx->method->version.major = rows[i].major;
+        ssl->version.minor = rows[i].negotiated;
+        ret = SendServerHello(ssl);
+        ctx->method->version.major = major;
+        suffix = ssl->arrays->serverRandom + RAN_LEN - TLS13_DOWNGRADE_SZ - 1;
+        marked = XMEMCMP(suffix, tls13Downgrade, TLS13_DOWNGRADE_SZ) == 0 &&
+                 suffix[TLS13_DOWNGRADE_SZ] == 0;
+        wolfSSL_free(ssl);
+        if (ret != 0 || marked != rows[i].marked)
+            return 1;
+    }
+    return 0;
+}
+#endif
 #endif
 
 static int wb_option_inheritance(void)
@@ -602,6 +695,9 @@ static int wb_option_inheritance(void)
 #endif
 #if !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_TLS13)
     failed |= wb_legacy_hello(ctx);
+#ifndef NO_WOLFSSL_SERVER
+    failed |= wb_server_marker(ctx);
+#endif
 #ifdef HAVE_SECRET_CALLBACK
     ssl->sessionSecretCb = wb_secret_cb;
 #ifdef HAVE_SESSION_TICKET
@@ -610,8 +706,64 @@ static int wb_option_inheritance(void)
     ssl->session->haveEMS = !ssl->options.haveEMS;
     if (!DSH_CheckSessionId(ssl) || CheckResumptionConsistency(ssl) != 0)
         failed = 1;
+    ssl->sessionSecretCb = NULL;
+    ssl->CBIOSend = wb_alert_send;
+    if (CheckResumptionConsistency(ssl) !=
+            WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E))
+        failed = 1;
 #endif
 #endif
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+
+static int wb_client_defaults(void)
+{
+    WOLFSSL_CTX* ctx;
+    WOLFSSL* ssl;
+    WOLFSSL_METHOD* method = wolfSSLv23_client_method();
+    int failed = 0;
+    if (method == NULL)
+        return 1;
+#ifdef HAVE_EXTENDED_MASTER
+    /* Exercise the method boundary without opening an SSLv3 connection. */
+    method->version.minor = SSLv3_MINOR;
+#endif
+    ctx = wolfSSL_CTX_new(method);
+    if (ctx == NULL)
+        return 1;
+    if (AllocateCtxSuites(ctx) != 0) {
+        wolfSSL_CTX_free(ctx);
+        return 1;
+    }
+    /* An explicit empty list must survive lazy initialization. */
+    ctx->suites->suiteSz = 0;
+    ctx->suites->setSuites = 1;
+    if (InitCtxSuitesWithMutex(ctx) != 0 || ctx->suites->suiteSz != 0)
+        failed = 1;
+    ctx->suites->setSuites = 0;
+    if (InitCtxSuitesWithMutex(ctx) != 0)
+        failed = 1;
+    ssl = wolfSSL_new(ctx);
+    if (ssl == NULL)
+        failed = 1;
+    else {
+        Arrays* arrays = ssl->arrays;
+        ssl->arrays = NULL;
+        if (ReinitSSL(ssl, ctx, 1) != 0 || ssl->arrays != NULL)
+            failed = 1;
+        ssl->arrays = arrays;
+#if defined(HAVE_EXTENDED_MASTER) && defined(OPENSSL_EXTRA)
+        if (ctx->haveEMS || InitSSL_Side(ssl, WOLFSSL_CLIENT_END) < 0 ||
+                ssl->options.haveEMS)
+            failed = 1;
+        method->version.minor = TLSv1_2_MINOR;
+        if (InitSSL_Side(ssl, WOLFSSL_CLIENT_END) < 0 ||
+                !ssl->options.haveEMS)
+            failed = 1;
+#endif
+    }
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
     return failed;
@@ -705,7 +857,7 @@ static int wb_suite_limits(void)
         return 1;
 #endif
 #ifndef NO_WOLFSSL_CLIENT
-    if (wb_option_inheritance())
+    if (wb_option_inheritance() || wb_client_defaults())
         return 1;
 #endif
 #ifndef NO_WOLFSSL_SERVER
@@ -902,6 +1054,7 @@ int main(void)
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal suites white-box: wolfSSL_Init failed\n");
+        failed = 1;
         goto done;
     }
 
@@ -939,20 +1092,26 @@ int main(void)
 #endif
 
 #if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA)
-    if (wb_verify_suite_policy())
+    if (wb_verify_suite_policy()) {
         printf("suite capability matrix completed with failures\n");
+        failed = 1;
+    }
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_SUPPORTED_CURVES)
-    if (wb_suite_retry())
+    if (wb_suite_retry()) {
         printf("key share retry cases completed with failures\n");
+        failed = 1;
+    }
 #endif
 
 #if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
     defined(HAVE_SESSION_TICKET) && defined(HAVE_EXTENDED_MASTER) && \
     !defined(NO_RESUME_SUITE_CHECK)
-    if (wb_resume_suite_policy())
+    if (wb_resume_suite_policy()) {
         printf("resumed suite selection completed with failures\n");
+        failed = 1;
+    }
 #endif
 
     printf("internal suites white-box: %d InitSuites calls\n", g_calls);

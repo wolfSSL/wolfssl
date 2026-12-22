@@ -52,7 +52,7 @@
  * Rules, as for the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
+ *   - Propagate fixture and assertion failures to the campaign runner.
  */
 
 #include <wolfssl/options.h>
@@ -266,6 +266,87 @@ static int wb_stapling_verdicts(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 }
 #endif
 
+#if defined(WB_STATUS_MULTI) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_SMALL_CERT_VERIFY) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#define WB_ISSUER_REVOCATION
+#ifndef USE_CERT_BUFFERS_2048
+    #define USE_CERT_BUFFERS_2048
+#endif
+#include <wolfssl/certs_test.h>
+
+/* Use a real issuer and leaf. Only the revocation providers are replaced.
+ * An OCSP answer of good suppresses CRL lookup. An unknown answer, absent
+ * URL or pending multi-staple requires the fallback. */
+static int wb_issuer_revocation(void)
+{
+    static const struct {
+        int ocsp, staple, enabled;
+    } cases[] = {
+        { 0, 0, 1 },
+        { WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN), 0, 1 },
+        { WC_NO_ERR_TRACE(OCSP_NO_URL), 0, 1 },
+        { 0, 1, 1 },
+        { 0, 1, 0 }
+    };
+    byte msg[3 * OPAQUE24_LEN + sizeof_server_cert_der_2048 +
+             sizeof_ca_cert_der_2048];
+    word32 used = OPAQUE24_LEN;
+    size_t i;
+    int failed = 0;
+
+    c32to24(sizeof_server_cert_der_2048, msg + used);
+    used += OPAQUE24_LEN;
+    XMEMCPY(msg + used, server_cert_der_2048, sizeof_server_cert_der_2048);
+    used += sizeof_server_cert_der_2048;
+    c32to24(sizeof_ca_cert_der_2048, msg + used);
+    used += OPAQUE24_LEN;
+    XMEMCPY(msg + used, ca_cert_der_2048, sizeof_ca_cert_der_2048);
+    used += sizeof_ca_cert_der_2048;
+    c32to24(used - OPAQUE24_LEN, msg);
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+        WOLFSSL* ssl = NULL;
+        word32 idx = 0;
+        int ret;
+        if (ctx == NULL || wolfSSL_CTX_load_verify_buffer(ctx,
+                ca_cert_der_2048, sizeof_ca_cert_der_2048,
+                WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS ||
+                (ssl = wolfSSL_new(ctx)) == NULL) {
+            wolfSSL_CTX_free(ctx);
+            return 1;
+        }
+        wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, NULL);
+        ssl->specs.kea = rsa_kea;
+        ssl->specs.sig_algo = rsa_sa_algo;
+        if (cases[i].staple) {
+            if (wolfSSL_UseOCSPStaplingV2(ssl, WOLFSSL_CSR2_OCSP_MULTI,
+                    0) != WOLFSSL_SUCCESS)
+                failed = 1;
+            ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
+        }
+        ctx->cm->crlEnabled = ctx->cm->crlCheckAll = 1;
+        ctx->cm->ocspEnabled = (byte)cases[i].enabled;
+        ctx->cm->ocspCheckAll = 1;
+        g_crlRet = g_noUrlRet = 0;
+        g_ocspRet = cases[i].ocsp;
+        g_ocspCalls = g_crlCalls = 0;
+        ret = ProcessPeerCerts(ssl, msg, &idx, used);
+        if (ret != 0 || idx != used || !ssl->options.havePeerCert ||
+                (g_crlCalls > 0) != (i != 0) ||
+                (g_ocspCalls > 0) != !cases[i].staple) {
+            printf("issuer row %u returned %d, OCSP %d, CRL %d\n",
+                   (unsigned)i, ret, g_ocspCalls, g_crlCalls);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+        wolfSSL_CTX_free(ctx);
+    }
+    return failed;
+}
+#endif
+
 int main(void)
 {
     /* Every code the decisions discriminate on, plus success and one they do
@@ -291,6 +372,7 @@ int main(void)
     Signer caSigner;
     size_t a, b;
     int side, statusReq, mustStaple, flagBase, which, k;
+    int failed = 1;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal revocation white-box: wolfSSL_Init failed\n");
@@ -312,15 +394,39 @@ int main(void)
         goto done;
     }
 
+    failed = 0;
+#ifdef WB_ISSUER_REVOCATION
+    failed |= wb_issuer_revocation();
+#endif
 #ifdef WB_STATUS_MULTI
-    if (wb_stapling_verdicts(ssl, ctx))
+    if (wb_stapling_verdicts(ssl, ctx)) {
         puts("stapling verdicts: done (with failures)");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_OCSP) && defined(HAVE_CRL) && \
+    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+    /* Only issuer slots carry a deferred chain CRL result. The leaf and
+     * the first position beyond the chain have no fallback verdict. */
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    cm->ocspEnabled = 0;
+    cm->crlEnabled = cm->crlCheckAll = 1;
+    ssl->deferredChainCrlRet[1] = WC_NO_ERR_TRACE(CRL_CERT_REVOKED);
+    if (CsrDoChainFallbackLookup(ssl, NULL, 0) != 0 ||
+        CsrDoChainFallbackLookup(ssl, NULL, 1 + MAX_CHAIN_DEPTH) != 0 ||
+        CsrDoChainFallbackLookup(ssl, NULL, 1) !=
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
+        puts("chain CRL fallback: done (with failures)");
+        failed = 1;
+    }
 #endif
     /* A server can be in the initial handshake or asking for a
      * post-handshake certificate. The request extension may already
      * have been acknowledged when processing resumes. */
-    for (side = 0; side < 3; side++) {
-    for (statusReq = 0; statusReq < 3; statusReq++) {
+    for (side = 0; side < 4; side++) {
+    for (statusReq = 0; statusReq < 4; statusReq++) {
     for (mustStaple = 0; mustStaple < 2; mustStaple++) {
     for (flagBase = 0; flagBase < 2; flagBase++) {
         /* which == -1 is the saturated baseline; 0..5 flip exactly one flag,
@@ -343,13 +449,18 @@ int main(void)
                     ssl->ctx = ctx;
                     ssl->version.major = SSLv3_MAJOR;
                     ssl->version.minor = f[3] ? TLSv1_3_MINOR : TLSv1_2_MINOR;
-                    ssl->options.side = side ? WOLFSSL_SERVER_END
-                                             : WOLFSSL_CLIENT_END;
-                    ssl->options.handShakeDone = side == 1;
+                    ssl->options.side = side == 0 ? WOLFSSL_CLIENT_END :
+                        (side == 3 ? WOLFSSL_NEITHER_END : WOLFSSL_SERVER_END);
+                    ssl->options.handShakeDone = side == 1 || side == 3;
                     ssl->options.tls1_3 = (byte)f[3];
                     ssl->status_request = statusReq == 1;
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
                     args.csrAcked = statusReq == 2;
+#endif
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+                    /* Resume after the request was initialized for this leaf. */
+                    ssl->status_request_v2 = statusReq == 3;
+                    args.csr2ReqIdx = 1;
 #endif
                     args.dCert = &dCert;
                     /* totalCerts == 1 is one operand of the chain check */
@@ -394,7 +505,7 @@ done:
     if (ctx != NULL)
         wolfSSL_CTX_free(ctx);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else

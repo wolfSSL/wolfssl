@@ -147,6 +147,22 @@ static int wb_client_versions(WbFix* f)
             }
         }
     }
+    /* A downgrade has opposite version ordering in DTLS. */
+    wb_reset(f);
+    f->ssl->options.downgrade = 1;
+    f->ssl->options.minDowngrade = TLSv1_MINOR;
+    peer.minor = TLSv1_1_MINOR;
+    if (CheckVersion(f->ssl, peer) != 0)
+        return 1;
+#ifdef WOLFSSL_DTLS
+    f->ssl->options.dtls = 1;
+    f->ssl->version.major = peer.major = DTLS_MAJOR;
+    f->ssl->version.minor = DTLSv1_2_MINOR;
+    f->ssl->options.minDowngrade = DTLSv1_2_MINOR;
+    peer.minor = DTLS_MINOR;
+    if (CheckVersion(f->ssl, peer) != WC_NO_ERR_TRACE(VERSION_ERROR))
+        return 1;
+#endif
     return 0;
 }
 
@@ -213,17 +229,20 @@ static int wb_chain_stapling_policy(WbFix* f)
 #if defined(WOLFSSL_CHAIN_VERIFY_CB) && defined(HAVE_RPK)
 static int wb_chain_cert_types(WbFix* f)
 {
+    static const byte sides[] = {
+        WOLFSSL_CLIENT_END, WOLFSSL_SERVER_END, WOLFSSL_NEITHER_END
+    };
     unsigned int side, types, counts;
     wb_reset(f);
-    for (side = 0; side < 2; side++) {
-        f->ssl->options.side = side ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+    for (side = 0; side < XELEM_CNT(sides); side++) {
+        f->ssl->options.side = sides[side];
         for (types = 0; types < 4; types++) {
             f->ssl->options.rpkState.received_ServerCertTypes[0] = (types & 1) ?
                     WOLFSSL_CERT_TYPE_RPK : WOLFSSL_CERT_TYPE_X509;
             f->ssl->options.rpkState.sending_ClientCertTypes[0] = (types & 2) ?
                     WOLFSSL_CERT_TYPE_RPK : WOLFSSL_CERT_TYPE_X509;
             for (counts = 0; counts < 4; counts++) {
-                int negotiated = ((types & counts) & (side ? 2 : 1)) != 0;
+                int negotiated = ((types & counts) & (1U << side)) != 0;
                 f->ssl->options.rpkState.received_ServerCertTypeCnt =
                         (counts & 1) != 0;
                 f->ssl->options.rpkState.sending_ClientCertTypeCnt =

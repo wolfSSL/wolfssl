@@ -235,6 +235,14 @@ int test_wolfSSL_set1_groups_list_ext(void)
     ExpectIntEQ(wolfSSL_set1_groups_list(ssl, "p-256:SECP256R1"),
         WOLFSSL_SUCCESS);
 
+#ifdef HAVE_ECC_BRAINPOOL
+    /* wolfCrypt can recognize this curve, but it has no TLS group ID. */
+    ExpectIntEQ(wolfSSL_CTX_set1_groups_list(ctx, "BRAINPOOLP320R1"),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_set1_groups_list(ssl, "BRAINPOOLP320R1"),
+        WOLFSSL_FAILURE);
+#endif
+
 #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
     !defined(WOLFSSL_TLS_NO_MLKEM_STANDALONE)
     /* ML-KEM groups are accepted by both the wolfSSL spelling ("ML_KEM_512")

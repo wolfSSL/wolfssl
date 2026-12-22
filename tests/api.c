@@ -19511,6 +19511,67 @@ static int test_wolfSSL_Tls13_ECH_trial_decrypt(void)
     return EXPECT_RESULT();
 }
 
+#ifdef HAVE_SECRET_CALLBACK
+static int test_ech_config_error(WOLFSSL* ssl, int id, const byte* data,
+    int len, void* ctx)
+{
+    (void)ssl;
+    (void)data;
+    (void)len;
+    if (id == ECH_CONFIG) {
+        (*(int*)ctx)++;
+        return -1;
+    }
+    return 0;
+}
+
+/* A callback error after successful ECH decryption must reach the server
+ * application for both a matching config ID and trial decryption. */
+static int test_wolfSSL_Tls13_ECH_callback_error(void)
+{
+    EXPECT_DECLS;
+    test_ssl_memio_ctx t;
+    int row;
+
+    for (row = 0; row < 3 && EXPECT_SUCCESS(); ++row) {
+        int calls = 0;
+        XMEMSET(&t, 0, sizeof(t));
+        t.s_cb.method = wolfTLSv1_3_server_method;
+        t.c_cb.method = wolfTLSv1_3_client_method;
+        t.s_cb.ctx_ready = test_ech_server_ctx_ready_trial_decrypt;
+        t.s_cb.ssl_ready = test_ech_server_ssl_ready;
+        if (row != 2)
+            t.c_cb.ssl_ready = test_ech_client_ssl_ready;
+        ExpectIntEQ(test_ssl_memio_setup(&t), TEST_SUCCESS);
+        /* A rejected trial must never call the ECH config callback. */
+        if (row == 2) {
+            ExpectIntEQ(test_ech_set_bad_echconfigs(t.s_ctx, t.c_ssl),
+                TEST_SUCCESS);
+            ExpectIntEQ(wolfSSL_UseSNI(t.c_ssl, WOLFSSL_SNI_HOST_NAME,
+                echPrivateName, (word16)XSTRLEN(echPrivateName)),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectNotNull(t.c_ssl->echConfigs);
+        if (row != 0 && EXPECT_SUCCESS())
+            t.c_ssl->echConfigs->configId ^= 1;
+        ExpectIntEQ(wolfSSL_set_tls13_secret_cb(t.s_ssl, test_ech_config_error,
+            &calls), WOLFSSL_SUCCESS);
+        ExpectIntNE(test_ssl_memio_do_handshake(&t, 10, NULL), TEST_SUCCESS);
+        ExpectIntEQ(calls, row == 2 ? 0 : 1);
+        if (row == 2) {
+            ExpectIntEQ(wolfSSL_GetEchStatus(t.s_ssl),
+                WOLFSSL_ECH_STATUS_REJECTED);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(t.s_ssl, 0),
+                WC_NO_ERR_TRACE(TLS13_SECRET_CB_E));
+        }
+        test_ssl_memio_cleanup(&t);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
 /* Test GREASE ECH:
  * 1. client sends GREASE ECH extension but server has no ECH configs so it
  * ignores it, handshake succeeds normally
@@ -50565,6 +50626,9 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("tls13", test_wolfSSL_Tls13_ECH_retry_configs_auth_fail),
     TEST_DECL_GROUP("tls13", test_wolfSSL_Tls13_ECH_new_config),
     TEST_DECL_GROUP("tls13", test_wolfSSL_Tls13_ECH_trial_decrypt),
+#ifdef HAVE_SECRET_CALLBACK
+    TEST_DECL_GROUP("tls13", test_wolfSSL_Tls13_ECH_callback_error),
+#endif
     TEST_DECL_GROUP("tls13", test_wolfSSL_Tls13_ECH_GREASE),
     TEST_DECL_GROUP("tls13", test_wolfSSL_Tls13_ECH_ctx_sni),
     TEST_DECL_GROUP("tls13", test_wolfSSL_Tls13_ECH_disable_conn),

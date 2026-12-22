@@ -3482,6 +3482,41 @@ static void wb_first_peer_message(void)
         wolfSSL_free(ssl);
     }
     wolfSSL_CTX_free(dtlsCtx);
+#ifndef WOLFSSL_NO_CLIENT_AUTH
+    /* A new ClientHello is out of order after the handshake. A Finished
+     * in the same state is dispatched for post-handshake authentication,
+     * where an empty client certificate fails mandatory authentication. */
+    for (i = 0; i < 2; ++i) {
+        WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
+        byte msg[HANDSHAKE_HEADER_SZ] = { 0 };
+        word32 idx = sizeof(msg);
+        int ret;
+
+        if (ssl == NULL) {
+            wb_fail = 1;
+            return;
+        }
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->options.clientState = i == 0 ? NULL_STATE : CLIENT_HELLO_COMPLETE;
+        ssl->options.serverState = SERVER_FINISHED_COMPLETE;
+        ssl->options.handShakeDone = 1;
+        ssl->options.verifyNone = 0;
+        ssl->options.verifyPeer = 1;
+        ssl->options.failNoCert = 1;
+        ssl->msgsReceived.got_certificate = 1;
+        wolfSSL_SSLSetIOSend(ssl, wb_discard_send);
+        msg[0] = i == 0 ? client_hello : finished;
+        ret = DoTls13HandShakeMsgType(ssl, msg, &idx, msg[0], 0, sizeof(msg));
+        if (ret != (i == 0 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) :
+                              WC_NO_ERR_TRACE(NO_PEER_CERT))) {
+            printf("  [wb] post-handshake row %u returned %d\n",
+                   (unsigned)i, ret);
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+#endif
 }
 #else
 static void wb_first_peer_message(void) { }

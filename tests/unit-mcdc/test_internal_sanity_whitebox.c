@@ -558,6 +558,70 @@ static int wb_capture_flight(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     return sz;
 }
 
+/* A future flight waits for the missing message. Old messages and
+ * premature Finished messages must leave the reassembly queue empty. */
+static int wb_dtls_order(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte type, seq, sentFinished, complete, queued;
+    } rows[] = {
+        { finished, 0, 0, 0, 0 },
+        { finished, 1, 0, 0, 0 },
+        { finished, 2, 0, 0, 0 },
+        { finished, 2, 1, 0, 1 },
+        { finished, 2, 1, 1, 0 },
+        { server_hello, 0, 0, 0, 0 },
+#ifdef WOLFSSL_SCTP
+        { server_hello, 0, 0, 1, 0 },
+#endif
+        { server_hello, 2, 0, 0, 1 },
+        { server_hello_done, 1, 0, 0, 0 },
+        { server_hello_done, 2, 0, 0, 1 }
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(rows); ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte msg[DTLS_HANDSHAKE_HEADER_SZ + TLS_FINISHED_SZ] = { 0 };
+        word32 idx = 0;
+        int ret, queued;
+        byte sz = rows[i].type == finished ? TLS_FINISHED_SZ :
+                  (byte)(rows[i].type == server_hello);
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->curRL.pvMajor = ssl->version.major;
+        ssl->curRL.pvMinor = ssl->version.minor;
+        ssl->keys.dtls_expected_peer_handshake_number = 1;
+        ssl->keys.curEpoch = ssl->keys.dtls_epoch = 1;
+        ssl->options.connectState = rows[i].sentFinished ? FINISHED_DONE :
+                                    CLIENT_HELLO_SENT;
+        if (rows[i].complete)
+            ssl->options.handShakeState = HANDSHAKE_DONE;
+#ifdef WOLFSSL_SCTP
+        if (rows[i].complete && rows[i].type == server_hello &&
+                wolfSSL_dtls_set_sctp(ssl) != WOLFSSL_SUCCESS) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+#endif
+        msg[0] = rows[i].type;
+        msg[3] = msg[11] = sz;
+        msg[5] = rows[i].seq;
+        ret = DoDtlsHandShakeMsg(ssl, msg, &idx, DTLS_HANDSHAKE_HEADER_SZ + sz);
+        queued = ssl->dtls_rx_msg_list != NULL;
+        wolfSSL_free(ssl);
+        /* The in-order ServerHelloDone reaches the message-order check
+         * before the client has received a ServerHello. */
+        if (ret != (rows[i].type == server_hello_done && rows[i].seq == 1 ?
+                WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0) || queued != rows[i].queued) {
+            printf("DTLS order row %u returned %d, queued %d\n",
+                   (unsigned)i, ret, queued);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int wb_resend_flight(WOLFSSL_CTX* ctx)
 {
     enum { HEADER_SZ = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ };
@@ -743,6 +807,96 @@ static int wb_message_order(WOLFSSL_CTX* ctx, int datagram)
     int row;
     int failed = 0;
 
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
+    !defined(NO_ASN_TIME)
+    /* A missing timestamp or an unlimited lifetime suppresses expiry. */
+    for (row = 0; !datagram && row < 3; ++row) {
+        const byte ticket[] = { 1 };
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL || wolfSSL_set_SessionTicket(ssl, ticket,
+                sizeof(ticket)) != WOLFSSL_SUCCESS) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        ssl->CBIOSend = wb_send_sink;
+        ssl->options.resuming = 1;
+        ssl->session->bornOn = row == 0 ? 0 : LowResTimer() - 10;
+        ssl->session->timeout = row == 1 ? 0 : 1;
+        if (SendClientHello(ssl) != 0 || ssl->options.resuming != (row != 2)) {
+            printf("ticket expiration row %d failed\n", row);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+#endif
+#ifdef HAVE_SECURE_RENEGOTIATION
+#if defined(HAVE_SERVER_RENEGOTIATION_INFO) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(WOLFSSL_DTLS)
+    /* A second ClientHello is a duplicate unless renegotiation is enabled.
+     * Refuse a new flight before either epoch can wrap. */
+    for (row = 0; datagram && row < 6; ++row) {
+        byte msg[DTLS_HANDSHAKE_HEADER_SZ] = { 0 };
+        word32 idx = sizeof(msg);
+        SecureRenegotiation* saved;
+        int ret;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL ||
+                wolfSSL_UseSecureRenegotiation(ssl) != WOLFSSL_SUCCESS ||
+                ssl->secure_renegotiation == NULL) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        saved = ssl->secure_renegotiation;
+        saved->enabled = row >= 2;
+        if (row == 0)
+            ssl->secure_renegotiation = NULL;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.handShakeDone = 1;
+        ssl->msgsReceived.got_client_hello = 1;
+        ssl->options.dtlsStateful = 1;
+        ssl->keys.dtls_epoch = row == 2 ? 0xFFFF : 1;
+        ssl->keys.peerSeq[0].nextEpoch = row == 3 ? 0xFFFF : 1;
+        if (row == 4)
+            ssl->options.mask |= WOLFSSL_OP_NO_RENEGOTIATION;
+        ret = DoHandShakeMsgType(ssl, msg, &idx, client_hello, 0, sizeof(msg));
+        /* Without either guard, the empty hello reaches the parser. */
+        if ((row < 2 && ret != WC_NO_ERR_TRACE(DUPLICATE_MSG_E)) ||
+                (row == 5 && ret != WC_NO_ERR_TRACE(BUFFER_ERROR)) ||
+                (row >= 2 && row < 5 && (ret != 0 ||
+                    ssl->alert_history.last_tx.code != no_renegotiation))) {
+            printf("DTLS renegotiation row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        ssl->secure_renegotiation = saved;
+        wolfSSL_free(ssl);
+    }
+#endif
+    /* A client declines HelloRequest unless renegotiation was negotiated. */
+    for (row = 0; row < 3; row++) {
+        SecureRenegotiation* saved;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        if (wolfSSL_UseSecureRenegotiation(ssl) != WOLFSSL_SUCCESS ||
+                ssl->secure_renegotiation == NULL) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        saved = ssl->secure_renegotiation;
+        saved->enabled = row == 2;
+        saved->advertiseOnly = 0;
+        if (row == 0)
+            ssl->secure_renegotiation = NULL;
+        if (DoHelloRequest(ssl, 0) != 0 ||
+                (ssl->alert_history.last_tx.code == no_renegotiation) !=
+                (row != 2))
+            failed = 1;
+        ssl->secure_renegotiation = saved;
+        wolfSSL_free(ssl);
+    }
+#endif
     for (row = 0; row < 3; row++) {
         byte input[DTLS_HANDSHAKE_HEADER_SZ + 1] = { 0 };
         word32 idx = datagram ? DTLS_HANDSHAKE_HEADER_SZ : HANDSHAKE_HEADER_SZ;
@@ -768,6 +922,37 @@ static int wb_message_order(WOLFSSL_CTX* ctx, int datagram)
         }
         wolfSSL_free(ssl);
     }
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_WPAS)
+    /* A full flight after an attempted resumption is allowed for tickets.
+     * A nonempty, echoed session ID alone commits the peer to resume. */
+    for (row = 0; row < 3; row++) {
+        byte input[DTLS_HANDSHAKE_HEADER_SZ + 1] = { 0 };
+        word32 idx = datagram ? DTLS_HANDSHAKE_HEADER_SZ : HANDSHAKE_HEADER_SZ;
+        int ret;
+
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->msgsReceived.got_server_hello = 1;
+        ssl->msgsReceived.got_certificate = 1;
+        ssl->specs.kea = (byte)rsa_kea;
+        ssl->options.serverState = SERVER_HELLO_COMPLETE;
+        ssl->options.resuming = 1;
+        ssl->arrays->sessionIDSz = (byte)(row != 0);
+        if (row == 2 && SetSessionTicket(ssl->session, input, 1) != 0)
+            failed = 1;
+        ret = DoHandShakeMsgType(ssl, input, &idx, server_hello_done, 0,
+                                 sizeof(input));
+        if (ret != (row == 1 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0) ||
+                ssl->options.resuming != (row == 1)) {
+            printf("resumption row %d dtls %d returned %d\n", row, datagram,
+                ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+#endif
     for (row = 0; row < 3; row++) {
         int ret;
         ssl = wolfSSL_new(ctx);
@@ -894,6 +1079,39 @@ static int wb_hello_options(WOLFSSL_CTX* ctx)
         }
         wolfSSL_free(ssl);
     }
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_FORCE_SCR_SAME_SUITE) && \
+    !defined(WOLFSSL_NO_STRICT_CIPHER_SUITE)
+    /* The comparison precedes the compression check. Stop there on a
+     * match to avoid needing a renegotiation_info extension. */
+    for (row = 0; row < 3; ++row) {
+        byte msg[2 + RAN_LEN + 1 + 2 + 1] = { SSLv3_MAJOR, TLSv1_2_MINOR };
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        word32 idx = 0;
+        int ret;
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        if (wolfSSL_UseSecureRenegotiation(ssl) != WOLFSSL_SUCCESS ||
+                ssl->secure_renegotiation == NULL) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        ssl->options.handShakeDone = 1;
+        ssl->secure_renegotiation->enabled = 1;
+        ssl->options.cipherSuite0 = ECC_BYTE;
+        ssl->options.cipherSuite = TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256;
+        msg[sizeof(msg) - 3] = (byte)(ssl->options.cipherSuite0 ^ (row == 1));
+        msg[sizeof(msg) - 2] = (byte)(ssl->options.cipherSuite ^ (row == 2));
+        msg[sizeof(msg) - 1] = ZLIB_COMPRESSION;
+        ret = DoServerHello(ssl, msg, &idx, sizeof(msg));
+        if (ret != (row == 0 ? WC_NO_ERR_TRACE(COMPRESSION_ERROR) :
+                               WC_NO_ERR_TRACE(MATCH_SUITE_ERROR))) {
+            printf("renegotiated suite row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+#endif
     return failed;
 }
 #endif
@@ -917,6 +1135,7 @@ int main(void)
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal sanity white-box: wolfSSL_Init failed\n");
+        failed = 1;
         goto done;
     }
 
@@ -927,6 +1146,7 @@ int main(void)
     ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
     if (ctx == NULL) {
         printf("internal sanity white-box: CTX_new failed\n");
+        failed = 1;
         goto done;
     }
 
@@ -946,12 +1166,16 @@ int main(void)
 
     wb_sweep_baselines(ssl);
 #ifndef NO_WOLFSSL_CLIENT
-    if (wb_server_flight(ssl, ctx))
+    if (wb_server_flight(ssl, ctx)) {
         puts("server flight: done (with failures)");
+        failed = 1;
+    }
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
-    if (wb_client_auth_flight(ssl, ctx))
+    if (wb_client_auth_flight(ssl, ctx)) {
         puts("client auth flight: done (with failures)");
+        failed = 1;
+    }
 #endif
     wb_msgtype(ssl, ctx);
 #ifndef NO_WOLFSSL_CLIENT
@@ -976,7 +1200,7 @@ int main(void)
     {
         WOLFSSL_CTX* dtlsCtx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
         if (dtlsCtx == NULL || wb_finished(dtlsCtx) ||
-                wb_resend_flight(dtlsCtx)) {
+                wb_resend_flight(dtlsCtx) || wb_dtls_order(dtlsCtx)) {
             puts("DTLS flights: done (with failures)");
             failed = 1;
         }

@@ -80,7 +80,7 @@
 #include <string.h>
 
 #ifdef WB_PARSE_RESULTS
-/* Only inject errors or restrict the decoded key usages after a real
+/* Only inject errors or restrict the decoded certificate attributes after a
  * successful decode. The trust lookup and signature checks still run. */
 static int wb_cert_type = -1;
 static int wb_cert_error;
@@ -97,6 +97,8 @@ int wb_parse_relative(DecodedCert* cert, int type, int verify,
         wb_cert_hits++;
         if (wb_cert_error != 0)
             return wb_cert_error;
+        if (type == CHAIN_CERT_TYPE)
+            cert->isCA = 0;
         if (wb_usage != 0) {
             cert->extKeyUsageSet = 1;
             cert->extKeyUsage = (word16)wb_usage;
@@ -1184,12 +1186,59 @@ static int wb_empty_chain(WOLFSSL_CTX* ctx)
 {
     int row;
     int failed = 0;
+    int rowCount = 6;
 
-    for (row = 0; row < 6; row++) {
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+    /* A complete list reaches the rejecting callback. An over-depth list
+     * must fail before decoding or exposing any of its entries. */
+    for (row = 0; row < 2; ++row) {
+        byte msg[2048 + (MAX_CHAIN_DEPTH + 1) * (OPAQUE24_LEN + 1)];
+        word32 used = OPAQUE24_LEN;
+        WOLFSSL* ssl;
+        word32 idx = 0;
+        int ret;
+
+        if (row == 0) {
+            if (wb_chain_entry(msg, &used, sizeof(msg),
+                               "./certs/server-cert.der"))
+                return 1;
+        }
+        else {
+            int i;
+            for (i = 0; i <= MAX_CHAIN_DEPTH; ++i) {
+                c32to24(1, msg + used);
+                used += OPAQUE24_LEN;
+                msg[used++] = 0;
+            }
+        }
+        c32to24(used - OPAQUE24_LEN, msg);
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->version = MakeTLSv1_2();
+#ifdef WOLFSSL_TLS13
+        ssl->options.tls1_3 = 0;
+#endif
+        ssl->chainVerifyCb = wb_unexpected_chain_callback;
+        ret = ProcessPeerCerts(ssl, msg, &idx, used);
+        if (ret != (row == 0 ? WC_NO_ERR_TRACE(CHAIN_VERIFY_CB_E) :
+                               WC_NO_ERR_TRACE(MAX_CHAIN_ERROR))) {
+            printf("chain callback row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+
+    /* Both optional and required empty chains bypass the application
+     * callback. A callback error would replace the expected result. */
+    rowCount += 2;
+#endif
+
+    for (row = 0; row < rowCount; row++) {
         byte msg[4] = { 0 };
         word32 idx = 0;
         WOLFSSL* ssl = wolfSSL_new(ctx);
-        int required = row == 1 || row == 3 || row == 4;
+        int required = row == 1 || row == 3 || row == 4 || row == 6;
         int ret;
 
         if (ssl == NULL)
@@ -1202,7 +1251,11 @@ static int wb_empty_chain(WOLFSSL_CTX* ctx)
 #endif
         ssl->options.side = row < 2 ? WOLFSSL_CLIENT_END : WOLFSSL_SERVER_END;
         ssl->options.verifyNone = 0;
-        ssl->options.failNoCert = row < 5;
+        ssl->options.failNoCert = row < 5 || row == 6;
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+        if (row >= 6)
+            ssl->chainVerifyCb = wb_unexpected_chain_callback;
+#endif
         ssl->options.mutualAuth = row == 3;
         ret = ProcessPeerCerts(ssl, msg, &idx, OPAQUE24_LEN);
         if (ret != (required ? WC_NO_ERR_TRACE(NO_PEER_CERT) : 0) ||
@@ -1353,6 +1406,12 @@ static int wb_cert_results(void)
     static const struct {
         int type, error, usage, kea, sig, server, fixed, expected;
     } cases[] = {
+        /* Simulate a decoded non-CA in the issuer list. The leaf chains
+         * directly to the separately loaded trust anchor. */
+        { CHAIN_CERT_TYPE, 0, 0, 0, 0, 0, 0, 0 },
+        /* An unknown revocation status still allows the issuer key check. */
+        { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN), 0, 0, 0, 0, 0,
+            0 },
         { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(ASN_PARSE_E), 0, 0, 0, 0, 0,
             WC_NO_ERR_TRACE(ASN_PARSE_E) },
         { CHAIN_CERT_TYPE, WC_NO_ERR_TRACE(BUFFER_E), 0, 0, 0, 0, 0,

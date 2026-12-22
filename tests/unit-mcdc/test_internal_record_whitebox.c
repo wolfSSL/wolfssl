@@ -806,6 +806,26 @@ static int wb_flight_pool(void)
             ssl->hmac = wb_record_hmac;
             wb_mac_calls = 0;
             wb_mac_status = WC_NO_ERR_TRACE(BAD_STATE_E);
+#ifdef WOLFSSL_TLS13
+            /* An initial compatibility CCS stays plaintext even when
+             * the write keys are ready. Compare the protected send below. */
+            if (op == 0 && i == 0) {
+                ssl->version.minor = TLSv1_3_MINOR;
+                ssl->options.tls1_3 = 1;
+                ssl->options.groupMessages = 1;
+                ssl->options.handShakeDone = 0;
+                if (SendChangeCipher(ssl) != 0 || wb_mac_calls != 0 ||
+                        ssl->buffers.outputBuffer.length !=
+                            RECORD_HEADER_SZ + ENUM_LEN ||
+                        ssl->buffers.outputBuffer.buffer[0] != change_cipher_spec)
+                    failed = 1;
+                ssl->buffers.outputBuffer.length = 0;
+                ssl->version = MakeTLSv1_2();
+                ssl->options.tls1_3 = 0;
+                ssl->options.groupMessages = 0;
+                ssl->options.handShakeDone = 1;
+            }
+#endif
             ssl->dtls_tx_msg_list_sz = full ? DTLS_POOL_SZ + 1 : 0;
             if (op == 0)
                 ret = SendChangeCipher(ssl);
@@ -1314,6 +1334,100 @@ static int wb_alert_write(WOLFSSL* ssl, char* data, int length, void* context)
     return length;
 }
 
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_RW_THREADED)
+static int wb_no_more_records(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    (void)ssl;
+    (void)buf;
+    (void)sz;
+    (void)ctx;
+    return WOLFSSL_CBIO_ERR_WANT_READ;
+}
+
+/* Resume with a complete plaintext span. DTLS 1.2 applies the plaintext
+ * limit before dispatch and has no ACK handler. DTLS 1.3 checks ACK lengths
+ * in the handler. A zero-byte peek drains a pending ACK without reading. */
+static int wb_record_dispatch(void)
+{
+    enum { NORMAL, MORE, PENDING, SCTP_PARTIAL };
+    static const struct {
+        byte version, mode;
+        int peekSz;
+        word32 length;
+        int expected;
+    } cases[] = {
+        { DTLSv1_2_MINOR, NORMAL, -1, MAX_PLAINTEXT_SZ + 1,
+          WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { DTLSv1_2_MINOR, NORMAL, -1, MAX_PLAINTEXT_SZ,
+          WC_NO_ERR_TRACE(UNKNOWN_RECORD_TYPE) },
+        { DTLSv1_3_MINOR, NORMAL, -1, MAX_PLAINTEXT_SZ + 1,
+          WC_NO_ERR_TRACE(PARSE_ERROR) },
+        { DTLSv1_3_MINOR, NORMAL, -1, 1, WC_NO_ERR_TRACE(BUFFER_ERROR) },
+        { DTLSv1_3_MINOR, NORMAL, 0, 2, 0 },
+        { DTLSv1_3_MINOR, NORMAL, 1, 2, WC_NO_ERR_TRACE(WANT_READ) },
+        /* A partial header follows the ACK in the same receive buffer. */
+        { DTLSv1_3_MINOR, MORE, -1, 2, WC_NO_ERR_TRACE(WANT_READ) },
+        { DTLSv1_3_MINOR, PENDING, 0, 2, WC_NO_ERR_TRACE(WANT_READ) },
+#ifdef WOLFSSL_SCTP
+        { DTLSv1_3_MINOR, SCTP_PARTIAL, -1, 2, WC_NO_ERR_TRACE(WANT_READ) },
+#endif
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    int failed = 0;
+    size_t i;
+    if (ctx == NULL)
+        return 1;
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        word32 available = cases[i].length + (cases[i].mode != NORMAL);
+        byte out = 0;
+        int ret;
+        if (ssl == NULL || GrowInputBuffer(ssl, (int)available, 0)) {
+            wolfSSL_free(ssl);
+            failed = 1;
+            break;
+        }
+        ssl->CBIOSend = wb_alert_write;
+        ssl->CBIORecv = wb_no_more_records;
+        ssl->version.minor = cases[i].version;
+        ssl->options.tls1_3 = cases[i].version == DTLSv1_3_MINOR;
+        ssl->options.handShakeDone = 1;
+        ssl->options.connectState = FINISHED_DONE;
+        ssl->options.serverState = SERVER_FINISHED_COMPLETE;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->options.processReply = runProcessingOneMessage;
+        ssl->curRL.type = ack;
+        ssl->curSize = (word16)cases[i].length;
+        ssl->buffers.inputBuffer.length = available;
+        if (cases[i].mode == PENDING) {
+            /* The write side is closed while waiting for the peer flight. */
+            ssl->options.sentNotify = 1;
+            ssl->options.handShakeState = NULL_STATE;
+        }
+#ifdef WOLFSSL_SCTP
+        if (cases[i].mode == SCTP_PARTIAL &&
+                wolfSSL_dtls_set_sctp(ssl) != WOLFSSL_SUCCESS)
+            failed = 1;
+#endif
+        XMEMSET(ssl->buffers.inputBuffer.buffer, 0, available);
+        if (cases[i].length > OPAQUE16_LEN)
+            ssl->buffers.inputBuffer.buffer[1] = 1;
+        ret = cases[i].peekSz >= 0 ?
+            ReceiveData(ssl, &out, (size_t)cases[i].peekSz, 1) :
+            DoProcessReplyEx(ssl, 0);
+        if (ret != cases[i].expected) {
+            printf("record dispatch row %u returned %d, error %d\n",
+                   (unsigned)i, ret, ssl->error);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 #if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
     !defined(WOLFSSL_NO_TLS12) && WOLFSSL_ALERT_COUNT_MAX > 1
 static int wb_alert_limits(WOLFSSL_CTX* ctx)
@@ -1783,11 +1897,13 @@ int main(void)
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal record white-box: wolfSSL_Init failed\n");
+        failed = 1;
         goto done;
     }
     ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
     if (ctx == NULL) {
         printf("internal record white-box: CTX_new failed\n");
+        failed = 1;
         goto done;
     }
     ssl = (WOLFSSL*)XMALLOC(sizeof(WOLFSSL), NULL, DYNAMIC_TYPE_SSL);
@@ -1873,6 +1989,9 @@ int main(void)
         puts("write after alert failed");
         failed = 1;
     }
+#if !defined(NO_WOLFSSL_CLIENT) && defined(WOLFSSL_DTLS13) &&     !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_RW_THREADED)
+    failed |= wb_record_dispatch();
+#endif
     if (wb_buffered_read(ctx, ssl)) {
         puts("buffered application read failed");
         failed = 1;
@@ -1886,6 +2005,49 @@ int main(void)
         failed = 1;
 #endif
 #ifdef WOLFSSL_DTLS
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->options.dtls = 1;
+    ssl->version.major = DTLS_MAJOR;
+    ssl->version.minor = DTLSv1_2_MINOR;
+#ifdef WOLFSSL_DTLS_CID
+    /* With an empty transmit CID the length stays at its original offset. */
+    {
+        CIDInfo info = { 0 };
+        byte hdr[DTLS_RECORD_HEADER_SZ + 1] = { 0 };
+        ConnectionID* tx = (ConnectionID*)XMALLOC(sizeof(*tx) + 1, NULL,
+                                                DYNAMIC_TYPE_TMP_BUFFER);
+        ssl->dtlsCidInfo = &info;
+        AddRecordHeader(hdr, 7, dtls12_cid, ssl, CUR_ORDER);
+        if (hdr[DTLS12_CID_OFFSET] != 0 || hdr[DTLS12_CID_OFFSET + 1] != 7)
+            failed = 1;
+        if (tx == NULL)
+            failed = 1;
+        else {
+            tx->length = 1;
+            tx->id[0] = 9;
+            info.tx = tx;
+            AddRecordHeader(hdr, 7, dtls12_cid, ssl, CUR_ORDER);
+            if (hdr[DTLS12_CID_OFFSET] != 9 ||
+                    hdr[DTLS12_CID_OFFSET + 1] != 0 ||
+                    hdr[DTLS12_CID_OFFSET + 2] != 7)
+                failed = 1;
+            XFREE(tx, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        ssl->dtlsCidInfo = NULL;
+    }
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    /* Only a plaintext header error is ignored on a stateless server. */
+    ssl->options.side = WOLFSSL_SERVER_END;
+    ssl->keys.curEpoch = 1;
+    ssl->decrypt.setup = 1;
+    if (!DtlsShouldDropHandshake(ssl, WC_NO_ERR_TRACE(PARSE_ERROR)))
+        failed = 1;
+    ssl->keys.encryptionOn = 1;
+    if (DtlsShouldDropHandshake(ssl, WC_NO_ERR_TRACE(PARSE_ERROR)))
+        failed = 1;
+#endif
     /* An initial alert may carry the peer's DTLS record version. Once the
      * session is established a plaintext alert from an old epoch is dropped;
      * a protected record is compared with the negotiated version instead. */

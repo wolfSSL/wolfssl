@@ -82,6 +82,7 @@ static int wb_parse_ca(DecodedCert* cert, int type, int verify,
 #undef AllocDer
 #endif
 
+#include "mcdc_fault_alloc.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -91,6 +92,76 @@ static int wb_parse_ca(DecodedCert* cert, int type, int verify,
     #define USE_CERT_BUFFERS_2048
 #endif
 #include <wolfssl/certs_test.h>
+
+#if defined(WB_CHAIN_USAGE) && defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_SMALL_CERT_VERIFY) && \
+    !defined(NO_SHA256) && !defined(WOLFSSL_ASYNC_CERT_YIELD)
+#define WB_PENDING_ISSUERS
+/* The multi-staple path holds intermediates until their status is known.
+ * Check admission, key-usage rejection and allocation failure with the
+ * same chain, then repeat with peer verification disabled. */
+static int wb_pending_issuers(void)
+{
+    static const char* const files[] = {
+        "certs/intermediate/server-int-cert.der",
+        "certs/intermediate/ca-int2-cert.der",
+        "certs/intermediate/ca-int-cert.der"
+    };
+    static const int expected[] = {
+        0, WC_NO_ERR_TRACE(NOT_CA_ERROR), WC_NO_ERR_TRACE(MEMORY_E), 0
+    };
+    byte msg[8192];
+    word32 used = OPAQUE24_LEN;
+    size_t i;
+    int failed = 0;
+    for (i = 0; i < XELEM_CNT(files); ++i) {
+        byte* der = NULL;
+        size_t sz = 0;
+        if (wc_FileLoad(files[i], &der, &sz, NULL) != 0)
+            return 1;
+        if (sz + OPAQUE24_LEN > sizeof(msg) - used) {
+            XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            return 1;
+        }
+        c32to24((word32)sz, msg + used);
+        used += OPAQUE24_LEN;
+        XMEMCPY(msg + used, der, sz);
+        used += (word32)sz;
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    c32to24(used - OPAQUE24_LEN, msg);
+    for (i = 0; i < XELEM_CNT(expected); ++i) {
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+        WOLFSSL* ssl = NULL;
+        word32 idx = 0;
+        int ret;
+        if (ctx == NULL || wolfSSL_CTX_load_verify_buffer(ctx,
+                ca_cert_der_2048, sizeof_ca_cert_der_2048,
+                WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS ||
+                (ssl = wolfSSL_new(ctx)) == NULL ||
+                wolfSSL_UseOCSPStaplingV2(ssl, WOLFSSL_CSR2_OCSP_MULTI, 0)
+                    != WOLFSSL_SUCCESS) {
+            wolfSSL_free(ssl);
+            wolfSSL_CTX_free(ctx);
+            return 1;
+        }
+        ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
+        wolfSSL_set_verify(ssl, i == 3 ? WOLFSSL_VERIFY_NONE :
+                                         WOLFSSL_VERIFY_PEER, NULL);
+        wb_usage_row = i == 1;
+        wb_der_error = i == 2;
+        ret = ProcessPeerCerts(ssl, msg, &idx, used);
+        wb_usage_row = wb_der_error = 0;
+        if (ret != expected[i] || (ret == 0 && idx != used)) {
+            printf("pending issuer row %u returned %d\n", (unsigned)i, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+        wolfSSL_CTX_free(ctx);
+    }
+    return failed;
+}
+#endif
 
 static int g_checks;
 
@@ -298,6 +369,169 @@ done:
 #endif
 
 #ifndef NO_WOLFSSL_CLIENT
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER)
+/* No certificate was installed. Both certificate formats must report the
+ * missing buffer, and anonymous handshakes must omit CertificateRequest. */
+static int wb_cert_selection(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    int failed = 0;
+    if (ssl == NULL)
+        return 1;
+    ssl->version = MakeTLSv1_2();
+    ssl->options.tls1_3 = 0;
+    ssl->options.groupMessages = 1;
+    ssl->options.side = WOLFSSL_SERVER_END;
+#ifdef HAVE_RPK
+    {
+        int i;
+        for (i = 0; i < 4; i++) {
+            byte type = (i & 1) ? WOLFSSL_CERT_TYPE_RPK :
+                                  WOLFSSL_CERT_TYPE_X509;
+            ssl->options.side = i < 2 ? WOLFSSL_CLIENT_END : WOLFSSL_SERVER_END;
+            ssl->options.rpkState.sending_ServerCertTypeCnt = 1;
+            ssl->options.rpkState.sending_ClientCertTypeCnt = 1;
+            ssl->options.rpkState.sending_ServerCertTypes[0] = type;
+            ssl->options.rpkState.sending_ClientCertTypes[0] = type;
+            if (SendCertificate(ssl) != WC_NO_ERR_TRACE(BUFFER_ERROR))
+                failed = 1;
+        }
+    }
+#endif
+    ssl->options.usingAnon_cipher = 1;
+    if (SendCertificateRequest(ssl) != 0 || ssl->buffers.outputBuffer.length)
+        failed = 1;
+    ssl->options.usingAnon_cipher = 0;
+    if (SendCertificateRequest(ssl) != 0 || !ssl->buffers.outputBuffer.length)
+        failed = 1;
+    ssl->options.side = WOLFSSL_CLIENT_END;
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
+#if defined(HAVE_CRL) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+static int wb_accept_crl;
+static int wb_verify_calls;
+static int wb_crl_cb(int ok, WOLFSSL_X509_STORE_CTX* store)
+{
+    (void)store;
+    wb_verify_calls++;
+    return ok || wb_accept_crl;
+}
+
+/* Preserve the held CRL verdict on rejection. A store allocation failure
+ * while reporting it is a separate error that must be propagated. */
+static int wb_held_crl(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    ProcPeerCertArgs args;
+    int held = WC_NO_ERR_TRACE(CRL_MISSING);
+    int failed = 0;
+    int ret;
+    if (ssl == NULL)
+        return 1;
+    wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, wb_crl_cb);
+    /* The connection callback only receives a successful leaf when
+     * requested by policy. A manager-only call has no connection callback. */
+    wb_verify_calls = 0;
+    XMEMSET(&args, 0, sizeof(args));
+    if (DoVerifyCallback(ctx->cm, NULL, 0, &args) != 0 || wb_verify_calls)
+        failed = 1;
+    if (DoVerifyCallback(ctx->cm, ssl, 0, &args) != 0)
+        failed = 1;
+#ifdef WOLFSSL_ALWAYS_VERIFY_CB
+    if (wb_verify_calls != 1)
+        failed = 1;
+#else
+    if (wb_verify_calls != 0)
+        failed = 1;
+#endif
+    XMEMSET(&args, 0, sizeof(args));
+    wb_accept_crl = 0;
+    ret = DoVerifyCallbackHeldCrl(ssl, &args, 0, &held);
+    if (ret != 0 || args.verifyErr || held != WC_NO_ERR_TRACE(CRL_MISSING))
+        failed = 1;
+    XMEMSET(&args, 0, sizeof(args));
+    wb_accept_crl = 1;
+    ret = DoVerifyCallbackHeldCrl(ssl, &args, 0, &held);
+    if (ret != 0 || args.verifyErr || held != 0)
+        failed = 1;
+#ifndef MCDC_FA_UNAVAILABLE
+    held = WC_NO_ERR_TRACE(CRL_MISSING);
+    mcdc_fa_install();
+    mcdc_fa_arm_only(1);
+    ret = DoVerifyCallbackHeldCrl(ssl, &args, 0, &held);
+    mcdc_fa_disarm();
+    mcdc_fa_restore();
+    if (ret != WC_NO_ERR_TRACE(MEMORY_E))
+        failed = 1;
+#endif
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
+#if defined(HAVE_RPK) && !defined(NO_RSA) && !defined(NO_ASN) && \
+    !defined(WOLFSSL_SMALL_CERT_VERIFY)
+/* Compare the negotiated certificate type to the parsed object. A chain
+ * callback accepts a certificate but cannot consume a raw public key. */
+static int wb_peer_format(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    ProcPeerCertArgs args;
+    DecodedCert cert;
+    buffer inputs[2];
+    int row, ret;
+    int failed = 0;
+    if (ssl == NULL)
+        return 1;
+    for (row = 0; row < 6; row++) {
+        int rpk = row & 1;
+        int raw = row == 2 || row == 3;
+        int bad = row >= 4;
+
+        XMEMSET(&args, 0, sizeof(args));
+        inputs[0].buffer = raw ? (byte*)client_keypub_der_2048 :
+                                 (byte*)client_cert_der_2048;
+        inputs[0].length = bad ? 1 : (raw ? sizeof_client_keypub_der_2048 :
+                                            sizeof_client_cert_der_2048);
+        inputs[1] = inputs[0];
+        args.certs = inputs;
+        args.dCert = &cert;
+        args.totalCerts = args.count = 1;
+        ssl->options.rpkState.received_ServerCertTypeCnt = 1;
+        ssl->options.rpkState.received_ServerCertTypes[0] = rpk ?
+                WOLFSSL_CERT_TYPE_RPK : WOLFSSL_CERT_TYPE_X509;
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+        ret = CheckPeerCertsDecode(ssl, &args);
+        if (bad ? ret >= 0 : ret != (raw ?
+                WC_NO_ERR_TRACE(CHAIN_VERIFY_UNSUPPORTED_E) : 0))
+            failed = 1;
+#endif
+        args.certIdx = row == 4;
+        ret = ProcessPeerCertParse(ssl, &args, CERT_TYPE, NO_VERIFY, NULL,
+                                   NULL);
+        if (bad ? ret >= 0 : ret != (rpk != raw ?
+                WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE) : 0))
+            failed = 1;
+#ifdef KEEP_PEER_CERT
+        if (args.leafDecodeErr != (bad && args.certIdx == 0))
+            failed = 1;
+#endif
+        if (args.dCertInit)
+            FreeDecodedCert(&cert);
+        if (failed) {
+            printf("peer format row %d returned %d\n", row, ret);
+            break;
+        }
+    }
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
 static int wb_verify_context(WOLFSSL_CTX* ctx)
 {
     WOLFSSL* ssl = wolfSSL_new(ctx);
@@ -505,6 +739,24 @@ int main(void)
     wb_check_key_size(ssl, ctx);
     failed = 0;
 #ifndef NO_WOLFSSL_CLIENT
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER)
+    if (wb_cert_selection(ctx)) {
+        puts("unexpected certificate selection");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_CRL) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+    if (wb_held_crl(ctx)) {
+        puts("unexpected held CRL result");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_RPK) && !defined(NO_RSA) && !defined(NO_ASN) && \
+    !defined(WOLFSSL_SMALL_CERT_VERIFY)
+    if (wb_peer_format(ctx))
+        failed = 1;
+#endif
     if (wb_verify_context(ctx)) {
         puts("internal certerror white-box: unexpected verify context");
         failed = 1;
@@ -512,6 +764,9 @@ int main(void)
 #endif
 #if !defined(NO_ASN) && !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
     !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
+#ifdef WB_PENDING_ISSUERS
+    failed |= wb_pending_issuers();
+#endif
     if (wb_chain_signers(ctx)) {
         puts("internal certerror white-box: unexpected retained chain signer");
         failed = 1;
