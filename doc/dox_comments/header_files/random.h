@@ -32,7 +32,8 @@
     build has pthread_atfork(), unnamed POSIX semaphores and the dladdr()
     pin, fork handlers let the child keep using its WC_RNG: the parent holds
     every lock across fork() and the child releases them and reseeds, so
-    each fork() waits for every live instance's generate in flight.  The
+    each fork() waits up to about a second for every live instance's
+    generate in flight; in the child one still busy returns an error.  The
     child should use an instance it already has: wc_InitRng() there still
     waits on a mutex the handlers do not cover.  --disable-rng-autofork leaves
     them out; a user_settings build defines WC_RNG_AUTOFORK to turn them on.

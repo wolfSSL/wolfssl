@@ -1334,6 +1334,71 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_sign_once_thread(void* arg)
         &sigLen, data->rsa) == 1);
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
+
+/* Runs with the RSA lock held: keep it until the fork() has returned. */
+static int test_RSA_busy_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    if ((info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_RSA) &&
+            (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) == 1)) {
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 2);
+        test_RSA_gate_wait(3);
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+
+/* In the child: the busy key fails closed, the idle one still signs. Report
+ * on fd, then wait to be killed. */
+static WC_NORETURN void test_RSA_busy_child(RSA* busy, RSA* idle, int fd)
+{
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    byte ok;
+
+    (void)alarm(10);
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    ok = (RSA_size(busy) == 0) && (RSA_size(idle) == (int)sizeof(sig)) &&
+        (RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, idle) == 1);
+    (void)alarm(0);
+    if (ok && (write(fd, &ok, 1) == 1)) {
+        for (;;)
+            pause();
+    }
+    _exit(1);
+}
+
+static pid_t test_RSA_cancelPid = -1;
+static wolfSSL_Atomic_Int test_RSA_forking = WOLFSSL_ATOMIC_INITIALIZER(0);
+
+/* In a child forked by a thread with a cancel pending: wait to be killed. */
+static WC_NORETURN void test_RSA_idle_child(void)
+{
+    (void)pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+    (void)alarm(10);
+    for (;;)
+        pause();
+}
+
+/* fork() while a busy key holds up prepare, then wait to be cancelled. */
+static THREAD_RETURN WOLFSSL_THREAD test_RSA_cancel_thread(void* arg)
+{
+    RsaThreadData* data = (RsaThreadData*)arg;
+    int i;
+
+    WOLFSSL_ATOMIC_STORE(test_RSA_forking, 1);
+    test_RSA_cancelPid = fork();
+    if (test_RSA_cancelPid == 0) {
+        test_RSA_idle_child();
+    }
+    for (i = 0; i < 10000; i++) {
+        (void)usleep(1000);
+    }
+    data->ok = 1;   /* never cancelled */
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
 #endif
 #endif
 #endif
@@ -1904,6 +1969,184 @@ int test_wolfSSL_RSA_fork_gate_rsa_cb(void)
     EXPECT_DECLS;
 #if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
     ExpectIntEQ(test_RSA_fork_gate(1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A thread cancelled while its fork() waits on a busy key still forks, and
+ * a later fork() is not blocked. */
+int test_wolfSSL_RSA_fork_cancel(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+    RsaThreadData signData;
+    RsaThreadData forkData;
+    THREAD_TYPE signThread;
+    THREAD_TYPE forkThread;
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    RSA* busy = NULL;
+    pid_t pid = -1;
+    int registered = 0;
+    int signStarted = 0;
+    int forkStarted = 0;
+    int joinRet;
+    int i;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(&signData, 0, sizeof(signData));
+    XMEMSET(&forkData, 0, sizeof(forkData));
+    WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
+    WOLFSSL_ATOMIC_STORE(test_RSA_forking, 0);
+    test_RSA_cancelPid = -1;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_GATE_DEVID,
+        test_RSA_busy_cryptocb, NULL), 0);
+    registered = EXPECT_SUCCESS();
+    ExpectNotNull(busy = wolfSSL_RSA_new_ex(NULL, RSA_GATE_DEVID));
+    ExpectIntEQ(wolfSSL_RSA_LoadDer_ex(busy, client_key_der_2048,
+        sizeof_client_key_der_2048, WOLFSSL_RSA_LOAD_PRIVATE), 1);
+
+    if (EXPECT_SUCCESS()) {
+        signData.rsa = busy;
+        signData.hash = hash;
+        /* A stranded fork gate fails the run rather than hanging it. */
+        (void)alarm(30);
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 1);
+        ExpectIntEQ(wolfSSL_NewThread(&signThread, test_RSA_sign_once_thread,
+            &signData), 0);
+        signStarted = EXPECT_SUCCESS();
+    }
+    if (signStarted) {
+        test_RSA_gate_wait(2);
+        ExpectIntEQ(WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage), 2);
+        ExpectIntEQ(wolfSSL_NewThread(&forkThread, test_RSA_cancel_thread,
+            &forkData), 0);
+        forkStarted = EXPECT_SUCCESS();
+    }
+    if (forkStarted) {
+        for (i = 0; (i < 10000) && !WOLFSSL_ATOMIC_LOAD(test_RSA_forking);
+                i++) {
+            (void)usleep(1000);
+        }
+        /* Well inside prepare's retries on the busy key. */
+        (void)usleep(100000);
+        ExpectIntEQ(pthread_cancel(forkThread), 0);
+    }
+    if (signStarted) {
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 3);
+        joinRet = wolfSSL_JoinThread(signThread);
+        ExpectIntEQ(joinRet, 0);
+        ExpectIntEQ(signData.ok, 1);
+    }
+    if (forkStarted) {
+        joinRet = wolfSSL_JoinThread(forkThread);
+        ExpectIntEQ(joinRet, 0);
+        ExpectIntEQ(forkData.ok, 0);
+        ExpectIntGT(test_RSA_cancelPid, 0);
+    }
+    if (test_RSA_cancelPid > 0) {
+        DoExpectIntEQ(kill(test_RSA_cancelPid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(test_RSA_cancelPid, NULL, 0),
+            test_RSA_cancelPid);
+    }
+    if (forkStarted) {
+        pid = fork();
+        if (pid == 0) {
+            test_RSA_idle_child();
+        }
+        ExpectIntGT(pid, 0);
+    }
+    if (pid > 0) {
+        DoExpectIntEQ(kill(pid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(pid, NULL, 0), pid);
+    }
+    (void)alarm(0);
+    RSA_free(busy);
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fork() stops waiting for a key a crypto callback keeps busy: in the child
+ * that key fails closed and an idle one still signs. */
+int test_wolfSSL_RSA_fork_busy_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+    RsaThreadData signData;
+    THREAD_TYPE signThread;
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    const unsigned char* der = client_key_der_2048;
+    RSA* busy = NULL;
+    RSA* idle = NULL;
+    pid_t pid = -1;
+    int fds[2] = { -1, -1 };
+    int registered = 0;
+    int started = 0;
+    int joinRet;
+    byte ok = 0;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(&signData, 0, sizeof(signData));
+    WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_GATE_DEVID,
+        test_RSA_busy_cryptocb, NULL), 0);
+    registered = EXPECT_SUCCESS();
+    ExpectNotNull(busy = wolfSSL_RSA_new_ex(NULL, RSA_GATE_DEVID));
+    ExpectIntEQ(wolfSSL_RSA_LoadDer_ex(busy, client_key_der_2048,
+        sizeof_client_key_der_2048, WOLFSSL_RSA_LOAD_PRIVATE), 1);
+    ExpectNotNull(d2i_RSAPrivateKey(&idle, &der, sizeof_client_key_der_2048));
+    /* Sets up the idle key's RNG: the child must not make one. */
+    ExpectIntEQ(RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, idle),
+        1);
+    ExpectIntEQ(pipe(fds), 0);
+
+    if (EXPECT_SUCCESS()) {
+        signData.rsa = busy;
+        signData.hash = hash;
+        /* A deadlock fails the run rather than hanging it. */
+        (void)alarm(30);
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 1);
+        ExpectIntEQ(wolfSSL_NewThread(&signThread, test_RSA_sign_once_thread,
+            &signData), 0);
+        started = EXPECT_SUCCESS();
+    }
+    if (started) {
+        test_RSA_gate_wait(2);
+        ExpectIntEQ(WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage), 2);
+        if (EXPECT_SUCCESS()) {
+            pid = fork();
+            if (pid == 0) {
+                test_RSA_busy_child(busy, idle, fds[1]);
+            }
+            ExpectIntGT(pid, 0);
+        }
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 3);
+        joinRet = wolfSSL_JoinThread(signThread);
+        ExpectIntEQ(joinRet, 0);
+        ExpectIntEQ(signData.ok, 1);
+    }
+    if (fds[1] >= 0) {
+        close(fds[1]);
+    }
+    if (pid > 0) {
+        ExpectIntEQ(read(fds[0], &ok, 1), 1);
+        ExpectIntEQ(ok, 1);
+        DoExpectIntEQ(kill(pid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(pid, NULL, 0), pid);
+    }
+    (void)alarm(0);
+    if (fds[0] >= 0) {
+        close(fds[0]);
+    }
+    RSA_free(idle);
+    RSA_free(busy);
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
+    }
 #endif
     return EXPECT_RESULT();
 }
