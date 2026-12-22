@@ -58,8 +58,21 @@
  */
 
 #include <wolfssl/options.h>
+#include <wolfssl/wolfcrypt/wc_port.h>
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(SINGLE_THREADED) && !defined(wc_InitMutex) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && !defined(NO_TLS)
+static int wb_fail_pool_mutex;
+#define WB_POOL_MUTEX
+#define wc_InitMutex(m) (wb_fail_pool_mutex && \
+    XSTRCMP(__func__, "wolfssl_local_DtlsChPoolInit") == 0 ? \
+    BAD_MUTEX_E : wc_InitMutex(m))
+#endif
 #include <src/internal.c>
+#ifdef WB_POOL_MUTEX
+    #undef wc_InitMutex
+#endif
 #include "mcdc_fault_alloc.h"
 
 #include <stdio.h>
@@ -634,6 +647,148 @@ static int wb_handshake_hash_copy(WbFix* f)
         Free_HS_Hashes(copy, f->ssl->heap);
     Free_HS_Hashes(f->ssl->hsHashes, f->ssl->heap);
     wb_reset(f);
+    return failed;
+}
+#endif
+
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CH_FRAG) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS) && !defined(MCDC_FA_UNAVAILABLE) && \
+    !defined(WOLFSSL_STATIC_MEMORY)
+#define WB_DTLS_POOL_FAULTS
+/* The public pool size limit always reserves enough space for one
+ * admissible message. Exercise eviction with no eligible victim directly. */
+static int wb_pool_capacity(void)
+{
+    DtlsChPool pool;
+    DtlsMsg* gone = NULL;
+    DtlsMsg* keep;
+    word32 buckets = 0;
+    int failed = 0;
+    XMEMSET(&pool, 0, sizeof(pool));
+    pool.maxBytes = sizeof(DtlsMsg);
+    if (DtlsChPoolMakeRoom(&pool, NULL, pool.maxBytes + 1, &gone) !=
+            DTLS_MSG_STORE_DROPPED || gone != NULL)
+        return 1;
+    keep = DtlsMsgNew(0, 0, NULL);
+    if (keep == NULL)
+        return 1;
+    if (DtlsMsgProjectedBytes(keep, 0, 0, &buckets) !=
+            sizeof(DtlsMsg) + sizeof(DtlsFragBucket) || buckets != 1)
+        failed = 1;
+    keep->sz = 1;
+    buckets = 0;
+    if (DtlsMsgProjectedBytes(keep, 0, 0, &buckets) != sizeof(DtlsMsg) ||
+        buckets != 0 || DtlsMsgProjectedBytes(keep, 0, 1, &buckets) !=
+            sizeof(DtlsMsg) + sizeof(DtlsFragBucket) + 1 || buckets != 1)
+        failed = 1;
+    DtlsChPoolAppend(&pool, keep);
+    if (DtlsChPoolMakeRoom(&pool, keep, 1, &gone) != DTLS_MSG_STORE_DROPPED ||
+        pool.head != keep || gone != NULL)
+        failed = 1;
+    if (DtlsChPoolMakeRoom(&pool, NULL, 1, &gone) != 0 ||
+        pool.head != NULL || gone != keep || pool.bytes != 0)
+        failed = 1;
+    DtlsMsgListDelete(gone, NULL);
+    DtlsMsgListDelete(pool.head, NULL);
+    return failed;
+}
+
+/* Shortening a peer address leaves its original allocation in the pool.
+ * Set the limit to that retained size. Replaying a byte costs nothing.
+ * Extending the same bucket requires one extra byte and cannot evict itself. */
+static int wb_pool_growth(void)
+{
+    DtlsChPool pool;
+    DtlsMsg* out = NULL;
+    WOLFSSL_SOCKADDR peer;
+    byte buf[(DTLS_FRAG_POOL_SZ - 1) * sizeof(DtlsFragBucket) + 4 + 8 - 1];
+    size_t limit = sizeof(DtlsMsg) +
+        DTLS_FRAG_POOL_SZ * sizeof(DtlsFragBucket) + 4 + 8;
+    int failed = 0;
+
+    XMEMSET(buf, 1, sizeof(buf));
+    peer.sa = buf;
+    peer.sz = peer.bufSz = sizeof(buf);
+    if (wolfssl_local_DtlsChPoolInit(&pool) != 0)
+        return 1;
+    if (wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, buf, 8, 0, 1,
+            NULL, &out, NULL, NULL) != 0 || out != NULL ||
+        pool.head == NULL || pool.bytes != limit ||
+        wolfssl_local_SockAddrSet(&pool.head->peer, buf, 4, NULL) !=
+            WOLFSSL_SUCCESS)
+        failed = 1;
+    peer.sz = 4;
+    if (!failed && (DtlsChPoolSetMaxBytes(&pool, NULL, limit) != 0 ||
+        wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, buf, 8, 0, 1,
+            NULL, &out, NULL, NULL) != 0 ||
+        wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, buf, 8, 1, 1,
+            NULL, &out, NULL, NULL) != DTLS_MSG_STORE_DROPPED ||
+        pool.bytes != limit || out != NULL ||
+        DtlsChPoolSetMaxBytes(&pool, NULL, limit + 1) != 0 ||
+        wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, buf, 8, 1, 1,
+            NULL, &out, NULL, NULL) != 0 ||
+        pool.bytes != limit + 1 || out != NULL))
+        failed = 1;
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
+    return failed;
+}
+
+static int wb_pool_storage(void)
+{
+    DtlsChPool pool;
+    DtlsMsg* out = NULL;
+    WOLFSSL_SOCKADDR peer;
+    byte data[8] = {0};
+    int id = 1;
+    int nth, ret, failed = 0;
+
+    XMEMSET(&peer, 0, sizeof(peer));
+    peer.sa = &id;
+    peer.sz = peer.bufSz = sizeof(id);
+    if (wolfssl_local_DtlsChPoolInit(&pool) != 0)
+        return 1;
+    mcdc_fa_install();
+    /* The message, peer copy and first fragment each allocate once.
+     * Each failure must leave the pool and its accounting unchanged. */
+    for (nth = 1; nth <= 4; nth++) {
+        mcdc_fa_arm_only(nth);
+        ret = wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+                sizeof(data), 0, 1, NULL, &out, NULL, NULL);
+        mcdc_fa_disarm();
+        if (ret != (nth < 4 ? DTLS_MSG_STORE_DROPPED : 0) || out != NULL ||
+            (pool.head == NULL) != (nth < 4) ||
+            (pool.bytes == 0) != (nth < 4)) {
+            printf("pool allocation %d returned %d\n", nth, ret);
+            failed = 1;
+            break;
+        }
+    }
+    wolfssl_local_DtlsChPoolFree(&pool, NULL);
+
+    /* Adopting a partial message copies its buckets between heaps. A
+     * failure on the first bucket must stop the copy before the second. */
+    for (nth = 2; nth <= 4 && !failed; nth += 2) {
+        DtlsMsg* msg = DtlsMsgNew(sizeof(data), 0, NULL);
+        if (msg == NULL || DtlsChPoolMsgSet(msg, 1, data, sizeof(data),
+                    0, 1, NULL) != 0 ||
+            DtlsChPoolMsgSet(msg, 1, data, sizeof(data), 4, 1, NULL) != 0) {
+            DtlsMsgDelete(msg, NULL);
+            failed = 1;
+            break;
+        }
+        mcdc_fa_arm_only(nth);
+        ret = DtlsMsgAdopt(&msg, NULL, &id);
+        mcdc_fa_disarm();
+        if (nth == 2) {
+            if (ret != WC_NO_ERR_TRACE(MEMORY_E) || msg != NULL)
+                failed = 1;
+        }
+        else if (ret != 0 || msg == NULL || msg->bytesReceived != 2)
+            failed = 1;
+        DtlsMsgDelete(msg, &id);
+    }
+    mcdc_fa_restore();
     return failed;
 }
 #endif
@@ -2220,6 +2375,27 @@ int main(void)
 #if defined(WOLFSSL_DTLS_MTU) && defined(HAVE_MAX_FRAGMENT)
     if (wb_plaintext_limits(&f)) {
         puts("unexpected DTLS plaintext limit");
+        failed = 1;
+    }
+#endif
+#ifdef WB_DTLS_POOL_FAULTS
+#ifdef WB_POOL_MUTEX
+    {
+        WOLFSSL_CTX* ctx;
+        wb_fail_pool_mutex = 1;
+        ctx = wolfSSL_CTX_new(wolfSSLv23_server_method());
+        wb_fail_pool_mutex = 0;
+        if (ctx != NULL)
+            failed = 1;
+        wolfSSL_CTX_free(ctx);
+        ctx = wolfSSL_CTX_new(wolfSSLv23_server_method());
+        if (ctx == NULL)
+            failed = 1;
+        wolfSSL_CTX_free(ctx);
+    }
+#endif
+    if (wb_pool_capacity() || wb_pool_growth() || wb_pool_storage()) {
+        puts("DTLS fragment pool checks failed");
         failed = 1;
     }
 #endif

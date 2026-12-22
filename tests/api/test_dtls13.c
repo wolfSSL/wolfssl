@@ -5758,6 +5758,14 @@ int test_dtls13_frag_store_fatal(void)
      * fragment and one with no room are dropped. */
     ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 32, no_shake, 0, 16,
         ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, NULL, 32, certificate, 0, 16,
+        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 32, certificate, 33, 0,
+        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 32, certificate, 17, 16,
+        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+#endif
     ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, big, bigSz, certificate, 0, bigSz,
         ssl_s->heap), DTLS_MSG_STORE_DROPPED);
     ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
@@ -7845,6 +7853,40 @@ int test_dtls13_ch_pool_unit(void)
     peer.bufSz = sizeof(peerBuf);
     peer.sa = peerBuf;
     XMEMSET(&none, 0, sizeof(none));
+
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* No state is retained on failure, including when the peer alone
+     * would exceed the available space. Restore the original limit. */
+    {
+        DtlsChPool inactive;
+        size_t fixed = TEST_DTLS_CH_POOL_FIXED(0);
+        XMEMSET(&inactive, 0, sizeof(inactive));
+        wolfssl_local_DtlsChPoolFree(NULL, NULL);
+        wolfssl_local_DtlsChPoolFree(&inactive, NULL);
+        ExpectIntEQ(DtlsChPoolSetMaxBytes(NULL, NULL, fixed),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(DtlsChPoolSetMaxBytes(&inactive, NULL, fixed),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(DtlsChPoolSetMaxBytes(&pool, NULL, 0),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0,
+            NULL, len, 0, 1, NULL, &done, NULL, NULL),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0,
+            data, 4, 5, 0, NULL, &done, NULL, NULL),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        for (i = 0; i < 2; i++) {
+            ExpectIntEQ(DtlsChPoolSetMaxBytes(&pool, NULL, fixed - i), 0);
+            ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0,
+                data, len, 0, 1, NULL, &done, NULL, NULL),
+                DTLS_MSG_STORE_DROPPED);
+            ExpectNull(done);
+            ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+        }
+        ExpectIntEQ(DtlsChPoolSetMaxBytes(&pool, NULL,
+                    TEST_DTLS_RX_UNVERIFIED_LIMIT), 0);
+    }
+#endif
 
     ExpectIntEQ(wolfssl_local_DtlsChPoolStore(NULL, NULL, &peer, 0, data, len,
         0, 1, NULL, &done, NULL, NULL),
