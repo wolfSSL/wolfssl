@@ -43,11 +43,14 @@
     against dlclose().  They cover the WC_RNG locks and each WOLFSSL_RSA's
     lock only, not clone(), vfork() or _Fork().  A fork() from inside a seed or
     hash callback works: that thread holds the lock, so the handler leaves
-    it alone and the child frees it as usual.  A fork() called from a signal
-    handler can hang the caller, if the signal caught a thread part-way
-    through taking or releasing a lock; POSIX does not allow fork() from a
-    signal handler with handlers like these anyway.  Values stay safe either
-    way, with or without the handlers: the child reseeds on its pid change.
+    it alone and the child frees it as usual.  It must not race a fork() in
+    another thread, and no thread may call fork() while it holds a mutex that
+    a seed, hash or crypto callback takes: either can deadlock.  A fork()
+    called from a signal handler can hang the caller, if the signal caught a
+    thread part-way through taking or releasing a lock; POSIX does not allow
+    fork() from a signal handler with handlers like these anyway.  Values
+    stay safe either way, with or without the handlers: the child reseeds on
+    its pid change.
 
     Builds without the handlers, among them macOS, static memory and FIPS
     before v7, leave a forked child only exec(): a child that calls the RNG
