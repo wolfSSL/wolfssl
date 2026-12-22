@@ -10197,6 +10197,15 @@ int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
         #define WC_RNG_DR RNG->DR
     #endif
 
+    /* During an auto-reset (ARDIS=0) the IP sets CR.CONDRST itself for a
+     * few cycles. A read-modify-write of CR that reads it then writes it
+     * back and holds the RNG in reset, so mask it out of those writes. */
+    #ifdef RNG_CR_CONDRST
+        #define WC_RNG_CR_RMW (WC_RNG_CR & ~(uint32_t)RNG_CR_CONDRST)
+    #else
+        #define WC_RNG_CR_RMW WC_RNG_CR
+    #endif
+
 
     /* Bounded poll for DRDY, plus recovery from SECS / CECS. The
      * unbounded `while (DRDY == 0)` loop in the original code spins
@@ -10291,7 +10300,7 @@ int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
     #endif
 
         /* enable RNG interrupt, set IE bit in RNG->CR register */
-        WC_RNG_CR |= RNG_CR_IE;
+        WC_RNG_CR = WC_RNG_CR_RMW | RNG_CR_IE;
 
         /* enable RNG, set RNGEN bit in RNG->CR. Activates RNG,
          * RNG_LFSR, and error detector. WC_STM32_RNG_CED_DISABLE
@@ -10300,9 +10309,9 @@ int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
          * the C5 silicon the CED detector trips on a (perfectly fine)
          * 48 MHz kernel clock for reasons unclear in the RM. */
 #ifdef WC_STM32_RNG_CED_DISABLE
-        WC_RNG_CR |= RNG_CR_RNGEN | RNG_CR_CED;
+        WC_RNG_CR = WC_RNG_CR_RMW | RNG_CR_RNGEN | RNG_CR_CED;
 #else
-        WC_RNG_CR |= RNG_CR_RNGEN;
+        WC_RNG_CR = WC_RNG_CR_RMW | RNG_CR_RNGEN;
 #endif
 
         return 0;
@@ -10419,10 +10428,35 @@ int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
                  *      counter bounds the loop independently of 't' so a
                  *      marginal kernel clock (DRDY stays 0, no error
                  *      latched) cannot spin forever -- it falls through
-                 *      to the outer retry/backoff instead of hanging. */
+                 *      to the outer retry/backoff instead of hanging.
+                 * On RNG IPs with CR.CONDRST (C5, U5, H5, ...) a seed error
+                 * that is still current (SECS set) is not cleared by an
+                 * RNGEN toggle: as in the ST HAL RNG_RecoverSeedError(),
+                 * pulse CONDRST, wait for it to clear, clear SEIS and wait
+                 * for SECS to drop. */
                 WC_RNG_SR = 0;
-                WC_RNG_CR &= ~RNG_CR_RNGEN;
-                WC_RNG_CR |= RNG_CR_RNGEN;
+            #ifdef RNG_CR_CONDRST
+                if ((WC_RNG_SR & RNG_SR_SECS) != 0U) {
+                    WC_RNG_CR |= RNG_CR_CONDRST;
+                    WC_RNG_CR &= ~RNG_CR_CONDRST;
+                    t = 0;
+                    while ((WC_RNG_CR & RNG_CR_CONDRST) != 0U &&
+                           t < STM32_BARE_RNG_BYTE_TIMEOUT) {
+                        t++;
+                    }
+                    WC_RNG_SR = 0;
+                    t = 0;
+                    while ((WC_RNG_SR & RNG_SR_SECS) != 0U &&
+                           t < STM32_BARE_RNG_BYTE_TIMEOUT) {
+                        t++;
+                    }
+                }
+                else
+            #endif
+                {
+                    WC_RNG_CR = WC_RNG_CR_RMW & ~RNG_CR_RNGEN;
+                    WC_RNG_CR = WC_RNG_CR_RMW | RNG_CR_RNGEN;
+                }
                 t = 0;
                 guard = 0;
                 while (t < 4U && guard < STM32_BARE_RNG_BYTE_TIMEOUT) {

@@ -465,6 +465,29 @@ int CreatePKCS7SignedData(unsigned char* output, int outputSz,
                           int pkAlgoType);
 #endif
 
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && !defined(NO_FILESYSTEM)
+int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
+                             char *sapkiFile, char *altPrivFile);
+int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
+                               char *sapkiFile, char *altPrivFile,
+                               char *serverKeyFile,
+                               byte *caCertBuf, int caCertSz);
+int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
+                                 byte *serverCert, word32 serverCertSz,
+                                 byte *serverKey, word32 serverKeySz,
+                                 int expErr, const char *altKeyFile,
+                                 int eccSignCb, int devId);
+#if defined(OPENSSL_EXTRA) && defined(XSNPRINTF) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+    defined(WOLFSSL_MLDSA_PRIVATE_KEY) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && defined(WC_ENABLE_ASYM_KEY_IMPORT) && \
+    !defined(NO_BIO)
+int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
+                                   char *sapkiFile, char *altPrivFile,
+                                   int level, int mldsaNative);
+#endif
+#endif
+
 void ApiTest_StopOnFail(void);
 void ApiTest_PrintTestCases(void);
 void ApiTest_PrintGroups(void);

@@ -241,12 +241,23 @@ static int Tls13HelloAsyncPop(WOLFSSL* ssl, byte* state)
     int x25519 = (ssl->asyncDev != NULL) &&
         (ssl->asyncDev->marker == WOLFSSL_ASYNC_MARKER_X25519);
 #endif
+#ifdef WOLFSSL_HAVE_MLKEM
+    int mlkem = (ssl->asyncDev != NULL) &&
+        (ssl->asyncDev->marker == WOLFSSL_ASYNC_MARKER_MLKEM);
+#endif
     int ret = wolfSSL_AsyncPop(ssl, state);
 
 #ifdef HAVE_CURVE25519
     if (x25519 && (ret == WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E))) {
         ret = ECC_PEERKEY_ERROR;
         WOLFSSL_ERROR_VERBOSE(ret);
+    }
+#endif
+#ifdef WOLFSSL_HAVE_MLKEM
+    /* A local ML-KEM failure that completed in the poll. */
+    if (mlkem && (ret < 0) && (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+            (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E))) {
+        SendAlert(ssl, alert_fatal, internal_error);
     }
 #endif
     return ret;
@@ -3383,6 +3394,10 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
 #endif
 
 #ifdef WOLFSSL_ASYNC_CRYPT
+    if (wolfssl_local_AsyncSlotBusy(ssl, &ssl->decrypt)) {
+        WOLFSSL_MSG("Other async operation pending, finish it before reading");
+        return WC_PENDING_E;
+    }
     ret = wolfSSL_AsyncPop(ssl, &ssl->decrypt.state);
     if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E)) {
         /* check for still pending */
@@ -3608,6 +3623,9 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
             break;
     }
 
+    /* Reset state */
+    ssl->decrypt.state = CIPHER_STATE_BEGIN;
+
     if (ret < 0) {
         WOLFSSL_ERROR_VERBOSE(ret);
     }
@@ -3657,6 +3675,11 @@ int BuildTls13Message(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
          * called down into the record builder. */
         args = &ssl->async->buildArgs;
 
+        if (wolfssl_local_AsyncSlotBusy(ssl, &ssl->encrypt)) {
+            WOLFSSL_MSG("Other async operation pending, finish it before "
+                        "writing");
+            return WC_PENDING_E;
+        }
         ret = wolfSSL_AsyncPop(ssl, &ssl->options.buildMsgState);
         if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E)) {
             /* Check for error */
@@ -5030,10 +5053,19 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx,
 #endif
 
 /* Length of the session's ID to send as legacy_session_id. Only the ID of a
- * session being resumed is sent. */
+ * session being resumed is sent. In DTLS 1.3 only the ID of a pre-DTLS 1.3
+ * session: RFC 9147 Section 5.3 allows one "set by a pre-DTLS 1.3 server" and
+ * otherwise requires an empty field. A DTLS 1.3 session's ID is the client's
+ * own, taken from its ticket by SetTicket(), and no server set it. */
 static byte Tls13ClientSessionIdSz(const WOLFSSL* ssl)
 {
-    return ssl->options.resuming ? ssl->session->sessionIDSz : 0;
+    if (!ssl->options.resuming)
+        return 0;
+#ifdef WOLFSSL_DTLS13
+    if (ssl->options.dtls && IsAtLeastTLSv1_3(ssl->session->version))
+        return 0;
+#endif
+    return ssl->session->sessionIDSz;
 }
 
 static void GetTls13SessionId(WOLFSSL* ssl, byte* output, word32* idx)
@@ -6685,16 +6717,20 @@ static int DoTls13EncryptedExtensions(WOLFSSL* ssl, const byte* input,
         if (ext == NULL || !ext->val) {
             WOLFSSL_MSG("Early data rejected by server (no early_data "
                         "EncryptedExtensions response)");
+            /* ServerHello installed only the decrypt side for a client
+             * that offered early data; install the encrypt side now,
+             * while its staging buffer is intact.  A client that never
+             * offered early data keeps both sides from ServerHello:
+             * re-installing here would re-import the encrypt staging
+             * buffer that SetKeysSide() zeroed after the crypto callback
+             * offload, handing the device an all-zero key. */
+            ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
+            if (ret != 0)
+                return ret;
             ssl->earlyData = no_early_data;
             ssl->buffers.prevSent = 0;
             ssl->buffers.plainSz = 0;
         }
-    }
-
-    if (ssl->earlyData == no_early_data) {
-        ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
-        if (ret != 0)
-            return ret;
     }
 #endif /* WOLFSSL_EARLY_DATA */
 
@@ -6805,7 +6841,7 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
     *inOutIdx += len;
 
     /* TODO: Add support for more extensions:
-     *   signed_certificate_timestamp, certificate_authorities, oid_filters.
+     *   certificate_authorities, oid_filters.
      */
     /* Certificate extensions */
     if ((*inOutIdx - begin) + OPAQUE16_LEN > size)
@@ -6818,6 +6854,10 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
      * 0, so an empty extensions block is parsed rather than rejected here. A
      * request missing the mandatory signature_algorithms extension is caught by
      * the check below. */
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    /* Each request asks for SCTs or not. */
+    ssl->sctRequested = 0;
+#endif
     if ((ret = wolfssl_local_TLSX_Parse(ssl, input + *inOutIdx, len,
                                         certificate_request, &peerSuites))) {
         return ret;
@@ -8791,6 +8831,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     if ((ret = CertSetupCbWrapper(ssl)) != 0)
         goto exit_dch;
 #endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if ((ret = TLSX_CKS_Choose(ssl)) != 0)
+        goto exit_dch;
+#endif
 #ifndef NO_CERTS
     if (!args->usingPSK) {
         if ((ret = MatchSuite(ssl, ssl->clSuites)) < 0) {
@@ -8851,10 +8895,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         KeyShareEntry* serverKSE = (KeyShareEntry*)extension->data;
         if (serverKSE != NULL &&
             serverKSE->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-    #if defined(WOLFSSL_HAVE_MLKEM)
-            if (WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(serverKSE->group)) {
-                ret = TLSX_KeyShare_HandlePqcHybridKeyServer(ssl, serverKSE,
-                        serverKSE->ke, serverKSE->keLen);
+    #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE)
+            if (WOLFSSL_NAMED_GROUP_IS_PQC(serverKSE->group) ||
+                    WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(serverKSE->group)) {
+                ret = TLSX_KeyShare_Setup(ssl, NULL);
             }
             else
     #endif
@@ -9534,6 +9578,17 @@ static int SendTls13CertificateRequest(WOLFSSL* ssl, byte* reqCtx,
     /* Current list, which may have been set after the handshake. */
     if (GetOurCertSigAlgoSz(ssl) > 0) {
         ret = TLSX_Push(&ssl->extensions, TLSX_SIGNATURE_ALGORITHMS_CERT, ssl,
+                        ssl->heap);
+        if (ret != 0)
+            return ret;
+    }
+#endif
+
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    /* Ask the client for SCTs. An entry answering its request will do. */
+    if (ssl->options.sctRequest &&
+            (TLSX_Find(ssl->extensions, TLSX_SIGNED_CERT_TIMESTAMP) == NULL)) {
+        ret = TLSX_Push(&ssl->extensions, TLSX_SIGNED_CERT_TIMESTAMP, ssl,
                         ssl->heap);
         if (ret != 0)
             return ret;
@@ -10452,93 +10507,130 @@ static word32 NextCert(byte* data, word32 length, word32* idx)
     return len;
 }
 
-#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
-/* Write certificate status request into certificate to buffer.
+#ifdef WOLFSSL_CERT_ENTRY_EXTS
+/* Write the extensions of each CertificateEntry into its own buffer: stapled
+ * OCSP responses on any entry, the SCT list on the leaf only.
  *
  * ssl       SSL/TLS object.
- * certExts  DerBuffer array. buffers written
- * extSz     word32 array.
- *           Length of the certificate status request data for the certificate.
- * extSz_num number of the CSR written
- * extIdx    The index number of certificate status request data
- *           for the certificate.
- * offset    index offset
+ * certExts  DerBuffer array, one extensions block per entry, written.
+ * extSz     word16 array: the length of each entry's extensions block.
+ * extSz_num number of entries.
+ * withCsr   Whether to staple OCSP responses.
  * returns   Total number of bytes written on success or negative value on error.
  */
-static int WriteCSRToBuffer(WOLFSSL* ssl, DerBuffer** certExts,
-                                word16* extSz,  word16 extSz_num)
+static int WriteCertEntryExts(WOLFSSL* ssl, DerBuffer** certExts,
+                              word16* extSz, word16 extSz_num, int withCsr)
 {
     int    ret = 0;
-    TLSX* ext;
-    CertificateStatusRequest* csr;
-    word32 ex_offset = HELLO_EXT_TYPE_SZ + OPAQUE16_LEN /* extension type */
-                    + OPAQUE16_LEN /* extension length */;
     word32 totalSz = 0;
     word32 tmpSz;
     word32 extIdx;
     DerBuffer* der;
+#ifdef WOLFSSL_CERT_ENTRY_CSR
+    TLSX* ext = NULL;
+    CertificateStatusRequest* csr = NULL;
+#endif
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    const byte* sctList = NULL;
+    word16 sctListSz = 0;
+#endif
 
     if (extSz_num > MAX_CERT_EXTENSIONS)
         return MAX_CERT_EXTENSIONS_ERR;
 
-    ext = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST);
-    csr = ext ? (CertificateStatusRequest*)ext->data : NULL;
+#ifdef WOLFSSL_CERT_ENTRY_CSR
+    if (withCsr) {
+        ext = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST);
+        csr = ext ? (CertificateStatusRequest*)ext->data : NULL;
+    }
+#endif
+    (void)withCsr;
 
-    if (csr) {
-        for (extIdx = 0; extIdx < (word16)(extSz_num); extIdx++) {
-            tmpSz = TLSX_CSR_GetSize_ex(csr, 0, (int)extIdx);
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    /* Answer only a peer that asked. */
+    if (ssl->sctRequested)
+        sctList = TLSX_SCTS_GetList(ssl, &sctListSz);
+#endif
 
-            if (ssl->fragOffset != 0 && certExts[extIdx] != NULL) {
-                /* A fragmented send is being resumed and this buffer was
-                 * written by the earlier call. extSz starts over on every
-                 * call, so recover this entry's size from the length written
-                 * into the buffer. */
-                ato16(certExts[extIdx]->buffer, &extSz[extIdx]);
-                extSz[extIdx] += OPAQUE16_LEN;
-            }
-            else {
-                /* Not a resume, so anything still allocated here is left over
-                 * from a completed message and must not be reused. */
-                FreeDer(&certExts[extIdx]);
+    for (extIdx = 0; extIdx < (word32)extSz_num; extIdx++) {
+        word32 csrSz = 0;
+        word32 sctSz = 0;
 
-                if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
-                    /* csr extension is not zero */
-                    if (tmpSz > WOLFSSL_MAX_16BIT)
-                        return BUFFER_E;
-                    extSz[extIdx] = (word16)tmpSz;
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        if ((extIdx == 0) && (sctListSz != 0))
+            sctSz = HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + sctListSz;
+#endif
 
-                    ret = AllocDer(&certExts[extIdx], extSz[extIdx] + ex_offset,
-                                                        CERT_TYPE, ssl->heap);
-                    if (ret < 0)
-                        return ret;
-                    der = certExts[extIdx];
-
-                    /* write extension type */
-                    c16toa(ext->type, der->buffer
-                                    + OPAQUE16_LEN);
-                    /* writes extension data length. */
-                    c16toa(extSz[extIdx], der->buffer
-                                + HELLO_EXT_TYPE_SZ + OPAQUE16_LEN);
-                    /* write extension data */
-                    extSz[extIdx] = (word16)TLSX_CSR_Write_ex(csr,
-                            der->buffer + ex_offset, 0, extIdx);
-                    /* add extension offset */
-                    extSz[extIdx] += (word16)ex_offset;
-                    /* extension length */
-                    c16toa(extSz[extIdx] - OPAQUE16_LEN,
-                                der->buffer);
-                }
-            }
+        if (ssl->fragOffset != 0 && certExts[extIdx] != NULL) {
+            /* Resuming a fragmented send: recover the size from the buffer. */
+            ato16(certExts[extIdx]->buffer, &extSz[extIdx]);
+            extSz[extIdx] += OPAQUE16_LEN;
             totalSz += extSz[extIdx];
+            continue;
         }
+
+        /* Left over from a completed message. */
+        FreeDer(&certExts[extIdx]);
+
+#ifdef WOLFSSL_CERT_ENTRY_CSR
+        if (csr != NULL) {
+            tmpSz = TLSX_CSR_GetSize_ex(csr, 0, (int)extIdx);
+            /* csr extension is not zero */
+            if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
+                if (tmpSz > WOLFSSL_MAX_16BIT)
+                    return BUFFER_E;
+                csrSz = tmpSz;
+            }
+        }
+#endif
+
+        if ((csrSz == 0) && (sctSz == 0)) {
+            /* Empty extensions: extSz is already OPAQUE16_LEN. */
+            totalSz += extSz[extIdx];
+            continue;
+        }
+
+        tmpSz = OPAQUE16_LEN + sctSz;
+        if (csrSz != 0)
+            tmpSz += HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + csrSz;
+        if (tmpSz > WOLFSSL_MAX_16BIT)
+            return BUFFER_E;
+
+        ret = AllocDer(&certExts[extIdx], tmpSz, CERT_TYPE, ssl->heap);
+        if (ret < 0)
+            return ret;
+        der = certExts[extIdx];
+
+        tmpSz = OPAQUE16_LEN;
+#ifdef WOLFSSL_CERT_ENTRY_CSR
+        if (csrSz != 0) {
+            c16toa(ext->type, der->buffer + tmpSz);
+            c16toa((word16)csrSz, der->buffer + tmpSz + HELLO_EXT_TYPE_SZ);
+            tmpSz += HELLO_EXT_TYPE_SZ + OPAQUE16_LEN;
+            ret = TLSX_CSR_Write_ex(csr, der->buffer + tmpSz, 0, (int)extIdx);
+            if (ret < 0)
+                return ret;
+            tmpSz += (word32)ret;
+        }
+#endif
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        if (sctSz != 0) {
+            c16toa(TLSX_SIGNED_CERT_TIMESTAMP, der->buffer + tmpSz);
+            tmpSz += HELLO_EXT_TYPE_SZ;
+            c16toa(sctListSz, der->buffer + tmpSz);
+            tmpSz += OPAQUE16_LEN;
+            XMEMCPY(der->buffer + tmpSz, sctList, sctListSz);
+            tmpSz += sctListSz;
+        }
+#endif
+        c16toa((word16)(tmpSz - OPAQUE16_LEN), der->buffer);
+        extSz[extIdx] = (word16)tmpSz;
+        totalSz += extSz[extIdx];
     }
-    else {
-        /* chain cert empty extension size */
-        totalSz += OPAQUE16_LEN * extSz_num;
-    }
+
     return (int)totalSz;
 }
-#endif /* HAVE_CERTIFICATE_STATUS_REQUEST */
+#endif /* WOLFSSL_CERT_ENTRY_EXTS */
 /* Add certificate data and empty extension to output up to the fragment size.
  *
  * ssl     SSL/TLS object.
@@ -10564,22 +10656,19 @@ static word32 AddCertExt(WOLFSSL* ssl, byte* cert, word32 len, word16 extSz,
             return i;
     }
     copySz = len + extSz - idx - i;
+    /* Put out as much of the extensions' data as will fit in fragment. */
+    if (copySz > fragSz - i)
+        copySz = fragSz - i;
 
     if (extSz == OPAQUE16_LEN) {
-        if (copySz <= fragSz) {
-            /* Empty extension */
-            output[i++] = 0;
-            output[i++] = 0;
-        }
+        /* Empty extension, may be split across fragments like any other. */
+        XMEMSET(output + i, 0, copySz);
     }
     else {
         byte* certExts = ssl->buffers.certExts[extIdx]->buffer + idx + i - len;
-        /* Put out as much of the extensions' data as will fit in fragment. */
-        if (copySz > fragSz - i)
-            copySz = fragSz - i;
         XMEMCPY(output + i, certExts, copySz);
-        i += copySz;
     }
+    i += copySz;
 
     return i;
 }
@@ -10587,11 +10676,9 @@ static word32 AddCertExt(WOLFSSL* ssl, byte* cert, word32 len, word16 extSz,
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
 static int SetupOcspResp(WOLFSSL* ssl)
 {
-    DecodedCert* cert = NULL;
     CertificateStatusRequest* csr = NULL;
     TLSX* extension = NULL;
     int ret = 0;
-    OcspRequest* request = NULL;
 
     extension = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST);
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
@@ -10628,55 +10715,11 @@ static int SetupOcspResp(WOLFSSL* ssl)
         WOLFSSL_MSG("Certificate buffer not set!");
         return BUFFER_ERROR;
     }
-    cert = (DecodedCert*)XMALLOC(sizeof(DecodedCert), ssl->heap,
-                                 DYNAMIC_TYPE_DCERT);
-    if (cert == NULL) {
-        return MEMORY_E;
-    }
-    InitDecodedCert(cert, ssl->buffers.certificate->buffer,
-                    ssl->buffers.certificate->length, ssl->heap);
-    ret = ParseCert(cert, CERT_TYPE, NO_VERIFY, SSL_CM(ssl));
-    if (ret != 0) {
-        FreeDecodedCert(cert);
-        XFREE(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
-        return ret;
-    }
-#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    /* On client PHA the same certificate is re-stapled every round; reuse
-     * request slot 0 instead of appending, else csr->requests grows until
-     * MAX_CERT_EXTENSIONS_ERR. */
-    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->options.handShakeDone) {
-        ret = TLSX_CSR_InitRequest_ex(ssl->extensions, cert, ssl->heap, 0);
-    }
-    else
-#endif
-    {
-        ret = TLSX_CSR_InitRequest(ssl->extensions, cert, ssl->heap);
-    }
-    FreeDecodedCert(cert);
-    XFREE(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
-    if (ret != 0 )
-        return ret;
 
-    /* Free previous OCSP response buffers to avoid leak on PHA reuse */
-    {
-        int j;
-        for (j = 0; j < MAX_CERT_EXTENSIONS; j++) {
-            XFREE(csr->responses[j].buffer, ssl->heap,
-                DYNAMIC_TYPE_TMP_BUFFER);
-            csr->responses[j].buffer = NULL;
-            csr->responses[j].length = 0;
-        }
-    }
-    request = &csr->request.ocsp[0];
-    ret = CreateOcspResponse(ssl, &request, &csr->responses[0]);
-    /* Only a successful call replaces "request", with one it built for us to
-     * free. */
-    if (ret == 0 && request != &csr->request.ocsp[0]) {
-        /* request was allocated in CreateOcspResponse() */
-        FreeOcspRequest(request);
-        XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
-    }
+    /* Rebuilt for every Certificate we send. The CSR's requests are for the
+     * peer's certs; the calls below build and free the ones for ours. */
+    TLSX_CSR_FreeResponses(csr, 0, ssl->heap);
+    ret = CreateOcspResponse(ssl, &csr->responses[0]);
     if (ret != 0)
         return ret;
 
@@ -10932,6 +10975,10 @@ static int SendTls13Certificate(WOLFSSL* ssl)
 #ifndef WOLFSSL_NO_SIGALG
     int    chainRet;
 #endif
+#ifdef WOLFSSL_CERT_ENTRY_EXTS
+    int    withCsr = 0;
+    int    withSct = 0;
+#endif
 
 #ifdef OPENSSL_EXTRA
     WOLFSSL_X509* x509 = NULL;
@@ -11033,31 +11080,38 @@ static int SendTls13Certificate(WOLFSSL* ssl)
         for (extIdx = 0; extIdx < (word16)XELEM_CNT(extSz); extIdx++)
             extSz[extIdx] = OPAQUE16_LEN;
 
-    #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
+    #ifdef WOLFSSL_CERT_ENTRY_EXTS
+    #ifdef WOLFSSL_CERT_ENTRY_CSR
         /* Staple our own OCSP response with the Certificate. Normally only the
-         * server staples; the client's CSR holds the server's response, so
-         * echoing it back is wrong. The exception is post-handshake auth (PHA),
-         * where the client sends its own Certificate and staples for it. */
-        if (ssl->options.side == WOLFSSL_SERVER_END
+         * server staples. The exception is post-handshake auth (PHA), where
+         * the client sends its own Certificate and staples for it. */
+        withCsr = (ssl->options.side == WOLFSSL_SERVER_END)
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
             || (ssl->options.side == WOLFSSL_CLIENT_END
                 && ssl->options.handShakeDone)
         #endif
-        ) {
-            /* Build the responses once. A resumed send reuses them: looking
-             * them up again appends another set of requests to the extension
-             * until it overflows with MAX_CERT_EXTENSIONS_ERR. */
-            if (ssl->fragOffset == 0) {
+            ;
+    #endif
+    #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        withSct = ssl->sctRequested;
+    #endif
+        if (withCsr || withSct) {
+            /* Build the responses once; a resumed send reuses them rather
+             * than looking them up again. */
+        #ifdef WOLFSSL_CERT_ENTRY_CSR
+            if (withCsr && (ssl->fragOffset == 0)) {
                 ret = SetupOcspResp(ssl);
                 if (ret != 0)
                     return ret;
             }
+        #endif
 
             if ((1 + ssl->buffers.certChainCnt) > MAX_CERT_EXTENSIONS)
                 ret = MAX_CERT_EXTENSIONS_ERR;
             if (ret == 0)
-                ret = WriteCSRToBuffer(ssl, &ssl->buffers.certExts[0], &extSz[0],
-                        1 /* +1 for leaf */ + (word16)ssl->buffers.certChainCnt);
+                ret = WriteCertEntryExts(ssl, &ssl->buffers.certExts[0],
+                    &extSz[0], 1 /* +1 for leaf */ +
+                    (word16)ssl->buffers.certChainCnt, withCsr);
             if (ret < 0)
                 return ret;
             totalextSz += ret;
@@ -11104,7 +11158,7 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     if (certChainSz > 0 && ssl->fragOffset >= certSz + extSz[0]) {
         word32 chainPos = ssl->fragOffset - (certSz + extSz[0]);
 
-    #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
+    #ifdef WOLFSSL_CERT_ENTRY_EXTS
         /* The leaf is behind us and its buffer was rebuilt above. */
         FreeDer(&ssl->buffers.certExts[0]);
     #endif
@@ -11116,8 +11170,7 @@ static int SendTls13Certificate(WOLFSSL* ssl)
                            ssl->buffers.certChain->length, &idx);
             if (len == 0)
                 break;
-        #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
-                !defined(NO_WOLFSSL_SERVER)
+        #ifdef WOLFSSL_CERT_ENTRY_EXTS
             if (extIdx + 1 < MAX_CERT_EXTENSIONS)
                 extIdx++;
         #endif
@@ -11131,8 +11184,7 @@ static int SendTls13Certificate(WOLFSSL* ssl)
             }
             else {
                 /* Entry already sent in full; stay primed for the next one. */
-            #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
-                    !defined(NO_WOLFSSL_SERVER)
+            #ifdef WOLFSSL_CERT_ENTRY_EXTS
                 /* Its buffer was rebuilt above and nothing writes it again. */
                 FreeDer(&ssl->buffers.certExts[extIdx]);
             #endif
@@ -11252,8 +11304,7 @@ static int SendTls13Certificate(WOLFSSL* ssl)
                             ssl->buffers.certChain->length, &idx);
                     if (len == 0)
                         break;
-                #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
-                        !defined(NO_WOLFSSL_SERVER)
+                #ifdef WOLFSSL_CERT_ENTRY_EXTS
                     if (extIdx + 1 < MAX_CERT_EXTENSIONS)
                         extIdx++;
                 #endif
@@ -12098,10 +12149,9 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
         #endif /* HAVE_FALCON */
         #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN)
             if (ssl->hsType == DYNAMIC_TYPE_MLDSA) {
-                ret = wc_MlDsaKey_SignCtx((wc_MlDsaKey*)ssl->hsKey, NULL, 0,
-                                          sigOut, &args->sigLen,
-                                          args->sigData, args->sigDataSz,
-                                          ssl->rng);
+                ret = MlDsaSign(ssl, args->sigData, args->sigDataSz,
+                                sigOut, &args->sigLen,
+                                (wc_MlDsaKey*)ssl->hsKey);
                 args->length = args->sigLen;
             }
         #endif /* WOLFSSL_HAVE_MLDSA */
@@ -12767,10 +12817,6 @@ static int DoTls13Certificate(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     }
 #endif /* WOLFSSL_DTLS13 */
 
-#ifdef WOLFSSL_DUAL_ALG_CERTS
-    if (ret == 0)
-        ret = TLSX_CKS_CheckNative(ssl);
-#endif
     if (ret == 0)
         ret = ProcessPeerCerts(ssl, input, inOutIdx, totalSz);
     if (ret == 0) {
@@ -13688,13 +13734,12 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
                  (ssl->options.peerSigAlgo == mldsa_65_sa_algo) ||
                  (ssl->options.peerSigAlgo == mldsa_87_sa_algo)) &&
                 (ssl->peerMlDsaKeyPresent)) {
-                int res = 0;
                 WOLFSSL_MSG("Doing ML-DSA peer cert verify");
-                ret = wc_MlDsaKey_VerifyCtx(ssl->peerMlDsaKey, sig, args->sigSz,
-                                            NULL, 0, args->sigData,
-                                            args->sigDataSz, &res);
+                ret = MlDsaVerify(ssl, sig, args->sigSz,
+                                  args->sigData, args->sigDataSz,
+                                  ssl->peerMlDsaKey);
 
-                if ((ret >= 0) && (res == 1)) {
+                if (ret == 0) {
                     /* CLIENT/SERVER: data verified with public key from
                      * certificate. */
                     ssl->options.peerAuthGood = 1;
@@ -13703,9 +13748,8 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
                             (void**)&ssl->peerMlDsaKey);
                     ssl->peerMlDsaKeyPresent = 0;
                 }
-                else if ((ret >= 0) && (res == 0)) {
+                else if (ret == WC_NO_ERR_TRACE(SIG_VERIFY_E)) {
                     WOLFSSL_MSG("ML-DSA signature verification failed");
-                    ret = SIG_VERIFY_E;
                 }
             }
         #endif /* WOLFSSL_HAVE_MLDSA */
@@ -18980,6 +19024,9 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
  * returns BAD_FUNC_ARG when ssl is NULL, or not using TLS v1.3,
  *         SIDE_ERROR when not a server,
  *         NOT_READY_ERROR when handshake not complete,
+ *         WRITE_DUP_WRITE_E on the read side of a write duplicate,
+ *         BAD_STATE_E on the write side of a write duplicate, which has no
+ *         session to issue a ticket for,
  *         MISSING_HANDSHAKE_DATA when the ClientHello had no
  *         psk_key_exchange_modes extension and
  *         WOLFSSL_TLS13_TICKET_CHECK_PSK_MODES is defined,
@@ -18998,6 +19045,18 @@ int wolfSSL_send_SessionTicket(WOLFSSL* ssl)
         return SIDE_ERROR;
     if (ssl->options.handShakeState != HANDSHAKE_DONE)
         return NOT_READY_ERROR;
+#ifdef HAVE_WRITE_DUP
+    if (ssl->dupWrite != NULL) {
+        /* The read side handed its encryption state to the write side, and
+         * the write side was set up without a session. */
+        if (ssl->dupSide == READ_DUP_SIDE) {
+            WOLFSSL_MSG("Read dup side cannot write");
+            return WRITE_DUP_WRITE_E;
+        }
+        WOLFSSL_MSG("Write dup side has no session for a ticket");
+        return BAD_STATE_E;
+    }
+#endif
     ret = CheckTls13TicketPskModes(ssl);
     if (ret != 0) {
         WOLFSSL_ERROR_VERBOSE(ret);

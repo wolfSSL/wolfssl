@@ -160,9 +160,55 @@ int mp_cond_copy(mp_int* a, int copy, mp_int* b)
 
 
 #ifndef WC_NO_RNG
+#ifdef WOLFSSL_WIDE_BYTE
+/* Fill memory with random bits, such as the digits of an mp_int, where a byte
+ * holds more than one octet (e.g. TI C28x).
+ *
+ * wc_RNG_GenerateBlock() puts one octet in each byte, which leaves the upper
+ * bits of each byte zero. The octets are packed WC_OCTETS_PER_BYTE to a byte
+ * with wc_PackOctets(), so every bit of the memory is random.
+ *
+ * Where a byte is an octet, mp_rand_mem() is a macro for
+ * wc_RNG_GenerateBlock() in wolfmath.h.
+ *
+ * Filling digits this way relies on every bit of a digit being used. For SP
+ * math, sp_int.h checks that sp_int_digit has exactly SP_WORD_SIZE bits.
+ *
+ * @param [in]  rng  Random number generator.
+ * @param [out] mem  Memory to fill.
+ * @param [in]  sz   Size of memory in bytes, i.e. in units of sizeof().
+ *
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when rng or mem is NULL and sz is not 0.
+ * @return  Other negative value when generating random data fails.
+ */
+int mp_rand_mem(WC_RNG* rng, void* mem, word32 sz)
+{
+    byte octets[64];
+    byte* out = (byte*)mem;
+    word32 cnt;
+    int ret = 0;
+
+    while ((ret == 0) && (sz > 0)) {
+        /* Number of bytes of memory to fill this time. */
+        cnt = min(sz, (word32)sizeof(octets) / WC_OCTETS_PER_BYTE);
+        ret = wc_RNG_GenerateBlock(rng, octets, cnt * WC_OCTETS_PER_BYTE);
+        if (ret == 0) {
+            ret = wc_PackOctets(out, cnt, octets, (word32)sizeof(octets),
+                cnt * WC_OCTETS_PER_BYTE);
+        }
+        out += cnt;
+        sz -= cnt;
+    }
+    ForceZero(octets, sizeof(octets));
+
+    return ret;
+}
+#endif /* WOLFSSL_WIDE_BYTE */
+
 int mp_get_rand_digit(WC_RNG* rng, mp_digit* d)
 {
-    return wc_RNG_GenerateBlock(rng, (byte*)d, sizeof(mp_digit));
+    return mp_rand_mem(rng, d, sizeof(mp_digit));
 }
 
 int mp_rand(mp_int* a, int digits, WC_RNG* rng)
@@ -201,7 +247,7 @@ int mp_rand(mp_int* a, int digits, WC_RNG* rng)
 #endif
     /* fill the data with random bytes */
     if (ret == MP_OKAY) {
-        ret = wc_RNG_GenerateBlock(rng, (byte*)a->dp, (word32)cnt);
+        ret = mp_rand_mem(rng, a->dp, (word32)cnt);
     }
     if (ret == MP_OKAY) {
 #ifdef USE_INTEGER_HEAP_MATH

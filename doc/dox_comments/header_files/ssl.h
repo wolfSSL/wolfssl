@@ -1953,6 +1953,10 @@ int wolfSSL_is_static_memory(WOLFSSL* ssl,
     SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.  Please see the examples
     for proper usage.
 
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
+
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE If the function call fails, possible causes might
     include the file is in the wrong format, or the wrong format has been
@@ -2002,6 +2006,10 @@ int wolfSSL_CTX_use_certificate_file(WOLFSSL_CTX* ctx, const char* file,
     or WOLF_CRYPTO_CB and register a crypto callback using
     wc_CryptoCb_RegisterDevice and set the associated devId using
     wolfSSL_CTX_SetDevId.
+
+    WOLFSSL objects already created from this context keep the private key
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE The file is in the wrong format, or the wrong format
@@ -2322,6 +2330,10 @@ int wolfSSL_CTX_trust_peer_cert(WOLFSSL_CTX* ctx, const char* file, int type);
     is provided by the file argument, and must contain PEM-formatted
     certificates. This function will process up to MAX_CHAIN_DEPTH
     (default = 9, defined in internal.h) certificates, plus the subject cert.
+
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_FAILURE If the function call fails, possible causes might
@@ -2726,6 +2738,20 @@ WOLFSSL_CTX* wolfSSL_CTX_new(WOLFSSL_METHOD*);
 
     \brief This function creates a new SSL session, taking an already
     created SSL context as input.
+
+    The new object takes the certificate, certificate chain and private key
+    the context has at this point. It keeps them even if the context replaces
+    or frees them later, as OpenSSL does. This is the default where wolfSSL
+    can reference count them (atomic operations or SINGLE_THREADED) and with
+    OPENSSL_ALL. Otherwise, or when wolfSSL was built with
+    WOLFSSL_NO_COPY_CERT (certificate and chain) or WOLFSSL_NO_COPY_KEY
+    (private key), the object points at those of the context, which must then
+    not be replaced while the object exists. With WOLFSSL_BLIND_PRIVATE_KEY
+    the object always gets its own copy of the private key.
+
+    Replacing the certificate, chain or private key of a context is not
+    thread safe. Do it only when no other thread uses the context. To change
+    them while connections are running, load them into a new context.
 
     \return * If successful the call will return a pointer to the
     newly-created wolfSSL structure.
@@ -3864,10 +3890,22 @@ int  wolfSSL_get_alert_history(WOLFSSL* ssl, WOLFSSL_ALERT_HISTORY *h);
     The object returned by wolfSSL_get1_session() needs to be freed after the
     application is done with it by calling wolfSSL_SESSION_free() on it.
 
+    This function does not change the protocol version of ssl. The version is
+    chosen when the handshake starts (wolfSSL_connect()) from the version
+    settings of ssl; the session's version is used only if those settings
+    allow it (a method fixed to another version does not). Otherwise, or
+    when the session's cipher suite is not offered or its TLS 1.2 ticket has
+    expired, the session is dropped without an error and a full handshake is
+    done. Call wolfSSL_session_reused() after the handshake to tell whether
+    the session was resumed.
+
     \return SSL_SUCCESS will be returned upon successfully setting the session.
     \return SSL_FAILURE will be returned on failure.  This could be caused
-    by the session cache being disabled, the session having timed out, or an
-    EMS session being declined because EMS is disabled.
+    by the session cache being disabled, the session having timed out, an
+    EMS session being declined because EMS is disabled, or the session's
+    version being below the minimum (wolfSSL_SetMinVersion()) or above the
+    maximum of the method or wolfSSL_SetVersion(). A version disabled with
+    wolfSSL_set_options() is not checked here.
 
     \return When OPENSSL_EXTRA and WOLFSSL_ERROR_CODE_OPENSSL are defined,
     SSL_SUCCESS will be returned even if the session has timed out.
@@ -3896,6 +3934,7 @@ int  wolfSSL_get_alert_history(WOLFSSL* ssl, WOLFSSL_ALERT_HISTORY *h);
     \endcode
 
     \sa wolfSSL_get1_session
+    \sa wolfSSL_session_reused
 */
 int        wolfSSL_set_session(WOLFSSL* ssl, WOLFSSL_SESSION* session);
 
@@ -10776,6 +10815,10 @@ int wolfSSL_CTX_load_verify_chain_buffer_format(WOLFSSL_CTX* ctx,
     type of the buffer; SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.  Please
     see the examples for proper usage.
 
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
+
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
     \return SSL_BAD_FILE will be returned if the file doesn’t exist,
@@ -10823,6 +10866,10 @@ int wolfSSL_CTX_use_certificate_buffer(WOLFSSL_CTX* ctx,
     provided by the in argument of size sz.  format specifies the format type
     of the buffer; SSL_FILETYPE_ASN1or SSL_FILETYPE_PEM.  Please see the
     examples for proper usage.
+
+    WOLFSSL objects already created from this context keep the private key
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10873,6 +10920,10 @@ int wolfSSL_CTX_use_PrivateKey_buffer(WOLFSSL_CTX* ctx,
     The buffer is provided by the in argument of size sz.  The buffer must
     be in PEM format and start with the subject’s certificate, ending with
     the root certificate. Please see the examples for proper usage.
+
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. Replacing it is not thread safe, see
+    wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -11058,6 +11109,10 @@ int wolfSSL_use_certificate_chain_buffer(WOLFSSL* ssl,
     \ingroup CertsKeys
 
     \brief This function unloads any certificates or keys that SSL owns.
+    That includes the ones it took from its context when it was created.
+    What the object only points at (see wolfSSL_new()) is left in place: the
+    certificate and chain of the context with WOLFSSL_NO_COPY_CERT, and its
+    private key with WOLFSSL_NO_COPY_KEY.
 
     \return SSL_SUCCESS - returned if the function executed successfully.
     \return BAD_FUNC_ARG - returned if the WOLFSSL object is NULL.
@@ -11664,6 +11719,35 @@ void  wolfSSL_SetMacEncryptCtx(WOLFSSL* ssl, void *ctx);
     \sa wolfSSL_SetMacEncryptCtx
 */
 void* wolfSSL_GetMacEncryptCtx(WOLFSSL* ssl);
+
+/*!
+    \brief Allows caller to set the callback that checks the MAC of a
+    decrypted TLS 1.2 (or earlier) record. The callback should return 0
+    when the MAC is good and < 0 for an error. PROTOCOLCB_UNAVAILABLE lets
+    wolfSSL check the MAC itself. message points at the decrypted record,
+    messageSz is the length of its content and the MAC of macSz bytes follows
+    it. content is the record content type.
+
+    With a CBC cipher suite wolfSSL checks the padding itself and fails the
+    record with VERIFY_MAC_ERROR when it is bad, even when the callback
+    accepts the MAC. messageSz is derived from the padding length, so the
+    time the callback takes to compute the MAC can show that length. The
+    callback has to hide it if that matters.
+
+    \return none No return.
+
+    \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
+    \param cb callback function to register to check the MAC.
+
+    _Example_
+    \code
+    none
+    \endcode
+
+    \sa wolfSSL_SetVerifyMacCtx
+    \sa wolfSSL_GetVerifyMacCtx
+*/
+void  wolfSSL_CTX_SetVerifyMacCb(WOLFSSL_CTX* ctx, CallbackVerifyMac cb);
 
 /*!
     \brief Allows caller to set the Atomic User Record Processing
@@ -13037,6 +13121,9 @@ int wolfSSL_CertManagerDisableCRL(WOLFSSL_CERT_MANAGER* cm);
     \brief Error checks and passes through to LoadCRL() in order to load the
     cert into the CRL for revocation checking. An updated CRL can be loaded by
     first calling wolfSSL_CertManagerFreeCRL, then loading the new CRL.
+    Setting up monitoring is not thread safe. From one thread, before the
+    object is shared, load every path to monitor, then pass
+    WOLFSSL_CRL_START_MON.
 
     \return SSL_SUCCESS if there is no error in wolfSSL_CertManagerLoadCRL and
     if LoadCRL returns successfully.
@@ -13045,6 +13132,8 @@ int wolfSSL_CertManagerDisableCRL(WOLFSSL_CERT_MANAGER* cm);
     other than SSL_SUCCESS.
     \return BAD_PATH_ERROR if the path is NULL.
     \return MEMORY_E if LoadCRL fails to allocate heap memory.
+    \return BAD_STATE_E if the CRL monitor runs and path is not the path it
+    watches for type. Nothing is loaded.
 
     \param cm a pointer to a WOLFSSL_CERT_MANAGER structure, created using
     wolfSSL_CertManagerNew().
@@ -13150,10 +13239,12 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
 /*!
     \ingroup CertManager
     \brief This function sets the CRL Update callback. If
-    HAVE_CRL and HAVE_CRL_UPDATE_CB is defined , and an entry with the same
-    issuer and a lower CRL number exists when a CRL is added, then the
-    CbUpdateCRL is called with the details of the existing entry and the
-    new one replacing it.
+    HAVE_CRL and HAVE_CRL_UPDATE_CB is defined , and an older entry with the
+    same issuer exists when a CRL is added, then the CbUpdateCRL is called
+    with the details of the existing entry and the new one replacing it.
+    The entry is older when its CRL number is lower, when it has no CRL
+    number and the new CRL has one, or, if neither CRL has a CRL number,
+    when its thisUpdate is earlier.
 
     \return SSL_SUCCESS returned upon successful execution of the function and
     subroutines.
@@ -13514,6 +13605,9 @@ int wolfSSL_DisableCRL(WOLFSSL* ssl);
 /*!
     \brief A wrapper function that ends up calling LoadCRL to load the
     certificate for revocation checking.
+    Setting up monitoring is not thread safe. From one thread, before the
+    object is shared, load every path to monitor, then pass
+    WOLFSSL_CRL_START_MON.
 
     \return WOLFSSL_SUCCESS returned if the function and all of the
     subroutines executed without error.
@@ -13521,6 +13615,8 @@ int wolfSSL_DisableCRL(WOLFSSL* ssl);
     return successfully.
     \return BAD_FUNC_ARG if the WOLFSSL_CERT_MANAGER or the WOLFSSL
     structure are NULL.
+    \return BAD_STATE_E if the CRL monitor runs and path is not the path it
+    watches for type. Nothing is loaded.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param path a constant character pointer that holds the path to the
@@ -13774,6 +13870,9 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx);
 /*!
     \brief This function loads CRL into the WOLFSSL_CTX structure through
     wolfSSL_CertManagerLoadCRL().
+    Setting up monitoring is not thread safe. From one thread, before the
+    object is shared, load every path to monitor, then pass
+    WOLFSSL_CRL_START_MON.
 
     \return SSL_SUCCESS - returned if the function and its subroutines
     execute without error.
@@ -13781,6 +13880,8 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx);
     are passed NULL structures.
     \return BAD_PATH_ERROR - returned if the path variable opens as NULL.
     \return MEMORY_E - returned if an allocation of memory failed.
+    \return BAD_STATE_E - returned if the CRL monitor runs and path is not the
+    path it watches for type. Nothing is loaded.
 
     \param ctx a pointer to a WOLFSSL_CTX structure, created using
     wolfSSL_CTX_new().
@@ -14570,6 +14671,153 @@ int wolfSSL_CTX_set1_sigalgs_cert_list(WOLFSSL_CTX* ctx, const char* list);
 */
 int wolfSSL_set1_sigalgs_cert_list(WOLFSSL* ssl, const char* list);
 
+/*!
+    \brief Asks the peer for signed certificate timestamps (RFC 6962) on
+    SSL objects created from this context. A client sends the request in its
+    ClientHello. A TLS 1.3 server sends it in its CertificateRequest, asking
+    the client to present SCTs with its certificate. Read the peer's list
+    with wolfSSL_get0_signed_cert_timestamp_list().
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ctx is NULL.
+
+    \param ctx pointer to a SSL context, created with wolfSSL_CTX_new().
+
+    _Example_
+    \code
+    wolfSSL_CTX_enable_signed_cert_timestamps(ctx);
+    \endcode
+
+    \sa wolfSSL_enable_signed_cert_timestamps
+    \sa wolfSSL_get0_signed_cert_timestamp_list
+*/
+int wolfSSL_CTX_enable_signed_cert_timestamps(WOLFSSL_CTX* ctx);
+
+/*!
+    \brief Asks the peer for signed certificate timestamps (RFC 6962). See
+    wolfSSL_CTX_enable_signed_cert_timestamps(). wolfSSL_set_SSL_CTX() takes
+    this setting from the new context.
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ssl is NULL.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+
+    _Example_
+    \code
+    wolfSSL_enable_signed_cert_timestamps(ssl);
+    \endcode
+
+    \sa wolfSSL_CTX_enable_signed_cert_timestamps
+    \sa wolfSSL_get0_signed_cert_timestamp_list
+*/
+int wolfSSL_enable_signed_cert_timestamps(WOLFSSL* ssl);
+
+/*!
+    \brief Sets the SignedCertificateTimestampList (RFC 6962) presented with
+    the certificate when the peer asks for it: by a server in its TLS 1.2
+    ServerHello or TLS 1.3 Certificate, and by a TLS 1.3 client in its
+    Certificate. The bytes are copied and sent as is; wolfSSL checks their
+    framing only. Set it with the certificate, before creating SSL objects
+    from the context.
+
+    Returns non-zero for success and zero for failure, as BoringSSL's
+    function of this name does.
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ctx or list is NULL, when sz is 0, when the
+    list is malformed or larger than WOLFSSL_MAX_SCT_LIST_SZ, or when the copy
+    cannot be allocated.
+
+    \param ctx pointer to a SSL context, created with wolfSSL_CTX_new().
+    \param list SignedCertificateTimestampList bytes, including the outer
+    two-byte list length.
+    \param sz length of list in bytes.
+
+    _Example_
+    \code
+    if (wolfSSL_CTX_set_signed_cert_timestamp_list(ctx, sctList, sctListSz)
+            != WOLFSSL_SUCCESS) {
+        // list rejected
+    }
+    \endcode
+
+    \sa wolfSSL_set_signed_cert_timestamp_list
+    \sa wolfSSL_signed_cert_timestamp_requested
+*/
+int wolfSSL_CTX_set_signed_cert_timestamp_list(WOLFSSL_CTX* ctx,
+        const unsigned char* list, size_t sz);
+
+/*!
+    \brief Sets the SignedCertificateTimestampList for one SSL object, in
+    place of the context's. May be called from an SNI or certificate setup
+    callback. On failure the earlier list is kept. wolfSSL_set_SSL_CTX()
+    drops this list, as the new context's certificate replaces the object's.
+    See wolfSSL_CTX_set_signed_cert_timestamp_list().
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ssl or list is NULL, when sz is 0, when the
+    list is malformed or larger than WOLFSSL_MAX_SCT_LIST_SZ, or when the copy
+    cannot be allocated.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+    \param list SignedCertificateTimestampList bytes.
+    \param sz length of list in bytes.
+
+    _Example_
+    \code
+    wolfSSL_set_signed_cert_timestamp_list(ssl, sctList, sctListSz);
+    \endcode
+
+    \sa wolfSSL_CTX_set_signed_cert_timestamp_list
+*/
+int wolfSSL_set_signed_cert_timestamp_list(WOLFSSL* ssl,
+        const unsigned char* list, size_t sz);
+
+/*!
+    \brief Returns the SignedCertificateTimestampList the peer sent, without
+    copying it. The list is owned by the SSL object and released by
+    wolfSSL_clear() and wolfSSL_free(). Only its framing is checked; verifying
+    the timestamps is left to the application.
+
+    \return length of the list in bytes, 0 when the peer sent none.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+    \param list receives a pointer to the list bytes. May be NULL.
+
+    _Example_
+    \code
+    const unsigned char* sct = NULL;
+    unsigned short sz = wolfSSL_get0_signed_cert_timestamp_list(ssl, &sct);
+    if (sz > 0) {
+        // validate sct against a log list
+    }
+    \endcode
+
+    \sa wolfSSL_enable_signed_cert_timestamps
+*/
+unsigned short wolfSSL_get0_signed_cert_timestamp_list(WOLFSSL* ssl,
+        const unsigned char** list);
+
+/*!
+    \brief Reports whether the peer asked this end for signed certificate
+    timestamps.
+
+    \return 1 when the peer sent the signed_certificate_timestamp request.
+    \return 0 when it did not, or ssl is NULL.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+
+    _Example_
+    \code
+    if (wolfSSL_signed_cert_timestamp_requested(ssl)) {
+        // the peer asked for SCTs
+    }
+    \endcode
+
+    \sa wolfSSL_set_signed_cert_timestamp_list
+*/
+int wolfSSL_signed_cert_timestamp_requested(WOLFSSL* ssl);
 
 /*!
     \brief This function is called on the client side to enable the use
@@ -15146,11 +15394,16 @@ int wolfSSL_set_SessionTicket_cb(WOLFSSL* ssl,
     \brief This function sends a session ticket to the client after a TLS v1.3
     handhsake has been established.
 
+    Both sides of a wolfSSL_write_dup() pair refuse this call. To send more
+    tickets than the handshake did, call it before wolfSSL_write_dup().
+
     \return WOLFSSL_SUCCESS returned if a new session ticket was sent.
     \return BAD_FUNC_ARG returned if WOLFSSL structure is NULL, or not using
     TLS v1.3.
     \return SIDE_ERROR returned if not a server.
     \return NOT_READY_ERROR returned if the handshake has not completed.
+    \return WRITE_DUP_WRITE_E returned on the read side of a write duplicate.
+    \return BAD_STATE_E returned on the write side of a write duplicate.
     \return WOLFSSL_FATAL_ERROR returned if creating or sending message fails.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
@@ -18435,15 +18688,16 @@ int wolfSSL_NoKeyShares(WOLFSSL* ssl);
     server with an alternative private key answers with the first entry of
     its list that the client offered, or the client's first entry when it
     has no list, and fails with MATCH_SUITE_ERROR when none matches. A
-    server that receives no CKS extension signs with its native key. A
-    client whose list does not contain WOLFSSL_CKS_SIGSPEC_NATIVE fails the
-    handshake with MATCH_SUITE_ERROR when the server presents a certificate
-    without having sent a CKS extension, in TLS 1.3 or TLS 1.2. A resumed
-    session is not checked again. A server accepts the native signature of a
-    client that sent no CKS extension, even when its list leaves out
-    WOLFSSL_CKS_SIGSPEC_NATIVE. With OPENSSL_EXTRA, wolfSSL_get_error()
-    reports MATCH_SUITE_ERROR as WOLFSSL_ERROR_SYSCALL. The list is not
-    copied and has to stay valid for the life of ssl.
+    server without an alternative private key agrees no CKS value, and one
+    that agrees none signs with its native key. When no CKS value was agreed
+    and the list does not contain WOLFSSL_CKS_SIGSPEC_NATIVE, the handshake
+    fails with MATCH_SUITE_ERROR once the peer presents a certificate, in
+    TLS 1.3 or TLS 1.2. A resumed session is not checked again. A server
+    chooses its CKS reply after the SNI and certificate setup callbacks, so
+    a wolfSSL_set_SSL_CTX() call from one of them applies to it. With
+    OPENSSL_EXTRA, wolfSSL_get_error() reports MATCH_SUITE_ERROR as
+    WOLFSSL_ERROR_SYSCALL.
+    The list is not copied and has to stay valid for the life of ssl.
     Requires WOLFSSL_DUAL_ALG_CERTS and WOLFSSL_TLS13.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using
@@ -18474,8 +18728,9 @@ int wolfSSL_UseCKS(WOLFSSL* ssl, byte *sigSpec, word16 sigSpecSz);
     \ingroup Setup
 
     \brief Sets the CKS list that each WOLFSSL created from ctx starts with.
-    The list is used as with wolfSSL_UseCKS() and has to stay valid for the
-    life of ctx and of every WOLFSSL created from it.
+    wolfSSL_set_SSL_CTX() gives a WOLFSSL this list too, replacing one set
+    with wolfSSL_UseCKS(). The list is used as with wolfSSL_UseCKS() and has
+    to stay valid for the life of ctx and of every WOLFSSL using it.
     Requires WOLFSSL_DUAL_ALG_CERTS and WOLFSSL_TLS13.
 
     \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using

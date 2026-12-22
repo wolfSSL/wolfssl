@@ -46,6 +46,7 @@ int test_wc_Shake128Hash(void);
 int test_wc_Shake128_Absorb(void);
 int test_wc_Shake128_SqueezeBlocks(void);
 int test_wc_Shake128_XOF(void);
+int test_wc_Shake128_Unaligned(void);
 
 int test_wc_InitShake256(void);
 int test_wc_Shake256_Update(void);
@@ -57,6 +58,7 @@ int test_wc_Shake256Hash(void);
 int test_wc_Shake256_Absorb(void);
 int test_wc_Shake256_SqueezeBlocks(void);
 int test_wc_Shake256_XOF(void);
+int test_wc_Shake256_Unaligned(void);
 
 int test_wc_CryptoCb_Shake128_HashOffload(void);
 int test_wc_CryptoCb_Shake256_HashOffload(void);
@@ -94,6 +96,7 @@ int test_wc_Cshake_Copy(void);
     TEST_DECL_GROUP("shake128", test_wc_Shake128_Absorb),           \
     TEST_DECL_GROUP("shake128", test_wc_Shake128_SqueezeBlocks),    \
     TEST_DECL_GROUP("shake128", test_wc_Shake128_XOF),              \
+    TEST_DECL_GROUP("shake128", test_wc_Shake128_Unaligned),        \
     TEST_DECL_GROUP("shake128", test_wc_CryptoCb_Shake128_HashOffload)
 
 #define TEST_SHAKE256_DECLS                                         \
@@ -107,6 +110,7 @@ int test_wc_Cshake_Copy(void);
     TEST_DECL_GROUP("shake256", test_wc_Shake256_Absorb),           \
     TEST_DECL_GROUP("shake256", test_wc_Shake256_SqueezeBlocks),    \
     TEST_DECL_GROUP("shake256", test_wc_Shake256_XOF),              \
+    TEST_DECL_GROUP("shake256", test_wc_Shake256_Unaligned),        \
     TEST_DECL_GROUP("shake256", test_wc_CryptoCb_Shake256_HashOffload)
 
 #define TEST_KMAC_DECLS                                             \

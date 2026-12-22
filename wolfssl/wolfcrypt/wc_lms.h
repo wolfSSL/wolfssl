@@ -710,25 +710,27 @@ typedef struct wc_LmsParamsMap {
 #define WC_LMS_N_WAY_WIN              (2 * WC_LMS_N_WAY_MAX_CNT)
 #endif
 
+/* Members are aligned to 16 bytes at most. The state is heap allocated in
+ * small stack builds and malloc() guarantees no more. */
 typedef struct LmsState {
     /* Buffer to hold data to hash. */
     ALIGN16 byte buffer[LMS_MAX_BUFFER_LEN];
 #ifdef WC_LMS_N_WAY
     /* One hash message per chain being stepped. */
-    ALIGN64 byte n_way_buffer[WC_LMS_N_WAY_MAX_CNT * WC_LMS_N_WAY_MAX_MSG_SZ];
+    ALIGN16 byte n_way_buffer[WC_LMS_N_WAY_MAX_CNT * WC_LMS_N_WAY_MAX_MSG_SZ];
     /* The digests those messages produce. */
-    ALIGN64 byte n_way_hash[WC_LMS_N_WAY_MAX_CNT * LMS_MAX_NODE_LEN];
+    ALIGN16 byte n_way_hash[WC_LMS_N_WAY_MAX_CNT * LMS_MAX_NODE_LEN];
     /* Ring of chain results waiting for the chains before them, for the
      * cases that hash them into K in chain order. */
     ALIGN16 byte n_way_win[WC_LMS_N_WAY_WIN * LMS_MAX_NODE_LEN];
 #ifdef WC_LMS_SHAKE_N_WAY
     /* Interleaved Keccak state the SHAKE batch permutes. */
-    ALIGN64 word64 n_way_state[WC_SHAKE_N_WAY_MAX_STATE_W];
+    ALIGN16 word64 n_way_state[WC_SHAKE_N_WAY_MAX_STATE_W];
 #endif
 #ifdef WC_LMS_SHA256_N_WAY
     /* Lane-interleaved SHA-256 state a batch of chains lives in, kept across
      * the whole chain so no step has to de-interleave it. */
-    ALIGN64 word32 n_way_st[WC_LMS_N_WAY_MAX_CNT * 8];
+    ALIGN16 word32 n_way_st[WC_LMS_N_WAY_MAX_CNT * 8];
 #endif
 #ifdef WC_LMS_N_WAY_FUSED_STATE
     /* Everything in the LM-OTS block that does not vary within one

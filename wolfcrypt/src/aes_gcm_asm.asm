@@ -327,6 +327,13 @@ GCM_generate_m0_aesni PROC
         movdqu	xmm8, OWORD PTR [rsp+40]
         movdqu	xmm9, OWORD PTR [rsp+56]
         movdqu	xmm10, OWORD PTR [rsp+72]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         ret
 GCM_generate_m0_aesni ENDP
@@ -712,6 +719,8 @@ L_AES_GCM_encrypt_aesni_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_aesni_calc_iv_loop
         movdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pshufb	xmm8, OWORD PTR L_aes_gcm_bswap_mask
         pxor	xmm4, xmm8
@@ -942,6 +951,8 @@ L_AES_GCM_encrypt_aesni_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_aesni_calc_aad_loop
         movdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pshufb	xmm8, OWORD PTR L_aes_gcm_bswap_mask
         pxor	xmm6, xmm8
@@ -2245,6 +2256,8 @@ L_AES_GCM_encrypt_aesni_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_aesni_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_aesni_aesenc_last15_enc_avx_finish_enc:
         movdqu	xmm4, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pshufb	xmm4, OWORD PTR L_aes_gcm_bswap_mask
         pxor	xmm6, xmm4
@@ -2364,6 +2377,27 @@ L_AES_GCM_encrypt_aesni_store_tag_done:
         movdqu	xmm13, OWORD PTR [rsp+272]
         movdqu	xmm14, OWORD PTR [rsp+288]
         movdqu	xmm15, OWORD PTR [rsp+304]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
+        movdqu	OWORD PTR [rsp+144], xmm0
+        movdqu	OWORD PTR [rsp+160], xmm0
+        movdqu	OWORD PTR [rsp+176], xmm0
+        movdqu	OWORD PTR [rsp+192], xmm0
+        movdqu	OWORD PTR [rsp+208], xmm0
+        movdqu	OWORD PTR [rsp+224], xmm0
+        movdqu	OWORD PTR [rsp+240], xmm0
+        movdqu	OWORD PTR [rsp+256], xmm0
+        movdqu	OWORD PTR [rsp+272], xmm0
+        movdqu	OWORD PTR [rsp+288], xmm0
+        movdqu	OWORD PTR [rsp+304], xmm0
         add	rsp, 320
         pop	r15
         pop	r14
@@ -2593,6 +2627,8 @@ L_AES_GCM_decrypt_aesni_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_aesni_calc_iv_loop
         movdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pshufb	xmm8, OWORD PTR L_aes_gcm_bswap_mask
         pxor	xmm4, xmm8
@@ -2823,6 +2859,8 @@ L_AES_GCM_decrypt_aesni_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_aesni_calc_aad_loop
         movdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pshufb	xmm8, OWORD PTR L_aes_gcm_bswap_mask
         pxor	xmm6, xmm8
@@ -3661,6 +3699,10 @@ L_AES_GCM_decrypt_aesni_aesenc_last15_dec_avx_loop:
         cmp	ebx, edx
         jb	L_AES_GCM_decrypt_aesni_aesenc_last15_dec_avx_loop
         movdqu	xmm4, OWORD PTR [rsp+16]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
         add	rsp, 32
         pshufb	xmm4, OWORD PTR L_aes_gcm_bswap_mask
         pxor	xmm6, xmm4
@@ -3771,6 +3813,8 @@ L_AES_GCM_decrypt_aesni_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_aesni_cmp_tag_loop
         cmp	bl, 0
         sete	bl
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_aesni_cmp_tag_done
@@ -3794,6 +3838,28 @@ L_AES_GCM_decrypt_aesni_cmp_tag_done:
         movdqu	xmm13, OWORD PTR [rsp+280]
         movdqu	xmm14, OWORD PTR [rsp+296]
         movdqu	xmm15, OWORD PTR [rsp+312]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
+        movdqu	OWORD PTR [rsp+144], xmm0
+        movdqu	OWORD PTR [rsp+160], xmm0
+        movdqu	OWORD PTR [rsp+176], xmm0
+        movdqu	OWORD PTR [rsp+192], xmm0
+        movdqu	OWORD PTR [rsp+208], xmm0
+        movdqu	OWORD PTR [rsp+224], xmm0
+        movdqu	OWORD PTR [rsp+240], xmm0
+        movdqu	OWORD PTR [rsp+256], xmm0
+        movdqu	OWORD PTR [rsp+272], xmm0
+        movdqu	OWORD PTR [rsp+288], xmm0
+        movdqu	OWORD PTR [rsp+304], xmm0
+        movq	QWORD PTR [rsp+320], xmm0
         add	rsp, 328
         pop	rbp
         pop	r15
@@ -4009,6 +4075,8 @@ L_AES_GCM_init_aesni_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_init_aesni_calc_iv_loop
         movdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         pshufb	xmm7, OWORD PTR L_aes_gcm_bswap_mask
         pxor	xmm4, xmm7
@@ -4163,6 +4231,12 @@ L_AES_GCM_init_aesni_iv_done:
         movdqu	xmm7, OWORD PTR [rsp+32]
         movdqu	xmm8, OWORD PTR [rsp+48]
         movdqu	xmm15, OWORD PTR [rsp+64]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
         add	rsp, 80
         pop	r14
         pop	r13
@@ -4254,6 +4328,10 @@ L_AES_GCM_aad_update_aesni_16_loop:
         movdqa	OWORD PTR [r8], xmm5
         movdqu	xmm6, OWORD PTR [rsp+8]
         movdqu	xmm7, OWORD PTR [rsp+24]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movq	QWORD PTR [rsp+32], xmm0
         add	rsp, 40
         ret
 AES_GCM_aad_update_aesni ENDP
@@ -4382,6 +4460,10 @@ AES_GCM_ghash_block_aesni PROC
         movdqa	OWORD PTR [rdx], xmm4
         movdqu	xmm6, OWORD PTR [rsp+8]
         movdqu	xmm7, OWORD PTR [rsp+24]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movq	QWORD PTR [rsp+32], xmm0
         add	rsp, 40
         ret
 AES_GCM_ghash_block_aesni ENDP
@@ -5624,6 +5706,27 @@ L_AES_GCM_encrypt_update_aesni_done_enc:
         movdqu	xmm13, OWORD PTR [rsp+272]
         movdqu	xmm14, OWORD PTR [rsp+288]
         movdqu	xmm15, OWORD PTR [rsp+304]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
+        movdqu	OWORD PTR [rsp+144], xmm0
+        movdqu	OWORD PTR [rsp+160], xmm0
+        movdqu	OWORD PTR [rsp+176], xmm0
+        movdqu	OWORD PTR [rsp+192], xmm0
+        movdqu	OWORD PTR [rsp+208], xmm0
+        movdqu	OWORD PTR [rsp+224], xmm0
+        movdqu	OWORD PTR [rsp+240], xmm0
+        movdqu	OWORD PTR [rsp+256], xmm0
+        movdqu	OWORD PTR [rsp+272], xmm0
+        movdqu	OWORD PTR [rsp+288], xmm0
+        movdqu	OWORD PTR [rsp+304], xmm0
         add	rsp, 320
         pop	rdi
         pop	r15
@@ -5747,6 +5850,16 @@ L_AES_GCM_encrypt_final_aesni_store_tag_done:
         movdqu	xmm11, OWORD PTR [rsp+96]
         movdqu	xmm12, OWORD PTR [rsp+112]
         movdqu	xmm13, OWORD PTR [rsp+128]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
         add	rsp, 144
         pop	r14
         pop	r12
@@ -6535,6 +6648,28 @@ L_AES_GCM_decrypt_update_aesni_done_dec:
         movdqu	xmm13, OWORD PTR [rsp+280]
         movdqu	xmm14, OWORD PTR [rsp+296]
         movdqu	xmm15, OWORD PTR [rsp+312]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
+        movdqu	OWORD PTR [rsp+144], xmm0
+        movdqu	OWORD PTR [rsp+160], xmm0
+        movdqu	OWORD PTR [rsp+176], xmm0
+        movdqu	OWORD PTR [rsp+192], xmm0
+        movdqu	OWORD PTR [rsp+208], xmm0
+        movdqu	OWORD PTR [rsp+224], xmm0
+        movdqu	OWORD PTR [rsp+240], xmm0
+        movdqu	OWORD PTR [rsp+256], xmm0
+        movdqu	OWORD PTR [rsp+272], xmm0
+        movdqu	OWORD PTR [rsp+288], xmm0
+        movdqu	OWORD PTR [rsp+304], xmm0
+        movq	QWORD PTR [rsp+320], xmm0
         add	rsp, 328
         pop	rsi
         pop	rdi
@@ -6656,6 +6791,8 @@ L_AES_GCM_decrypt_final_aesni_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_aesni_cmp_tag_loop
         cmp	r15b, 0
         sete	r15b
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_final_aesni_cmp_tag_done
@@ -6678,6 +6815,17 @@ L_AES_GCM_decrypt_final_aesni_cmp_tag_done:
         movdqu	xmm12, OWORD PTR [rsp+112]
         movdqu	xmm13, OWORD PTR [rsp+128]
         movdqu	xmm15, OWORD PTR [rsp+144]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
+        movdqu	OWORD PTR [rsp+144], xmm0
         add	rsp, 160
         pop	r15
         pop	rbp
@@ -7068,6 +7216,16 @@ L_AES_GCMSIV_polyval_aesni_done:
         movdqu	xmm12, OWORD PTR [rsp+96]
         movdqu	xmm13, OWORD PTR [rsp+112]
         movdqu	xmm14, OWORD PTR [rsp+128]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
+        movdqu	OWORD PTR [rsp+48], xmm0
+        movdqu	OWORD PTR [rsp+64], xmm0
+        movdqu	OWORD PTR [rsp+80], xmm0
+        movdqu	OWORD PTR [rsp+96], xmm0
+        movdqu	OWORD PTR [rsp+112], xmm0
+        movdqu	OWORD PTR [rsp+128], xmm0
         add	rsp, 144
         pop	r12
         ret
@@ -7280,6 +7438,10 @@ L_AES_GCMSIV_ctr_aesni_done_enc:
         movdqu	xmm6, OWORD PTR [rsp]
         movdqu	xmm7, OWORD PTR [rsp+16]
         movdqu	xmm8, OWORD PTR [rsp+32]
+        pxor	xmm0, xmm0
+        movdqu	OWORD PTR [rsp], xmm0
+        movdqu	OWORD PTR [rsp+16], xmm0
+        movdqu	OWORD PTR [rsp+32], xmm0
         add	rsp, 48
         pop	r14
         pop	r13
@@ -7532,6 +7694,13 @@ GCM_generate_m0_avx1 PROC
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         ret
 GCM_generate_m0_avx1 ENDP
@@ -7905,6 +8074,8 @@ L_AES_GCM_encrypt_avx1_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_avx1_calc_iv_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx1_aes_gcm_bswap_mask
         vpxor	xmm4, xmm4, xmm8
@@ -8102,6 +8273,8 @@ L_AES_GCM_encrypt_avx1_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_avx1_calc_aad_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx1_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm8
@@ -9196,6 +9369,8 @@ L_AES_GCM_encrypt_avx1_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_avx1_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_avx1_aesenc_last15_enc_avx_finish_enc:
         vmovdqu	xmm4, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm4, xmm4, OWORD PTR L_avx1_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm4
@@ -9297,6 +9472,27 @@ L_AES_GCM_encrypt_avx1_store_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+272]
         vmovdqu	xmm14, OWORD PTR [rsp+288]
         vmovdqu	xmm15, OWORD PTR [rsp+304]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
         add	rsp, 320
         pop	r15
         pop	r14
@@ -9514,6 +9710,8 @@ L_AES_GCM_decrypt_avx1_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_avx1_calc_iv_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx1_aes_gcm_bswap_mask
         vpxor	xmm4, xmm4, xmm8
@@ -9711,6 +9909,8 @@ L_AES_GCM_decrypt_avx1_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_avx1_calc_aad_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx1_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm8
@@ -10382,6 +10582,10 @@ L_AES_GCM_decrypt_avx1_aesenc_last15_dec_avx_loop:
         cmp	ebx, edx
         jb	L_AES_GCM_decrypt_avx1_aesenc_last15_dec_avx_loop
         vmovdqu	xmm4, OWORD PTR [rsp+16]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
         add	rsp, 32
         vpshufb	xmm4, xmm4, OWORD PTR L_avx1_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm4
@@ -10473,6 +10677,8 @@ L_AES_GCM_decrypt_avx1_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_avx1_cmp_tag_loop
         cmp	bl, 0
         sete	bl
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_avx1_cmp_tag_done
@@ -10497,6 +10703,28 @@ L_AES_GCM_decrypt_avx1_cmp_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+280]
         vmovdqu	xmm14, OWORD PTR [rsp+296]
         vmovdqu	xmm15, OWORD PTR [rsp+312]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
+        vmovq	QWORD PTR [rsp+320], xmm0
         add	rsp, 328
         pop	rbp
         pop	r15
@@ -10699,6 +10927,8 @@ L_AES_GCM_init_avx1_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_init_avx1_calc_iv_loop
         vmovdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm7, xmm7, OWORD PTR L_avx1_aes_gcm_bswap_mask
         vpxor	xmm4, xmm4, xmm7
@@ -10831,6 +11061,13 @@ L_AES_GCM_init_avx1_iv_done:
         vmovdqu	xmm7, OWORD PTR [rsp+40]
         vmovdqu	xmm8, OWORD PTR [rsp+56]
         vmovdqu	xmm15, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         pop	r13
         pop	r12
@@ -10910,6 +11147,10 @@ L_AES_GCM_aad_update_avx1_16_loop:
         vmovdqa	OWORD PTR [r8], xmm5
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovq	QWORD PTR [rsp+32], xmm0
         add	rsp, 40
         ret
 AES_GCM_aad_update_avx1 ENDP
@@ -11028,6 +11269,10 @@ AES_GCM_ghash_block_avx1 PROC
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovq	QWORD PTR [rsp+32], xmm0
         add	rsp, 40
         ret
 AES_GCM_ghash_block_avx1 ENDP
@@ -12073,6 +12318,27 @@ L_AES_GCM_encrypt_update_avx1_done_enc:
         vmovdqu	xmm13, OWORD PTR [rsp+272]
         vmovdqu	xmm14, OWORD PTR [rsp+288]
         vmovdqu	xmm15, OWORD PTR [rsp+304]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
         add	rsp, 320
         pop	rdi
         pop	r15
@@ -12185,6 +12451,16 @@ L_AES_GCM_encrypt_final_avx1_store_tag_done:
         vmovdqu	xmm11, OWORD PTR [rsp+96]
         vmovdqu	xmm12, OWORD PTR [rsp+112]
         vmovdqu	xmm13, OWORD PTR [rsp+128]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
         add	rsp, 144
         pop	r14
         pop	r12
@@ -12817,6 +13093,28 @@ L_AES_GCM_decrypt_update_avx1_done_dec:
         vmovdqu	xmm13, OWORD PTR [rsp+288]
         vmovdqu	xmm14, OWORD PTR [rsp+304]
         vmovdqu	xmm15, OWORD PTR [rsp+320]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
+        vmovdqu	OWORD PTR [rsp+320], xmm0
         add	rsp, 336
         pop	rdi
         pop	r15
@@ -12925,6 +13223,8 @@ L_AES_GCM_decrypt_final_avx1_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_avx1_cmp_tag_loop
         cmp	r15b, 0
         sete	r15b
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_final_avx1_cmp_tag_done
@@ -12948,6 +13248,17 @@ L_AES_GCM_decrypt_final_avx1_cmp_tag_done:
         vmovdqu	xmm12, OWORD PTR [rsp+112]
         vmovdqu	xmm13, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
         add	rsp, 160
         pop	r15
         pop	rbp
@@ -13238,6 +13549,14 @@ L_AES_GCMSIV_polyval_avx1_done:
         vmovdqu	xmm10, OWORD PTR [rsp+64]
         vmovdqu	xmm11, OWORD PTR [rsp+80]
         vmovdqu	xmm12, OWORD PTR [rsp+96]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
         add	rsp, 112
         pop	r12
         ret
@@ -13445,6 +13764,10 @@ L_AES_GCMSIV_ctr_avx1_done_enc:
         vmovdqu	xmm6, OWORD PTR [rsp]
         vmovdqu	xmm7, OWORD PTR [rsp+16]
         vmovdqu	xmm8, OWORD PTR [rsp+32]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
         add	rsp, 48
         pop	r14
         pop	r13
@@ -13698,6 +14021,13 @@ GCM_generate_m0_avx2 PROC
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         ret
 GCM_generate_m0_avx2 ENDP
@@ -15378,6 +15708,29 @@ L_AES_GCM_encrypt_avx2_store_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+304]
         vmovdqu	xmm14, OWORD PTR [rsp+320]
         vmovdqu	xmm15, OWORD PTR [rsp+336]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
+        vmovdqu	OWORD PTR [rsp+320], xmm0
+        vmovdqu	OWORD PTR [rsp+336], xmm0
         add	rsp, 352
         pop	rsi
         pop	r14
@@ -16547,6 +16900,29 @@ L_AES_GCM_decrypt_avx2_cmp_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+296]
         vmovdqu	xmm14, OWORD PTR [rsp+312]
         vmovdqu	xmm15, OWORD PTR [rsp+328]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
+        vmovdqu	OWORD PTR [rsp+320], xmm0
+        vmovq	QWORD PTR [rsp+336], xmm0
         add	rsp, 344
         pop	rbp
         pop	rsi
@@ -16835,6 +17211,11 @@ L_AES_GCM_init_avx2_iv_done:
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+24]
         vmovdqu	xmm7, OWORD PTR [rsp+40]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovq	QWORD PTR [rsp+48], xmm0
         add	rsp, 56
         pop	r12
         pop	rsi
@@ -16900,6 +17281,9 @@ L_AES_GCM_aad_update_avx2_16_loop:
         vmovdqu	OWORD PTR [r8], xmm4
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovq	QWORD PTR [rsp+16], xmm0
         add	rsp, 24
         ret
 AES_GCM_aad_update_avx2 ENDP
@@ -16964,6 +17348,17 @@ L_AES_GCM_encrypt_block_avx2_aesenc_block_last:
         vmovdqu	OWORD PTR [r10], xmm0
         vmovdqu	OWORD PTR [rax], xmm3
         vzeroupper
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovq	QWORD PTR [rsp+144], xmm0
         add	rsp, 152
         ret
 AES_GCM_encrypt_block_avx2 ENDP
@@ -17018,6 +17413,9 @@ AES_GCM_ghash_block_avx2 PROC
         vmovdqu	OWORD PTR [rdx], xmm4
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovq	QWORD PTR [rsp+16], xmm0
         add	rsp, 24
         ret
 AES_GCM_ghash_block_avx2 ENDP
@@ -17896,6 +18294,27 @@ L_AES_GCM_encrypt_update_avx2_done_enc:
         vmovdqu	xmm13, OWORD PTR [rsp+272]
         vmovdqu	xmm14, OWORD PTR [rsp+288]
         vmovdqu	xmm15, OWORD PTR [rsp+304]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
         add	rsp, 320
         pop	rdi
         pop	r15
@@ -17980,6 +18399,11 @@ L_AES_GCM_encrypt_final_avx2_store_tag_done:
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+24]
         vmovdqu	xmm7, OWORD PTR [rsp+40]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovq	QWORD PTR [rsp+48], xmm0
         add	rsp, 56
         pop	r13
         pop	r12
@@ -18513,6 +18937,28 @@ L_AES_GCM_decrypt_update_avx2_done_dec:
         vmovdqu	xmm13, OWORD PTR [rsp+288]
         vmovdqu	xmm14, OWORD PTR [rsp+304]
         vmovdqu	xmm15, OWORD PTR [rsp+320]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
+        vmovdqu	OWORD PTR [rsp+160], xmm0
+        vmovdqu	OWORD PTR [rsp+176], xmm0
+        vmovdqu	OWORD PTR [rsp+192], xmm0
+        vmovdqu	OWORD PTR [rsp+208], xmm0
+        vmovdqu	OWORD PTR [rsp+224], xmm0
+        vmovdqu	OWORD PTR [rsp+240], xmm0
+        vmovdqu	OWORD PTR [rsp+256], xmm0
+        vmovdqu	OWORD PTR [rsp+272], xmm0
+        vmovdqu	OWORD PTR [rsp+288], xmm0
+        vmovdqu	OWORD PTR [rsp+304], xmm0
+        vmovdqu	OWORD PTR [rsp+320], xmm0
         add	rsp, 336
         pop	rdi
         pop	r15
@@ -18610,6 +19056,10 @@ L_AES_GCM_decrypt_final_avx2_cmp_tag_done:
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+16]
         vmovdqu	xmm7, OWORD PTR [rsp+32]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
         add	rsp, 48
         pop	r14
         pop	r13
@@ -18926,6 +19376,13 @@ GCM_generate_m0_vaes PROC
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         ret
 GCM_generate_m0_vaes ENDP
@@ -19299,6 +19756,8 @@ L_AES_GCM_encrypt_vaes_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_vaes_calc_iv_loop
         vmovdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm7, xmm7, OWORD PTR L_vaes_aes_gcm_bswap_mask
         vpxor	xmm5, xmm5, xmm7
@@ -20015,6 +20474,8 @@ L_AES_GCM_encrypt_vaes_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_vaes_calc_aad_loop
         vmovdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm7, xmm7, OWORD PTR L_vaes_aes_gcm_bswap_mask
         vpxor	xmm15, xmm15, xmm7
@@ -21039,6 +21500,8 @@ L_AES_GCM_encrypt_vaes_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_vaes_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_vaes_aesenc_last15_enc_avx_finish_enc:
         vmovdqu	xmm5, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm5, xmm5, OWORD PTR L_vaes_aes_gcm_bswap_mask
         vpxor	xmm15, xmm15, xmm5
@@ -21101,7 +21564,6 @@ L_AES_GCM_encrypt_vaes_store_tag_loop:
 L_AES_GCM_encrypt_vaes_store_tag_16:
         vmovdqu	OWORD PTR [r8], xmm0
 L_AES_GCM_encrypt_vaes_store_tag_done:
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+592]
         vmovdqu	xmm7, OWORD PTR [rsp+608]
         vmovdqu	xmm8, OWORD PTR [rsp+624]
@@ -21112,6 +21574,32 @@ L_AES_GCM_encrypt_vaes_store_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+704]
         vmovdqu	xmm14, OWORD PTR [rsp+720]
         vmovdqu	xmm15, OWORD PTR [rsp+736]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	OWORD PTR [rsp+736], xmm0
+        vzeroupper
         add	rsp, 752
         pop	r15
         pop	r14
@@ -21329,6 +21817,8 @@ L_AES_GCM_decrypt_vaes_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_vaes_calc_iv_loop
         vmovdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm7, xmm7, OWORD PTR L_vaes_aes_gcm_bswap_mask
         vpxor	xmm5, xmm5, xmm7
@@ -22045,6 +22535,8 @@ L_AES_GCM_decrypt_vaes_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_vaes_calc_aad_loop
         vmovdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm7, xmm7, OWORD PTR L_vaes_aes_gcm_bswap_mask
         vpxor	xmm15, xmm15, xmm7
@@ -23007,6 +23499,10 @@ L_AES_GCM_decrypt_vaes_aesenc_last15_dec_avx_loop:
         cmp	ebx, edx
         jb	L_AES_GCM_decrypt_vaes_aesenc_last15_dec_avx_loop
         vmovdqu	xmm5, OWORD PTR [rsp+16]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
         add	rsp, 32
         vpshufb	xmm5, xmm5, OWORD PTR L_vaes_aes_gcm_bswap_mask
         vpxor	xmm15, xmm15, xmm5
@@ -23070,6 +23566,8 @@ L_AES_GCM_decrypt_vaes_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_vaes_cmp_tag_loop
         cmp	bl, 0
         sete	bl
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_vaes_cmp_tag_done
@@ -23083,7 +23581,6 @@ L_AES_GCM_decrypt_vaes_cmp_tag_16:
         sete	bl
 L_AES_GCM_decrypt_vaes_cmp_tag_done:
         mov	DWORD PTR [rbp], ebx
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+600]
         vmovdqu	xmm7, OWORD PTR [rsp+616]
         vmovdqu	xmm8, OWORD PTR [rsp+632]
@@ -23094,6 +23591,33 @@ L_AES_GCM_decrypt_vaes_cmp_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+712]
         vmovdqu	xmm14, OWORD PTR [rsp+728]
         vmovdqu	xmm15, OWORD PTR [rsp+744]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	YMMWORD PTR [rsp+672], ymm0
+        vmovdqu	YMMWORD PTR [rsp+704], ymm0
+        vmovdqu	OWORD PTR [rsp+736], xmm0
+        vmovq	QWORD PTR [rsp+752], xmm0
+        vzeroupper
         add	rsp, 760
         pop	rbp
         pop	r15
@@ -23296,6 +23820,8 @@ L_AES_GCM_init_vaes_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_init_vaes_calc_iv_loop
         vmovdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm7, xmm7, OWORD PTR L_vaes_aes_gcm_bswap_mask
         vpxor	xmm4, xmm4, xmm7
@@ -23428,6 +23954,13 @@ L_AES_GCM_init_vaes_iv_done:
         vmovdqu	xmm7, OWORD PTR [rsp+40]
         vmovdqu	xmm8, OWORD PTR [rsp+56]
         vmovdqu	xmm15, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         pop	r13
         pop	r12
@@ -23973,7 +24506,6 @@ L_AES_GCM_aad_update_vaes_tail:
         jb	L_AES_GCM_aad_update_vaes_tail
 L_AES_GCM_aad_update_vaes_done:
         vmovdqa	OWORD PTR [r10], xmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+520]
         vmovdqu	xmm7, OWORD PTR [rsp+536]
         vmovdqu	xmm8, OWORD PTR [rsp+552]
@@ -23984,6 +24516,30 @@ L_AES_GCM_aad_update_vaes_done:
         vmovdqu	xmm13, OWORD PTR [rsp+632]
         vmovdqu	xmm14, OWORD PTR [rsp+648]
         vmovdqu	xmm15, OWORD PTR [rsp+664]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovq	QWORD PTR [rsp+672], xmm0
+        vzeroupper
         add	rsp, 680
         ret
 AES_GCM_aad_update_vaes ENDP
@@ -24102,6 +24658,10 @@ AES_GCM_ghash_block_vaes PROC
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovq	QWORD PTR [rsp+32], xmm0
         add	rsp, 40
         ret
 AES_GCM_ghash_block_vaes ENDP
@@ -25064,7 +25624,6 @@ L_AES_GCM_encrypt_update_vaes_last_block_ghash:
 L_AES_GCM_encrypt_update_vaes_last_block_done:
 L_AES_GCM_encrypt_update_vaes_done_enc:
         vmovdqa	OWORD PTR [r12], xmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+528]
         vmovdqu	xmm7, OWORD PTR [rsp+544]
         vmovdqu	xmm8, OWORD PTR [rsp+560]
@@ -25075,6 +25634,30 @@ L_AES_GCM_encrypt_update_vaes_done_enc:
         vmovdqu	xmm13, OWORD PTR [rsp+640]
         vmovdqu	xmm14, OWORD PTR [rsp+656]
         vmovdqu	xmm15, OWORD PTR [rsp+672]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	OWORD PTR [rsp+672], xmm0
+        vzeroupper
         add	rsp, 688
         pop	rbx
         pop	rsi
@@ -25175,6 +25758,16 @@ L_AES_GCM_encrypt_final_vaes_store_tag_done:
         vmovdqu	xmm11, OWORD PTR [rsp+96]
         vmovdqu	xmm12, OWORD PTR [rsp+112]
         vmovdqu	xmm13, OWORD PTR [rsp+128]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
         add	rsp, 144
         pop	r14
         pop	r12
@@ -26089,7 +26682,6 @@ L_AES_GCM_decrypt_update_vaes_aesenc_gfmul_last:
 L_AES_GCM_decrypt_update_vaes_last_block_done:
 L_AES_GCM_decrypt_update_vaes_done_dec:
         vmovdqa	OWORD PTR [r12], xmm15
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+528]
         vmovdqu	xmm7, OWORD PTR [rsp+544]
         vmovdqu	xmm8, OWORD PTR [rsp+560]
@@ -26100,6 +26692,30 @@ L_AES_GCM_decrypt_update_vaes_done_dec:
         vmovdqu	xmm13, OWORD PTR [rsp+640]
         vmovdqu	xmm14, OWORD PTR [rsp+656]
         vmovdqu	xmm15, OWORD PTR [rsp+672]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vmovdqu	YMMWORD PTR [rsp+160], ymm0
+        vmovdqu	YMMWORD PTR [rsp+192], ymm0
+        vmovdqu	YMMWORD PTR [rsp+224], ymm0
+        vmovdqu	YMMWORD PTR [rsp+256], ymm0
+        vmovdqu	YMMWORD PTR [rsp+288], ymm0
+        vmovdqu	YMMWORD PTR [rsp+320], ymm0
+        vmovdqu	YMMWORD PTR [rsp+352], ymm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovdqu	YMMWORD PTR [rsp+416], ymm0
+        vmovdqu	YMMWORD PTR [rsp+448], ymm0
+        vmovdqu	YMMWORD PTR [rsp+480], ymm0
+        vmovdqu	YMMWORD PTR [rsp+512], ymm0
+        vmovdqu	YMMWORD PTR [rsp+544], ymm0
+        vmovdqu	YMMWORD PTR [rsp+576], ymm0
+        vmovdqu	YMMWORD PTR [rsp+608], ymm0
+        vmovdqu	YMMWORD PTR [rsp+640], ymm0
+        vmovdqu	OWORD PTR [rsp+672], xmm0
+        vzeroupper
         add	rsp, 688
         pop	rbx
         pop	rsi
@@ -26196,6 +26812,8 @@ L_AES_GCM_decrypt_final_vaes_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_vaes_cmp_tag_loop
         cmp	r15b, 0
         sete	r15b
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_final_vaes_cmp_tag_done
@@ -26219,6 +26837,17 @@ L_AES_GCM_decrypt_final_vaes_cmp_tag_done:
         vmovdqu	xmm12, OWORD PTR [rsp+112]
         vmovdqu	xmm13, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
         add	rsp, 160
         pop	r15
         pop	rbp
@@ -26779,6 +27408,13 @@ L_AES_GCMSIV_polyval_vaes_done:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vmovdqu	YMMWORD PTR [rsp+96], ymm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	r12
         ret
@@ -26838,18 +27474,18 @@ AES_GCMSIV_ctr_vaes PROC
         vmovdqu	OWORD PTR [rsp+64], xmm10
         vmovdqu	OWORD PTR [rsp+80], xmm11
         vbroadcasti128	ymm7, OWORD PTR [r10]
-        vbroadcasti128	ymm8, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_vaes+128]
-        vbroadcasti128	ymm9, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_vaes+32]
-        vbroadcasti128	ymm10, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_vaes+16]
+        vbroadcasti128	ymm8, OWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+128]
+        vbroadcasti128	ymm9, OWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+32]
+        vbroadcasti128	ymm10, OWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+16]
         xor	r11d, r11d
         cmp	r8d, 128
         mov	r12d, r8d
         jb	L_AES_GCMSIV_ctr_vaes_done_128
         and	r12d, 4294967168
-        vpaddd	ymm4, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes]
-        vpaddd	ymm5, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes+32]
-        vpaddd	ymm6, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes+64]
-        vpaddd	ymm7, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes+96]
+        vpaddd	ymm4, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes]
+        vpaddd	ymm5, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+32]
+        vpaddd	ymm6, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+64]
+        vpaddd	ymm7, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+96]
 L_AES_GCMSIV_ctr_vaes_enc_128:
         ; 128 bytes of input
         lea	r13, QWORD PTR [rcx+r11]
@@ -26965,7 +27601,7 @@ L_AES_GCMSIV_ctr_vaes_enc_32:
         ; siv_aes_ctr_enc_32
         lea	r13, QWORD PTR [rcx+r11]
         lea	r14, QWORD PTR [rdx+r11]
-        vpaddd	ymm0, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes]
+        vpaddd	ymm0, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes]
         vpaddd	ymm7, ymm7, ymm9
         ; aes_enc_block
         vbroadcasti128	ymm11, OWORD PTR [r9]
@@ -27067,6 +27703,11 @@ L_AES_GCMSIV_ctr_vaes_done_enc:
         vmovdqu	xmm9, OWORD PTR [rsp+48]
         vmovdqu	xmm10, OWORD PTR [rsp+64]
         vmovdqu	xmm11, OWORD PTR [rsp+80]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	YMMWORD PTR [rsp], ymm0
+        vmovdqu	YMMWORD PTR [rsp+32], ymm0
+        vmovdqu	YMMWORD PTR [rsp+64], ymm0
+        vzeroupper
         add	rsp, 96
         pop	r14
         pop	r13
@@ -27406,6 +28047,13 @@ GCM_generate_m0_avx512 PROC
         vmovdqu	xmm8, OWORD PTR [rsp+40]
         vmovdqu	xmm9, OWORD PTR [rsp+56]
         vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         ret
 GCM_generate_m0_avx512 ENDP
@@ -27779,6 +28427,8 @@ L_AES_GCM_encrypt_avx512_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_avx512_calc_iv_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx512_aes_gcm_bswap_mask
         vpxor	xmm4, xmm4, xmm8
@@ -28394,6 +29044,8 @@ L_AES_GCM_encrypt_avx512_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_encrypt_avx512_calc_aad_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx512_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm8
@@ -30216,6 +30868,8 @@ L_AES_GCM_encrypt_avx512_aesenc_last15_enc_avx_byte_loop:
         jb	L_AES_GCM_encrypt_avx512_aesenc_last15_enc_avx_byte_loop
 L_AES_GCM_encrypt_avx512_aesenc_last15_enc_avx_finish_enc:
         vmovdqu	xmm4, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm4, xmm4, OWORD PTR L_avx512_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm4
@@ -30280,7 +30934,6 @@ L_AES_GCM_encrypt_avx512_store_tag_loop:
 L_AES_GCM_encrypt_avx512_store_tag_16:
         vmovdqu	OWORD PTR [r8], xmm0
 L_AES_GCM_encrypt_avx512_store_tag_done:
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+1120]
         vmovdqu	xmm7, OWORD PTR [rsp+1136]
         vmovdqu	xmm8, OWORD PTR [rsp+1152]
@@ -30291,6 +30944,28 @@ L_AES_GCM_encrypt_avx512_store_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+1232]
         vmovdqu	xmm14, OWORD PTR [rsp+1248]
         vmovdqu	xmm15, OWORD PTR [rsp+1264]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu64	[rsp+384], zmm0
+        vmovdqu64	[rsp+448], zmm0
+        vmovdqu64	[rsp+512], zmm0
+        vmovdqu64	[rsp+576], zmm0
+        vmovdqu64	[rsp+640], zmm0
+        vmovdqu64	[rsp+704], zmm0
+        vmovdqu64	[rsp+768], zmm0
+        vmovdqu64	[rsp+832], zmm0
+        vmovdqu64	[rsp+896], zmm0
+        vmovdqu64	[rsp+960], zmm0
+        vmovdqu64	[rsp+1024], zmm0
+        vmovdqu64	[rsp+1088], zmm0
+        vmovdqu64	[rsp+1152], zmm0
+        vmovdqu64	[rsp+1216], zmm0
+        vzeroupper
         add	rsp, 1280
         pop	r15
         pop	r14
@@ -30508,6 +31183,8 @@ L_AES_GCM_decrypt_avx512_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_avx512_calc_iv_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx512_aes_gcm_bswap_mask
         vpxor	xmm4, xmm4, xmm8
@@ -31123,6 +31800,8 @@ L_AES_GCM_decrypt_avx512_calc_aad_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_decrypt_avx512_calc_aad_loop
         vmovdqu	xmm8, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm8, xmm8, OWORD PTR L_avx512_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm8
@@ -32728,6 +33407,10 @@ L_AES_GCM_decrypt_avx512_aesenc_last15_dec_avx_loop:
         cmp	ebx, edx
         jb	L_AES_GCM_decrypt_avx512_aesenc_last15_dec_avx_loop
         vmovdqu	xmm4, OWORD PTR [rsp+16]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
+        mov	QWORD PTR [rsp+16], 0
+        mov	QWORD PTR [rsp+24], 0
         add	rsp, 32
         vpshufb	xmm4, xmm4, OWORD PTR L_avx512_aes_gcm_bswap_mask
         vpxor	xmm6, xmm6, xmm4
@@ -32793,6 +33476,8 @@ L_AES_GCM_decrypt_avx512_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_avx512_cmp_tag_loop
         cmp	bl, 0
         sete	bl
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_avx512_cmp_tag_done
@@ -32806,7 +33491,6 @@ L_AES_GCM_decrypt_avx512_cmp_tag_16:
         sete	bl
 L_AES_GCM_decrypt_avx512_cmp_tag_done:
         mov	DWORD PTR [rbp], ebx
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+1128]
         vmovdqu	xmm7, OWORD PTR [rsp+1144]
         vmovdqu	xmm8, OWORD PTR [rsp+1160]
@@ -32817,6 +33501,29 @@ L_AES_GCM_decrypt_avx512_cmp_tag_done:
         vmovdqu	xmm13, OWORD PTR [rsp+1240]
         vmovdqu	xmm14, OWORD PTR [rsp+1256]
         vmovdqu	xmm15, OWORD PTR [rsp+1272]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu64	[rsp+384], zmm0
+        vmovdqu64	[rsp+448], zmm0
+        vmovdqu64	[rsp+512], zmm0
+        vmovdqu64	[rsp+576], zmm0
+        vmovdqu64	[rsp+640], zmm0
+        vmovdqu64	[rsp+704], zmm0
+        vmovdqu64	[rsp+768], zmm0
+        vmovdqu64	[rsp+832], zmm0
+        vmovdqu64	[rsp+896], zmm0
+        vmovdqu64	[rsp+960], zmm0
+        vmovdqu64	[rsp+1024], zmm0
+        vmovdqu64	[rsp+1088], zmm0
+        vmovdqu64	[rsp+1152], zmm0
+        vmovdqu64	[rsp+1216], zmm0
+        vmovq	QWORD PTR [rsp+1280], xmm0
+        vzeroupper
         add	rsp, 1288
         pop	rbp
         pop	r15
@@ -33019,6 +33726,8 @@ L_AES_GCM_init_avx512_calc_iv_loop:
         cmp	ecx, edx
         jb	L_AES_GCM_init_avx512_calc_iv_loop
         vmovdqu	xmm7, OWORD PTR [rsp]
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         vpshufb	xmm7, xmm7, OWORD PTR L_avx512_aes_gcm_bswap_mask
         vpxor	xmm4, xmm4, xmm7
@@ -33151,6 +33860,13 @@ L_AES_GCM_init_avx512_iv_done:
         vmovdqu	xmm7, OWORD PTR [rsp+40]
         vmovdqu	xmm8, OWORD PTR [rsp+56]
         vmovdqu	xmm15, OWORD PTR [rsp+72]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovq	QWORD PTR [rsp+80], xmm0
         add	rsp, 88
         pop	r13
         pop	r12
@@ -33595,7 +34311,6 @@ L_AES_GCM_aad_update_avx512_tail:
         jb	L_AES_GCM_aad_update_avx512_tail
 L_AES_GCM_aad_update_avx512_done:
         vmovdqa	OWORD PTR [r10], xmm6
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+264]
         vmovdqu	xmm7, OWORD PTR [rsp+280]
         vmovdqu	xmm8, OWORD PTR [rsp+296]
@@ -33606,6 +34321,16 @@ L_AES_GCM_aad_update_avx512_done:
         vmovdqu	xmm13, OWORD PTR [rsp+376]
         vmovdqu	xmm14, OWORD PTR [rsp+392]
         vmovdqu	xmm15, OWORD PTR [rsp+408]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu	YMMWORD PTR [rsp+384], ymm0
+        vmovq	QWORD PTR [rsp+416], xmm0
+        vzeroupper
         add	rsp, 424
         ret
 AES_GCM_aad_update_avx512 ENDP
@@ -33724,6 +34449,10 @@ AES_GCM_ghash_block_avx512 PROC
         vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovq	QWORD PTR [rsp+32], xmm0
         add	rsp, 40
         ret
 AES_GCM_ghash_block_avx512 ENDP
@@ -35483,7 +36212,6 @@ L_AES_GCM_encrypt_update_avx512_last_block_ghash:
 L_AES_GCM_encrypt_update_avx512_last_block_done:
 L_AES_GCM_encrypt_update_avx512_done_enc:
         vmovdqa	OWORD PTR [r12], xmm6
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+1048]
         vmovdqu	xmm7, OWORD PTR [rsp+1064]
         vmovdqu	xmm8, OWORD PTR [rsp+1080]
@@ -35494,6 +36222,29 @@ L_AES_GCM_encrypt_update_avx512_done_enc:
         vmovdqu	xmm13, OWORD PTR [rsp+1160]
         vmovdqu	xmm14, OWORD PTR [rsp+1176]
         vmovdqu	xmm15, OWORD PTR [rsp+1192]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu64	[rsp+384], zmm0
+        vmovdqu64	[rsp+448], zmm0
+        vmovdqu64	[rsp+512], zmm0
+        vmovdqu64	[rsp+576], zmm0
+        vmovdqu64	[rsp+640], zmm0
+        vmovdqu64	[rsp+704], zmm0
+        vmovdqu64	[rsp+768], zmm0
+        vmovdqu64	[rsp+832], zmm0
+        vmovdqu64	[rsp+896], zmm0
+        vmovdqu64	[rsp+960], zmm0
+        vmovdqu64	[rsp+1024], zmm0
+        vmovdqu64	[rsp+1088], zmm0
+        vmovdqu	YMMWORD PTR [rsp+1152], ymm0
+        vmovdqu	OWORD PTR [rsp+1184], xmm0
+        vmovq	QWORD PTR [rsp+1200], xmm0
+        vzeroupper
         add	rsp, 1208
         pop	rbp
         pop	rbx
@@ -35596,6 +36347,16 @@ L_AES_GCM_encrypt_final_avx512_store_tag_done:
         vmovdqu	xmm11, OWORD PTR [rsp+96]
         vmovdqu	xmm12, OWORD PTR [rsp+112]
         vmovdqu	xmm13, OWORD PTR [rsp+128]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
         add	rsp, 144
         pop	r14
         pop	r12
@@ -37153,7 +37914,6 @@ L_AES_GCM_decrypt_update_avx512_aesenc_gfmul_last:
 L_AES_GCM_decrypt_update_avx512_last_block_done:
 L_AES_GCM_decrypt_update_avx512_done_dec:
         vmovdqa	OWORD PTR [r12], xmm6
-        vzeroupper
         vmovdqu	xmm6, OWORD PTR [rsp+1040]
         vmovdqu	xmm7, OWORD PTR [rsp+1056]
         vmovdqu	xmm8, OWORD PTR [rsp+1072]
@@ -37164,6 +37924,28 @@ L_AES_GCM_decrypt_update_avx512_done_dec:
         vmovdqu	xmm13, OWORD PTR [rsp+1152]
         vmovdqu	xmm14, OWORD PTR [rsp+1168]
         vmovdqu	xmm15, OWORD PTR [rsp+1184]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu64	[rsp+128], zmm0
+        vmovdqu64	[rsp+192], zmm0
+        vmovdqu64	[rsp+256], zmm0
+        vmovdqu64	[rsp+320], zmm0
+        vmovdqu64	[rsp+384], zmm0
+        vmovdqu64	[rsp+448], zmm0
+        vmovdqu64	[rsp+512], zmm0
+        vmovdqu64	[rsp+576], zmm0
+        vmovdqu64	[rsp+640], zmm0
+        vmovdqu64	[rsp+704], zmm0
+        vmovdqu64	[rsp+768], zmm0
+        vmovdqu64	[rsp+832], zmm0
+        vmovdqu64	[rsp+896], zmm0
+        vmovdqu64	[rsp+960], zmm0
+        vmovdqu64	[rsp+1024], zmm0
+        vmovdqu64	[rsp+1088], zmm0
+        vmovdqu	YMMWORD PTR [rsp+1152], ymm0
+        vmovdqu	OWORD PTR [rsp+1184], xmm0
+        vzeroupper
         add	rsp, 1200
         pop	rbx
         pop	rsi
@@ -37261,6 +38043,8 @@ L_AES_GCM_decrypt_final_avx512_cmp_tag_loop:
         jne	L_AES_GCM_decrypt_final_avx512_cmp_tag_loop
         cmp	r15b, 0
         sete	r15b
+        mov	QWORD PTR [rsp], 0
+        mov	QWORD PTR [rsp+8], 0
         add	rsp, 16
         xor	rcx, rcx
         jmp	L_AES_GCM_decrypt_final_avx512_cmp_tag_done
@@ -37284,6 +38068,17 @@ L_AES_GCM_decrypt_final_avx512_cmp_tag_done:
         vmovdqu	xmm12, OWORD PTR [rsp+112]
         vmovdqu	xmm13, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu	OWORD PTR [rsp], xmm0
+        vmovdqu	OWORD PTR [rsp+16], xmm0
+        vmovdqu	OWORD PTR [rsp+32], xmm0
+        vmovdqu	OWORD PTR [rsp+48], xmm0
+        vmovdqu	OWORD PTR [rsp+64], xmm0
+        vmovdqu	OWORD PTR [rsp+80], xmm0
+        vmovdqu	OWORD PTR [rsp+96], xmm0
+        vmovdqu	OWORD PTR [rsp+112], xmm0
+        vmovdqu	OWORD PTR [rsp+128], xmm0
+        vmovdqu	OWORD PTR [rsp+144], xmm0
         add	rsp, 160
         pop	r15
         pop	rbp
@@ -38043,6 +38838,11 @@ L_AES_GCMSIV_polyval_avx512_done:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	r12
         ret
@@ -38106,9 +38906,9 @@ AES_GCMSIV_ctr_avx512 PROC
         vmovdqu	OWORD PTR [rsp+128], xmm14
         vmovdqu	OWORD PTR [rsp+144], xmm15
         vbroadcasti32x4	zmm7, OWORD PTR [r10]
-        vbroadcasti32x4	zmm8, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_avx512+256]
-        vbroadcasti32x4	zmm9, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_avx512+64]
-        vbroadcasti32x4	zmm10, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_avx512+16]
+        vbroadcasti32x4	zmm8, OWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+256]
+        vbroadcasti32x4	zmm9, OWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+64]
+        vbroadcasti32x4	zmm10, OWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+16]
         xor	r11d, r11d
         cmp	r8d, 64
         jb	L_AES_GCMSIV_ctr_avx512_done_64
@@ -38136,10 +38936,10 @@ L_AES_GCMSIV_ctr_avx512_key_cached:
         mov	r12d, r8d
         jb	L_AES_GCMSIV_ctr_avx512_done_256
         and	r12d, 4294967040
-        vpaddd	zmm4, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512]
-        vpaddd	zmm5, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512+64]
-        vpaddd	zmm6, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512+128]
-        vpaddd	zmm7, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512+192]
+        vpaddd	zmm4, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512]
+        vpaddd	zmm5, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+64]
+        vpaddd	zmm6, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+128]
+        vpaddd	zmm7, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+192]
 L_AES_GCMSIV_ctr_avx512_enc_256:
         ; 256 bytes of input
         lea	r13, QWORD PTR [rcx+r11]
@@ -38243,7 +39043,7 @@ L_AES_GCMSIV_ctr_avx512_enc_64:
         ; siv_ctr_enc_64
         lea	r13, QWORD PTR [rcx+r11]
         lea	r14, QWORD PTR [rdx+r11]
-        vpaddd	zmm0, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512]
+        vpaddd	zmm0, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512]
         vpaddd	zmm7, zmm7, zmm9
         ; aes_enc_block
         vpxorq	zmm0, zmm0, zmm12
@@ -38337,6 +39137,11 @@ L_AES_GCMSIV_ctr_avx512_done_enc:
         vmovdqu	xmm13, OWORD PTR [rsp+112]
         vmovdqu	xmm14, OWORD PTR [rsp+128]
         vmovdqu	xmm15, OWORD PTR [rsp+144]
+        vpxor	xmm0, xmm0, xmm0
+        vmovdqu64	[rsp], zmm0
+        vmovdqu64	[rsp+64], zmm0
+        vmovdqu	YMMWORD PTR [rsp+128], ymm0
+        vzeroupper
         add	rsp, 160
         pop	r14
         pop	r13

@@ -325,6 +325,7 @@ INCL_TARGS := 	wolfssl/callbacks.h \
 	wolfssl/wolfcrypt/types.h \
 	wolfssl/wolfcrypt/visibility.h \
 	wolfssl/wolfcrypt/wc_encrypt.h \
+	wolfssl/wolfcrypt/wc_hqc.h \
 	wolfssl/wolfcrypt/wc_kyber.h \
 	wolfssl/wolfcrypt/wc_lms.h \
 	wolfssl/wolfcrypt/wc_pkcs11.h \

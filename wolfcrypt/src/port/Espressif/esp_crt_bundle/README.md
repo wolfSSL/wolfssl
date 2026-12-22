@@ -22,6 +22,20 @@ When in doubt, delete the `./build` directory. This is particularly important wh
 | `cacrt_local.pem` | Extra roots for this port (currently none) | FULL and CMN |
 | `cacrt_deprecated.pem` | Unexpired roots Mozilla removed for age, retirement or at the CA's request | Only with `WOLFSSL_CERTIFICATE_BUNDLE_DEPRECATED_LIST` |
 
+The verify callback finds a root by its subject, so every certificate in a
+bundle, including a custom bundle, needs a unique subject. Exact duplicates
+are dropped; two different certificates with one subject fail the build. To
+use a reissued root, replace the existing one instead of adding a second copy.
+
+The build also refuses a root whose subject the generator cannot sort the way
+wolfSSL compares it: a BMPString or UniversalString value; a name (2.5.4.41),
+givenName (2.5.4.42), initials (2.5.4.43), x500UniqueIdentifier (2.5.4.45),
+dnQualifier (2.5.4.46) or pkcs9 contentType (1.2.840.113549.1.9.3) attribute;
+a pilot attribute (0.9.2342.19200300.100.1.N, N below 128) other than the
+four wolfSSL names (UID, rfc822Mailbox, favouriteDrink, DC), which wolfSSL
+rejects; or a subject over 329 bytes in wolfSSL's form. Replace such a root
+with one whose subject uses other attributes.
+
 To update the bundle:
 
 1. Replace `cacrt_all.pem` with a current curl `cacert.pem`.
@@ -65,7 +79,8 @@ files:
 When a server's chain ends in a cross-sign whose issuer is not in the bundle,
 the verify callback accepts it if a bundle root has the same subject, public
 key and subject key ID, the root is self-issued with no path length, name or
-policy constraints, and the cross-signed cert is a CA. With
+policy constraints, and the cross-signed cert is a CA with another cert below
+it in the chain. With
 `WOLFSSL_ALT_CERT_CHAINS` this check is not used: the callback looks for the
 issuer of each cert in the chain instead. For example, Google's `GTS Root R4` cross-signed by the retired
 `GlobalSign Root CA`, or `USERTrust ECC Certification Authority` cross-signed

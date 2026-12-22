@@ -1377,6 +1377,16 @@ L_transform_sha512_avx1_start:
         addq	%r14, 48(%rdi)
         addq	%r15, 56(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
         addq	$0x90, %rsp
         popq	%r15
         popq	%r14
@@ -2670,6 +2680,17 @@ L_sha512_len_avx1_start:
         movq	%r15, 56(%rdi)
         jnz	L_sha512_len_avx1_begin
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovq	%xmm0, 144(%rsp)
         addq	$0x98, %rsp
         popq	%rbp
         popq	%r15
@@ -3938,6 +3959,16 @@ L_transform_sha512_avx1_rorx_start:
         addq	%r14, 48(%rdi)
         addq	%r15, 56(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
         addq	$0x90, %rsp
         popq	%r15
         popq	%r14
@@ -5176,6 +5207,17 @@ L_sha512_len_avx1_rorx_start:
         movq	%r15, 56(%rdi)
         jnz	L_sha512_len_avx1_rorx_begin
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%xmm0, (%rsp)
+        vmovdqu	%xmm0, 16(%rsp)
+        vmovdqu	%xmm0, 32(%rsp)
+        vmovdqu	%xmm0, 48(%rsp)
+        vmovdqu	%xmm0, 64(%rsp)
+        vmovdqu	%xmm0, 80(%rsp)
+        vmovdqu	%xmm0, 96(%rsp)
+        vmovdqu	%xmm0, 112(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
+        vmovq	%xmm0, 144(%rsp)
         addq	$0x98, %rsp
         popq	%rbp
         popq	%r15
@@ -6397,6 +6439,12 @@ L_sha256_avx2_start:
         addq	%r14, 48(%rdi)
         addq	%r15, 56(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
         vzeroupper
         addq	$0x90, %rsp
         popq	%r15
@@ -8029,6 +8077,52 @@ L_sha512_len_avx2_tail:
         movq	%r14, 48(%rdi)
         movq	%r15, 56(%rdi)
         jnz	L_sha512_len_avx2_begin
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%ymm0, 704(%rsp)
+        vmovdqu	%ymm0, 736(%rsp)
+        vmovdqu	%ymm0, 768(%rsp)
+        vmovdqu	%ymm0, 800(%rsp)
+        vmovdqu	%ymm0, 832(%rsp)
+        vmovdqu	%ymm0, 864(%rsp)
+        vmovdqu	%ymm0, 896(%rsp)
+        vmovdqu	%ymm0, 928(%rsp)
+        vmovdqu	%ymm0, 960(%rsp)
+        vmovdqu	%ymm0, 992(%rsp)
+        vmovdqu	%ymm0, 1024(%rsp)
+        vmovdqu	%ymm0, 1056(%rsp)
+        vmovdqu	%ymm0, 1088(%rsp)
+        vmovdqu	%ymm0, 1120(%rsp)
+        vmovdqu	%ymm0, 1152(%rsp)
+        vmovdqu	%ymm0, 1184(%rsp)
+        vmovdqu	%ymm0, 1216(%rsp)
+        vmovdqu	%ymm0, 1248(%rsp)
+        vmovdqu	%ymm0, 1280(%rsp)
+        vmovdqu	%ymm0, 1312(%rsp)
+        vmovdqu	%xmm0, 1344(%rsp)
+        vmovq	%xmm0, 1360(%rsp)
+        vzeroupper
         addq	$0x558, %rsp
 L_sha512_len_avx2_done:
         xorq	%rax, %rax
@@ -9193,6 +9287,12 @@ L_sha256_len_avx2_rorx_start:
         addq	%r14, 48(%rdi)
         addq	%r15, 56(%rdi)
         xorq	%rax, %rax
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%xmm0, 128(%rsp)
         vzeroupper
         addq	$0x90, %rsp
         popq	%r15
@@ -10747,6 +10847,52 @@ L_sha512_len_avx2_rorx_tail:
         movq	%r14, 48(%rdi)
         movq	%r15, 56(%rdi)
         jnz	L_sha512_len_avx2_rorx_begin
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu	%ymm0, (%rsp)
+        vmovdqu	%ymm0, 32(%rsp)
+        vmovdqu	%ymm0, 64(%rsp)
+        vmovdqu	%ymm0, 96(%rsp)
+        vmovdqu	%ymm0, 128(%rsp)
+        vmovdqu	%ymm0, 160(%rsp)
+        vmovdqu	%ymm0, 192(%rsp)
+        vmovdqu	%ymm0, 224(%rsp)
+        vmovdqu	%ymm0, 256(%rsp)
+        vmovdqu	%ymm0, 288(%rsp)
+        vmovdqu	%ymm0, 320(%rsp)
+        vmovdqu	%ymm0, 352(%rsp)
+        vmovdqu	%ymm0, 384(%rsp)
+        vmovdqu	%ymm0, 416(%rsp)
+        vmovdqu	%ymm0, 448(%rsp)
+        vmovdqu	%ymm0, 480(%rsp)
+        vmovdqu	%ymm0, 512(%rsp)
+        vmovdqu	%ymm0, 544(%rsp)
+        vmovdqu	%ymm0, 576(%rsp)
+        vmovdqu	%ymm0, 608(%rsp)
+        vmovdqu	%ymm0, 640(%rsp)
+        vmovdqu	%ymm0, 672(%rsp)
+        vmovdqu	%ymm0, 704(%rsp)
+        vmovdqu	%ymm0, 736(%rsp)
+        vmovdqu	%ymm0, 768(%rsp)
+        vmovdqu	%ymm0, 800(%rsp)
+        vmovdqu	%ymm0, 832(%rsp)
+        vmovdqu	%ymm0, 864(%rsp)
+        vmovdqu	%ymm0, 896(%rsp)
+        vmovdqu	%ymm0, 928(%rsp)
+        vmovdqu	%ymm0, 960(%rsp)
+        vmovdqu	%ymm0, 992(%rsp)
+        vmovdqu	%ymm0, 1024(%rsp)
+        vmovdqu	%ymm0, 1056(%rsp)
+        vmovdqu	%ymm0, 1088(%rsp)
+        vmovdqu	%ymm0, 1120(%rsp)
+        vmovdqu	%ymm0, 1152(%rsp)
+        vmovdqu	%ymm0, 1184(%rsp)
+        vmovdqu	%ymm0, 1216(%rsp)
+        vmovdqu	%ymm0, 1248(%rsp)
+        vmovdqu	%ymm0, 1280(%rsp)
+        vmovdqu	%ymm0, 1312(%rsp)
+        vmovdqu	%xmm0, 1344(%rsp)
+        vmovq	%xmm0, 1360(%rsp)
+        vzeroupper
         addq	$0x558, %rsp
 L_sha512_len_avx2_rorx_done:
         xorq	%rax, %rax
@@ -15755,6 +15901,15 @@ L_sha512_x8_xmss_f_blk2:
         vmovdqu64	%zmm6, 384(%rdi)
         vpaddq	448(%rsp), %zmm7, %zmm7
         vmovdqu64	%zmm7, 448(%rdi)
+        vpxor	%xmm0, %xmm0, %xmm0
+        vmovdqu64	%zmm0, (%rsp)
+        vmovdqu64	%zmm0, 64(%rsp)
+        vmovdqu64	%zmm0, 128(%rsp)
+        vmovdqu64	%zmm0, 192(%rsp)
+        vmovdqu64	%zmm0, 256(%rsp)
+        vmovdqu64	%zmm0, 320(%rsp)
+        vmovdqu64	%zmm0, 384(%rsp)
+        vmovdqu64	%zmm0, 448(%rsp)
         vzeroupper
         addq	$0x200, %rsp
         popq	%rbp

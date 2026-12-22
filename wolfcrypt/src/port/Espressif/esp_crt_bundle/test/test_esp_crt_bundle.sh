@@ -116,10 +116,12 @@ gen_bundle full_deprecated --input "$ALL" "$LOCAL" "$DEPRECATED"
 gen_bundle cmn --input "$ALL" "$LOCAL" --filter "$CSV"
 gen_bundle cmn_deprecated --input "$ALL" "$LOCAL" "$DEPRECATED" \
     --filter "$CSV"
-# Plus the test roots, for the chain checks.
-gen_bundle trust --input "$ALL" "$LOCAL" "$CERTS/test_roots.pem"
+# Plus the test roots, for the chain checks, and the roots whose wolfSSL
+# subject string differs from the raw name text, for the bundle order.
+gen_bundle trust --input "$ALL" "$LOCAL" "$CERTS/test_roots.pem" \
+    "$CERTS/test_names.pem"
 gen_bundle trust_deprecated --input "$ALL" "$LOCAL" "$DEPRECATED" \
-    "$CERTS/test_roots.pem"
+    "$CERTS/test_roots.pem" "$CERTS/test_names.pem"
 
 for b in full full_deprecated cmn cmn_deprecated trust trust_deprecated; do
     check "$WORK/test-default" order "$WORK/$b/x509_crt_bundle_wolfssl"
@@ -147,12 +149,14 @@ default|x_name_constraints|reject|Bundle root has constraints
 default|x_policy_constraints|reject|Bundle root has constraints
 default|x_not_self_issued|reject|Bundle cert is not a self-issued CA
 default|x_not_ca|reject|Cross-signed cert is not a CA
+default|x_cross_only|reject|No certificate bundle root verifies the chain
 alt|x_ok|accept|Found in bundle: /O=wolfSSL Test/CN=Test Root
 alt|x_pathlen|accept|Found in bundle: /O=wolfSSL Test/CN=Test PathLen Root
 alt|x_name_constraints|accept|Found in bundle: /O=wolfSSL Test/CN=Test NameConstraints Root
 alt|x_policy_constraints|accept|Found in bundle: /O=wolfSSL Test/CN=Test PolicyConstraints Root
 alt|x_not_self_issued|accept|Found in bundle: /O=wolfSSL Test/CN=Test Sub CA
 alt|x_not_ca|reject|Not found in bundle: /O=wolfSSL Test/CN=Untrusted Root
+alt|x_cross_only|reject|Not found in bundle: /O=wolfSSL Test/CN=Untrusted Root
 alt|x_other_key|reject|Failed to verify cert after loading new CA
 alt|x_other_skid|reject|Failed to verify cert after loading new CA
 both|amazon_by_starfield_g2|accept|Found in bundle: /C=US/ST=Arizona/L=Scottsdale/O=Starfield

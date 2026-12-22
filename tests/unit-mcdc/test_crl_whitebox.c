@@ -334,6 +334,56 @@ static void wb_compare_crlnumber(void)
     }
 }
 
+/* ----------------------------------------------------- CompareCRLlastDate */
+/* A CRL only reaches the date checks with a trusted signature, so a non-digit
+ * or an unknown format has no public path. Each row checks the result too. */
+static int wb_compare_crl_lastdate(void)
+{
+    CRL_Entry newEntry;
+    CRL_Entry stored;
+    size_t i;
+    int failed = 0;
+
+    static const struct {
+        const char* a; byte fa; const char* b; byte fb; int expect;
+    } rows[] = {
+        /* UTCTime 49 is 2049 and 50 is 1950 */
+        { "490101000000Z", ASN_UTC_TIME, "500101000000Z", ASN_UTC_TIME,
+          MP_GT },
+        { "500101000000Z", ASN_UTC_TIME, "490101000000Z", ASN_UTC_TIME,
+          MP_LT },
+        /* same instant in both formats: every digit compared */
+        { "20400101000000Z", ASN_GENERALIZED_TIME, "400101000000Z",
+          ASN_UTC_TIME, MP_EQ },
+        { "400101000000Z", ASN_UTC_TIME, "20400101000001Z",
+          ASN_GENERALIZED_TIME, MP_LT },
+        /* '/' is below '0' and ':' is above '9' */
+        { "4/0101000000Z", ASN_UTC_TIME, "400101000000Z", ASN_UTC_TIME,
+          ASN_PARSE_E },
+        { "400101000000Z", ASN_UTC_TIME, "4:0101000000Z", ASN_UTC_TIME,
+          ASN_PARSE_E },
+        { "400101000000Z", ASN_OTHER_TYPE, "400101000000Z", ASN_UTC_TIME,
+          ASN_PARSE_E },
+        { "400101000000Z", ASN_UTC_TIME, "400101000000Z", ASN_OTHER_TYPE,
+          ASN_PARSE_E },
+    };
+
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        XMEMSET(&newEntry, 0, sizeof(newEntry));
+        XMEMSET(&stored, 0, sizeof(stored));
+        XMEMCPY(newEntry.lastDate, rows[i].a, XSTRLEN(rows[i].a));
+        XMEMCPY(stored.lastDate, rows[i].b, XSTRLEN(rows[i].b));
+        newEntry.lastDateFormat = rows[i].fa;
+        stored.lastDateFormat = rows[i].fb;
+        WB_NOTE(i);
+        if (CompareCRLlastDate(&newEntry, &stored) != rows[i].expect) {
+            printf("crl white-box: CompareCRLlastDate row %d wrong\n", (int)i);
+            failed = 1;
+        }
+    }
+    return failed;
+}
+
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 static int wb_compare_crlnumber_failures(void)
 {
@@ -725,6 +775,8 @@ int main(void)
     wb_buffer_load_store(cm);
 
     wb_compare_crlnumber();
+    if (wb_compare_crl_lastdate())
+        failed = 1;
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_compare_crlnumber_failures()) {
         puts("crl white-box: CRL number comparison failure cases failed");

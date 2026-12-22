@@ -22,10 +22,16 @@
  "comment": "Crypto-callback dispatcher under Apple clang. Not covered by --enable-all; verifies the cryptocb find/setkey/keygen path compiles and runs on the macOS toolchain.",
  "configure": ["--enable-cryptocb", "--enable-keygen", "--enable-cryptocbutils=setkey",
   "--enable-aesctr"]},
+{"name": "ech", "minutes": 1.0,
+ "comment": "Plain --enable-ech on arm64, where Base64 encoding is off by default: the example server prints its ECH config in base64, which --enable-all would hide.",
+ "configure": ["--enable-ech"]},
 {"name": "default", "minutes": 0.5,
  "comment": "Default build: --enable-sys-ca-certs is auto-on on macOS, so this exercises Apple keychain / system trust loading in src/ssl_load.c that has no Linux equivalent.",
  "configure": []},
 {"name": "no-sys-ca-certs", "minutes": 0.5,
  "comment": "Validates the configure-time auto-enable override and that the build compiles out the Security.framework code path cleanly - macOS is the only OS where sys-ca-certs is auto-on by default.",
- "configure": ["--disable-sys-ca-certs"]}
+ "configure": ["--disable-sys-ca-certs"]},
+{"name": "wolf-memfuncs", "minutes": 1.0,
+ "comment": "wc_memset/wc_memcpy 64-bit generic word path under clang (arm64 runner) behind XMEMSET/XMEMCPY.",
+ "configure": ["CPPFLAGS=-DUSE_WOLF_MEMSET -DUSE_WOLF_MEMCPY"]}
 ]

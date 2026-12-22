@@ -436,3 +436,44 @@ int test_wc_BufferKeyEncryptDecryptUnknownCipher(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_BufferKeyEncryptDecryptUnknownCipher */
+
+/* Without a KDF there is no key, so both must fail instead of using zeros. */
+int test_wc_BufferKeyEncryptDecryptNoPwdBased(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_ASN) && defined(WOLFSSL_ENCRYPTED_KEYS) && \
+    defined(NO_PWDBASED)
+    const byte pw[] = { 'p','a','s','s','w','o','r','d' };
+    const byte hexIv[16] = {
+        '1','1','2','2','3','3','4','4',
+        '5','5','6','6','7','7','8','8'
+    };
+    EncryptedInfo info;
+    byte der[16];
+    byte plain[16];
+
+    XMEMSET(plain, 0x33, sizeof(plain));
+
+    XMEMSET(&info, 0, sizeof(info));
+    info.cipherType = WC_CIPHER_AES_CBC;
+    info.keySz = 16;
+    info.ivSz  = 16;
+    XMEMSET(info.iv, 0x24, 16);
+    XMEMCPY(der, plain, sizeof(der));
+    ExpectIntEQ(wc_BufferKeyEncrypt(&info, der, (word32)sizeof(der),
+                    pw, (int)sizeof(pw), WC_HASH_TYPE_SHA),
+                WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    ExpectBufEQ(der, plain, sizeof(der));
+
+    XMEMSET(&info, 0, sizeof(info));
+    info.cipherType = WC_CIPHER_AES_CBC;
+    info.keySz = 16;
+    info.ivSz  = 16;
+    XMEMCPY(info.iv, hexIv, 16);
+    ExpectIntEQ(wc_BufferKeyDecrypt(&info, der, (word32)sizeof(der),
+                    pw, (int)sizeof(pw), WC_HASH_TYPE_SHA),
+                WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    ExpectBufEQ(der, plain, sizeof(der));
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_BufferKeyEncryptDecryptNoPwdBased */

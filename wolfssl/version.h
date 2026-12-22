@@ -28,8 +28,8 @@
 extern "C" {
 #endif
 
-#define LIBWOLFSSL_VERSION_STRING "5.9.4"
-#define LIBWOLFSSL_VERSION_HEX 0x05009004
+#define LIBWOLFSSL_VERSION_STRING "5.9.6"
+#define LIBWOLFSSL_VERSION_HEX 0x05009006
 
 #ifdef __cplusplus
 }

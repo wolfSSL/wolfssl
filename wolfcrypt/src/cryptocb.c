@@ -524,15 +524,23 @@ static CryptoCb* wc_CryptoCb_FindDevice(int devId, int algoType)
     return wc_CryptoCb_GetDevice(localDevId);
 }
 
-#ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
-/* Returns 1 if public key operations on devId reach a registered device. */
-int wc_CryptoCb_HasPkDevice(int devId)
+/* Returns 1 if algoType operations on devId reach a registered device. */
+int wc_CryptoCb_HasDevice(int devId, int algoType)
 {
-    CryptoCb* dev = wc_CryptoCb_FindDevice(devId, WC_ALGO_TYPE_PK);
+    CryptoCb* dev = NULL;
 
-    return (dev != NULL) && (dev->cb != NULL) && (dev->devId != INVALID_DEVID);
-}
+#ifdef WOLF_CRYPTO_CB_FIND
+    if (CryptoCb_FindCb != NULL) {
+        devId = CryptoCb_FindCb(devId, algoType);
+    }
 #endif
+    (void)algoType;
+    /* INVALID_DEVID marks free slots, one of which may be mid-registration. */
+    if (devId != INVALID_DEVID) {
+        dev = wc_CryptoCb_GetDevice(devId);
+    }
+    return (dev != NULL) && (dev->cb != NULL);
+}
 
 
 static CryptoCb* wc_CryptoCb_FindDeviceByIndex(int startIdx)

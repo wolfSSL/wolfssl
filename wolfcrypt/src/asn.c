@@ -81,7 +81,8 @@ ASN Options:
     disable checking of https://www.rfc-editor.org/rfc/rfc6960#section-4.2.2.2.
  * WOLFSSL_SMALL_CERT_VERIFY: Verify the certificate signature without using
     DecodedCert. Doubles up on some code but allows smaller dynamic memory
-    usage.
+    usage. The alternative signature of a dual-alg certificate is still
+    verified with DecodedCert.
  * WOLFSSL_NO_OCSP_DATE_CHECK: Disable date checks for OCSP responses. This
     may be required when the system's real-time clock is not very accurate.
     It is recommended to enforce the nonce check instead if possible.
@@ -9900,6 +9901,9 @@ int wc_CreatePKCS8Key(byte* out, word32* outSz, byte* key, word32 keySz,
         /* Get the size of the DER encoding. */
         ret = SizeASN_Items(pkcs8KeyASN, dataASN, pkcs8KeyASN_Length-2, &sz);
     }
+    if ((ret == 0) && (out != NULL) && (sz > *outSz)) {
+        ret = BUFFER_E;
+    }
     if ((ret == 0) || (ret == WC_NO_ERR_TRACE(LENGTH_ONLY_E))) {
         /* Always return the calculated size. */
         *outSz = sz;
@@ -12452,10 +12456,14 @@ int wc_DhPublicKeyDecode(const byte* input, word32* inOutIdx,
     if (GetSequence(input, inOutIdx, &length, inSz) < 0)
         return ASN_PARSE_E;
 
-    /* Free p, g and pub from wc_InitDhKey() or an earlier load; GetInt()
-     * inits them again. */
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+    key->trustedGroup = 0;
+#endif
+    /* Free p, g, q and pub from wc_InitDhKey() or an earlier load; GetInt()
+     * inits p, g and pub again. */
     mp_clear(&key->p);
     mp_clear(&key->g);
+    mp_clear(&key->q);
     mp_clear(&key->pub);
     if (GetInt(&key->p, input, inOutIdx, inSz) < 0)
         return ASN_DH_KEY_E;
@@ -12557,6 +12565,12 @@ enum {
 #endif
 #endif
 
+/* Key generation in an older FIPS or self test module fails on most q. */
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    #define DH_PARAMS_KEEP_Q
+#endif
+
 /* Decodes either PKCS#3 DH parameters or PKCS#8 DH key file (WOLFSSL_DH_EXTRA).
  *
  * See also wc_DhParamsLoad(). Loads directly into buffers rather than key
@@ -12590,6 +12604,9 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
     DECL_ASNGETDATA(dataASN, dhParamASN_Length);
 #endif
     int ret = 0;
+    int x942;
+    word32 privLen = 0;
+    word32 privLenSz = 0;
 
     /* Check input parameters are valid. */
     if ((input == NULL) || (inOutIdx == NULL) || (key == NULL)) {
@@ -12605,33 +12622,58 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
     }
 
     if (ret == 0) {
-        /* Initialize data and set mp_ints to hold p and g. */
-        XMEMSET(dataASN, 0, sizeof(*dataASN) * dhParamASN_Length);
-        /* Free p and g from wc_InitDhKey() or an earlier load; GetASN_MP()
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+        key->trustedGroup = 0;
+#endif
+        /* Free p, g and q from wc_InitDhKey() or an earlier load; GetASN_MP()
          * inits them again. */
         mp_clear(&key->p);
         mp_clear(&key->g);
-        GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
-        GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
-        /* Try simple PKCS #3 template. */
-        ret = GetASN_Items(dhParamASN, dataASN, dhParamASN_Length, 1, input,
-                           inOutIdx, inSz);
+        mp_clear(&key->q);
+        /* The third INTEGER is a PKCS #3 privateValueLength, or else the
+         * X9.42 subgroup order q. */
+        for (x942 = 0; x942 <= 1; x942++) {
+            XMEMSET(dataASN, 0, sizeof(*dataASN) * dhParamASN_Length);
+            GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
+            GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
+            if (!x942) {
+                GetASN_Int32Bit(&dataASN[DHPARAMASN_IDX_PRIVLEN], &privLen);
+            }
+        #ifdef DH_PARAMS_KEEP_Q
+            /* Too short for q: a badly encoded privateValueLength, ignored. */
+            else if (privLenSz > sizeof(privLen)) {
+                GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
+            }
+        #endif
+            ret = GetASN_Items(dhParamASN, dataASN, dhParamASN_Length, 1,
+                               input, inOutIdx, inSz);
+            if (ret == 0) {
+                break;
+            }
+            privLenSz = dataASN[DHPARAMASN_IDX_PRIVLEN].length;
+            mp_clear(&key->p);
+            mp_clear(&key->g);
+            mp_clear(&key->q);
+        }
 #ifdef WOLFSSL_DH_EXTRA
-        if (ret != 0) {
-            mp_free(&key->p);
-            mp_free(&key->g);
-
+        for (x942 = 0; (ret != 0) && (x942 <= 1); x942++) {
             /* Initialize data and set mp_ints to hold p, g, q, priv and pub. */
             XMEMSET(dataASN, 0, sizeof(*dataASN) * dhKeyPkcs8ASN_Length);
             GetASN_ExpBuffer(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_OID],
                     keyDhOid, sizeof(keyDhOid));
-            /* Wipe and free q, priv and pub from an earlier load. */
-            mp_clear(&key->q);
+            /* Wipe and free priv and pub from an earlier load. */
             mp_forcezero(&key->priv);
             mp_clear(&key->pub);
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_P], &key->p);
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_G], &key->g);
-            GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_Q], &key->q);
+            if (!x942) {
+                GetASN_Int32Bit(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_Q],
+                    &privLen);
+            }
+            else if (privLenSz > sizeof(privLen)) {
+                GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_Q],
+                    &key->q);
+            }
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEY_INT], &key->priv);
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PUBKEY_INT], &key->pub);
             /* Try PKCS #8 wrapped template. */
@@ -12647,12 +12689,27 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
                         (dataASN[DHKEYPKCS8ASN_IDX_VER].length != 0)) {
                     ret = ASN_PARSE_E;
                 }
+                if ((ret == 0) && mp_iszero(&key->pub)) {
+                    ret = mp_exptmod(&key->g, &key->priv, &key->p, &key->pub);
+                }
+                break;
             }
-            if ((ret == 0) && mp_iszero(&key->pub)) {
-                ret = mp_exptmod(&key->g, &key->priv, &key->p, &key->pub);
-            }
+            privLenSz = dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_Q].length;
+            mp_clear(&key->p);
+            mp_clear(&key->g);
+            mp_clear(&key->q);
+            mp_forcezero(&key->priv);
+            mp_clear(&key->pub);
         }
 #endif
+    #ifdef DH_PARAMS_KEEP_Q
+        /* A q not below p is no subgroup order. */
+        if ((ret == 0) && (mp_cmp(&key->q, &key->p) != MP_LT)) {
+            mp_clear(&key->q);
+        }
+    #endif
+        (void)privLen;
+        (void)privLenSz;
     }
 
     FREE_ASNGETDATA(dataASN, key != NULL ? key->heap : NULL);
@@ -13621,6 +13678,10 @@ void FreeDecodedCert(DecodedCert* cert)
     XFREE(cert->sce_tsip_encRsaKeyIdx, cert->heap, DYNAMIC_TYPE_RSA);
 #endif
     FreeSignatureCtx(&cert->sigCtx);
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
+    XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
+    cert->altPreTbs = NULL;
+#endif
 }
 
 void wc_FreeDecodedCert(DecodedCert* cert)
@@ -19118,6 +19179,14 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                         WOLFSSL_MSG("ASN Key import error ML-DSA");
                         goto exit_cs;
                     }
+                #ifdef WOLFSSL_ASYNC_CRYPT
+                    sigCtx->asyncDev = &sigCtx->key.mldsa->asyncDev;
+                  #if defined(WOLF_CRYPTO_CB) && \
+                      defined(WOLF_CRYPTO_CB_ASYNC_POLL)
+                    /* Not set up by the key init in every build. */
+                    sigCtx->asyncDev->cryptocbDevId = INVALID_DEVID;
+                  #endif
+                #endif
                     break;
                 }
             #endif /* WOLFSSL_HAVE_MLDSA */
@@ -23967,6 +24036,28 @@ static int DecodeSubjAltPubKeyInfo(const byte* input, int sz, DecodedCert* cert)
                            subjAltPubKeyInfoASN_Length, 1, input, &idx,
                            (word32)sz);
     }
+#ifdef WC_RSA_PSS
+    if (ret == 0) {
+        if (dataASN[ALT_SPUBKEYINFO_ALGO_OID].data.oid.sum == RSAPSSk) {
+            /* RFC 4055 3.1: RSASSA-PSS key parameters are absent or a
+             * SEQUENCE. */
+            if ((dataASN[ALT_SPUBKEYINFO_ALGO_NULL].tag != 0) ||
+                    (dataASN[ALT_SPUBKEYINFO_ALGO_CURVEID].tag != 0)) {
+                ret = ASN_PARSE_E;
+            }
+            else if (dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ].tag != 0) {
+                enum wc_HashType hash;
+                int mgf;
+                int saltLen;
+
+                ret = DecodeRsaPssParams(
+                    GetASNItem_Addr(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ], input),
+                    GetASNItem_Length(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ],
+                        input), &hash, &mgf, &saltLen);
+            }
+        }
+    }
+#endif
 
     if (ret == 0) {
         /* dataASN[ALT_SPUBKEYINFO_SEQ].data.u8 */
@@ -23980,6 +24071,55 @@ static int DecodeSubjAltPubKeyInfo(const byte* input, int sz, DecodedCert* cert)
     WOLFSSL_LEAVE("DecodeSubjAltPubKeyInfo", ret);
     return ret;
 }
+
+#ifdef WC_RSA_PSS
+/* RFC 4055 3.3: the parameters of an RSASSA-PSS key bind its signatures. */
+static int CheckAltSigPssKey(word32 keyOID, const byte* sapki, word32 sapkiSz,
+    const byte* sigParams, word32 sigParamsSz, void* heap)
+{
+    int ret = 0;
+    word32 idx = 0;
+    enum wc_HashType hash = WC_HASH_TYPE_NONE;
+    enum wc_HashType sigHash = WC_HASH_TYPE_NONE;
+    int mgf = 0;
+    int sigMgf = 0;
+    int saltLen = 0;
+    int sigSaltLen = 0;
+    DECL_ASNGETDATA(dataASN, subjAltPubKeyInfoASN_Length);
+
+    (void)heap;
+    if (keyOID != RSAPSSk) {
+        return 0;
+    }
+
+    CALLOC_ASNGETDATA(dataASN, subjAltPubKeyInfoASN_Length, ret, heap);
+    if (ret == 0) {
+        GetASN_OID(&dataASN[ALT_SPUBKEYINFO_ALGO_OID], oidKeyType);
+        GetASN_OID(&dataASN[ALT_SPUBKEYINFO_ALGO_CURVEID], oidCurveType);
+        ret = GetASN_Items(subjAltPubKeyInfoASN, dataASN,
+                           subjAltPubKeyInfoASN_Length, 1, sapki, &idx,
+                           sapkiSz);
+    }
+    if ((ret == 0) && (dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ].tag != 0)) {
+        ret = DecodeRsaPssParams(
+            GetASNItem_Addr(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ], sapki),
+            GetASNItem_Length(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ], sapki),
+            &hash, &mgf, &saltLen);
+        if (ret == 0) {
+            ret = DecodeRsaPssParams(sigParams, sigParamsSz, &sigHash,
+                &sigMgf, &sigSaltLen);
+        }
+        if ((ret == 0) && ((hash != sigHash) || (mgf != sigMgf) ||
+                (saltLen > sigSaltLen))) {
+            WOLFSSL_MSG("RSA PSS: alt signature parameters not allowed by key");
+            ret = ASN_SIG_CONFIRM_E;
+        }
+    }
+
+    FREE_ASNGETDATA(dataASN, heap);
+    return ret;
+}
+#endif
 
 /* The alternative signature algorithm extension holds the same thing as a
  * as a signature algorithm identifier. */
@@ -24033,6 +24173,33 @@ static int DecodeAltSigAlg(const byte* input, int sz, DecodedCert* cert)
         cert->altSigAlgDer = (byte *)input;
         cert->altSigAlgLen = sz;
         cert->altSigAlgOID = dataASN[ALTSIG_ALGOID_OID].data.oid.sum;
+    #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
+        if (IsSigAlgoNoParams(cert->altSigAlgOID) &&
+                (dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0)) {
+            ret = ASN_PARSE_E;
+        }
+    #endif
+    #ifdef WC_RSA_PSS
+        if (cert->altSigAlgOID != CTC_RSASSAPSS) {
+            if (dataASN[ALTSIG_ALGOID_PARAMS].tag != 0) {
+                ret = ASN_PARSE_E;
+            }
+        }
+        /* RFC 4055 3.1: the parameters of a PSS signature are a SEQUENCE. */
+        else if ((dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0) ||
+                 (dataASN[ALTSIG_ALGOID_PARAMS].tag == 0)) {
+            ret = ASN_PARSE_E;
+        }
+        else {
+            cert->altSigParams = GetASNItem_Addr(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+            cert->altSigParamsSz = GetASNItem_Length(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+        }
+    #endif
+        if (ret != 0) {
+            WOLFSSL_ERROR_VERBOSE(ret);
+        }
     }
 
     FREE_ASNGETDATA(dataASN, cert->heap);
@@ -26684,6 +26851,141 @@ static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
     *derOut = der;
     return ret;
 }
+
+static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
+                               word32 keySz, word32 keyOID)
+{
+    int    ret = 0;
+    byte*  der = NULL;
+    word32 derSz = 0;
+
+    if (!cert->extAltSigAlgSet || !cert->extAltSigValSet) {
+        return 0;
+    }
+
+#ifdef WOLFSSL_ASYNC_CRYPT
+    if (cert->altPreTbs != NULL) {
+        der = cert->altPreTbs;
+        derSz = cert->altPreTbsSz;
+    }
+    else
+#endif
+    {
+        ret = GeneratePreTBSBuffer(cert, &der);
+        if (ret > 0) {
+            derSz = (word32)ret;
+            ret = 0;
+        }
+    }
+    if (ret == 0) {
+        ret = ConfirmSignature(&cert->sigCtx, der, derSz, key, keySz,
+                keyOID, cert->altSigValDer, cert->altSigValLen,
+                cert->altSigAlgOID,
+            #ifdef WC_RSA_PSS
+                cert->altSigParams, cert->altSigParamsSz,
+            #else
+                NULL, 0,
+            #endif
+                NULL);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        /* Kept for the operation in flight. On re-entry it also means the
+         * native signature is already verified. */
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            cert->altPreTbs = der;
+            cert->altPreTbsSz = derSz;
+        }
+        else
+    #endif
+        {
+            XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
+        #ifdef WOLFSSL_ASYNC_CRYPT
+            cert->altPreTbs = NULL;
+        #endif
+        }
+    }
+
+#ifdef WC_RSA_PSS
+    if (ret == 0) {
+        ret = CheckAltSigPssKey(keyOID, key, keySz, cert->altSigParams,
+                cert->altSigParamsSz, cert->heap);
+    }
+#endif
+
+    if (ret == 0) {
+        WOLFSSL_MSG("Alt signature has been verified!");
+    }
+    else if (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        WOLFSSL_MSG("Confirm alternative signature failed");
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+    return ret;
+}
+
+/* The caller does not resume this check, so no PK callback is used, in async
+ * builds no device, and a pending operation is completed here. */
+static int ConfirmAltSignatureNoResume(DecodedCert* cert)
+{
+    int ret;
+#ifdef WOLFSSL_ASYNC_CRYPT
+    int devId = cert->sigCtx.devId;
+#endif
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
+    word32 calls = 1;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    wc_CallbackEccVerify pkCbEcc = cert->sigCtx.pkCbEcc;
+  #endif
+  #ifndef NO_RSA
+    wc_CallbackRsaVerify pkCbRsa = cert->sigCtx.pkCbRsa;
+  #endif
+#endif
+
+#ifdef WOLFSSL_ASYNC_CRYPT
+    cert->sigCtx.devId = INVALID_DEVID;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    cert->sigCtx.pkCbEcc = NULL;
+  #endif
+  #ifndef NO_RSA
+    cert->sigCtx.pkCbRsa = NULL;
+  #endif
+#endif
+    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer, cert->ca->sapkiLen,
+            cert->ca->sapkiOID);
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
+    /* A device found for INVALID_DEVID completes when called again. */
+    while ((ret == WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+           (calls < WC_ALT_SIG_PENDING_MAX)) {
+        ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
+                cert->ca->sapkiLen, cert->ca->sapkiOID);
+        calls++;
+    }
+#endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    cert->sigCtx.devId = devId;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    cert->sigCtx.pkCbEcc = pkCbEcc;
+  #endif
+  #ifndef NO_RSA
+    cert->sigCtx.pkCbRsa = pkCbRsa;
+  #endif
+#endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        FreeSignatureCtx(&cert->sigCtx);
+        XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
+        cert->altPreTbs = NULL;
+        ret = ASN_SIG_CONFIRM_E;
+    }
+#endif
+    return ret;
+}
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
 
 #if defined(HAVE_RPK)
@@ -26712,9 +27014,16 @@ static int CheckRpkVerifyMode(int type, int verify)
 }
 #endif /* HAVE_RPK */
 
+#ifndef NO_RSA
+/* Largest RSA public exponent, in bytes, that a certificate not being loaded as
+ * trusted can have its self signature verified with. */
+#define MAX_SELF_SIG_RSA_E_SZ   8
+#endif
+
 /* Return 0 when the certificate's own key verifies its signature. Not inlined,
  * so its signature context is off ParseCertRelative()'s stack. */
-static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert)
+static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert, int type,
+    int verify)
 {
     WC_DECLARE_VAR(sigCtx, SignatureCtx, 1, 0);
     word32 keyOID = cert->keyOID;
@@ -26724,6 +27033,33 @@ static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert)
     if (cert->signatureOID == CTC_SM3wSM2) {
         keyOID = SM2k;
     }
+#endif
+
+#ifndef NO_RSA
+    /* The sender picks this exponent, and no signer vouches for it yet. With
+     * NO_VERIFY even CA_TYPE can be a peer's or a message's certificate. */
+    if ((verify == NO_VERIFY ||
+            (type != CA_TYPE && type != TRUSTED_PEER_TYPE)) &&
+            (keyOID == RSAk || keyOID == RSAPSSk)) {
+        const byte* n = NULL;
+        const byte* e = NULL;
+        word32 nSz = 0;
+        word32 eSz = 0;
+        word32 idx = 0;
+        int decRet;
+
+        decRet = wc_RsaPublicKeyDecode_ex(cert->publicKey, &idx,
+            cert->pubKeySize, &n, &nSz, &e, &eSz);
+        if (decRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+            return decRet;
+        }
+        if (decRet != 0 || eSz > MAX_SELF_SIG_RSA_E_SZ) {
+            return WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E);
+        }
+    }
+#else
+    (void)type;
+    (void)verify;
 #endif
 
     WC_ALLOC_VAR_EX(sigCtx, SignatureCtx, 1, cert->heap,
@@ -27482,7 +27818,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             #endif
                 /* try to confirm/verify signature */
-                if ((ret = ConfirmSignature(&cert->sigCtx,
+                if (
+                #if defined(WOLFSSL_DUAL_ALG_CERTS) && \
+                    defined(WOLFSSL_ASYNC_CRYPT)
+                    cert->altPreTbs == NULL &&
+                #endif
+                    (ret = ConfirmSignature(&cert->sigCtx,
                         cert->source + cert->certBegin,
                         cert->sigIndex - cert->certBegin,
                         cert->ca->publicKey, cert->ca->pubKeySize,
@@ -27505,38 +27846,34 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 sigKeySz = cert->ca->pubKeySize;
 
             #ifdef WOLFSSL_DUAL_ALG_CERTS
-                if ((ret == 0) && cert->extAltSigAlgSet &&
-                    cert->extAltSigValSet) {
-                    word32 derSz;
-                    byte*  der;
-
-                    ret = GeneratePreTBSBuffer(cert, &der);
-                    if (ret > 0) {
-                        derSz = (word32)ret;
-                        ret = ConfirmSignature(&cert->sigCtx, der, derSz,
-                                cert->ca->sapkiDer, cert->ca->sapkiLen,
-                                cert->ca->sapkiOID, cert->altSigValDer,
-                                cert->altSigValLen, cert->altSigAlgOID,
-                                NULL, 0, NULL);
-                        XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-                    }
-
+                if (ret == 0) {
+                    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
+                            cert->ca->sapkiLen, cert->ca->sapkiOID);
                     if (ret != 0) {
-                        WOLFSSL_MSG("Confirm alternative signature failed");
-                        WOLFSSL_ERROR_VERBOSE(ret);
                         return ret;
-                    }
-                    else {
-                        WOLFSSL_MSG("Alt signature has been verified!");
                     }
                 }
             #endif /* WOLFSSL_DUAL_ALG_CERTS */
             }
+        #ifdef WOLFSSL_DUAL_ALG_CERTS
+            /* The caller checked the native signature only. ret is 0 or
+             * cert->badDate here. */
+            else if (verify == VERIFY_NAME) {
+                int altRet = ConfirmAltSignatureNoResume(cert);
+                if (altRet != 0) {
+                    return altRet;
+                }
+            }
+        #endif /* WOLFSSL_DUAL_ALG_CERTS */
         } /* cert->ca */
 #ifdef WOLFSSL_CERT_REQ
         else if (type == CERTREQ_TYPE) {
             /* try to confirm/verify signature */
-            if ((ret = ConfirmSignature(&cert->sigCtx,
+            if (
+            #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
+                cert->altPreTbs == NULL &&
+            #endif
+                (ret = ConfirmSignature(&cert->sigCtx,
                     cert->source + cert->certBegin,
                     cert->sigIndex - cert->certBegin,
                     cert->publicKey, cert->pubKeySize,
@@ -27558,29 +27895,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             sigKeySz = cert->pubKeySize;
 
         #ifdef WOLFSSL_DUAL_ALG_CERTS
-            if ((ret == 0) && cert->extAltSigAlgSet &&
-                cert->extAltSigValSet) {
-                word32 derSz;
-                byte*  der;
-
-                ret = GeneratePreTBSBuffer(cert, &der);
-                if (ret > 0) {
-                    derSz = (word32)ret;
-                    ret = ConfirmSignature(&cert->sigCtx, der, derSz,
-                            cert->sapkiDer, cert->sapkiLen,
-                            cert->sapkiOID, cert->altSigValDer,
-                            cert->altSigValLen, cert->altSigAlgOID,
-                            NULL, 0, NULL);
-                    XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-                }
-
+            if (ret == 0) {
+                ret = ConfirmAltSignature(cert, cert->sapkiDer, cert->sapkiLen,
+                        cert->sapkiOID);
                 if (ret != 0) {
-                    WOLFSSL_MSG("Confirm alternative signature failed");
-                    WOLFSSL_ERROR_VERBOSE(ret);
                     return ret;
-                }
-                else {
-                    WOLFSSL_MSG("Alt signature has been verified!");
                 }
             }
         #endif /* WOLFSSL_DUAL_ALG_CERTS */
@@ -27613,15 +27932,26 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         cert->selfSigned = cert->selfIssued && sigKeySz == cert->pubKeySize &&
             XMEMCMP(sigKey, cert->publicKey, cert->pubKeySize) == 0;
     }
+#ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+    /* A trusted CA without an AKID is taken as self signed, as OpenSSL does.
+     * Loading many roots, such as the system CAs, skips one signature check
+     * each. A key-rollover CA loaded as trusted becomes a trust anchor. */
+    else if (cert->selfIssued && type == CA_TYPE &&
+             !cert->extAuthKeyIdPresent &&
+             (!cert->extKeyUsageSet ||
+              (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) != 0)) {
+        cert->selfSigned = 1;
+    }
+#endif
     /* A CA_TYPE root whose AKID names its own key skips the verify. Under
-     * VERIFY_NAME the signature is checked outside this parse. */
+     * VERIFY_NAME the native signature is checked outside this parse. */
     else if (cert->selfIssued && verify != VERIFY_NAME &&
              (type != CA_TYPE || !cert->extAuthKeyIdSet ||
              XMEMCMP(cert->extAuthKeyId, cert->extSubjKeyId,
                      KEYID_SIZE) != 0 ||
              (cert->extKeyUsageSet &&
               (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0))) {
-        int sigRet = ConfirmSelfSignature(cert);
+        int sigRet = ConfirmSelfSignature(cert, type, verify);
 
         if (sigRet == WC_NO_ERR_TRACE(MEMORY_E)) {
             return sigRet;
@@ -29554,7 +29884,7 @@ int PemToDer(const unsigned char* buff, long longSz, int type,
 
             /* convert and adjust length */
             if (header == BEGIN_ENC_PRIV_KEY) {
-            #ifndef NO_PWDBASED
+            #if !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
                 ret = wc_DecryptPKCS8Key(der->buffer, der->length,
                     password, passwordSz);
                 if (ret > 0) {

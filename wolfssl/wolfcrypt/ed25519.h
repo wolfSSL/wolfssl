@@ -103,6 +103,7 @@ struct ed25519_key {
     WC_BITFIELD privKeySet:1;
     WC_BITFIELD pubKeySet:1;
     WC_BITFIELD sha_clean_flag:1; /* only used if WOLFSSL_ED25519_PERSISTENT_SHA */
+    WC_BITFIELD sha_stream_open:1; /* a streaming verify is in progress */
 #ifdef WOLFSSL_ASYNC_CRYPT
     WC_ASYNC_DEV asyncDev;
 #endif
@@ -119,6 +120,10 @@ struct ed25519_key {
     int  idLen;
     char label[ED25519_MAX_LABEL_LEN];
     int  labelLen;
+#endif
+#if defined(WOLFSSL_ED25519_STREAMING_VERIFY) && \
+    !defined(WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG)
+    byte sha_stream_r[ED25519_SIG_SIZE/2]; /* R hashed by verify init */
 #endif
 };
 

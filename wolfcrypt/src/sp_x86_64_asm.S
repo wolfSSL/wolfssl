@@ -2101,6 +2101,12 @@ _sp_2048_mul_16:
         movq	%rdx, 104(%rdi)
         movq	%r8, 112(%rdi)
         movq	%r9, 120(%rdi)
+        leaq	136(%rsp), %r11
+L_sp_2048_mul_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_2048_mul_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -3789,6 +3795,22 @@ L_start_2048_mul_avx2_16:
         movq	%rax, 112(%rdi)
         movq	120(%rbx), %rax
         movq	%rax, 120(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
+        movq	$0x00, 104(%rsp)
+        movq	$0x00, 112(%rsp)
+        movq	$0x00, 120(%rsp)
 L_end_2048_mul_avx2_16:
         addq	$0x80, %rsp
         popq	%r14
@@ -4836,6 +4858,12 @@ _sp_2048_mul_32:
         movq	%rcx, 240(%r15)
         adcq	$0x00, %r8
         movq	%r8, 248(%r15)
+        leaq	808(%rsp), %r12
+L_sp_2048_mul_32_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_2048_mul_32_wipe_stack_1
         addq	$0x328, %rsp
         popq	%r15
         popq	%r14
@@ -5515,6 +5543,12 @@ _sp_2048_mul_avx2_32:
         movq	%rcx, 240(%r15)
         adcq	$0x00, %r8
         movq	%r8, 248(%r15)
+        leaq	808(%rsp), %r12
+L_sp_2048_mul_avx2_32_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_2048_mul_avx2_32_wipe_stack_1
         addq	$0x328, %rsp
         popq	%r15
         popq	%r14
@@ -6615,6 +6649,22 @@ _sp_2048_sqr_16:
         movq	%rdx, 104(%rdi)
         movq	%r10, 112(%rdi)
         movq	%r11, 120(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
+        movq	$0x00, 104(%rsp)
+        movq	$0x00, 112(%rsp)
+        movq	$0x00, 120(%rsp)
         addq	$0x80, %rsp
         popq	%r12
         repz retq
@@ -7681,6 +7731,18 @@ _sp_2048_sqr_avx2_16:
         movq	%rax, 80(%rdi)
         movq	88(%rbp), %rax
         movq	%rax, 88(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
 L_end_2048_sqr_avx2_16:
         addq	$0x88, %rsp
         popq	%rbx
@@ -8231,6 +8293,12 @@ _sp_2048_sqr_32:
         movq	%rdx, 120(%rdi)
         movq	264(%rsp), %rsi
         movq	256(%rsp), %rdi
+        leaq	280(%rsp), %r11
+L_sp_2048_sqr_32_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_2048_sqr_32_wipe_stack_1
         addq	$0x118, %rsp
         repz retq
 #ifndef __APPLE__
@@ -8774,6 +8842,12 @@ _sp_2048_sqr_avx2_32:
         movq	%rdx, 120(%rdi)
         movq	264(%rsp), %rsi
         movq	256(%rsp), %rdi
+        leaq	280(%rsp), %r11
+L_sp_2048_sqr_avx2_32_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_2048_sqr_avx2_32_wipe_stack_1
         addq	$0x118, %rsp
         repz retq
 #ifndef __APPLE__
@@ -9268,6 +9342,12 @@ _sp_2048_cond_sub_16:
         movq	%r8, 112(%rdi)
         movq	%r9, 120(%rdi)
         sbbq	%rax, %rax
+        leaq	136(%rsp), %r11
+L_sp_2048_cond_sub_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_2048_cond_sub_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -11210,6 +11290,12 @@ _sp_2048_cond_sub_32:
         movq	%r8, 240(%rdi)
         movq	%r9, 248(%rdi)
         sbbq	%rax, %rax
+        leaq	264(%rsp), %r11
+L_sp_2048_cond_sub_32_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_2048_cond_sub_32_wipe_stack_1
         addq	$0x108, %rsp
         repz retq
 #ifndef __APPLE__
@@ -15162,6 +15248,12 @@ _sp_2048_cond_add_16:
         movq	%r8, 112(%rdi)
         movq	%r9, 120(%rdi)
         adcq	$0x00, %rax
+        leaq	136(%rsp), %r11
+L_sp_2048_cond_add_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_2048_cond_add_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -16839,6 +16931,19 @@ _sp_3072_mul_12:
         movq	%rdx, 72(%rdi)
         movq	%r8, 80(%rdi)
         movq	%r9, 88(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
         addq	$0x68, %rsp
         repz retq
 #ifndef __APPLE__
@@ -17825,6 +17930,18 @@ L_start_3072_mul_avx2_12:
         movq	%rax, 80(%rdi)
         movq	88(%rbx), %rax
         movq	%rax, 88(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
 L_end_3072_mul_avx2_12:
         addq	$0x60, %rsp
         popq	%r12
@@ -18654,6 +18771,12 @@ _sp_3072_mul_24:
         movq	%rax, 176(%r15)
         adcq	$0x00, %rcx
         movq	%rcx, 184(%r15)
+        leaq	616(%rsp), %r12
+L_sp_3072_mul_24_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_3072_mul_24_wipe_stack_1
         addq	$0x268, %rsp
         popq	%r15
         popq	%r14
@@ -19189,6 +19312,12 @@ _sp_3072_mul_avx2_24:
         movq	%rax, 176(%r15)
         adcq	$0x00, %rcx
         movq	%rcx, 184(%r15)
+        leaq	616(%rsp), %r12
+L_sp_3072_mul_avx2_24_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_3072_mul_avx2_24_wipe_stack_1
         addq	$0x268, %rsp
         popq	%r15
         popq	%r14
@@ -20567,6 +20696,12 @@ _sp_3072_mul_48:
         movq	%rax, 368(%r15)
         adcq	$0x00, %rcx
         movq	%rcx, 376(%r15)
+        leaq	1192(%rsp), %r12
+L_sp_3072_mul_48_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_3072_mul_48_wipe_stack_1
         addq	$0x4a8, %rsp
         popq	%r15
         popq	%r14
@@ -21534,6 +21669,12 @@ _sp_3072_mul_avx2_48:
         movq	%rax, 368(%r15)
         adcq	$0x00, %rcx
         movq	%rcx, 376(%r15)
+        leaq	1192(%rsp), %r12
+L_sp_3072_mul_avx2_48_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_3072_mul_avx2_48_wipe_stack_1
         addq	$0x4a8, %rsp
         popq	%r15
         popq	%r14
@@ -22214,6 +22355,18 @@ _sp_3072_sqr_12:
         movq	%rdx, 72(%rdi)
         movq	%r10, 80(%rdi)
         movq	%r11, 88(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
         addq	$0x60, %rsp
         popq	%r12
         repz retq
@@ -22863,6 +23016,13 @@ _sp_3072_sqr_avx2_12:
         movq	%rax, 40(%rdi)
         movq	48(%rbp), %rax
         movq	%rax, 48(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
 L_end_3072_sqr_avx2_12:
         addq	$0x68, %rsp
         popq	%rbx
@@ -23297,6 +23457,12 @@ _sp_3072_sqr_24:
         movq	%rdx, 88(%rdi)
         movq	200(%rsp), %rsi
         movq	192(%rsp), %rdi
+        leaq	216(%rsp), %r11
+L_sp_3072_sqr_24_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_3072_sqr_24_wipe_stack_1
         addq	$0xd8, %rsp
         repz retq
 #ifndef __APPLE__
@@ -23724,6 +23890,12 @@ _sp_3072_sqr_avx2_24:
         movq	%rdx, 88(%rdi)
         movq	200(%rsp), %rsi
         movq	192(%rsp), %rdi
+        leaq	216(%rsp), %r11
+L_sp_3072_sqr_avx2_24_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_3072_sqr_avx2_24_wipe_stack_1
         addq	$0xd8, %rsp
         repz retq
 #ifndef __APPLE__
@@ -24499,6 +24671,12 @@ _sp_3072_sqr_48:
         movq	%rdx, 184(%rdi)
         movq	392(%rsp), %rsi
         movq	384(%rsp), %rdi
+        leaq	408(%rsp), %r11
+L_sp_3072_sqr_48_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_3072_sqr_48_wipe_stack_1
         addq	$0x198, %rsp
         repz retq
 #ifndef __APPLE__
@@ -25274,6 +25452,12 @@ _sp_3072_sqr_avx2_48:
         movq	%rdx, 184(%rdi)
         movq	392(%rsp), %rsi
         movq	384(%rsp), %rdi
+        leaq	408(%rsp), %r11
+L_sp_3072_sqr_avx2_48_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_3072_sqr_avx2_48_wipe_stack_1
         addq	$0x198, %rsp
         repz retq
 #ifndef __APPLE__
@@ -25880,6 +26064,12 @@ _sp_3072_cond_sub_24:
         movq	%r8, 176(%rdi)
         movq	%r9, 184(%rdi)
         sbbq	%rax, %rax
+        leaq	200(%rsp), %r11
+L_sp_3072_cond_sub_24_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_3072_cond_sub_24_wipe_stack_1
         addq	$0xc8, %rsp
         repz retq
 #ifndef __APPLE__
@@ -28577,6 +28767,12 @@ _sp_3072_cond_sub_48:
         movq	%r8, 368(%rdi)
         movq	%r9, 376(%rdi)
         sbbq	%rax, %rax
+        leaq	392(%rsp), %r11
+L_sp_3072_cond_sub_48_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_3072_cond_sub_48_wipe_stack_1
         addq	$0x188, %rsp
         repz retq
 #ifndef __APPLE__
@@ -31973,6 +32169,12 @@ _sp_3072_cond_add_24:
         movq	%r8, 176(%rdi)
         movq	%r9, 184(%rdi)
         adcq	$0x00, %rax
+        leaq	200(%rsp), %r11
+L_sp_3072_cond_add_24_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_3072_cond_add_24_wipe_stack_1
         addq	$0xc8, %rsp
         repz retq
 #ifndef __APPLE__
@@ -34641,6 +34843,12 @@ _sp_4096_mul_64:
         movq	%r8, 496(%r15)
         adcq	$0x00, %rax
         movq	%rax, 504(%r15)
+        leaq	1576(%rsp), %r12
+L_sp_4096_mul_64_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_4096_mul_64_wipe_stack_1
         addq	$0x628, %rsp
         popq	%r15
         popq	%r14
@@ -35896,6 +36104,12 @@ _sp_4096_mul_avx2_64:
         movq	%r8, 496(%r15)
         adcq	$0x00, %rax
         movq	%rax, 504(%r15)
+        leaq	1576(%rsp), %r12
+L_sp_4096_mul_avx2_64_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_4096_mul_avx2_64_wipe_stack_1
         addq	$0x628, %rsp
         popq	%r15
         popq	%r14
@@ -36907,6 +37121,12 @@ _sp_4096_sqr_64:
         movq	%rdx, 248(%rdi)
         movq	520(%rsp), %rsi
         movq	512(%rsp), %rdi
+        leaq	536(%rsp), %r11
+L_sp_4096_sqr_64_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_4096_sqr_64_wipe_stack_1
         addq	$0x218, %rsp
         repz retq
 #ifndef __APPLE__
@@ -37914,6 +38134,12 @@ _sp_4096_sqr_avx2_64:
         movq	%rdx, 248(%rdi)
         movq	520(%rsp), %rsi
         movq	512(%rsp), %rdi
+        leaq	536(%rsp), %r11
+L_sp_4096_sqr_avx2_64_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_4096_sqr_avx2_64_wipe_stack_1
         addq	$0x218, %rsp
         repz retq
 #ifndef __APPLE__
@@ -38928,6 +39154,12 @@ _sp_4096_cond_sub_64:
         movq	%r8, 496(%rdi)
         movq	%r9, 504(%rdi)
         sbbq	%rax, %rax
+        leaq	520(%rsp), %r11
+L_sp_4096_cond_sub_64_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_4096_cond_sub_64_wipe_stack_1
         addq	$0x208, %rsp
         repz retq
 #ifndef __APPLE__
@@ -43352,6 +43584,12 @@ _sp_4096_cond_add_32:
         movq	%r8, 240(%rdi)
         movq	%r9, 248(%rdi)
         adcq	$0x00, %rax
+        leaq	264(%rsp), %r11
+L_sp_4096_cond_add_32_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_4096_cond_add_32_wipe_stack_1
         addq	$0x108, %rsp
         repz retq
 #ifndef __APPLE__
@@ -43908,6 +44146,11 @@ _sp_256_mul_4:
         movq	%rdx, 8(%rdi)
         movq	%r8, 16(%rdi)
         movq	%r9, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
         addq	$40, %rsp
         repz retq
 #ifndef __APPLE__
@@ -44150,6 +44393,10 @@ _sp_256_sqr_4:
         movq	%rdx, 8(%rdi)
         movq	%r10, 16(%rdi)
         movq	%r11, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
         addq	$32, %rsp
         popq	%r12
         repz retq
@@ -47591,6 +47838,12 @@ L_256_mod_inv_4_store_d:
         movq	%r13, 16(%rdi)
         movq	%r14, 24(%rdi)
 L_256_mod_inv_4_store_end:
+        leaq	520(%rsp), %r12
+L_sp_256_mod_inv_4_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_256_mod_inv_4_wipe_stack_1
         addq	$0x208, %rsp
         popq	%r15
         popq	%r14
@@ -48289,6 +48542,13 @@ _sp_384_mul_6:
         movq	40(%rsp), %rdx
         movq	%rax, 32(%rdi)
         movq	%rdx, 40(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
         addq	$56, %rsp
         repz retq
 #ifndef __APPLE__
@@ -48509,6 +48769,12 @@ _sp_384_mul_avx2_6:
         movq	%r11, 16(%rdi)
         movq	%r12, 24(%rdi)
         movq	%r13, 32(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
         addq	$48, %rsp
         popq	%rbx
         popq	%r15
@@ -48740,6 +49006,12 @@ _sp_384_sqr_6:
         movq	40(%rsp), %rdx
         movq	%rax, 32(%rdi)
         movq	%rdx, 40(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
         addq	$48, %rsp
         popq	%r12
         repz retq
@@ -49120,6 +49392,13 @@ _sp_384_cond_sub_6:
         movq	%r8, 32(%rdi)
         movq	%r9, 40(%rdi)
         sbbq	%rax, %rax
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
         addq	$56, %rsp
         repz retq
 #ifndef __APPLE__
@@ -49894,6 +50173,13 @@ _sp_384_mont_div2_6:
         movq	%rax, 32(%rdi)
         shrdq	$1, %r10, %rcx
         movq	%rcx, 40(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
         addq	$56, %rsp
         repz retq
 #ifndef __APPLE__
@@ -52064,6 +52350,15 @@ _sp_521_mul_9:
         movq	%r9, 56(%rdi)
         movq	64(%rsp), %rax
         movq	%rax, 64(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
         addq	$0x48, %rsp
         repz retq
 #ifndef __APPLE__
@@ -52652,6 +52947,15 @@ L_start_521_mul_avx2_9:
         movq	%rax, 56(%rdi)
         movq	64(%rbx), %rax
         movq	%rax, 64(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
 L_end_521_mul_avx2_9:
         addq	$0x48, %rsp
         popq	%r13
@@ -53081,6 +53385,16 @@ _sp_521_sqr_9:
         movq	%r11, 56(%rdi)
         movq	64(%rsp), %rax
         movq	%rax, 64(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
         addq	$0x50, %rsp
         popq	%r12
         repz retq
@@ -53484,6 +53798,10 @@ _sp_521_sqr_avx2_9:
         movq	%rax, 16(%rdi)
         movq	24(%rbp), %rax
         movq	%rax, 24(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
 L_end_521_sqr_avx2_9:
         addq	$0x48, %rsp
         popq	%rbx
@@ -54258,6 +54576,12 @@ _sp_521_mont_mul_9:
         movq	%rsi, 48(%rdi)
         movq	%r8, 56(%rdi)
         movq	%r9, 64(%rdi)
+        leaq	152(%rsp), %r12
+L_sp_521_mont_mul_9_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_521_mont_mul_9_wipe_stack_1
         addq	$0x98, %rsp
         popq	%r13
         popq	%r12
@@ -54718,6 +55042,12 @@ _sp_521_mont_sqr_9:
         movq	%r12, 48(%rdi)
         movq	%r13, 56(%rdi)
         movq	%rsi, 64(%rdi)
+        leaq	152(%rsp), %r12
+L_sp_521_mont_sqr_9_wipe_stack_1:
+        subq	$8, %r12
+        movq	$0x00, (%r12)
+        cmpq	%rsp, %r12
+        jne	L_sp_521_mont_sqr_9_wipe_stack_1
         addq	$0x98, %rsp
         popq	%r13
         popq	%r12
@@ -54916,6 +55246,15 @@ _sp_521_cond_sub_9:
         movq	%r9, 56(%rdi)
         movq	%r8, 64(%rdi)
         sbbq	%rax, %rax
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
         addq	$0x48, %rsp
         repz retq
 #ifndef __APPLE__
@@ -56435,6 +56774,12 @@ _sp_521_mont_mul_avx2_9:
         movq	%r12, 48(%rdi)
         movq	%rbx, 56(%rdi)
         movq	%rdx, 64(%rdi)
+        leaq	152(%rsp), %rbx
+L_sp_521_mont_mul_avx2_9_wipe_stack_1:
+        subq	$8, %rbx
+        movq	$0x00, (%rbx)
+        cmpq	%rsp, %rbx
+        jne	L_sp_521_mont_mul_avx2_9_wipe_stack_1
         addq	$0x98, %rsp
         popq	%r13
         popq	%r12
@@ -56880,6 +57225,12 @@ _sp_521_mont_sqr_avx2_9:
         movq	%rbx, 48(%rdi)
         movq	%rdx, 56(%rdi)
         movq	%rax, 64(%rdi)
+        leaq	152(%rsp), %rbp
+L_sp_521_mont_sqr_avx2_9_wipe_stack_1:
+        subq	$8, %rbp
+        movq	$0x00, (%rbp)
+        cmpq	%rsp, %rbp
+        jne	L_sp_521_mont_sqr_avx2_9_wipe_stack_1
         addq	$0x98, %rsp
         popq	%rbx
         popq	%r15
@@ -60419,6 +60770,12 @@ _sp_1024_mul_16:
         movq	%rdx, 104(%rdi)
         movq	%r8, 112(%rdi)
         movq	%r9, 120(%rdi)
+        leaq	136(%rsp), %r11
+L_sp_1024_mul_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_1024_mul_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -61514,6 +61871,22 @@ _sp_1024_sqr_16:
         movq	%rdx, 104(%rdi)
         movq	%r10, 112(%rdi)
         movq	%r11, 120(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
+        movq	$0x00, 104(%rsp)
+        movq	$0x00, 112(%rsp)
+        movq	$0x00, 120(%rsp)
         addq	$0x80, %rsp
         popq	%r12
         repz retq
@@ -63203,6 +63576,22 @@ L_start_1024_mul_avx2_16:
         movq	%rax, 112(%rdi)
         movq	120(%rbx), %rax
         movq	%rax, 120(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
+        movq	$0x00, 96(%rsp)
+        movq	$0x00, 104(%rsp)
+        movq	$0x00, 112(%rsp)
+        movq	$0x00, 120(%rsp)
 L_end_1024_mul_avx2_16:
         addq	$0x80, %rsp
         popq	%r14
@@ -64275,6 +64664,18 @@ _sp_1024_sqr_avx2_16:
         movq	%rax, 80(%rdi)
         movq	88(%rbp), %rax
         movq	%rax, 88(%rdi)
+        movq	$0x00, (%rsp)
+        movq	$0x00, 8(%rsp)
+        movq	$0x00, 16(%rsp)
+        movq	$0x00, 24(%rsp)
+        movq	$0x00, 32(%rsp)
+        movq	$0x00, 40(%rsp)
+        movq	$0x00, 48(%rsp)
+        movq	$0x00, 56(%rsp)
+        movq	$0x00, 64(%rsp)
+        movq	$0x00, 72(%rsp)
+        movq	$0x00, 80(%rsp)
+        movq	$0x00, 88(%rsp)
 L_end_1024_sqr_avx2_16:
         addq	$0x88, %rsp
         popq	%rbx
@@ -64572,6 +64973,12 @@ _sp_1024_cond_sub_16:
         movq	%r8, 112(%rdi)
         movq	%r9, 120(%rdi)
         sbbq	%rax, %rax
+        leaq	136(%rsp), %r11
+L_sp_1024_cond_sub_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_1024_cond_sub_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -65640,6 +66047,12 @@ _sp_1024_mont_add_16:
         sbbq	120(%rsp), %r8
         movq	%rax, 112(%rdi)
         movq	%r8, 120(%rdi)
+        leaq	136(%rsp), %r11
+L_sp_1024_mont_add_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_1024_mont_add_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -65816,6 +66229,12 @@ _sp_1024_mont_dbl_16:
         sbbq	120(%rsp), %rcx
         movq	%rax, 112(%rdi)
         movq	%rcx, 120(%rdi)
+        leaq	136(%rsp), %r11
+L_sp_1024_mont_dbl_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_1024_mont_dbl_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -66142,6 +66561,12 @@ _sp_1024_mont_tpl_16:
         sbbq	120(%rsp), %rcx
         movq	%rax, 112(%rdi)
         movq	%rcx, 120(%rdi)
+        leaq	136(%rsp), %r11
+L_sp_1024_mont_tpl_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_1024_mont_tpl_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -66315,6 +66740,12 @@ _sp_1024_mont_sub_16:
         adcq	120(%rsp), %r8
         movq	%rax, 112(%rdi)
         movq	%r8, 120(%rdi)
+        leaq	136(%rsp), %r11
+L_sp_1024_mont_sub_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_1024_mont_sub_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__
@@ -66474,6 +66905,12 @@ _sp_1024_mont_div2_16:
         movq	%rax, 112(%rdi)
         shrdq	$1, %r10, %rcx
         movq	%rcx, 120(%rdi)
+        leaq	136(%rsp), %r11
+L_sp_1024_mont_div2_16_wipe_stack_1:
+        subq	$8, %r11
+        movq	$0x00, (%r11)
+        cmpq	%rsp, %r11
+        jne	L_sp_1024_mont_div2_16_wipe_stack_1
         addq	$0x88, %rsp
         repz retq
 #ifndef __APPLE__

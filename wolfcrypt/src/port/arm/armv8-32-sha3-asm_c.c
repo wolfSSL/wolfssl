@@ -1696,329 +1696,262 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
 #endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
 
     __asm__ __volatile__ (
-        "sub	sp, sp, #0xcc\n\t"
+        "sub	sp, sp, #0xfc\n\t"
         "mov	r1, %[L_sha3_arm32_rt]\n\t"
         "mov	r2, #12\n\t"
+        "str	r2, [sp, #240]\n\t"
         "\n"
     "L_sha3_arm32_begin_%=:\n\t"
-        "str	r2, [sp, #200]\n\t"
-        /* Round even */
-        /* Calc b[4] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #32]\n\t"
-        "ldr	r5, [%[state], #36]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #32]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #72]\n\t"
-        "ldr	r7, [%[state], #76]\n\t"
-#else
-        "ldrd	r6, r7, [%[state], #72]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #112]\n\t"
-        "ldr	r9, [%[state], #116]\n\t"
-#else
-        "ldrd	r8, r9, [%[state], #112]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #152]\n\t"
-        "ldr	r11, [%[state], #156]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #152]\n\t"
-#endif
-        "ldr	r12, [%[state], #192]\n\t"
-        "ldr	lr, [%[state], #196]\n\t"
-        "eor	r2, r4, r6\n\t"
-        "eor	r3, r5, r7\n\t"
-        "eor	r2, r2, r8\n\t"
-        "eor	r3, r3, r9\n\t"
-        "eor	r2, r2, r10\n\t"
-        "eor	r3, r3, r11\n\t"
-        "eor	r2, r2, r12\n\t"
-        "eor	r3, r3, lr\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r2, [sp, #32]\n\t"
-        "str	r3, [sp, #36]\n\t"
-#else
-        "strd	r2, r3, [sp, #32]\n\t"
-#endif
-        /* Calc b[1] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #8]\n\t"
-        "ldr	r5, [%[state], #12]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #8]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #48]\n\t"
-        "ldr	r7, [%[state], #52]\n\t"
-#else
-        "ldrd	r6, r7, [%[state], #48]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #88]\n\t"
-        "ldr	r9, [%[state], #92]\n\t"
-#else
-        "ldrd	r8, r9, [%[state], #88]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #128]\n\t"
-        "ldr	r11, [%[state], #132]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #128]\n\t"
-#endif
-        "ldr	r12, [%[state], #168]\n\t"
-        "ldr	lr, [%[state], #172]\n\t"
-        "eor	r4, r4, r6\n\t"
-        "eor	r5, r5, r7\n\t"
-        "eor	r4, r4, r8\n\t"
-        "eor	r5, r5, r9\n\t"
-        "eor	r4, r4, r10\n\t"
-        "eor	r5, r5, r11\n\t"
-        "eor	r4, r4, r12\n\t"
-        "eor	r5, r5, lr\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [sp, #8]\n\t"
-        "str	r5, [sp, #12]\n\t"
-#else
-        "strd	r4, r5, [sp, #8]\n\t"
-#endif
-        /* Calc t[0] */
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* Calc b[0] and XOR t[0] into s[x*5+0] */
+        /* Round even: state to stack */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldm	r0, {r4, r5}\n\t"
 #else
         "ldrd	r4, r5, [%[state]]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #40]\n\t"
-        "ldr	r7, [%[state], #44]\n\t"
+        "ldr	r2, [%[state], #40]\n\t"
+        "ldr	r3, [%[state], #44]\n\t"
 #else
-        "ldrd	r6, r7, [%[state], #40]\n\t"
+        "ldrd	r2, r3, [%[state], #40]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #80]\n\t"
-        "ldr	r9, [%[state], #84]\n\t"
-#else
-        "ldrd	r8, r9, [%[state], #80]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #120]\n\t"
-        "ldr	r11, [%[state], #124]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #120]\n\t"
-#endif
-        "eor	r12, r4, r6\n\t"
-        "eor	lr, r5, r7\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
         "eor	r4, r4, r2\n\t"
         "eor	r5, r5, r3\n\t"
-        "eor	r6, r6, r2\n\t"
-        "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "stm	r0, {r4, r5}\n\t"
+        "ldr	r2, [%[state], #80]\n\t"
+        "ldr	r3, [%[state], #84]\n\t"
 #else
-        "strd	r4, r5, [%[state]]\n\t"
+        "ldrd	r2, r3, [%[state], #80]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [%[state], #40]\n\t"
-        "str	r7, [%[state], #44]\n\t"
-#else
-        "strd	r6, r7, [%[state], #40]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [%[state], #80]\n\t"
-        "str	r9, [%[state], #84]\n\t"
-#else
-        "strd	r8, r9, [%[state], #80]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [%[state], #120]\n\t"
-        "str	r11, [%[state], #124]\n\t"
-#else
-        "strd	r10, r11, [%[state], #120]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #160]\n\t"
-        "ldr	r11, [%[state], #164]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #160]\n\t"
-#endif
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [%[state], #160]\n\t"
-        "str	r11, [%[state], #164]\n\t"
-#else
-        "strd	r10, r11, [%[state], #160]\n\t"
-#endif
-        "str	r12, [sp]\n\t"
-        "str	lr, [sp, #4]\n\t"
-        /* Calc b[3] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #24]\n\t"
-        "ldr	r5, [%[state], #28]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #64]\n\t"
-        "ldr	r7, [%[state], #68]\n\t"
-#else
-        "ldrd	r6, r7, [%[state], #64]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #104]\n\t"
-        "ldr	r9, [%[state], #108]\n\t"
-#else
-        "ldrd	r8, r9, [%[state], #104]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #144]\n\t"
-        "ldr	r11, [%[state], #148]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #144]\n\t"
-#endif
-        "ldr	r12, [%[state], #184]\n\t"
-        "ldr	lr, [%[state], #188]\n\t"
-        "eor	r4, r4, r6\n\t"
-        "eor	r5, r5, r7\n\t"
-        "eor	r4, r4, r8\n\t"
-        "eor	r5, r5, r9\n\t"
-        "eor	r4, r4, r10\n\t"
-        "eor	r5, r5, r11\n\t"
-        "eor	r4, r4, r12\n\t"
-        "eor	r5, r5, lr\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [sp, #24]\n\t"
-        "str	r5, [sp, #28]\n\t"
-#else
-        "strd	r4, r5, [sp, #24]\n\t"
-#endif
-        /* Calc t[2] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [sp, #8]\n\t"
-        "ldr	r3, [sp, #12]\n\t"
-#else
-        "ldrd	r2, r3, [sp, #8]\n\t"
-#endif
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* Calc b[2] and XOR t[2] into s[x*5+2] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #16]\n\t"
-        "ldr	r5, [%[state], #20]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #16]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #56]\n\t"
-        "ldr	r7, [%[state], #60]\n\t"
-#else
-        "ldrd	r6, r7, [%[state], #56]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #96]\n\t"
-        "ldr	r9, [%[state], #100]\n\t"
-#else
-        "ldrd	r8, r9, [%[state], #96]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #136]\n\t"
-        "ldr	r11, [%[state], #140]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #136]\n\t"
-#endif
-        "eor	r12, r4, r6\n\t"
-        "eor	lr, r5, r7\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
         "eor	r4, r4, r2\n\t"
         "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #120]\n\t"
+        "ldr	r3, [%[state], #124]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #120]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #160]\n\t"
+        "ldr	r3, [%[state], #164]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #160]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[state], #8]\n\t"
+        "ldr	r7, [%[state], #12]\n\t"
+#else
+        "ldrd	r6, r7, [%[state], #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #48]\n\t"
+        "ldr	r3, [%[state], #52]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #48]\n\t"
+#endif
         "eor	r6, r6, r2\n\t"
         "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #88]\n\t"
+        "ldr	r3, [%[state], #92]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #88]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #128]\n\t"
+        "ldr	r3, [%[state], #132]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #128]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #168]\n\t"
+        "ldr	r3, [%[state], #172]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #168]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[state], #16]\n\t"
+        "ldr	lr, [%[state], #20]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #56]\n\t"
+        "ldr	r3, [%[state], #60]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #56]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #96]\n\t"
+        "ldr	r3, [%[state], #100]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #96]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #136]\n\t"
+        "ldr	r3, [%[state], #140]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #136]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #176]\n\t"
+        "ldr	r3, [%[state], #180]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #176]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[state], #24]\n\t"
+        "ldr	r9, [%[state], #28]\n\t"
+#else
+        "ldrd	r8, r9, [%[state], #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #64]\n\t"
+        "ldr	r3, [%[state], #68]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #64]\n\t"
+#endif
         "eor	r8, r8, r2\n\t"
         "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #104]\n\t"
+        "ldr	r3, [%[state], #108]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #104]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #144]\n\t"
+        "ldr	r3, [%[state], #148]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #144]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #184]\n\t"
+        "ldr	r3, [%[state], #188]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #184]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[state], #32]\n\t"
+        "ldr	r11, [%[state], #36]\n\t"
+#else
+        "ldrd	r10, r11, [%[state], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[state], #72]\n\t"
+        "ldr	r3, [%[state], #76]\n\t"
+#else
+        "ldrd	r2, r3, [%[state], #72]\n\t"
+#endif
         "eor	r10, r10, r2\n\t"
         "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [%[state], #16]\n\t"
-        "str	r5, [%[state], #20]\n\t"
+        "ldr	r2, [%[state], #112]\n\t"
+        "ldr	r3, [%[state], #116]\n\t"
 #else
-        "strd	r4, r5, [%[state], #16]\n\t"
+        "ldrd	r2, r3, [%[state], #112]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [%[state], #56]\n\t"
-        "str	r7, [%[state], #60]\n\t"
-#else
-        "strd	r6, r7, [%[state], #56]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [%[state], #96]\n\t"
-        "str	r9, [%[state], #100]\n\t"
-#else
-        "strd	r8, r9, [%[state], #96]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [%[state], #136]\n\t"
-        "str	r11, [%[state], #140]\n\t"
-#else
-        "strd	r10, r11, [%[state], #136]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #176]\n\t"
-        "ldr	r11, [%[state], #180]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #176]\n\t"
-#endif
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
         "eor	r10, r10, r2\n\t"
         "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [%[state], #176]\n\t"
-        "str	r11, [%[state], #180]\n\t"
+        "ldr	r2, [%[state], #152]\n\t"
+        "ldr	r3, [%[state], #156]\n\t"
 #else
-        "strd	r10, r11, [%[state], #176]\n\t"
+        "ldrd	r2, r3, [%[state], #152]\n\t"
 #endif
-        "str	r12, [sp, #16]\n\t"
-        "str	lr, [sp, #20]\n\t"
-        /* Calc t[1] */
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	sp, {r2, r3}\n\t"
+        "ldr	r2, [%[state], #192]\n\t"
+        "ldr	r3, [%[state], #196]\n\t"
 #else
-        "ldrd	r2, r3, [sp]\n\t"
+        "ldrd	r2, r3, [%[state], #192]\n\t"
 #endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "eor	r2, r10, r6, lsl #1\n\t"
+        "eor	r2, r2, r7, lsr #31\n\t"
+        "eor	r3, r11, r7, lsl #1\n\t"
+        "eor	r3, r3, r6, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #200]\n\t"
+        "str	r3, [sp, #204]\n\t"
+#else
+        "strd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r2, r4, r12, lsl #1\n\t"
         "eor	r2, r2, lr, lsr #31\n\t"
+        "eor	r3, r5, lr, lsl #1\n\t"
         "eor	r3, r3, r12, lsr #31\n\t"
-        "eor	r2, r2, r12, lsl #1\n\t"
-        "eor	r3, r3, lr, lsl #1\n\t"
-        /* XOR t[1] into s[x*5+1] */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #8]\n\t"
-        "ldr	r5, [%[state], #12]\n\t"
+        "str	r2, [sp, #208]\n\t"
+        "str	r3, [sp, #212]\n\t"
 #else
-        "ldrd	r4, r5, [%[state], #8]\n\t"
+        "strd	r2, r3, [sp, #208]\n\t"
 #endif
+        "eor	r2, r6, r8, lsl #1\n\t"
+        "eor	r2, r2, r9, lsr #31\n\t"
+        "eor	r3, r7, r9, lsl #1\n\t"
+        "eor	r3, r3, r8, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #216]\n\t"
+        "str	r3, [sp, #220]\n\t"
+#else
+        "strd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r2, r12, r10, lsl #1\n\t"
+        "eor	r2, r2, r11, lsr #31\n\t"
+        "eor	r3, lr, r11, lsl #1\n\t"
+        "eor	r3, r3, r10, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #224]\n\t"
+        "str	r3, [sp, #228]\n\t"
+#else
+        "strd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r2, r8, r4, lsl #1\n\t"
+        "eor	r2, r2, r5, lsr #31\n\t"
+        "eor	r3, r9, r5, lsl #1\n\t"
+        "eor	r3, r3, r4, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #232]\n\t"
+        "str	r3, [sp, #236]\n\t"
+#else
+        "strd	r2, r3, [sp, #232]\n\t"
+#endif
+        /* Row 0 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	r0, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [%[state]]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r6, [%[state], #48]\n\t"
         "ldr	r7, [%[state], #52]\n\t"
@@ -2026,233 +1959,31 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r6, r7, [%[state], #48]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #88]\n\t"
-        "ldr	r9, [%[state], #92]\n\t"
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
 #else
-        "ldrd	r8, r9, [%[state], #88]\n\t"
+        "ldrd	r2, r3, [sp, #208]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #128]\n\t"
-        "ldr	r11, [%[state], #132]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #128]\n\t"
-#endif
-        "ldr	r12, [%[state], #168]\n\t"
-        "ldr	lr, [%[state], #172]\n\t"
-        "eor	r4, r4, r2\n\t"
-        "eor	r5, r5, r3\n\t"
         "eor	r6, r6, r2\n\t"
         "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r6, #20\n\t"
+        "lsr	r3, r7, #20\n\t"
+        "orr	r7, r2, r7, lsl #12\n\t"
+        "orr	r6, r3, r6, lsl #12\n\t"
+        "ldr	r12, [%[state], #96]\n\t"
+        "ldr	lr, [%[state], #100]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
         "eor	r12, r12, r2\n\t"
         "eor	lr, lr, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [%[state], #8]\n\t"
-        "str	r5, [%[state], #12]\n\t"
-#else
-        "strd	r4, r5, [%[state], #8]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [%[state], #48]\n\t"
-        "str	r7, [%[state], #52]\n\t"
-#else
-        "strd	r6, r7, [%[state], #48]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [%[state], #88]\n\t"
-        "str	r9, [%[state], #92]\n\t"
-#else
-        "strd	r8, r9, [%[state], #88]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [%[state], #128]\n\t"
-        "str	r11, [%[state], #132]\n\t"
-#else
-        "strd	r10, r11, [%[state], #128]\n\t"
-#endif
-        "str	r12, [%[state], #168]\n\t"
-        "str	lr, [%[state], #172]\n\t"
-        /* Calc t[3] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [sp, #16]\n\t"
-        "ldr	r3, [sp, #20]\n\t"
-#else
-        "ldrd	r2, r3, [sp, #16]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #32]\n\t"
-        "ldr	r5, [sp, #36]\n\t"
-#else
-        "ldrd	r4, r5, [sp, #32]\n\t"
-#endif
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* XOR t[3] into s[x*5+3] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #24]\n\t"
-        "ldr	r5, [%[state], #28]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #64]\n\t"
-        "ldr	r7, [%[state], #68]\n\t"
-#else
-        "ldrd	r6, r7, [%[state], #64]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #104]\n\t"
-        "ldr	r9, [%[state], #108]\n\t"
-#else
-        "ldrd	r8, r9, [%[state], #104]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #144]\n\t"
-        "ldr	r11, [%[state], #148]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #144]\n\t"
-#endif
-        "ldr	r12, [%[state], #184]\n\t"
-        "ldr	lr, [%[state], #188]\n\t"
-        "eor	r4, r4, r2\n\t"
-        "eor	r5, r5, r3\n\t"
-        "eor	r6, r6, r2\n\t"
-        "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [%[state], #24]\n\t"
-        "str	r5, [%[state], #28]\n\t"
-#else
-        "strd	r4, r5, [%[state], #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [%[state], #64]\n\t"
-        "str	r7, [%[state], #68]\n\t"
-#else
-        "strd	r6, r7, [%[state], #64]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [%[state], #104]\n\t"
-        "str	r9, [%[state], #108]\n\t"
-#else
-        "strd	r8, r9, [%[state], #104]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [%[state], #144]\n\t"
-        "str	r11, [%[state], #148]\n\t"
-#else
-        "strd	r10, r11, [%[state], #144]\n\t"
-#endif
-        "str	r12, [%[state], #184]\n\t"
-        "str	lr, [%[state], #188]\n\t"
-        /* Calc t[4] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [sp, #24]\n\t"
-        "ldr	r3, [sp, #28]\n\t"
-#else
-        "ldrd	r2, r3, [sp, #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	sp, {r4, r5}\n\t"
-#else
-        "ldrd	r4, r5, [sp]\n\t"
-#endif
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* XOR t[4] into s[x*5+4] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #32]\n\t"
-        "ldr	r5, [%[state], #36]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #32]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #72]\n\t"
-        "ldr	r7, [%[state], #76]\n\t"
-#else
-        "ldrd	r6, r7, [%[state], #72]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [%[state], #112]\n\t"
-        "ldr	r9, [%[state], #116]\n\t"
-#else
-        "ldrd	r8, r9, [%[state], #112]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [%[state], #152]\n\t"
-        "ldr	r11, [%[state], #156]\n\t"
-#else
-        "ldrd	r10, r11, [%[state], #152]\n\t"
-#endif
-        "ldr	r12, [%[state], #192]\n\t"
-        "ldr	lr, [%[state], #196]\n\t"
-        "eor	r4, r4, r2\n\t"
-        "eor	r5, r5, r3\n\t"
-        "eor	r6, r6, r2\n\t"
-        "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [%[state], #32]\n\t"
-        "str	r5, [%[state], #36]\n\t"
-#else
-        "strd	r4, r5, [%[state], #32]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [%[state], #72]\n\t"
-        "str	r7, [%[state], #76]\n\t"
-#else
-        "strd	r6, r7, [%[state], #72]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [%[state], #112]\n\t"
-        "str	r9, [%[state], #116]\n\t"
-#else
-        "strd	r8, r9, [%[state], #112]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [%[state], #152]\n\t"
-        "str	r11, [%[state], #156]\n\t"
-#else
-        "strd	r10, r11, [%[state], #152]\n\t"
-#endif
-        "str	r12, [%[state], #192]\n\t"
-        "str	lr, [%[state], #196]\n\t"
-        /* Row Mix */
-        /* Row 0 */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	r0, {r2, r3}\n\t"
-#else
-        "ldrd	r2, r3, [%[state]]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #48]\n\t"
-        "ldr	r5, [%[state], #52]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #48]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #96]\n\t"
-        "ldr	r7, [%[state], #100]\n\t"
-#else
-        "ldrd	r6, r7, [%[state], #96]\n\t"
-#endif
+        "lsr	r2, r12, #21\n\t"
+        "lsr	r3, lr, #21\n\t"
+        "orr	lr, r2, lr, lsl #11\n\t"
+        "orr	r12, r3, r12, lsl #11\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [%[state], #144]\n\t"
         "ldr	r9, [%[state], #148]\n\t"
@@ -2260,92 +1991,143 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [%[state], #144]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r9, #11\n\t"
+        "lsr	r3, r8, #11\n\t"
+        "orr	r8, r2, r8, lsl #21\n\t"
+        "orr	r9, r3, r9, lsl #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [%[state], #192]\n\t"
         "ldr	r11, [%[state], #196]\n\t"
 #else
         "ldrd	r10, r11, [%[state], #192]\n\t"
 #endif
-        /* s[1] <<< 44 */
-        "mov	lr, r4\n\t"
-        "lsr	r12, r5, #20\n\t"
-        "lsr	r4, r4, #20\n\t"
-        "orr	r4, r4, r5, lsl #12\n\t"
-        "orr	r5, r12, lr, lsl #12\n\t"
-        /* s[2] <<< 43 */
-        "mov	lr, r6\n\t"
-        "lsr	r12, r7, #21\n\t"
-        "lsr	r6, r6, #21\n\t"
-        "orr	r6, r6, r7, lsl #11\n\t"
-        "orr	r7, r12, lr, lsl #11\n\t"
-        /* s[3] <<< 21 */
-        "lsr	r12, r9, #11\n\t"
-        "lsr	lr, r8, #11\n\t"
-        "orr	r8, r12, r8, lsl #21\n\t"
-        "orr	r9, lr, r9, lsl #21\n\t"
-        /* s[4] <<< 14 */
-        "lsr	r12, r11, #18\n\t"
-        "lsr	lr, r10, #18\n\t"
-        "orr	r10, r12, r10, lsl #14\n\t"
-        "orr	r11, lr, r11, lsl #14\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [sp, #8]\n\t"
-        "str	lr, [sp, #12]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [sp, #16]\n\t"
-        "str	lr, [sp, #20]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [sp, #24]\n\t"
-        "str	lr, [sp, #28]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [sp, #32]\n\t"
-        "str	lr, [sp, #36]\n\t"
-        /* Get constant */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	r1, {r10, r11}\n\t"
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
 #else
-        "ldrd	r10, r11, [r1]\n\t"
+        "ldrd	r2, r3, [sp, #232]\n\t"
 #endif
-        "add	r1, r1, #8\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        /* XOR in constant */
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [sp]\n\t"
-        "str	lr, [sp, #4]\n\t"
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r11, #18\n\t"
+        "lsr	r3, r10, #18\n\t"
+        "orr	r10, r2, r10, lsl #14\n\t"
+        "orr	r11, r3, r11, lsl #14\n\t"
+        "bic	r2, r8, lr\n\t"
+        "bic	r3, r9, r12\n\t"
+        "eor	r2, r2, r7\n\t"
+        "eor	r3, r3, r6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #8]\n\t"
+        "str	r3, [sp, #12]\n\t"
+#else
+        "strd	r2, r3, [sp, #8]\n\t"
+#endif
+        "bic	r2, r10, r8\n\t"
+        "bic	r3, r11, r9\n\t"
+        "eor	r2, r2, lr\n\t"
+        "eor	r3, r3, r12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #16]\n\t"
+        "str	r3, [sp, #20]\n\t"
+#else
+        "strd	r2, r3, [sp, #16]\n\t"
+#endif
+        "bic	r2, r4, r10\n\t"
+        "bic	r3, r5, r11\n\t"
+        "eor	r2, r2, r8\n\t"
+        "eor	r3, r3, r9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #24]\n\t"
+        "str	r3, [sp, #28]\n\t"
+#else
+        "strd	r2, r3, [sp, #24]\n\t"
+#endif
+        "bic	r2, r7, r4\n\t"
+        "bic	r3, r6, r5\n\t"
+        "eor	r2, r2, r10\n\t"
+        "eor	r3, r3, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #32]\n\t"
+        "str	r3, [sp, #36]\n\t"
+#else
+        "strd	r2, r3, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [r1], #4\n\t"
+        "ldr	r11, [r1], #4\n\t"
+#else
+        "ldrd	r10, r11, [r1], #8\n\t"
+#endif
+        "bic	r2, lr, r7\n\t"
+        "bic	r3, r12, r6\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+        "eor	r2, r2, r10\n\t"
+        "eor	r3, r3, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "stm	sp, {r2, r3}\n\t"
+#else
+        "strd	r2, r3, [sp]\n\t"
+#endif
         /* Row 1 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [%[state], #24]\n\t"
-        "ldr	r3, [%[state], #28]\n\t"
+        "ldr	r4, [%[state], #24]\n\t"
+        "ldr	r5, [%[state], #28]\n\t"
 #else
-        "ldrd	r2, r3, [%[state], #24]\n\t"
+        "ldrd	r4, r5, [%[state], #24]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #72]\n\t"
-        "ldr	r5, [%[state], #76]\n\t"
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
 #else
-        "ldrd	r4, r5, [%[state], #72]\n\t"
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r5, #4\n\t"
+        "lsr	r3, r4, #4\n\t"
+        "orr	r4, r2, r4, lsl #28\n\t"
+        "orr	r5, r3, r5, lsl #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[state], #72]\n\t"
+        "ldr	r7, [%[state], #76]\n\t"
+#else
+        "ldrd	r6, r7, [%[state], #72]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #80]\n\t"
-        "ldr	r7, [%[state], #84]\n\t"
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
 #else
-        "ldrd	r6, r7, [%[state], #80]\n\t"
+        "ldrd	r2, r3, [sp, #232]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r7, #12\n\t"
+        "lsr	r3, r6, #12\n\t"
+        "orr	r6, r2, r6, lsl #20\n\t"
+        "orr	r7, r3, r7, lsl #20\n\t"
+        "ldr	r12, [%[state], #80]\n\t"
+        "ldr	lr, [%[state], #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, lr, #29\n\t"
+        "lsr	r3, r12, #29\n\t"
+        "orr	r12, r2, r12, lsl #3\n\t"
+        "orr	lr, r3, lr, lsl #3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [%[state], #128]\n\t"
         "ldr	r9, [%[state], #132]\n\t"
@@ -2353,87 +2135,136 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [%[state], #128]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r8, #19\n\t"
+        "lsr	r3, r9, #19\n\t"
+        "orr	r9, r2, r9, lsl #13\n\t"
+        "orr	r8, r3, r8, lsl #13\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [%[state], #176]\n\t"
         "ldr	r11, [%[state], #180]\n\t"
 #else
         "ldrd	r10, r11, [%[state], #176]\n\t"
 #endif
-        /* s[0] <<< 28 */
-        "lsr	r12, r3, #4\n\t"
-        "lsr	lr, r2, #4\n\t"
-        "orr	r2, r12, r2, lsl #28\n\t"
-        "orr	r3, lr, r3, lsl #28\n\t"
-        /* s[1] <<< 20 */
-        "lsr	r12, r5, #12\n\t"
-        "lsr	lr, r4, #12\n\t"
-        "orr	r4, r12, r4, lsl #20\n\t"
-        "orr	r5, lr, r5, lsl #20\n\t"
-        /* s[2] <<< 3 */
-        "lsr	r12, r7, #29\n\t"
-        "lsr	lr, r6, #29\n\t"
-        "orr	r6, r12, r6, lsl #3\n\t"
-        "orr	r7, lr, r7, lsl #3\n\t"
-        /* s[3] <<< 45 */
-        "mov	lr, r8\n\t"
-        "lsr	r12, r9, #19\n\t"
-        "lsr	r8, r8, #19\n\t"
-        "orr	r8, r8, r9, lsl #13\n\t"
-        "orr	r9, r12, lr, lsl #13\n\t"
-        /* s[4] <<< 61 */
-        "mov	lr, r10\n\t"
-        "lsr	r12, r11, #3\n\t"
-        "lsr	r10, r10, #3\n\t"
-        "orr	r10, r10, r11, lsl #29\n\t"
-        "orr	r11, r12, lr, lsl #29\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [sp, #48]\n\t"
-        "str	lr, [sp, #52]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [sp, #56]\n\t"
-        "str	lr, [sp, #60]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [sp, #64]\n\t"
-        "str	lr, [sp, #68]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [sp, #72]\n\t"
-        "str	lr, [sp, #76]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [sp, #40]\n\t"
-        "str	lr, [sp, #44]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r10, #3\n\t"
+        "lsr	r3, r11, #3\n\t"
+        "orr	r11, r2, r11, lsl #29\n\t"
+        "orr	r10, r3, r10, lsl #29\n\t"
+        "bic	r2, r9, r12\n\t"
+        "bic	r3, r8, lr\n\t"
+        "eor	r2, r2, r6\n\t"
+        "eor	r3, r3, r7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #48]\n\t"
+        "str	r3, [sp, #52]\n\t"
+#else
+        "strd	r2, r3, [sp, #48]\n\t"
+#endif
+        "bic	r2, r11, r9\n\t"
+        "bic	r3, r10, r8\n\t"
+        "eor	r2, r2, r12\n\t"
+        "eor	r3, r3, lr\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #56]\n\t"
+        "str	r3, [sp, #60]\n\t"
+#else
+        "strd	r2, r3, [sp, #56]\n\t"
+#endif
+        "bic	r2, r4, r11\n\t"
+        "bic	r3, r5, r10\n\t"
+        "eor	r2, r2, r9\n\t"
+        "eor	r3, r3, r8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #64]\n\t"
+        "str	r3, [sp, #68]\n\t"
+#else
+        "strd	r2, r3, [sp, #64]\n\t"
+#endif
+        "bic	r2, r6, r4\n\t"
+        "bic	r3, r7, r5\n\t"
+        "eor	r2, r2, r11\n\t"
+        "eor	r3, r3, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #72]\n\t"
+        "str	r3, [sp, #76]\n\t"
+#else
+        "strd	r2, r3, [sp, #72]\n\t"
+#endif
+        "bic	r2, r12, r6\n\t"
+        "bic	r3, lr, r7\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #40]\n\t"
+        "str	r3, [sp, #44]\n\t"
+#else
+        "strd	r2, r3, [sp, #40]\n\t"
+#endif
         /* Row 2 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [%[state], #8]\n\t"
-        "ldr	r3, [%[state], #12]\n\t"
+        "ldr	r4, [%[state], #8]\n\t"
+        "ldr	r5, [%[state], #12]\n\t"
 #else
-        "ldrd	r2, r3, [%[state], #8]\n\t"
+        "ldrd	r4, r5, [%[state], #8]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #56]\n\t"
-        "ldr	r5, [%[state], #60]\n\t"
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
 #else
-        "ldrd	r4, r5, [%[state], #56]\n\t"
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r5, #31\n\t"
+        "lsr	r3, r4, #31\n\t"
+        "orr	r4, r2, r4, lsl #1\n\t"
+        "orr	r5, r3, r5, lsl #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[state], #56]\n\t"
+        "ldr	r7, [%[state], #60]\n\t"
+#else
+        "ldrd	r6, r7, [%[state], #56]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #104]\n\t"
-        "ldr	r7, [%[state], #108]\n\t"
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
 #else
-        "ldrd	r6, r7, [%[state], #104]\n\t"
+        "ldrd	r2, r3, [sp, #216]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r7, #26\n\t"
+        "lsr	r3, r6, #26\n\t"
+        "orr	r6, r2, r6, lsl #6\n\t"
+        "orr	r7, r3, r7, lsl #6\n\t"
+        "ldr	r12, [%[state], #104]\n\t"
+        "ldr	lr, [%[state], #108]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, lr, #7\n\t"
+        "lsr	r3, r12, #7\n\t"
+        "orr	r12, r2, r12, lsl #25\n\t"
+        "orr	lr, r3, lr, lsl #25\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [%[state], #152]\n\t"
         "ldr	r9, [%[state], #156]\n\t"
@@ -2441,85 +2272,136 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [%[state], #152]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r9, #24\n\t"
+        "lsr	r3, r8, #24\n\t"
+        "orr	r8, r2, r8, lsl #8\n\t"
+        "orr	r9, r3, r9, lsl #8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [%[state], #160]\n\t"
         "ldr	r11, [%[state], #164]\n\t"
 #else
         "ldrd	r10, r11, [%[state], #160]\n\t"
 #endif
-        /* s[0] <<< 1 */
-        "lsr	r12, r3, #31\n\t"
-        "lsr	lr, r2, #31\n\t"
-        "orr	r2, r12, r2, lsl #1\n\t"
-        "orr	r3, lr, r3, lsl #1\n\t"
-        /* s[1] <<< 6 */
-        "lsr	r12, r5, #26\n\t"
-        "lsr	lr, r4, #26\n\t"
-        "orr	r4, r12, r4, lsl #6\n\t"
-        "orr	r5, lr, r5, lsl #6\n\t"
-        /* s[2] <<< 25 */
-        "lsr	r12, r7, #7\n\t"
-        "lsr	lr, r6, #7\n\t"
-        "orr	r6, r12, r6, lsl #25\n\t"
-        "orr	r7, lr, r7, lsl #25\n\t"
-        /* s[3] <<< 8 */
-        "lsr	r12, r9, #24\n\t"
-        "lsr	lr, r8, #24\n\t"
-        "orr	r8, r12, r8, lsl #8\n\t"
-        "orr	r9, lr, r9, lsl #8\n\t"
-        /* s[4] <<< 18 */
-        "lsr	r12, r11, #14\n\t"
-        "lsr	lr, r10, #14\n\t"
-        "orr	r10, r12, r10, lsl #18\n\t"
-        "orr	r11, lr, r11, lsl #18\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [sp, #88]\n\t"
-        "str	lr, [sp, #92]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [sp, #96]\n\t"
-        "str	lr, [sp, #100]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [sp, #104]\n\t"
-        "str	lr, [sp, #108]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [sp, #112]\n\t"
-        "str	lr, [sp, #116]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [sp, #80]\n\t"
-        "str	lr, [sp, #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r11, #14\n\t"
+        "lsr	r3, r10, #14\n\t"
+        "orr	r10, r2, r10, lsl #18\n\t"
+        "orr	r11, r3, r11, lsl #18\n\t"
+        "bic	r2, r8, r12\n\t"
+        "bic	r3, r9, lr\n\t"
+        "eor	r2, r2, r6\n\t"
+        "eor	r3, r3, r7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #88]\n\t"
+        "str	r3, [sp, #92]\n\t"
+#else
+        "strd	r2, r3, [sp, #88]\n\t"
+#endif
+        "bic	r2, r10, r8\n\t"
+        "bic	r3, r11, r9\n\t"
+        "eor	r2, r2, r12\n\t"
+        "eor	r3, r3, lr\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #96]\n\t"
+        "str	r3, [sp, #100]\n\t"
+#else
+        "strd	r2, r3, [sp, #96]\n\t"
+#endif
+        "bic	r2, r4, r10\n\t"
+        "bic	r3, r5, r11\n\t"
+        "eor	r2, r2, r8\n\t"
+        "eor	r3, r3, r9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #104]\n\t"
+        "str	r3, [sp, #108]\n\t"
+#else
+        "strd	r2, r3, [sp, #104]\n\t"
+#endif
+        "bic	r2, r6, r4\n\t"
+        "bic	r3, r7, r5\n\t"
+        "eor	r2, r2, r10\n\t"
+        "eor	r3, r3, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #112]\n\t"
+        "str	r3, [sp, #116]\n\t"
+#else
+        "strd	r2, r3, [sp, #112]\n\t"
+#endif
+        "bic	r2, r12, r6\n\t"
+        "bic	r3, lr, r7\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #80]\n\t"
+        "str	r3, [sp, #84]\n\t"
+#else
+        "strd	r2, r3, [sp, #80]\n\t"
+#endif
         /* Row 3 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [%[state], #32]\n\t"
-        "ldr	r3, [%[state], #36]\n\t"
+        "ldr	r4, [%[state], #32]\n\t"
+        "ldr	r5, [%[state], #36]\n\t"
 #else
-        "ldrd	r2, r3, [%[state], #32]\n\t"
+        "ldrd	r4, r5, [%[state], #32]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #40]\n\t"
-        "ldr	r5, [%[state], #44]\n\t"
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
 #else
-        "ldrd	r4, r5, [%[state], #40]\n\t"
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r5, #5\n\t"
+        "lsr	r3, r4, #5\n\t"
+        "orr	r4, r2, r4, lsl #27\n\t"
+        "orr	r5, r3, r5, lsl #27\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[state], #40]\n\t"
+        "ldr	r7, [%[state], #44]\n\t"
+#else
+        "ldrd	r6, r7, [%[state], #40]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #88]\n\t"
-        "ldr	r7, [%[state], #92]\n\t"
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
 #else
-        "ldrd	r6, r7, [%[state], #88]\n\t"
+        "ldrd	r2, r3, [sp, #200]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r6, #28\n\t"
+        "lsr	r3, r7, #28\n\t"
+        "orr	r7, r2, r7, lsl #4\n\t"
+        "orr	r6, r3, r6, lsl #4\n\t"
+        "ldr	r12, [%[state], #88]\n\t"
+        "ldr	lr, [%[state], #92]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, lr, #22\n\t"
+        "lsr	r3, r12, #22\n\t"
+        "orr	r12, r2, r12, lsl #10\n\t"
+        "orr	lr, r3, lr, lsl #10\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [%[state], #136]\n\t"
         "ldr	r9, [%[state], #140]\n\t"
@@ -2527,87 +2409,136 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [%[state], #136]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r9, #17\n\t"
+        "lsr	r3, r8, #17\n\t"
+        "orr	r8, r2, r8, lsl #15\n\t"
+        "orr	r9, r3, r9, lsl #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [%[state], #184]\n\t"
         "ldr	r11, [%[state], #188]\n\t"
 #else
         "ldrd	r10, r11, [%[state], #184]\n\t"
 #endif
-        /* s[0] <<< 27 */
-        "lsr	r12, r3, #5\n\t"
-        "lsr	lr, r2, #5\n\t"
-        "orr	r2, r12, r2, lsl #27\n\t"
-        "orr	r3, lr, r3, lsl #27\n\t"
-        /* s[1] <<< 36 */
-        "mov	lr, r4\n\t"
-        "lsr	r12, r5, #28\n\t"
-        "lsr	r4, r4, #28\n\t"
-        "orr	r4, r4, r5, lsl #4\n\t"
-        "orr	r5, r12, lr, lsl #4\n\t"
-        /* s[2] <<< 10 */
-        "lsr	r12, r7, #22\n\t"
-        "lsr	lr, r6, #22\n\t"
-        "orr	r6, r12, r6, lsl #10\n\t"
-        "orr	r7, lr, r7, lsl #10\n\t"
-        /* s[3] <<< 15 */
-        "lsr	r12, r9, #17\n\t"
-        "lsr	lr, r8, #17\n\t"
-        "orr	r8, r12, r8, lsl #15\n\t"
-        "orr	r9, lr, r9, lsl #15\n\t"
-        /* s[4] <<< 56 */
-        "mov	lr, r10\n\t"
-        "lsr	r12, r11, #8\n\t"
-        "lsr	r10, r10, #8\n\t"
-        "orr	r10, r10, r11, lsl #24\n\t"
-        "orr	r11, r12, lr, lsl #24\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [sp, #128]\n\t"
-        "str	lr, [sp, #132]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [sp, #136]\n\t"
-        "str	lr, [sp, #140]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [sp, #144]\n\t"
-        "str	lr, [sp, #148]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [sp, #152]\n\t"
-        "str	lr, [sp, #156]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [sp, #120]\n\t"
-        "str	lr, [sp, #124]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r10, #8\n\t"
+        "lsr	r3, r11, #8\n\t"
+        "orr	r11, r2, r11, lsl #24\n\t"
+        "orr	r10, r3, r10, lsl #24\n\t"
+        "bic	r2, r8, r12\n\t"
+        "bic	r3, r9, lr\n\t"
+        "eor	r2, r2, r7\n\t"
+        "eor	r3, r3, r6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #128]\n\t"
+        "str	r3, [sp, #132]\n\t"
+#else
+        "strd	r2, r3, [sp, #128]\n\t"
+#endif
+        "bic	r2, r11, r8\n\t"
+        "bic	r3, r10, r9\n\t"
+        "eor	r2, r2, r12\n\t"
+        "eor	r3, r3, lr\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #136]\n\t"
+        "str	r3, [sp, #140]\n\t"
+#else
+        "strd	r2, r3, [sp, #136]\n\t"
+#endif
+        "bic	r2, r4, r11\n\t"
+        "bic	r3, r5, r10\n\t"
+        "eor	r2, r2, r8\n\t"
+        "eor	r3, r3, r9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #144]\n\t"
+        "str	r3, [sp, #148]\n\t"
+#else
+        "strd	r2, r3, [sp, #144]\n\t"
+#endif
+        "bic	r2, r7, r4\n\t"
+        "bic	r3, r6, r5\n\t"
+        "eor	r2, r2, r11\n\t"
+        "eor	r3, r3, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #152]\n\t"
+        "str	r3, [sp, #156]\n\t"
+#else
+        "strd	r2, r3, [sp, #152]\n\t"
+#endif
+        "bic	r2, r12, r7\n\t"
+        "bic	r3, lr, r6\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #120]\n\t"
+        "str	r3, [sp, #124]\n\t"
+#else
+        "strd	r2, r3, [sp, #120]\n\t"
+#endif
         /* Row 4 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [%[state], #16]\n\t"
-        "ldr	r3, [%[state], #20]\n\t"
+        "ldr	r4, [%[state], #16]\n\t"
+        "ldr	r5, [%[state], #20]\n\t"
 #else
-        "ldrd	r2, r3, [%[state], #16]\n\t"
+        "ldrd	r4, r5, [%[state], #16]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #64]\n\t"
-        "ldr	r5, [%[state], #68]\n\t"
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
 #else
-        "ldrd	r4, r5, [%[state], #64]\n\t"
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r4, #2\n\t"
+        "lsr	r3, r5, #2\n\t"
+        "orr	r5, r2, r5, lsl #30\n\t"
+        "orr	r4, r3, r4, lsl #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[state], #64]\n\t"
+        "ldr	r7, [%[state], #68]\n\t"
+#else
+        "ldrd	r6, r7, [%[state], #64]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [%[state], #112]\n\t"
-        "ldr	r7, [%[state], #116]\n\t"
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
 #else
-        "ldrd	r6, r7, [%[state], #112]\n\t"
+        "ldrd	r2, r3, [sp, #224]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r6, #9\n\t"
+        "lsr	r3, r7, #9\n\t"
+        "orr	r7, r2, r7, lsl #23\n\t"
+        "orr	r6, r3, r6, lsl #23\n\t"
+        "ldr	r12, [%[state], #112]\n\t"
+        "ldr	lr, [%[state], #116]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, r12, #25\n\t"
+        "lsr	r3, lr, #25\n\t"
+        "orr	lr, r2, lr, lsl #7\n\t"
+        "orr	r12, r3, r12, lsl #7\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [%[state], #120]\n\t"
         "ldr	r9, [%[state], #124]\n\t"
@@ -2615,387 +2546,335 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [%[state], #120]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r8, #23\n\t"
+        "lsr	r3, r9, #23\n\t"
+        "orr	r9, r2, r9, lsl #9\n\t"
+        "orr	r8, r3, r8, lsl #9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [%[state], #168]\n\t"
         "ldr	r11, [%[state], #172]\n\t"
 #else
         "ldrd	r10, r11, [%[state], #168]\n\t"
 #endif
-        /* s[0] <<< 62 */
-        "mov	lr, r2\n\t"
-        "lsr	r12, r3, #2\n\t"
-        "lsr	r2, r2, #2\n\t"
-        "orr	r2, r2, r3, lsl #30\n\t"
-        "orr	r3, r12, lr, lsl #30\n\t"
-        /* s[1] <<< 55 */
-        "mov	lr, r4\n\t"
-        "lsr	r12, r5, #9\n\t"
-        "lsr	r4, r4, #9\n\t"
-        "orr	r4, r4, r5, lsl #23\n\t"
-        "orr	r5, r12, lr, lsl #23\n\t"
-        /* s[2] <<< 39 */
-        "mov	lr, r6\n\t"
-        "lsr	r12, r7, #25\n\t"
-        "lsr	r6, r6, #25\n\t"
-        "orr	r6, r6, r7, lsl #7\n\t"
-        "orr	r7, r12, lr, lsl #7\n\t"
-        /* s[3] <<< 41 */
-        "mov	lr, r8\n\t"
-        "lsr	r12, r9, #23\n\t"
-        "lsr	r8, r8, #23\n\t"
-        "orr	r8, r8, r9, lsl #9\n\t"
-        "orr	r9, r12, lr, lsl #9\n\t"
-        /* s[4] <<< 2 */
-        "lsr	r12, r11, #30\n\t"
-        "lsr	lr, r10, #30\n\t"
-        "orr	r10, r12, r10, lsl #2\n\t"
-        "orr	r11, lr, r11, lsl #2\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [sp, #168]\n\t"
-        "str	lr, [sp, #172]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [sp, #176]\n\t"
-        "str	lr, [sp, #180]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [sp, #184]\n\t"
-        "str	lr, [sp, #188]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [sp, #192]\n\t"
-        "str	lr, [sp, #196]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [sp, #160]\n\t"
-        "str	lr, [sp, #164]\n\t"
-        /* Round odd */
-        /* Calc b[4] */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #32]\n\t"
-        "ldr	r5, [sp, #36]\n\t"
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
 #else
-        "ldrd	r4, r5, [sp, #32]\n\t"
+        "ldrd	r2, r3, [sp, #208]\n\t"
 #endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r11, #30\n\t"
+        "lsr	r3, r10, #30\n\t"
+        "orr	r10, r2, r10, lsl #2\n\t"
+        "orr	r11, r3, r11, lsl #2\n\t"
+        "bic	r2, r9, lr\n\t"
+        "bic	r3, r8, r12\n\t"
+        "eor	r2, r2, r7\n\t"
+        "eor	r3, r3, r6\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #72]\n\t"
-        "ldr	r7, [sp, #76]\n\t"
+        "str	r2, [sp, #168]\n\t"
+        "str	r3, [sp, #172]\n\t"
 #else
-        "ldrd	r6, r7, [sp, #72]\n\t"
+        "strd	r2, r3, [sp, #168]\n\t"
 #endif
+        "bic	r2, r10, r9\n\t"
+        "bic	r3, r11, r8\n\t"
+        "eor	r2, r2, lr\n\t"
+        "eor	r3, r3, r12\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #112]\n\t"
-        "ldr	r9, [sp, #116]\n\t"
+        "str	r2, [sp, #176]\n\t"
+        "str	r3, [sp, #180]\n\t"
 #else
-        "ldrd	r8, r9, [sp, #112]\n\t"
+        "strd	r2, r3, [sp, #176]\n\t"
 #endif
+        "bic	r2, r5, r10\n\t"
+        "bic	r3, r4, r11\n\t"
+        "eor	r2, r2, r9\n\t"
+        "eor	r3, r3, r8\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #152]\n\t"
-        "ldr	r11, [sp, #156]\n\t"
+        "str	r2, [sp, #184]\n\t"
+        "str	r3, [sp, #188]\n\t"
 #else
-        "ldrd	r10, r11, [sp, #152]\n\t"
+        "strd	r2, r3, [sp, #184]\n\t"
 #endif
-        "ldr	r12, [sp, #192]\n\t"
-        "ldr	lr, [sp, #196]\n\t"
-        "eor	r2, r4, r6\n\t"
-        "eor	r3, r5, r7\n\t"
-        "eor	r2, r2, r8\n\t"
-        "eor	r3, r3, r9\n\t"
+        "bic	r2, r7, r5\n\t"
+        "bic	r3, r6, r4\n\t"
         "eor	r2, r2, r10\n\t"
         "eor	r3, r3, r11\n\t"
-        "eor	r2, r2, r12\n\t"
-        "eor	r3, r3, lr\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r2, [%[state], #32]\n\t"
-        "str	r3, [%[state], #36]\n\t"
+        "str	r2, [sp, #192]\n\t"
+        "str	r3, [sp, #196]\n\t"
 #else
-        "strd	r2, r3, [%[state], #32]\n\t"
+        "strd	r2, r3, [sp, #192]\n\t"
 #endif
-        /* Calc b[1] */
+        "bic	r2, lr, r7\n\t"
+        "bic	r3, r12, r6\n\t"
+        "eor	r2, r2, r5\n\t"
+        "eor	r3, r3, r4\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #8]\n\t"
-        "ldr	r5, [sp, #12]\n\t"
+        "str	r2, [sp, #160]\n\t"
+        "str	r3, [sp, #164]\n\t"
 #else
-        "ldrd	r4, r5, [sp, #8]\n\t"
+        "strd	r2, r3, [sp, #160]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #48]\n\t"
-        "ldr	r7, [sp, #52]\n\t"
-#else
-        "ldrd	r6, r7, [sp, #48]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #88]\n\t"
-        "ldr	r9, [sp, #92]\n\t"
-#else
-        "ldrd	r8, r9, [sp, #88]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #128]\n\t"
-        "ldr	r11, [sp, #132]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #128]\n\t"
-#endif
-        "ldr	r12, [sp, #168]\n\t"
-        "ldr	lr, [sp, #172]\n\t"
-        "eor	r4, r4, r6\n\t"
-        "eor	r5, r5, r7\n\t"
-        "eor	r4, r4, r8\n\t"
-        "eor	r5, r5, r9\n\t"
-        "eor	r4, r4, r10\n\t"
-        "eor	r5, r5, r11\n\t"
-        "eor	r4, r4, r12\n\t"
-        "eor	r5, r5, lr\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [%[state], #8]\n\t"
-        "str	r5, [%[state], #12]\n\t"
-#else
-        "strd	r4, r5, [%[state], #8]\n\t"
-#endif
-        /* Calc t[0] */
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* Calc b[0] and XOR t[0] into s[x*5+0] */
+        /* Round odd: stack to state */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldm	sp, {r4, r5}\n\t"
 #else
         "ldrd	r4, r5, [sp]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #40]\n\t"
-        "ldr	r7, [sp, #44]\n\t"
+        "ldr	r2, [sp, #40]\n\t"
+        "ldr	r3, [sp, #44]\n\t"
 #else
-        "ldrd	r6, r7, [sp, #40]\n\t"
+        "ldrd	r2, r3, [sp, #40]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #80]\n\t"
-        "ldr	r9, [sp, #84]\n\t"
-#else
-        "ldrd	r8, r9, [sp, #80]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #120]\n\t"
-        "ldr	r11, [sp, #124]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #120]\n\t"
-#endif
-        "eor	r12, r4, r6\n\t"
-        "eor	lr, r5, r7\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
         "eor	r4, r4, r2\n\t"
         "eor	r5, r5, r3\n\t"
-        "eor	r6, r6, r2\n\t"
-        "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "stm	sp, {r4, r5}\n\t"
+        "ldr	r2, [sp, #80]\n\t"
+        "ldr	r3, [sp, #84]\n\t"
 #else
-        "strd	r4, r5, [sp]\n\t"
+        "ldrd	r2, r3, [sp, #80]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [sp, #40]\n\t"
-        "str	r7, [sp, #44]\n\t"
-#else
-        "strd	r6, r7, [sp, #40]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [sp, #80]\n\t"
-        "str	r9, [sp, #84]\n\t"
-#else
-        "strd	r8, r9, [sp, #80]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [sp, #120]\n\t"
-        "str	r11, [sp, #124]\n\t"
-#else
-        "strd	r10, r11, [sp, #120]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #160]\n\t"
-        "ldr	r11, [sp, #164]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #160]\n\t"
-#endif
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [sp, #160]\n\t"
-        "str	r11, [sp, #164]\n\t"
-#else
-        "strd	r10, r11, [sp, #160]\n\t"
-#endif
-        "str	r12, [%[state]]\n\t"
-        "str	lr, [%[state], #4]\n\t"
-        /* Calc b[3] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #24]\n\t"
-        "ldr	r5, [sp, #28]\n\t"
-#else
-        "ldrd	r4, r5, [sp, #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #64]\n\t"
-        "ldr	r7, [sp, #68]\n\t"
-#else
-        "ldrd	r6, r7, [sp, #64]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #104]\n\t"
-        "ldr	r9, [sp, #108]\n\t"
-#else
-        "ldrd	r8, r9, [sp, #104]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #144]\n\t"
-        "ldr	r11, [sp, #148]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #144]\n\t"
-#endif
-        "ldr	r12, [sp, #184]\n\t"
-        "ldr	lr, [sp, #188]\n\t"
-        "eor	r4, r4, r6\n\t"
-        "eor	r5, r5, r7\n\t"
-        "eor	r4, r4, r8\n\t"
-        "eor	r5, r5, r9\n\t"
-        "eor	r4, r4, r10\n\t"
-        "eor	r5, r5, r11\n\t"
-        "eor	r4, r4, r12\n\t"
-        "eor	r5, r5, lr\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [%[state], #24]\n\t"
-        "str	r5, [%[state], #28]\n\t"
-#else
-        "strd	r4, r5, [%[state], #24]\n\t"
-#endif
-        /* Calc t[2] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [%[state], #8]\n\t"
-        "ldr	r3, [%[state], #12]\n\t"
-#else
-        "ldrd	r2, r3, [%[state], #8]\n\t"
-#endif
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* Calc b[2] and XOR t[2] into s[x*5+2] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #16]\n\t"
-        "ldr	r5, [sp, #20]\n\t"
-#else
-        "ldrd	r4, r5, [sp, #16]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #56]\n\t"
-        "ldr	r7, [sp, #60]\n\t"
-#else
-        "ldrd	r6, r7, [sp, #56]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #96]\n\t"
-        "ldr	r9, [sp, #100]\n\t"
-#else
-        "ldrd	r8, r9, [sp, #96]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #136]\n\t"
-        "ldr	r11, [sp, #140]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #136]\n\t"
-#endif
-        "eor	r12, r4, r6\n\t"
-        "eor	lr, r5, r7\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
         "eor	r4, r4, r2\n\t"
         "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #120]\n\t"
+        "ldr	r3, [sp, #124]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #120]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #160]\n\t"
+        "ldr	r3, [sp, #164]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #160]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #8]\n\t"
+        "ldr	r7, [sp, #12]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #48]\n\t"
+        "ldr	r3, [sp, #52]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #48]\n\t"
+#endif
         "eor	r6, r6, r2\n\t"
         "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #88]\n\t"
+        "ldr	r3, [sp, #92]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #88]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #128]\n\t"
+        "ldr	r3, [sp, #132]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #128]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #168]\n\t"
+        "ldr	r3, [sp, #172]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #168]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [sp, #16]\n\t"
+        "ldr	lr, [sp, #20]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #56]\n\t"
+        "ldr	r3, [sp, #60]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #56]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #96]\n\t"
+        "ldr	r3, [sp, #100]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #96]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #136]\n\t"
+        "ldr	r3, [sp, #140]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #136]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #176]\n\t"
+        "ldr	r3, [sp, #180]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #176]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #24]\n\t"
+        "ldr	r9, [sp, #28]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #64]\n\t"
+        "ldr	r3, [sp, #68]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #64]\n\t"
+#endif
         "eor	r8, r8, r2\n\t"
         "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #104]\n\t"
+        "ldr	r3, [sp, #108]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #104]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #144]\n\t"
+        "ldr	r3, [sp, #148]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #144]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #184]\n\t"
+        "ldr	r3, [sp, #188]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #184]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #32]\n\t"
+        "ldr	r11, [sp, #36]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #72]\n\t"
+        "ldr	r3, [sp, #76]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #72]\n\t"
+#endif
         "eor	r10, r10, r2\n\t"
         "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [sp, #16]\n\t"
-        "str	r5, [sp, #20]\n\t"
+        "ldr	r2, [sp, #112]\n\t"
+        "ldr	r3, [sp, #116]\n\t"
 #else
-        "strd	r4, r5, [sp, #16]\n\t"
+        "ldrd	r2, r3, [sp, #112]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [sp, #56]\n\t"
-        "str	r7, [sp, #60]\n\t"
-#else
-        "strd	r6, r7, [sp, #56]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [sp, #96]\n\t"
-        "str	r9, [sp, #100]\n\t"
-#else
-        "strd	r8, r9, [sp, #96]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [sp, #136]\n\t"
-        "str	r11, [sp, #140]\n\t"
-#else
-        "strd	r10, r11, [sp, #136]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #176]\n\t"
-        "ldr	r11, [sp, #180]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #176]\n\t"
-#endif
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
         "eor	r10, r10, r2\n\t"
         "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [sp, #176]\n\t"
-        "str	r11, [sp, #180]\n\t"
+        "ldr	r2, [sp, #152]\n\t"
+        "ldr	r3, [sp, #156]\n\t"
 #else
-        "strd	r10, r11, [sp, #176]\n\t"
+        "ldrd	r2, r3, [sp, #152]\n\t"
 #endif
-        "str	r12, [%[state], #16]\n\t"
-        "str	lr, [%[state], #20]\n\t"
-        /* Calc t[1] */
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	r0, {r2, r3}\n\t"
+        "ldr	r2, [sp, #192]\n\t"
+        "ldr	r3, [sp, #196]\n\t"
 #else
-        "ldrd	r2, r3, [%[state]]\n\t"
+        "ldrd	r2, r3, [sp, #192]\n\t"
 #endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "eor	r2, r10, r6, lsl #1\n\t"
+        "eor	r2, r2, r7, lsr #31\n\t"
+        "eor	r3, r11, r7, lsl #1\n\t"
+        "eor	r3, r3, r6, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #200]\n\t"
+        "str	r3, [sp, #204]\n\t"
+#else
+        "strd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r2, r4, r12, lsl #1\n\t"
         "eor	r2, r2, lr, lsr #31\n\t"
+        "eor	r3, r5, lr, lsl #1\n\t"
         "eor	r3, r3, r12, lsr #31\n\t"
-        "eor	r2, r2, r12, lsl #1\n\t"
-        "eor	r3, r3, lr, lsl #1\n\t"
-        /* XOR t[1] into s[x*5+1] */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #8]\n\t"
-        "ldr	r5, [sp, #12]\n\t"
+        "str	r2, [sp, #208]\n\t"
+        "str	r3, [sp, #212]\n\t"
 #else
-        "ldrd	r4, r5, [sp, #8]\n\t"
+        "strd	r2, r3, [sp, #208]\n\t"
 #endif
+        "eor	r2, r6, r8, lsl #1\n\t"
+        "eor	r2, r2, r9, lsr #31\n\t"
+        "eor	r3, r7, r9, lsl #1\n\t"
+        "eor	r3, r3, r8, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #216]\n\t"
+        "str	r3, [sp, #220]\n\t"
+#else
+        "strd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r2, r12, r10, lsl #1\n\t"
+        "eor	r2, r2, r11, lsr #31\n\t"
+        "eor	r3, lr, r11, lsl #1\n\t"
+        "eor	r3, r3, r10, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #224]\n\t"
+        "str	r3, [sp, #228]\n\t"
+#else
+        "strd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r2, r8, r4, lsl #1\n\t"
+        "eor	r2, r2, r5, lsr #31\n\t"
+        "eor	r3, r9, r5, lsl #1\n\t"
+        "eor	r3, r3, r4, lsr #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #232]\n\t"
+        "str	r3, [sp, #236]\n\t"
+#else
+        "strd	r2, r3, [sp, #232]\n\t"
+#endif
+        /* Row 0 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [sp]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r6, [sp, #48]\n\t"
         "ldr	r7, [sp, #52]\n\t"
@@ -3003,233 +2882,31 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r6, r7, [sp, #48]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #88]\n\t"
-        "ldr	r9, [sp, #92]\n\t"
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
 #else
-        "ldrd	r8, r9, [sp, #88]\n\t"
+        "ldrd	r2, r3, [sp, #208]\n\t"
 #endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #128]\n\t"
-        "ldr	r11, [sp, #132]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #128]\n\t"
-#endif
-        "ldr	r12, [sp, #168]\n\t"
-        "ldr	lr, [sp, #172]\n\t"
-        "eor	r4, r4, r2\n\t"
-        "eor	r5, r5, r3\n\t"
         "eor	r6, r6, r2\n\t"
         "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r6, #20\n\t"
+        "lsr	r3, r7, #20\n\t"
+        "orr	r7, r2, r7, lsl #12\n\t"
+        "orr	r6, r3, r6, lsl #12\n\t"
+        "ldr	r12, [sp, #96]\n\t"
+        "ldr	lr, [sp, #100]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
         "eor	r12, r12, r2\n\t"
         "eor	lr, lr, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [sp, #8]\n\t"
-        "str	r5, [sp, #12]\n\t"
-#else
-        "strd	r4, r5, [sp, #8]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [sp, #48]\n\t"
-        "str	r7, [sp, #52]\n\t"
-#else
-        "strd	r6, r7, [sp, #48]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [sp, #88]\n\t"
-        "str	r9, [sp, #92]\n\t"
-#else
-        "strd	r8, r9, [sp, #88]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [sp, #128]\n\t"
-        "str	r11, [sp, #132]\n\t"
-#else
-        "strd	r10, r11, [sp, #128]\n\t"
-#endif
-        "str	r12, [sp, #168]\n\t"
-        "str	lr, [sp, #172]\n\t"
-        /* Calc t[3] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [%[state], #16]\n\t"
-        "ldr	r3, [%[state], #20]\n\t"
-#else
-        "ldrd	r2, r3, [%[state], #16]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [%[state], #32]\n\t"
-        "ldr	r5, [%[state], #36]\n\t"
-#else
-        "ldrd	r4, r5, [%[state], #32]\n\t"
-#endif
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* XOR t[3] into s[x*5+3] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #24]\n\t"
-        "ldr	r5, [sp, #28]\n\t"
-#else
-        "ldrd	r4, r5, [sp, #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #64]\n\t"
-        "ldr	r7, [sp, #68]\n\t"
-#else
-        "ldrd	r6, r7, [sp, #64]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #104]\n\t"
-        "ldr	r9, [sp, #108]\n\t"
-#else
-        "ldrd	r8, r9, [sp, #104]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #144]\n\t"
-        "ldr	r11, [sp, #148]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #144]\n\t"
-#endif
-        "ldr	r12, [sp, #184]\n\t"
-        "ldr	lr, [sp, #188]\n\t"
-        "eor	r4, r4, r2\n\t"
-        "eor	r5, r5, r3\n\t"
-        "eor	r6, r6, r2\n\t"
-        "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [sp, #24]\n\t"
-        "str	r5, [sp, #28]\n\t"
-#else
-        "strd	r4, r5, [sp, #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [sp, #64]\n\t"
-        "str	r7, [sp, #68]\n\t"
-#else
-        "strd	r6, r7, [sp, #64]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [sp, #104]\n\t"
-        "str	r9, [sp, #108]\n\t"
-#else
-        "strd	r8, r9, [sp, #104]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [sp, #144]\n\t"
-        "str	r11, [sp, #148]\n\t"
-#else
-        "strd	r10, r11, [sp, #144]\n\t"
-#endif
-        "str	r12, [sp, #184]\n\t"
-        "str	lr, [sp, #188]\n\t"
-        /* Calc t[4] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [%[state], #24]\n\t"
-        "ldr	r3, [%[state], #28]\n\t"
-#else
-        "ldrd	r2, r3, [%[state], #24]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	r0, {r4, r5}\n\t"
-#else
-        "ldrd	r4, r5, [%[state]]\n\t"
-#endif
-        "eor	r2, r2, r5, lsr #31\n\t"
-        "eor	r3, r3, r4, lsr #31\n\t"
-        "eor	r2, r2, r4, lsl #1\n\t"
-        "eor	r3, r3, r5, lsl #1\n\t"
-        /* XOR t[4] into s[x*5+4] */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #32]\n\t"
-        "ldr	r5, [sp, #36]\n\t"
-#else
-        "ldrd	r4, r5, [sp, #32]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #72]\n\t"
-        "ldr	r7, [sp, #76]\n\t"
-#else
-        "ldrd	r6, r7, [sp, #72]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r8, [sp, #112]\n\t"
-        "ldr	r9, [sp, #116]\n\t"
-#else
-        "ldrd	r8, r9, [sp, #112]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r10, [sp, #152]\n\t"
-        "ldr	r11, [sp, #156]\n\t"
-#else
-        "ldrd	r10, r11, [sp, #152]\n\t"
-#endif
-        "ldr	r12, [sp, #192]\n\t"
-        "ldr	lr, [sp, #196]\n\t"
-        "eor	r4, r4, r2\n\t"
-        "eor	r5, r5, r3\n\t"
-        "eor	r6, r6, r2\n\t"
-        "eor	r7, r7, r3\n\t"
-        "eor	r8, r8, r2\n\t"
-        "eor	r9, r9, r3\n\t"
-        "eor	r10, r10, r2\n\t"
-        "eor	r11, r11, r3\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r4, [sp, #32]\n\t"
-        "str	r5, [sp, #36]\n\t"
-#else
-        "strd	r4, r5, [sp, #32]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r6, [sp, #72]\n\t"
-        "str	r7, [sp, #76]\n\t"
-#else
-        "strd	r6, r7, [sp, #72]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r8, [sp, #112]\n\t"
-        "str	r9, [sp, #116]\n\t"
-#else
-        "strd	r8, r9, [sp, #112]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "str	r10, [sp, #152]\n\t"
-        "str	r11, [sp, #156]\n\t"
-#else
-        "strd	r10, r11, [sp, #152]\n\t"
-#endif
-        "str	r12, [sp, #192]\n\t"
-        "str	lr, [sp, #196]\n\t"
-        /* Row Mix */
-        /* Row 0 */
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	sp, {r2, r3}\n\t"
-#else
-        "ldrd	r2, r3, [sp]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #48]\n\t"
-        "ldr	r5, [sp, #52]\n\t"
-#else
-        "ldrd	r4, r5, [sp, #48]\n\t"
-#endif
-#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #96]\n\t"
-        "ldr	r7, [sp, #100]\n\t"
-#else
-        "ldrd	r6, r7, [sp, #96]\n\t"
-#endif
+        "lsr	r2, r12, #21\n\t"
+        "lsr	r3, lr, #21\n\t"
+        "orr	lr, r2, lr, lsl #11\n\t"
+        "orr	r12, r3, r12, lsl #11\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [sp, #144]\n\t"
         "ldr	r9, [sp, #148]\n\t"
@@ -3237,92 +2914,143 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [sp, #144]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r9, #11\n\t"
+        "lsr	r3, r8, #11\n\t"
+        "orr	r8, r2, r8, lsl #21\n\t"
+        "orr	r9, r3, r9, lsl #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [sp, #192]\n\t"
         "ldr	r11, [sp, #196]\n\t"
 #else
         "ldrd	r10, r11, [sp, #192]\n\t"
 #endif
-        /* s[1] <<< 44 */
-        "mov	lr, r4\n\t"
-        "lsr	r12, r5, #20\n\t"
-        "lsr	r4, r4, #20\n\t"
-        "orr	r4, r4, r5, lsl #12\n\t"
-        "orr	r5, r12, lr, lsl #12\n\t"
-        /* s[2] <<< 43 */
-        "mov	lr, r6\n\t"
-        "lsr	r12, r7, #21\n\t"
-        "lsr	r6, r6, #21\n\t"
-        "orr	r6, r6, r7, lsl #11\n\t"
-        "orr	r7, r12, lr, lsl #11\n\t"
-        /* s[3] <<< 21 */
-        "lsr	r12, r9, #11\n\t"
-        "lsr	lr, r8, #11\n\t"
-        "orr	r8, r12, r8, lsl #21\n\t"
-        "orr	r9, lr, r9, lsl #21\n\t"
-        /* s[4] <<< 14 */
-        "lsr	r12, r11, #18\n\t"
-        "lsr	lr, r10, #18\n\t"
-        "orr	r10, r12, r10, lsl #14\n\t"
-        "orr	r11, lr, r11, lsl #14\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [%[state], #8]\n\t"
-        "str	lr, [%[state], #12]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [%[state], #16]\n\t"
-        "str	lr, [%[state], #20]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [%[state], #24]\n\t"
-        "str	lr, [%[state], #28]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [%[state], #32]\n\t"
-        "str	lr, [%[state], #36]\n\t"
-        /* Get constant */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldm	r1, {r10, r11}\n\t"
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
 #else
-        "ldrd	r10, r11, [r1]\n\t"
+        "ldrd	r2, r3, [sp, #232]\n\t"
 #endif
-        "add	r1, r1, #8\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        /* XOR in constant */
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [%[state]]\n\t"
-        "str	lr, [%[state], #4]\n\t"
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r11, #18\n\t"
+        "lsr	r3, r10, #18\n\t"
+        "orr	r10, r2, r10, lsl #14\n\t"
+        "orr	r11, r3, r11, lsl #14\n\t"
+        "bic	r2, r8, lr\n\t"
+        "bic	r3, r9, r12\n\t"
+        "eor	r2, r2, r7\n\t"
+        "eor	r3, r3, r6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #8]\n\t"
+        "str	r3, [%[state], #12]\n\t"
+#else
+        "strd	r2, r3, [%[state], #8]\n\t"
+#endif
+        "bic	r2, r10, r8\n\t"
+        "bic	r3, r11, r9\n\t"
+        "eor	r2, r2, lr\n\t"
+        "eor	r3, r3, r12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #16]\n\t"
+        "str	r3, [%[state], #20]\n\t"
+#else
+        "strd	r2, r3, [%[state], #16]\n\t"
+#endif
+        "bic	r2, r4, r10\n\t"
+        "bic	r3, r5, r11\n\t"
+        "eor	r2, r2, r8\n\t"
+        "eor	r3, r3, r9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #24]\n\t"
+        "str	r3, [%[state], #28]\n\t"
+#else
+        "strd	r2, r3, [%[state], #24]\n\t"
+#endif
+        "bic	r2, r7, r4\n\t"
+        "bic	r3, r6, r5\n\t"
+        "eor	r2, r2, r10\n\t"
+        "eor	r3, r3, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #32]\n\t"
+        "str	r3, [%[state], #36]\n\t"
+#else
+        "strd	r2, r3, [%[state], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [r1], #4\n\t"
+        "ldr	r11, [r1], #4\n\t"
+#else
+        "ldrd	r10, r11, [r1], #8\n\t"
+#endif
+        "bic	r2, lr, r7\n\t"
+        "bic	r3, r12, r6\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+        "eor	r2, r2, r10\n\t"
+        "eor	r3, r3, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "stm	r0, {r2, r3}\n\t"
+#else
+        "strd	r2, r3, [%[state]]\n\t"
+#endif
         /* Row 1 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [sp, #24]\n\t"
-        "ldr	r3, [sp, #28]\n\t"
+        "ldr	r4, [sp, #24]\n\t"
+        "ldr	r5, [sp, #28]\n\t"
 #else
-        "ldrd	r2, r3, [sp, #24]\n\t"
+        "ldrd	r4, r5, [sp, #24]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #72]\n\t"
-        "ldr	r5, [sp, #76]\n\t"
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
 #else
-        "ldrd	r4, r5, [sp, #72]\n\t"
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r5, #4\n\t"
+        "lsr	r3, r4, #4\n\t"
+        "orr	r4, r2, r4, lsl #28\n\t"
+        "orr	r5, r3, r5, lsl #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #72]\n\t"
+        "ldr	r7, [sp, #76]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #72]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #80]\n\t"
-        "ldr	r7, [sp, #84]\n\t"
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
 #else
-        "ldrd	r6, r7, [sp, #80]\n\t"
+        "ldrd	r2, r3, [sp, #232]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r7, #12\n\t"
+        "lsr	r3, r6, #12\n\t"
+        "orr	r6, r2, r6, lsl #20\n\t"
+        "orr	r7, r3, r7, lsl #20\n\t"
+        "ldr	r12, [sp, #80]\n\t"
+        "ldr	lr, [sp, #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, lr, #29\n\t"
+        "lsr	r3, r12, #29\n\t"
+        "orr	r12, r2, r12, lsl #3\n\t"
+        "orr	lr, r3, lr, lsl #3\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [sp, #128]\n\t"
         "ldr	r9, [sp, #132]\n\t"
@@ -3330,87 +3058,136 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [sp, #128]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r8, #19\n\t"
+        "lsr	r3, r9, #19\n\t"
+        "orr	r9, r2, r9, lsl #13\n\t"
+        "orr	r8, r3, r8, lsl #13\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [sp, #176]\n\t"
         "ldr	r11, [sp, #180]\n\t"
 #else
         "ldrd	r10, r11, [sp, #176]\n\t"
 #endif
-        /* s[0] <<< 28 */
-        "lsr	r12, r3, #4\n\t"
-        "lsr	lr, r2, #4\n\t"
-        "orr	r2, r12, r2, lsl #28\n\t"
-        "orr	r3, lr, r3, lsl #28\n\t"
-        /* s[1] <<< 20 */
-        "lsr	r12, r5, #12\n\t"
-        "lsr	lr, r4, #12\n\t"
-        "orr	r4, r12, r4, lsl #20\n\t"
-        "orr	r5, lr, r5, lsl #20\n\t"
-        /* s[2] <<< 3 */
-        "lsr	r12, r7, #29\n\t"
-        "lsr	lr, r6, #29\n\t"
-        "orr	r6, r12, r6, lsl #3\n\t"
-        "orr	r7, lr, r7, lsl #3\n\t"
-        /* s[3] <<< 45 */
-        "mov	lr, r8\n\t"
-        "lsr	r12, r9, #19\n\t"
-        "lsr	r8, r8, #19\n\t"
-        "orr	r8, r8, r9, lsl #13\n\t"
-        "orr	r9, r12, lr, lsl #13\n\t"
-        /* s[4] <<< 61 */
-        "mov	lr, r10\n\t"
-        "lsr	r12, r11, #3\n\t"
-        "lsr	r10, r10, #3\n\t"
-        "orr	r10, r10, r11, lsl #29\n\t"
-        "orr	r11, r12, lr, lsl #29\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [%[state], #48]\n\t"
-        "str	lr, [%[state], #52]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [%[state], #56]\n\t"
-        "str	lr, [%[state], #60]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [%[state], #64]\n\t"
-        "str	lr, [%[state], #68]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [%[state], #72]\n\t"
-        "str	lr, [%[state], #76]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [%[state], #40]\n\t"
-        "str	lr, [%[state], #44]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r10, #3\n\t"
+        "lsr	r3, r11, #3\n\t"
+        "orr	r11, r2, r11, lsl #29\n\t"
+        "orr	r10, r3, r10, lsl #29\n\t"
+        "bic	r2, r9, r12\n\t"
+        "bic	r3, r8, lr\n\t"
+        "eor	r2, r2, r6\n\t"
+        "eor	r3, r3, r7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #48]\n\t"
+        "str	r3, [%[state], #52]\n\t"
+#else
+        "strd	r2, r3, [%[state], #48]\n\t"
+#endif
+        "bic	r2, r11, r9\n\t"
+        "bic	r3, r10, r8\n\t"
+        "eor	r2, r2, r12\n\t"
+        "eor	r3, r3, lr\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #56]\n\t"
+        "str	r3, [%[state], #60]\n\t"
+#else
+        "strd	r2, r3, [%[state], #56]\n\t"
+#endif
+        "bic	r2, r4, r11\n\t"
+        "bic	r3, r5, r10\n\t"
+        "eor	r2, r2, r9\n\t"
+        "eor	r3, r3, r8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #64]\n\t"
+        "str	r3, [%[state], #68]\n\t"
+#else
+        "strd	r2, r3, [%[state], #64]\n\t"
+#endif
+        "bic	r2, r6, r4\n\t"
+        "bic	r3, r7, r5\n\t"
+        "eor	r2, r2, r11\n\t"
+        "eor	r3, r3, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #72]\n\t"
+        "str	r3, [%[state], #76]\n\t"
+#else
+        "strd	r2, r3, [%[state], #72]\n\t"
+#endif
+        "bic	r2, r12, r6\n\t"
+        "bic	r3, lr, r7\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #40]\n\t"
+        "str	r3, [%[state], #44]\n\t"
+#else
+        "strd	r2, r3, [%[state], #40]\n\t"
+#endif
         /* Row 2 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [sp, #8]\n\t"
-        "ldr	r3, [sp, #12]\n\t"
+        "ldr	r4, [sp, #8]\n\t"
+        "ldr	r5, [sp, #12]\n\t"
 #else
-        "ldrd	r2, r3, [sp, #8]\n\t"
+        "ldrd	r4, r5, [sp, #8]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #56]\n\t"
-        "ldr	r5, [sp, #60]\n\t"
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
 #else
-        "ldrd	r4, r5, [sp, #56]\n\t"
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r5, #31\n\t"
+        "lsr	r3, r4, #31\n\t"
+        "orr	r4, r2, r4, lsl #1\n\t"
+        "orr	r5, r3, r5, lsl #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #56]\n\t"
+        "ldr	r7, [sp, #60]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #56]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #104]\n\t"
-        "ldr	r7, [sp, #108]\n\t"
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
 #else
-        "ldrd	r6, r7, [sp, #104]\n\t"
+        "ldrd	r2, r3, [sp, #216]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r7, #26\n\t"
+        "lsr	r3, r6, #26\n\t"
+        "orr	r6, r2, r6, lsl #6\n\t"
+        "orr	r7, r3, r7, lsl #6\n\t"
+        "ldr	r12, [sp, #104]\n\t"
+        "ldr	lr, [sp, #108]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, lr, #7\n\t"
+        "lsr	r3, r12, #7\n\t"
+        "orr	r12, r2, r12, lsl #25\n\t"
+        "orr	lr, r3, lr, lsl #25\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [sp, #152]\n\t"
         "ldr	r9, [sp, #156]\n\t"
@@ -3418,85 +3195,136 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [sp, #152]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r9, #24\n\t"
+        "lsr	r3, r8, #24\n\t"
+        "orr	r8, r2, r8, lsl #8\n\t"
+        "orr	r9, r3, r9, lsl #8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [sp, #160]\n\t"
         "ldr	r11, [sp, #164]\n\t"
 #else
         "ldrd	r10, r11, [sp, #160]\n\t"
 #endif
-        /* s[0] <<< 1 */
-        "lsr	r12, r3, #31\n\t"
-        "lsr	lr, r2, #31\n\t"
-        "orr	r2, r12, r2, lsl #1\n\t"
-        "orr	r3, lr, r3, lsl #1\n\t"
-        /* s[1] <<< 6 */
-        "lsr	r12, r5, #26\n\t"
-        "lsr	lr, r4, #26\n\t"
-        "orr	r4, r12, r4, lsl #6\n\t"
-        "orr	r5, lr, r5, lsl #6\n\t"
-        /* s[2] <<< 25 */
-        "lsr	r12, r7, #7\n\t"
-        "lsr	lr, r6, #7\n\t"
-        "orr	r6, r12, r6, lsl #25\n\t"
-        "orr	r7, lr, r7, lsl #25\n\t"
-        /* s[3] <<< 8 */
-        "lsr	r12, r9, #24\n\t"
-        "lsr	lr, r8, #24\n\t"
-        "orr	r8, r12, r8, lsl #8\n\t"
-        "orr	r9, lr, r9, lsl #8\n\t"
-        /* s[4] <<< 18 */
-        "lsr	r12, r11, #14\n\t"
-        "lsr	lr, r10, #14\n\t"
-        "orr	r10, r12, r10, lsl #18\n\t"
-        "orr	r11, lr, r11, lsl #18\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [%[state], #88]\n\t"
-        "str	lr, [%[state], #92]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [%[state], #96]\n\t"
-        "str	lr, [%[state], #100]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [%[state], #104]\n\t"
-        "str	lr, [%[state], #108]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [%[state], #112]\n\t"
-        "str	lr, [%[state], #116]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [%[state], #80]\n\t"
-        "str	lr, [%[state], #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r11, #14\n\t"
+        "lsr	r3, r10, #14\n\t"
+        "orr	r10, r2, r10, lsl #18\n\t"
+        "orr	r11, r3, r11, lsl #18\n\t"
+        "bic	r2, r8, r12\n\t"
+        "bic	r3, r9, lr\n\t"
+        "eor	r2, r2, r6\n\t"
+        "eor	r3, r3, r7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #88]\n\t"
+        "str	r3, [%[state], #92]\n\t"
+#else
+        "strd	r2, r3, [%[state], #88]\n\t"
+#endif
+        "bic	r2, r10, r8\n\t"
+        "bic	r3, r11, r9\n\t"
+        "eor	r2, r2, r12\n\t"
+        "eor	r3, r3, lr\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #96]\n\t"
+        "str	r3, [%[state], #100]\n\t"
+#else
+        "strd	r2, r3, [%[state], #96]\n\t"
+#endif
+        "bic	r2, r4, r10\n\t"
+        "bic	r3, r5, r11\n\t"
+        "eor	r2, r2, r8\n\t"
+        "eor	r3, r3, r9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #104]\n\t"
+        "str	r3, [%[state], #108]\n\t"
+#else
+        "strd	r2, r3, [%[state], #104]\n\t"
+#endif
+        "bic	r2, r6, r4\n\t"
+        "bic	r3, r7, r5\n\t"
+        "eor	r2, r2, r10\n\t"
+        "eor	r3, r3, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #112]\n\t"
+        "str	r3, [%[state], #116]\n\t"
+#else
+        "strd	r2, r3, [%[state], #112]\n\t"
+#endif
+        "bic	r2, r12, r6\n\t"
+        "bic	r3, lr, r7\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #80]\n\t"
+        "str	r3, [%[state], #84]\n\t"
+#else
+        "strd	r2, r3, [%[state], #80]\n\t"
+#endif
         /* Row 3 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [sp, #32]\n\t"
-        "ldr	r3, [sp, #36]\n\t"
+        "ldr	r4, [sp, #32]\n\t"
+        "ldr	r5, [sp, #36]\n\t"
 #else
-        "ldrd	r2, r3, [sp, #32]\n\t"
+        "ldrd	r4, r5, [sp, #32]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #40]\n\t"
-        "ldr	r5, [sp, #44]\n\t"
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
 #else
-        "ldrd	r4, r5, [sp, #40]\n\t"
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r5, #5\n\t"
+        "lsr	r3, r4, #5\n\t"
+        "orr	r4, r2, r4, lsl #27\n\t"
+        "orr	r5, r3, r5, lsl #27\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #40]\n\t"
+        "ldr	r7, [sp, #44]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #40]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #88]\n\t"
-        "ldr	r7, [sp, #92]\n\t"
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
 #else
-        "ldrd	r6, r7, [sp, #88]\n\t"
+        "ldrd	r2, r3, [sp, #200]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r6, #28\n\t"
+        "lsr	r3, r7, #28\n\t"
+        "orr	r7, r2, r7, lsl #4\n\t"
+        "orr	r6, r3, r6, lsl #4\n\t"
+        "ldr	r12, [sp, #88]\n\t"
+        "ldr	lr, [sp, #92]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, lr, #22\n\t"
+        "lsr	r3, r12, #22\n\t"
+        "orr	r12, r2, r12, lsl #10\n\t"
+        "orr	lr, r3, lr, lsl #10\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [sp, #136]\n\t"
         "ldr	r9, [sp, #140]\n\t"
@@ -3504,87 +3332,136 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [sp, #136]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r9, #17\n\t"
+        "lsr	r3, r8, #17\n\t"
+        "orr	r8, r2, r8, lsl #15\n\t"
+        "orr	r9, r3, r9, lsl #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [sp, #184]\n\t"
         "ldr	r11, [sp, #188]\n\t"
 #else
         "ldrd	r10, r11, [sp, #184]\n\t"
 #endif
-        /* s[0] <<< 27 */
-        "lsr	r12, r3, #5\n\t"
-        "lsr	lr, r2, #5\n\t"
-        "orr	r2, r12, r2, lsl #27\n\t"
-        "orr	r3, lr, r3, lsl #27\n\t"
-        /* s[1] <<< 36 */
-        "mov	lr, r4\n\t"
-        "lsr	r12, r5, #28\n\t"
-        "lsr	r4, r4, #28\n\t"
-        "orr	r4, r4, r5, lsl #4\n\t"
-        "orr	r5, r12, lr, lsl #4\n\t"
-        /* s[2] <<< 10 */
-        "lsr	r12, r7, #22\n\t"
-        "lsr	lr, r6, #22\n\t"
-        "orr	r6, r12, r6, lsl #10\n\t"
-        "orr	r7, lr, r7, lsl #10\n\t"
-        /* s[3] <<< 15 */
-        "lsr	r12, r9, #17\n\t"
-        "lsr	lr, r8, #17\n\t"
-        "orr	r8, r12, r8, lsl #15\n\t"
-        "orr	r9, lr, r9, lsl #15\n\t"
-        /* s[4] <<< 56 */
-        "mov	lr, r10\n\t"
-        "lsr	r12, r11, #8\n\t"
-        "lsr	r10, r10, #8\n\t"
-        "orr	r10, r10, r11, lsl #24\n\t"
-        "orr	r11, r12, lr, lsl #24\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [%[state], #128]\n\t"
-        "str	lr, [%[state], #132]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [%[state], #136]\n\t"
-        "str	lr, [%[state], #140]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [%[state], #144]\n\t"
-        "str	lr, [%[state], #148]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [%[state], #152]\n\t"
-        "str	lr, [%[state], #156]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [%[state], #120]\n\t"
-        "str	lr, [%[state], #124]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r10, #8\n\t"
+        "lsr	r3, r11, #8\n\t"
+        "orr	r11, r2, r11, lsl #24\n\t"
+        "orr	r10, r3, r10, lsl #24\n\t"
+        "bic	r2, r8, r12\n\t"
+        "bic	r3, r9, lr\n\t"
+        "eor	r2, r2, r7\n\t"
+        "eor	r3, r3, r6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #128]\n\t"
+        "str	r3, [%[state], #132]\n\t"
+#else
+        "strd	r2, r3, [%[state], #128]\n\t"
+#endif
+        "bic	r2, r11, r8\n\t"
+        "bic	r3, r10, r9\n\t"
+        "eor	r2, r2, r12\n\t"
+        "eor	r3, r3, lr\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #136]\n\t"
+        "str	r3, [%[state], #140]\n\t"
+#else
+        "strd	r2, r3, [%[state], #136]\n\t"
+#endif
+        "bic	r2, r4, r11\n\t"
+        "bic	r3, r5, r10\n\t"
+        "eor	r2, r2, r8\n\t"
+        "eor	r3, r3, r9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #144]\n\t"
+        "str	r3, [%[state], #148]\n\t"
+#else
+        "strd	r2, r3, [%[state], #144]\n\t"
+#endif
+        "bic	r2, r7, r4\n\t"
+        "bic	r3, r6, r5\n\t"
+        "eor	r2, r2, r11\n\t"
+        "eor	r3, r3, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #152]\n\t"
+        "str	r3, [%[state], #156]\n\t"
+#else
+        "strd	r2, r3, [%[state], #152]\n\t"
+#endif
+        "bic	r2, r12, r7\n\t"
+        "bic	r3, lr, r6\n\t"
+        "eor	r2, r2, r4\n\t"
+        "eor	r3, r3, r5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #120]\n\t"
+        "str	r3, [%[state], #124]\n\t"
+#else
+        "strd	r2, r3, [%[state], #120]\n\t"
+#endif
         /* Row 4 */
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r2, [sp, #16]\n\t"
-        "ldr	r3, [sp, #20]\n\t"
+        "ldr	r4, [sp, #16]\n\t"
+        "ldr	r5, [sp, #20]\n\t"
 #else
-        "ldrd	r2, r3, [sp, #16]\n\t"
+        "ldrd	r4, r5, [sp, #16]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r4, [sp, #64]\n\t"
-        "ldr	r5, [sp, #68]\n\t"
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
 #else
-        "ldrd	r4, r5, [sp, #64]\n\t"
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+        "lsr	r2, r4, #2\n\t"
+        "lsr	r3, r5, #2\n\t"
+        "orr	r5, r2, r5, lsl #30\n\t"
+        "orr	r4, r3, r4, lsl #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #64]\n\t"
+        "ldr	r7, [sp, #68]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #64]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
-        "ldr	r6, [sp, #112]\n\t"
-        "ldr	r7, [sp, #116]\n\t"
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
 #else
-        "ldrd	r6, r7, [sp, #112]\n\t"
+        "ldrd	r2, r3, [sp, #224]\n\t"
 #endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "lsr	r2, r6, #9\n\t"
+        "lsr	r3, r7, #9\n\t"
+        "orr	r7, r2, r7, lsl #23\n\t"
+        "orr	r6, r3, r6, lsl #23\n\t"
+        "ldr	r12, [sp, #112]\n\t"
+        "ldr	lr, [sp, #116]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+        "lsr	r2, r12, #25\n\t"
+        "lsr	r3, lr, #25\n\t"
+        "orr	lr, r2, lr, lsl #7\n\t"
+        "orr	r12, r3, r12, lsl #7\n\t"
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r8, [sp, #120]\n\t"
         "ldr	r9, [sp, #124]\n\t"
@@ -3592,74 +3469,90 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         "ldrd	r8, r9, [sp, #120]\n\t"
 #endif
 #if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+        "lsr	r2, r8, #23\n\t"
+        "lsr	r3, r9, #23\n\t"
+        "orr	r9, r2, r9, lsl #9\n\t"
+        "orr	r8, r3, r8, lsl #9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
         "ldr	r10, [sp, #168]\n\t"
         "ldr	r11, [sp, #172]\n\t"
 #else
         "ldrd	r10, r11, [sp, #168]\n\t"
 #endif
-        /* s[0] <<< 62 */
-        "mov	lr, r2\n\t"
-        "lsr	r12, r3, #2\n\t"
-        "lsr	r2, r2, #2\n\t"
-        "orr	r2, r2, r3, lsl #30\n\t"
-        "orr	r3, r12, lr, lsl #30\n\t"
-        /* s[1] <<< 55 */
-        "mov	lr, r4\n\t"
-        "lsr	r12, r5, #9\n\t"
-        "lsr	r4, r4, #9\n\t"
-        "orr	r4, r4, r5, lsl #23\n\t"
-        "orr	r5, r12, lr, lsl #23\n\t"
-        /* s[2] <<< 39 */
-        "mov	lr, r6\n\t"
-        "lsr	r12, r7, #25\n\t"
-        "lsr	r6, r6, #25\n\t"
-        "orr	r6, r6, r7, lsl #7\n\t"
-        "orr	r7, r12, lr, lsl #7\n\t"
-        /* s[3] <<< 41 */
-        "mov	lr, r8\n\t"
-        "lsr	r12, r9, #23\n\t"
-        "lsr	r8, r8, #23\n\t"
-        "orr	r8, r8, r9, lsl #9\n\t"
-        "orr	r9, r12, lr, lsl #9\n\t"
-        /* s[4] <<< 2 */
-        "lsr	r12, r11, #30\n\t"
-        "lsr	lr, r10, #30\n\t"
-        "orr	r10, r12, r10, lsl #2\n\t"
-        "orr	r11, lr, r11, lsl #2\n\t"
-        "bic	r12, r8, r6\n\t"
-        "bic	lr, r9, r7\n\t"
-        "eor	r12, r12, r4\n\t"
-        "eor	lr, lr, r5\n\t"
-        "str	r12, [%[state], #168]\n\t"
-        "str	lr, [%[state], #172]\n\t"
-        "bic	r12, r10, r8\n\t"
-        "bic	lr, r11, r9\n\t"
-        "eor	r12, r12, r6\n\t"
-        "eor	lr, lr, r7\n\t"
-        "str	r12, [%[state], #176]\n\t"
-        "str	lr, [%[state], #180]\n\t"
-        "bic	r12, r2, r10\n\t"
-        "bic	lr, r3, r11\n\t"
-        "eor	r12, r12, r8\n\t"
-        "eor	lr, lr, r9\n\t"
-        "str	r12, [%[state], #184]\n\t"
-        "str	lr, [%[state], #188]\n\t"
-        "bic	r12, r4, r2\n\t"
-        "bic	lr, r5, r3\n\t"
-        "eor	r12, r12, r10\n\t"
-        "eor	lr, lr, r11\n\t"
-        "str	r12, [%[state], #192]\n\t"
-        "str	lr, [%[state], #196]\n\t"
-        "bic	r12, r6, r4\n\t"
-        "bic	lr, r7, r5\n\t"
-        "eor	r12, r12, r2\n\t"
-        "eor	lr, lr, r3\n\t"
-        "str	r12, [%[state], #160]\n\t"
-        "str	lr, [%[state], #164]\n\t"
-        "ldr	r2, [sp, #200]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "lsr	r2, r11, #30\n\t"
+        "lsr	r3, r10, #30\n\t"
+        "orr	r10, r2, r10, lsl #2\n\t"
+        "orr	r11, r3, r11, lsl #2\n\t"
+        "bic	r2, r9, lr\n\t"
+        "bic	r3, r8, r12\n\t"
+        "eor	r2, r2, r7\n\t"
+        "eor	r3, r3, r6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #168]\n\t"
+        "str	r3, [%[state], #172]\n\t"
+#else
+        "strd	r2, r3, [%[state], #168]\n\t"
+#endif
+        "bic	r2, r10, r9\n\t"
+        "bic	r3, r11, r8\n\t"
+        "eor	r2, r2, lr\n\t"
+        "eor	r3, r3, r12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #176]\n\t"
+        "str	r3, [%[state], #180]\n\t"
+#else
+        "strd	r2, r3, [%[state], #176]\n\t"
+#endif
+        "bic	r2, r5, r10\n\t"
+        "bic	r3, r4, r11\n\t"
+        "eor	r2, r2, r9\n\t"
+        "eor	r3, r3, r8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #184]\n\t"
+        "str	r3, [%[state], #188]\n\t"
+#else
+        "strd	r2, r3, [%[state], #184]\n\t"
+#endif
+        "bic	r2, r7, r5\n\t"
+        "bic	r3, r6, r4\n\t"
+        "eor	r2, r2, r10\n\t"
+        "eor	r3, r3, r11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #192]\n\t"
+        "str	r3, [%[state], #196]\n\t"
+#else
+        "strd	r2, r3, [%[state], #192]\n\t"
+#endif
+        "bic	r2, lr, r7\n\t"
+        "bic	r3, r12, r6\n\t"
+        "eor	r2, r2, r5\n\t"
+        "eor	r3, r3, r4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[state], #160]\n\t"
+        "str	r3, [%[state], #164]\n\t"
+#else
+        "strd	r2, r3, [%[state], #160]\n\t"
+#endif
+        "ldr	r2, [sp, #240]\n\t"
         "subs	r2, r2, #1\n\t"
+        "str	r2, [sp, #240]\n\t"
         "bne	L_sha3_arm32_begin_%=\n\t"
-        "add	sp, sp, #0xcc\n\t"
+        "add	sp, sp, #0xfc\n\t"
 #ifndef WOLFSSL_NO_VAR_ASSIGN_REG
         : [state] "+r" (state), [L_sha3_arm32_rt] "+r" (L_sha3_arm32_rt_c)
         :
@@ -3667,11 +3560,3558 @@ WC_OMIT_FRAME_POINTER void BlockSha3(word64* state)
         :
         : [state] "r" (state), [L_sha3_arm32_rt] "r" (L_sha3_arm32_rt_c)
 #endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
-        : "memory", "cc", "r2", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8",
+        : "memory", "cc", "r2", "r3", "r4", "r5", "r6", "r7", "r12", "lr", "r8",
             "r9", "r10", "r11"
     );
 }
 
+#endif /* WOLFSSL_ARMASM_SHA3_NO_NEON */
+#ifdef WOLFSSL_ARMASM_SHA3_NO_NEON
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6)
+XALIGNED(8) static const word32 L_sha3_arm32_il_rt[] = {
+    0x00000001, 0x00000000, 0x00000000, 0x00000089,
+    0x00000000, 0x8000008b, 0x00000000, 0x80008080,
+    0x00000001, 0x0000008b, 0x00000001, 0x00008000,
+    0x00000001, 0x80008088, 0x00000001, 0x80000082,
+    0x00000000, 0x0000000b, 0x00000000, 0x0000000a,
+    0x00000001, 0x00008082, 0x00000000, 0x00008003,
+    0x00000001, 0x0000808b, 0x00000001, 0x8000000b,
+    0x00000001, 0x8000008a, 0x00000001, 0x80000081,
+    0x00000000, 0x80000081, 0x00000000, 0x80000008,
+    0x00000000, 0x00000083, 0x00000000, 0x80008003,
+    0x00000001, 0x80008088, 0x00000000, 0x80000088,
+    0x00000001, 0x00008000, 0x00000000, 0x80008082,
+};
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void sha3_il_block_arm32(word32* s_p)
+#else
+WC_OMIT_FRAME_POINTER void sha3_il_block_arm32(word32* s)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register word32* s __asm__ ("r0") = (word32*)s_p;
+    register word32* L_sha3_arm32_il_rt_c __asm__ ("r1") =
+        (word32*)&L_sha3_arm32_il_rt;
+#else
+    register word32* L_sha3_arm32_il_rt_c = (word32*)&L_sha3_arm32_il_rt;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "sub	sp, sp, #0xfc\n\t"
+        "mov	r1, %[L_sha3_arm32_il_rt]\n\t"
+        "mov	r2, #6\n\t"
+        "str	r2, [sp, #240]\n\t"
+        "\n"
+    "L_sha3_arm32_il_loop_%=:\n\t"
+        /* Round 0 */
+        /* Theta: column parities */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	r0, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [%[s]]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #40]\n\t"
+        "ldr	r3, [%[s], #44]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #40]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #80]\n\t"
+        "ldr	r3, [%[s], #84]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #80]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #120]\n\t"
+        "ldr	r3, [%[s], #124]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #120]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #160]\n\t"
+        "ldr	r3, [%[s], #164]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #160]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #8]\n\t"
+        "ldr	r7, [%[s], #12]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #48]\n\t"
+        "ldr	r3, [%[s], #52]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #48]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #88]\n\t"
+        "ldr	r3, [%[s], #92]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #88]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #128]\n\t"
+        "ldr	r3, [%[s], #132]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #128]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #168]\n\t"
+        "ldr	r3, [%[s], #172]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #168]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[s], #16]\n\t"
+        "ldr	lr, [%[s], #20]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #56]\n\t"
+        "ldr	r3, [%[s], #60]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #56]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #96]\n\t"
+        "ldr	r3, [%[s], #100]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #96]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #136]\n\t"
+        "ldr	r3, [%[s], #140]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #136]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #176]\n\t"
+        "ldr	r3, [%[s], #180]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #176]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #24]\n\t"
+        "ldr	r9, [%[s], #28]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #64]\n\t"
+        "ldr	r3, [%[s], #68]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #64]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #104]\n\t"
+        "ldr	r3, [%[s], #108]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #104]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #144]\n\t"
+        "ldr	r3, [%[s], #148]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #144]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #184]\n\t"
+        "ldr	r3, [%[s], #188]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #184]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #32]\n\t"
+        "ldr	r11, [%[s], #36]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #72]\n\t"
+        "ldr	r3, [%[s], #76]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #72]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #112]\n\t"
+        "ldr	r3, [%[s], #116]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #112]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #152]\n\t"
+        "ldr	r3, [%[s], #156]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #152]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #192]\n\t"
+        "ldr	r3, [%[s], #196]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #192]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        /* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+        "eor	r2, r10, r7, ror #31\n\t"
+        "eor	r3, r11, r6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #200]\n\t"
+        "str	r3, [sp, #204]\n\t"
+#else
+        "strd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r2, r4, lr, ror #31\n\t"
+        "eor	r3, r5, r12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #208]\n\t"
+        "str	r3, [sp, #212]\n\t"
+#else
+        "strd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r2, r6, r9, ror #31\n\t"
+        "eor	r3, r7, r8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #216]\n\t"
+        "str	r3, [sp, #220]\n\t"
+#else
+        "strd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r2, r12, r11, ror #31\n\t"
+        "eor	r3, lr, r10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #224]\n\t"
+        "str	r3, [sp, #228]\n\t"
+#else
+        "strd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r2, r8, r5, ror #31\n\t"
+        "eor	r3, r9, r4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #232]\n\t"
+        "str	r3, [sp, #236]\n\t"
+#else
+        "strd	r2, r3, [sp, #232]\n\t"
+#endif
+        /* Row 0 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	r0, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [%[s]]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #48]\n\t"
+        "ldr	r7, [%[s], #52]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #48]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[s], #96]\n\t"
+        "ldr	lr, [%[s], #100]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #144]\n\t"
+        "ldr	r9, [%[s], #148]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #144]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #192]\n\t"
+        "ldr	r11, [%[s], #196]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #192]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "bic	r2, r9, lr, ror #21\n\t"
+        "eor	r2, r2, r6, ror #21\n\t"
+        "bic	r3, r8, r12, ror #21\n\t"
+        "eor	r3, r3, r7, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #8]\n\t"
+        "str	r3, [sp, #12]\n\t"
+#else
+        "strd	r2, r3, [sp, #8]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #28\n\t"
+        "eor	r2, r2, lr, ror #17\n\t"
+        "bic	r3, r11, r8, ror #29\n\t"
+        "eor	r3, r3, r12, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #16]\n\t"
+        "str	r3, [sp, #20]\n\t"
+#else
+        "strd	r2, r3, [sp, #16]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #25\n\t"
+        "eor	r2, r2, r9, ror #21\n\t"
+        "bic	r3, r5, r11, ror #25\n\t"
+        "eor	r3, r3, r8, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #24]\n\t"
+        "str	r3, [sp, #28]\n\t"
+#else
+        "strd	r2, r3, [sp, #24]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #22\n\t"
+        "eor	r2, r2, r10, ror #15\n\t"
+        "bic	r3, r7, r5, ror #22\n\t"
+        "eor	r3, r3, r11, ror #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #32]\n\t"
+        "str	r3, [sp, #36]\n\t"
+#else
+        "strd	r2, r3, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [r1], #4\n\t"
+        "ldr	r11, [r1], #4\n\t"
+#else
+        "ldrd	r10, r11, [r1], #8\n\t"
+#endif
+        "bic	r2, lr, r6\n\t"
+        "eor	r2, r2, r4, ror #22\n\t"
+        "eor	r2, r2, r10, ror #22\n\t"
+        "bic	r3, r12, r7, ror #31\n\t"
+        "eor	r3, r3, r5, ror #21\n\t"
+        "eor	r3, r3, r11, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "stm	sp, {r2, r3}\n\t"
+#else
+        "strd	r2, r3, [sp]\n\t"
+#endif
+        /* Row 1 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #24]\n\t"
+        "ldr	r5, [%[s], #28]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #72]\n\t"
+        "ldr	r7, [%[s], #76]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #72]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[s], #80]\n\t"
+        "ldr	lr, [%[s], #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #128]\n\t"
+        "ldr	r9, [%[s], #132]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #128]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #176]\n\t"
+        "ldr	r11, [%[s], #180]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #176]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "bic	r2, r9, lr, ror #21\n\t"
+        "eor	r2, r2, r6, ror #13\n\t"
+        "bic	r3, r8, r12, ror #21\n\t"
+        "eor	r3, r3, r7, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #48]\n\t"
+        "str	r3, [sp, #52]\n\t"
+#else
+        "strd	r2, r3, [sp, #48]\n\t"
+#endif
+        "bic	r2, r11, r9, ror #8\n\t"
+        "eor	r2, r2, lr, ror #29\n\t"
+        "bic	r3, r10, r8, ror #8\n\t"
+        "eor	r3, r3, r12, ror #29\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #56]\n\t"
+        "str	r3, [sp, #60]\n\t"
+#else
+        "strd	r2, r3, [sp, #56]\n\t"
+#endif
+        "bic	r2, r4, r11, ror #15\n\t"
+        "eor	r2, r2, r9, ror #23\n\t"
+        "bic	r3, r5, r10, ror #16\n\t"
+        "eor	r3, r3, r8, ror #24\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #64]\n\t"
+        "str	r3, [sp, #68]\n\t"
+#else
+        "strd	r2, r3, [sp, #64]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #28\n\t"
+        "eor	r2, r2, r11, ror #11\n\t"
+        "bic	r3, r7, r5, ror #28\n\t"
+        "eor	r3, r3, r10, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #72]\n\t"
+        "str	r3, [sp, #76]\n\t"
+#else
+        "strd	r2, r3, [sp, #72]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #24\n\t"
+        "eor	r2, r2, r4, ror #20\n\t"
+        "bic	r3, r12, r7, ror #23\n\t"
+        "eor	r3, r3, r5, ror #19\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #40]\n\t"
+        "str	r3, [sp, #44]\n\t"
+#else
+        "strd	r2, r3, [sp, #40]\n\t"
+#endif
+        /* Row 2 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #8]\n\t"
+        "ldr	r5, [%[s], #12]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #56]\n\t"
+        "ldr	r7, [%[s], #60]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #56]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[s], #104]\n\t"
+        "ldr	lr, [%[s], #108]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #152]\n\t"
+        "ldr	r9, [%[s], #156]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #152]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #160]\n\t"
+        "ldr	r11, [%[s], #164]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #160]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "bic	r2, r8, lr, ror #23\n\t"
+        "eor	r2, r2, r6, ror #1\n\t"
+        "bic	r3, r9, r12, ror #24\n\t"
+        "eor	r3, r3, r7, ror #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #88]\n\t"
+        "str	r3, [sp, #92]\n\t"
+#else
+        "strd	r2, r3, [sp, #88]\n\t"
+#endif
+        "bic	r2, r10, r8, ror #5\n\t"
+        "eor	r2, r2, lr, ror #28\n\t"
+        "bic	r3, r11, r9, ror #5\n\t"
+        "eor	r3, r3, r12, ror #29\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #96]\n\t"
+        "str	r3, [sp, #100]\n\t"
+#else
+        "strd	r2, r3, [sp, #96]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #24\n\t"
+        "eor	r2, r2, r8, ror #29\n\t"
+        "bic	r3, r4, r11, ror #23\n\t"
+        "eor	r3, r3, r9, ror #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #104]\n\t"
+        "str	r3, [sp, #108]\n\t"
+#else
+        "strd	r2, r3, [sp, #104]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #2\n\t"
+        "eor	r2, r2, r10, ror #26\n\t"
+        "bic	r3, r7, r4, ror #3\n\t"
+        "eor	r3, r3, r11, ror #26\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #112]\n\t"
+        "str	r3, [sp, #116]\n\t"
+#else
+        "strd	r2, r3, [sp, #112]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #10\n\t"
+        "eor	r2, r2, r5, ror #12\n\t"
+        "bic	r3, r12, r7, ror #9\n\t"
+        "eor	r3, r3, r4, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #80]\n\t"
+        "str	r3, [sp, #84]\n\t"
+#else
+        "strd	r2, r3, [sp, #80]\n\t"
+#endif
+        /* Row 3 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #32]\n\t"
+        "ldr	r5, [%[s], #36]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #40]\n\t"
+        "ldr	r7, [%[s], #44]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #40]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[s], #88]\n\t"
+        "ldr	lr, [%[s], #92]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #136]\n\t"
+        "ldr	r9, [%[s], #140]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #136]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #184]\n\t"
+        "ldr	r11, [%[s], #188]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #184]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "bic	r2, r9, r12, ror #3\n\t"
+        "eor	r2, r2, r6, ror #22\n\t"
+        "bic	r3, r8, lr, ror #2\n\t"
+        "eor	r3, r3, r7, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #128]\n\t"
+        "str	r3, [sp, #132]\n\t"
+#else
+        "strd	r2, r3, [sp, #128]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #20\n\t"
+        "eor	r2, r2, r12, ror #23\n\t"
+        "bic	r3, r11, r8, ror #21\n\t"
+        "eor	r3, r3, lr, ror #23\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #136]\n\t"
+        "str	r3, [sp, #140]\n\t"
+#else
+        "strd	r2, r3, [sp, #136]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #18\n\t"
+        "eor	r2, r2, r9, ror #6\n\t"
+        "bic	r3, r4, r11, ror #17\n\t"
+        "eor	r3, r3, r8, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #144]\n\t"
+        "str	r3, [sp, #148]\n\t"
+#else
+        "strd	r2, r3, [sp, #144]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #4\n\t"
+        "eor	r2, r2, r10, ror #22\n\t"
+        "bic	r3, r7, r4, ror #5\n\t"
+        "eor	r3, r3, r11, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #152]\n\t"
+        "str	r3, [sp, #156]\n\t"
+#else
+        "strd	r2, r3, [sp, #152]\n\t"
+#endif
+        "bic	r2, r12, r6, ror #19\n\t"
+        "eor	r2, r2, r5, ror #23\n\t"
+        "bic	r3, lr, r7, ror #19\n\t"
+        "eor	r3, r3, r4, ror #24\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #120]\n\t"
+        "str	r3, [sp, #124]\n\t"
+#else
+        "strd	r2, r3, [sp, #120]\n\t"
+#endif
+        /* Row 4 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #16]\n\t"
+        "ldr	r5, [%[s], #20]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #16]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #64]\n\t"
+        "ldr	r7, [%[s], #68]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #64]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r6, r6, r2\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[s], #112]\n\t"
+        "ldr	lr, [%[s], #116]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #120]\n\t"
+        "ldr	r9, [%[s], #124]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #120]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r8, r8, r2\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #168]\n\t"
+        "ldr	r11, [%[s], #172]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #168]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r10, r10, r2\n\t"
+        "eor	r11, r11, r3\n\t"
+        "bic	r2, r9, lr, ror #1\n\t"
+        "eor	r2, r2, r7, ror #25\n\t"
+        "bic	r3, r8, r12, ror #1\n\t"
+        "eor	r3, r3, r6, ror #25\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #168]\n\t"
+        "str	r3, [sp, #172]\n\t"
+#else
+        "strd	r2, r3, [sp, #168]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #12\n\t"
+        "eor	r2, r2, lr, ror #13\n\t"
+        "bic	r3, r11, r8, ror #13\n\t"
+        "eor	r3, r3, r12, ror #14\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #176]\n\t"
+        "str	r3, [sp, #180]\n\t"
+#else
+        "strd	r2, r3, [sp, #176]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #30\n\t"
+        "eor	r2, r2, r9, ror #10\n\t"
+        "bic	r3, r5, r11, ror #30\n\t"
+        "eor	r3, r3, r8, ror #11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #184]\n\t"
+        "str	r3, [sp, #188]\n\t"
+#else
+        "strd	r2, r3, [sp, #184]\n\t"
+#endif
+        "bic	r2, r7, r4, ror #29\n\t"
+        "eor	r2, r2, r10, ror #27\n\t"
+        "bic	r3, r6, r5, ror #28\n\t"
+        "eor	r3, r3, r11, ror #26\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #192]\n\t"
+        "str	r3, [sp, #196]\n\t"
+#else
+        "strd	r2, r3, [sp, #192]\n\t"
+#endif
+        "bic	r2, lr, r7, ror #24\n\t"
+        "eor	r2, r2, r4, ror #21\n\t"
+        "bic	r3, r12, r6, ror #24\n\t"
+        "eor	r3, r3, r5, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #160]\n\t"
+        "str	r3, [sp, #164]\n\t"
+#else
+        "strd	r2, r3, [sp, #160]\n\t"
+#endif
+        /* Round 1 */
+        /* Theta: column parities */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [sp]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #40]\n\t"
+        "ldr	r3, [sp, #44]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #40]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #20\n\t"
+        "eor	r5, r5, r3, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #80]\n\t"
+        "ldr	r3, [sp, #84]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #80]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #9\n\t"
+        "eor	r5, r5, r3, ror #9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #120]\n\t"
+        "ldr	r3, [sp, #124]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #120]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #17\n\t"
+        "eor	r5, r5, r3, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #160]\n\t"
+        "ldr	r3, [sp, #164]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #160]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #2\n\t"
+        "eor	r5, r5, r3, ror #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #8]\n\t"
+        "ldr	r7, [sp, #12]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #48]\n\t"
+        "ldr	r3, [sp, #52]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #48]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #20\n\t"
+        "eor	r7, r7, r3, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #88]\n\t"
+        "ldr	r3, [sp, #92]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #88]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #7\n\t"
+        "eor	r7, r7, r3, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #128]\n\t"
+        "ldr	r3, [sp, #132]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #128]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #3\n\t"
+        "eor	r7, r7, r3, ror #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #168]\n\t"
+        "ldr	r3, [sp, #172]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #168]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #22\n\t"
+        "eor	r7, r7, r3, ror #22\n\t"
+        "ldr	r12, [sp, #16]\n\t"
+        "ldr	lr, [sp, #20]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #56]\n\t"
+        "ldr	r3, [sp, #60]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #56]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #8\n\t"
+        "eor	lr, lr, r3, ror #9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #96]\n\t"
+        "ldr	r3, [sp, #100]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #96]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #30\n\t"
+        "eor	lr, lr, r3, ror #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #136]\n\t"
+        "ldr	r3, [sp, #140]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #136]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #11\n\t"
+        "eor	lr, lr, r3, ror #11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #176]\n\t"
+        "ldr	r3, [sp, #180]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #176]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #6\n\t"
+        "eor	lr, lr, r3, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #24]\n\t"
+        "ldr	r9, [sp, #28]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #64]\n\t"
+        "ldr	r3, [sp, #68]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #64]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #18\n\t"
+        "eor	r9, r9, r3, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #104]\n\t"
+        "ldr	r3, [sp, #108]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #104]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #31\n\t"
+        "eor	r9, r9, r3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #144]\n\t"
+        "ldr	r3, [sp, #148]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #144]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #18\n\t"
+        "eor	r9, r9, r3, ror #19\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #184]\n\t"
+        "ldr	r3, [sp, #188]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #184]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #1\n\t"
+        "eor	r9, r9, r3, ror #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #32]\n\t"
+        "ldr	r11, [sp, #36]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #72]\n\t"
+        "ldr	r3, [sp, #76]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #72]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #12\n\t"
+        "eor	r11, r11, r3, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #112]\n\t"
+        "ldr	r3, [sp, #116]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #112]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #19\n\t"
+        "eor	r11, r11, r3, ror #19\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #152]\n\t"
+        "ldr	r3, [sp, #156]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #152]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #4\n\t"
+        "eor	r11, r11, r3, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #192]\n\t"
+        "ldr	r3, [sp, #196]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #192]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #26\n\t"
+        "eor	r11, r11, r3, ror #27\n\t"
+        /* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+        "eor	r2, r10, r7, ror #11\n\t"
+        "eor	r3, r11, r6, ror #11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #200]\n\t"
+        "str	r3, [sp, #204]\n\t"
+#else
+        "strd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r2, r4, lr, ror #14\n\t"
+        "eor	r3, r5, r12, ror #14\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #208]\n\t"
+        "str	r3, [sp, #212]\n\t"
+#else
+        "strd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r2, r6, r9, ror #10\n\t"
+        "eor	r3, r7, r8, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #216]\n\t"
+        "str	r3, [sp, #220]\n\t"
+#else
+        "strd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r2, r12, r11, ror #16\n\t"
+        "eor	r3, lr, r10, ror #17\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #224]\n\t"
+        "str	r3, [sp, #228]\n\t"
+#else
+        "strd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r2, r8, r5, ror #10\n\t"
+        "eor	r3, r9, r4, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #232]\n\t"
+        "str	r3, [sp, #236]\n\t"
+#else
+        "strd	r2, r3, [sp, #232]\n\t"
+#endif
+        /* Row 0 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [sp]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r4, r4, r2\n\t"
+        "eor	r5, r5, r3, ror #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #48]\n\t"
+        "ldr	r7, [sp, #52]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #48]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #1\n\t"
+        "eor	r7, r7, r3, ror #1\n\t"
+        "ldr	r12, [sp, #96]\n\t"
+        "ldr	lr, [sp, #100]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #30\n\t"
+        "eor	lr, lr, r3, ror #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #144]\n\t"
+        "ldr	r9, [sp, #148]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #144]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #7\n\t"
+        "eor	r9, r9, r3, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #192]\n\t"
+        "ldr	r11, [sp, #196]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #192]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #28\n\t"
+        "eor	r11, r11, r3, ror #27\n\t"
+        "bic	r2, r9, lr, ror #25\n\t"
+        "eor	r2, r2, r6, ror #11\n\t"
+        "bic	r3, r8, r12, ror #26\n\t"
+        "eor	r3, r3, r7, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #8]\n\t"
+        "str	r3, [%[s], #12]\n\t"
+#else
+        "strd	r2, r3, [%[s], #8]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #11\n\t"
+        "eor	r2, r2, lr, ror #4\n\t"
+        "bic	r3, r11, r8, ror #10\n\t"
+        "eor	r3, r3, r12, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #16]\n\t"
+        "str	r3, [%[s], #20]\n\t"
+#else
+        "strd	r2, r3, [%[s], #16]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #19\n\t"
+        "eor	r2, r2, r9, ror #30\n\t"
+        "bic	r3, r5, r11, ror #19\n\t"
+        "eor	r3, r3, r8, ror #29\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #24]\n\t"
+        "str	r3, [%[s], #28]\n\t"
+#else
+        "strd	r2, r3, [%[s], #24]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #23\n\t"
+        "eor	r2, r2, r10, ror #10\n\t"
+        "bic	r3, r7, r5, ror #23\n\t"
+        "eor	r3, r3, r11, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #32]\n\t"
+        "str	r3, [%[s], #36]\n\t"
+#else
+        "strd	r2, r3, [%[s], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [r1], #4\n\t"
+        "ldr	r11, [r1], #4\n\t"
+#else
+        "ldrd	r10, r11, [r1], #8\n\t"
+#endif
+        "bic	r2, lr, r6, ror #18\n\t"
+        "eor	r2, r2, r4, ror #9\n\t"
+        "eor	r2, r2, r10, ror #31\n\t"
+        "bic	r3, r12, r7, ror #18\n\t"
+        "eor	r3, r3, r5, ror #9\n\t"
+        "eor	r3, r3, r11, ror #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "stm	r0, {r2, r3}\n\t"
+#else
+        "strd	r2, r3, [%[s]]\n\t"
+#endif
+        /* Row 1 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #24]\n\t"
+        "ldr	r5, [sp, #28]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #25\n\t"
+        "eor	r5, r5, r3, ror #25\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #72]\n\t"
+        "ldr	r7, [sp, #76]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #72]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #10\n\t"
+        "eor	r7, r7, r3, ror #10\n\t"
+        "ldr	r12, [sp, #80]\n\t"
+        "ldr	lr, [sp, #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #23\n\t"
+        "eor	lr, lr, r3, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #128]\n\t"
+        "ldr	r9, [sp, #132]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #128]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #18\n\t"
+        "eor	r9, r9, r3, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #176]\n\t"
+        "ldr	r11, [sp, #180]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #176]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #22\n\t"
+        "eor	r11, r11, r3, ror #23\n\t"
+        "bic	r2, r9, lr, ror #16\n\t"
+        "eor	r2, r2, r6, ror #10\n\t"
+        "bic	r3, r8, r12, ror #16\n\t"
+        "eor	r3, r3, r7, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #48]\n\t"
+        "str	r3, [%[s], #52]\n\t"
+#else
+        "strd	r2, r3, [%[s], #48]\n\t"
+#endif
+        "bic	r2, r11, r9, ror #2\n\t"
+        "eor	r2, r2, lr, ror #18\n\t"
+        "bic	r3, r10, r8, ror #1\n\t"
+        "eor	r3, r3, r12, ror #17\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #56]\n\t"
+        "str	r3, [%[s], #60]\n\t"
+#else
+        "strd	r2, r3, [%[s], #56]\n\t"
+#endif
+        "bic	r2, r4, r11, ror #14\n\t"
+        "eor	r2, r2, r9, ror #16\n\t"
+        "bic	r3, r5, r10, ror #15\n\t"
+        "eor	r3, r3, r8, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #64]\n\t"
+        "str	r3, [%[s], #68]\n\t"
+#else
+        "strd	r2, r3, [%[s], #64]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #6\n\t"
+        "eor	r2, r2, r11, ror #20\n\t"
+        "bic	r3, r7, r5, ror #6\n\t"
+        "eor	r3, r3, r10, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #72]\n\t"
+        "str	r3, [%[s], #76]\n\t"
+#else
+        "strd	r2, r3, [%[s], #72]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #26\n\t"
+        "eor	r2, r2, r4\n\t"
+        "bic	r3, r12, r7, ror #26\n\t"
+        "eor	r3, r3, r5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #40]\n\t"
+        "str	r3, [%[s], #44]\n\t"
+#else
+        "strd	r2, r3, [%[s], #40]\n\t"
+#endif
+        /* Row 2 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #8]\n\t"
+        "ldr	r5, [sp, #12]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #21\n\t"
+        "eor	r5, r5, r3, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #56]\n\t"
+        "ldr	r7, [sp, #60]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #56]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #20\n\t"
+        "eor	r7, r7, r3, ror #20\n\t"
+        "ldr	r12, [sp, #104]\n\t"
+        "ldr	lr, [sp, #108]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #26\n\t"
+        "eor	lr, lr, r3, ror #25\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #152]\n\t"
+        "ldr	r9, [sp, #156]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #152]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #18\n\t"
+        "eor	r9, r9, r3, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #160]\n\t"
+        "ldr	r11, [sp, #164]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #160]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #30\n\t"
+        "eor	r11, r11, r3, ror #29\n\t"
+        "bic	r2, r8, lr, ror #9\n\t"
+        "eor	r2, r2, r6, ror #20\n\t"
+        "bic	r3, r9, r12, ror #9\n\t"
+        "eor	r3, r3, r7, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #88]\n\t"
+        "str	r3, [%[s], #92]\n\t"
+#else
+        "strd	r2, r3, [%[s], #88]\n\t"
+#endif
+        "bic	r2, r10, r8, ror #7\n\t"
+        "eor	r2, r2, lr, ror #16\n\t"
+        "bic	r3, r11, r9, ror #6\n\t"
+        "eor	r3, r3, r12, ror #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #96]\n\t"
+        "str	r3, [%[s], #100]\n\t"
+#else
+        "strd	r2, r3, [%[s], #96]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #14\n\t"
+        "eor	r2, r2, r8, ror #21\n\t"
+        "bic	r3, r4, r11, ror #15\n\t"
+        "eor	r3, r3, r9, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #104]\n\t"
+        "str	r3, [%[s], #108]\n\t"
+#else
+        "strd	r2, r3, [%[s], #104]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #23\n\t"
+        "eor	r2, r2, r10, ror #5\n\t"
+        "bic	r3, r7, r4, ror #22\n\t"
+        "eor	r3, r3, r11, ror #5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #112]\n\t"
+        "str	r3, [%[s], #116]\n\t"
+#else
+        "strd	r2, r3, [%[s], #112]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #11\n\t"
+        "eor	r2, r2, r5, ror #2\n\t"
+        "bic	r3, r12, r7, ror #12\n\t"
+        "eor	r3, r3, r4, ror #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #80]\n\t"
+        "str	r3, [%[s], #84]\n\t"
+#else
+        "strd	r2, r3, [%[s], #80]\n\t"
+#endif
+        /* Row 3 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #32]\n\t"
+        "ldr	r5, [sp, #36]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #22\n\t"
+        "eor	r5, r5, r3, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #40]\n\t"
+        "ldr	r7, [sp, #44]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #40]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #12\n\t"
+        "eor	r7, r7, r3, ror #11\n\t"
+        "ldr	r12, [sp, #88]\n\t"
+        "ldr	lr, [sp, #92]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #14\n\t"
+        "eor	lr, lr, r3, ror #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #136]\n\t"
+        "ldr	r9, [sp, #140]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #136]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #17\n\t"
+        "eor	r9, r9, r3, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #184]\n\t"
+        "ldr	r11, [sp, #188]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #184]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #24\n\t"
+        "eor	r11, r11, r3, ror #24\n\t"
+        "bic	r2, r9, r12, ror #27\n\t"
+        "eor	r2, r2, r6, ror #16\n\t"
+        "bic	r3, r8, lr, ror #26\n\t"
+        "eor	r3, r3, r7, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #128]\n\t"
+        "str	r3, [%[s], #132]\n\t"
+#else
+        "strd	r2, r3, [%[s], #128]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #23\n\t"
+        "eor	r2, r2, r12, ror #18\n\t"
+        "bic	r3, r11, r8, ror #24\n\t"
+        "eor	r3, r3, lr, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #136]\n\t"
+        "str	r3, [%[s], #140]\n\t"
+#else
+        "strd	r2, r3, [%[s], #136]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #9\n\t"
+        "eor	r2, r2, r9\n\t"
+        "bic	r3, r4, r11, ror #8\n\t"
+        "eor	r3, r3, r8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #144]\n\t"
+        "str	r3, [%[s], #148]\n\t"
+#else
+        "strd	r2, r3, [%[s], #144]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #16\n\t"
+        "eor	r2, r2, r10, ror #25\n\t"
+        "bic	r3, r7, r4, ror #16\n\t"
+        "eor	r3, r3, r11, ror #24\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #152]\n\t"
+        "str	r3, [%[s], #156]\n\t"
+#else
+        "strd	r2, r3, [%[s], #152]\n\t"
+#endif
+        "bic	r2, r12, r6, ror #21\n\t"
+        "eor	r2, r2, r5, ror #5\n\t"
+        "bic	r3, lr, r7, ror #22\n\t"
+        "eor	r3, r3, r4, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #120]\n\t"
+        "str	r3, [%[s], #124]\n\t"
+#else
+        "strd	r2, r3, [%[s], #120]\n\t"
+#endif
+        /* Row 4 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #16]\n\t"
+        "ldr	r5, [sp, #20]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #16]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #28\n\t"
+        "eor	r5, r5, r3, ror #29\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #64]\n\t"
+        "ldr	r7, [sp, #68]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #64]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #7\n\t"
+        "eor	r7, r7, r3, ror #7\n\t"
+        "ldr	r12, [sp, #112]\n\t"
+        "ldr	lr, [sp, #116]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #3\n\t"
+        "eor	lr, lr, r3, ror #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #120]\n\t"
+        "ldr	r9, [sp, #124]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #120]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #15\n\t"
+        "eor	r9, r9, r3, ror #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #168]\n\t"
+        "ldr	r11, [sp, #172]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #168]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #31\n\t"
+        "eor	r11, r11, r3, ror #31\n\t"
+        "bic	r2, r9, lr, ror #3\n\t"
+        "eor	r2, r2, r7, ror #16\n\t"
+        "bic	r3, r8, r12, ror #3\n\t"
+        "eor	r3, r3, r6, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #168]\n\t"
+        "str	r3, [%[s], #172]\n\t"
+#else
+        "strd	r2, r3, [%[s], #168]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #28\n\t"
+        "eor	r2, r2, lr, ror #31\n\t"
+        "bic	r3, r11, r8, ror #28\n\t"
+        "eor	r3, r3, r12, ror #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #176]\n\t"
+        "str	r3, [%[s], #180]\n\t"
+#else
+        "strd	r2, r3, [%[s], #176]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #16\n\t"
+        "eor	r2, r2, r9, ror #12\n\t"
+        "bic	r3, r5, r11, ror #17\n\t"
+        "eor	r3, r3, r8, ror #13\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #184]\n\t"
+        "str	r3, [%[s], #188]\n\t"
+#else
+        "strd	r2, r3, [%[s], #184]\n\t"
+#endif
+        "bic	r2, r7, r4, ror #4\n\t"
+        "eor	r2, r2, r10, ror #20\n\t"
+        "bic	r3, r6, r5, ror #3\n\t"
+        "eor	r3, r3, r11, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #192]\n\t"
+        "str	r3, [%[s], #196]\n\t"
+#else
+        "strd	r2, r3, [%[s], #192]\n\t"
+#endif
+        "bic	r2, lr, r7, ror #13\n\t"
+        "eor	r2, r2, r4, ror #17\n\t"
+        "bic	r3, r12, r6, ror #13\n\t"
+        "eor	r3, r3, r5, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #160]\n\t"
+        "str	r3, [%[s], #164]\n\t"
+#else
+        "strd	r2, r3, [%[s], #160]\n\t"
+#endif
+        /* Round 2 */
+        /* Theta: column parities */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	r0, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [%[s]]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #40]\n\t"
+        "ldr	r3, [%[s], #44]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #40]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #17\n\t"
+        "eor	r5, r5, r3, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #80]\n\t"
+        "ldr	r3, [%[s], #84]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #80]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #18\n\t"
+        "eor	r5, r5, r3, ror #17\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #120]\n\t"
+        "ldr	r3, [%[s], #124]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #120]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #22\n\t"
+        "eor	r5, r5, r3, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #160]\n\t"
+        "ldr	r3, [%[s], #164]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #160]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #8\n\t"
+        "eor	r5, r5, r3, ror #8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #8]\n\t"
+        "ldr	r7, [%[s], #12]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #48]\n\t"
+        "ldr	r3, [%[s], #52]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #48]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #26\n\t"
+        "eor	r7, r7, r3, ror #26\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #88]\n\t"
+        "ldr	r3, [%[s], #92]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #88]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #2\n\t"
+        "eor	r7, r7, r3, ror #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #128]\n\t"
+        "ldr	r3, [%[s], #132]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #128]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #20\n\t"
+        "eor	r7, r7, r3, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #168]\n\t"
+        "ldr	r3, [%[s], #172]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #168]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #30\n\t"
+        "eor	r7, r7, r3, ror #31\n\t"
+        "ldr	r12, [%[s], #16]\n\t"
+        "ldr	lr, [%[s], #20]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #56]\n\t"
+        "ldr	r3, [%[s], #60]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #56]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #3\n\t"
+        "eor	lr, lr, r3, ror #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #96]\n\t"
+        "ldr	r3, [%[s], #100]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #96]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #6\n\t"
+        "eor	lr, lr, r3, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #136]\n\t"
+        "ldr	r3, [%[s], #140]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #136]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #8\n\t"
+        "eor	lr, lr, r3, ror #7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #176]\n\t"
+        "ldr	r3, [%[s], #180]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #176]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #13\n\t"
+        "eor	lr, lr, r3, ror #13\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #24]\n\t"
+        "ldr	r9, [%[s], #28]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #64]\n\t"
+        "ldr	r3, [%[s], #68]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #64]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #8\n\t"
+        "eor	r9, r9, r3, ror #7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #104]\n\t"
+        "ldr	r3, [%[s], #108]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #104]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #11\n\t"
+        "eor	r9, r9, r3, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #144]\n\t"
+        "ldr	r3, [%[s], #148]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #144]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #18\n\t"
+        "eor	r9, r9, r3, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #184]\n\t"
+        "ldr	r3, [%[s], #188]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #184]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #16\n\t"
+        "eor	r9, r9, r3, ror #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #32]\n\t"
+        "ldr	r11, [%[s], #36]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #72]\n\t"
+        "ldr	r3, [%[s], #76]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #72]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #25\n\t"
+        "eor	r11, r11, r3, ror #24\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #112]\n\t"
+        "ldr	r3, [%[s], #116]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #112]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #11\n\t"
+        "eor	r11, r11, r3, ror #11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #152]\n\t"
+        "ldr	r3, [%[s], #156]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #152]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #25\n\t"
+        "eor	r11, r11, r3, ror #25\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [%[s], #192]\n\t"
+        "ldr	r3, [%[s], #196]\n\t"
+#else
+        "ldrd	r2, r3, [%[s], #192]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #3\n\t"
+        "eor	r11, r11, r3, ror #3\n\t"
+        /* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+        "eor	r2, r10, r7, ror #20\n\t"
+        "eor	r3, r11, r6, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #200]\n\t"
+        "str	r3, [sp, #204]\n\t"
+#else
+        "strd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r2, r4, lr, ror #28\n\t"
+        "eor	r3, r5, r12, ror #27\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #208]\n\t"
+        "str	r3, [sp, #212]\n\t"
+#else
+        "strd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r2, r6, r9, ror #2\n\t"
+        "eor	r3, r7, r8, ror #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #216]\n\t"
+        "str	r3, [sp, #220]\n\t"
+#else
+        "strd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r2, r12, r11, ror #22\n\t"
+        "eor	r3, lr, r10, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #224]\n\t"
+        "str	r3, [sp, #228]\n\t"
+#else
+        "strd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r2, r8, r5, ror #23\n\t"
+        "eor	r3, r9, r4, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #232]\n\t"
+        "str	r3, [sp, #236]\n\t"
+#else
+        "strd	r2, r3, [sp, #232]\n\t"
+#endif
+        /* Row 0 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	r0, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [%[s]]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #18\n\t"
+        "eor	r5, r5, r3, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #48]\n\t"
+        "ldr	r7, [%[s], #52]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #48]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #31\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [%[s], #96]\n\t"
+        "ldr	lr, [%[s], #100]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #5\n\t"
+        "eor	lr, lr, r3, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #144]\n\t"
+        "ldr	r9, [%[s], #148]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #144]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #1\n\t"
+        "eor	r9, r9, r3, ror #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #192]\n\t"
+        "ldr	r11, [%[s], #196]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #192]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #20\n\t"
+        "eor	r11, r11, r3, ror #20\n\t"
+        "bic	r2, r9, lr, ror #28\n\t"
+        "eor	r2, r2, r6, ror #26\n\t"
+        "bic	r3, r8, r12, ror #28\n\t"
+        "eor	r3, r3, r7, ror #26\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #8]\n\t"
+        "str	r3, [sp, #12]\n\t"
+#else
+        "strd	r2, r3, [sp, #8]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #3\n\t"
+        "eor	r2, r2, lr, ror #31\n\t"
+        "bic	r3, r11, r8, ror #2\n\t"
+        "eor	r3, r3, r12, ror #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #16]\n\t"
+        "str	r3, [sp, #20]\n\t"
+#else
+        "strd	r2, r3, [sp, #16]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #14\n\t"
+        "eor	r2, r2, r9, ror #17\n\t"
+        "bic	r3, r5, r11, ror #14\n\t"
+        "eor	r3, r3, r8, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #24]\n\t"
+        "str	r3, [sp, #28]\n\t"
+#else
+        "strd	r2, r3, [sp, #24]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #21\n\t"
+        "eor	r2, r2, r10, ror #3\n\t"
+        "bic	r3, r7, r5, ror #22\n\t"
+        "eor	r3, r3, r11, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #32]\n\t"
+        "str	r3, [sp, #36]\n\t"
+#else
+        "strd	r2, r3, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [r1], #4\n\t"
+        "ldr	r11, [r1], #4\n\t"
+#else
+        "ldrd	r10, r11, [r1], #8\n\t"
+#endif
+        "bic	r2, lr, r6, ror #30\n\t"
+        "eor	r2, r2, r4, ror #19\n\t"
+        "eor	r2, r2, r10, ror #18\n\t"
+        "bic	r3, r12, r7, ror #30\n\t"
+        "eor	r3, r3, r5, ror #20\n\t"
+        "eor	r3, r3, r11, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "stm	sp, {r2, r3}\n\t"
+#else
+        "strd	r2, r3, [sp]\n\t"
+#endif
+        /* Row 1 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #24]\n\t"
+        "ldr	r5, [%[s], #28]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #19\n\t"
+        "eor	r5, r5, r3, ror #19\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #72]\n\t"
+        "ldr	r7, [%[s], #76]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #72]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #30\n\t"
+        "eor	r7, r7, r3, ror #31\n\t"
+        "ldr	r12, [%[s], #80]\n\t"
+        "ldr	lr, [%[s], #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r12, r12, r2\n\t"
+        "eor	lr, lr, r3, ror #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #128]\n\t"
+        "ldr	r9, [%[s], #132]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #128]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #5\n\t"
+        "eor	r9, r9, r3, ror #5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #176]\n\t"
+        "ldr	r11, [%[s], #180]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #176]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #30\n\t"
+        "eor	r11, r11, r3, ror #29\n\t"
+        "bic	r2, r9, lr, ror #11\n\t"
+        "eor	r2, r2, r6, ror #28\n\t"
+        "bic	r3, r8, r12, ror #12\n\t"
+        "eor	r3, r3, r7, ror #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #48]\n\t"
+        "str	r3, [sp, #52]\n\t"
+#else
+        "strd	r2, r3, [sp, #48]\n\t"
+#endif
+        "bic	r2, r11, r9, ror #26\n\t"
+        "eor	r2, r2, lr, ror #5\n\t"
+        "bic	r3, r10, r8, ror #26\n\t"
+        "eor	r3, r3, r12, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #56]\n\t"
+        "str	r3, [sp, #60]\n\t"
+#else
+        "strd	r2, r3, [sp, #56]\n\t"
+#endif
+        "bic	r2, r4, r11, ror #16\n\t"
+        "eor	r2, r2, r9, ror #10\n\t"
+        "bic	r3, r5, r10, ror #15\n\t"
+        "eor	r3, r3, r8, ror #9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #64]\n\t"
+        "str	r3, [sp, #68]\n\t"
+#else
+        "strd	r2, r3, [sp, #64]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #26\n\t"
+        "eor	r2, r2, r11, ror #10\n\t"
+        "bic	r3, r7, r5, ror #27\n\t"
+        "eor	r3, r3, r10, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #72]\n\t"
+        "str	r3, [sp, #76]\n\t"
+#else
+        "strd	r2, r3, [sp, #72]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #17\n\t"
+        "eor	r2, r2, r4, ror #11\n\t"
+        "bic	r3, r12, r7, ror #16\n\t"
+        "eor	r3, r3, r5, ror #11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #40]\n\t"
+        "str	r3, [sp, #44]\n\t"
+#else
+        "strd	r2, r3, [sp, #40]\n\t"
+#endif
+        /* Row 2 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #8]\n\t"
+        "ldr	r5, [%[s], #12]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #25\n\t"
+        "eor	r5, r5, r3, ror #26\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #56]\n\t"
+        "ldr	r7, [%[s], #60]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #56]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #8\n\t"
+        "eor	r7, r7, r3, ror #7\n\t"
+        "ldr	r12, [%[s], #104]\n\t"
+        "ldr	lr, [%[s], #108]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #8\n\t"
+        "eor	lr, lr, r3, ror #9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #152]\n\t"
+        "ldr	r9, [%[s], #156]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #152]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #30\n\t"
+        "eor	r9, r9, r3, ror #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #160]\n\t"
+        "ldr	r11, [%[s], #164]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #160]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #10\n\t"
+        "eor	r11, r11, r3, ror #10\n\t"
+        "bic	r2, r8, lr\n\t"
+        "eor	r2, r2, r6, ror #21\n\t"
+        "bic	r3, r9, r12\n\t"
+        "eor	r3, r3, r7, ror #21\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #88]\n\t"
+        "str	r3, [sp, #92]\n\t"
+#else
+        "strd	r2, r3, [sp, #88]\n\t"
+#endif
+        "bic	r2, r10, r8, ror #8\n\t"
+        "eor	r2, r2, lr, ror #8\n\t"
+        "bic	r3, r11, r9, ror #8\n\t"
+        "eor	r3, r3, r12, ror #8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #96]\n\t"
+        "str	r3, [sp, #100]\n\t"
+#else
+        "strd	r2, r3, [sp, #96]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #25\n\t"
+        "eor	r2, r2, r8, ror #1\n\t"
+        "bic	r3, r4, r11, ror #25\n\t"
+        "eor	r3, r3, r9, ror #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #104]\n\t"
+        "str	r3, [sp, #108]\n\t"
+#else
+        "strd	r2, r3, [sp, #104]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #10\n\t"
+        "eor	r2, r2, r10, ror #3\n\t"
+        "bic	r3, r7, r4, ror #10\n\t"
+        "eor	r3, r3, r11, ror #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #112]\n\t"
+        "str	r3, [sp, #116]\n\t"
+#else
+        "strd	r2, r3, [sp, #112]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #21\n\t"
+        "eor	r2, r2, r5, ror #31\n\t"
+        "bic	r3, r12, r7, ror #21\n\t"
+        "eor	r3, r3, r4, ror #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #80]\n\t"
+        "str	r3, [sp, #84]\n\t"
+#else
+        "strd	r2, r3, [sp, #80]\n\t"
+#endif
+        /* Row 3 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #32]\n\t"
+        "ldr	r5, [%[s], #36]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #23\n\t"
+        "eor	r5, r5, r3, ror #23\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #40]\n\t"
+        "ldr	r7, [%[s], #44]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #40]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #1\n\t"
+        "eor	r7, r7, r3, ror #2\n\t"
+        "ldr	r12, [%[s], #88]\n\t"
+        "ldr	lr, [%[s], #92]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #23\n\t"
+        "eor	lr, lr, r3, ror #24\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #136]\n\t"
+        "ldr	r9, [%[s], #140]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #136]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #3\n\t"
+        "eor	r9, r9, r3, ror #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #184]\n\t"
+        "ldr	r11, [%[s], #188]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #184]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #3\n\t"
+        "eor	r11, r11, r3, ror #4\n\t"
+        "bic	r2, r9, r12, ror #8\n\t"
+        "eor	r2, r2, r6, ror #3\n\t"
+        "bic	r3, r8, lr, ror #7\n\t"
+        "eor	r3, r3, r7, ror #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #128]\n\t"
+        "str	r3, [sp, #132]\n\t"
+#else
+        "strd	r2, r3, [sp, #128]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #31\n\t"
+        "eor	r2, r2, r12, ror #7\n\t"
+        "bic	r3, r11, r8\n\t"
+        "eor	r3, r3, lr, ror #7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #136]\n\t"
+        "str	r3, [sp, #140]\n\t"
+#else
+        "strd	r2, r3, [sp, #136]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #24\n\t"
+        "eor	r2, r2, r9, ror #23\n\t"
+        "bic	r3, r4, r11, ror #24\n\t"
+        "eor	r3, r3, r8, ror #24\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #144]\n\t"
+        "str	r3, [sp, #148]\n\t"
+#else
+        "strd	r2, r3, [sp, #144]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #6\n\t"
+        "eor	r2, r2, r10, ror #30\n\t"
+        "bic	r3, r7, r4, ror #6\n\t"
+        "eor	r3, r3, r11, ror #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #152]\n\t"
+        "str	r3, [sp, #156]\n\t"
+#else
+        "strd	r2, r3, [sp, #152]\n\t"
+#endif
+        "bic	r2, r12, r6, ror #27\n\t"
+        "eor	r2, r2, r5, ror #1\n\t"
+        "bic	r3, lr, r7, ror #27\n\t"
+        "eor	r3, r3, r4, ror #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #120]\n\t"
+        "str	r3, [sp, #124]\n\t"
+#else
+        "strd	r2, r3, [sp, #120]\n\t"
+#endif
+        /* Row 4 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [%[s], #16]\n\t"
+        "ldr	r5, [%[s], #20]\n\t"
+#else
+        "ldrd	r4, r5, [%[s], #16]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #11\n\t"
+        "eor	r5, r5, r3, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [%[s], #64]\n\t"
+        "ldr	r7, [%[s], #68]\n\t"
+#else
+        "ldrd	r6, r7, [%[s], #64]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #11\n\t"
+        "eor	r7, r7, r3, ror #12\n\t"
+        "ldr	r12, [%[s], #112]\n\t"
+        "ldr	lr, [%[s], #116]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #12\n\t"
+        "eor	lr, lr, r3, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [%[s], #120]\n\t"
+        "ldr	r9, [%[s], #124]\n\t"
+#else
+        "ldrd	r8, r9, [%[s], #120]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #28\n\t"
+        "eor	r9, r9, r3, ror #29\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [%[s], #168]\n\t"
+        "ldr	r11, [%[s], #172]\n\t"
+#else
+        "ldrd	r10, r11, [%[s], #168]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #27\n\t"
+        "eor	r11, r11, r3, ror #27\n\t"
+        "bic	r2, r9, lr, ror #9\n\t"
+        "eor	r2, r2, r7, ror #20\n\t"
+        "bic	r3, r8, r12, ror #8\n\t"
+        "eor	r3, r3, r6, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #168]\n\t"
+        "str	r3, [sp, #172]\n\t"
+#else
+        "strd	r2, r3, [sp, #168]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #29\n\t"
+        "eor	r2, r2, lr, ror #6\n\t"
+        "bic	r3, r11, r8, ror #29\n\t"
+        "eor	r3, r3, r12, ror #5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #176]\n\t"
+        "str	r3, [sp, #180]\n\t"
+#else
+        "strd	r2, r3, [sp, #176]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #7\n\t"
+        "eor	r2, r2, r9, ror #4\n\t"
+        "bic	r3, r5, r11, ror #7\n\t"
+        "eor	r3, r3, r8, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #184]\n\t"
+        "str	r3, [sp, #188]\n\t"
+#else
+        "strd	r2, r3, [sp, #184]\n\t"
+#endif
+        "bic	r2, r7, r4, ror #8\n\t"
+        "eor	r2, r2, r10, ror #15\n\t"
+        "bic	r3, r6, r5, ror #8\n\t"
+        "eor	r3, r3, r11, ror #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #192]\n\t"
+        "str	r3, [sp, #196]\n\t"
+#else
+        "strd	r2, r3, [sp, #192]\n\t"
+#endif
+        "bic	r2, lr, r7, ror #11\n\t"
+        "eor	r2, r2, r4, ror #19\n\t"
+        "bic	r3, r12, r6, ror #12\n\t"
+        "eor	r3, r3, r5, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #160]\n\t"
+        "str	r3, [sp, #164]\n\t"
+#else
+        "strd	r2, r3, [sp, #160]\n\t"
+#endif
+        /* Round 3 */
+        /* Theta: column parities */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [sp]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #40]\n\t"
+        "ldr	r3, [sp, #44]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #40]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #3\n\t"
+        "eor	r5, r5, r3, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #80]\n\t"
+        "ldr	r3, [sp, #84]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #80]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #26\n\t"
+        "eor	r5, r5, r3, ror #27\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #120]\n\t"
+        "ldr	r3, [sp, #124]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #120]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #23\n\t"
+        "eor	r5, r5, r3, ror #23\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #160]\n\t"
+        "ldr	r3, [sp, #164]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #160]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #29\n\t"
+        "eor	r5, r5, r3, ror #29\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #8]\n\t"
+        "ldr	r7, [sp, #12]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #48]\n\t"
+        "ldr	r3, [sp, #52]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #48]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #20\n\t"
+        "eor	r7, r7, r3, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #88]\n\t"
+        "ldr	r3, [sp, #92]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #88]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #22\n\t"
+        "eor	r7, r7, r3, ror #23\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #128]\n\t"
+        "ldr	r3, [sp, #132]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #128]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #11\n\t"
+        "eor	r7, r7, r3, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #168]\n\t"
+        "ldr	r3, [sp, #172]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #168]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #16\n\t"
+        "eor	r7, r7, r3, ror #17\n\t"
+        "ldr	r12, [sp, #16]\n\t"
+        "ldr	lr, [sp, #20]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #56]\n\t"
+        "ldr	r3, [sp, #60]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #56]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #29\n\t"
+        "eor	lr, lr, r3, ror #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #96]\n\t"
+        "ldr	r3, [sp, #100]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #96]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #17\n\t"
+        "eor	lr, lr, r3, ror #17\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #136]\n\t"
+        "ldr	r3, [sp, #140]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #136]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #15\n\t"
+        "eor	lr, lr, r3, ror #14\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #176]\n\t"
+        "ldr	r3, [sp, #180]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #176]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #22\n\t"
+        "eor	lr, lr, r3, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #24]\n\t"
+        "ldr	r9, [sp, #28]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #64]\n\t"
+        "ldr	r3, [sp, #68]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #64]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #27\n\t"
+        "eor	r9, r9, r3, ror #27\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #104]\n\t"
+        "ldr	r3, [sp, #108]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #104]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #6\n\t"
+        "eor	r9, r9, r3, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #144]\n\t"
+        "ldr	r3, [sp, #148]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #144]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #5\n\t"
+        "eor	r9, r9, r3, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #184]\n\t"
+        "ldr	r3, [sp, #188]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #184]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #29\n\t"
+        "eor	r9, r9, r3, ror #29\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #32]\n\t"
+        "ldr	r11, [sp, #36]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #72]\n\t"
+        "ldr	r3, [sp, #76]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #72]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #22\n\t"
+        "eor	r11, r11, r3, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #112]\n\t"
+        "ldr	r3, [sp, #116]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #112]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #17\n\t"
+        "eor	r11, r11, r3, ror #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #152]\n\t"
+        "ldr	r3, [sp, #156]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #152]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #20\n\t"
+        "eor	r11, r11, r3, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #192]\n\t"
+        "ldr	r3, [sp, #196]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #192]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #10\n\t"
+        "eor	r11, r11, r3, ror #11\n\t"
+        /* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+        "eor	r2, r10, r7, ror #5\n\t"
+        "eor	r3, r11, r6, ror #6\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #200]\n\t"
+        "str	r3, [sp, #204]\n\t"
+#else
+        "strd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r2, r4, lr, ror #1\n\t"
+        "eor	r3, r5, r12, ror #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #208]\n\t"
+        "str	r3, [sp, #212]\n\t"
+#else
+        "strd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r2, r6, r9, ror #15\n\t"
+        "eor	r3, r7, r8, ror #15\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #216]\n\t"
+        "str	r3, [sp, #220]\n\t"
+#else
+        "strd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r2, r12, r11, ror #28\n\t"
+        "eor	r3, lr, r10, ror #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #224]\n\t"
+        "str	r3, [sp, #228]\n\t"
+#else
+        "strd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r2, r8, r5, ror #12\n\t"
+        "eor	r3, r9, r4, ror #12\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [sp, #232]\n\t"
+        "str	r3, [sp, #236]\n\t"
+#else
+        "strd	r2, r3, [sp, #232]\n\t"
+#endif
+        /* Row 0 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldm	sp, {r4, r5}\n\t"
+#else
+        "ldrd	r4, r5, [sp]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #30\n\t"
+        "eor	r5, r5, r3, ror #30\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #48]\n\t"
+        "ldr	r7, [sp, #52]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #48]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #8\n\t"
+        "eor	r7, r7, r3, ror #8\n\t"
+        "ldr	r12, [sp, #96]\n\t"
+        "ldr	lr, [sp, #100]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #18\n\t"
+        "eor	lr, lr, r3, ror #17\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #144]\n\t"
+        "ldr	r9, [sp, #148]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #144]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #9\n\t"
+        "eor	r9, r9, r3, ror #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #192]\n\t"
+        "ldr	r11, [sp, #196]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #192]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #11\n\t"
+        "eor	r11, r11, r3, ror #11\n\t"
+        "bic	r2, r9, lr, ror #16\n\t"
+        "eor	r2, r2, r6, ror #21\n\t"
+        "ror	r2, r2, #27\n\t"
+        "bic	r3, r8, r12, ror #15\n\t"
+        "eor	r3, r3, r7, ror #20\n\t"
+        "ror	r3, r3, #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #8]\n\t"
+        "str	r3, [%[s], #12]\n\t"
+#else
+        "strd	r2, r3, [%[s], #8]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #12\n\t"
+        "eor	r2, r2, lr, ror #28\n\t"
+        "ror	r2, r2, #15\n\t"
+        "bic	r3, r11, r8, ror #12\n\t"
+        "eor	r3, r3, r12, ror #27\n\t"
+        "ror	r3, r3, #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #16]\n\t"
+        "str	r3, [%[s], #20]\n\t"
+#else
+        "strd	r2, r3, [%[s], #16]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #1\n\t"
+        "eor	r2, r2, r9, ror #13\n\t"
+        "ror	r2, r2, #14\n\t"
+        "bic	r3, r5, r11, ror #2\n\t"
+        "eor	r3, r3, r8, ror #14\n\t"
+        "ror	r3, r3, #14\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #24]\n\t"
+        "str	r3, [%[s], #28]\n\t"
+#else
+        "strd	r2, r3, [%[s], #24]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #30\n\t"
+        "eor	r2, r2, r10, ror #31\n\t"
+        "ror	r2, r2, #16\n\t"
+        "bic	r3, r7, r5, ror #30\n\t"
+        "eor	r3, r3, r11\n\t"
+        "ror	r3, r3, #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #32]\n\t"
+        "str	r3, [%[s], #36]\n\t"
+#else
+        "strd	r2, r3, [%[s], #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [r1], #4\n\t"
+        "ldr	r11, [r1], #4\n\t"
+#else
+        "ldrd	r10, r11, [r1], #8\n\t"
+#endif
+        "bic	r2, lr, r6, ror #5\n\t"
+        "eor	r2, r2, r4, ror #3\n\t"
+        "eor	r2, r2, r10, ror #21\n\t"
+        "ror	r2, r2, #11\n\t"
+        "bic	r3, r12, r7, ror #5\n\t"
+        "eor	r3, r3, r5, ror #3\n\t"
+        "eor	r3, r3, r11, ror #21\n\t"
+        "ror	r3, r3, #11\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "stm	r0, {r2, r3}\n\t"
+#else
+        "strd	r2, r3, [%[s]]\n\t"
+#endif
+        /* Row 1 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #24]\n\t"
+        "ldr	r5, [sp, #28]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #24]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #14\n\t"
+        "eor	r5, r5, r3, ror #14\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #72]\n\t"
+        "ldr	r7, [sp, #76]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #72]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #31\n\t"
+        "eor	r7, r7, r3\n\t"
+        "ldr	r12, [sp, #80]\n\t"
+        "ldr	lr, [sp, #84]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #4\n\t"
+        "eor	lr, lr, r3, ror #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #128]\n\t"
+        "ldr	r9, [sp, #132]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #128]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #17\n\t"
+        "eor	r9, r9, r3, ror #16\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #176]\n\t"
+        "ldr	r11, [sp, #180]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #176]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #13\n\t"
+        "eor	r11, r11, r3, ror #12\n\t"
+        "bic	r2, r9, lr\n\t"
+        "eor	r2, r2, r6, ror #17\n\t"
+        "ror	r2, r2, #7\n\t"
+        "bic	r3, r8, r12\n\t"
+        "eor	r3, r3, r7, ror #17\n\t"
+        "ror	r3, r3, #7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #48]\n\t"
+        "str	r3, [%[s], #52]\n\t"
+#else
+        "strd	r2, r3, [%[s], #48]\n\t"
+#endif
+        "bic	r2, r11, r9\n\t"
+        "eor	r2, r2, lr\n\t"
+        "ror	r2, r2, #7\n\t"
+        "bic	r3, r10, r8\n\t"
+        "eor	r3, r3, r12\n\t"
+        "ror	r3, r3, #7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #56]\n\t"
+        "str	r3, [%[s], #60]\n\t"
+#else
+        "strd	r2, r3, [%[s], #56]\n\t"
+#endif
+        "bic	r2, r4, r11, ror #20\n\t"
+        "eor	r2, r2, r9, ror #20\n\t"
+        "ror	r2, r2, #19\n\t"
+        "bic	r3, r5, r10, ror #19\n\t"
+        "eor	r3, r3, r8, ror #19\n\t"
+        "ror	r3, r3, #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #64]\n\t"
+        "str	r3, [%[s], #68]\n\t"
+#else
+        "strd	r2, r3, [%[s], #64]\n\t"
+#endif
+        "bic	r2, r6, r4, ror #27\n\t"
+        "eor	r2, r2, r11, ror #15\n\t"
+        "ror	r2, r2, #24\n\t"
+        "bic	r3, r7, r5, ror #28\n\t"
+        "eor	r3, r3, r10, ror #15\n\t"
+        "ror	r3, r3, #24\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #72]\n\t"
+        "str	r3, [%[s], #76]\n\t"
+#else
+        "strd	r2, r3, [%[s], #72]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #17\n\t"
+        "eor	r2, r2, r4, ror #12\n\t"
+        "ror	r2, r2, #7\n\t"
+        "bic	r3, r12, r7, ror #17\n\t"
+        "eor	r3, r3, r5, ror #13\n\t"
+        "ror	r3, r3, #7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #40]\n\t"
+        "str	r3, [%[s], #44]\n\t"
+#else
+        "strd	r2, r3, [%[s], #40]\n\t"
+#endif
+        /* Row 2 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #8]\n\t"
+        "ldr	r5, [sp, #12]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #8]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #28\n\t"
+        "eor	r5, r5, r3, ror #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #56]\n\t"
+        "ldr	r7, [sp, #60]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #56]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #6\n\t"
+        "eor	r7, r7, r3, ror #6\n\t"
+        "ldr	r12, [sp, #104]\n\t"
+        "ldr	lr, [sp, #108]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #8\n\t"
+        "eor	lr, lr, r3, ror #8\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #152]\n\t"
+        "ldr	r9, [sp, #156]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #152]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #1\n\t"
+        "eor	r9, r9, r3, ror #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #160]\n\t"
+        "ldr	r11, [sp, #164]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #160]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #1\n\t"
+        "eor	r11, r11, r3, ror #1\n\t"
+        "bic	r2, r8, lr, ror #31\n\t"
+        "eor	r2, r2, r6, ror #13\n\t"
+        "ror	r2, r2, #28\n\t"
+        "bic	r3, r9, r12, ror #31\n\t"
+        "eor	r3, r3, r7, ror #13\n\t"
+        "ror	r3, r3, #28\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #88]\n\t"
+        "str	r3, [%[s], #92]\n\t"
+#else
+        "strd	r2, r3, [%[s], #88]\n\t"
+#endif
+        "bic	r2, r10, r8, ror #26\n\t"
+        "eor	r2, r2, lr, ror #25\n\t"
+        "ror	r2, r2, #2\n\t"
+        "bic	r3, r11, r9, ror #26\n\t"
+        "eor	r3, r3, r12, ror #25\n\t"
+        "ror	r3, r3, #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #96]\n\t"
+        "str	r3, [%[s], #100]\n\t"
+#else
+        "strd	r2, r3, [%[s], #96]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #17\n\t"
+        "eor	r2, r2, r8, ror #11\n\t"
+        "ror	r2, r2, #17\n\t"
+        "bic	r3, r4, r11, ror #16\n\t"
+        "eor	r3, r3, r9, ror #10\n\t"
+        "ror	r3, r3, #18\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #104]\n\t"
+        "str	r3, [%[s], #108]\n\t"
+#else
+        "strd	r2, r3, [%[s], #104]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #8\n\t"
+        "eor	r2, r2, r10, ror #25\n\t"
+        "ror	r2, r2, #9\n\t"
+        "bic	r3, r7, r4, ror #9\n\t"
+        "eor	r3, r3, r11, ror #25\n\t"
+        "ror	r3, r3, #9\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #112]\n\t"
+        "str	r3, [%[s], #116]\n\t"
+#else
+        "strd	r2, r3, [%[s], #112]\n\t"
+#endif
+        "bic	r2, lr, r6, ror #14\n\t"
+        "eor	r2, r2, r5, ror #22\n\t"
+        "ror	r2, r2, #27\n\t"
+        "bic	r3, r12, r7, ror #14\n\t"
+        "eor	r3, r3, r4, ror #23\n\t"
+        "ror	r3, r3, #27\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #80]\n\t"
+        "str	r3, [%[s], #84]\n\t"
+#else
+        "strd	r2, r3, [%[s], #80]\n\t"
+#endif
+        /* Row 3 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #32]\n\t"
+        "ldr	r5, [sp, #36]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #32]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #21\n\t"
+        "eor	r5, r5, r3, ror #22\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #40]\n\t"
+        "ldr	r7, [sp, #44]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #40]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #27\n\t"
+        "eor	r7, r7, r3, ror #26\n\t"
+        "ldr	r12, [sp, #88]\n\t"
+        "ldr	lr, [sp, #92]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #6\n\t"
+        "eor	lr, lr, r3, ror #5\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #136]\n\t"
+        "ldr	r9, [sp, #140]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #136]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #20\n\t"
+        "eor	r9, r9, r3, ror #20\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #184]\n\t"
+        "ldr	r11, [sp, #188]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #184]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #17\n\t"
+        "eor	r11, r11, r3, ror #17\n\t"
+        "bic	r2, r9, r12, ror #13\n\t"
+        "eor	r2, r2, r6, ror #9\n\t"
+        "ror	r2, r2, #22\n\t"
+        "bic	r3, r8, lr, ror #13\n\t"
+        "eor	r3, r7, r3, ror #23\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #128]\n\t"
+        "str	r3, [%[s], #132]\n\t"
+#else
+        "strd	r2, r3, [%[s], #128]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #20\n\t"
+        "eor	r2, r2, r12, ror #1\n\t"
+        "ror	r2, r2, #2\n\t"
+        "bic	r3, r11, r8, ror #20\n\t"
+        "eor	r3, r3, lr, ror #1\n\t"
+        "ror	r3, r3, #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #136]\n\t"
+        "str	r3, [%[s], #140]\n\t"
+#else
+        "strd	r2, r3, [%[s], #136]\n\t"
+#endif
+        "bic	r2, r5, r10, ror #4\n\t"
+        "eor	r2, r2, r9, ror #24\n\t"
+        "ror	r2, r2, #30\n\t"
+        "bic	r3, r4, r11, ror #4\n\t"
+        "eor	r3, r3, r8, ror #24\n\t"
+        "ror	r3, r3, #31\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #144]\n\t"
+        "str	r3, [%[s], #148]\n\t"
+#else
+        "strd	r2, r3, [%[s], #144]\n\t"
+#endif
+        "bic	r2, r6, r5, ror #31\n\t"
+        "eor	r2, r2, r10, ror #3\n\t"
+        "ror	r2, r2, #31\n\t"
+        "bic	r3, r7, r4, ror #31\n\t"
+        "eor	r3, r3, r11, ror #3\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #152]\n\t"
+        "str	r3, [%[s], #156]\n\t"
+#else
+        "strd	r2, r3, [%[s], #152]\n\t"
+#endif
+        "bic	r2, r12, r6, ror #28\n\t"
+        "eor	r2, r2, r5, ror #27\n\t"
+        "ror	r2, r2, #3\n\t"
+        "bic	r3, lr, r7, ror #28\n\t"
+        "eor	r3, r3, r4, ror #27\n\t"
+        "ror	r3, r3, #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #120]\n\t"
+        "str	r3, [%[s], #124]\n\t"
+#else
+        "strd	r2, r3, [%[s], #120]\n\t"
+#endif
+        /* Row 4 */
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r4, [sp, #16]\n\t"
+        "ldr	r5, [sp, #20]\n\t"
+#else
+        "ldrd	r4, r5, [sp, #16]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #216]\n\t"
+        "ldr	r3, [sp, #220]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #216]\n\t"
+#endif
+        "eor	r4, r4, r2, ror #3\n\t"
+        "eor	r5, r5, r3, ror #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r6, [sp, #64]\n\t"
+        "ldr	r7, [sp, #68]\n\t"
+#else
+        "ldrd	r6, r7, [sp, #64]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #224]\n\t"
+        "ldr	r3, [sp, #228]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #224]\n\t"
+#endif
+        "eor	r6, r6, r2, ror #19\n\t"
+        "eor	r7, r7, r3, ror #19\n\t"
+        "ldr	r12, [sp, #112]\n\t"
+        "ldr	lr, [sp, #116]\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #232]\n\t"
+        "ldr	r3, [sp, #236]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #232]\n\t"
+#endif
+        "eor	r12, r12, r2, ror #4\n\t"
+        "eor	lr, lr, r3, ror #4\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r8, [sp, #120]\n\t"
+        "ldr	r9, [sp, #124]\n\t"
+#else
+        "ldrd	r8, r9, [sp, #120]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #200]\n\t"
+        "ldr	r3, [sp, #204]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #200]\n\t"
+#endif
+        "eor	r8, r8, r2, ror #7\n\t"
+        "eor	r9, r9, r3, ror #7\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r10, [sp, #168]\n\t"
+        "ldr	r11, [sp, #172]\n\t"
+#else
+        "ldrd	r10, r11, [sp, #168]\n\t"
+#endif
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "ldr	r2, [sp, #208]\n\t"
+        "ldr	r3, [sp, #212]\n\t"
+#else
+        "ldrd	r2, r3, [sp, #208]\n\t"
+#endif
+        "eor	r10, r10, r2, ror #12\n\t"
+        "eor	r11, r11, r3, ror #11\n\t"
+        "bic	r2, r9, lr, ror #26\n\t"
+        "eor	r2, r2, r7, ror #17\n\t"
+        "ror	r2, r2, #16\n\t"
+        "bic	r3, r8, r12, ror #25\n\t"
+        "eor	r3, r3, r6, ror #16\n\t"
+        "ror	r3, r3, #17\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #168]\n\t"
+        "str	r3, [%[s], #172]\n\t"
+#else
+        "strd	r2, r3, [%[s], #168]\n\t"
+#endif
+        "bic	r2, r10, r9, ror #15\n\t"
+        "eor	r2, r2, lr, ror #9\n\t"
+        "ror	r2, r2, #1\n\t"
+        "bic	r3, r11, r8, ror #15\n\t"
+        "eor	r3, r3, r12, ror #8\n\t"
+        "ror	r3, r3, #2\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #176]\n\t"
+        "str	r3, [%[s], #180]\n\t"
+#else
+        "strd	r2, r3, [%[s], #176]\n\t"
+#endif
+        "bic	r2, r4, r10, ror #17\n\t"
+        "eor	r2, r2, r9\n\t"
+        "ror	r2, r2, #16\n\t"
+        "bic	r3, r5, r11, ror #17\n\t"
+        "eor	r3, r3, r8\n\t"
+        "ror	r3, r3, #17\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #184]\n\t"
+        "str	r3, [%[s], #188]\n\t"
+#else
+        "strd	r2, r3, [%[s], #184]\n\t"
+#endif
+        "bic	r2, r7, r4, ror #15\n\t"
+        "eor	r2, r2, r10\n\t"
+        "ror	r2, r2, #1\n\t"
+        "bic	r3, r6, r5, ror #16\n\t"
+        "eor	r3, r3, r11, ror #1\n\t"
+        "ror	r3, r3, #1\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #192]\n\t"
+        "str	r3, [%[s], #196]\n\t"
+#else
+        "strd	r2, r3, [%[s], #192]\n\t"
+#endif
+        "bic	r2, lr, r7, ror #23\n\t"
+        "eor	r2, r2, r4, ror #6\n\t"
+        "ror	r2, r2, #10\n\t"
+        "bic	r3, r12, r6, ror #23\n\t"
+        "eor	r3, r3, r5, ror #7\n\t"
+        "ror	r3, r3, #10\n\t"
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH < 7)
+        "str	r2, [%[s], #160]\n\t"
+        "str	r3, [%[s], #164]\n\t"
+#else
+        "strd	r2, r3, [%[s], #160]\n\t"
+#endif
+        "ldr	r2, [sp, #240]\n\t"
+        "subs	r2, r2, #1\n\t"
+        "str	r2, [sp, #240]\n\t"
+        "bne	L_sha3_arm32_il_loop_%=\n\t"
+        "add	sp, sp, #0xfc\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [s] "+r" (s), [L_sha3_arm32_il_rt] "+r" (L_sha3_arm32_il_rt_c)
+        :
+#else
+        :
+        : [s] "r" (s), [L_sha3_arm32_il_rt] "r" (L_sha3_arm32_il_rt_c)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r2", "r3", "r4", "r5", "r6", "r7", "r12", "lr", "r8",
+            "r9", "r10", "r11"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void sha3_il_xor_arm32(word32* s_p, const word32* in_p,
+    unsigned int n_p)
+#else
+WC_OMIT_FRAME_POINTER void sha3_il_xor_arm32(word32* s, const word32* in,
+    unsigned int n)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register word32* s __asm__ ("r0") = (word32*)s_p;
+    register const word32* in __asm__ ("r1") = (const word32*)in_p;
+    register unsigned int n __asm__ ("r2") = (unsigned int)n_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "cmp	%[n], #0\n\t"
+        "beq	L_sha3_arm32_il_xor_done_%=\n\t"
+        "mov	r3, #34\n\t"
+        "orr	r3, r3, r3, lsl #8\n\t"
+        "orr	r3, r3, r3, lsl #16\n\t"
+        "mov	r12, #12\n\t"
+        "orr	r12, r12, r12, lsl #8\n\t"
+        "orr	r12, r12, r12, lsl #16\n\t"
+        "mov	lr, #0xf0\n\t"
+        "orr	lr, lr, lr, lsl #16\n\t"
+        "mov	r4, #0xff00\n\t"
+        "\n"
+    "L_sha3_arm32_il_xor_loop_%=:\n\t"
+        "ldr	r5, [%[in]], #4\n\t"
+        "ldr	r6, [%[in]], #4\n\t"
+        "eor	r9, r5, r5, lsr #1\n\t"
+        "and	r9, r9, r3\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #1\n\t"
+        "eor	r9, r5, r5, lsr #2\n\t"
+        "and	r9, r9, r12\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #2\n\t"
+        "eor	r9, r5, r5, lsr #4\n\t"
+        "and	r9, r9, lr\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #4\n\t"
+        "eor	r9, r5, r5, lsr #8\n\t"
+        "and	r9, r9, r4\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #8\n\t"
+        "eor	r9, r6, r6, lsr #1\n\t"
+        "and	r9, r9, r3\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #1\n\t"
+        "eor	r9, r6, r6, lsr #2\n\t"
+        "and	r9, r9, r12\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #2\n\t"
+        "eor	r9, r6, r6, lsr #4\n\t"
+        "and	r9, r9, lr\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #4\n\t"
+        "eor	r9, r6, r6, lsr #8\n\t"
+        "and	r9, r9, r4\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #8\n\t"
+        "pkhbt	r7, r5, r6, LSL #16\n\t"
+        "pkhtb	r8, r6, r5, ASR #16\n\t"
+        "ldr	r5, [%[s]]\n\t"
+        "ldr	r6, [%[s], #4]\n\t"
+        "eor	r5, r5, r7\n\t"
+        "eor	r6, r6, r8\n\t"
+        "str	r5, [%[s]], #4\n\t"
+        "str	r6, [%[s]], #4\n\t"
+        "subs	%[n], %[n], #1\n\t"
+        "bne	L_sha3_arm32_il_xor_loop_%=\n\t"
+        "\n"
+    "L_sha3_arm32_il_xor_done_%=:\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [s] "+r" (s), [in] "+r" (in), [n] "+r" (n)
+        :
+#else
+        :
+        : [s] "r" (s), [in] "r" (in), [n] "r" (n)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9"
+    );
+}
+
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+WC_OMIT_FRAME_POINTER void sha3_il_get_arm32(word32* out_p, const word32* s_p,
+    unsigned int n_p)
+#else
+WC_OMIT_FRAME_POINTER void sha3_il_get_arm32(word32* out, const word32* s,
+    unsigned int n)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+{
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+    register word32* out __asm__ ("r0") = (word32*)out_p;
+    register const word32* s __asm__ ("r1") = (const word32*)s_p;
+    register unsigned int n __asm__ ("r2") = (unsigned int)n_p;
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+
+    __asm__ __volatile__ (
+        "cmp	%[n], #0\n\t"
+        "beq	L_sha3_arm32_il_get_done_%=\n\t"
+        "mov	r3, #34\n\t"
+        "orr	r3, r3, r3, lsl #8\n\t"
+        "orr	r3, r3, r3, lsl #16\n\t"
+        "mov	r12, #12\n\t"
+        "orr	r12, r12, r12, lsl #8\n\t"
+        "orr	r12, r12, r12, lsl #16\n\t"
+        "mov	lr, #0xf0\n\t"
+        "orr	lr, lr, lr, lsl #16\n\t"
+        "mov	r4, #0xff00\n\t"
+        "\n"
+    "L_sha3_arm32_il_get_loop_%=:\n\t"
+        "ldr	r7, [%[s]], #4\n\t"
+        "ldr	r8, [%[s]], #4\n\t"
+        "pkhbt	r5, r7, r8, LSL #16\n\t"
+        "pkhtb	r6, r8, r7, ASR #16\n\t"
+        "eor	r9, r5, r5, lsr #8\n\t"
+        "and	r9, r9, r4\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #8\n\t"
+        "eor	r9, r5, r5, lsr #4\n\t"
+        "and	r9, r9, lr\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #4\n\t"
+        "eor	r9, r5, r5, lsr #2\n\t"
+        "and	r9, r9, r12\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #2\n\t"
+        "eor	r9, r5, r5, lsr #1\n\t"
+        "and	r9, r9, r3\n\t"
+        "eor	r5, r5, r9\n\t"
+        "eor	r5, r5, r9, lsl #1\n\t"
+        "eor	r9, r6, r6, lsr #8\n\t"
+        "and	r9, r9, r4\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #8\n\t"
+        "eor	r9, r6, r6, lsr #4\n\t"
+        "and	r9, r9, lr\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #4\n\t"
+        "eor	r9, r6, r6, lsr #2\n\t"
+        "and	r9, r9, r12\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #2\n\t"
+        "eor	r9, r6, r6, lsr #1\n\t"
+        "and	r9, r9, r3\n\t"
+        "eor	r6, r6, r9\n\t"
+        "eor	r6, r6, r9, lsl #1\n\t"
+        "str	r5, [%[out]], #4\n\t"
+        "str	r6, [%[out]], #4\n\t"
+        "subs	%[n], %[n], #1\n\t"
+        "bne	L_sha3_arm32_il_get_loop_%=\n\t"
+        "\n"
+    "L_sha3_arm32_il_get_done_%=:\n\t"
+#ifndef WOLFSSL_NO_VAR_ASSIGN_REG
+        : [out] "+r" (out), [s] "+r" (s), [n] "+r" (n)
+        :
+#else
+        :
+        : [out] "r" (out), [s] "r" (s), [n] "r" (n)
+#endif /* !WOLFSSL_NO_VAR_ASSIGN_REG */
+        : "memory", "cc", "r3", "r12", "lr", "r4", "r5", "r6", "r7", "r8", "r9"
+    );
+}
+
+#endif /* WOLFSSL_ARM_ARCH && WOLFSSL_ARM_ARCH >= 6 */
 #endif /* WOLFSSL_ARMASM_SHA3_NO_NEON */
 #endif /* WOLFSSL_SHA3 */
 

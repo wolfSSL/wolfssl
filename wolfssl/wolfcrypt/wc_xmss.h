@@ -498,6 +498,8 @@ struct XmssKey {
     #endif
 #endif
 
+/* Members are aligned to 16 bytes at most. The state is heap allocated in
+ * small stack builds and malloc() guarantees no more. */
 typedef struct XmssState {
     const XmssParams* params;
     void* heap;
@@ -531,41 +533,41 @@ typedef struct XmssState {
      * KEY and BM live in the first, and F's message - padding || KEY ||
      * (tmp XOR BM) - in the second.  For SHA-256 dgst_state holds the
      * midstate of the PRF prefix those share. */
-    ALIGN64 byte n_way_buf[WC_XMSS_N_WAY_BUF_SZ];
+    ALIGN16 byte n_way_buf[WC_XMSS_N_WAY_BUF_SZ];
     /* The digests a batch produces. */
-    ALIGN64 byte n_way_hash[WC_XMSS_N_WAY_MAX_CNT * WC_XMSS_MAX_N];
+    ALIGN16 byte n_way_hash[WC_XMSS_N_WAY_MAX_CNT * WC_XMSS_MAX_N];
 #ifdef WC_XMSS_SHA256_N_WAY_FUSED
     /* Chain value, KEY and BM of sixteen chains, lane-interleaved.  The
      * fused kernels hand these to one another as they are: a chain runs PRF,
      * PRF and F without any of the three reading a byte buffer, and the
      * chain value only becomes bytes again when its chain ends. */
-    ALIGN64 word32 n_way_st[WC_SHA256_N_WAY_MAX_CNT * 8];
-    ALIGN64 word32 n_way_key[WC_SHA256_N_WAY_MAX_CNT * 8];
-    ALIGN64 word32 n_way_bm[WC_SHA256_N_WAY_MAX_CNT * 8];
+    ALIGN16 word32 n_way_st[WC_SHA256_N_WAY_MAX_CNT * 8];
+    ALIGN16 word32 n_way_key[WC_SHA256_N_WAY_MAX_CNT * 8];
+    ALIGN16 word32 n_way_bm[WC_SHA256_N_WAY_MAX_CNT * 8];
 #endif
 #ifdef WC_XMSS_SHAKE_N_WAY
     /* Interleaved Keccak state the SHAKE batch permutes. */
-    ALIGN64 word64 n_way_state[WC_SHAKE_N_WAY_MAX_STATE_W];
+    ALIGN16 word64 n_way_state[WC_SHAKE_N_WAY_MAX_STATE_W];
 #ifdef WC_XMSS_SHAKE_N_WAY_FUSED
     /* KEY and BM get a whole state each so that the fused kernel can leave
      * them where they fall and F can read them there: the chain value then
      * stays in n_way_state from one link to the next, never becoming bytes. */
-    ALIGN64 word64 n_way_key_st[WC_SHAKE_N_WAY_MAX_STATE_W];
-    ALIGN64 word64 n_way_bm_st[WC_SHAKE_N_WAY_MAX_STATE_W];
+    ALIGN16 word64 n_way_key_st[WC_SHAKE_N_WAY_MAX_STATE_W];
+    ALIGN16 word64 n_way_bm_st[WC_SHAKE_N_WAY_MAX_STATE_W];
 #endif
 #endif
 #ifdef WC_XMSS_SHA512_N_WAY
     /* SHA-512 state after the PRF prefix; dgst_state is the SHA-256 one. */
-    ALIGN64 word64 n_way_mid512[WC_SHA512_DIGEST_SIZE / sizeof(word64)];
+    ALIGN16 word64 n_way_mid512[WC_SHA512_DIGEST_SIZE / sizeof(word64)];
     /* Lane-interleaved SHA-512 state the batch compresses into. */
-    ALIGN64 word64 n_way_st512[WC_SHA512_N_WAY_CNT *
+    ALIGN16 word64 n_way_st512[WC_SHA512_N_WAY_CNT *
                              (WC_SHA512_DIGEST_SIZE / sizeof(word64))];
 #ifdef WC_XMSS_SHA512_N_WAY_FUSED
     /* KEY and BM of eight chains, lane-interleaved, as the fused kernels
      * pass them to one another; n_way_st512 holds the chain values. */
-    ALIGN64 word64 n_way_key512[WC_SHA512_N_WAY_CNT *
+    ALIGN16 word64 n_way_key512[WC_SHA512_N_WAY_CNT *
                               (WC_SHA512_DIGEST_SIZE / sizeof(word64))];
-    ALIGN64 word64 n_way_bm512[WC_SHA512_N_WAY_CNT *
+    ALIGN16 word64 n_way_bm512[WC_SHA512_N_WAY_CNT *
                              (WC_SHA512_DIGEST_SIZE / sizeof(word64))];
 #endif
 #endif

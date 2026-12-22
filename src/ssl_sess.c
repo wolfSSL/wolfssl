@@ -1731,20 +1731,16 @@ int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session)
          * protocol, so the comparison flips. */
         byte belowMinDowngrade;
         byte aboveMax;
-        byte raised;
         byte maxMinor = SslMaxMinor(ssl);
-        ProtocolVersion prev = ssl->version;
         if (ssl->options.dtls) {
             belowMinDowngrade = ssl->session->version.minor >
                                 ssl->options.minDowngrade;
             aboveMax = ssl->session->version.minor < maxMinor;
-            raised = ssl->session->version.minor < prev.minor;
         }
         else {
             belowMinDowngrade = ssl->session->version.minor <
                                 ssl->options.minDowngrade;
             aboveMax = ssl->session->version.minor > maxMinor;
-            raised = ssl->session->version.minor > prev.minor;
         }
         if (belowMinDowngrade) {
             WOLFSSL_MSG("Session version below configured minDowngrade");
@@ -1754,14 +1750,6 @@ int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session)
             WOLFSSL_MSG("Session version above the maximum");
             ret = WOLFSSL_FAILURE;
         }
-        else {
-            ssl->version = ssl->session->version;
-            /* Suites filtered for an older version lack the session's. */
-            if (raised && ResetSuitesForVersion(ssl) != 0) {
-                ssl->version = prev;
-                ret = WOLFSSL_FAILURE;
-            }
-        }
         if (ret != WOLFSSL_SUCCESS) {
             ssl->options.resuming = 0;
 #ifdef HAVE_EXTENDED_MASTER
@@ -1769,8 +1757,6 @@ int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session)
 #endif
             return ret;
         }
-        if (IsAtLeastTLSv1_3(ssl->version))
-            ssl->options.tls1_3 = 1;
     }
 #if defined(SESSION_CERTS) || !defined(NO_RESUME_SUITE_CHECK) || \
                     (defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET))

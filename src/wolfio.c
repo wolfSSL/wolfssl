@@ -543,7 +543,7 @@ STATIC INT32 nucyassl_recvfrom(INT sd, CHAR *buf, UINT16 sz, INT16 flags,
 {
     int recvd;
 
-    memset(peer, 0, sizeof(struct addr_struct));
+    XMEMSET(peer, 0, sizeof(struct addr_struct));
 
     recvd = NU_Recv_From(sd, buf, sz, flags, (struct addr_struct *) peer,
                             (INT16*) peersz);
@@ -1332,6 +1332,9 @@ int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wr
 #if defined(WOLFSSL_HTTP_SOCKET_TIMEOUT) && !defined(USE_WINDOWS_API)
     #include <limits.h>
     #include <poll.h>
+    /* select(), fd_set and struct timeval. Strict POSIX builds on musl do not
+     * get these from <sys/types.h>. */
+    #include <sys/select.h>
 #endif
 
     #ifndef DEFAULT_TIMEOUT_SEC

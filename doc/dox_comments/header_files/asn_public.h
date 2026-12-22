@@ -3389,6 +3389,7 @@ int wc_GetPkcs8TraditionalOffset(byte* input,
     \return The size of the PKCS#8 key placed into out on success.
     \return LENGTH_ONLY_E if out is NULL, with required output buffer size in
     outSz.
+    \return BUFFER_E if outSz is too small for the encoding.
     \return Other negative values on failure.
 
     \param out Buffer to place result in. If NULL, required out buffer size
@@ -4333,7 +4334,8 @@ int wc_SetUnknownExtCallback32(DecodedCert* cert,
 
     \brief This function verifies the signature in the der form of an X.509
     certificate against a public key. The public key is expected to be the full
-    subject public key info in der form.
+    subject public key info in der form. Only the native signature of a
+    dual-algorithm certificate is verified.
 
     \return 0 Returned on success.
     \return Other negative values on failure.

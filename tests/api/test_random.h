@@ -50,6 +50,7 @@ int test_wc_RngInitFlagsDecisionCoverage(void);
 int test_wc_RngExtrasDecisionCoverage(void);
 int test_wc_RngExtrasStateMachines(void);
 int test_wc_Entropy_Get(void);
+int test_wc_RNG_Fork(void);
 
 #define TEST_RANDOM_DECLS                                           \
     TEST_DECL_GROUP("random", test_wc_InitRng),                     \
@@ -77,6 +78,7 @@ int test_wc_Entropy_Get(void);
     TEST_DECL_GROUP("random", test_wc_Entropy_Get), \
     TEST_DECL_GROUP("random", test_wc_RngInitFlagsDecisionCoverage), \
     TEST_DECL_GROUP("random", test_wc_RngExtrasDecisionCoverage), \
-    TEST_DECL_GROUP("random", test_wc_RngExtrasStateMachines)
+    TEST_DECL_GROUP("random", test_wc_RngExtrasStateMachines), \
+    TEST_DECL_GROUP("random", test_wc_RNG_Fork)
 
 #endif /* WOLFCRYPT_TEST_RANDOM_H */

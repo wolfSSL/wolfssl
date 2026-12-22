@@ -33,6 +33,9 @@
 #ifdef WOLF_CRYPTO_CB
     #include <wolfssl/wolfcrypt/cryptocb.h>
 #endif
+#ifdef WOLFSSL_NRF54L_CRACEN
+    #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
+#endif
 #include <tests/api/api.h>
 #include <tests/api/test_ed25519.h>
 
@@ -75,6 +78,71 @@ int test_wc_ed25519_make_key(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ed25519_make_key */
+
+/* A key's private pool must supply CRACEN's SHA-512 scratch even when there
+ * is no global pool or native allocator to fall back to. */
+int test_wc_ed25519_cracen_heap(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_NRF54L_CRACEN) && defined(WOLFSSL_CRACEN_PK) && \
+    defined(WOLFSSL_CRACEN_HOST_EMULATE) && defined(WOLFSSL_SMALL_STACK) && \
+    defined(WOLFSSL_STATIC_MEMORY) && defined(WOLFSSL_NO_MALLOC) && \
+    defined(HAVE_ED25519) && defined(HAVE_ED25519_MAKE_KEY) && \
+    defined(HAVE_ED25519_SIGN) && defined(HAVE_ED25519_VERIFY) && \
+    !defined(WC_NO_RNG)
+    static byte pool[64 * 1024];
+    static const byte msg[] = "CRACEN key heap";
+    WOLFSSL_HEAP_HINT* heap = NULL;
+    void* globalHeap;
+    ed25519_key key;
+    WC_RNG rng;
+    byte pub[ED25519_PUB_KEY_SIZE];
+    byte sig[ED25519_SIG_SIZE];
+    word32 sigLen = (word32)sizeof(sig);
+    int verify = 0;
+    int registered;
+#ifndef WOLFSSL_STATIC_MEMORY_LEAN
+    WOLFSSL_MEM_STATS stats;
+#endif
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    globalHeap = wolfSSL_SetGlobalHeapHint(NULL);
+    ExpectIntEQ(wc_LoadStaticMemory(&heap, pool, sizeof(pool),
+        WOLFMEM_GENERAL, 1), 0);
+    registered = wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID);
+    if (!registered) {
+        ExpectIntEQ(wc_CracenInit(), 0);
+    }
+    ExpectIntEQ(wc_CracenPkReady(), 1);
+    ExpectIntEQ(wc_InitRng_ex(&rng, heap, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ed25519_init_ex(&key, heap, WOLFSSL_CRACEN_DEVID), 0);
+
+    ExpectIntEQ(wc_ed25519_make_key(&rng, ED25519_KEY_SIZE, &key), 0);
+    ExpectIntEQ(wc_ed25519_make_public(&key, pub, sizeof(pub)), 0);
+    ExpectBufEQ(pub, key.p, sizeof(pub));
+    ExpectIntEQ(wc_ed25519_sign_msg(msg, sizeof(msg), sig, &sigLen, &key), 0);
+    ExpectIntEQ(sigLen, ED25519_SIG_SIZE);
+    ExpectIntEQ(wc_ed25519_verify_msg(sig, sigLen, msg, sizeof(msg), &verify,
+        &key), 0);
+    ExpectIntEQ(verify, 1);
+
+    wc_ed25519_free(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#ifndef WOLFSSL_STATIC_MEMORY_LEAN
+    if (heap != NULL) {
+        DoExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &stats), 1);
+        DoExpectIntEQ(stats.curAlloc, 0);
+    }
+#endif
+    if (!registered) {
+        wc_CracenCleanup();
+    }
+    wolfSSL_SetGlobalHeapHint(globalHeap);
+    wc_UnloadStaticMemory(heap);
+#endif
+    return EXPECT_RESULT();
+}
 
 /*
  * Testing wc_ed25519_init()
@@ -1280,17 +1348,14 @@ int test_wc_ed25519_verify_streaming(void)
     ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen - 1, &verify_ok,
         &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    /* S order-boundary loop lives in ed25519_verify_msg_final_with_sha
-     * (NOT init -- init only checks the top-3-bits non-canonical form),
-     * and runs before ed25519_hash_final() touches the sha state, so it
-     * can be reached by calling wc_ed25519_verify_msg_final() directly on
-     * a freshly-init'd key without a prior init/update pair.
-     *
-     * S == order exactly: the "not larger, not smaller, loop runs off the
-     * end" (i == -1) equal-all-bytes rejection. */
+    /* S order-boundary loop in ed25519_verify_msg_final_with_sha. A stream is
+     * opened first (its R matches badSig, which only changes S) so final
+     * reaches the order check, not the open-stream guard. S == order here. */
     XMEMCPY(badSig, sig, sizeof(badSig));
     XMEMCPY(badSig + (ED25519_SIG_SIZE / 2), order, sizeof(order));
     verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
     ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
         &verify_ok, &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(verify_ok, 0);
@@ -1301,6 +1366,8 @@ int test_wc_ed25519_verify_streaming(void)
     XMEMCPY(badSig + (ED25519_SIG_SIZE / 2), order, sizeof(order));
     badSig[ED25519_SIG_SIZE - 1] = (byte)(order[sizeof(order) - 1] + 1);
     verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
     ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
         &verify_ok, &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(verify_ok, 0);
@@ -1319,6 +1386,58 @@ int test_wc_ed25519_verify_streaming(void)
     ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
         &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
     ExpectIntEQ(verify_ok, 0);
+
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    /* Fail-closed streaming state: update and final with no stream open
+     * return BAD_STATE_E rather than touching a decoupled hash. */
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen, &verify_ok, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify_ok, 0);
+
+    /* final with an R different from the one init hashed is rejected. */
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
+    XMEMCPY(badSig, sig, sizeof(badSig));
+    badSig[0] ^= 0xFF;
+    verify_ok = 1;
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
+    ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
+        &verify_ok, &key), WC_NO_ERR_TRACE(BAD_STATE_E));
+#else
+    ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
+        &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+#endif
+    ExpectIntEQ(verify_ok, 0);
+
+    /* another operation on the key between init and final ends the stream. */
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, 4, &key), 0);
+    verify_ok = 0;
+    ExpectIntEQ(wc_ed25519_verify_msg(sig, sigLen, msg, sizeof(msg),
+        &verify_ok, &key), 0);
+    ExpectIntEQ(verify_ok, 1);
+    verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen, &verify_ok, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify_ok, 0);
+
+    /* a rejected re-init ends the stream that was open before it. */
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key), 0);
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen - 1, &key,
+        (byte)Ed25519, NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen, &verify_ok, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify_ok, 0);
+#endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ed25519_free(&key);

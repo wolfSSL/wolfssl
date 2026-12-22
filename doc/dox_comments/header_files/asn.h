@@ -158,7 +158,8 @@ int wc_SetUnknownExtCallback32Ex(DecodedCert* cert,
     \ingroup ASN
     \brief This function verifies the signature on a certificate using a
     certificate manager. It checks that the certificate is properly
-    signed by a trusted CA.
+    signed by a trusted CA. Only the native signature of a dual-algorithm
+    certificate is verified.
 
     \return 0 On successful signature verification.
     \return ASN_SIG_CONFIRM_E If signature verification fails.

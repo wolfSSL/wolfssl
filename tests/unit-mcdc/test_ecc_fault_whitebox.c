@@ -796,8 +796,8 @@ static int wb_fp_scalar_guards(wb_fp_ctx* c)
                 i == 3 ? NULL : &c->prime, NULL, 1, NULL);
         ok &= ret == (i == 4 ? MP_OKAY : bad);
     }
-    if (mp_mul_2(&c->order, &c->k) != MP_OKAY ||
-            mp_mul_2(&c->k, &c->k) != MP_OKAY)
+    if (mp_mul_2d(&c->order, 1, &c->k) != MP_OKAY ||
+            mp_mul_2d(&c->k, 1, &c->k) != MP_OKAY)
         return 0;
     ok &= normal_ecc_mulmod(&c->k, c->G, c->R, &c->a, &c->prime, NULL,
                             1, NULL) == range;

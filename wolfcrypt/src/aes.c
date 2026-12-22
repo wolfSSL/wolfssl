@@ -7074,17 +7074,33 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         ret = HAL_CRYP_Init(&hcryp);
 
         if (ret == HAL_OK) {
-        #if defined(STM32_HAL_V2)
-            ret = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)in, blocks * WC_AES_BLOCK_SIZE,
-                (uint32_t*)out, STM32_HAL_TIMEOUT);
-        #elif defined(STM32_CRYPTO_AES_ONLY)
-            ret = HAL_CRYPEx_AES(&hcryp, (uint8_t*)in, blocks * WC_AES_BLOCK_SIZE,
-                out, STM32_HAL_TIMEOUT);
-        #else
-            ret = HAL_CRYP_AESCBC_Encrypt(&hcryp, (uint8_t*)in,
-                                        blocks * WC_AES_BLOCK_SIZE,
-                                        out, STM32_HAL_TIMEOUT);
-        #endif
+            word32 rem = blocks * WC_AES_BLOCK_SIZE;
+            word32 off = 0;
+            while (rem > 0 && ret == HAL_OK) {
+                word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
+                    STM32_HAL_CRYP_MAX_AES_SZ : rem;
+            #if defined(STM32_HAL_V2)
+                ret = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)(in + off),
+                    (uint16_t)chunk, (uint32_t*)(out + off), STM32_HAL_TIMEOUT);
+            #elif defined(STM32_CRYPTO_AES_ONLY)
+                ret = HAL_CRYPEx_AES(&hcryp, (uint8_t*)(in + off),
+                    (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            #else
+                ret = HAL_CRYP_AESCBC_Encrypt(&hcryp, (uint8_t*)(in + off),
+                    (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            #endif
+                off += chunk;
+                rem -= chunk;
+                if (ret == HAL_OK && rem > 0) {
+                    XMEMCPY(aes->reg, out + off - WC_AES_BLOCK_SIZE,
+                        WC_AES_BLOCK_SIZE);
+                #if defined(STM32_HAL_V2)
+                    ByteReverseWords(aes->reg, aes->reg, WC_AES_BLOCK_SIZE);
+                #endif
+                    HAL_CRYP_DeInit(&hcryp);
+                    ret = HAL_CRYP_Init(&hcryp);
+                }
+            }
         }
         if (ret != HAL_OK) {
             ret = WC_TIMEOUT_E;
@@ -7153,17 +7169,39 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         ret = HAL_CRYP_Init(&hcryp);
 
         if (ret == HAL_OK) {
-        #if defined(STM32_HAL_V2)
-            ret = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)in, blocks * WC_AES_BLOCK_SIZE,
-                (uint32_t*)out, STM32_HAL_TIMEOUT);
-        #elif defined(STM32_CRYPTO_AES_ONLY)
-            ret = HAL_CRYPEx_AES(&hcryp, (uint8_t*)in, blocks * WC_AES_BLOCK_SIZE,
-                out, STM32_HAL_TIMEOUT);
-        #else
-            ret = HAL_CRYP_AESCBC_Decrypt(&hcryp, (uint8_t*)in,
-                                        blocks * WC_AES_BLOCK_SIZE,
-                out, STM32_HAL_TIMEOUT);
-        #endif
+            word32 rem = blocks * WC_AES_BLOCK_SIZE;
+            word32 off = 0;
+            word32 nextIv[WC_AES_BLOCK_SIZE / sizeof(word32)];
+            XMEMSET(nextIv, 0, sizeof(nextIv));
+            while (rem > 0 && ret == HAL_OK) {
+                word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
+                    STM32_HAL_CRYP_MAX_AES_SZ : rem;
+                if (rem > chunk) {
+                    /* save last ciphertext block before in-place overwrite */
+                    XMEMCPY(nextIv, in + off + chunk - WC_AES_BLOCK_SIZE,
+                        WC_AES_BLOCK_SIZE);
+                }
+            #if defined(STM32_HAL_V2)
+                ret = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)(in + off),
+                    (uint16_t)chunk, (uint32_t*)(out + off), STM32_HAL_TIMEOUT);
+            #elif defined(STM32_CRYPTO_AES_ONLY)
+                ret = HAL_CRYPEx_AES(&hcryp, (uint8_t*)(in + off),
+                    (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            #else
+                ret = HAL_CRYP_AESCBC_Decrypt(&hcryp, (uint8_t*)(in + off),
+                    (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            #endif
+                off += chunk;
+                rem -= chunk;
+                if (ret == HAL_OK && rem > 0) {
+                    XMEMCPY(aes->reg, nextIv, WC_AES_BLOCK_SIZE);
+                #if defined(STM32_HAL_V2)
+                    ByteReverseWords(aes->reg, aes->reg, WC_AES_BLOCK_SIZE);
+                #endif
+                    HAL_CRYP_DeInit(&hcryp);
+                    ret = HAL_CRYP_Init(&hcryp);
+                }
+            }
         }
         if (ret != HAL_OK) {
             ret = WC_TIMEOUT_E;
@@ -7350,14 +7388,24 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         int size;
         volatile int v;
 
-        if ((pi == NULL) || (po == NULL))
+        if ((aes == NULL) || (pi == NULL) || (po == NULL))
             return BAD_FUNC_ARG;    /*wrong pointer*/
 
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
         }
+#else
+        /* As in software, a partial block is rejected on decrypt and ignored
+         * on encrypt. */
+        if ((descHeader == SEC_DESC_AES_CBC_DECRYPT) &&
+                (sz % WC_AES_BLOCK_SIZE)) {
+            return BAD_FUNC_ARG;
+        }
+        sz -= sz % WC_AES_BLOCK_SIZE;
 #endif
+        if (sz == 0)
+            return 0;
 
         if (wc_LockMutex(&Mutex_AesSEC) != 0)
             return BAD_MUTEX_E;
@@ -7460,13 +7508,19 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         word32 keySize;
         status_t status;
         byte *iv, *enc_key;
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
+        word32 blocks;
 
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
         }
 #endif
+        /* As in software, only whole blocks are encrypted and a trailing
+         * partial block is ignored. */
+        blocks = sz / WC_AES_BLOCK_SIZE;
         if (blocks == 0)
             return 0;
 
@@ -7487,7 +7541,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         /* store iv for next call */
         if (status == kStatus_Success) {
-            XMEMCPY(iv, out + sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
+            XMEMCPY(iv, out + (blocks - 1) * WC_AES_BLOCK_SIZE,
+                WC_AES_BLOCK_SIZE);
         }
 
         return (status == kStatus_Success) ? 0 : -1;
@@ -7500,15 +7555,21 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         status_t status;
         byte* iv, *dec_key;
         byte temp_block[WC_AES_BLOCK_SIZE];
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
 
-#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
-        if (sz % WC_AES_BLOCK_SIZE) {
-            return BAD_LENGTH_E;
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
         }
-#endif
-        if (blocks == 0)
+        if (sz == 0) {
             return 0;
+        }
+        /* As in software, a partial block is rejected */
+        if (sz % WC_AES_BLOCK_SIZE) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
+            return BAD_LENGTH_E;
+#else
+            return BAD_FUNC_ARG;
+#endif
+        }
 
         iv      = (byte*)aes->reg;
         dec_key = (byte*)aes->key;
@@ -7524,7 +7585,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         status = wolfSSL_CryptHwMutexLock();
         if (status != 0)
             return status;
-        status = LTC_AES_DecryptCbc(LTC_BASE, in, out, blocks * WC_AES_BLOCK_SIZE,
+        status = LTC_AES_DecryptCbc(LTC_BASE, in, out, sz,
             iv, dec_key, keySize, kLTC_EncryptKey);
         wolfSSL_CryptHwMutexUnLock();
 
@@ -7546,6 +7607,9 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         word32 blocks = (sz / WC_AES_BLOCK_SIZE);
         int ret;
 
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
@@ -7583,13 +7647,20 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         byte temp_block[WC_AES_BLOCK_SIZE];
         word32 blocks = (sz / WC_AES_BLOCK_SIZE);
 
-#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
-        if (sz % WC_AES_BLOCK_SIZE) {
-            return BAD_LENGTH_E;
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
         }
-#endif
-        if (blocks == 0)
+        if (sz == 0) {
             return 0;
+        }
+        /* As in software, a partial block is rejected */
+        if (sz % WC_AES_BLOCK_SIZE) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
+            return BAD_LENGTH_E;
+#else
+            return BAD_FUNC_ARG;
+#endif
+        }
 
         iv = (byte*)aes->reg;
 
@@ -12360,6 +12431,14 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
     if (ret != 0)
         return ret;
 
+#if defined(WOLFSSL_STM32_CUBEMX) && defined(STM32_HAL_V2) && \
+    !defined(CRYP_KEYIVCONFIG_ONCE)
+    /* Without CRYP_KEYIVCONFIG_ONCE, HAL_CRYP_Encrypt cannot be chunked and
+     * takes a uint16_t Size parameter. */
+    if (sz > 0xFFFFU)
+        return BAD_LENGTH_E;
+#endif
+
 #ifdef WOLFSSL_STM32_CUBEMX
     ret = wc_Stm32_Aes_Init(aes, &hcryp, 0);
     if (ret != 0)
@@ -12450,14 +12529,23 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
     HAL_CRYP_Init(&hcryp);
 
     #ifndef CRYP_KEYIVCONFIG_ONCE
-    /* GCM payload phase - can handle partial blocks */
+    /* GCM payload phase - can handle partial blocks (sz <= 0xFFFF checked) */
     status = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)in,
-        (blocks * WC_AES_BLOCK_SIZE) + partial, (uint32_t*)out, STM32_HAL_TIMEOUT);
+        (uint16_t)((blocks * WC_AES_BLOCK_SIZE) + partial),
+        (uint32_t*)out, STM32_HAL_TIMEOUT);
     #else
-    /* GCM payload phase - blocks */
+    /* GCM payload phase - blocks (chunked for uint16_t HAL Size) */
     if (blocks) {
-        status = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)in,
-            (blocks * WC_AES_BLOCK_SIZE), (uint32_t*)out, STM32_HAL_TIMEOUT);
+        word32 rem = blocks * WC_AES_BLOCK_SIZE;
+        word32 off = 0;
+        while (rem > 0 && status == HAL_OK) {
+            word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
+                STM32_HAL_CRYP_MAX_AES_SZ : rem;
+            status = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)(in + off),
+                (uint16_t)chunk, (uint32_t*)(out + off), STM32_HAL_TIMEOUT);
+            off += chunk;
+            rem -= chunk;
+        }
     }
     /* GCM payload phase - partial remainder */
     if (status == HAL_OK && (partial != 0 || blocks == 0)) {
@@ -12515,9 +12603,17 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
     hcryp.Init.HeaderSize = authPadSz;
     HAL_CRYP_Init(&hcryp);
     if (blocks) {
-        /* GCM payload phase - blocks */
-        status = HAL_CRYPEx_AESGCM_Encrypt(&hcryp, (byte*)in,
-            (blocks * WC_AES_BLOCK_SIZE), out, STM32_HAL_TIMEOUT);
+        /* GCM payload phase - blocks (chunked for uint16_t HAL Size) */
+        word32 rem = blocks * WC_AES_BLOCK_SIZE;
+        word32 off = 0;
+        while (rem > 0 && status == HAL_OK) {
+            word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
+                STM32_HAL_CRYP_MAX_AES_SZ : rem;
+            status = HAL_CRYPEx_AESGCM_Encrypt(&hcryp, (byte*)(in + off),
+                (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            off += chunk;
+            rem -= chunk;
+        }
     }
     if (status == HAL_OK && (partial != 0 || blocks == 0)) {
         /* GCM payload phase - partial remainder */
@@ -13230,6 +13326,14 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     if (ret != 0)
         return ret;
 
+#if defined(WOLFSSL_STM32_CUBEMX) && defined(STM32_HAL_V2) && \
+    !defined(CRYP_KEYIVCONFIG_ONCE)
+    /* Without CRYP_KEYIVCONFIG_ONCE, HAL_CRYP_Decrypt cannot be chunked and
+     * takes a uint16_t Size parameter. */
+    if (sz > 0xFFFFU)
+        return BAD_LENGTH_E;
+#endif
+
 #ifdef WOLFSSL_STM32_CUBEMX
     ret = wc_Stm32_Aes_Init(aes, &hcryp, 0);
     if (ret != 0)
@@ -13331,14 +13435,23 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     HAL_CRYP_Init(&hcryp);
 
     #ifndef CRYP_KEYIVCONFIG_ONCE
-    /* GCM payload phase - can handle partial blocks */
+    /* GCM payload phase - can handle partial blocks (sz <= 0xFFFF checked) */
     status = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)in,
-        (blocks * WC_AES_BLOCK_SIZE) + partial, (uint32_t*)out, STM32_HAL_TIMEOUT);
+        (uint16_t)((blocks * WC_AES_BLOCK_SIZE) + partial),
+        (uint32_t*)out, STM32_HAL_TIMEOUT);
     #else
-    /* GCM payload phase - blocks */
+    /* GCM payload phase - blocks (chunked for uint16_t HAL Size) */
     if (blocks) {
-        status = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)in,
-            (blocks * WC_AES_BLOCK_SIZE), (uint32_t*)out, STM32_HAL_TIMEOUT);
+        word32 rem = blocks * WC_AES_BLOCK_SIZE;
+        word32 off = 0;
+        while (rem > 0 && status == HAL_OK) {
+            word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
+                STM32_HAL_CRYP_MAX_AES_SZ : rem;
+            status = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)(in + off),
+                (uint16_t)chunk, (uint32_t*)(out + off), STM32_HAL_TIMEOUT);
+            off += chunk;
+            rem -= chunk;
+        }
     }
     /* GCM payload phase - partial remainder */
     if (status == HAL_OK && (partial != 0 || blocks == 0)) {
@@ -13396,9 +13509,17 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     hcryp.Init.HeaderSize = authPadSz;
     HAL_CRYP_Init(&hcryp);
     if (blocks) {
-        /* GCM payload phase - blocks */
-        status = HAL_CRYPEx_AESGCM_Decrypt(&hcryp, (byte*)in,
-            (blocks * WC_AES_BLOCK_SIZE), out, STM32_HAL_TIMEOUT);
+        /* GCM payload phase - blocks (chunked for uint16_t HAL Size) */
+        word32 rem = blocks * WC_AES_BLOCK_SIZE;
+        word32 off = 0;
+        while (rem > 0 && status == HAL_OK) {
+            word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
+                STM32_HAL_CRYP_MAX_AES_SZ : rem;
+            status = HAL_CRYPEx_AESGCM_Decrypt(&hcryp, (byte*)(in + off),
+                (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            off += chunk;
+            rem -= chunk;
+        }
     }
     if (status == HAL_OK && (partial != 0 || blocks == 0)) {
         /* GCM payload phase - partial remainder */
@@ -17933,13 +18054,16 @@ void wc_AesFree(Aes* aes)
     #ifdef WOLF_CRYPTO_CB_AES_SETKEY
         aes->devCtx = NULL;  /* Clear device context handle */
     #endif
-        /* This path skips the ForceZero below, so clear the flag here or a
-         * reused context passes the key-set guard with a freed key. */
-        aes->keyInstalled = 0;
         /* If callback wants standard free, it can set devId to INVALID_DEVID.
-         * Otherwise assume the callback handled cleanup. */
-        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+         * Otherwise assume the callback handled cleanup, except for the key
+         * and schedule held here. */
+        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+            ForceZero(aes, sizeof(Aes));
+        #ifdef WOLFSSL_CHECK_MEM_ZERO
+            wc_MemZero_Check(aes, sizeof(Aes));
+        #endif
             return;
+        }
         /* fall-through when unavailable */
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_FREE */

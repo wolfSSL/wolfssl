@@ -4587,27 +4587,41 @@ static int Stm32Cube_AesEcb(struct Aes* aes, byte* out, const byte* in,
         return WC_HW_E;
     }
 
-#if defined(STM32_HAL_V2)
-    if (enc) {
-        ret = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)in, sz, (uint32_t*)out,
-            STM32_HAL_TIMEOUT);
+    ret = HAL_OK;
+    {
+        word32 rem = sz;
+        word32 off = 0;
+        while (rem > 0 && ret == HAL_OK) {
+            word32 chunk = (rem > STM32_HAL_CRYP_MAX_AES_SZ) ?
+                STM32_HAL_CRYP_MAX_AES_SZ : rem;
+        #if defined(STM32_HAL_V2)
+            if (enc) {
+                ret = HAL_CRYP_Encrypt(&hcryp, (uint32_t*)(in + off),
+                    (uint16_t)chunk, (uint32_t*)(out + off),
+                    STM32_HAL_TIMEOUT);
+            }
+            else {
+                ret = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)(in + off),
+                    (uint16_t)chunk, (uint32_t*)(out + off),
+                    STM32_HAL_TIMEOUT);
+            }
+        #elif defined(STM32_CRYPTO_AES_ONLY)
+            ret = HAL_CRYPEx_AES(&hcryp, (uint8_t*)(in + off), (uint16_t)chunk,
+                out + off, STM32_HAL_TIMEOUT);
+        #else
+            if (enc) {
+                ret = HAL_CRYP_AESECB_Encrypt(&hcryp, (uint8_t*)(in + off),
+                    (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            }
+            else {
+                ret = HAL_CRYP_AESECB_Decrypt(&hcryp, (uint8_t*)(in + off),
+                    (uint16_t)chunk, out + off, STM32_HAL_TIMEOUT);
+            }
+        #endif
+            off += chunk;
+            rem -= chunk;
+        }
     }
-    else {
-        ret = HAL_CRYP_Decrypt(&hcryp, (uint32_t*)in, sz, (uint32_t*)out,
-            STM32_HAL_TIMEOUT);
-    }
-#elif defined(STM32_CRYPTO_AES_ONLY)
-    ret = HAL_CRYPEx_AES(&hcryp, (uint8_t*)in, sz, out, STM32_HAL_TIMEOUT);
-#else
-    if (enc) {
-        ret = HAL_CRYP_AESECB_Encrypt(&hcryp, (uint8_t*)in, sz, out,
-            STM32_HAL_TIMEOUT);
-    }
-    else {
-        ret = HAL_CRYP_AESECB_Decrypt(&hcryp, (uint8_t*)in, sz, out,
-            STM32_HAL_TIMEOUT);
-    }
-#endif
     if (ret != HAL_OK) {
         /* Keep HAL_TIMEOUT distinct from HAL_ERROR/HAL_BUSY so callers and
          * debugging can tell a real timeout from a HW fault. */

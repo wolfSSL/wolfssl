@@ -2234,9 +2234,29 @@ WOLFSSL_LOCAL int NamedGroupIsPqcHybrid(int group);
     #endif
 #endif
 
+/* The TLS 1.3 Certificate message carries per-certificate extensions: a
+ * server's stapled OCSP responses, and either side's SCT list on the leaf. */
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
+    #define WOLFSSL_CERT_ENTRY_CSR
+#endif
+#if defined(WOLFSSL_CERT_ENTRY_CSR) || defined(HAVE_SIGNED_CERT_TIMESTAMP)
+    #define WOLFSSL_CERT_ENTRY_EXTS
+#endif
+
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+/* Largest SCT list accepted to send. At TLS 1.2 it goes in the ServerHello,
+ * which must fit one record. */
+#ifndef WOLFSSL_MAX_SCT_LIST_SZ
+    #define WOLFSSL_MAX_SCT_LIST_SZ (MAX_RECORD_SIZE - 1024)
+#elif WOLFSSL_MAX_SCT_LIST_SZ > 0xFFFF
+    #error "WOLFSSL_MAX_SCT_LIST_SZ must fit in 16 bits"
+#endif
+#endif
+
 /* Max certificate extensions in TLS1.3 */
-#if defined(HAVE_CERTIFICATE_STATUS_REQUEST)
-    /* Number of extensions to set each OCSP response */
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_SIGNED_CERT_TIMESTAMP)
+    /* One per certificate in the chain. */
     #define MAX_CERT_EXTENSIONS (1 + MAX_CHAIN_DEPTH)
 #else
     /* Only empty extensions */
@@ -2434,6 +2454,14 @@ WOLFSSL_LOCAL byte SslMaxMinor(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int TlsMinorAllowed(unsigned long mask, int minor);
 WOLFSSL_LOCAL int SslFixedVersionMasked(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int SslReconcileVersion(WOLFSSL* ssl);
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12)
+WOLFSSL_LOCAL int ResumeSuiteOffered(const WOLFSSL* ssl, const Suites* suites);
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
+    !defined(NO_ASN_TIME)
+WOLFSSL_LOCAL int SessionTicketExpired(const WOLFSSL* ssl);
+#endif
+#endif
 WOLFSSL_LOCAL int InitSSL_Side(WOLFSSL* ssl, word16 side);
 
 
@@ -3512,6 +3540,10 @@ typedef struct Keys {
 typedef struct Options Options;
 
 
+#if defined(HAVE_SIGNED_CERT_TIMESTAMP) && !defined(HAVE_TLS_EXTENSIONS)
+#error "HAVE_SIGNED_CERT_TIMESTAMP requires HAVE_TLS_EXTENSIONS"
+#endif
+
 /** TLS Extensions - RFC 6066 */
 #ifdef HAVE_TLS_EXTENSIONS
 
@@ -3526,6 +3558,7 @@ typedef struct Options Options;
 #define TLSXT_USE_SRTP                   0x000e /* 14 */
 #define TLSXT_APPLICATION_LAYER_PROTOCOL 0x0010 /* a.k.a. ALPN */
 #define TLSXT_STATUS_REQUEST_V2          0x0011 /* a.k.a. OCSP stapling v2 */
+#define TLSXT_SIGNED_CERT_TIMESTAMP      0x0012 /* RFC 6962 */
 #define TLSXT_CLIENT_CERTIFICATE         0x0013 /* RFC8446 */
 #define TLSXT_SERVER_CERTIFICATE         0x0014 /* RFC8446 */
 #define TLSXT_ENCRYPT_THEN_MAC           0x0016 /* RFC 7366 */
@@ -3577,6 +3610,9 @@ typedef enum {
     TLSX_ENCRYPT_THEN_MAC           = TLSXT_ENCRYPT_THEN_MAC,
 #endif
     TLSX_EXTENDED_MASTER_SECRET     = TLSXT_EXTENDED_MASTER_SECRET,
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    TLSX_SIGNED_CERT_TIMESTAMP      = TLSXT_SIGNED_CERT_TIMESTAMP,
+#endif
     TLSX_SESSION_TICKET             = TLSXT_SESSION_TICKET,
 #ifdef WOLFSSL_TLS13
     #ifdef WOLFSSL_EARLY_DATA
@@ -3801,6 +3837,13 @@ WOLFSSL_LOCAL int  TLSX_CustomExt_Parse(WOLFSSL* ssl, byte msgType, word16 type,
 #endif
 WOLFSSL_TEST_VIS TLSX* TLSX_Find(TLSX* list, TLSX_Type type);
 WOLFSSL_LOCAL void  TLSX_Remove(TLSX** list, TLSX_Type type, void* heap);
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+WOLFSSL_LOCAL int   TLSX_SCTS_CheckList(const byte* list, word16 length);
+WOLFSSL_LOCAL const byte* TLSX_SCTS_GetList(const WOLFSSL* ssl, word16* sz);
+#ifndef NO_WOLFSSL_SERVER
+WOLFSSL_LOCAL int   TLSX_SCTS_SetResponse(WOLFSSL* ssl);
+#endif
+#endif
 WOLFSSL_LOCAL void  TLSX_FreeAll(TLSX* list, void* heap);
 WOLFSSL_LOCAL int   TLSX_SupportExtensions(WOLFSSL* ssl);
 WOLFSSL_LOCAL int   TLSX_PopulateExtensions(WOLFSSL* ssl, byte isRequest);
@@ -3958,19 +4001,25 @@ typedef struct {
     byte options;
     WOLFSSL* ssl;
     union {
+        /* Our requests for the peer's certs */
         OcspRequest ocsp[MAX_CERT_EXTENSIONS];
     } request;
     word16 requests;
 #ifdef WOLFSSL_TLS13
-    buffer responses[MAX_CERT_EXTENSIONS];
+    buffer responses[MAX_CERT_EXTENSIONS];     /* Ours, to staple */
+    buffer peerResponses[MAX_CERT_EXTENSIONS]; /* Stapled by the peer */
 #endif
 } CertificateStatusRequest;
 
+#ifdef WOLFSSL_TLS13
+WOLFSSL_LOCAL void  TLSX_CSR_FreeResponses(CertificateStatusRequest* csr,
+           byte isPeer, void* heap);
+#endif
+WOLFSSL_LOCAL void  TLSX_CSR_ResetPeer(CertificateStatusRequest* csr,
+           void* heap);
 WOLFSSL_LOCAL int   TLSX_UseCertificateStatusRequest(TLSX** extensions,
            byte status_type, byte options, WOLFSSL* ssl, void* heap, int devId);
 #ifndef NO_CERTS
-WOLFSSL_LOCAL int   TLSX_CSR_InitRequest(TLSX* extensions, DecodedCert* cert,
-                                                                    void* heap);
 WOLFSSL_LOCAL int   TLSX_CSR_InitRequest_ex(TLSX* extensions, DecodedCert* cert,
                                             void* heap, int idx);
 #endif
@@ -4467,6 +4516,7 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input,
                                  word16 length, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_CheckNative(const WOLFSSL* ssl);
+WOLFSSL_LOCAL int TLSX_CKS_Choose(WOLFSSL* ssl);
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 
@@ -4700,6 +4750,11 @@ struct WOLFSSL_CTX {
     WOLFSSL_EVP_PKEY* volatile privateKeyPKey;
 #endif
     WOLFSSL_CERT_MANAGER* cm;      /* our cert manager, ctx owns SSL will use */
+#endif
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    byte*       sctList;          /* SCT list presented, RFC 6962 */
+    word16      sctListSz;
+    byte        sctRequest:1;     /* ask the peer for SCTs */
 #endif
 #ifdef KEEP_OUR_CERT
     WOLFSSL_X509*    ourCert;     /* keep alive a X509 struct of cert */
@@ -6118,6 +6173,9 @@ struct Options {
     word16            weOwnRng:1;         /* will be true unless CTX owns */
     word16            dontFreeDigest:1;   /* when true, we used SetDigest */
     word16            haveEMS:1;          /* using extended master secret */
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    word16            sctRequest:1;       /* ask the peer for SCTs */
+#endif
 #ifdef HAVE_EXTENDED_MASTER
     word16            disableEMS:1;       /* user disabled extended master
                                            * secret */
@@ -7390,7 +7448,15 @@ struct WOLFSSL {
     byte*           ourCertSigAlgo;     /* own list, see ownCertSigAlgo */
     word16          ourCertSigAlgoSz;
 #endif
-#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    byte*           sctList;         /* own SCT list, else the context's */
+    word16          sctListSz;
+    byte*           peerSctList;     /* SCT list the peer presented */
+    word16          peerSctListSz;
+    byte            sctRequested;    /* peer asked us for SCTs */
+#endif
+#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448) || \
+    defined(WOLFSSL_HAVE_MLDSA)
     int             eccVerifyRes;
 #endif
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_CURVE25519) || \
@@ -7647,9 +7713,11 @@ struct WOLFSSL {
     #if defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY)
         char*   url;
     #endif
-#if defined(WOLFSSL_TLS13) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
-            word32 response_idx;
 #endif
+/* CertificateEntry whose extensions are being parsed. */
+#if defined(WOLFSSL_TLS13) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_SIGNED_CERT_TIMESTAMP))
+    word32          response_idx;
 #endif
 #ifdef HAVE_NETX
     NetX_Ctx        nxCtx;             /* NetX IO Context */
@@ -8117,8 +8185,7 @@ WOLFSSL_LOCAL int SendCertificate(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendCertificateRequest(WOLFSSL* ssl);
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) \
  || defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
-WOLFSSL_LOCAL int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
-                       buffer* response);
+WOLFSSL_LOCAL int CreateOcspResponse(WOLFSSL* ssl, buffer* response);
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && \
     (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
@@ -8269,6 +8336,12 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
             word32 inSz, const byte* msg, word32 msgSz, ed448_key* key,
             buffer* keyBufInfo);
     #endif /* HAVE_ED448 */
+    #ifdef WOLFSSL_HAVE_MLDSA
+        WOLFSSL_LOCAL int MlDsaSign(WOLFSSL* ssl, const byte* in, word32 inSz,
+            byte* out, word32* outSz, wc_MlDsaKey* key);
+        WOLFSSL_LOCAL int MlDsaVerify(WOLFSSL* ssl, const byte* in,
+            word32 inSz, const byte* msg, word32 msgSz, wc_MlDsaKey* key);
+    #endif /* WOLFSSL_HAVE_MLDSA */
 
 #ifndef NO_CERTS
     #ifdef WOLFSSL_TRUST_PEER_CERT
@@ -8699,12 +8772,26 @@ WOLFSSL_LOCAL int Tls13UpdateKeys(WOLFSSL* ssl);
 #endif
 
 WOLFSSL_LOCAL int AllocKey(WOLFSSL* ssl, int type, void** pKey);
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+/* Wipe and free a nonblocking crypto workspace. An abandoned operation leaves
+ * key material in it. */
+#define WOLFSSL_FREE_NB_CTX(nb, heap)                           \
+    do {                                                        \
+        if ((nb) != NULL) {                                     \
+            ForceZero((nb), sizeof(*(nb)));                     \
+            XFREE((nb), (heap), DYNAMIC_TYPE_TMP_BUFFER);       \
+            (nb) = NULL;                                        \
+        }                                                       \
+    } while (0)
+#endif
 WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     WOLFSSL_LOCAL int wolfSSL_AsyncInit(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev, word32 flags);
     WOLFSSL_LOCAL int wolfSSL_AsyncPop(WOLFSSL* ssl, byte* state);
     WOLFSSL_LOCAL int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev);
+    WOLFSSL_LOCAL int wolfssl_local_AsyncSlotBusy(const WOLFSSL* ssl,
+                                                  const Ciphers* cipher);
 #endif
 
 #if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \

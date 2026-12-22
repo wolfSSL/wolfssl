@@ -1150,15 +1150,76 @@ enum {
     #define USE_WOLF_STRLCAT
 #endif
 
+#if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) && \
+    (defined(USE_WOLF_MEMSET) || defined(USE_WOLF_MEMCPY))
+    #error USE_WOLF_MEMSET and USE_WOLF_MEMCPY change validated module code
+#endif
+/* Without unaligned access GCC calls the C library even for short constant
+ * lengths (ARMv6-M, RISC-V at -Os), so the builtin limits default to 0. */
+#if (defined(USE_WOLF_MEMCPY) || defined(USE_WOLF_MEMSET)) && \
+    (defined(__ARM_FEATURE_UNALIGNED) || defined(__x86_64__) || \
+     defined(__i386__))
+    #define WC_MEM_INLINE_OK
+#endif
+#if defined(USE_WOLF_MEMCPY) && !defined(XMEMCPY)
+    #ifndef WC_MEMCPY_INLINE_MAX
+        #ifndef WC_MEM_INLINE_OK
+            #define WC_MEMCPY_INLINE_MAX 0
+        #elif defined(__clang__) && defined(__arm__)
+            /* clang on 32-bit ARM can call memcpy() above these lengths. */
+            #ifdef __OPTIMIZE_SIZE__
+                #define WC_MEMCPY_INLINE_MAX 8
+            #else
+                #define WC_MEMCPY_INLINE_MAX 16
+            #endif
+        #else
+            #define WC_MEMCPY_INLINE_MAX 64
+        #endif
+    #endif
+    #if defined(__GNUC__) && (WC_MEMCPY_INLINE_MAX > 0)
+        #define XMEMCPY(d,s,l) ((__builtin_constant_p(l) && \
+            ((l) <= WC_MEMCPY_INLINE_MAX)) ? \
+            __builtin_memcpy((d),(s),(l)) : wc_memcpy((d),(s),(l)))
+    #else
+        #define XMEMCPY(d,s,l) wc_memcpy((d),(s),(l))
+    #endif
+#endif
+#if defined(USE_WOLF_MEMSET) && !defined(XMEMSET)
+    #ifndef WC_MEMSET_INLINE_MAX
+        #ifndef WC_MEM_INLINE_OK
+            #define WC_MEMSET_INLINE_MAX 0
+        #elif defined(__OPTIMIZE_SIZE__)
+            #define WC_MEMSET_INLINE_MAX 12
+        #else
+            #define WC_MEMSET_INLINE_MAX 28
+        #endif
+    #endif
+    #if defined(__GNUC__) && (WC_MEMSET_INLINE_MAX > 0)
+        #define XMEMSET(b,c,l) ((__builtin_constant_p(c) && \
+            __builtin_constant_p(l) && ((l) <= WC_MEMSET_INLINE_MAX)) ? \
+            __builtin_memset((b),(c),(l)) : wc_memset((b),(c),(l)))
+    #else
+        #define XMEMSET(b,c,l) wc_memset((b),(c),(l))
+    #endif
+#endif
+
 #ifndef STRING_USER
     #ifndef NO_STRING_H
         #include <string.h>
     #endif
 
-    #define XMEMCPY(d,s,l)    memcpy((d),(s),(l))
-    #define XMEMSET(b,c,l)    memset((b),(c),(l))
-    #define XMEMCMP(s1,s2,n)  memcmp((s1),(s2),(n))
-    #define XMEMMOVE(d,s,l)   memmove((d),(s),(l))
+    #ifndef XMEMCPY
+        #define XMEMCPY(d,s,l)    memcpy((d),(s),(l))
+    #endif
+    #ifndef XMEMSET
+        #define XMEMSET(b,c,l)    memset((b),(c),(l))
+    #endif
+    #ifndef XMEMCMP
+        #define XMEMCMP(s1,s2,n)  memcmp((s1),(s2),(n))
+    #endif
+    #ifndef XMEMMOVE
+        #define XMEMMOVE(d,s,l)   memmove((d),(s),(l))
+    #endif
 
     #define XSTRLEN(s1)       strlen((s1))
     #define XSTRNCPY(s1,s2,n) strncpy((s1),(s2),(n))
@@ -1504,6 +1565,12 @@ WOLFSSL_API int wc_PackOctets(byte* out, word32 outSz, const byte* in,
     word32 inSz, word32 octetSz);
 #endif /* WOLFSSL_WIDE_BYTE */
 
+#ifdef USE_WOLF_MEMCPY
+    WOLFSSL_API void* wc_memcpy(void* dst, const void* src, size_t len);
+#endif
+#ifdef USE_WOLF_MEMSET
+    WOLFSSL_API void* wc_memset(void* dst, int c, size_t len);
+#endif
 #ifdef USE_WOLF_STRTOK
     WOLFSSL_API char* wc_strtok(char *str, const char *delim, char **nextp);
 #endif
@@ -2133,6 +2200,17 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
     #endif
 #endif
 
+/* MIPS before release 6 faults on an unaligned word access. Use the byte-wise
+ * code, but leave out the alignment attributes as they change structure sizes
+ * and the PIC32 crypto API has fixed size contexts (see mcapi/crypto.h). */
+#if (defined(__mips__) || defined(__mips)) && \
+    (!defined(__mips_isa_rev) || (__mips_isa_rev < 6))
+    #ifndef WOLFSSL_USE_ALIGN
+        #define WOLFSSL_USE_ALIGN
+        #define WC_NO_ALIGN_ATTRIBUTE
+    #endif
+#endif
+
 /* Helpers for memory alignment */
 #ifndef XALIGNED
     #if defined(__GNUC__) || defined(__llvm__) || \
@@ -2153,7 +2231,7 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
 #endif
 
 /* Only use alignment in wolfSSL/wolfCrypt if WOLFSSL_USE_ALIGN is set */
-#ifdef WOLFSSL_USE_ALIGN
+#if defined(WOLFSSL_USE_ALIGN) && !defined(WC_NO_ALIGN_ATTRIBUTE)
     /* For IAR ARM the maximum variable alignment on stack is 8-bytes.
         * Variables declared outside stack (like static globals) can have
         * higher alignment. */

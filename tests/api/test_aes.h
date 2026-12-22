@@ -55,6 +55,7 @@ int test_wc_AesGcmEncryptDecrypt_UnalignedBuffers(void);
 int test_wc_AesGcm_CrossCipher(void);
 int test_wc_AesGcmMixedEncDecLongIV(void);
 int test_wc_AesGcmEncryptDecrypt_NonStdIv(void);
+int test_wc_AesGcmEncryptDecrypt_AfalgIvSz(void);
 int test_wc_AesGcmNonStdNonce(void);
 int test_wc_AesGcmEncrypt_ex_NonceUnique(void);
 int test_wc_AesCcmEncrypt_ex_NonceUnique(void);
@@ -143,6 +144,7 @@ int test_wc_CryptoCb_SetKey_NullKey(void);
 int test_wc_CryptoCb_SetKey_Iv(void);
 int test_wc_CryptoCb_AesSetKeyDirect(void);
 int test_wc_CryptoCb_AesSetKeyDirect_DevKey(void);
+int test_wc_CryptoCb_AesFree(void);
 
 /* These test functions always have a (possibly empty) definition in
  * test_aes.c so that callers can reference them unconditionally.  Declare
@@ -272,6 +274,7 @@ int test_wc_CryptoCb_AesNoSwKey(void);
     TEST_DECL_GROUP("aes", test_wc_AesGcm_CrossCipher),                    \
     TEST_DECL_GROUP("aes", test_wc_AesGcmMixedEncDecLongIV),                \
     TEST_DECL_GROUP("aes", test_wc_AesGcmEncryptDecrypt_NonStdIv),          \
+    TEST_DECL_GROUP("aes", test_wc_AesGcmEncryptDecrypt_AfalgIvSz),         \
     TEST_DECL_GROUP("aes", test_wc_AesGcmNonStdNonce),          \
     TEST_DECL_GROUP("aes", test_wc_AesGcmEncrypt_ex_NonceUnique), \
     TEST_DECL_GROUP("aes", test_wc_AesCcmEncrypt_ex_NonceUnique), \
@@ -324,7 +327,8 @@ int test_wc_CryptoCb_AesNoSwKey(void);
     TEST_DECL_GROUP("aes", test_wc_CryptoCb_SetKey_NullKey), \
     TEST_DECL_GROUP("aes", test_wc_CryptoCb_SetKey_Iv), \
     TEST_DECL_GROUP("aes", test_wc_CryptoCb_AesSetKeyDirect), \
-    TEST_DECL_GROUP("aes", test_wc_CryptoCb_AesSetKeyDirect_DevKey) \
+    TEST_DECL_GROUP("aes", test_wc_CryptoCb_AesSetKeyDirect_DevKey), \
+    TEST_DECL_GROUP("aes", test_wc_CryptoCb_AesFree)      \
     TEST_CRYPTOCB_AES_SETKEY_DECL                         \
     TEST_CRYPTOCB_AES_KEYWRAP_DECL                        \
     TEST_CRYPTOCB_AES_DIRECT_DECL                         \

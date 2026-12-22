@@ -34,7 +34,7 @@ if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
      You must delete them, or cmake will refuse to work.")
 endif()
 
-project(wolfssl VERSION 5.9.4 LANGUAGES C ASM)
+project(wolfssl VERSION 5.9.6 LANGUAGES C ASM)
 
 # Set WOLFSSL_ROOT if not already defined
 if ("${WOLFSSL_ROOT}" STREQUAL "")
@@ -49,7 +49,7 @@ endif()
 
 # shared library versioning
 # increment if interfaces have been removed or changed
-set(WOLFSSL_LIBRARY_VERSION_FIRST 46)
+set(WOLFSSL_LIBRARY_VERSION_FIRST 47)
 
 # increment if interfaces have been added
 # set to zero if WOLFSSL_LIBRARY_VERSION_FIRST is incremented
@@ -374,7 +374,7 @@ if(WOLFSSL_ALL)
         WOLFSSL_OCSPSTAPLING WOLFSSL_OCSPSTAPLING_V2 WOLFSSL_OPENSSLALL
         WOLFSSL_OPENSSLEXTRA WOLFSSL_POSTAUTH WOLFSSL_QUIC WOLFSSL_SAVECERT
         WOLFSSL_SAVESESSION WOLFSSL_SCEP WOLFSSL_SESSION_TICKET WOLFSSL_SNI
-        WOLFSSL_SRTP WOLFSSL_TLS13)
+        WOLFSSL_SRTP WOLFSSL_TLS13 WOLFSSL_SCT)
         default_option(${_o} "yes")
     endforeach()
 
@@ -857,7 +857,7 @@ if(WOLFSSL_CRYPT_ONLY)
                WOLFSSL_PKCALLBACKS WOLFSSL_QUIC
                WOLFSSL_RENEGOTIATION_INDICATION WOLFSSL_SECURE_RENEGOTIATION
                WOLFSSL_SECURE_RENEGOTIATION_INFO
-               WOLFSSL_SNI WOLFSSL_SRTP WOLFSSL_TLSX)
+               WOLFSSL_SNI WOLFSSL_SRTP WOLFSSL_TLSX WOLFSSL_SCT)
         force_option(${_o} "no")
     endforeach()
     message(STATUS "WOLFSSL_CRYPT_ONLY: TLS layer off, including its options")
@@ -1383,7 +1383,7 @@ add_option(WOLFSSL_EXPERIMENTAL
     "no" "yes;no")
 
 add_option(WOLFSSL_EXTRA_PQC_HYBRIDS
-    "Enable extra PQ/T hybrid combinations (default: disabled)"
+    "Enable extra PQ/T hybrid combinations (requires WOLFSSL_EXPERIMENTAL) (default: disabled)"
     "no" "yes;no")
 
 # FrodoKEM reference implementation (experimental)
@@ -1435,6 +1435,59 @@ add_option(WOLFSSL_FRODOKEM_SVE
 add_option(WOLFSSL_FRODOKEM_SME
     "Enable FrodoKEM AArch64 SME acceleration (default: disabled)"
     "no" "yes;no")
+
+# HQC KEM (experimental: no NIST standard document yet)
+add_option(WOLFSSL_HQC
+    "Enable the wolfSSL HQC KEM implementation (requires WOLFSSL_EXPERIMENTAL) (default: disabled)"
+    "no" "yes;no")
+# HQC parameter sets (each default: enabled)
+add_option(WOLFSSL_HQC_1
+    "Enable the HQC-1 parameter set (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_3
+    "Enable the HQC-3 parameter set (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_5
+    "Enable the HQC-5 parameter set (default: enabled)"
+    "yes" "yes;no")
+# HQC operations (each default: enabled)
+add_option(WOLFSSL_HQC_MAKE_KEY
+    "Enable HQC key generation (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_ENCAPSULATE
+    "Enable HQC encapsulation (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_DECAPSULATE
+    "Enable HQC decapsulation (default: enabled)"
+    "yes" "yes;no")
+# HQC small memory key generation, encapsulation and decapsulation
+add_option(WOLFSSL_HQC_SMALL_MEM
+    "Enable HQC operations that use less dynamic memory (default: disabled)"
+    "no" "yes;no")
+# HQC code size: smallest code / smaller code that is not unrolled
+add_option(WOLFSSL_HQC_SMALL
+    "Enable smallest HQC code size (default: disabled)"
+    "no" "yes;no")
+add_option(WOLFSSL_HQC_NO_LARGE_CODE
+    "Enable smaller HQC code that is not unrolled (default: disabled)"
+    "no" "yes;no")
+# HQC: keep h generated from the public key in the key object
+add_option(WOLFSSL_HQC_CACHE_H
+    "Enable keeping HQC h in the key object (default: disabled)"
+    "no" "yes;no")
+# HQC: keep H(ek) in the key object, calculated when the key is made or
+# decoded, or on first use
+add_option(WOLFSSL_HQC_CACHE_HEK
+    "Enable keeping HQC H(ek) in the key object (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_LAZY_HEK
+    "Enable calculating the kept HQC H(ek) on first use (default: disabled)"
+    "no" "yes;no")
+# HQC: keep the support of y in the key object, or only seed_dk and sample y
+# in each decapsulation
+add_option(WOLFSSL_HQC_CACHE_Y
+    "Enable keeping the support of HQC y in the key object (default: enabled)"
+    "yes" "yes;no")
 
 message(STATUS "Looking for WOLFSSL_EXPERIMENTAL")
 if (WOLFSSL_EXPERIMENTAL)
@@ -1554,6 +1607,109 @@ if (WOLFSSL_EXPERIMENTAL)
         message(STATUS "Looking for WOLFSSL_FRODOKEM - not found")
     endif()
 
+    # Checking for experimental feature: HQC
+    message(STATUS "Looking for WOLFSSL_HQC")
+    if (WOLFSSL_HQC)
+        set(WOLFSSL_FOUND_EXPERIMENTAL_FEATURE 1)
+        message(STATUS "Looking for WOLFSSL_HQC - found")
+
+        # At least one parameter set must be enabled.
+        if (NOT WOLFSSL_HQC_1 AND NOT WOLFSSL_HQC_3 AND NOT WOLFSSL_HQC_5)
+            message(FATAL_ERROR
+                "WOLFSSL_HQC requires at least one of WOLFSSL_HQC_1, WOLFSSL_HQC_3 or WOLFSSL_HQC_5.")
+        endif()
+        # At least one operation must be enabled.
+        if (NOT WOLFSSL_HQC_MAKE_KEY AND NOT WOLFSSL_HQC_ENCAPSULATE
+            AND NOT WOLFSSL_HQC_DECAPSULATE)
+            message(FATAL_ERROR
+                "WOLFSSL_HQC requires at least one of WOLFSSL_HQC_MAKE_KEY, WOLFSSL_HQC_ENCAPSULATE or WOLFSSL_HQC_DECAPSULATE.")
+        endif()
+
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HAVE_HQC")
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_SHA3")
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_SHAKE256")
+
+        set_wolfssl_definitions("WOLFSSL_HAVE_HQC" RESULT)
+        set_wolfssl_definitions("WOLFSSL_SHA3"     RESULT)
+        set_wolfssl_definitions("WOLFSSL_SHAKE256" RESULT)
+
+        # Excluded parameter sets.
+        if (NOT WOLFSSL_HQC_1)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_NO_HQC_1")
+            set_wolfssl_definitions("WOLFSSL_NO_HQC_1" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_3)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_NO_HQC_3")
+            set_wolfssl_definitions("WOLFSSL_NO_HQC_3" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_5)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_NO_HQC_5")
+            set_wolfssl_definitions("WOLFSSL_NO_HQC_5" RESULT)
+        endif()
+        # Excluded operations.
+        if (NOT WOLFSSL_HQC_MAKE_KEY)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_MAKE_KEY")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_MAKE_KEY" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_ENCAPSULATE)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_ENCAPSULATE")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_ENCAPSULATE" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_DECAPSULATE)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_DECAPSULATE")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_DECAPSULATE" RESULT)
+        endif()
+        # Small memory operations.
+        if (WOLFSSL_HQC_SMALL_MEM)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_MAKEKEY_SMALL_MEM")
+            list(APPEND WOLFSSL_DEFINITIONS
+                "-DWOLFSSL_HQC_ENCAPSULATE_SMALL_MEM")
+            set_wolfssl_definitions("WOLFSSL_HQC_MAKEKEY_SMALL_MEM" RESULT)
+            set_wolfssl_definitions("WOLFSSL_HQC_ENCAPSULATE_SMALL_MEM" RESULT)
+        endif()
+        # Code size.
+        if (WOLFSSL_HQC_SMALL)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_SMALL")
+            set_wolfssl_definitions("WOLFSSL_HQC_SMALL" RESULT)
+        endif()
+        if (WOLFSSL_HQC_NO_LARGE_CODE)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_LARGE_CODE")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_LARGE_CODE" RESULT)
+        endif()
+        # h is only kept for encapsulation and decapsulation that are not
+        # small memory: otherwise caching h has no effect (see wc_hqc.h).
+        if (WOLFSSL_HQC_CACHE_H AND (WOLFSSL_HQC_SMALL_MEM OR
+            (NOT WOLFSSL_HQC_ENCAPSULATE AND NOT WOLFSSL_HQC_DECAPSULATE)))
+            message(WARNING
+                "WOLFSSL_HQC_CACHE_H has no effect with WOLFSSL_HQC_SMALL_MEM or without encapsulation and decapsulation: disabled.")
+            override_cache(WOLFSSL_HQC_CACHE_H "no")
+        endif()
+        if (WOLFSSL_HQC_CACHE_H)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_CACHE_H")
+            set_wolfssl_definitions("WOLFSSL_HQC_CACHE_H" RESULT)
+        endif()
+        # H(ek) is only calculated on first use when it is kept in the key.
+        if (WOLFSSL_HQC_LAZY_HEK AND NOT WOLFSSL_HQC_CACHE_HEK)
+            message(WARNING
+                "WOLFSSL_HQC_LAZY_HEK has no effect without WOLFSSL_HQC_CACHE_HEK: disabled.")
+            override_cache(WOLFSSL_HQC_LAZY_HEK "no")
+        endif()
+        if (NOT WOLFSSL_HQC_CACHE_HEK)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_CACHE_HEK")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_CACHE_HEK" RESULT)
+        endif()
+        if (WOLFSSL_HQC_LAZY_HEK)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_LAZY_HEK")
+            set_wolfssl_definitions("WOLFSSL_HQC_LAZY_HEK" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_CACHE_Y)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_CACHE_Y")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_CACHE_Y" RESULT)
+        endif()
+    else()
+        message(STATUS "Looking for WOLFSSL_HQC - not found")
+    endif()
+
     # Other experimental feature detection can be added here...
 
     # Were any experimental features found? Display a message.
@@ -1571,6 +1727,12 @@ else()
     endif()
     if (WOLFSSL_FRODOKEM)
         message(FATAL_ERROR "Error: WOLFSSL_FRODOKEM requires WOLFSSL_EXPERIMENTAL at this time.")
+    endif()
+    if (WOLFSSL_HQC)
+        message(FATAL_ERROR "Error: WOLFSSL_HQC requires WOLFSSL_EXPERIMENTAL at this time.")
+    endif()
+    if (WOLFSSL_EXTRA_PQC_HYBRIDS)
+        message(FATAL_ERROR "Error: WOLFSSL_EXTRA_PQC_HYBRIDS requires WOLFSSL_EXPERIMENTAL at this time.")
     endif()
 endif()
 
@@ -2260,6 +2422,8 @@ add_option("WOLFSSL_TLS" "Enable TLS (default: enabled)" "yes" "yes;no")
 if(NOT WOLFSSL_TLS)
     list(APPEND WOLFSSL_DEFINITIONS "-DNO_TLS")
     default_option(WOLFSSL_SECURE_RENEGOTIATION_INFO "no")
+    # signed_certificate_timestamp needs the TLS layer.
+    force_option(WOLFSSL_SCT "no")
 endif()
 
 # TLSv1.2
@@ -2464,19 +2628,6 @@ else()
         list(APPEND WOLFSSL_DEFINITIONS "-DNO_CODING")
         override_cache(WOLFSSL_CODING "no")
     endif()
-endif()
-
-# Base64
-set(BASE64_ENCODE_DEFAULT "no")
-if("${CMAKE_SYSTEM_PROCESSOR}" MATCHES "x86_64|AMD64|arm64")
-    set(BASE64_ENCODE_DEFAULT "yes")
-endif()
-
-set(WOLFSSL_BASE64_ENCODE_HELP_STRING "Enable Base64 encoding (default: enabled on x86_64)")
-add_option("WOLFSSL_BASE64_ENCODE" ${WOLFSSL_BASE64_ENCODE_HELP_STRING} ${BASE64_ENCODE_DEFAULT} "yes;no")
-
-if(WOLFSSL_BASE64_ENCODE)
-    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_BASE64_ENCODE")
 endif()
 
 # TODO: - Base16
@@ -3092,6 +3243,7 @@ endif()
 
 if(WOLFSSL_TLSX)
     override_cache(WOLFSSL_ENC_THEN_MAC "yes")
+    default_option(WOLFSSL_SCT "yes")
 endif()
 
 if(WOLFSSL_SNIFFER)
@@ -3750,6 +3902,19 @@ add_option("WOLFSSL_HPKE"
 add_option("WOLFSSL_ECH"
         "Enable wolfSSL encrypted client hello (default: disabled)"
         "no" "yes;no")
+
+# Base64. After WOLFSSL_ECH, whose resolved value turns the default on.
+set(BASE64_ENCODE_DEFAULT "no")
+if("${CMAKE_SYSTEM_PROCESSOR}" MATCHES "x86_64|AMD64|arm64" OR WOLFSSL_ECH)
+    set(BASE64_ENCODE_DEFAULT "yes")
+endif()
+
+set(WOLFSSL_BASE64_ENCODE_HELP_STRING "Enable Base64 encoding (default: enabled on x86_64)")
+add_option("WOLFSSL_BASE64_ENCODE" ${WOLFSSL_BASE64_ENCODE_HELP_STRING} ${BASE64_ENCODE_DEFAULT} "yes;no")
+
+if(WOLFSSL_BASE64_ENCODE)
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_BASE64_ENCODE")
+endif()
 
 # Keying Material Exporter / TLS Exporter
 add_option("WOLFSSL_KEYING_MATERIAL"
@@ -4929,6 +5094,15 @@ if(WOLFSSL_LIBZ)
     list(APPEND WOLFSSL_INCLUDE_DIRS ${ZLIB_INCLUDE_DIRS})
 endif()
 
+# Signed certificate timestamp (RFC 6962)
+add_option("WOLFSSL_SCT"
+           "Enable RFC 6962 signed_certificate_timestamp (default: disabled)"
+           "no" "yes;no")
+if(WOLFSSL_SCT)
+    list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_TLS_EXTENSIONS")
+    list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_SIGNED_CERT_TIMESTAMP")
+endif()
+
 
 ####################################################
 # Maximum key size options (parity with configure.ac)
@@ -5116,7 +5290,7 @@ endif()
 if(WOLFSSL_USER_SETTINGS)
     # Replace all options and just use WOLFSSL_USER_SETTINGS
     set(WOLFSSL_DEFINITIONS "-DWOLFSSL_USER_SETTINGS")
-    set(HAVE_GETPID OFF)   # user_settings.h decides; keeps options.h in step
+    set(HAVE_GETPID OFF)   # settings.h decides; keeps options.h in step
 endif()
 
 if(WOLFSSL_USER_SETTINGS_ASM)
@@ -5600,6 +5774,7 @@ if(WOLFSSL_EXAMPLES)
         tests/api/test_curve448.c
         tests/api/test_ed448.c
         tests/api/test_frodokem.c
+        tests/api/test_hqc.c
         tests/api/test_mlkem.c
         tests/api/test_mldsa.c
         tests/api/test_mldsa_legacy.c

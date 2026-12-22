@@ -799,6 +799,12 @@ L_poly1305_arm32_blocks_start_2:
 	vsra.u64	d1, d0, #26
 	vand.u64	d0, d0, d31
 L_poly1305_arm32_blocks_done_neon:
+	vsra.u64	d2, d1, #26
+	vand.u64	d1, d1, d31
+	vsra.u64	d3, d2, #26
+	vand.u64	d2, d2, d31
+	vsra.u64	d4, d3, #26
+	vand.u64	d3, d3, d31
 	cmp	r2, #16
 	beq	L_poly1305_arm32_blocks_begin_1
 	add	r12, r0, #16
