@@ -222,6 +222,25 @@ jobs:
         cd ..
         rm -rf build
 
+# Tiny SP P-384 from CMAKE_C_FLAGS only: options.h must not undefine it
+    - name: Build wolfssl with tiny SP P-384 from compiler flags
+      run: |
+        mkdir build
+        cd build
+        cmake -DWOLFSSL_SP_TINY=yes -DWOLFSSL_SP_MATH=yes \
+            -DWOLFSSL_SP_MATH_ALL=no -DWOLFSSL_CRYPT_ONLY=yes \
+            -DWOLFSSL_RSA=no -DWOLFSSL_DH=no -DWOLFSSL_EXAMPLES=no \
+            -DCMAKE_C_FLAGS="-DWOLFSSL_SP_384 -DHAVE_ECC384 -DSP_WORD_SIZE=32 -DWOLFSSL_SP_MATH -fsanitize=address -g" ..
+        if grep -qE '^#undef (WOLFSSL_SP_384|HAVE_ECC384)$' wolfssl/options.h; then
+            echo "options.h undefines a P-384 macro given in CMAKE_C_FLAGS"
+            exit 1
+        fi
+        cmake --build .
+        ctest -j $(nproc) --output-on-failure
+
+        cd ..
+        rm -rf build
+
 # CMake build with user_settings.h
     - name: Build wolfssl with user_settings.h
       run: |
