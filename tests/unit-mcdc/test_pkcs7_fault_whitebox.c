@@ -1255,6 +1255,43 @@ static void wb_encrypteddata_alloc_fault(void)
 }
 #endif
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(MCDC_FA_UNAVAILABLE) && !defined(XMALLOC_USER)
+static int wb_content_capacity(void)
+{
+    wc_PKCS7 pkcs7;
+    byte* buf = NULL;
+    word32 cap = 0;
+    const word32 large = WOLFSSL_MAX_32BIT / 2 + 1;
+    int ret;
+
+    XMEMSET(&pkcs7, 0, sizeof(pkcs7));
+    if (wc_PKCS7_GrowContent(&pkcs7, &buf, 0, 4, &cap) != 0)
+        return 1;
+    buf[0] = 0x41;
+    ret = wc_PKCS7_GrowContent(&pkcs7, &buf, 1, 5, &cap);
+    if (ret != 0 || cap != 8 || buf[0] != 0x41) {
+        XFREE(buf, pkcs7.heap, DYNAMIC_TYPE_PKCS7);
+        return 1;
+    }
+    XFREE(buf, pkcs7.heap, DYNAMIC_TYPE_PKCS7);
+
+    /* Doubling this capacity would wrap. No bytes are in use. Reject the
+     * allocation in the mock and check that the caller can retry. */
+    buf = NULL;
+    cap = large;
+    mcdc_fa_install();
+    mcdc_fa_arm_only(1);
+    ret = wc_PKCS7_GrowContent(&pkcs7, &buf, 0, large + 1, &cap);
+    mcdc_fa_restore();
+    if (ret != WC_NO_ERR_TRACE(MEMORY_E) || cap != large || buf != NULL) {
+        XFREE(buf, pkcs7.heap, DYNAMIC_TYPE_PKCS7);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1273,6 +1310,13 @@ int main(void)
     wb_growstream_bufsz();
     wb_ktri_smallstack_fault();
     wb_encrypteddata_alloc_fault();
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(MCDC_FA_UNAVAILABLE) && !defined(XMALLOC_USER)
+    if (wb_content_capacity() != 0) {
+        puts("Unexpected PKCS7 content buffer growth");
+        return 1;
+    }
+#endif
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
     /* Always return 0: a nonzero exit discards this variant's coverage
