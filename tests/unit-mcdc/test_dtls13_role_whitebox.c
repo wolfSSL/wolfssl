@@ -42,13 +42,33 @@
  * Rules, as for the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
+ *   - Fail on unexpected results so the campaign discards the variant.
  *   - Bail paths print, so "covered nothing" differs from "nothing to say".
  */
 
 #include <wolfssl/options.h>
 
+#include <wolfssl/internal.h>
+#if defined(WOLFSSL_DTLS13) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* Let the dispatcher receive the results normally supplied by tls13.c
+ * and the transport without constructing a new handshake per result. */
+static int wb_processing;
+static int wb_result;
+static int wb_sending;
+static int wb_send_result;
+#if defined(WOLFSSL_HAVE_MILLI_TIME) && !defined(TimeNowInMilliseconds)
+static word32 wb_now;
+#define TimeNowInMilliseconds() (wb_now ? wb_now : TimeNowInMilliseconds())
+#define WB_DTLS_CLOCK
+#endif
+#define DoTls13HandShakeMsgType(s, p, idx, t, len, sz) \
+    (wb_processing ? wb_result : DoTls13HandShakeMsgType(s, p, idx, t, len, sz))
+#define SendBuffered(s) \
+    (wb_sending ? wb_send_result : SendBuffered(s))
+#endif
 #include <src/dtls13.c>
+#undef DoTls13HandShakeMsgType
+#undef SendBuffered
 
 #include <stdio.h>
 #include <string.h>
@@ -112,6 +132,174 @@ static void wb_accept_fragmented(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 }
 
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+/* A client can reassemble a ServerHello before version negotiation.
+ * Other plaintext messages are discarded. A complete ServerHello goes
+ * directly to the message handler, which supplies a known error here. */
+static int wb_receive_fragment(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte type;
+        byte stateful;
+        byte fragment;
+        byte stored;
+    } cases[] = {
+        { server_hello, 1, 0, 0 },
+        { server_hello, 1, 1, 1 },
+        { server_key_exchange, 1, 1, 0 },
+        { server_key_exchange, 0, 1, 0 }
+    };
+    size_t i;
+    int failed = 0;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte msg[DTLS_HANDSHAKE_HEADER_SZ + 1] = { 0 };
+        word32 used = 0;
+        int ret;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->options.dtlsStateful = cases[i].stateful;
+        msg[0] = cases[i].type;
+        msg[3] = 1 + cases[i].fragment;
+        msg[11] = 1;
+        wb_processing = 1;
+        wb_result = WC_NO_ERR_TRACE(BUFFER_E);
+        ret = _Dtls13HandshakeRecv(ssl, msg, sizeof(msg), &used);
+        wb_processing = 0;
+        if (ret != (cases[i].fragment ? 0 : wb_result) ||
+                (cases[i].fragment && used != sizeof(msg)) ||
+                (ssl->dtls_rx_msg_list != NULL) != cases[i].stored) {
+            printf("DTLS fragment row %u returned %d and consumed %u bytes\n",
+                (unsigned)i, ret, (unsigned)used);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+
+static int wb_buffered_results(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        int result;
+        byte type;
+        byte done;
+        int processed;
+    } cases[] = {
+        { 0, certificate_request, 1, 1 },
+        { WANT_WRITE, certificate_request, 1, 1 },
+        { WC_PENDING_E, certificate_request, 1, 1 },
+        { WC_PENDING_E, certificate_request, 0, 0 },
+        { WC_PENDING_E, certificate, 1, 0 },
+        { BUFFER_E, certificate_request, 1, 0 }
+    };
+    size_t i;
+    int failed = 0;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        DtlsMsg msg;
+        int processed = -1;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        XMEMSET(&msg, 0, sizeof(msg));
+        msg.type = cases[i].type;
+        msg.encrypted = 1;
+        ssl->options.handShakeDone = cases[i].done;
+        wb_result = cases[i].result;
+        wb_processing = 1;
+        failed |= Dtls13ProcessBufferedMsg(ssl, &msg, &processed) != wb_result;
+        wb_processing = 0;
+        failed |= processed != cases[i].processed;
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+
+static int wb_retransmission(WOLFSSL_CTX* ctx)
+{
+    static const int errors[] = { 0, WANT_WRITE, SOCKET_ERROR_E };
+    byte payload[DTLS_HANDSHAKE_HEADER_SZ] = { client_hello };
+    size_t i;
+    int failed = 0;
+
+    for (i = 0; i < XELEM_CNT(errors); ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        Dtls13RtxRecord* first;
+        Dtls13RtxRecord* second;
+        int ret;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->dtls13EncryptEpoch = &ssl->dtls13Epochs[0];
+        first = Dtls13RtxNewRecord(ssl, payload, sizeof(payload),
+            client_hello, w64From32(0, 0));
+        if (first != NULL)
+            Dtls13RtxAddRecord(&ssl->dtls13Rtx, first);
+        second = Dtls13RtxNewRecord(ssl, payload, sizeof(payload),
+            client_hello, w64From32(0, 1));
+        if (second != NULL)
+            Dtls13RtxAddRecord(&ssl->dtls13Rtx, second);
+        if (first == NULL || second == NULL) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        /* With grouping, a send is deferred until the last record.
+         * Otherwise a blocked first record goes to the tail. */
+        ssl->options.groupMessages = i == 0;
+        wb_send_result = errors[i];
+        wb_sending = 1;
+#ifdef WB_DTLS_CLOCK
+        /* Within the interval neither record may advance. */
+        wb_now = 100;
+        ssl->dtls13Rtx.lastRtx = wb_now;
+        failed |= Dtls13RtxSendBuffered(ssl) != 0 || first->rnIdx != 1;
+        wb_now += DTLS13_MIN_RTX_INTERVAL;
+#endif
+        ret = Dtls13RtxSendBuffered(ssl);
+        wb_sending = 0;
+#ifdef WB_DTLS_CLOCK
+        wb_now = 0;
+#endif
+        if (i == 0) {
+            failed |= ret != 0 || first->rnIdx != 2 || second->rnIdx != 2;
+        }
+        else {
+            failed |= ret != errors[i];
+            failed |= ssl->dtls13Rtx.rtxRecords !=
+                (errors[i] == WC_NO_ERR_TRACE(WANT_WRITE) ? second : first);
+        }
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+
+static int wb_repeat_ack(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    int failed;
+    byte implicit = 0;
+
+    if (ssl == NULL)
+        return 1;
+    ssl->keys.dtls_expected_peer_handshake_number = 1;
+    ssl->keys.dtls_peer_handshake_number = 0;
+    ssl->options.dtlsStateful = 0;
+    failed = Dtls13RtxMsgRecvd(ssl, server_hello, 0, &implicit) != 0 ||
+             ssl->dtls13Rtx.sendAcks;
+    ssl->options.dtlsStateful = 1;
+    failed |= Dtls13RtxMsgRecvd(ssl, server_hello, 0, &implicit) != 0 ||
+              !ssl->dtls13Rtx.sendAcks;
+    ssl->dtls13Rtx.sendAcks = 0;
+    ssl->options.side = WOLFSSL_SERVER_END;
+    failed |= Dtls13RtxMsgRecvd(ssl, client_hello, 0, &implicit) != 0 ||
+              ssl->dtls13Rtx.sendAcks;
+    ssl->options.side = WOLFSSL_CLIENT_END;
+    wolfSSL_free(ssl);
+    return failed;
+}
+
 /* The record dispatcher filters by message type and epoch before reaching
  * the stateless ClientHello helper. Exercise the receive state directly. */
 static int wb_record_state(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
@@ -650,6 +838,7 @@ int main(void)
 {
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
+    int failed = 1;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("dtls13 role white-box: wolfSSL_Init failed\n");
@@ -668,9 +857,21 @@ int main(void)
         goto done;
     }
 
+    failed = 0;
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
-    if (wb_record_state(ssl, ctx))
-        puts("dtls13 record state checks done (with failures)");
+    failed |= wb_receive_fragment(ctx);
+    if (wb_record_state(ssl, ctx)) {
+        puts("DTLS 1.3 record state check failed");
+        failed = 1;
+    }
+    if (wb_buffered_results(ctx)) {
+        puts("DTLS 1.3 buffered result check failed");
+        failed = 1;
+    }
+    if (wb_retransmission(ctx) || wb_repeat_ack(ctx)) {
+        puts("DTLS 1.3 retransmission check failed");
+        failed = 1;
+    }
 #endif
     wb_accept_fragmented(ssl, ctx);
     wb_check_epoch(ssl, ctx);
@@ -693,7 +894,7 @@ done:
     if (ctx != NULL)
         wolfSSL_CTX_free(ctx);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else

@@ -98,6 +98,65 @@
 static int wb_fail = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
 
+#if defined(WOLFCRYPT_HAVE_SAKKE) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+/* The range helper needs two whole hash-block sequences in key->data.
+ * The built-in order fits. Zero and an order wider than half the buffer
+ * must both be rejected before the helper uses the scratch space. */
+static int wb_sakke_bounds(SakkeKey* key, WC_RNG* rng)
+{
+    byte digest[WC_SHA256_DIGEST_SIZE] = {0};
+    mp_int order;
+    mp_int* r = &key->tmp.m1;
+    int failed = 0;
+
+    if (mp_init(&order) != MP_OKAY)
+        return 1;
+    failed |= sakke_hash_to_range_int(key, WC_HASH_TYPE_SHA256, digest,
+        &key->params.q, r) != 0;
+    failed |= sakke_hash_to_range_int(key, WC_HASH_TYPE_SHA256, digest,
+        &order, r) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    if (mp_2expt(&order, (int)(sizeof(key->data) / 2) * 8) == MP_OKAY) {
+        failed |= sakke_hash_to_range_int(key, WC_HASH_TYPE_SHA256, digest,
+            &order, r) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    }
+    else {
+        WB_NOTE("integer capacity too small for oversized order");
+    }
+#ifndef WOLFSSL_HAVE_SP_ECC
+    /* A zero scalar returns the point at infinity before any field
+     * arithmetic. Use it to test the RNG buffer limit without doing
+     * arithmetic on an artificial field. Restore the real prime before
+     * testing both output representations of a nonzero multiple. */
+    if (mp_unsigned_bin_size(&order) + 8 > ECC_MAXSIZE_GEN) {
+        mp_zero(r);
+        key->rng = rng;
+        if (mp_exch(&order, &key->params.prime) != MP_OKAY)
+            failed = 1;
+        else {
+            failed |= sakke_mulmod_base(key, r, key->tmp.p1, 1) != 0;
+            failed |= !wc_ecc_point_is_at_infinity(key->tmp.p1);
+            failed |= mp_exch(&order, &key->params.prime) != MP_OKAY;
+        }
+        key->rng = NULL;
+    }
+    failed |= mp_set(r, 1) != MP_OKAY;
+    if (!failed) {
+        failed |= sakke_mulmod_base(key, r, key->tmp.p1, 0) != 0;
+        failed |= sakke_mulmod_base(key, r, key->tmp.p1, 1) != 0;
+        failed |= wc_ecc_cmp_point(key->tmp.p1, key->params.base) != MP_EQ;
+        key->rng = rng;
+        failed |= sakke_mulmod_base(key, r, key->tmp.p1, 1) != 0;
+        key->rng = NULL;
+    }
+#else
+    (void)rng;
+#endif
+    mp_free(&order);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     printf("sakke.c white-box supplement\n");
@@ -137,6 +196,14 @@ int main(void)
     /* Real master secret + public key -- needed by every guard below that
      * depends on genuine key state. */
     if (wc_MakeSakkeKey(&key, &rng) != 0) wb_fail = 1;
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (!wb_fail && wb_sakke_bounds(&key, &rng)) {
+        puts("sakke.c: range or scalar multiplication check failed");
+        wc_FreeSakkeKey(&key);
+        wc_FreeRng(&rng);
+        return 1;
+    }
+#endif
 
     rsk = wc_ecc_new_point();
     rsk2 = wc_ecc_new_point();

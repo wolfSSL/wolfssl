@@ -247,6 +247,7 @@ static void wb_eccsi_retry_loops(void)
     byte       id[] = "eccsi-retry@wolfssl.com";
     byte       msg[32];
     byte       hash[WC_MAX_DIGEST_SIZE];
+    byte       hashSz = 0;
     int        ready = 0;
     int        ret;
     mp_digit   ctMp = 0;
@@ -351,8 +352,8 @@ static void wb_eccsi_retry_loops(void)
      * hash set, curve order loaded. */
     if ((wc_SetEccsiPair(&key, &ssk, pvt) != 0) ||
             (wc_HashEccsiId(&key, WC_HASH_TYPE_SHA256, id,
-                (word32)sizeof(id), pvt, hash, NULL) != 0) ||
-            (wc_SetEccsiHash(&key, hash, WC_SHA256_DIGEST_SIZE) != 0) ||
+                (word32)sizeof(id), pvt, hash, &hashSz) != 0) ||
+            (wc_SetEccsiHash(&key, hash, hashSz) != 0) ||
             (eccsi_load_order(&key) != 0)) {
         WB_NOTE("eccsi signing fixture setup failed; 1934 vectors skipped");
         wb_fail = 1;
@@ -438,20 +439,25 @@ static void wb_eccsi_retry_loops(void)
           "vectors skipped"); }
 #endif
 
-int main(void)
-{
-    setvbuf(stdout, NULL, _IONBF, 0);
-    printf("eccsi.c white-box supplement\n");
 #ifdef WOLFCRYPT_HAVE_ECCSI
+static void wb_eccsi_curve(int curve, int custom)
+{
     EccsiKey key;
     int      ret;
+    int      idx;
 
-    ret = wc_InitEccsiKey(&key, NULL, INVALID_DEVID);
+    ret = wc_InitEccsiKey_ex(&key, 32, curve, NULL, INVALID_DEVID);
     if (ret != 0) {
         WB_NOTE("wc_InitEccsiKey failed; whitebox skipped");
         wb_fail = 1;
     }
     else {
+        idx = key.ecc.idx;
+        /* Retain the loaded domain parameters but remove the table index.
+         * A custom domain must use generic arithmetic even on a build
+         * which provides the P-256 accelerator. */
+        if (custom)
+            key.ecc.idx = ECC_CUSTOM_IDX;
 #ifdef WOLFCRYPT_ECCSI_CLIENT
         /* eccsi_load_ecc_params(): haveA/haveB/havePrime guards.
          * First call: key is freshly initialized, so all three flags are
@@ -523,6 +529,14 @@ int main(void)
                     mp_free(&n);
                 }
                 else {
+                    if (eccsi_mulmod_point(&key, &n, ptA, res, 1) != 0)
+                        wb_fail = 1;
+#if defined(ECCSI_VERIFY_SHAMIR) && defined(WOLFSSL_HAVE_SP_ECC) && \
+    !defined(WOLFSSL_SP_NO_256)
+                    if (!!eccsi_use_sp(&key) !=
+                            (!custom && curve == ECC_SECP256R1))
+                        wb_fail = 1;
+#endif
                     /* eccsi_mulmod_base_add(): (err == 0) && map.
                      * map=0 -- guard FALSE, ecc_map() not called. */
                     ret = eccsi_mulmod_base_add(&key, &n, ptA, res, mp, 0);
@@ -576,9 +590,25 @@ int main(void)
                 "unavailable");
 #endif /* WOLFCRYPT_ECCSI_CLIENT */
 
+        key.ecc.idx = idx;
         wc_FreeEccsiKey(&key);
     }
+}
+#endif
 
+int main(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("eccsi.c white-box supplement\n");
+#ifdef WOLFCRYPT_HAVE_ECCSI
+    wb_eccsi_curve(ECC_SECP256R1, 0);
+#if defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256) && \
+    !defined(WOLFSSL_SP_MATH) && defined(WOLFCRYPT_ECCSI_CLIENT)
+    wb_eccsi_curve(ECC_SECP256R1, 1);
+#ifdef HAVE_ECC_KOBLITZ
+    wb_eccsi_curve(ECC_SECP256K1, 0);
+#endif
+#endif
     /* 924 / 1934 retry loops, on their own key/RNG fixture. */
     wb_eccsi_retry_loops();
 
@@ -587,6 +617,5 @@ int main(void)
     wb_eccsi_retry_loops();
     printf("  WOLFCRYPT_HAVE_ECCSI not defined; nothing to exercise\n");
 #endif /* WOLFCRYPT_HAVE_ECCSI */
-    (void)wb_fail;
-    return 0;
+    return wb_fail;
 }

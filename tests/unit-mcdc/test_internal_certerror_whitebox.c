@@ -49,7 +49,38 @@
 
 #include <wolfssl/options.h>
 
+#include <wolfssl/internal.h>
+#if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_CERTS) && \
+    !defined(NO_ASN) && !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(ALLOW_INVALID_CERTSIGN) && !defined(AllocDer)
+#define WB_CHAIN_USAGE
+static int wb_usage_row;
+static int wb_der_error;
+
+/* Preserve the parsed CA and its public key. Vary only the decoded
+ * metadata consulted before promoting the CA to a chain signer. */
+static int wb_parse_ca(DecodedCert* cert, int type, int verify,
+    WOLFSSL_CERT_MANAGER* cm, Signer* extra)
+{
+    int ret = ParseCertEx(cert, type, verify, cm, extra);
+    if (ret == 0 && wb_usage_row != 0) {
+        cert->selfSigned = wb_usage_row == 2;
+        cert->extKeyUsageSet = wb_usage_row != 3;
+        cert->extKeyUsage = wb_usage_row == 4 ? KEYUSE_KEY_CERT_SIGN : 0;
+    }
+    return ret;
+}
+#define ParseCertEx wb_parse_ca
+#define AllocDer(out, len, type, heap) \
+    (wb_der_error ? MEMORY_E : AllocDer(out, len, type, heap))
+#endif
 #include <src/internal.c>
+#ifdef WB_CHAIN_USAGE
+#undef ParseCertEx
+#undef AllocDer
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -180,6 +211,29 @@ static int wb_chain_signers(WOLFSSL_CTX* ctx)
     leaf.length = (word32)leafSz;
     ca.buffer = (byte*)ca_cert_der_2048;
     ca.length = sizeof_ca_cert_der_2048;
+#ifdef WB_CHAIN_USAGE
+    {
+        int row;
+        for (row = 1; row <= 5; ++row) {
+            Signer* signer = NULL;
+            int created;
+            int ret;
+
+            wb_usage_row = row == 5 ? 4 : row;
+            wb_der_error = row == 5;
+            ret = ProcessPeerCertMakeChainSigner(ssl, &ca, WOLFSSL_TEMP_CA,
+                                                  &signer);
+            wb_usage_row = wb_der_error = 0;
+            created = signer != NULL;
+            if (created)
+                wc_local_FreeSigner(signer, SSL_CM(ssl)->heap);
+            if (ret != (row == 1 ? WC_NO_ERR_TRACE(NOT_CA_ERROR) :
+                       (row == 5 ? WC_NO_ERR_TRACE(MEMORY_E) : 0)) ||
+                created != (row != 1 && row != 5))
+                goto done;
+        }
+    }
+#endif
     noncert.buffer = (byte*)client_key_der_2048;
     noncert.length = sizeof_client_key_der_2048;
 

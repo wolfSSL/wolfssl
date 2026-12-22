@@ -1577,6 +1577,74 @@ static void wb_dispatch_rows(void)
 
 #if defined(WOLFSSL_MLDSA_HAVE_INTEL_AVX512) && \
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#if defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && !defined(WOLFSSL_NO_ML_DSA_65) && \
+    !defined(WOLFSSL_MLDSA_MAKE_KEY_SMALL_MEM) && \
+    !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM) && \
+    !defined(WC_SHA3_NO_ASM) && !defined(MLDSA_SHAKE_CB_SWITCH)
+#define WB_MLDSA_VECTOR_REFUSAL
+/* Check the error that the dispatcher returns when the kernel refuses
+ * vector access. No assembly may run with a synthetic feature mask.
+ * The ordinary cycle above exercises the hardware that is present. */
+static int wb_vector_refusal(void)
+{
+    const cpuid_flags_t wide = CPUID_AVX512 | CPUID_AVX512_BW;
+    const cpuid_flags_t rows[] = {
+        CPUID_AVX512, CPUID_AVX512_BW, wide, wide | CPUID_BMI2
+    };
+    cpuid_flags_t saved = cpuid_flags;
+    int savedRet = wb_intr_ret;
+    int refused = WC_NO_ERR_TRACE(WC_HW_E);
+    byte buf[2 * MLDSA_D * MLDSA_N / 8];
+    byte t1[2 * MLDSA_U * MLDSA_N / 8];
+    wc_Shake shake;
+    size_t i;
+    int ok = 1;
+
+    wb_intr_ret = refused;
+    if (SAVE_VECTOR_REGISTERS2() != refused) {
+        wb_intr_ret = savedRet;
+        return 0;
+    }
+    XMEMSET(wb_lane_s1, 0, sizeof(wb_lane_s1));
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+        int want = i >= 2 ? refused : 0;
+        cpuid_flags = rows[i];
+        ok &= mldsa_vec_encode_eta_bits(wb_lane_s1, 2, MLDSA_ETA_4,
+                                         buf) == want;
+        ok &= mldsa_vec_encode_eta_bits(wb_lane_s1, 2, MLDSA_ETA_2,
+                                         buf) == want;
+        ok &= mldsa_vec_encode_eta_bits(wb_lane_s1, 1, MLDSA_ETA_2,
+                                         buf) == 0;
+        ok &= mldsa_vec_encode_t0_t1(wb_lane_s1, 2, buf, t1) == want;
+        ok &= mldsa_vec_encode_t0_t1(wb_lane_s1, 1, buf, t1) == 0;
+        ok &= mldsa_vec_encode_w1(wb_lane_s1, 2, MLDSA_Q_LOW_88,
+                                  buf) == want;
+
+        /* These generators require BMI2 as well as AVX-512. */
+        cpuid_flags |= i < 2 ? CPUID_BMI2 : 0;
+        want = i == 3 ? refused : 0;
+        if (wc_InitShake128(&shake, NULL, INVALID_DEVID) != 0) {
+            ok = 0;
+            break;
+        }
+        ok &= mldsa_expand_a(&shake, wb_dsa_seed, 4, 4, wb_lane_a,
+                              NULL) == want;
+        wc_Shake128_Free(&shake);
+        if (wc_InitShake256(&shake, NULL, INVALID_DEVID) != 0) {
+            ok = 0;
+            break;
+        }
+        ok &= mldsa_vec_expand_mask(&shake, wb_lane_seed, 0,
+            MLDSA_GAMMA1_BITS_17, wb_lane_s2, 4, NULL) == want;
+        wc_Shake256_Free(&shake);
+    }
+    cpuid_flags = saved;
+    wb_intr_ret = savedRet;
+    return ok;
+}
+#endif
+
 static int wb_encode_t_dispatch(void)
 {
     cpuid_flags_t saved = cpuid_flags;
@@ -2218,6 +2286,12 @@ int main(void)
     wb_oid_to_level();
 #endif
     wb_dispatch_rows();
+#ifdef WB_MLDSA_VECTOR_REFUSAL
+    if (!wb_vector_refusal()) {
+        WB_NOTE("FAIL: unexpected vector save refusal result");
+        return 1;
+    }
+#endif
 #ifdef WB_MLDSA_ENCODE_T_DISPATCH
     if (!wb_encode_t_dispatch()) {
         WB_NOTE("FAIL: odd/even SIMD t encoding differs from portable C");

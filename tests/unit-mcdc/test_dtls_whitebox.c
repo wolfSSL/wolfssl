@@ -67,7 +67,14 @@
  * as a passing entry in smoke-expected.txt while testing nothing at all. */
 #include <wolfssl/options.h>
 
+#include <wolfssl/internal.h>
+#if defined(WOLFSSL_DTLS13) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+static int wb_cookie_error;
+#define wc_HmacInit(h, heap, dev) \
+    (wb_cookie_error ? WC_HW_E : wc_HmacInit(h, heap, dev))
+#endif
 #include <src/dtls.c>
+#undef wc_HmacInit
 
 #include <stdio.h>
 #include <string.h>
@@ -727,9 +734,17 @@ static void wb_cookie_rows(WOLFSSL* ssl)
     ch.cookie.size = DTLS_COOKIE_SZ;
     ret = CreateDtls12Cookie(ssl, &ch, secret, sizeof(secret), CookieTime(),
         cookie12);
-    if (ret == 0) {
-        WB_NOTE(CheckDtlsCookie(ssl, &ch, 0, &cookieGood));
-    }
+    if (ret != 0 || CheckDtlsCookie(ssl, &ch, 0, &cookieGood) != 0 ||
+            !cookieGood)
+        g_fail = 1;
+#if WOLFSSL_COOKIE_MAX_AGE > 0 && !defined(NO_ASN_TIME)
+    /* Check expiry independently of a provider error or a bad MAC. */
+    ret = CreateDtls12Cookie(ssl, &ch, secret, sizeof(secret),
+        CookieTime() - WOLFSSL_COOKIE_MAX_AGE - 1U, cookie12);
+    if (ret != 0 || CheckDtlsCookie(ssl, &ch, 0, &cookieGood) != 0 ||
+            cookieGood)
+        g_fail = 1;
+#endif
     /* bad cookie, no secondary: operand 1 false */
     XMEMSET(cookie12, 0, DTLS_COOKIE_SZ);
     WB_NOTE(CheckDtlsCookie(ssl, &ch, 0, &cookieGood));
@@ -737,6 +752,14 @@ static void wb_cookie_rows(WOLFSSL* ssl)
     ssl->buffers.dtlsCookieSecretSecondary.buffer = secret2;
     ssl->buffers.dtlsCookieSecretSecondary.length = sizeof(secret2);
     WB_NOTE(CheckDtlsCookie(ssl, &ch, 0, &cookieGood));
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* A provider error must be returned even with a secondary secret. */
+    wb_cookie_error = 1;
+    ret = CheckDtlsCookie(ssl, &ch, 0, &cookieGood);
+    wb_cookie_error = 0;
+    if (ret != WC_NO_ERR_TRACE(WC_HW_E) || cookieGood)
+        g_fail = 1;
+#endif
     /* bad cookie, secondary length == 0: operand 2 false */
     ssl->buffers.dtlsCookieSecretSecondary.length = 0;
     WB_NOTE(CheckDtlsCookie(ssl, &ch, 0, &cookieGood));

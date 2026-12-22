@@ -4989,6 +4989,20 @@ int test_wc_PKCS7_DecodeAuthEnvelopedData_shortTag(void)
     if (EXPECT_SUCCESS()) {
         ExpectIntGT(pkcs7_decodeShortTag(enveloped, encSz), 0);
     }
+#elif WOLFSSL_MIN_AUTH_TAG_SZ <= 16
+    /* The configured minimum can exceed the CMS floor. Check both ends
+     * of the policy with the same GCM algorithm and content type. */
+    ExpectIntGT(encSz = pkcs7_shortTagBundle(enveloped, sizeof(enveloped),
+        AES128GCMb, 12, DATA), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(pkcs7_decodeShortTag(enveloped, encSz),
+            WC_NO_ERR_TRACE(ASN_PARSE_E));
+    }
+    ExpectIntGT(encSz = pkcs7_shortTagBundle(enveloped, sizeof(enveloped),
+        AES128GCMb, WC_AES_BLOCK_SIZE, DATA), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(pkcs7_decodeShortTag(enveloped, encSz), 0);
+    }
 #endif
 #if WOLFSSL_MIN_AUTH_TAG_SZ <= 13
     /* SP 800-38D section 5.2.1.2 approves 104 bits, so an odd GCM ICV is

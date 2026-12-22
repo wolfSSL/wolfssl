@@ -564,6 +564,24 @@ static int wb_aia_entries(void)
     return 0;
 }
 
+static int wb_object_type(void)
+{
+    WOLFSSL_X509_OBJECT obj;
+    static WOLFSSL_X509 cert;
+
+    obj.type = WOLFSSL_X509_LU_X509;
+    obj.data.x509 = &cert;
+    if (wolfSSL_X509_OBJECT_get0_X509(NULL) != NULL ||
+        wolfSSL_X509_OBJECT_get0_X509(&obj) != &cert ||
+        wolfSSL_X509_OBJECT_get0_X509_CRL(NULL) != NULL ||
+        wolfSSL_X509_OBJECT_get0_X509_CRL(&obj) != NULL)
+        return 1;
+    obj.type = WOLFSSL_X509_LU_CRL;
+    obj.data.crl = NULL;
+    return wolfSSL_X509_OBJECT_get0_X509(&obj) != NULL ||
+           wolfSSL_X509_OBJECT_get0_X509_CRL(&obj) != NULL;
+}
+
 static int wb_eku_length(void)
 {
     /* One complete serverAuth OID, followed by one trailing byte. */
@@ -594,6 +612,42 @@ static int wb_eku_length(void)
 }
 
 #ifndef NO_BIO
+/* Check both sizing and writing. A space only needs a backslash at
+ * either end, and a hash only at the beginning of the value. */
+static int wb_name_escaping(void)
+{
+    static const struct {
+        const char* value;
+        unsigned long flags;
+        const char* escaped;
+    } cases[] = {
+        { "a", WOLFSSL_ASN1_STRFLGS_ESC_2253, "a" },
+        { "ab", WOLFSSL_ASN1_STRFLGS_ESC_2253, "ab" },
+        { " a # b ", WOLFSSL_ASN1_STRFLGS_ESC_2253, "\\ a # b\\ " },
+        { "#a,+\"\\<>;", WOLFSSL_ASN1_STRFLGS_ESC_2253,
+          "\\#a\\,\\+\\\"\\\\\\<\\>\\;" },
+        { "\\,", 0, "\\," },
+        { "\\,", WOLFSSL_ASN1_STRFLGS_ESC_QUOTE, "\\\\," },
+        { "a", WOLFSSL_ASN1_STRFLGS_ESC_CTRL, "a" },
+        { "\001\177\200", WOLFSSL_ASN1_STRFLGS_ESC_CTRL, "\\01\\7F\200" },
+        { "\200", WOLFSSL_ASN1_STRFLGS_ESC_MSB, "\\80" }
+    };
+    char out[64];
+    size_t i;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        int len = (int)XSTRLEN(cases[i].value);
+        int want = (int)XSTRLEN(cases[i].escaped);
+        if (wolfssl_x509_name_esc_value(cases[i].value, len,
+                cases[i].flags, NULL) != want ||
+            wolfssl_x509_name_esc_value(cases[i].value, len,
+                cases[i].flags, out) != want ||
+            XMEMCMP(out, cases[i].escaped, (size_t)want) != 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* Exercise the print guards on internal entry fields which a successful
  * NAME_add_entry call cannot create. Restore them before freeing the name. */
 static int wb_name_fields(void)
@@ -614,6 +668,10 @@ static int wb_name_fields(void)
     len = str->length;
     nid = ne->nid;
     failed = wolfSSL_X509_NAME_print_ex(bio, name, 0, 0) != WOLFSSL_SUCCESS;
+    failed |= wolfSSL_X509_NAME_print_ex(bio, NULL, 0, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+    failed |= wolfSSL_X509_NAME_print_ex(NULL, name, 0, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     ne->nid = 0;
     failed |= wolfSSL_X509_NAME_print_ex(bio, name, 0, 0) !=
         WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
@@ -712,13 +770,14 @@ int main(void)
 #if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && !defined(HAVE_SELFTEST) && \
     !defined(HAVE_FIPS)
 #ifndef NO_BIO
-    if (wb_name_fields()) {
+    if (wb_name_fields() || wb_name_escaping()) {
         puts("Unexpected name printing result");
         failed = 1;
     }
 #endif
-    if (wb_eku_length() || wb_aia_entries() || wb_other_name()) {
-        puts("Unexpected EKU, AIA or otherName result");
+    if (wb_object_type() || wb_eku_length() || wb_aia_entries() ||
+            wb_other_name()) {
+        puts("Unexpected X509 object, EKU, AIA or otherName result");
         failed = 1;
     }
 #endif

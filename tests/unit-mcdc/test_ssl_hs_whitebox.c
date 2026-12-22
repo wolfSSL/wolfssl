@@ -56,6 +56,29 @@ static int wb_send_ack(WOLFSSL* ssl)
     ++wb_acks;
     return WANT_WRITE;
 }
+#ifdef WOLFSSL_EXTRA_ALERTS
+static int wb_key_error;
+static int wb_alerts;
+static int wb_alert(WOLFSSL* ssl, int level, int desc)
+{
+    if (!wb_key_error)
+        return SendAlert(ssl, level, desc);
+    wb_alerts += level == alert_fatal && desc == handshake_failure ? 1 : -1;
+    return 0;
+}
+#define SendAlert wb_alert
+#define SendClientKeyExchange(s) \
+    (wb_key_error ? wb_key_error : SendClientKeyExchange(s))
+#endif
+
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_PSK) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH)
+#define WB_AUTH_TICKET
+static WOLFSSL* wb_auth_server;
+static int wb_tickets;
+#define SendTicket(s) ((s) == wb_auth_server ? \
+    (++wb_tickets, WANT_WRITE) : SendTicket(s))
+#endif
 #define ProcessReply wb_process_reply
 #define SendDtls13Ack wb_send_ack
 #endif
@@ -64,6 +87,84 @@ static int wb_send_ack(WOLFSSL* ssl)
 #ifdef WB_DTLS_ACK
 #undef ProcessReply
 #undef SendDtls13Ack
+#ifdef WOLFSSL_EXTRA_ALERTS
+#undef SendClientKeyExchange
+#undef SendAlert
+
+static int wb_key_alerts(void)
+{
+    static const int errors[] = { NO_PEER_KEY, PSK_KEY_ERROR, MEMORY_E };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    size_t i;
+    int failed = 0;
+
+    if (ctx == NULL)
+        return 1;
+    for (i = 0; i < XELEM_CNT(errors); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        ssl->options.connectState = FIRST_REPLY_FIRST;
+        wb_key_error = errors[i];
+        wb_alerts = 0;
+        if (wolfSSL_connect(ssl) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+                ssl->error != errors[i] || wb_alerts != (i < 2))
+            failed = 1;
+        wb_key_error = 0;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+#ifdef WB_AUTH_TICKET
+#undef SendTicket
+/* Stop on a pending session ticket or at the client authentication check.
+ * Both precede ChangeCipherSpec, so neither needs a live transport. */
+static int wb_auth_ticket(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    int row;
+    int failed = 0;
+
+    if (ctx == NULL)
+        return 1;
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.havePSK = 1;
+        ssl->options.acceptState = ACCEPT_SECOND_REPLY_DONE;
+        ssl->options.verifyPeer = 1;
+        ssl->options.verifyNone = 0;
+        ssl->options.failNoCert = row != 0;
+        ssl->options.peerAuthGood = 0;
+        ssl->options.createTicket = 1;
+        ssl->options.noTicketTls12 = row == 2;
+#ifdef WOLFSSL_SCTP
+        ssl->options.dtlsSctp = row == 2;
+#endif
+        wb_auth_server = ssl;
+        wb_tickets = 0;
+        if (wolfSSL_accept(ssl) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+                ssl->options.peerAuthGood != (row == 0) ||
+                wb_tickets != (row != 2) ||
+                (row != 2 && ssl->error != WC_NO_ERR_TRACE(WANT_WRITE)) ||
+                (row == 2 && ssl->options.acceptState != TICKET_SENT))
+            failed = 1;
+        wb_auth_server = NULL;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
 
 static int wb_ack_after_reply(void)
 {
@@ -328,6 +429,12 @@ int main(void)
     XFREE(ssl, NULL, DYNAMIC_TYPE_SSL);
 #ifdef WB_DTLS_ACK
     failed |= wb_ack_after_reply();
+#ifdef WOLFSSL_EXTRA_ALERTS
+    failed |= wb_key_alerts();
+#endif
+#ifdef WB_AUTH_TICKET
+    failed |= wb_auth_ticket();
+#endif
 #endif
     if (failed)
         puts("ssl_api_hs white-box: unexpected buffered handshake state");

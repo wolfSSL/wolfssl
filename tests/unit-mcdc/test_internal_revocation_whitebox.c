@@ -316,8 +316,11 @@ int main(void)
     if (wb_stapling_verdicts(ssl, ctx))
         puts("stapling verdicts: done (with failures)");
 #endif
-    for (side = 0; side < 2; side++) {
-    for (statusReq = 0; statusReq < 2; statusReq++) {
+    /* A server can be in the initial handshake or asking for a
+     * post-handshake certificate. The request extension may already
+     * have been acknowledged when processing resumes. */
+    for (side = 0; side < 3; side++) {
+    for (statusReq = 0; statusReq < 3; statusReq++) {
     for (mustStaple = 0; mustStaple < 2; mustStaple++) {
     for (flagBase = 0; flagBase < 2; flagBase++) {
         /* which == -1 is the saturated baseline; 0..5 flip exactly one flag,
@@ -342,9 +345,12 @@ int main(void)
                     ssl->version.minor = f[3] ? TLSv1_3_MINOR : TLSv1_2_MINOR;
                     ssl->options.side = side ? WOLFSSL_SERVER_END
                                              : WOLFSSL_CLIENT_END;
-                    ssl->options.handShakeDone = (byte)side;
+                    ssl->options.handShakeDone = side == 1;
                     ssl->options.tls1_3 = (byte)f[3];
-                    ssl->status_request = (byte)statusReq;
+                    ssl->status_request = statusReq == 1;
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+                    args.csrAcked = statusReq == 2;
+#endif
                     args.dCert = &dCert;
                     /* totalCerts == 1 is one operand of the chain check */
                     args.totalCerts = f[4] ? 1 : 2;
@@ -352,6 +358,10 @@ int main(void)
                     /* a real zeroed Signer, not a cast of some other
                      * struct: the callee walks Signer fields. */
                     dCert.ca = f[5] ? &caSigner : NULL;
+#ifdef HAVE_CRL
+                    /* A non-self-issued CA has another issuer to check. */
+                    caSigner.issuerNameHash[0] = (byte)(a & 1);
+#endif
 
 #ifdef HAVE_OCSP
                     cm->ocspEnabled = (byte)f[0];

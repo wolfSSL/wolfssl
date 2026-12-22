@@ -134,6 +134,95 @@ static void wb_reset(WbFix* f)
         f->ssl->rng = &f->rng;
 }
 
+#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_CERTS) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(NO_PSK) && defined(HAVE_ECC) && !defined(MCDC_FA_UNAVAILABLE) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_PEER_IMPORT
+/* Stop at allocation, immediately after the local key presence checks.
+ * No private operation or peer point decoding is needed for these rows. */
+static int wb_peer_import(WbFix* f)
+{
+    static const int curves[] = {
+        ECC_SECP256R1_OID,
+#ifdef HAVE_CURVE25519
+        ECC_X25519_OID,
+#endif
+#ifdef HAVE_CURVE448
+        ECC_X448_OID,
+#endif
+    };
+    byte input[] = { 1, 0 };
+    size_t i;
+    int row, failed = 0;
+
+    mcdc_fa_install();
+    for (i = 0; i < XELEM_CNT(curves); i++) {
+        for (row = 0; row < 4; row++) {
+            byte cb = 1;
+            DckeArgs args;
+            int ret;
+            int missing = row == 0 || (i == 0 && row == 3);
+
+            wb_reset(f);
+            XMEMSET(&args, 0, sizeof(args));
+            f->ssl->ecdhCurveOID = curves[i];
+            f->ssl->specs.kea = row < 2 ? ecdhe_psk_kea : ecc_diffie_hellman_kea;
+            f->ssl->specs.static_ecdh = row != 3;
+            f->ssl->eccTempKeyPresent = row == 1;
+            mcdc_fa_arm_only(1);
+            ret = ImportPeerECCKey(f->ssl, input, &args, sizeof(input),
+                                    NULL, &cb);
+            mcdc_fa_disarm();
+            if (cb || ret != (missing ? WC_NO_ERR_TRACE(ECC_MAKEKEY_ERROR) :
+                                        WC_NO_ERR_TRACE(MEMORY_E)))
+                failed = 1;
+        }
+    }
+    mcdc_fa_restore();
+    return failed;
+}
+
+/* A missing certificate must stop a required-auth exchange before the
+ * key reader. Otherwise an empty payload reaches its size check. */
+static int wb_peer_certificate_required(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    int row, failed = 0;
+    if (ctx == NULL)
+        return 1;
+    for (row = 0; row < 6; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte input = 0;
+        word32 idx = 0;
+        int ret;
+
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.clientState = CLIENT_HELLO_COMPLETE;
+        ssl->options.verifyNone = 0;
+        ssl->options.failNoCert = row < 2;
+        ssl->options.havePeerCert = row == 1;
+        ssl->specs.kea = ecc_diffie_hellman_kea;
+        ssl->specs.static_ecdh = row >= 3;
+        ssl->ecdhCurveOID = row == 4 ? ECC_X25519_OID : row == 5 ?
+            ECC_X448_OID : ECC_SECP256R1_OID;
+        ret = DoClientKeyExchange(ssl, &input, &idx, 0);
+        if (row == 0 ? ret != WC_NO_ERR_TRACE(NO_PEER_CERT) :
+                row == 3 ? ret >= 0 : ret != WC_NO_ERR_TRACE(BUFFER_ERROR)) {
+            printf("peer certificate row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 #if defined(HAVE_PK_CALLBACKS) && (defined(HAVE_CURVE25519) || \
     defined(HAVE_CURVE448))
 static int wb_callback_key_selection(WbFix* f)
@@ -1645,6 +1734,13 @@ int main(void)
         printf("internal peer-key white-box: out of memory\n");
         goto done;
     }
+
+#ifdef WB_PEER_IMPORT
+    if (wb_peer_import(&f) || wb_peer_certificate_required()) {
+        puts("unexpected key exchange prerequisite result");
+        failed = 1;
+    }
+#endif
 
 #if defined(HAVE_PK_CALLBACKS) && (defined(HAVE_CURVE25519) || \
     defined(HAVE_CURVE448))

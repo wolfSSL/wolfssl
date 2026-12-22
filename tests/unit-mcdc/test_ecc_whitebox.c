@@ -70,6 +70,39 @@ static int wb_wide_error = 0;
 
 #if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
 
+#if defined(ECC_CACHE_CURVE) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(WOLFSSL_NO_MALLOC)
+/* A custom curve must never reuse or replace a shared cache entry.
+ * Supply a pre-existing, uninitialized slot, which a custom load alone
+ * cannot create, and restore the cache before leaving this fixture. */
+static int wb_curve_cache_ownership(void)
+{
+    int idx = wc_ecc_get_curve_idx(ECC_CURVE_CUSTOM);
+    ecc_curve_spec slot;
+    ecc_curve_spec* saved;
+    ecc_curve_spec* loaded = NULL;
+    ecc_set_type custom = ecc_sets[0];
+    int ret;
+
+    if (idx < 0 || idx >= ECC_SET_COUNT)
+        return 1;
+    XMEMSET(&slot, 0, sizeof(slot));
+    custom.id = ECC_CURVE_CUSTOM;
+    saved = ecc_curve_spec_cache[idx];
+    ecc_curve_spec_cache[idx] = &slot;
+    ret = wc_ecc_curve_load(&custom, &loaded, ECC_CURVE_FIELD_PRIME);
+    if (ecc_curve_spec_cache[idx] != &slot || loaded == &slot ||
+            loaded == NULL || loaded->dp != &custom || slot.dp != NULL)
+        ret = 1;
+    ecc_curve_spec_cache[idx] = saved;
+    if (ret == 0) {
+        wc_ecc_curve_free(loaded);
+        wc_ecc_curve_free(&slot);
+    }
+    return ret != 0;
+}
+#endif
+
 /* ------------------------------------------------------------------------- *
  * Class 1: wc_ecc_curve_load() dp/pCurve NULL guard (line ~1772).
  *
@@ -82,7 +115,7 @@ static int wb_wide_error = 0;
  * ------------------------------------------------------------------------- */
 static void wb_curve_load(void)
 {
-    /* Without ECC_CACHE_CURVE (our variants don't define it), wc_ecc_
+    /* Without ECC_CACHE_CURVE, wc_ecc_
      * curve_load()'s *pCurve is NOT an out-only "give me a fresh one"
      * slot -- the DECLARE_CURVE_SPECS() macro (used by every real caller)
      * pre-allocates a real ecc_curve_spec on the caller's stack and passes
@@ -4290,6 +4323,10 @@ int main(void)
     printf("  HAVE_ECC off (or crypto-cb-only build); nothing to exercise\n");
     return 0;
 #else
+#if defined(ECC_CACHE_CURVE) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(WOLFSSL_NO_MALLOC)
+    failed |= wb_curve_cache_ownership();
+#endif
 #if defined(HAVE_ECC_DHE) && defined(WOLFSSL_CUSTOM_CURVES)
     failed |= wb_custom_domains();
 #endif

@@ -94,6 +94,11 @@
     !defined(NO_CERTS) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     #define WB_SESSION_LOCK_FAILURES
+    #ifndef ENABLE_SESSION_CACHE_ROW_LOCK
+        #define WB_FREE_SESSION_LOCK
+        static int wb_free_session_lock(wolfSSL_RwLock* lock);
+        #define wc_FreeRwLock(lock) wb_free_session_lock(lock)
+    #endif
     static int wb_cache_rd_lock(wolfSSL_RwLock* lock);
     static int wb_cache_wr_lock(wolfSSL_RwLock* lock);
     static int wb_client_lock(wolfSSL_Mutex* lock);
@@ -112,6 +117,9 @@
     #undef wc_LockRwLock_Rd
     #undef wc_LockRwLock_Wr
     #undef wc_LockMutex
+    #ifdef WB_FREE_SESSION_LOCK
+        #undef wc_FreeRwLock
+    #endif
 #endif
 #include "mcdc_fault_alloc.h"
 
@@ -125,6 +133,42 @@
 static int g_checks;
 
 #ifdef WB_SESSION_LOCK_FAILURES
+#ifdef WB_FREE_SESSION_LOCK
+static int wb_fail_free;
+
+static int wb_free_session_lock(wolfSSL_RwLock* lock)
+{
+    /* Always release the real lock, including the error row. */
+    int ret = wc_FreeRwLock(lock);
+    if (lock == &session_lock && wb_fail_free)
+        return BAD_MUTEX_E;
+    return ret;
+}
+
+/* Model a failed release and cleanup after a partial initialization. */
+static int wb_lock_cleanup(void)
+{
+    int ret;
+    if (wolfSSL_Init() != WOLFSSL_SUCCESS)
+        return 1;
+    wb_fail_free = 1;
+    ret = wolfSSL_Cleanup();
+    wb_fail_free = 0;
+    if (ret != WC_NO_ERR_TRACE(BAD_MUTEX_E) ||
+            wolfSSL_Init() != WOLFSSL_SUCCESS)
+        return 1;
+    if (wc_FreeRwLock(&session_lock) != 0) {
+        (void)wolfSSL_Cleanup();
+        return 1;
+    }
+    session_lock_valid = 0;
+    if (wolfSSL_Cleanup() != WOLFSSL_SUCCESS ||
+            wolfSSL_Init() != WOLFSSL_SUCCESS)
+        return 1;
+    return wolfSSL_Cleanup() != WOLFSSL_SUCCESS;
+}
+#endif
+
 static int wb_fail_read_lock;
 static int wb_fail_write_lock;
 static WOLFSSL_SESSION* wb_evict;
@@ -1143,6 +1187,46 @@ static int wb_negotiation_defaults(WOLFSSL_CTX* ctx)
     }
     ssl->options.side = WOLFSSL_CLIENT_END;
     ssl->session = session;
+#if !defined(MCDC_FA_UNAVAILABLE) && defined(WOLFSSL_DTLS)
+    {
+        Suites* saved = ssl->suites;
+        ssl->suites = NULL;
+        ssl->version = MakeTLSv1_3();
+        session->version = MakeTLSv1_2();
+        ssl->options.resuming = 1;
+        mcdc_fa_install();
+        mcdc_fa_arm_only(1);
+        failed |= SslReconcileVersion(ssl) != WC_NO_ERR_TRACE(MEMORY_E);
+        mcdc_fa_restore();
+        ssl->suites = saved;
+    }
+#endif
+#if defined(WOLFSSL_DTLS13) && !defined(NO_WOLFSSL_SERVER)
+    {
+        WOLFSSL_CTX* dtls = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+        WOLFSSL* peer = dtls != NULL ? wolfSSL_new(dtls) : NULL;
+
+        if (peer == NULL)
+            failed = 1;
+        else {
+            int ret;
+            peer->options.side = WOLFSSL_SERVER_END;
+            peer->options.dtls = 1;
+            peer->options.sendCookie = 0;
+            peer->options.minDowngrade = DTLSv1_2_MINOR;
+            peer->options.downgrade = 1;
+            peer->version = MakeDTLSv1_2();
+            ret = SslReconcileVersion(peer);
+            if (ret != 0 || peer->version.minor != DTLSv1_3_MINOR) {
+                printf("DTLS reconciliation returned %d and version %u\n",
+                       ret, (unsigned)peer->version.minor);
+                failed = 1;
+            }
+            wolfSSL_free(peer);
+        }
+        wolfSSL_CTX_free(dtls);
+    }
+#endif
     wolfSSL_free(ssl);
     return failed;
 }
@@ -1164,7 +1248,13 @@ static int wb_cipher_list_inputs(WOLFSSL_CTX* ctx)
     if (wolfSSL_parse_cipher_list_ex(ctx, NULL, NULL, list) != fail ||
             wolfSSL_parse_cipher_list_ex(ctx, NULL, &suites, NULL) != fail ||
             wolfSSL_parse_cipher_list_ex(ctx, NULL, &suites, list) !=
-                WOLFSSL_SUCCESS || suites.suiteSz != sizeof(id) ||
+                WOLFSSL_SUCCESS ||
+#ifdef HAVE_RENEGOTIATION_INDICATION
+            suites.suiteSz != sizeof(id) + 2 ||
+            !SCSV_Check(suites.suites[2], suites.suites[3]) ||
+#else
+            suites.suiteSz != sizeof(id) ||
+#endif
             XMEMCMP(suites.suites, id, sizeof(id)) != 0)
         failed = 1;
     ssl->ctx = NULL;
@@ -1173,6 +1263,74 @@ static int wb_cipher_list_inputs(WOLFSSL_CTX* ctx)
     ssl->ctx = ctx;
     if (wolfSSL_set_cipher_list_bytes(ssl, id, sizeof(id)) != WOLFSSL_SUCCESS)
         failed = 1;
+    if (!TlsUpTo12Masked(TLSv1_1_MINOR, WOLFSSL_OP_NO_TLSv1_1 |
+                                           WOLFSSL_OP_NO_TLSv1_2) ||
+        TlsUpTo12Masked(TLSv1_1_MINOR, WOLFSSL_OP_NO_TLSv1_2) ||
+        !TlsUpTo12Masked(TLSv1_2_MINOR, WOLFSSL_OP_NO_TLSv1_2))
+        failed = 1;
+    /* A truncated cached stack must be rebuilt even if the recorded
+     * count still agrees with the configured list. */
+    {
+        WOLFSSL_STACK head;
+        XMEMSET(&head, 0, sizeof(head));
+        head.num = 1;
+        head.data.cipher.cipherSuite0 = id[0];
+        head.data.cipher.cipherSuite = id[1];
+        if (!CipherStackMatches(&head, &suites, TLSv1_2_MINOR, 0))
+            failed = 1;
+        head.num = 2;
+        XMEMCPY(suites.suites + sizeof(id), id, sizeof(id));
+        suites.suiteSz = 2 * sizeof(id);
+        if (CipherStackMatches(&head, &suites, TLSv1_2_MINOR, 0))
+            failed = 1;
+    }
+#ifdef HAVE_RENEGOTIATION_INDICATION
+    /* SCSV does not occupy a position in the public cipher list. */
+    suites.suites[0] = CIPHER_BYTE;
+    suites.suites[1] = TLS_EMPTY_RENEGOTIATION_INFO_SCSV;
+    if (ssl->suites == NULL)
+        failed = 1;
+    else {
+        XMEMCPY(ssl->suites->suites, suites.suites, suites.suiteSz);
+        ssl->suites->suiteSz = suites.suiteSz;
+        if (!CipherStackSkip(&suites, 0, TLSv1_2_MINOR, 0) ||
+                CipherStackSkip(&suites, 2, TLSv1_2_MINOR, 0) ||
+                wolfSSL_get_cipher_list_compat(ssl, 0) == NULL ||
+                wolfSSL_get_cipher_list_compat(ssl, 1) != NULL)
+            failed = 1;
+    }
+#endif
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
+    if (!CipherMinMaxCheck(TLSv1_3_MINOR, 0, ECC_BYTE,
+                           TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA) ||
+        CipherMinMaxCheck(TLSv1_2_MINOR, 0, ECC_BYTE,
+                          TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA))
+        failed = 1;
+#endif
+    /* Clear a downgraded connection and recover its method maximum. */
+    ssl->version = MakeTLSv1_2();
+    ssl->options.downgrade = 1;
+    ssl->options.mask = 0;
+    if (ClearSSL(ssl, 0) != WOLFSSL_SUCCESS ||
+            ssl->version.minor != TLSv1_3_MINOR)
+        failed = 1;
+    /* Clear a connection with all versions masked, then with a method
+     * that predates extended master secrets. */
+    ssl->options.downgrade = 1;
+    ssl->options.mask = WOLFSSL_OP_NO_TLSv1_3 | WOLFSSL_OP_NO_TLSv1_2 |
+        WOLFSSL_OP_NO_TLSv1_1 | WOLFSSL_OP_NO_TLSv1 | WOLFSSL_OP_NO_SSLv3;
+    if (ClearSSL(ssl, 0) != WOLFSSL_SUCCESS)
+        failed = 1;
+#ifdef HAVE_EXTENDED_MASTER
+    {
+        ProtocolVersion version = ctx->method->version;
+        ctx->method->version.minor = SSLv3_MINOR;
+        ssl->options.disableEMS = 0;
+        if (ClearSSL(ssl, 0) != WOLFSSL_SUCCESS || ssl->options.haveEMS)
+            failed = 1;
+        ctx->method->version = version;
+    }
+#endif
     wolfSSL_free(ssl);
     return failed;
 }
@@ -1187,7 +1345,17 @@ static int wb_version_cipher_list(WOLFSSL_CTX* ctx)
         return 1;
     if (wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_3) != WOLFSSL_SUCCESS ||
         wolfSSL_set_cipher_list(ssl, "TLS13-AES128-GCM-SHA256") !=
-            WOLFSSL_SUCCESS || ssl->suites->suiteSz != 2)
+            WOLFSSL_SUCCESS)
+        goto done;
+#ifdef HAVE_RENEGOTIATION_INDICATION
+    /* The client setter appends an indication, which is independent
+     * of the negotiated cipher being filtered here. */
+    if (ssl->suites->suiteSz != 4 ||
+            !SCSV_Check(ssl->suites->suites[2], ssl->suites->suites[3]))
+        goto done;
+    ssl->suites->suiteSz -= 2;
+#endif
+    if (ssl->suites->suiteSz != 2)
         goto done;
     /* A version with only user entries outside both defaults needs no copy. */
     {
@@ -1201,6 +1369,27 @@ static int wb_version_cipher_list(WOLFSSL_CTX* ctx)
             goto done;
         *ssl->suites = saved;
     }
+#if !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC)
+    {
+        Suites saved = *ssl->suites;
+        int ret;
+
+        /* Fail the saved-list allocation, after the temporary filter in
+         * a small-stack build. Filter in place and preserve the error. */
+        mcdc_fa_install();
+#ifdef WOLFSSL_SMALL_STACK
+        mcdc_fa_arm_only(2);
+#else
+        mcdc_fa_arm_only(1);
+#endif
+        ret = FilterSuitesForVersion(ssl);
+        mcdc_fa_restore();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) || ssl->suitesUser != NULL ||
+                ssl->suites->suiteSz != 0)
+            goto done;
+        *ssl->suites = saved;
+    }
+#endif
     if (wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2) != WOLFSSL_SUCCESS ||
         ssl->suitesUser == NULL || ssl->suites->suiteSz != 0 ||
         ssl->suitesUser->suiteSz != 2 ||
@@ -1793,6 +1982,9 @@ done:
     if (ctx != NULL)
         wolfSSL_CTX_free(ctx);
     wolfSSL_Cleanup();
+#ifdef WB_FREE_SESSION_LOCK
+    failed |= wb_lock_cleanup();
+#endif
     return failed;
 }
 

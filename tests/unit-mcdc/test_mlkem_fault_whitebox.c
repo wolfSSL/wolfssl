@@ -78,6 +78,28 @@
 #include <wolfssl/wolfcrypt/wc_mlkem.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
 
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(WOLFSSL_WC_ML_KEM_512) && \
+    defined(WC_ENABLE_ASYM_KEY_IMPORT) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(WOLFSSL_MLKEM_NO_ASN1) && !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+#define WB_MLKEM_IMPORT
+/* Simulate a backend leaving an unsupported parameter set after a
+ * successful expansion. The decoder must propagate the size error and
+ * discard the expanded private key. */
+static MlKemKey* wb_bad_type;
+static int wb_keygen(sword16* priv, sword16* pub, sword16* e,
+    const sword16* a, int k)
+{
+    int ret = mlkem_keygen(priv, pub, e, a, k);
+    if (ret == 0 && wb_bad_type != NULL)
+        wb_bad_type->type = -1;
+    return ret;
+}
+#define mlkem_keygen wb_keygen
+#endif
+
 #if defined(WOLFSSL_HAVE_MLKEM) && \
     defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) && \
     defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM) && \
@@ -104,6 +126,9 @@ static int wb_fail_matrix;
 #define WB_MLKEM_CACHE_ROWS
 #endif
 #include <wolfcrypt/src/wc_mlkem.c>
+#ifdef WB_MLKEM_IMPORT
+#undef mlkem_keygen
+#endif
 #ifdef WB_MLKEM_STREAMED_ROWS
 #undef mlkem_keygen_seeds_row
 #undef mlkem_encapsulate_seeds_row
@@ -137,6 +162,42 @@ int main(void)
 /* Use the smallest parameter set so MakeKey/Encapsulate/Decapsulate stay cheap
  * across the sweeps; the residual decisions are parameter-set-independent. */
 #define MLKEM_WB_TYPE   WC_ML_KEM_512
+
+#ifdef WB_MLKEM_IMPORT
+static int wb_import_cleanup(void)
+{
+    /* RFC 9935 'both' with a 64-byte seed and a short expanded key. */
+    byte der[91] = {
+        0x30, 89, 2, 1, 0, 0x30, 11, 6, 9,
+        0x60, 0x86, 0x48, 1, 0x65, 3, 4, 4, 1,
+        4, 71, 0x30, 69, 4, 64
+    };
+    MlKemKey key;
+    int i;
+    int failed = 0;
+
+    der[87] = 1; /* Last byte of z, to check erasure. */
+    der[88] = 4;
+    der[89] = 1;
+    for (i = 0; i < 2; ++i) {
+        word32 idx = 0;
+        int ret = wc_MlKemKey_Init(&key, MLKEM_WB_TYPE, NULL, INVALID_DEVID);
+        if (ret != 0)
+            return 1;
+        wb_bad_type = i ? &key : NULL;
+        ret = wc_MlKemKey_PrivateKeyDecode(&key, der, sizeof(der), &idx);
+        wb_bad_type = NULL;
+        key.type = MLKEM_WB_TYPE;
+        if (ret != (i ? WC_NO_ERR_TRACE(NOT_COMPILED_IN) :
+                       WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
+                key.flags != MLKEM_FLAG_TYPE_SET ||
+                key.z[WC_ML_KEM_SYM_SZ - 1] != 0)
+            failed = 1;
+        wc_MlKemKey_Free(&key);
+    }
+    return failed;
+}
+#endif
 
 /* Build a fresh, fully populated (priv+pub[+cached A]) ML-KEM key. Must be
  * called DISARMED so every internal allocation succeeds. */
@@ -298,6 +359,12 @@ int main(int argc, char** argv)
             puts("  [wb][FAIL] encapsulation arguments");
             wb_failed_check = 1;
         }
+    }
+#endif
+#ifdef WB_MLKEM_IMPORT
+    if (wb_import_cleanup()) {
+        puts("  [wb][FAIL] DER import cleanup");
+        wb_failed_check = 1;
     }
 #endif
     /* check_h with the flag cleared so the encode-and-hash body runs. */

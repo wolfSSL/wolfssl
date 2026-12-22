@@ -408,6 +408,41 @@ int main(int argc, char** argv)
         return 0;
     }
 
+#if !defined(WOLFSSL_HAVE_SP_ECC) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* With an RNG configured the pairing uses blinded coordinates.
+     * Fail the initial Montgomery setup before either point is changed,
+     * then validate normally with the same RNG. */
+    key.rng = &rng;
+    mcdc_fm_arm(1);
+    ret = sakke_pairing(&key, rsk, &key.ecc.pubkey, &key.tmp.m2, NULL, 0);
+    mcdc_fm_disarm();
+    if (ret != MCDC_FM_ERR)
+        wb_fail = 1;
+    valid = -1;
+    ret = wc_ValidateSakkeRsk(&key, gId, gIdSz, rsk, &valid);
+    key.rng = NULL;
+    if (ret != 0 || valid != 1)
+        wb_fail = 1;
+
+    /* The division used by a pairing has a numerator. Its random draw
+     * can fail before the numerator is used, unlike the inversion-only
+     * calls made during key generation. */
+    wb_sr_mode = WB_SR_FAIL;
+    ret = sakke_blind_div(&rng, rsk->x, rsk->y, &key.params.prime, 0,
+        &key.tmp.m1, key.tmp.p1->x, key.tmp.p1->y);
+    wb_sr_mode = WB_SR_OFF;
+    if (ret != MCDC_FM_ERR)
+        wb_fail = 1;
+    if (wb_fail) {
+        puts("sakke.c: blinded pairing error checks failed");
+        wc_FreeSakkeKey(&key);
+        wc_ecc_del_point(rsk);
+        mcdc_fa_restore();
+        wc_FreeRng(&rng);
+        return 1;
+    }
+#endif
     valid = -1;
     (void)wc_ValidateSakkeRsk(&key, gId, gIdSz, rsk, &valid);
     authSz = sizeof(auth);

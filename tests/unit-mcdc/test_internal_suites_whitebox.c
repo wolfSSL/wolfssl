@@ -60,16 +60,32 @@
 #include <wolfssl/internal.h>
 /* Inject the two option inheritance failures in this translation unit.
  * Outside the selected call, use the actual option and suite functions. */
+#if defined(HAVE_EXT_CACHE) && defined(HAVE_SESSION_TICKET) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT)
+#define WB_EXTERNAL_SESSION
+static int wb_ref_error;
+#define wolfSSL_SESSION_up_ref(s) \
+    (wb_ref_error ? WOLFSSL_FAILURE : wolfSSL_SESSION_up_ref(s))
+#endif
 static int wb_option_error;
 #define wolfSSL_set_options(s, m) \
     (wb_option_error == 1 ? 0L : wolfSSL_set_options((s), (m)))
 #define ResetSuitesForVersion(s) \
     (wb_option_error == 2 ? MEMORY_E : ResetSuitesForVersion(s))
+#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_WOLFSSL_CLIENT) && \
+    defined(HAVE_SNI) && defined(HAVE_ALPN)
+#define WB_TICKET_BINDING
+static int wb_ticket_hash_error;
+#define wc_Hash(t, in, sz, out, len) \
+    (wb_ticket_hash_error ? WC_HW_E : wc_Hash(t, in, sz, out, len))
+#endif
 #endif
 
 #include <src/internal.c>
 #undef wolfSSL_set_options
 #undef ResetSuitesForVersion
+#undef wc_Hash
+#undef wolfSSL_SESSION_up_ref
 
 #include <stdio.h>
 #include <string.h>
@@ -428,6 +444,104 @@ static int wb_server_key_source(void)
 #endif
 
 #ifndef NO_WOLFSSL_CLIENT
+#ifdef WB_EXTERNAL_SESSION
+static int wb_cache_copy;
+static WOLFSSL_SESSION* wb_get_session(WOLFSSL* ssl, const byte* id, int len,
+    int* copy)
+{
+    (void)id;
+    (void)len;
+    *copy = wb_cache_copy;
+    return ssl->session;
+}
+
+/* Disable internal lookup to observe the result of the callback alone.
+ * The fixture owns the initial reference. Only a successful copy adds one. */
+static int wb_cache_ownership(WOLFSSL* ssl)
+{
+    byte id[ID_LEN] = { 0 };
+    psk_sess_free_cb_ctx cleanup;
+    const WOLFSSL_SESSION* sess;
+    int row, failed = 0;
+
+    ssl->ctx->get_sess_cb = wb_get_session;
+    ssl->options.sessionCacheOff = 0;
+    ssl->options.internalCacheLookupOff = 1;
+    for (row = 0; row < 3; row++) {
+        wb_cache_copy = row != 0;
+        wb_ref_error = row != 1;
+        sess = GetSessionFromCacheOrExt(ssl, id, &cleanup);
+        wb_ref_error = 0;
+        failed |= sess != (row == 2 ? NULL : ssl->session);
+        failed |= cleanup.extCache != (row != 2);
+        failed |= cleanup.freeSess != (row != 2);
+        if (row == 1 && sess != NULL)
+            FreeSessionFromCacheOrExt(ssl, sess, &cleanup);
+    }
+    ssl->ctx->get_sess_cb = NULL;
+    return failed;
+}
+#endif
+
+#if !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_TLS13)
+static int wb_alert_send(WOLFSSL* ssl, char* data, int sz, void* ctx)
+{
+    (void)ssl;
+    (void)data;
+    (void)ctx;
+    return sz;
+}
+
+#ifdef HAVE_SECRET_CALLBACK
+static int wb_secret_cb(WOLFSSL* ssl, void* secret, int* sz, void* ctx)
+{
+    (void)ssl;
+    (void)secret;
+    (void)sz;
+    (void)ctx;
+    return WOLFSSL_FAILURE;
+}
+#endif
+
+static int wb_legacy_hello(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte method;
+        byte marker;
+        int disabled;
+        int reject;
+    } cases[] = {
+        { TLSv1_3_MINOR, 0, 0, 1 }, { TLSv1_3_MINOR, 1, 0, 1 },
+        { TLSv1_3_MINOR, 2, 0, 0 }, { TLSv1_2_MINOR, 0, 0, 1 },
+        { TLSv1_2_MINOR, 0, 1, 0 }, { TLSv1_1_MINOR, 0, 0, 0 }
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte* down;
+        int ret;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_alert_send;
+        ssl->version = MakeTLSv1_2();
+        ssl->options.methodMinor = cases[i].method;
+        if (cases[i].disabled)
+            ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_2;
+        down = ssl->arrays->serverRandom + RAN_LEN - TLS13_DOWNGRADE_SZ - 1;
+        XMEMCPY(down, tls13Downgrade, TLS13_DOWNGRADE_SZ);
+        down[TLS13_DOWNGRADE_SZ] = cases[i].marker;
+        /* An unknown suite stops accepted markers at SetCipherSpecs. */
+        ssl->options.cipherSuite0 = ssl->options.cipherSuite = 0xff;
+        ret = CompleteServerHello(ssl);
+        wolfSSL_free(ssl);
+        if ((ret == WC_NO_ERR_TRACE(VERSION_ERROR)) != cases[i].reject)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
 static int wb_option_inheritance(void)
 {
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
@@ -483,8 +597,74 @@ static int wb_option_inheritance(void)
             ssl->options.cacheMessages)
         failed = 1;
 #endif
+#ifdef WB_EXTERNAL_SESSION
+    failed |= wb_cache_ownership(ssl);
+#endif
+#if !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_TLS13)
+    failed |= wb_legacy_hello(ctx);
+#ifdef HAVE_SECRET_CALLBACK
+    ssl->sessionSecretCb = wb_secret_cb;
+#ifdef HAVE_SESSION_TICKET
+    ssl->session->ticketLen = 1;
+#endif
+    ssl->session->haveEMS = !ssl->options.haveEMS;
+    if (!DSH_CheckSessionId(ssl) || CheckResumptionConsistency(ssl) != 0)
+        failed = 1;
+#endif
+#endif
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+#ifdef WB_TICKET_BINDING
+static int wb_ticket_binding(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    TLSX* ext;
+    SNI* sni;
+    ALPN* alpn;
+    char protocol[] = "h2";
+    int failed = 1;
+
+    wolfSSL_CTX_free(ctx);
+    if (ssl == NULL || ssl->session == NULL ||
+        wolfSSL_UseSNI(ssl, WOLFSSL_SNI_HOST_NAME, "a", 1) != WOLFSSL_SUCCESS ||
+        wolfSSL_UseALPN(ssl, protocol, 2, WOLFSSL_ALPN_FAILED_ON_MISMATCH) !=
+            WOLFSSL_SUCCESS)
+        goto done;
+    ext = TLSX_Find(ssl->extensions, TLSX_SERVER_NAME);
+    if (ext == NULL || ext->data == NULL)
+        goto done;
+    sni = (SNI*)ext->data;
+    sni->status = WOLFSSL_SNI_REAL_MATCH;
+    ext = TLSX_Find(ssl->extensions, TLSX_APPLICATION_LAYER_PROTOCOL);
+    if (ext == NULL || ext->data == NULL)
+        goto done;
+    alpn = (ALPN*)ext->data;
+    alpn->negotiated = 1;
+    ssl->options.resuming = 1;
+    if (TicketSniHash(ssl, ssl->session->sniHash) != 0 ||
+        TicketAlpnHash(ssl, ssl->session->alpnHash) != 0 ||
+        VerifyTicketBinding(ssl) != 0)
+        goto done;
+    /* A hash failure must decline resumption even with matching inputs. */
+    wb_ticket_hash_error = 1;
+    failed = VerifyTicketBinding(ssl) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+    sni->host_name[0] = 0;
+    XMEMSET(ssl->session->sniHash, 0, TICKET_BINDING_HASH_SZ);
+    failed |= VerifyTicketBinding(ssl) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+    wb_ticket_hash_error = 0;
+    failed |= VerifyTicketBinding(ssl) != 0;
+    ext->data = NULL;
+    failed |= VerifyTicketBinding(ssl) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+    ext->data = alpn;
+    alpn->negotiated = 0;
+    failed |= VerifyTicketBinding(ssl) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+done:
+    wolfSSL_free(ssl);
     return failed;
 }
 #endif
@@ -529,6 +709,68 @@ static int wb_suite_limits(void)
         return 1;
 #endif
 #ifndef NO_WOLFSSL_SERVER
+#ifdef WB_TICKET_BINDING
+    if (wb_ticket_binding())
+        return 1;
+#endif
+#if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13)
+    {
+        PreSharedKey psk[3];
+        byte ids[] = { 1, 2, 3 };
+        int i;
+
+        XMEMSET(psk, 0, sizeof(psk));
+        for (i = 0; i < 3; i++) {
+            psk[i].identity = &ids[i];
+            psk[i].identityLen = 1;
+            psk[i].next = i == 2 ? NULL : &psk[i + 1];
+        }
+        psk[0].decryptRet = PSK_DECRYPT_OK;
+        psk[1].decryptRet = PSK_DECRYPT_CREATE;
+        psk[2].decryptRet = PSK_DECRYPT_NONE;
+        CleanupClientTickets(psk);
+        if (ids[0] != 0 || ids[1] != 0 || ids[2] != 3 ||
+            psk[0].decryptRet != PSK_DECRYPT_NONE ||
+            psk[1].decryptRet != PSK_DECRYPT_NONE)
+            return 1;
+    }
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12) && defined(OPENSSL_EXTRA)
+    {
+        static WOLFSSL ssl;
+        ssl.options.dtls = 1;
+        ssl.options.downgrade = 1;
+        ssl.options.minDowngrade = DTLSv1_2_MINOR;
+        ssl.options.mask = WOLFSSL_OP_NO_TLSv1_2;
+        ssl.version = MakeDTLSv1_2();
+        ssl.options.acceptState = ACCEPT_BEGIN;
+        if (DtlsCheckHelloVersion(&ssl) != WC_NO_ERR_TRACE(VERSION_ERROR))
+            return 1;
+        ssl.options.acceptState++;
+        if (DtlsCheckHelloVersion(&ssl) != 0)
+            return 1;
+    }
+#endif
+#if defined(HAVE_ECC) && !defined(NO_RSA) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_TLS12)
+    {
+        static WOLFSSL ssl;
+        byte types[4];
+        ssl.specs.sig_algo = ecc_dsa_sa_algo;
+        ssl.options.cipherSuite0 = ECC_BYTE;
+        if (GetServerCertReqCertTypes(&ssl, types) != 2 ||
+                types[0] != ecdsa_sign)
+            return 1;
+        ssl.options.cipherSuite0 = CHACHA_BYTE;
+        if (GetServerCertReqCertTypes(&ssl, types) != 2 ||
+                types[0] != ecdsa_sign)
+            return 1;
+        ssl.options.cipherSuite0 = CIPHER_BYTE;
+        if (GetServerCertReqCertTypes(&ssl, types) != 2 ||
+                types[0] != rsa_sign)
+            return 1;
+    }
+#endif
     {
         static Suites list;
 

@@ -5218,17 +5218,22 @@ static void wb_server_hello_without_supported_versions(void)
     static const struct {
         int dtls;
         byte minimum;
+        int disableTls12;
         int expected;
     } cases[] = {
-        { 0, TLSv1_MINOR,   WC_NO_ERR_TRACE(WANT_READ) },
-        { 0, TLSv1_2_MINOR, WC_NO_ERR_TRACE(WANT_READ) },
-        { 0, TLSv1_3_MINOR, WC_NO_ERR_TRACE(VERSION_ERROR) },
+        { 0, TLSv1_MINOR,   0, WC_NO_ERR_TRACE(WANT_READ) },
+        { 0, TLSv1_2_MINOR, 0, WC_NO_ERR_TRACE(WANT_READ) },
+        { 0, TLSv1_3_MINOR, 0, WC_NO_ERR_TRACE(VERSION_ERROR) },
+    #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+        defined(WOLFSSL_WPAS_SMALL)
+        { 0, TLSv1_2_MINOR, 1, WC_NO_ERR_TRACE(VERSION_ERROR) },
+    #endif
     #ifdef WOLFSSL_DTLS13
         /* A permitted downgrade requires the DTLS client to have retained
-         * CH1 for the DTLS 1.2 transcript. */
-        { 1, DTLS_MINOR,     WC_NO_ERR_TRACE(BAD_STATE_E) },
-        { 1, DTLSv1_2_MINOR, WC_NO_ERR_TRACE(BAD_STATE_E) },
-        { 1, DTLSv1_3_MINOR, WC_NO_ERR_TRACE(VERSION_ERROR) },
+         * CH1 for the DTLS 1.2 transcript. The stream mask does not apply. */
+        { 1, DTLS_MINOR,     0, WC_NO_ERR_TRACE(BAD_STATE_E) },
+        { 1, DTLSv1_2_MINOR, 1, WC_NO_ERR_TRACE(BAD_STATE_E) },
+        { 1, DTLSv1_3_MINOR, 0, WC_NO_ERR_TRACE(VERSION_ERROR) },
     #endif
     };
     WOLFSSL_CTX* dtlsCtx = NULL;
@@ -5265,6 +5270,8 @@ static void wb_server_hello_without_supported_versions(void)
         ssl->options.downgrade = 1;
         ssl->options.tls1_3 = 1;
         ssl->options.minDowngrade = cases[i].minimum;
+        if (cases[i].disableTls12)
+            ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_2;
         wb_legacy_server_hello_ssl = ssl;
         ret = DoTls13ServerHello(ssl, hello, &idx, sizeof(hello), &type);
         wb_legacy_server_hello_ssl = NULL;
