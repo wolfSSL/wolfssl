@@ -4477,9 +4477,7 @@ typedef struct KeyShareEntry {
     word16                session;   /* NamedGroup that was in session    */
 #endif
     word16                derived;   /* preMaster has been derived        */
-#ifdef WOLFSSL_ASYNC_CRYPT
-    int                   lastRet;
-#endif
+    int                   lastRet;   /* Result of the last operation      */
     struct KeyShareEntry* next;      /* List pointer             */
 } KeyShareEntry;
 

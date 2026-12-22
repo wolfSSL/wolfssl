@@ -10376,9 +10376,7 @@ int TLSX_KeyShare_GenKey(WOLFSSL *ssl, KeyShareEntry *kse)
 #endif
     else
         ret = TLSX_KeyShare_GenEccKey(ssl, kse);
-#ifdef WOLFSSL_ASYNC_CRYPT
     kse->lastRet = ret;
-#endif
     return ret;
 }
 
@@ -11762,9 +11760,7 @@ static int TLSX_KeyShare_Process(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
     }
 #endif
     keyShareEntry->derived = (ret == 0);
-#ifdef WOLFSSL_ASYNC_CRYPT
     keyShareEntry->lastRet = ret;
-#endif
 
     return ret;
 }
@@ -13389,10 +13385,21 @@ int TLSX_KeyShare_DeriveSecret(WOLFSSL *ssl)
     if (list->derived)
         return 0;
 
+    /* A failed derivation is final, it may have released the keys. */
+    if (list->lastRet != 0
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        && list->lastRet != WC_NO_ERR_TRACE(WC_PENDING_E)
+    #endif
+    ) {
+        return list->lastRet;
+    }
+
 #ifdef WOLFSSL_ASYNC_CRYPT
     ret = wolfSSL_AsyncPop(ssl, NULL);
     /* Check for error */
     if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E) && ret < 0) {
+        if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
+            list->lastRet = ret;
         return ret;
     }
 #endif

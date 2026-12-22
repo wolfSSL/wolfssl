@@ -6157,7 +6157,23 @@ int test_tls13_mlkem1024x448_group(void)
     #endif
 #endif
 
-#ifdef TEST_TLS13_MLKEM_BAD_KEY_SHARE_ENABLED
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER)
+    #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256
+        #define TEST_TLS13_KS_RETRY_X25519
+    #endif
+    #if !defined(NO_DH) && defined(HAVE_FFDHE_2048) && \
+        WOLFSSL_MIN_DHKEY_BITS <= 2048 && WOLFSSL_MAX_DHKEY_BITS >= 2048
+        #define TEST_TLS13_KS_RETRY_FFDHE
+    #endif
+#endif
+#if defined(TEST_TLS13_KS_RETRY_X25519) || defined(TEST_TLS13_KS_RETRY_FFDHE)
+    #define TEST_TLS13_KS_RETRY
+#endif
+
+#if defined(TEST_TLS13_MLKEM_BAD_KEY_SHARE_ENABLED) || \
+    defined(TEST_TLS13_KS_RETRY)
 /* Add diff to the 16-bit big-endian length at p. */
 static void test_tls13_adjust_len16(byte* p, int diff)
 {
@@ -6297,7 +6313,21 @@ static int test_tls13_bad_ks_negotiate(WOLFSSL* ssl)
 
     return err;
 }
+#endif
 
+#if defined(TEST_TLS13_KS_RETRY_X25519) && \
+    !defined(WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK) && \
+    (defined(TEST_TLS13_BAD_KS_X25519MLKEM768) || defined(WOLFSSL_ASYNC_CRYPT))
+/* An X25519 point of order 8. */
+static const byte test_tls13_x25519_low_order[CURVE25519_KEYSIZE] = {
+    0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae,
+    0x16, 0x56, 0xe3, 0xfa, 0xf1, 0x9f, 0xc4, 0x6a,
+    0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd,
+    0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x00
+};
+#endif
+
+#ifdef TEST_TLS13_MLKEM_BAD_KEY_SHARE_ENABLED
 /* Tamper with the ClientHello (serverSide) or ServerHello key share and
  * check the receiver fails with expErr and a fatal illegal_parameter alert.
  * Both ends use devId, so an async device makes the key share pend. */
@@ -6372,25 +6402,20 @@ static int test_tls13_mlkem_bad_key_share_once(int group, int serverSide,
 static int test_tls13_x25519_low_order_key_share(int devId)
 {
     EXPECT_DECLS;
-    static const byte lowOrder[CURVE25519_KEYSIZE] = {
-        0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae,
-        0x16, 0x56, 0xe3, 0xfa, 0xf1, 0x9f, 0xc4, 0x6a,
-        0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd,
-        0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x00
-    };
+    const byte* lowOrder = test_tls13_x25519_low_order;
     int bad = WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR);
 
     /* The X25519 part follows the 1184 byte ML-KEM-768 encapsulation key in
      * the ClientHello and the 1088 byte ciphertext in the ServerHello. */
     ExpectIntEQ(test_tls13_mlkem_bad_key_share_once_ex(WOLFSSL_X25519MLKEM768,
-        1, -1, 0, 1184, lowOrder, (int)sizeof(lowOrder), devId, bad),
+        1, -1, 0, 1184, lowOrder, CURVE25519_KEYSIZE, devId, bad),
         TEST_SUCCESS);
     ExpectIntEQ(test_tls13_mlkem_bad_key_share_once_ex(WOLFSSL_X25519MLKEM768,
-        0, -1, 0, 1088, lowOrder, (int)sizeof(lowOrder), devId, bad),
+        0, -1, 0, 1088, lowOrder, CURVE25519_KEYSIZE, devId, bad),
         TEST_SUCCESS);
     /* A plain X25519 ServerHello takes the same path. */
     ExpectIntEQ(test_tls13_mlkem_bad_key_share_once_ex(WOLFSSL_ECC_X25519,
-        0, -1, 0, 0, lowOrder, (int)sizeof(lowOrder), devId, bad),
+        0, -1, 0, 0, lowOrder, CURVE25519_KEYSIZE, devId, bad),
         TEST_SUCCESS);
     return EXPECT_RESULT();
 }
@@ -6538,6 +6563,123 @@ int test_tls13_mlkem_bad_key_share(void)
 #endif
 #ifdef TEST_TLS13_BAD_KS_X448
     ExpectIntEQ(test_tls13_x448_low_order_key_share(), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_TLS13_KS_RETRY
+#if defined(HAVE_PK_CALLBACKS) && defined(TEST_TLS13_KS_RETRY_FFDHE)
+static int test_tls13_dh_agree_calls;
+
+static int test_tls13_dh_agree_fail_cb(WOLFSSL* ssl, struct DhKey* key,
+    const unsigned char* priv, unsigned int privSz, const unsigned char* pub,
+    unsigned int pubSz, unsigned char* out, unsigned int* outSz, void* ctx)
+{
+    (void)ssl;
+    (void)key;
+    (void)priv;
+    (void)privSz;
+    (void)pub;
+    (void)pubSz;
+    (void)out;
+    (void)outSz;
+    (void)ctx;
+    test_tls13_dh_agree_calls++;
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+#endif
+
+/* Replace the client's key share, or let the server's DH callback fail when
+ * share is NULL. A second accept must fail with the error of the first one. */
+static int test_tls13_key_share_retry_once(int group, const byte* share,
+    int shareSz, int devId, int grouped)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    int err = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+#if defined(HAVE_PK_CALLBACKS) && defined(TEST_TLS13_KS_RETRY_FFDHE)
+    if (share == NULL)
+        wolfSSL_CTX_SetDhAgreeCb(ctx_s, test_tls13_dh_agree_fail_cb);
+#endif
+    if (devId != INVALID_DEVID)
+        ExpectIntEQ(wolfSSL_SetDevId(ssl_s, devId), WOLFSSL_SUCCESS);
+    if (grouped)
+        ExpectIntEQ(wolfSSL_set_group_messages(ssl_s), WOLFSSL_SUCCESS);
+    else
+        ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, (word16)group), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_tls13_bad_ks_negotiate(ssl_c), WOLFSSL_ERROR_WANT_READ);
+    if (share != NULL) {
+        ExpectIntEQ(test_tls13_tamper_key_share(&test_ctx, 0, -1, 0, 0, share,
+            shareSz), 0);
+    }
+
+    ExpectIntLT(err = test_tls13_bad_ks_negotiate(ssl_s), 0);
+    ExpectIntNE(err, WC_NO_ERR_TRACE(WC_PENDING_E));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_s->options.acceptState, TLS13_ACCEPT_THIRD_REPLY_DONE);
+    }
+    ExpectIntEQ(test_tls13_bad_ks_negotiate(ssl_s), err);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Calling accept again after a failed key exchange fails again. */
+int test_tls13_key_share_retry(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_KS_RETRY
+    byte share[2048 / 8];
+    int grouped;
+#if defined(TEST_TLS13_KS_RETRY_X25519) && defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK)
+    int devId = INVALID_DEVID;
+#endif
+
+    XMEMSET(share, 0, sizeof(share));
+    share[sizeof(share) - 1] = 1;
+
+    for (grouped = 0; grouped <= 1; grouped++) {
+#ifdef TEST_TLS13_KS_RETRY_X25519
+        /* An all-zero X25519 key. */
+        ExpectIntEQ(test_tls13_key_share_retry_once(WOLFSSL_ECC_X25519, share,
+            CURVE25519_KEYSIZE, INVALID_DEVID, grouped), TEST_SUCCESS);
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK)
+        /* With the non-blocking X25519 code this key fails in the poll. */
+        ExpectIntGE(wolfAsync_DevOpen(&devId), 0);
+        ExpectIntEQ(test_tls13_key_share_retry_once(WOLFSSL_ECC_X25519,
+            test_tls13_x25519_low_order, CURVE25519_KEYSIZE, devId, grouped),
+            TEST_SUCCESS);
+        wolfAsync_DevClose(&devId);
+#endif
+#endif
+#ifdef TEST_TLS13_KS_RETRY_FFDHE
+        /* An FFDHE key of 1. */
+        ExpectIntEQ(test_tls13_key_share_retry_once(WOLFSSL_FFDHE_2048, share,
+            (int)sizeof(share), INVALID_DEVID, grouped), TEST_SUCCESS);
+#ifdef HAVE_PK_CALLBACKS
+        test_tls13_dh_agree_calls = 0;
+        ExpectIntEQ(test_tls13_key_share_retry_once(WOLFSSL_FFDHE_2048, NULL,
+            0, INVALID_DEVID, grouped), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_dh_agree_calls, 1);
+#endif
+#endif
+    }
 #endif
     return EXPECT_RESULT();
 }
