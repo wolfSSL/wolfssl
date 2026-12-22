@@ -23907,6 +23907,14 @@ static wc_test_ret_t aesgcm_default_test_helper(byte* key, int keySz, byte* iv, 
 #if defined(WOLFSSL_ASYNC_CRYPT)
     ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
 #endif
+    /* A short known-answer vector becomes a rejection test when the
+     * configured minimum exceeds its tag length. */
+    if (tagSz < WOLFSSL_MIN_AUTH_TAG_SZ) {
+        if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+        ret = 0;
+        goto out;
+    }
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (cipher != NULL) {
@@ -25068,6 +25076,9 @@ static wc_test_ret_t aesgcm_offtag_test(Aes* enc)
     byte resultT[sizeof(t1) + WC_AES_BLOCK_SIZE];
     byte resultP[sizeof(p) + WC_AES_BLOCK_SIZE];
     byte resultC[sizeof(p) + WC_AES_BLOCK_SIZE];
+    /* Keep the one-byte offset even when truncation is disabled. */
+    const word32 tagSz = WOLFSSL_MIN_AUTH_TAG_SZ < sizeof(t1) ?
+                         sizeof(t1) - 1 : sizeof(t1);
 
     XMEMSET(resultT, 0, sizeof(resultT));
     XMEMSET(resultC, 0, sizeof(resultC));
@@ -25076,7 +25087,7 @@ static wc_test_ret_t aesgcm_offtag_test(Aes* enc)
     wc_AesGcmSetKey(enc, k1, (word32)k1Sz);
     /* AES-GCM encrypt and decrypt both use AES encrypt internally */
     ret = wc_AesGcmEncrypt(enc, resultC, p, sizeof(p), iv1, sizeof(iv1),
-                                resultT + 1, sizeof(t1) - 1, a, sizeof(a));
+                                resultT + 1, tagSz, a, sizeof(a));
 #if defined(WOLFSSL_ASYNC_CRYPT)
     ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
 #endif
@@ -25085,12 +25096,12 @@ static wc_test_ret_t aesgcm_offtag_test(Aes* enc)
 #ifndef HAVE_RENESAS_SYNC
     if (XMEMCMP(c1, resultC, sizeof(c1)))
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-    if (XMEMCMP(t1, resultT + 1, sizeof(t1) - 1))
+    if (XMEMCMP(t1, resultT + 1, tagSz))
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
 #endif
 #ifdef HAVE_AES_DECRYPT
     ret = wc_AesGcmDecrypt(enc, resultP, resultC, sizeof(p),
-              iv1, sizeof(iv1), resultT + 1, sizeof(t1) - 1, a, sizeof(a));
+              iv1, sizeof(iv1), resultT + 1, tagSz, a, sizeof(a));
 #if defined(WOLFSSL_ASYNC_CRYPT)
     ret = wc_AsyncWait(ret, &enc->asyncDev, WC_ASYNC_FLAG_NONE);
 #endif
@@ -26382,9 +26393,17 @@ static wc_test_ret_t gmac_vector_test(Gmac* gmac)
 #if (!defined(HAVE_FIPS) || \
      (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2)))
     XMEMSET(tag, 0, sizeof(tag));
-    wc_GmacSetKey(gmac, k2, sizeof(k2));
-    wc_GmacUpdate(gmac, iv2, sizeof(iv2), a2, sizeof(a2), tag, sizeof(t2));
-    if (XMEMCMP(t2, tag, sizeof(t2)) != 0)
+    ret = wc_GmacSetKey(gmac, k2, sizeof(k2));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_GmacUpdate(gmac, iv2, sizeof(iv2), a2, sizeof(a2), tag, sizeof(t2));
+    if (sizeof(t2) < WOLFSSL_MIN_AUTH_TAG_SZ) {
+        if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+    else if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    else if (XMEMCMP(t2, tag, sizeof(t2)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
 #endif /* !HAVE_FIPS || FIPS_VERSION >= 2 */
 
@@ -26471,8 +26490,9 @@ static wc_test_ret_t gmac_verify_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_GmacVerify(k2, sizeof(k2), iv2, sizeof(iv2), a2, sizeof(a2),
                 t2, sizeof(t2));
-    if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if (ret != (sizeof(t2) < WOLFSSL_MIN_AUTH_TAG_SZ ?
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG) : 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
 
     XMEMSET(tag, 0, sizeof(tag));
     XMEMSET(iv, 0, sizeof(iv));

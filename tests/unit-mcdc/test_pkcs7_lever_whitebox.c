@@ -594,11 +594,13 @@ static int wb_authenv_terminators(void)
     }
 #ifdef NO_PKCS7_STREAM
     {
-        enum { EOC_START, MAC_START, LAST_BYTE };
+        enum { FRAGMENT_END, EOC_START, MAC_START, LAST_BYTE };
         static const struct {
             byte from, offset;
             int expected;
         } cuts[] = {
+            /* The final fragment is one byte short of its declared size. */
+            { FRAGMENT_END, 0, WC_NO_ERR_TRACE(BUFFER_E) },
             { EOC_START, 0, WC_NO_ERR_TRACE(BUFFER_E) },
             { EOC_START, 1, WC_NO_ERR_TRACE(BUFFER_E) },
             { EOC_START, 2, WC_NO_ERR_TRACE(ASN_PARSE_E) },
@@ -606,7 +608,7 @@ static int wb_authenv_terminators(void)
             { MAC_START, 0, WC_NO_ERR_TRACE(BUFFER_E) },
             { LAST_BYTE, 0, WC_NO_ERR_TRACE(BUFFER_E) }
         };
-        word32 tagStart = idx + 4, positions[3];
+        word32 tagStart = idx + 4, positions[LAST_BYTE + 1];
         int attrSz;
 
         /* Authenticated attributes follow the two terminators, then the MAC. */
@@ -617,6 +619,7 @@ static int wb_authenv_terminators(void)
         tagStart += (word32)attrSz;
         if (tagStart >= msgSz || msg[tagStart] != ASN_OCTET_STRING)
             return 1;
+        positions[FRAGMENT_END] = idx - 1;
         positions[EOC_START] = idx;
         positions[MAC_START] = tagStart;
         positions[LAST_BYTE] = msgSz - 1;
